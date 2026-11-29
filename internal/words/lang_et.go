@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nKinnitatud toimingud on üle vaadatud määratlused aadressilt %s.",
 		AnySiteF:            "%[1]s tohib kasutada veebilehti, brauseris, mida planque käivitab ainult tema jaoks. Mis tahes avalik leht; kutsete vahel ei säilitata midagi peale sisselogimise, mille teed ise.\n\n%[1]s tohib:\n",
 		TheseSitesF:         "%[1]s tohib kasutada neid lehti, brauseris, mida planque käivitab ainult tema jaoks: %[2]s. Ühtegi teist lehte; kutsete vahel ei säilitata midagi peale sisselogimise, mille teed ise.\n\n%[1]s tohib:\n",
+		PageHostsF:          "\nNende saitide lehed laadivad oma pilte, skripte ja stiile ka siit: %s. Sealt võetakse ainult neid: ühtegi lehte ei avata ja midagi ei saadeta.\n",
 		BrowserFills:        "täidab vorme ja klõpsab, ainult taf'i Cardi piires; mitte kunagi makset, parooli, kaardinumbrit ega koodi",
 		BrowserPaysF:        "maksab tellimuse eest ainult valuutas %s, kogusummaga, mis on lehelt loetud, iga kord sinu kinnitust ootama peetud",
 		BrowserTail:         "\nKui leht nõuab sisselogimist, logid sa ise sisse, telefonis; taf ei näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada, mis kustutab säilitatud sisselogimised.",

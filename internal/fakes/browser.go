@@ -42,6 +42,8 @@ type Browser struct {
 	Delivery *browser.Address
 	// Sessions is how many sessions were started.
 	Sessions int
+	// PageHosts are the page hosts each session was started with.
+	PageHosts [][]string
 	// Steps are every step run, in order, with the page it ran on.
 	Steps []BrowserStep
 	// Orders are the orders placed: one per click on "Place order".
@@ -194,6 +196,7 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	}
 	b.Sessions++
 	b.States = append(b.States, start.State)
+	b.PageHosts = append(b.PageHosts, start.PageHosts)
 	b.seq++
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads}
 	if start.Downloads {

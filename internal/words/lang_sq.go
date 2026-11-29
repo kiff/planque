@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nVeprimet e miratuara janë përkufizimet e rishikuara nga %s.",
 		AnySiteF:            "%[1]s mund të përdorë faqe interneti, në një shfletues që planque e xhiron vetëm për të. Çdo faqe publike; asgjë nuk ruhet mes thirrjeve përveç një hyrjeje që e bëni vetë.\n\n%[1]s mund të:\n",
 		TheseSitesF:         "%[1]s mund të përdorë këto faqe, në një shfletues që planque e xhiron vetëm për të: %[2]s. Asnjë faqe tjetër; asgjë nuk ruhet mes thirrjeve përveç një hyrjeje që e bëni vetë.\n\n%[1]s mund të:\n",
+		PageHostsF:          "\nFaqet e këtyre sajteve i ngarkojnë imazhet, skriptet dhe stilet e tyre edhe nga: %s. Prej andej merret vetëm kjo: nuk hapet asnjë faqe dhe nuk dërgohet asgjë.\n",
 		BrowserFills:        "plotësojë formularë dhe klikojë, vetëm brenda Card-it të taf-it; kurrë një pagesë, fjalëkalim, numër karte ose kod",
 		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj",
 		BrowserTail:         "\nKur një faqe kërkon hyrje, hyni vetë, në telefonin tuaj; taf-i nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë, çka i fshin hyrjet e ruajtura.",

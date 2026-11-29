@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nOdobrene operacije su pregledane definicije sa %s.",
 		AnySiteF:            "%[1]s sme da koristi veb-sajtove, u pregledaču koji planque pokreće samo za njega. Bilo koji javni sajt; među pozivima se ništa ne čuva osim prijave koju napravite sami.\n\n%[1]s sme da:\n",
 		TheseSitesF:         "%[1]s sme da koristi ove sajtove, u pregledaču koji planque pokreće samo za njega: %[2]s. Nijedan drugi sajt; među pozivima se ništa ne čuva osim prijave koju napravite sami.\n\n%[1]s sme da:\n",
+		PageHostsF:          "\nStranice ovih sajtova učitavaju svoje slike, skripte i stilove i sa: %s. Odatle se uzima samo to: nijedna stranica se ne otvara i ništa se ne šalje.\n",
 		BrowserFills:        "popunjava obrasce i klika, samo u okviru Carda tafa; nikada plaćanje, lozinku, broj kartice ili kod",
 		BrowserPaysF:        "plaća porudžbinu samo u %s, sa ukupnim iznosom pročitanim sa stranice, svaki put zadržano za vaše odobrenje",
 		BrowserTail:         "\nKad sajt traži prijavu, prijavljujete se sami, na telefonu; taf nikada ne vidi lozinku, broj kartice, kod ni kolačić. Svaki poziv se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Vezu možete prekinuti u bilo kom trenutku, čime se brišu sačuvane prijave.",

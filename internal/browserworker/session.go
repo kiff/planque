@@ -128,7 +128,12 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	id := fmt.Sprintf("s%d_%s", l.seq, rand.Text())
 	l.open[id] = nil // the slot is taken while the browser starts
 	l.mu.Unlock()
-	p := &Proxy{Sites: start.Sites, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger}
+	assets, err := pageHosts(start.PageHosts, start.Sites)
+	if err != nil {
+		l.forget(id)
+		return nil, err
+	}
+	p := &Proxy{Sites: start.Sites, Assets: assets, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger}
 	if l.Resolve != nil {
 		p.Resolve = l.Resolve
 	}
@@ -143,7 +148,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		l.forget(id)
 		return nil, err
 	}
-	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript}
+	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites}
 	if s.wait == 0 {
 		s.wait = 20 * time.Second
 	}
@@ -175,6 +180,10 @@ type session struct {
 	health      bool
 	noDocScript bool
 	blocked     atomic.Int64
+	// assets are the session's page hosts (assets.go), and sites its sites:
+	// a request to an asset host goes on only as a page's asset.
+	assets []string
+	sites  []string
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -252,6 +261,10 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 		if err := s.c.call(ctx, s.sid, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil); err != nil {
 			return err
 		}
+	} else if len(s.assets) > 0 {
+		if err := s.holdAssets(ctx); err != nil {
+			return err
+		}
 	}
 	s.c.handle(s.armChild)
 	if err := s.c.call(ctx, s.sid, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil); err != nil {
@@ -313,6 +326,9 @@ func (s *session) armChild(m cdpMessage) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if s.health && !s.readOnlyTarget(ctx, p) {
+		return
+	}
+	if !s.health && len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
 		return
 	}
 	armTarget(ctx, s.c, p, s.log())

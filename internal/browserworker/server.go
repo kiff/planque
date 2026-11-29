@@ -127,6 +127,8 @@ type startBody struct {
 	Sites []string        `json:"sites,omitempty"`
 	// Downloads lets the session's pages give files (browser.Downloader).
 	Downloads bool `json:"downloads,omitempty"`
+	// PageHosts are reached for a page's assets only (browser.Start).
+	PageHosts []string `json:"page_hosts,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +140,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
 		return
 	}
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts})
 	if errors.Is(err, ErrBusy) {
 		s.log().Warn("session not started: busy")
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())

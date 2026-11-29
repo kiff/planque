@@ -63,6 +63,11 @@ type BrowserRequest struct {
 	// ChromeName is that Chrome's name as it was paired, which the owner's
 	// words show. planque sets it from the pairing; an ask can't.
 	ChromeName string `json:"chrome_name,omitempty"`
+	// PageHosts are the hosts the sites' pages load their assets from, as
+	// planque's reviewed list gives them (page_hosts.go), for the hosted
+	// browser only. planque sets them when it's asked; an ask can't, and
+	// the owner's words name each one.
+	PageHosts []string `json:"page_hosts,omitempty"`
 }
 
 // maxSites bounds a grant's site list.
@@ -233,8 +238,12 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 	if b.Currency != "" && !currencyCode.MatchString(b.Currency) {
 		return nil, nil, nil, "browser.currency is an ISO 4217 code, such as EUR"
 	}
+	// The page hosts are planque's to give, from its reviewed list, never
+	// the ask's: the hosted browser's only, for the sites it names.
+	b.PageHosts = nil
 	switch b.Driver {
 	case "":
+		b.PageHosts = pageHostsOf(sites)
 		if b.Chrome != "" {
 			return nil, nil, nil, `browser.chrome names a paired Chrome only with browser.driver "extension"`
 		}
@@ -398,6 +407,9 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	if b.Driver == DriverExtension {
 		out.WriteString(w.ChromeTail)
 	} else {
+		if len(b.PageHosts) > 0 {
+			fmt.Fprintf(&out, w.PageHostsF, strings.Join(b.PageHosts, ", "))
+		}
 		out.WriteString(w.BrowserTail)
 	}
 	return out.String()
@@ -705,7 +717,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	started := time.Now()
-	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant)})
+	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}

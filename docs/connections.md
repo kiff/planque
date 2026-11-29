@@ -625,12 +625,36 @@ worker), checked at most once a minute. planque's deploy reads that and fails
 when the worker isn't current, so the worker is redeployed from that commit;
 planque's own code stays live. The worker logs every request it refuses (a
 key that doesn't match, a body it can't read, naming the field, a full
-worker), and planque sends `downloads` only when it's on, so an older worker
-still serves every other call.
+worker), and planque sends `downloads` only when it's on, and `page_hosts` only
+to a worker of contract 3, so an older worker still serves every other call.
+
+**Page hosts.** A site's pages often load their assets from another host: a
+shop's image CDN, its consent provider. The hosted browser reaches a grant's
+sites only, so such a page loaded empty (Otto's search, 29 Nov).
+`internal/planque/page_hosts.txt` is the reviewed list, by site: exact hosts
+taken from the worker's own refusals on that site's pages, a shop's asset CDN
+and its consent provider only. The list refuses a public suffix, a shared host
+or a parent of one, the site's own names, and every bot check or captcha host
+(`botCheckHosts`: none is ever worked around); analytics and ads stay off by
+review. A hosted grant's request carries its sites' entries (`page_hosts`), set
+by planque when it's asked, never by the ask, so the phone signs them, and the
+owner's words name each one after the tools ("Pages on these sites also load
+their images, scripts and styles from: …"). A session gets those the owner
+approved that the list still gives: a host taken off the list stops at once,
+and a grant approved before its site had an entry gets none until it's
+approved again. The owner's Chrome takes none; it loads pages as the owner
+does. The worker's proxy reaches a page host exactly (no subdomains), and the
+session's browser holds every request to one to a page's asset before it
+leaves (`browserworker/assets.go`): a GET or HEAD of an image, script, style,
+font, media, text track or the page's own read (fetch, XHR). A page, a frame, a
+form post, a beacon or anything sent is failed, never sent, and logged (`page
+host refused`); each frame and worker is held the same way before it runs, or
+closed, and no service worker is registered. So a page host is never a page, a
+navigation, an act or a pay.
 
 ```
 GET    /contract                                       → {contract}
-POST   /sessions                 {grant, state, sites, downloads?} → {session}
+POST   /sessions                 {grant, state, sites, downloads?, page_hosts?} → {session}
 POST   /sessions/{id}/open       {url}                 → {page}
 POST   /sessions/{id}/step       {step}                → {page}
 POST   /sessions/{id}/screenshot                       → {png}

@@ -82,9 +82,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 // at GET /contract (keyed); a worker older than planque refuses what planque
 // sends (a field it doesn't know is a bad body), so planque reads it to say
 // so and its deploy checks it. 2: /sessions takes downloads, and /contract
-// exists. Raise it whenever the worker must change before planque may send
-// something new.
-const Contract = 2
+// exists. 3: /sessions takes page_hosts. Raise it whenever the worker must
+// change before planque may send something new.
+const Contract = 3
 
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
@@ -125,6 +125,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// and it's on only for the accounts that take files.
 	if start.Downloads {
 		in["downloads"] = true
+	}
+	// Page hosts likewise: only a worker of contract 3 takes them, and
+	// planque gives them only to one (Server.pageHostsFor).
+	if len(start.PageHosts) > 0 {
+		in["page_hosts"] = start.PageHosts
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)

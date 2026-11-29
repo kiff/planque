@@ -1,0 +1,170 @@
+package browserworker
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// A shop whose products come from its asset host: with the host among the
+// session's page hosts, the page's script, its style and its read load and
+// the products show; without it, the page is empty, as Otto's was on 29 Nov.
+// Either way the asset host never gets a page, a frame, a form post, a
+// beacon or a POST: real Chromium, the worker's own proxy and interception.
+func TestPageHostsServeAPagesAssetsOnly(t *testing.T) {
+	if _, err := chromePath(""); err != nil {
+		t.Skip(err)
+	}
+	var sent, pages atomic.Int32
+	cdn := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			sent.Add(1)
+		}
+		switch r.URL.Path {
+		case "/app.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			_, _ = w.Write([]byte(`
+fetch("https://cdn.example/products.json").then(r => r.json()).then(list => {
+  for (const p of list) { const li = document.createElement("li"); li.textContent = p; document.getElementById("list").appendChild(li); }
+  document.title = "Loaded";
+});
+fetch("https://cdn.example/collect", {method: "POST", body: "who=owner"}).catch(() => {});
+try { navigator.sendBeacon("https://cdn.example/beacon", "who=owner"); } catch (e) {}
+const f = document.createElement("iframe"); f.src = "https://cdn.example/frame"; document.body.appendChild(f);
+`))
+		case "/products.json":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			_, _ = w.Write([]byte(`["TV 55 inch, 499 EUR", "TV 50 inch, 429 EUR"]`))
+		case "/site.css":
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = w.Write([]byte(`h1 { color: rgb(1, 2, 3); }`))
+		default:
+			// A page, a frame or anything else: what must never be reached.
+			pages.Add(1)
+			_, _ = w.Write([]byte(`<html><body>cdn page</body></html>`))
+		}
+	}))
+	defer cdn.Close()
+	shop := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<html><head><title>Shop</title><link rel="stylesheet" href="https://cdn.example/site.css"></head>
+<body><h1>Search</h1><ul id="list"></ul><script src="https://cdn.example/app.js"></script></body></html>`))
+		case "/form":
+			_, _ = w.Write([]byte(`<html><body><form id="f" method="post" action="https://cdn.example/collect"><input name="who" value="owner"></form>
+<script>document.getElementById("f").submit()</script></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer shop.Close()
+
+	w := &Local{Options: Options{
+		AllowLocal:   true,
+		NavigateWait: 20 * time.Second,
+		Map: map[string]string{
+			"shop.example:443": shop.Listener.Addr().String(),
+			"cdn.example:443":  cdn.Listener.Addr().String(),
+		},
+		// Every name answers with a private address: only the tests' map
+		// reaches anything, and only for a host the proxy allows.
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
+		},
+	}}
+	ctx := context.Background()
+
+	// Without the page host, the page's products never come.
+	plain, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := plain.Open(ctx, "https://shop.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(p.Text, "499 EUR") {
+		t.Fatalf("products without the page host: %q", p.Text)
+	}
+	plain.Close(ctx)
+
+	sess, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}, PageHosts: []string{"cdn.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	if _, err := sess.Open(ctx, "https://shop.example/"); err != nil {
+		t.Fatal(err)
+	}
+	// The script runs after load: wait for its read to land.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		p, err = sess.(browser.Looker).Look(ctx)
+		if err == nil && strings.Contains(p.Text, "499 EUR") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the products never showed with the page host: %q %v", p.Text, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !strings.Contains(p.Text, "429 EUR") {
+		t.Errorf("only part of the products: %q", p.Text)
+	}
+
+	// The asset host as a page: refused, never reached.
+	if _, err := sess.Open(ctx, "https://cdn.example/"); err == nil {
+		t.Error("the asset host opened as a page")
+	}
+	// A form posting to it: never sent.
+	_, _ = sess.Open(ctx, "https://shop.example/form")
+	time.Sleep(time.Second)
+
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the asset host got %d requests that send (a POST, a beacon, a form)", n)
+	}
+	if n := pages.Load(); n != 0 {
+		t.Errorf("the asset host served %d pages or frames", n)
+	}
+}
+
+// Page hosts are host names, exact, and none of the session's own sites.
+func TestPageHostsAreCheckedHostNames(t *testing.T) {
+	got, err := pageHosts([]string{"CDN.example", "cdn.example", "www.shop.example", "consent.example"}, []string{"shop.example"})
+	if err != nil || strings.Join(got, ",") != "cdn.example,consent.example" {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, bad := range []string{"https://cdn.example", "cdn.example/x", "169.254.170.2", "localhost", "co.uk"} {
+		if _, err := pageHosts([]string{bad}, []string{"shop.example"}); err == nil {
+			t.Errorf("%q taken as a page host", bad)
+		}
+	}
+	if got, err := pageHosts(nil, nil); got != nil || err != nil {
+		t.Errorf("none: %v %v", got, err)
+	}
+}
+
+// Only a GET or HEAD of an asset goes to a page host.
+func TestOnlyAnAssetGoesToAPageHost(t *testing.T) {
+	for _, c := range []struct {
+		method, kind string
+		ok           bool
+	}{
+		{"GET", "Image", true}, {"GET", "Script", true}, {"GET", "Stylesheet", true}, {"GET", "Font", true}, {"GET", "Fetch", true}, {"HEAD", "XHR", true},
+		{"GET", "Document", false}, {"POST", "Fetch", false}, {"POST", "Document", false}, {"POST", "Ping", false}, {"GET", "Ping", false},
+		{"GET", "Other", false}, {"GET", "WebSocket", false}, {"GET", "Prefetch", false}, {"PUT", "XHR", false},
+	} {
+		if got := asAsset(c.method, c.kind); got != c.ok {
+			t.Errorf("%s %s: %v, want %v", c.method, c.kind, got, c.ok)
+		}
+	}
+}

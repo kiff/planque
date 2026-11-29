@@ -1,0 +1,19 @@
+# Page hosts: the hosts a listed site's pages load their assets from, which
+# the hosted browser reaches for a page's assets only (a GET or HEAD of an
+# image, script, style, font or the page's own read; never a page, a frame,
+# a form post or anything sent). page_hosts.go says what may go in, and the
+# owner's words name every host a grant takes.
+#
+# One site per line, then its hosts. Each from the worker's own refusals on
+# that site's pages, reviewed: a shop's own asset CDN and its consent
+# provider only. Never a bot check or captcha, analytics or ads.
+
+# From planque-browser's refusals, 28-29 Nov:
+# - amazon.fr's first page: its product images.
+amazon.fr images-na.ssl-images-amazon.com
+# - otto.de's category and search pages: its consent provider (OneTrust).
+#   Left off: reporting.cdndex.io (analytics) and cloudflare.com (not an asset
+#   host of Otto's we can name; never a bot check).
+otto.de otto.my.onetrust.eu
+# Left off whole: mediamarkt.de's only refusal was challenges.cloudflare.com,
+# Cloudflare's bot check, which a taf never works around.
