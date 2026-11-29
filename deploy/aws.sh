@@ -288,6 +288,38 @@ wsapi() {
   fi
 }
 
+# url_permissions makes sure the public function URL can be called: since late
+# 2025 AWS wants two statements on the function, lambda:InvokeFunctionUrl
+# (url) and lambda:InvokeFunction through the URL (url-invoke). Without the
+# second, every path answers 403. Each missing one is added, a failure says
+# why and stops the deploy (an AWS CLI too old for --invoked-via-function-url
+# among them), and both are read back. A rerun mends a function a past run
+# left without one.
+url_permissions() {
+  local policy sid out
+  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
+  for sid in url url-invoke; do
+    if grep -Eq "\"Sid\" *: *\"$sid\"" <<<"$policy"; then continue; fi
+    local how=(--action lambda:InvokeFunctionUrl --function-url-auth-type NONE)
+    [[ "$sid" == url-invoke ]] && how=(--action lambda:InvokeFunction --invoked-via-function-url)
+    if ! out=$(aws lambda add-permission --function-name "$FN" --statement-id "$sid" --principal '*' "${how[@]}" 2>&1 >/dev/null); then
+      grep -q ResourceConflictException <<<"$out" && continue
+      echo "the function URL's $sid permission couldn't be added: $out" >&2
+      if grep -qi "invoked-via-function-url" <<<"$out"; then
+        echo "this AWS CLI doesn't know --invoked-via-function-url: update it (aws --version), then run again" >&2
+      fi
+      exit 1
+    fi
+  done
+  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text)
+  for sid in url url-invoke; do
+    if ! grep -Eq "\"Sid\" *: *\"$sid\"" <<<"$policy"; then
+      echo "the function URL's $sid permission isn't on $FN after adding it" >&2
+      exit 1
+    fi
+  done
+}
+
 # wsapi_wire points the API's three routes at the function, lets the API (and
 # only it) invoke the function, and deploys stage v1. Run once the function
 # exists.
@@ -466,11 +498,8 @@ up() {
   fi
   if ! aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl >/dev/null 2>&1; then
     aws lambda create-function-url-config --function-name "$FN" --auth-type NONE --query FunctionUrl >/dev/null
-    aws lambda add-permission --function-name "$FN" --statement-id url --action lambda:InvokeFunctionUrl \
-      --principal '*' --function-url-auth-type NONE >/dev/null
-    aws lambda add-permission --function-name "$FN" --statement-id url-invoke --action lambda:InvokeFunction \
-      --principal '*' --invoked-via-function-url >/dev/null 2>&1 || true
   fi
+  url_permissions
   local url; url=$(aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl)
   url=${url%/}
   local ws=""
