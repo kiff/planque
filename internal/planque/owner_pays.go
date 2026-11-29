@@ -39,10 +39,12 @@ const (
 // takes a payment, the same when the saved sign-in couldn't be deleted (it
 // says so, never that it was), and when the page couldn't be checked.
 const (
-	paidDoneWords      = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
-	paidNotForgotWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
-	uncheckedDoneWords = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
-	whyNotForgotEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
+	paidDoneWords       = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
+	paidNotForgotWords  = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
+	paidStillThereWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
+	uncheckedDoneWords  = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
+	whyNotForgotEnded   = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
+	whyStillThereEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
 )
 
 // livePage is the page a live view's session shows now, read without acting;
@@ -128,7 +130,7 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 	if rec.Hand != "" || rec.Paid {
 		return false
 	}
-	if !s.forgetSignIns(ctx, g, site) {
+	if forgot, _ := s.forgetSignIns(ctx, g, site); !forgot {
 		s.dropSignIn(ctx, g)
 		g.event(s.now(), "the owner's view at "+site+" ended at a page that takes a payment: the connection's saved sign-in couldn't be deleted, and nothing from the view was kept")
 		_ = s.saveGrant(ctx, g)
@@ -178,7 +180,11 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 // was and wasn't done.
 func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
 	if _, ok, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil || ok {
-		return whyNotForgotEnded
+		// Still there: "won't start with it" only when the mark holds the next session.
+		if _, marked, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err == nil && marked {
+			return whyNotForgotEnded
+		}
+		return whyStillThereEnded
 	}
 	return "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
 }
@@ -186,21 +192,25 @@ func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
 // forgetSignIns deletes the grant's sealed sign-ins after a page that takes
 // a payment, tried three times, and says so in the log: the read-back that
 // the shop's session is gone. False when it couldn't, which callers say.
-func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) bool {
+// Then the grant is marked so its next session deletes them first, or
+// doesn't start (openBrowserState); held says the mark was written, and only
+// then may the words promise that.
+func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) (forgot, held bool) {
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		if _, _, err = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err == nil {
 			s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
-			return true
+			return true, false
 		}
 	}
 	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
-	// The grant's next session doesn't start with them: it deletes them first,
-	// or doesn't start (openBrowserState). Best effort, as the store just failed.
-	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserForget(g.ID), Ver: 1}, map[string]string{"site": site}, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "browser sign-ins to forget not recorded", slog.String("grant", g.ID), slog.String("err", err.Error()))
+	for attempt := 0; attempt < 3; attempt++ {
+		if err = putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserForget(g.ID), Ver: 1}, map[string]string{"site": site}, store.Cond{}); err == nil {
+			return false, true
+		}
 	}
-	return false
+	s.log().WarnContext(ctx, "browser sign-ins to forget not recorded", slog.String("grant", g.ID), slog.String("err", err.Error()))
+	return false, false
 }
 
 // skBrowserForget marks a grant whose sealed sign-ins a payment page should

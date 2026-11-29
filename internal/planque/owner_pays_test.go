@@ -407,3 +407,59 @@ func TestSignInsAPaymentPageCouldntDeleteNeverStartASession(t *testing.T) {
 		t.Fatal("the mark outlived the delete")
 	}
 }
+
+// failForgetKV refuses to delete a grant's sealed sign-ins and to write the
+// mark that would hold its next session.
+type failForgetKV struct{ store.KV }
+
+func (k failForgetKV) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if strings.HasPrefix(sk, "BROWSER#") {
+		return store.Item{}, false, errors.New("synthetic delete failure")
+	}
+	return k.KV.Delete(ctx, pk, sk)
+}
+
+func (k failForgetKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, "BROWSER_FORGET#") {
+		return errors.New("synthetic write failure")
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// 11. When neither the delete nor the mark can be written, the words never
+// promise the taf won't start with the sign-in: they say it's still there.
+func TestWithNoMarkTheWordsNeverPromiseTheHold(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	e.s.KV = failForgetKV{e.s.KV}
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	st, _, raw := e.view("POST", viewURL+"/frame", nil)
+	if st != 404 || strings.Contains(string(raw), "won't start") || !strings.Contains(string(raw), "disconnect the connection") {
+		t.Fatalf("the frame with neither delete nor mark: %d %s", st, raw)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserForget(g.ID)); ok {
+		t.Fatal("a mark was written")
+	}
+}
+
+// 12. A grant marked to forget isn't finished holding nothing, and a
+// disconnect deletes the mark with the sign-ins.
+func TestAMarkToForgetIsHeldAndDisconnectDeletesIt(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	if err := putDoc(context.Background(), e.kv, store.Item{PK: tenantPK(tenant), SK: skBrowserForget(g.ID), Ver: 1}, map[string]string{"site": "shop.example"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.s.holdsNothing(context.Background(), tenant, g); err != nil || ok {
+		t.Fatalf("holdsNothing with a mark: %v %v", ok, err)
+	}
+	if problems := e.s.dropBrowser(context.Background(), g); len(problems) != 0 {
+		t.Fatalf("dropBrowser: %v", problems)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserForget(g.ID)); ok {
+		t.Fatal("the mark outlived the disconnect")
+	}
+}
