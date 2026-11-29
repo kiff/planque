@@ -211,3 +211,47 @@ func TestASecretFieldSaysItsFilledNeverWhat(t *testing.T) {
 		t.Error("the item page wasn't pictured")
 	}
 }
+
+// A download whose first event comes after the step answered is still
+// handed over: Downloads waits a moment after a step when it knows of none.
+// Without a step, or once it has answered after one, it doesn't wait.
+func TestADownloadHeardOfJustAfterItsStepIsHandedOver(t *testing.T) {
+	dir := t.TempDir()
+	s := &session{dl: &downloads{dir: dir, items: map[string]*download{}}}
+	ctx := context.Background()
+	event := func(method, params string) {
+		s.followDownload(cdpMessage{Method: method, Params: []byte(params)})
+	}
+
+	// No step: nothing to wait for.
+	start := time.Now()
+	if list, err := s.Downloads(ctx); err != nil || len(list) != 0 || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("with no step: %v %v after %v", list, err, time.Since(start))
+	}
+
+	// The step ran; the browser hears of the file 300 ms later.
+	s.dl.stepped()
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_ = os.WriteFile(filepath.Join(dir, "g-1"), []byte("date,amount\n2026-11-01,12.50\n"), 0o600)
+		event("Browser.downloadWillBegin", `{"guid":"g-1","suggestedFilename":"export.csv"}`)
+		event("Browser.downloadProgress", `{"guid":"g-1","receivedBytes":29,"totalBytes":29,"state":"completed"}`)
+	}()
+	list, err := s.Downloads(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "export.csv" || list[0].Type != browser.TypeCSV {
+		t.Fatalf("the late download: %+v %v", list, err)
+	}
+
+	// Answered once after that step: the next ask doesn't wait again.
+	start = time.Now()
+	if list, _ := s.Downloads(ctx); len(list) != 0 || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("a second ask: %v after %v", list, time.Since(start))
+	}
+
+	// A step that starts no download costs at most the grace.
+	s.dl.stepped()
+	start = time.Now()
+	if list, _ := s.Downloads(ctx); len(list) != 0 || time.Since(start) > downloadStartGrace+500*time.Millisecond {
+		t.Fatalf("a step with no download: %v after %v", list, time.Since(start))
+	}
+}

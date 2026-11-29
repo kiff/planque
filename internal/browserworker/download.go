@@ -24,6 +24,20 @@ type downloads struct {
 	dir   string
 	items map[string]*download
 	order []string
+	// stepAt is when the session's last step ran, zero once Downloads has
+	// answered after it: a download a step started may not have been heard
+	// of yet.
+	stepAt time.Time
+}
+
+// stepped notes that a step ran. A nil downloads (downloads off) ignores it.
+func (d *downloads) stepped() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.stepAt = time.Now()
+	d.mu.Unlock()
 }
 
 type download struct {
@@ -46,6 +60,13 @@ func (d *downloads) item(guid string) *download {
 
 // downloadWait bounds how long Downloads waits for a file still arriving.
 var downloadWait = 5 * time.Second
+
+// downloadStartGrace is how long after a step Downloads waits to hear of a
+// download when it knows of none: the browser's first event for a file a
+// click asked for comes after the click's step has answered (its response
+// headers first), so asking at once found nothing, and the file was lost to
+// the next ask (the 29 Nov flaky test).
+var downloadStartGrace = 1500 * time.Millisecond
 
 var guidRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
@@ -126,8 +147,10 @@ func (s *session) Downloads(ctx context.Context) ([]browser.Download, error) {
 		for _, d := range s.dl.items {
 			arriving = arriving || d.state == "inProgress" && !d.tooLarge
 		}
+		// None heard of yet, just after a step: one may be about to begin.
+		starting := len(s.dl.items) == 0 && !s.dl.stepAt.IsZero() && time.Since(s.dl.stepAt) < downloadStartGrace
 		s.dl.mu.Unlock()
-		if !arriving || time.Now().After(deadline) {
+		if !arriving && !starting || time.Now().After(deadline) {
 			break
 		}
 		select {
@@ -138,6 +161,7 @@ func (s *session) Downloads(ctx context.Context) ([]browser.Download, error) {
 	}
 	s.dl.mu.Lock()
 	defer s.dl.mu.Unlock()
+	s.dl.stepAt = time.Time{}
 	out := []browser.Download{}
 	for _, guid := range s.dl.order {
 		d := s.dl.items[guid]
