@@ -48,6 +48,9 @@ func (a *Agent) userAgent(own string) string {
 	return own + " " + a.Token + " (+" + a.Signer.Agent + ")"
 }
 
+// maxCrawlDelay caps a site's crawl-delay when the agent sets none.
+const maxCrawlDelay = 10 * time.Second
+
 func (a *Agent) gap(delay time.Duration) time.Duration {
 	gap := a.MinGap
 	if gap == 0 {
@@ -55,7 +58,7 @@ func (a *Agent) gap(delay time.Duration) time.Duration {
 	}
 	most := a.MaxDelay
 	if most == 0 {
-		most = 10 * time.Second
+		most = maxCrawlDelay
 	}
 	return max(gap, min(delay, most))
 }
@@ -106,11 +109,19 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		return
 	}
 	if p.ResourceType == "Document" {
-		if !s.robotsAllow(ctx, u) {
+		switch s.robotsAllow(ctx, u) {
+		case robotsRefuse:
 			s.blocked.Add(1)
 			s.robotsRefused.Store(true)
 			s.log().Info("robots.txt refused a page", slog.String("host", u.Hostname()), slog.String("method", p.Request.Method))
-			_ = s.c.call(ctx, sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+			return
+		case robotsBusy:
+			// The site's spacing didn't come round within the call's time: said as
+			// a pause to wait for, never as a robots.txt refusal.
+			s.paceBusy.Store(true)
+			s.log().Info("a page waited past its call's time for the site's spacing", slog.String("host", u.Hostname()))
+			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 			return
 		}
 	}
@@ -186,11 +197,21 @@ type hostRobots struct {
 	last time.Time
 }
 
+// What robotsAllow answers: the page may go on, robots.txt refuses it, or
+// the host's spacing didn't come round before the call's time ran out.
+type robotsAnswer int
+
+const (
+	robotsGo robotsAnswer = iota
+	robotsRefuse
+	robotsBusy
+)
+
 // robotsAllow reads u's host's robots.txt once for the session, says
 // whether it allows u, and when it does, waits until the host's spacing
 // (its crawl-delay, at least the agent's MinGap) has passed since the last
 // page opened there.
-func (s *session) robotsAllow(ctx context.Context, u *url.URL) bool {
+func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 	host := webbotauth.Authority(u.Scheme, u.Host)
 	s.robotsMu.Lock()
 	if s.robots == nil {
@@ -211,7 +232,7 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) bool {
 		path += "?" + u.RawQuery
 	}
 	if h.none || !h.rules.allows(path) {
-		return false
+		return robotsRefuse
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -219,11 +240,11 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) bool {
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
-			return false
+			return robotsBusy
 		}
 	}
 	h.last = time.Now()
-	return true
+	return robotsGo
 }
 
 // fetchRobots reads a host's robots.txt through the session's own proxy (so
@@ -280,6 +301,14 @@ func (s *session) robotsClient() *http.Client {
 		s.robotsHTTP = &http.Client{Transport: tr, Timeout: robotsWait, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("robots.txt redirected too often")
+			}
+			// The client carries the first request's headers on: a signature is
+			// for its own authority, so a redirect to another host is signed
+			// anew for that host, never handed the first one's.
+			if r.URL.Host != via[len(via)-1].URL.Host {
+				for k, v := range s.agent.Signer.Request(webbotauth.Authority(r.URL.Scheme, r.URL.Host)) {
+					r.Header.Set(k, v)
+				}
 			}
 			return nil
 		}}

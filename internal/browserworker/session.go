@@ -223,6 +223,7 @@ type session struct {
 	robots        map[string]*hostRobots
 	robotsHTTP    *http.Client
 	robotsRefused atomic.Bool
+	paceBusy      atomic.Bool
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -431,6 +432,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if nav.ErrorText != "" {
 		if s.robotsRefused.Swap(false) {
 			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
+		}
+		if s.paceBusy.Swap(false) {
+			return browser.Page{}, errors.New("the page couldn't be opened yet: the site asks for a pause between pages; open it again in a few seconds")
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}

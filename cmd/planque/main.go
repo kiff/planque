@@ -354,9 +354,21 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	}
 	// The hosted browser's agent identity (Web Bot Auth): planque serves its
 	// key directory; the worker signs with the same keys.
-	agent, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), os.Getenv("PLANQUE_AGENT_KEYS"))
-	if err != nil {
-		return nil, err
+	// The key is read by reference, at start (PLANQUE_AGENT_KEYS_SECRET's
+	// "keys"), never from planque's own environment. A key that can't be
+	// read leaves the directory off and says so: the worker signs either way.
+	agentOrigin, agentRef := strings.TrimSpace(os.Getenv("PLANQUE_AGENT_ORIGIN")), strings.TrimSpace(os.Getenv("PLANQUE_AGENT_KEYS_SECRET"))
+	if (agentOrigin == "") != (agentRef == "") {
+		return nil, errors.New("PLANQUE_AGENT_ORIGIN and PLANQUE_AGENT_KEYS_SECRET go together: the agent's https origin, and the secret holding its keys")
+	}
+	var agent *webbotauth.Signer
+	if agentRef != "" {
+		keys, kerr := own(agentRef, "keys")(context.Background())
+		if kerr != nil {
+			slog.Error("the agent's keys couldn't be read: its key directory stays off")
+		} else if agent, err = webbotauth.FromSettings(agentOrigin, keys); err != nil {
+			return nil, err
+		}
 	}
 	neverUse, err := planque.NeverUseFrom(os.Getenv("PLANQUE_NEVER_USE"))
 	if err != nil {

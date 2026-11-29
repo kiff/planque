@@ -5,10 +5,10 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
-- **The hosted browser says who it is (Web Bot Auth).** With `PLANQUE_AGENT_ORIGIN` and `PLANQUE_AGENT_KEYS` set on the worker and on planque:
+- **The hosted browser says who it is (Web Bot Auth).** With `PLANQUE_AGENT_ORIGIN` set on the worker and on planque, and the keys in one secret (the worker gets them through its task's secrets as `PLANQUE_AGENT_KEYS`; planque reads them by reference, `PLANQUE_AGENT_KEYS_SECRET`, so no key is in a function's environment):
   - each request a session lets through is signed (RFC 9421, Ed25519, `tag="web-bot-auth"`), by the worker, outside Chromium, in the pause that lets it go on; a refused request is never signed;
   - the User-Agent is Chromium's own plus `KIFF-agent/1 (+<origin>)`, given at launch so the client hints stay true;
-  - robots.txt (the `KIFF-agent` group, else `*`) is obeyed for every page, with its crawl-delay (at most 10 s, at least 1 s between pages on a host); a robots.txt that can't be read refuses that host for the session (RFC 9309);
+  - robots.txt (the `KIFF-agent` group, else `*`) is obeyed for every page, with its crawl-delay (at most 10 s, at least 1 s between pages on a host); a robots.txt that can't be read refuses that host for the session (RFC 9309); a spacing that outlasts a call is said as a pause, never as a refusal; a robots.txt redirect to another host is signed for that host;
   - planque serves the signed key directory at `/.well-known/http-message-signatures-directory`.
   
   The worker image gains real fonts (Noto, CJK, colour emoji). Nothing about the browser is disguised, and a test scans the worker for any override of what it reports about itself. Unset, nothing changes.

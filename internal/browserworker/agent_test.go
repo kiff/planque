@@ -226,3 +226,51 @@ func TestTheAgentsUserAgentKeepsTheBrowsersOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A robots.txt that redirects to another host: that host gets a signature
+// made for its own authority, never the first host's.
+func TestARobotsRedirectToAnotherHostIsSignedForThatHost(t *testing.T) {
+	w, k := agentWorker(t)
+	other := agentShop(t, "User-agent: *\nAllow: /\n")
+	s := agentShop(t, "")
+	s.RobotsRedirect = other.URL + "/robots.txt"
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	if _, err := sess.Open(ctx, s.URL+"/item/pen"); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	got := other.Seen("/robots.txt")
+	if len(got) != 1 {
+		t.Fatalf("the redirect's host was asked %d times", len(got))
+	}
+	if !verifies(t, got[0], strings.TrimPrefix(other.URL, "http://"), k) {
+		t.Fatalf("the other host's request isn't signed for its own authority: %v", got[0])
+	}
+	if verifies(t, got[0], strings.TrimPrefix(s.URL, "http://"), k) {
+		t.Fatal("the other host got the first host's signature")
+	}
+}
+
+// A page whose host's spacing doesn't come round within the call's time is
+// said as busy, never as a robots.txt refusal.
+func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
+	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
+	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
+	u, _ := url.Parse("https://shop.example/a")
+	h := &hostRobots{rules: robotsRules{delay: 5 * time.Second}, last: time.Now()}
+	h.once.Do(func() {})
+	s.robots = map[string]*hostRobots{"shop.example": h}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if got := s.robotsAllow(ctx, u); got != robotsBusy {
+		t.Fatalf("a spacing past the call's time: %v, want busy", got)
+	}
+	h.rules.disallow = []string{"/a"}
+	if got := s.robotsAllow(context.Background(), u); got != robotsRefuse {
+		t.Fatalf("a disallowed page: %v, want refuse", got)
+	}
+}

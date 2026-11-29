@@ -38,10 +38,11 @@ type Shop struct {
 	// Robots is the shop's robots.txt (none when empty: 404), and
 	// RobotsStatus another answer for it (a 503, say). Seen records each
 	// request's headers by path, for the agent's signature.
-	Robots       string
-	RobotsStatus int
-	seenMu       sync.Mutex
-	seen         map[string][]http.Header
+	Robots         string
+	RobotsStatus   int
+	RobotsRedirect string // where /robots.txt redirects, when set
+	seenMu         sync.Mutex
+	seen           map[string][]http.Header
 }
 
 // Seen is the headers of each request to path, in order.
@@ -118,6 +119,8 @@ func (s *Shop) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case s.RobotsRedirect != "":
+			http.Redirect(w, r, s.RobotsRedirect, http.StatusFound)
 		case s.RobotsStatus != 0:
 			w.WriteHeader(s.RobotsStatus)
 		case s.Robots == "":

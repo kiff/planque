@@ -608,10 +608,19 @@ seals. planque reaches it over its API with a shared key
 key's SHA-256, `PLANQUE_WORKER_KEY_SHA256`), on a private address. An
 installation with neither lists no browser and takes no browser grant.
 
-**The worker says who it is (Web Bot Auth).** With `PLANQUE_AGENT_ORIGIN`
-(the agent's https origin, such as `https://agent.example`) and
-`PLANQUE_AGENT_KEYS` (a secret: Ed25519 seeds in base64url, comma-separated,
-the signing key first) set on the worker and on planque:
+**The worker says who it is (Web Bot Auth).** It's on with
+`PLANQUE_AGENT_ORIGIN` (the agent's https origin, such as
+`https://agent.example`) set on the worker and on planque, and the keys:
+Ed25519 seeds in base64url, comma-separated, the signing key first, kept in one
+secret as `{"keys": "<seeds>"}`.
+- The worker gets them as `PLANQUE_AGENT_KEYS` through its task's secrets,
+  never in its task definition.
+- planque reads them at start by reference (`PLANQUE_AGENT_KEYS_SECRET`, the
+  secret's ARN, with `GetSecretValue` on that one secret), so the key is in no
+  function's environment. If it can't read them, it serves no directory and
+  says so.
+
+Then:
 
 - **Each request a session lets through is signed** (HTTP Message
   Signatures, RFC 9421). The headers are `Signature-Agent:
@@ -637,11 +646,19 @@ the signing key first) set on the worker and on planque:
     or no answer) refuses the host's pages for the session.
   - Pages on one host are spaced by its `Crawl-delay` (at most 10 s), and by
     at least a second.
+  - A page whose spacing doesn't come round within its call's time is said as
+    a pause to wait for ("open it again in a few seconds"), never as a
+    robots.txt refusal.
+  - A robots.txt that redirects to another host is signed anew for that host,
+    never handed the first host's signature.
 - **planque serves the key directory** at
   `/.well-known/http-message-signatures-directory` (on the agent's origin,
   pointed at planque): a JWKS of the public keys only, typed
   `application/http-message-signatures-directory+json`. Each key signs it
   over the request's own `@authority` (`tag="http-message-signatures-directory"`).
+- **Before registering,** a Web Bot Auth test endpoint should answer 401:
+  well-formed, but the key unknown or the message not verified. 400 means
+  malformed.
 - **To rotate:** list the new key second (it's published), then move it first
   (it signs), then drop the old one.
 
