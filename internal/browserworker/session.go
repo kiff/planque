@@ -128,6 +128,14 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	id := fmt.Sprintf("s%d_%s", l.seq, rand.Text())
 	l.open[id] = nil // the slot is taken while the browser starts
 	l.mu.Unlock()
+	assets, err := pageHosts(start.PageHosts, start.Sites)
+	if err != nil {
+		l.forget(id)
+		return nil, err
+	}
+	// The browser's proxy reaches the session's sites only, never a page
+	// host: a page's asset from one is fetched by the worker itself
+	// (assets.go), so nothing the browser sends reaches a page host.
 	p := &Proxy{Sites: start.Sites, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger}
 	if l.Resolve != nil {
 		p.Resolve = l.Resolve
@@ -143,7 +151,13 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		l.forget(id)
 		return nil, err
 	}
-	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript}
+	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites}
+	if len(assets) > 0 && !health {
+		if err := s.startAssetFetch(l); err != nil {
+			s.end()
+			return nil, err
+		}
+	}
 	if s.wait == 0 {
 		s.wait = 20 * time.Second
 	}
@@ -175,6 +189,11 @@ type session struct {
 	health      bool
 	noDocScript bool
 	blocked     atomic.Int64
+	// assets are the session's page hosts (assets.go), and sites its sites:
+	// a request to an asset host goes on only as a page's asset.
+	assets []string
+	sites  []string
+	fetch  *assetFetch
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -252,6 +271,10 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 		if err := s.c.call(ctx, s.sid, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil); err != nil {
 			return err
 		}
+	} else if len(s.assets) > 0 {
+		if err := s.holdAssets(ctx); err != nil {
+			return err
+		}
 	}
 	s.c.handle(s.armChild)
 	if err := s.c.call(ctx, s.sid, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil); err != nil {
@@ -313,6 +336,9 @@ func (s *session) armChild(m cdpMessage) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if s.health && !s.readOnlyTarget(ctx, p) {
+		return
+	}
+	if !s.health && len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
 		return
 	}
 	armTarget(ctx, s.c, p, s.log())
@@ -568,6 +594,9 @@ func (s *session) end() {
 	s.closed = true
 	s.c.stop()
 	s.proxy.Close()
+	if s.fetch != nil {
+		s.fetch.close()
+	}
 	if s.owner != nil {
 		s.owner.forget(s.id)
 	}

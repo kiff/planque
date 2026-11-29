@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nSchválené operace jsou zkontrolované definice z %s.",
 		AnySiteF:            "%[1]s smí používat weby, v prohlížeči, který planque spouští jen pro něj. Libovolný veřejný web; mezi voláními se nic neuchovává, kromě přihlášení, které uděláte sami.\n\n%[1]s smí:\n",
 		TheseSitesF:         "%[1]s smí používat tyto weby, v prohlížeči, který planque spouští jen pro něj: %[2]s. Žádný jiný web; mezi voláními se nic neuchovává, kromě přihlášení, které uděláte sami.\n\n%[1]s smí:\n",
+		PageHostsF:          "\nStránky těchto webů načítají soubory také z: %s (obrázky, skripty, styly, písma, média a vlastní načítání stránky). Odtud se berou jen soubory: žádná stránka se tam neotevírá, žádný formulář se neodesílá a nic se na ně nenahrává.\n",
 		BrowserFills:        "vyplňuje formuláře a kliká, jen v mezích Card tafu; nikdy platba, heslo, číslo karty ani kód",
 		BrowserPaysF:        "platí objednávku jen v %s, s celkovou částkou přečtenou ze stránky, pokaždé zadrženou k vašemu schválení",
 		BrowserTail:         "\nKdyž web vyžaduje přihlášení, přihlásíte se sami, na telefonu; taf nikdy nevidí heslo, číslo karty, kód ani cookie. Každé volání se posílá jen s povolením KIFF pro právě toto volání. Odpojit se můžete kdykoli, čímž se uchovaná přihlášení smažou.",

@@ -625,12 +625,46 @@ worker), checked at most once a minute. planque's deploy reads that and fails
 when the worker isn't current, so the worker is redeployed from that commit;
 planque's own code stays live. The worker logs every request it refuses (a
 key that doesn't match, a body it can't read, naming the field, a full
-worker), and planque sends `downloads` only when it's on, so an older worker
-still serves every other call.
+worker), and planque sends `downloads` only when it's on, and `page_hosts` only
+to a worker of contract 3, so an older worker still serves every other call.
+
+**Page hosts.** A site's pages often load their assets from another host: a
+shop's image CDN, its consent provider. The hosted browser reaches a grant's
+sites only, so such a page loaded empty (Otto's search, 29 Nov).
+`internal/planque/page_hosts.txt` is the reviewed list, by site: exact hosts
+taken from the worker's own refusals on that site's pages, a shop's asset CDN
+and its consent provider only. The list refuses a public suffix, a shared host
+or a parent of one, the site's own names, and every bot check or captcha host
+(`botCheckHosts`: none is ever worked around); analytics and ads stay off by
+review. A hosted grant's request carries its sites' entries (`page_hosts`), set
+by planque when it's asked, never by the ask, so the phone signs them, and the
+owner's words name each one after the tools ("Pages on these sites also load
+files from: … Only files are fetched there: no page is opened there, no form
+is sent, and nothing is uploaded to them."). A session gets those the owner
+approved that the list still gives: a host taken off the list stops at once,
+and a grant approved before its site had an entry gets none until it's
+approved again. The owner's Chrome takes none; it loads pages as the owner
+does. The browser never reaches a page host: its proxy passes the session's
+sites only, so a WebSocket, an event stream, a worker's request or anything
+else the browser sends to one is refused at CONNECT. An asset request the
+browser pauses (`Fetch`) to a page host, a GET or HEAD of an image, script,
+style, font, media, text track or the page's own read (fetch, XHR; never an
+event stream), is fetched by the worker itself (`browserworker/assets.go`):
+with no cookie, no body, no authorization and no referrer, only the headers a
+CDN needs (`assetHeaders`), through a proxy of its own that reaches the page
+hosts by public address only, capped at 8 MB and 15 seconds each, 8 at once
+(64 waiting) and 64 MB per session, failing past any of them, following a
+redirect only to a page host, and handed to the page (`Fetch.fulfillRequest`)
+with any `Set-Cookie` dropped. A page, a frame, a form post, a beacon or
+anything else to a page host is failed and logged (`page host refused`). So
+only the worker's own GET or HEAD ever reaches a page host: never a page, a
+navigation, an act, a pay or anything posted. planque sends `page_hosts` only
+to a worker known to take them (contract 3); one whose contract can't be read
+gets none.
 
 ```
 GET    /contract                                       → {contract}
-POST   /sessions                 {grant, state, sites, downloads?} → {session}
+POST   /sessions                 {grant, state, sites, downloads?, page_hosts?} → {session}
 POST   /sessions/{id}/open       {url}                 → {page}
 POST   /sessions/{id}/step       {step}                → {page}
 POST   /sessions/{id}/screenshot                       → {png}

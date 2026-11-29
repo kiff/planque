@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nOperațiunile aprobate sunt definițiile revizuite de la %s.",
 		AnySiteF:            "%[1]s poate folosi site-uri web, într-un browser pe care planque îl rulează doar pentru el. Orice site public; nu se păstrează nimic între apeluri, în afară de o conectare făcută de dvs. înșivă.\n\n%[1]s poate:\n",
 		TheseSitesF:         "%[1]s poate folosi aceste site-uri, într-un browser pe care planque îl rulează doar pentru el: %[2]s. Niciun alt site; nu se păstrează nimic între apeluri, în afară de o conectare făcută de dvs. înșivă.\n\n%[1]s poate:\n",
+		PageHostsF:          "\nPaginile acestor site-uri încarcă fișiere și de la: %s (imagini, scripturi, stiluri, fonturi, media și citirile proprii ale paginii). De acolo se preiau doar fișiere: acolo nu se deschide nicio pagină, nu se trimite niciun formular și nu li se încarcă nimic.\n",
 		BrowserFills:        "completează formulare și face clic, doar în limitele Cardului taf-ului; niciodată o plată, o parolă, un număr de card sau un cod",
 		BrowserPaysF:        "plătește o comandă în %s doar, cu totalul citit din pagină, reținută pentru aprobarea dvs. de fiecare dată",
 		BrowserTail:         "\nCând un site cere o conectare, vă conectați dvs. înșivă, pe telefon; taful nu vede niciodată o parolă, un număr de card, un cod sau un cookie. Fiecare apel este trimis doar cu autorizarea KIFF pentru exact acel apel. Vă puteți deconecta oricând, ceea ce șterge conectările păstrate.",

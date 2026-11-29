@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nA jóváhagyott műveletek az ellenőrzött definíciók innen: %s.",
 		AnySiteF:            "%[1]s weboldalakat használhat, egy böngészőben, amelyet a planque csak neki futtat. Bármely nyilvános oldalt; hívások között semmi nem marad meg, kivéve a magad végzett bejelentkezést.\n\n%[1]s megteheti:\n",
 		TheseSitesF:         "%[1]s ezeket az oldalakat használhatja, egy böngészőben, amelyet a planque csak neki futtat: %[2]s. Más oldalt nem; hívások között semmi nem marad meg, kivéve a magad végzett bejelentkezést.\n\n%[1]s megteheti:\n",
+		PageHostsF:          "\nEzeknek a webhelyeknek az oldalai innen is töltenek be fájlokat: %s (képek, szkriptek, stílusok, betűtípusok, média és az oldal saját lekérései). Onnan csak fájlok jönnek: ott nem nyílik meg oldal, nem küldünk el űrlapot, és semmit nem töltünk fel hozzájuk.\n",
 		BrowserFills:        "űrlapokat tölt ki és kattint, csak a taf Cardján belül; soha fizetést, jelszót, kártyaszámot vagy kódot",
 		BrowserPaysF:        "csak itt fizet ki egy rendelést: %s, az oldalról leolvasott végösszeggel, minden alkalommal a jóváhagyásodra visszatartva",
 		BrowserTail:         "\nHa egy oldal bejelentkezést kér, magad jelentkezel be, a telefonodon; a taf soha nem lát jelszót, kártyaszámot, kódot vagy sütit. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot, ami törli a megőrzött bejelentkezéseket.",

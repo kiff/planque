@@ -93,6 +93,7 @@ func init() {
 		ReviewedFromF:       "\nPatvirtintos operacijos yra peržiūrėti apibrėžimai iš %s.",
 		AnySiteF:            "%[1]s gali naudoti svetaines naršyklėje, kurią planque paleidžia tik jam. Bet kuri vieša svetainė; tarp iškvietimų niekas neišsaugoma, išskyrus prisijungimą, kurį atliekate patys.\n\n%[1]s gali:\n",
 		TheseSitesF:         "%[1]s gali naudoti šias svetaines naršyklėje, kurią planque paleidžia tik jam: %[2]s. Jokios kitos svetainės; tarp iškvietimų niekas neišsaugoma, išskyrus prisijungimą, kurį atliekate patys.\n\n%[1]s gali:\n",
+		PageHostsF:          "\nŠių svetainių puslapiai failus įkelia ir iš: %s (paveikslėliai, scenarijai, stiliai, šriftai, medija ir paties puslapio užklausos). Iš ten imami tik failai: ten neatidaromas joks puslapis, nesiunčiama jokia forma ir į juos nieko neįkeliama.\n",
 		BrowserFills:        "pildo formas ir spusteli, tik taf Card ribose; niekada mokėjimo, slaptažodžio, kortelės numerio ar kodo",
 		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui",
 		BrowserTail:         "\nKai svetainė reikalauja prisijungti, prisijungiate patys, telefone; taf niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada, tai ištrina išsaugotus prisijungimus.",

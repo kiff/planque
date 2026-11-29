@@ -274,6 +274,13 @@ type Start struct {
 	// Downloads lets the session's pages give files (Downloader): saved,
 	// never opened, typed and capped. Off, downloads are denied.
 	Downloads bool
+	// PageHosts are hosts a listed site's pages load their assets from (a
+	// shop's image CDN, its consent provider): reached only for a page's
+	// images, scripts, styles, fonts and reads (GET or HEAD), never as a
+	// page, a frame, a form post or anything sent. Exact hosts, no
+	// subdomains. planque gives them only from its reviewed list, as the
+	// owner approved them.
+	PageHosts []string
 }
 
 // A sign-in health check opens one fixed page of a site with the grant's
