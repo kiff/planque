@@ -2,6 +2,8 @@ package planque
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +17,8 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
 // cardStripe is a fake Stripe Issuing: it makes, lists and cancels cards and
@@ -206,5 +210,58 @@ func TestNoCardsWithoutAnIssuingConnection(t *testing.T) {
 	}
 	if n, err := e.s.sweepCards(context.Background()); n != 0 || err != nil {
 		t.Fatalf("swept %d, %v", n, err)
+	}
+}
+
+// KIFF's gateway asks for a case's card on the grant's relay
+// (planque/issue_card): with the relay's transport credential and KIFF's
+// permit for exactly that case; anything else makes no card. It's no tool.
+func TestACardOnTheRelay(t *testing.T) {
+	e := newEnv(t)
+	f := withCards(t, e)
+	ctx := context.Background()
+	sum := sha256.Sum256([]byte("relay-cred"))
+	g := Grant{ID: "g1", Tenant: tenant, Status: StatusConnected, Transport: hex.EncodeToString(sum[:])}
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: 1}, g, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	c := purchaseCaseArgs("approved", time.Now().Add(10*time.Minute))
+	call := func(cred, token string, args []byte) map[string]any {
+		req := httptest.NewRequest(http.MethodPost, "/mcp/"+tenant+"/g1", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"planque/issue_card","params":`+string(args)+`}`))
+		if cred != "" {
+			req.Header.Set("Authorization", "Bearer "+cred)
+		}
+		if token != "" {
+			req.Header.Set(permit.Header, token)
+		}
+		rec := httptest.NewRecorder()
+		e.s.Handler().ServeHTTP(rec, req)
+		out := map[string]any{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		out["status"] = float64(rec.Code)
+		return out
+	}
+	good := e.kiff.Mint(fakes.Permit{Audience: e.s.cardsAudience(), Tenant: tenant, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_card", Args: c})
+	if out := call("", good, c); out["status"] != float64(401) || len(f.cards) != 0 {
+		t.Fatalf("no transport credential: %v", out)
+	}
+	relay := e.kiff.Mint(fakes.Permit{Audience: e.s.BaseURL + "/mcp/" + tenant + "/g1", Tenant: tenant, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_card", Args: c})
+	for name, tok := range map[string]string{"no permit": "", "the relay's audience": relay} {
+		if out := call("relay-cred", tok, c); out["error"] == nil || len(f.cards) != 0 {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	other := purchaseCaseArgs("approved", time.Now().Add(9*time.Minute))
+	if out := call("relay-cred", good, other); out["error"] == nil || len(f.cards) != 0 {
+		t.Errorf("other arguments than the permit's: %v", out)
+	}
+	out := call("relay-cred", good, c)
+	res, _ := out["result"].(map[string]any)
+	if res == nil || !strings.HasPrefix(res["card_id"].(string), "ic_") || len(f.cards) != 1 {
+		t.Fatalf("the case's card: %v", out)
+	}
+	tools := relayCall(t, e.s.Handler(), tenant, "g1", "relay-cred", "tools/list", `{}`)
+	if b, _ := json.Marshal(tools); strings.Contains(string(b), "issue_card") {
+		t.Errorf("tools/list names it: %s", b)
 	}
 }
