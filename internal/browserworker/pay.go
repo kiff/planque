@@ -54,6 +54,9 @@ type PayWorker struct {
 	Map        map[string]string
 	Resolve    func(ctx context.Context, host string) ([]netip.Addr, error)
 	Logger     *slog.Logger
+	// Upstream, in planque-pay, is the pay proxy the browser's own proxy
+	// goes out through (Proxy.Upstream).
+	Upstream string
 	// Wait bounds each page load; 0 is 20 s.
 	Wait time.Duration
 
@@ -190,7 +193,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 		return notOrdered(fmt.Errorf("an earlier payment's profile couldn't be deleted: %w", err))
 	}
 
-	p := &Proxy{Sites: sites, AllowLocal: w.AllowLocal, Map: w.Map, Logger: w.Logger, Resolve: w.Resolve}
+	p := &Proxy{Sites: sites, Exact: true, Upstream: w.Upstream, AllowLocal: w.AllowLocal, Map: w.Map, Logger: w.Logger, Resolve: w.Resolve}
 	addr, err := p.Start()
 	if err != nil {
 		return notOrdered(err)

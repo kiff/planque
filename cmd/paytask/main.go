@@ -10,6 +10,8 @@
 //	PLANQUE_BROWSER_PAY_SITES  the test shops it fills at, exact hosts only
 //	PAY_STRIPE_SECRET     the secret holding its own Stripe test key ("key")
 //	PAY_DEADLINE          how long the payment may run (default 4m)
+//	PAY_PROXY             the pay proxy, host:port: the browser's way out (its
+//	                      Go calls take HTTPS_PROXY, set to the same proxy)
 package main
 
 import (
@@ -50,6 +52,10 @@ func run(log *slog.Logger) error {
 	if len(sites) == 0 {
 		return errors.New("no test shop listed: planque-pay fills nowhere")
 	}
+	upstream := strings.TrimSpace(os.Getenv("PAY_PROXY"))
+	if upstream == "" {
+		return errors.New("PAY_PROXY is required: the browser goes out through the pay proxy only")
+	}
 	deadline := 4 * time.Minute
 	if d, err := time.ParseDuration(os.Getenv("PAY_DEADLINE")); err == nil && d > 0 && d <= 10*time.Minute {
 		deadline = d
@@ -74,7 +80,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	planque := &paytask.Planque{URL: payURL, Region: region, Creds: creds, HTTP: hc}
-	worker := &browserworker.PayWorker{Mode: cardfill.Test, Sites: func(h string) bool { return sites[h] }, Logger: log}
+	worker := &browserworker.PayWorker{Mode: cardfill.Test, Sites: func(h string) bool { return sites[h] }, Upstream: upstream, Logger: log}
 
 	res, err := paytask.Run(ctx, paytask.Steps{
 		Claim: func(ctx context.Context) (paytaskAssignment, string, error) { return planque.Claim(ctx, assignment) },
