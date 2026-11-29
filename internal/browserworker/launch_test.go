@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"image/jpeg"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -277,5 +279,52 @@ func TestWorkerTapLandsWhereTheFrameSays(t *testing.T) {
 	}
 	if ev.Result.Value != "ana@example.com|user" {
 		t.Errorf("after a tap on the email field and typing: %q", ev.Result.Value)
+	}
+}
+
+// The browser never reaches for a system keychain or keyring: on a Mac its
+// login keychain would show a password prompt to whoever is at it. Both
+// kinds of Chromium get the flags.
+func TestLaunchArgsUseNoSystemKeychain(t *testing.T) {
+	for _, path := range []string{"/usr/bin/chromium-headless-shell", "/usr/bin/chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium"} {
+		args := launchArgs(path, "/tmp/profile", "127.0.0.1:9999")
+		for _, want := range []string{"--use-mock-keychain", "--password-store=basic"} {
+			if !slices.Contains(args, want) {
+				t.Errorf("%s isn't launched with %s: %v", path, want, args)
+			}
+		}
+		if args[len(args)-1] != "about:blank" {
+			t.Errorf("%s: the first page isn't last: %v", path, args)
+		}
+	}
+}
+
+// A browse session's profile starts with its password manager off, so the
+// browser never offers to save what a sign-in form was given.
+func TestABrowseSessionsPasswordManagerIsOff(t *testing.T) {
+	path, err := chromePath("")
+	if err != nil {
+		t.Skip(err)
+	}
+	c, err := launch(context.Background(), path, "127.0.0.1:9", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.stop()
+	raw, err := os.ReadFile(filepath.Join(c.dir, "Default", "Preferences"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Credentials *bool `json:"credentials_enable_service"`
+		Profile     struct {
+			PasswordManager *bool `json:"password_manager_enabled"`
+		} `json:"profile"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Credentials == nil || *p.Credentials || p.Profile.PasswordManager == nil || *p.Profile.PasswordManager {
+		t.Fatalf("the profile's password settings: %s", raw)
 	}
 }

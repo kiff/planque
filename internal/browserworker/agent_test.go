@@ -508,10 +508,14 @@ func TestTheWorkerForgetsSitesIdleForAnHour(t *testing.T) {
 		"busy.example":   {sem: make(chan struct{}, 1), read: old, last: old},
 	}
 	l.pace["busy.example"].sem <- struct{}{} // in use
+	idle := l.pace["idle.example"]
 	s := &session{owner: l}
 	_ = s.hostFor("new.example")
-	if _, ok := l.pace["idle.example"]; ok {
-		t.Error("an idle site was kept")
+	if _, ok := l.pace["idle.example"]; ok || !idle.gone {
+		t.Errorf("an idle site was kept, or not marked dropped (gone %v)", idle.gone)
+	}
+	if l.pace["recent.example"].gone || l.pace["busy.example"].gone {
+		t.Error("a kept site was marked dropped")
 	}
 	for _, h := range []string{"recent.example", "busy.example", "new.example"} {
 		if _, ok := l.pace[h]; !ok {
@@ -523,5 +527,56 @@ func TestTheWorkerForgetsSitesIdleForAnHour(t *testing.T) {
 	_ = s.hostFor("new.example")
 	if _, ok := l.pace["idle2.example"]; !ok {
 		t.Error("swept again within robotsKept")
+	}
+}
+
+// A call that found a host's entry just before the sweep dropped it goes
+// back to the map once it holds the lock, so its page and the next one on
+// that host are spaced on one entry, not two.
+func TestACallBehindTheSweepTakesTheHostsCurrentEntry(t *testing.T) {
+	l := &Local{}
+	old := time.Now().Add(-2 * robotsKept)
+	h1 := &hostRobots{sem: make(chan struct{}, 1), read: old, last: old}
+	l.pace = map[string]*hostRobots{"https://site.example": h1}
+	h1.sem <- struct{}{} // held, so the call waits on it
+	s := &session{owner: l}
+	got := make(chan *hostRobots, 1)
+	go func() {
+		h, ok := s.lockHost(context.Background(), "https://site.example")
+		if !ok {
+			h = nil
+		}
+		got <- h
+	}()
+	// The call has its entry once its hostFor has swept (paceSwept set).
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		l.paceMu.Lock()
+		swept := !l.paceSwept.IsZero()
+		l.paceMu.Unlock()
+		if swept {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the call never looked its host up")
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	// What the sweep does to an idle entry, with its lock held.
+	l.paceMu.Lock()
+	delete(l.pace, "https://site.example")
+	h1.gone = true
+	l.paceMu.Unlock()
+	<-h1.sem
+	h := <-got
+	l.paceMu.Lock()
+	current := l.pace["https://site.example"]
+	l.paceMu.Unlock()
+	if h == nil || h == h1 || h != current {
+		t.Fatalf("the call holds %p; the dropped entry is %p, the current one %p", h, h1, current)
+	}
+	select {
+	case h1.sem <- struct{}{}:
+	default:
+		t.Fatal("the dropped entry's lock was kept")
 	}
 }

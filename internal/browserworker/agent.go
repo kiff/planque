@@ -219,6 +219,11 @@ type hostRobots struct {
 	// read is when robots.txt was read; zero, not yet.
 	read time.Time
 	last time.Time
+	// gone: the sweep dropped this entry from the worker's map (set with
+	// sem held). A caller that took sem after the sweep goes back to the
+	// map for the host's current entry, so two pages are never spaced on
+	// two entries for one host.
+	gone bool
 }
 
 // robotsKept is how long a host's robots.txt is kept before it's read
@@ -251,6 +256,24 @@ func (s *session) hostFor(host string) *hostRobots {
 	return h
 }
 
+// lockHost takes host's entry's sem, within ctx: false when ctx ran out
+// first. An entry the sweep dropped between hostFor and the lock is let go,
+// and the host's current one taken instead.
+func (s *session) lockHost(ctx context.Context, host string) (*hostRobots, bool) {
+	for {
+		h := s.hostFor(host)
+		select {
+		case h.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, false
+		}
+		if !h.gone {
+			return h, true
+		}
+		<-h.sem
+	}
+}
+
 // What robotsAllow answers: the page may go on, robots.txt refuses it, or
 // the host's spacing didn't come round before the call's time ran out.
 type robotsAnswer int
@@ -268,10 +291,8 @@ const (
 // host's spacing (its crawl-delay, at least the agent's MinGap) has passed
 // since the last page opened there by any session of this worker.
 func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
-	h := s.hostFor(webbotauth.Authority(u.Scheme, u.Host))
-	select {
-	case h.sem <- struct{}{}:
-	case <-ctx.Done():
+	h, ok := s.lockHost(ctx, webbotauth.Authority(u.Scheme, u.Host))
+	if !ok {
 		s.paceWait.Store(1)
 		return robotsBusy
 	}
@@ -440,6 +461,7 @@ func (l *Local) sweepPace(m map[string]*hostRobots) {
 		}
 		if now.Sub(h.read) > robotsKept && now.Sub(h.last) > robotsKept {
 			delete(m, host)
+			h.gone = true
 		}
 		<-h.sem
 	}

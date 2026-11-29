@@ -312,6 +312,13 @@ image() {
   if aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$tag" --query 'imageDetails[0].imageTags[0]' >/dev/null 2>&1; then
     have "image $repo:$tag"
   elif step "build deploy/browserworker/Dockerfile for linux/arm64 and push it as $repo:$tag"; then
+    # The image names its commit (its tag, and the worker's /contract), so
+    # it's built from that commit alone: a change not committed, or a file
+    # git doesn't track, would be in the image and in no commit.
+    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+      echo "the tree has changes that aren't in $(git -C "$ROOT" rev-parse --short=12 HEAD): commit them or set them aside, so the image is the commit it names" >&2
+      return 1
+    fi
     aws ecr get-login-password | docker login --username AWS --password-stdin "$host" >/dev/null
     docker buildx build --pull --no-cache --platform linux/arm64 -f "$ROOT/deploy/browserworker/Dockerfile" \
       --build-arg COMMIT="$(git -C "$ROOT" rev-parse HEAD)" -t "$IMAGE" --push "$ROOT" >&2

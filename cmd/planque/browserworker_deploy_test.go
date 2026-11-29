@@ -306,3 +306,74 @@ func TestPlanquesFunctionNeverHoldsTheAgentsKey(t *testing.T) {
 		t.Fatal("deploy/aws.sh names PLANQUE_AGENT_KEYS")
 	}
 }
+
+// The worker's image names its commit, so it's built only from a clean
+// tree: a change not committed, or an untracked file, stops the build
+// before anything is pushed; a clean tree builds with that commit.
+func TestTheWorkerImageIsBuiltFromACleanTreeOnly(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is unavailable")
+	}
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^image\(\) \{.*?^\}`).FindString(string(raw))
+	if fn == "" {
+		t.Fatal("function image missing")
+	}
+	run := func(dirty func(root string)) (log, out string, err error) {
+		t.Helper()
+		dir, root := t.TempDir(), t.TempDir()
+		git := func(args ...string) {
+			c := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+			if o, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, o)
+			}
+		}
+		git("init", "-q")
+		if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-q", "-m", "x")
+		if dirty != nil {
+			dirty(root)
+		}
+		fake := "#!/usr/bin/env bash\necho \"$(basename \"$0\") $*\" >> \"$AWS_LOG\"\ncase \"$*\" in\n" +
+			"  *describe-images*) exit 254 ;;\n  *get-login-password*) echo pw ;;\n  login*) cat >/dev/null ;;\nesac\n"
+		for _, name := range []string{"aws", "docker"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		logf := filepath.Join(dir, "log")
+		script := strings.Join([]string{
+			"set -euo pipefail",
+			`REGION=eu-west-1 ACCOUNT=000000000000 W=planque-browser ROOT=` + root,
+			`aws() ( command aws --region "$REGION" --output text "$@" )`,
+			`say() { :; }; have() { :; }; step() { return 0; }`,
+			fn, "image",
+		}, "\n")
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf)
+		o, err := cmd.CombinedOutput()
+		b, _ := os.ReadFile(logf)
+		return string(b), string(o), err
+	}
+	log, out, err := run(nil)
+	if err != nil || !regexp.MustCompile(`docker buildx build .*--build-arg COMMIT=[0-9a-f]{40} .*--push`).MatchString(log) {
+		t.Fatalf("a clean tree: %v\n%s\n%s", err, out, log)
+	}
+	for what, dirty := range map[string]func(string){
+		"a changed file": func(root string) {
+			_ = os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n// x\n"), 0o644)
+		},
+		"an untracked file": func(root string) { _ = os.WriteFile(filepath.Join(root, "extra.go"), []byte("package main\n"), 0o644) },
+	} {
+		log, out, err := run(dirty)
+		if err == nil || strings.Contains(log, "docker") || strings.Contains(log, "get-login-password") || !strings.Contains(out, "commit them") {
+			t.Fatalf("%s: %v\n%s\n%s", what, err, out, log)
+		}
+	}
+}
