@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -15,9 +16,9 @@ func payServer(now *time.Time) *Server {
 	return &Server{KV: &store.Memory{}, Now: func() time.Time { return *now }}
 }
 
-func testAssignment() Assignment {
-	return Assignment{
-		Lease:    Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example", Digest: "sha256:abc"},
+func testAssignment() payjob.Assignment {
+	return payjob.Assignment{
+		Lease:    payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example", Digest: "sha256:abc"},
 		Checkout: "https://shop.example/pay",
 		CardID:   "ic_1",
 	}
@@ -74,16 +75,16 @@ func TestPayReportsOnce(t *testing.T) {
 		t.Fatalf("before any claim: %+v, %v", r, err)
 	}
 	_, token, _ := s.claimAssignment(ctx, id, "arn:aws:ecs:task/1")
-	ordered := PayResult{Outcome: "ordered", Last4: "4242", OrderRef: "A-1001"}
+	ordered := payjob.PayResult{Outcome: "ordered", Last4: "4242", OrderRef: "A-1001"}
 	refusals := map[string]struct {
 		task, token string
-		r           PayResult
+		r           payjob.PayResult
 		want        error
 	}{
 		"another task":   {"arn:aws:ecs:task/2", token, ordered, ErrAssignmentGone},
 		"a wrong token":  {"arn:aws:ecs:task/1", strings.Repeat("0", 64), ordered, ErrReportToken},
 		"no token":       {"arn:aws:ecs:task/1", "", ordered, ErrReportToken},
-		"an odd outcome": {"arn:aws:ecs:task/1", token, PayResult{Outcome: "paid"}, ErrPayOutcome},
+		"an odd outcome": {"arn:aws:ecs:task/1", token, payjob.PayResult{Outcome: "paid"}, ErrPayOutcome},
 	}
 	for name, c := range refusals {
 		if err := s.reportPay(ctx, id, c.task, c.token, c.r); !errors.Is(err, c.want) {
@@ -96,7 +97,7 @@ func TestPayReportsOnce(t *testing.T) {
 	if err := s.reportPay(ctx, id, "arn:aws:ecs:task/1", token, ordered); err != nil {
 		t.Fatalf("the report: %v", err)
 	}
-	if err := s.reportPay(ctx, id, "arn:aws:ecs:task/1", token, PayResult{Outcome: "not_ordered"}); !errors.Is(err, ErrAssignmentGone) {
+	if err := s.reportPay(ctx, id, "arn:aws:ecs:task/1", token, payjob.PayResult{Outcome: "not_ordered"}); !errors.Is(err, ErrAssignmentGone) {
 		t.Errorf("a second report: %v; want gone", err)
 	}
 	if r, _ := s.payResultOf(ctx, id); r != ordered {

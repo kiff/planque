@@ -9,8 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/kiff/planque/internal/browser"
-	"github.com/kiff/planque/internal/cardfill"
+	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -32,51 +31,15 @@ const assignmentKept = 24 * time.Hour
 
 func skAssignment(id string) string { return "PAYASSIGN#" + id }
 
-// Lease is what KIFF's Lease returned for the case version, carried verbatim:
-// the amount (minor units), the currency, the merchant's host and the digest
-// of the approved checkout.
-type Lease struct {
-	Tenant   string `json:"tenant"`
-	Case     string `json:"case"`
-	Version  int    `json:"version"`
-	Holder   string `json:"holder"`
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
-	Host     string `json:"host"`
-	Digest   string `json:"digest"`
-}
-
-// Assignment is one payment as the task fetches it: the lease, the checkout
-// to open and the one approved, the signed delivery address, and the case's
-// issued card's id (never its number: the task reads that from Stripe).
-type Assignment struct {
-	ID       string           `json:"id"`
-	Lease    Lease            `json:"lease"`
-	Checkout string           `json:"checkout"`
-	Approved browser.Checkout `json:"approved"`
-	Delivery cardfill.Address `json:"delivery"`
-	CardID   string           `json:"card_id"`
-}
-
 // assignmentRecord is the assignment as kept: who claimed it and when, the
 // report token's hash, and the result once reported.
 type assignmentRecord struct {
-	Assignment
-	Made      time.Time  `json:"made"`
-	ClaimedBy string     `json:"claimed_by,omitempty"`
-	ClaimedAt time.Time  `json:"claimed_at,omitempty"`
-	TokenHash string     `json:"token_hash,omitempty"`
-	Result    *PayResult `json:"result,omitempty"`
-}
-
-// PayResult is what the task reports: its outcome, the last four digits of
-// the card it paid with, the order reference the page gave, and why when it
-// didn't order. A claim only: the case's state comes from Stripe's events.
-type PayResult struct {
-	Outcome  string `json:"outcome"` // ordered, not_ordered, issuer_check, unknown
-	Last4    string `json:"last4,omitempty"`
-	OrderRef string `json:"order_ref,omitempty"`
-	Ended    string `json:"ended,omitempty"`
+	payjob.Assignment
+	Made      time.Time         `json:"made"`
+	ClaimedBy string            `json:"claimed_by,omitempty"`
+	ClaimedAt time.Time         `json:"claimed_at,omitempty"`
+	TokenHash string            `json:"token_hash,omitempty"`
+	Result    *payjob.PayResult `json:"result,omitempty"`
 }
 
 // Errors an assignment answers with. ErrAssignmentGone is the 410: unknown,
@@ -89,7 +52,7 @@ var (
 
 // mintAssignment keeps a new assignment for a and returns its id: the only
 // value run-task's overrides carry.
-func (s *Server) mintAssignment(ctx context.Context, a Assignment) (string, error) {
+func (s *Server) mintAssignment(ctx context.Context, a payjob.Assignment) (string, error) {
 	id, err := randomHex(16)
 	if err != nil {
 		return "", err
@@ -107,40 +70,40 @@ func (s *Server) mintAssignment(ctx context.Context, a Assignment) (string, erro
 // claimAssignment gives the assignment to task, the first task that asks,
 // within assignmentLife of its making, and the report token made now:
 // returned this once, to that task alone, and kept only as its hash.
-func (s *Server) claimAssignment(ctx context.Context, id, task string) (Assignment, string, error) {
+func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.Assignment, string, error) {
 	if id == "" || task == "" {
-		return Assignment{}, "", ErrAssignmentGone
+		return payjob.Assignment{}, "", ErrAssignmentGone
 	}
 	var rec assignmentRecord
 	it, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(id), &rec)
 	if errors.Is(err, errNotFound) {
-		return Assignment{}, "", ErrAssignmentGone
+		return payjob.Assignment{}, "", ErrAssignmentGone
 	} else if err != nil {
-		return Assignment{}, "", err
+		return payjob.Assignment{}, "", err
 	}
 	now := s.now().UTC()
 	if rec.ClaimedBy != "" || rec.Result != nil || now.After(rec.Made.Add(assignmentLife)) {
-		return Assignment{}, "", ErrAssignmentGone
+		return payjob.Assignment{}, "", ErrAssignmentGone
 	}
 	token, err := randomHex(32)
 	if err != nil {
-		return Assignment{}, "", err
+		return payjob.Assignment{}, "", err
 	}
 	rec.ClaimedBy, rec.ClaimedAt, rec.TokenHash = task, now, hashOf(token)
 	ver := it.Ver
 	it.Ver = ver + 1
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil {
 		if errors.Is(err, store.ErrCondition) {
-			return Assignment{}, "", ErrAssignmentGone
+			return payjob.Assignment{}, "", ErrAssignmentGone
 		}
-		return Assignment{}, "", err
+		return payjob.Assignment{}, "", err
 	}
 	return rec.Assignment, token, nil
 }
 
 // reportPay keeps the task's result, once, from the task that claimed the
 // assignment, with its report token.
-func (s *Server) reportPay(ctx context.Context, id, task, token string, r PayResult) error {
+func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob.PayResult) error {
 	switch r.Outcome {
 	case "ordered", "not_ordered", "issuer_check", "unknown":
 	default:
@@ -173,15 +136,15 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r PayRes
 
 // payResultOf is the case's result as the pull reads it: the outcome the
 // task reported, or unknown when none came (still running, or lost).
-func (s *Server) payResultOf(ctx context.Context, id string) (PayResult, error) {
+func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, error) {
 	var rec assignmentRecord
 	if _, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(id), &rec); errors.Is(err, errNotFound) {
-		return PayResult{}, ErrAssignmentGone
+		return payjob.PayResult{}, ErrAssignmentGone
 	} else if err != nil {
-		return PayResult{}, err
+		return payjob.PayResult{}, err
 	}
 	if rec.Result == nil {
-		return PayResult{Outcome: "unknown"}, nil
+		return payjob.PayResult{Outcome: "unknown"}, nil
 	}
 	return *rec.Result, nil
 }
