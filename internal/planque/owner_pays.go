@@ -1,0 +1,103 @@
+package planque
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/store"
+)
+
+// The owner pays in their own live view. The owner's own sign-in view is
+// opened by the phone's signed ask, never by a taf, and it may reach a page
+// that takes a payment: the owner taps through the shop's checkout with what
+// the shop already holds (a saved card, its own wallet). Two things hold
+// there, whatever the owner does:
+//
+//   - A card is never typed through planque (the PCI line, 19 and 20 Nov:
+//     a live view that typed a card would put planque in scope). Typed text
+//     is refused on a page that takes a payment, and on any page when it
+//     holds a card number; taps, Enter, Backspace and scroll still go.
+//   - The shop's session never outlives the order. The first page that
+//     takes a payment deletes the grant's sealed sign-ins, and Done seals
+//     nothing from that view, so a saved card at the shop is never a buying
+//     power a later run of the grant starts with. A view that lapses or is
+//     replaced keeps nothing either.
+//
+// A taf's hand-over (hosted_hand.go) is unchanged: it ends on such a page.
+
+// Why typed text isn't sent in a live view: the owner's words, in the view.
+const (
+	whyCardTyped    = "That looks like a card number, so it wasn't typed: planque's view never types card details. Pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
+	whyPaymentTyped = "This page takes a payment, so nothing typed is sent to it: planque's view never types card details. Tap to pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
+	whyPageUnread   = "The page couldn't be checked, so nothing was typed; try again in a moment."
+)
+
+// paidDoneWords answer Done on a view that reached a page that takes a
+// payment: nothing of the site was kept.
+const paidDoneWords = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
+
+// livePage is the page a live view's session shows now, read without acting;
+// ok is false when the session can't say.
+func livePage(ctx context.Context, sess browser.Session) (browser.Page, bool) {
+	l, ok := sess.(browser.Looker)
+	if !ok {
+		return browser.Page{}, false
+	}
+	p, err := l.Look(ctx)
+	if err != nil {
+		return browser.Page{}, false
+	}
+	return p, true
+}
+
+// typedRefusal is why text the person typed in a live view isn't sent, or
+// "": a card number never, and nothing on a page that takes a payment or
+// that couldn't be read.
+func typedRefusal(page browser.Page, read bool, text string) string {
+	if browser.MaskText(text) != text {
+		return whyCardTyped
+	}
+	if !read {
+		return whyPageUnread
+	}
+	if browser.Payment(page) {
+		return whyPaymentTyped
+	}
+	return ""
+}
+
+// ownerViewPays marks the owner's own view as having reached a page that
+// takes a payment, the first time it does: the record says so (Done then
+// seals nothing), and the grant's sealed sign-ins are deleted now, so
+// nothing of the shop's session survives the view however it ends. It
+// reports whether this call was the first.
+func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord, site string) bool {
+	if rec.Hand != "" || rec.Paid {
+		return false
+	}
+	first := false
+	var cur signInRecord
+	if it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur); err == nil && cur.Session == rec.Session && !cur.Paid {
+		cur.Paid = true
+		first = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, cur, store.Cond{Ver: &it.Ver}) == nil
+	}
+	rec.Paid = true
+	s.forgetSignIns(ctx, g, site)
+	if first {
+		g.event(s.now(), "the owner's view reached a page that takes a payment at "+site+": the connection's saved sign-ins were deleted, and nothing from this view will be kept")
+		_ = s.saveGrant(ctx, g)
+	}
+	return first
+}
+
+// forgetSignIns deletes the grant's sealed sign-ins after a page that takes
+// a payment, and says so in the log: the read-back that the shop's session
+// is gone.
+func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) {
+	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
+		s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+		return
+	}
+	s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
+}

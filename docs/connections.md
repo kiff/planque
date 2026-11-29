@@ -375,6 +375,34 @@ and deleted on disconnect. planque never stores or logs a password: in the
 live view, what the owner types goes to the browser through planque's
 memory as an act, and is kept nowhere.
 
+**The owner pays in their own view.** The owner's own sign-in view (the
+phone's signed ask, never a taf's) may reach a page that takes a payment:
+the owner taps through the shop's checkout with what the shop already holds
+(a saved card, its own wallet, PayPal). Two rules hold there:
+
+- **A card is never typed through planque.** Typed text is refused (409,
+  nothing sent to the browser) on a page that takes a payment (a card or
+  code field, a payment frame, or a control that places an order), and on
+  any page, in any view, when it holds a card number (13 to 19 digits,
+  spaces or dashes between, passing Luhn). Taps, Enter, Backspace and scroll
+  still go. The refused text is in no log line and no answer. A page that
+  can't be read takes no typing. A shop that insists on a typed card is
+  paid on the owner's own phone instead.
+- **The shop's session never outlives the order.** The first page that
+  takes a payment in the owner's view (seen on a frame, an input or Done)
+  deletes the grant's sealed sign-ins, and the view's Done seals nothing,
+  so the grant's next session starts signed out and a saved card at the
+  shop is never a buying power a later run starts with. A view that lapses
+  or is replaced keeps nothing either; each session's browser profile
+  (autofill, form data) ends with the session as always. The read-back is
+  planque's log line `browser sign-ins forgotten after a payment page`
+  (grant, site) and the grant's record.
+
+While the owner's view is open, every call the taf makes on the grant is
+refused (`signing_in`), a checkout's place-order included; after it, the
+taf's net is as before (`payment_step`). A taf's hand-over is unchanged: it
+ends on a page that takes a payment.
+
 ### Evidence pictures
 
 With `PLANQUE_EVIDENCE=on`, a hosted browser's write keeps a picture of the

@@ -26,7 +26,9 @@ import (
 // of the page is read for an agent, and no frame is kept. When the owner
 // taps Done, the session's cookies are sealed as the grant's sign-in. A
 // view not finished in ten minutes lapses, and nothing is kept from it.
-// While a view is open, the taf's calls on the grant are refused.
+// While a view is open, the taf's calls on the grant are refused. A view
+// that reaches a page that takes a payment keeps nothing, and no card is
+// typed in any view (owner_pays.go).
 
 // signInViewTTL is how long a sign-in view is good for.
 const signInViewTTL = 10 * time.Minute
@@ -52,6 +54,10 @@ type signInRecord struct {
 	// From is the version of the sealed sign-ins the session opened with:
 	// Done seals over that version only, never over a newer one.
 	From int64 `json:"from,omitempty"`
+	// Paid: the owner's own view reached a page that takes a payment
+	// (owner_pays.go). The grant's sealed sign-ins were deleted then, and
+	// Done seals nothing from this view.
+	Paid bool `json:"paid,omitempty"`
 }
 
 // signInToken is the view's token, hashed, pointing at its grant.
@@ -309,6 +315,13 @@ func (s *Server) browserViewFrame(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, why)
 		return
 	}
+	// The owner's own view on a page that takes a payment: the grant's
+	// sealed sign-ins go now, and Done will keep nothing (owner_pays.go).
+	if rec.Hand == "" && !rec.Paid {
+		if page, ok := livePage(r.Context(), sess); ok && browser.Payment(page) {
+			s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL))
+		}
+	}
 	jpeg, err := sess.Frame(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "no frame: "+err.Error())
@@ -348,6 +361,21 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 	if err := in.Check(); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// A card is never typed through planque (owner_pays.go): a card number
+	// on any page, and anything on a page that takes a payment, stops here.
+	// The owner's own view on such a page also forgets the grant's sign-ins.
+	if in.Kind == "type" || rec.Hand == "" {
+		page, read := livePage(r.Context(), sess)
+		if rec.Hand == "" && read && browser.Payment(page) {
+			s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL))
+		}
+		if in.Kind == "type" {
+			if why := typedRefusal(page, read, in.Text); why != "" {
+				writeErr(w, http.StatusConflict, why)
+				return
+			}
+		}
 	}
 	if in.Kind == "go" {
 		sites := []string(nil)
@@ -389,10 +417,26 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, why)
 		return
 	}
+	// The owner's own view that reached a page that takes a payment, now or
+	// before, keeps nothing (owner_pays.go).
+	paid, site := rec.Paid, rec.Site
+	if rec.Hand == "" {
+		if page, ok := livePage(r.Context(), sess); ok {
+			site = browser.Site(page.URL)
+			paid = paid || browser.Payment(page)
+		}
+	}
 	state, err := sess.Close(r.Context())
 	_, _, _ = s.KV.Delete(r.Context(), tenantPK(g.Tenant), skBrowserSignIn(g.ID))
 	_, _, _ = s.KV.Delete(r.Context(), pkSignInToken(rec.TokenSHA256), "-")
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)
+	if rec.Hand == "" && paid {
+		s.forgetSignIns(r.Context(), g, site)
+		g.event(s.now(), "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out")
+		_ = s.saveGrant(r.Context(), g)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": paidDoneWords})
+		return
+	}
 	_, l := speech(r, g)
 	if err != nil {
 		s.log().WarnContext(r.Context(), "a sign-in view's browser didn't hand its sign-in back", slog.String("grant", g.ID), slog.String("err", err.Error()))

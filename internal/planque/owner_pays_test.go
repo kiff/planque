@@ -1,0 +1,212 @@
+package planque
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+)
+
+// signedInView is the owner's own view, signed in at the shop and that
+// sign-in sealed for the grant, then a second view opened from it.
+func (e *browserEnv) signedInView(g *Grant) string {
+	e.t.Helper()
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 200 {
+		e.t.Fatalf("start: %d %v", st, out)
+	}
+	first := out["view"].(string)
+	for _, in := range []map[string]any{{"kind": "type", "text": "hunter2"}, {"kind": "key", "key": "Enter"}} {
+		if st, _, raw := e.view("POST", first+"/input", in); st != 200 {
+			e.t.Fatalf("input %v: %d %s", in, st, raw)
+		}
+	}
+	if st, _, raw := e.view("POST", first+"/done", nil); st != 200 {
+		e.t.Fatalf("done: %d %s", st, raw)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); !ok {
+		e.t.Fatal("the sign-in wasn't sealed")
+	}
+	st, out = e.startView(g.ID, map[string]any{"url": fakes.ShopCart})
+	if st != 200 {
+		e.t.Fatalf("second start: %d %v", st, out)
+	}
+	return out["view"].(string)
+}
+
+// 1. The owner pays in their own view: on the checkout their taps go, the
+// taf's calls wait, nothing they type reaches the page, the grant's sealed
+// sign-ins go at the first payment page, and Done seals nothing, so the
+// taf's next session starts signed out. The log says so, with no secret.
+func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
+	e := newBrowserEnv(t)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	g := e.connect()
+	viewURL := e.signedInView(g)
+
+	// To the checkout, on the grant's own site: the view stays the owner's.
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go to the checkout: %d %s", st, raw)
+	}
+	if st, _, raw := e.view("POST", viewURL+"/frame", nil); st != 200 || !strings.Contains(string(raw), "JPEG "+fakes.ShopCheckout) {
+		t.Fatalf("a frame of the checkout: %d %s", st, raw)
+	}
+	// The first payment page deleted the grant's sealed sign-ins.
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("the sealed sign-in outlived the payment page")
+	}
+	// The taf waits: its calls are refused while the owner has the view.
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != CodeSigningIn {
+		t.Fatalf("a taf's call during the owner's checkout: %s", out)
+	}
+	if out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopCheckout, "read": e.b.ReadOf(fakes.ShopCheckout), "steps": []map[string]any{{"click": "place"}}}); code(sc) != CodeSigningIn {
+		t.Fatalf("a taf's place-order during the owner's checkout: %s", out)
+	}
+	// Nothing typed reaches a page that takes a payment: a card, a code, a
+	// name alike. A tap, Enter and a scroll still go.
+	inputs := len(e.b.Inputs)
+	for _, text := range []string{"4242 4242 4242 4242", "123", "Carol Owner"} {
+		if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "type", "text": text}); st != 409 || !strings.Contains(string(raw), "never types card details") {
+			t.Fatalf("typing %q on the checkout: %d %s", text, st, raw)
+		}
+	}
+	for _, in := range []map[string]any{{"kind": "tap", "x": 300, "y": 400}, {"kind": "key", "key": "Enter"}, {"kind": "scroll", "x": 300, "y": 400, "delta_y": 200}} {
+		if st, _, raw := e.view("POST", viewURL+"/input", in); st != 200 {
+			t.Fatalf("input %v on the checkout: %d %s", in, st, raw)
+		}
+	}
+	for _, in := range e.b.Inputs[inputs:] {
+		if in.Kind == "type" {
+			t.Fatalf("typing reached the checkout: %+v", in)
+		}
+	}
+	// The order's confirmation, then Done: nothing the site kept is sealed.
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopDone}); st != 200 {
+		t.Fatalf("go to the confirmation: %d %s", st, raw)
+	}
+	st, _, raw := e.view("POST", viewURL+"/done", nil)
+	if st != 200 || !strings.Contains(string(raw), "forgot the site's sign-in") {
+		t.Fatalf("done: %d %s", st, raw)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("Done sealed the shop's session after a payment page")
+	}
+	// The taf's next session starts signed out, and the net is back: its
+	// place-order is refused as before.
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("a call after the view: %v", sc)
+	}
+	if last := e.b.States[len(e.b.States)-1]; strings.Contains(string(last), "signed-in") {
+		t.Fatalf("the next session started signed in: %s", last)
+	}
+	if out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopCheckout, "read": e.b.ReadOf(fakes.ShopCheckout), "steps": []map[string]any{{"click": "place"}}}); code(sc) != browser.CodePaymentStep {
+		t.Fatalf("the taf's place-order after the view: %s", out)
+	}
+	if len(e.b.Orders) != 0 {
+		t.Fatalf("an order was placed by the taf: %v", e.b.Orders)
+	}
+	gv, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	events := mustJSONString(gv.Events)
+	if !strings.Contains(events, "reached a page that takes a payment at shop.example") || !strings.Contains(events, "nothing the site kept was sealed") || strings.Count(events, "reached a page that takes a payment") != 1 {
+		t.Errorf("the grant's record: %s", events)
+	}
+	if !strings.Contains(logs.String(), "browser sign-ins forgotten after a payment page") || strings.Contains(logs.String(), "4242") {
+		t.Errorf("the read-back in the log:\n%s", logs.String())
+	}
+}
+
+// 2. However the owner's view ends after a payment page, nothing of the
+// shop survives: a view replaced by another keeps nothing, and the sealed
+// sign-in went at the payment page already.
+func TestAnOwnersViewThatPaidKeepsNothingWhenReplaced(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	// A tap on the checkout, then another view asked for: the first ends.
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "tap", "x": 1, "y": 1}); st != 200 {
+		t.Fatalf("tap: %d %s", st, raw)
+	}
+	if st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopItem}); st != 200 {
+		t.Fatalf("another view: %d %v", st, out)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("the sealed sign-in outlived the payment page")
+	}
+	if st, _, _ := e.view("POST", viewURL+"/done", nil); st != 404 {
+		t.Fatalf("the replaced view's Done: %d", st)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("something was sealed")
+	}
+}
+
+// 3. A card number is never typed through planque, on any page and in any
+// view: the owner's own on a sign-in page, and a taf's hand-over.
+func TestACardNumberIsNeverTypedInAView(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.HostedHand = true
+	g := e.connect()
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 200 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	viewURL := out["view"].(string)
+	inputs := len(e.b.Inputs)
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "type", "text": "my card 4000-0000-0000-0002"}); st != 409 || !strings.Contains(string(raw), "card number") {
+		t.Fatalf("a card number on the sign-in page: %d %s", st, raw)
+	}
+	// A password, which isn't a card, still goes.
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "type", "text": "hunter2"}); st != 200 {
+		t.Fatalf("a password: %d %s", st, raw)
+	}
+	if n := len(e.b.Inputs) - inputs; n != 1 || strings.Contains(mustJSONString(e.b.Inputs), "4000") {
+		t.Fatalf("what reached the browser: %d %s", n, mustJSONString(e.b.Inputs))
+	}
+	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || strings.Contains(string(raw), "forgot") {
+		t.Fatalf("done on a sign-in page keeps the sign-in: %d %s", st, raw)
+	}
+
+	_, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here"})
+	hand, _ := sc["hand"].(string)
+	_, v := e.handView(g, hand, "view")
+	handURL, _ := v["view"].(string)
+	if st, _, raw := e.view("POST", handURL+"/input", map[string]any{"kind": "type", "text": "4242424242424242"}); st != 409 || !strings.Contains(string(raw), "card number") {
+		t.Fatalf("a card number in a hand-over: %d %s", st, raw)
+	}
+	if strings.Contains(mustJSONString(e.b.Inputs), "4242") {
+		t.Fatalf("a card number reached the browser: %s", mustJSONString(e.b.Inputs))
+	}
+}
+
+// 4. The taf's hand-over is unchanged: a payment page still ends it, put
+// off, and the owner's own view rules never apply to it.
+func TestATafsHandOverStillEndsOnAPaymentPage(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.signIn(g, e.s.now().Add(48*3600e9))
+	_, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopCart, "words": "Check the cart"})
+	hand := sc["hand"].(string)
+	_, v := e.handView(g, hand, "view")
+	viewURL := v["view"].(string)
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "tap", "x": 1, "y": 1}); st != 404 || !strings.Contains(string(raw), "takes a payment") {
+		t.Fatalf("a tap on the checkout in a hand-over: %d %s", st, raw)
+	}
+	if _, sc := e.call(g, browseHandResult, map[string]any{"hand": hand}); sc["state"] != handDeclined {
+		t.Fatalf("result: %v", sc)
+	}
+	// The grant's own sign-in, sealed before, is the taf's as it was: only
+	// the owner's own view forgets it.
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); !ok {
+		t.Fatal("a taf's hand-over forgot the grant's sign-in")
+	}
+}
