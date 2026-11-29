@@ -344,3 +344,40 @@ func TestAskEachCallIsAWritesOnly(t *testing.T) {
 		t.Errorf("a read with ask_each_call: %v", err)
 	}
 }
+
+// A browser's pay reads its amount from the checkout it pays. Reading a
+// checkout loads its page, so browse_checkout is a write that opens pages; that
+// exact pair, in a catalog profile, is the one write that may check an amount.
+// Any other write, another name, or a drafted profile is refused as before.
+func TestOnlyACheckoutMayCheckAPaysAmount(t *testing.T) {
+	pay := func(source, check, checkKind, payName string) []byte {
+		effect := `,"effect":"opens_pages","shape":"single","resource":{"arg":"url","noun":"page"}`
+		if checkKind == "read" {
+			effect = ""
+		}
+		entry := `,"catalog_entry":"browser@1"`
+		if source != "catalog" {
+			entry = ""
+		}
+		return []byte(`{"v":"kiff.profile.v1","vendor":"otto.de","transport":"mcp","pin":{"kind":"none"},"source":"` + source + `"` + entry + `,"test_proven":false,"operations":[` +
+			`{"tool":"browse_checkout","title":"Read a checkout","kind":"` + checkKind + `"` + effect + `,"required_arguments":["url"]},` +
+			`{"tool":"browse_read","title":"Read a page","kind":"write","effect":"opens_pages","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url"]},` +
+			`{"tool":"` + payName + `","title":"Pay a checkout","kind":"write","effect":"moves_money","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url","ref"],"ask_each_call":true,` +
+			`"amount":{"from":"read","read":{"tool":"` + check + `","args":{"url":"$args.url"},"path":"total"},"format":"decimal_string","scale":2,"unit":"EUR"}}]}`)
+	}
+	if _, err := Parse(pay("catalog", "browse_checkout", "write", "browse_pay")); err != nil {
+		t.Fatalf("a catalog pay checked by its checkout: %v", err)
+	}
+	if _, err := Parse(pay("catalog", "browse_checkout", "read", "browse_pay")); err != nil {
+		t.Fatalf("a pay checked by a checkout that's a read, as before: %v", err)
+	}
+	for name, raw := range map[string][]byte{
+		"another write checks": pay("catalog", "browse_read", "write", "browse_pay"),
+		"another tool pays":    pay("catalog", "browse_checkout", "write", "pay_checkout"),
+		"a drafted profile":    pay("drafted", "browse_checkout", "write", "browse_pay"),
+	} {
+		if _, err := Parse(raw); err == nil || !strings.Contains(err.Error(), "only a read can check") && !strings.Contains(err.Error(), "opens_pages comes only from a catalog entry") {
+			t.Errorf("%s: %v; want refused", name, err)
+		}
+	}
+}

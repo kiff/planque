@@ -290,11 +290,11 @@ type NoEffect struct {
 
 // Effects a write may have.
 const (
-	EffectDraft         = "none_until_approved"
-	EffectSends         = "sends"
-	EffectWrites        = "writes"
-	EffectRecordsMoney  = "records_money"
-	EffectMovesMoney    = "moves_money"
+	EffectDraft        = "none_until_approved"
+	EffectSends        = "sends"
+	EffectWrites       = "writes"
+	EffectRecordsMoney = "records_money"
+	EffectMovesMoney   = "moves_money"
 	// EffectOpensPages opens pages on websites: a browser's open, read and
 	// checkout read a page but can act on a site through the address they open
 	// (a link that unsubscribes, confirms or adds to a cart). A write, never
