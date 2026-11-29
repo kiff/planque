@@ -5,6 +5,13 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The hosted browser says who it is (Web Bot Auth).** With `PLANQUE_AGENT_ORIGIN` set on the worker and on planque, and the keys in one secret (the worker gets them through its task's secrets as `PLANQUE_AGENT_KEYS`; planque reads them by reference, `PLANQUE_AGENT_KEYS_SECRET`, so no key is in a function's environment):
+  - each request a session lets through is signed (RFC 9421, Ed25519, `tag="web-bot-auth"`), by the worker, outside Chromium, in the pause that lets it go on; a refused request is never signed;
+  - the User-Agent is Chromium's own plus `KIFF-agent/1 (+<origin>)`, given at launch so the client hints stay true;
+  - robots.txt (the `KIFF-agent` group, else `*`) is obeyed for every page, with its crawl-delay (at most 10 s, at least 1 s between pages on a host); a robots.txt that can't be read refuses that host for the session (RFC 9309); a spacing that outlasts a call is said as a pause, never as a refusal; a robots.txt redirect to another host is signed for that host;
+  - planque serves the signed key directory at `/.well-known/http-message-signatures-directory`.
+  
+  The worker image gains real fonts (Noto, CJK, colour emoji). Nothing about the browser is disguised, and a test scans the worker for any override of what it reports about itself. Unset, nothing changes.
 - **The rest of a page that grew can be read.** In the owner's Chrome, reading the rest of a long page (`browse_read` with `offset` and its `read`) was refused as `page_changed` whenever the page added anything after it loaded: a shop's listing whose tiles and links arrive late changed its read between two calls seconds apart, so the rest of it could never be read. A paged read now needs the same page (the same address, without its fragment, and the same title as the read it continues), answers the text as the page is now, and says `page_grew: true` when the page grew in between. A page that navigated away is still refused, and an act still needs the exact read it was built from.
 
 - **A connection's calls in the owner's Chrome run one at a time.** A call holds the connection's turn from before it reads the latest page until its answer, so the next call sees that page and the owner's Chrome is never sent a second step of the connection while one runs. One more call may wait its turn (up to 8 s); any call beyond that is refused at once with `browser_busy` and `retry_after`, nothing sent. Seven opens at once used to reach the extension's queue together, and the late ones timed out. The extension's `step_expired` (a step whose turn came after planque stopped waiting, never run) is said in planque's words and counted as not sent.

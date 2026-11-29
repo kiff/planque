@@ -608,6 +608,71 @@ seals. planque reaches it over its API with a shared key
 key's SHA-256, `PLANQUE_WORKER_KEY_SHA256`), on a private address. An
 installation with neither lists no browser and takes no browser grant.
 
+**The worker says who it is (Web Bot Auth).** It's on with
+`PLANQUE_AGENT_ORIGIN` (the agent's https origin, such as
+`https://agent.example`) set on the worker and on planque, and the keys:
+Ed25519 seeds in base64url, comma-separated, the signing key first, kept in one
+secret as `{"keys": "<seeds>"}`.
+- The worker gets them as `PLANQUE_AGENT_KEYS` through its task's secrets,
+  never in its task definition.
+- planque reads them at start by reference (`PLANQUE_AGENT_KEYS_SECRET`, the
+  secret's ARN, with `GetSecretValue` on that one secret), so the key is in no
+  function's environment. If it can't read them, it serves no directory and
+  says so.
+
+Then:
+
+- **Each request a session lets through is signed** (HTTP Message
+  Signatures, RFC 9421). The headers are `Signature-Agent:
+  "<origin>"`, `Signature-Input: sig1=("@authority"
+  "signature-agent");created;expires;keyid;alg="ed25519";nonce;tag="web-bot-auth"`
+  and `Signature`, valid for a minute. `keyid` is the key's JWK thumbprint.
+  - The worker signs, outside Chromium, in the same pause that lets the
+    request go on (`Fetch.continueRequest`). The browser receives only the
+    headers, never the key.
+  - A request the session refuses is never signed. A dedicated or shared
+    worker's request (which has no pause) goes unsigned, never signed
+    falsely.
+  - The worker's own fetches (a page host's asset, robots.txt) are signed
+    the same way.
+- **The User-Agent** is Chromium's own, with `KIFF-agent/1 (+<origin>)` after
+  it. It's set at launch, which keeps the browser's client hints as they are.
+- **robots.txt is obeyed** for every page a session opens (RFC 9309).
+  - The rules come from the `KIFF-agent` group, else `*`, read once per host
+    per session through the session's own proxy.
+  - A disallowed page is refused before it's sent: the call answers that the
+    site's robots.txt doesn't allow it.
+  - No robots.txt (a 4xx) allows every page. One that can't be read (a 5xx,
+    or no answer) refuses the host's pages for the session.
+  - Pages on one host are spaced by its `Crawl-delay` (at most 10 s), and by
+    at least a second.
+  - A page whose spacing doesn't come round within its call's time is said as
+    a pause to wait for ("open it again in a few seconds"), never as a
+    robots.txt refusal.
+  - A robots.txt that redirects to another host is signed anew for that host,
+    never handed the first host's signature.
+- **planque serves the key directory** at
+  `/.well-known/http-message-signatures-directory` (on the agent's origin,
+  pointed at planque): a JWKS of the public keys only, typed
+  `application/http-message-signatures-directory+json`. Each key signs it
+  over the request's own `@authority` (`tag="http-message-signatures-directory"`).
+- **Before registering,** a Web Bot Auth test endpoint should answer 401:
+  well-formed, but the key unknown or the message not verified. 400 means
+  malformed.
+- **To rotate:** list the new key second (it's published), then move it first
+  (it signs), then drop the old one.
+
+Nothing about the browser is disguised. No `navigator`, WebGL, canvas, screen,
+time-zone or client-hint value is overridden, and a test scans the worker for
+any override. The only `navigator` changes are the egress guards: the camera
+and microphone removed, and service workers refused. The image carries real
+fonts (Noto, its CJK set and colour emoji), so pages render as they do for a
+person.
+
+Neither setting set, nothing is signed and no directory is served. One
+without the other stops planque or the worker from starting. Neither the
+key nor a signature is logged.
+
 A configured worker is offered to no account by itself. `PLANQUE_BROWSER_OFFER`
 names which: `on` (every account), `test` (only those in
 `PLANQUE_BROWSER_TENANTS`, `tenants:<id>[,<id>]`) or `off`; unset, none. An

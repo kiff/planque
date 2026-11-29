@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 
 	"github.com/kiff/planque/internal/cardfill"
 )
@@ -34,6 +35,30 @@ type Shop struct {
 	// Stripe's published test numbers (cardfill's list) is declined, and
 	// nothing of it is kept.
 	TestCardsOnly bool
+	// Robots is the shop's robots.txt (none when empty: 404), and
+	// RobotsStatus another answer for it (a 503, say). Seen records each
+	// request's headers by path, for the agent's signature.
+	Robots         string
+	RobotsStatus   int
+	RobotsRedirect string // where /robots.txt redirects, when set
+	seenMu         sync.Mutex
+	seen           map[string][]http.Header
+}
+
+// Seen is the headers of each request to path, in order.
+func (s *Shop) Seen(path string) []http.Header {
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	return append([]http.Header(nil), s.seen[path]...)
+}
+
+func (s *Shop) record(r *http.Request) {
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string][]http.Header{}
+	}
+	s.seen[r.URL.Path] = append(s.seen[r.URL.Path], r.Header.Clone())
 }
 
 // NewShop serves the shop on loopback, plain http; NewTLSShop over TLS
@@ -92,6 +117,18 @@ var defaultShip = [3]string{"12 rue des Lilas", "69003", "Lyon"}
 
 func (s *Shop) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case s.RobotsRedirect != "":
+			http.Redirect(w, r, s.RobotsRedirect, http.StatusFound)
+		case s.RobotsStatus != 0:
+			w.WriteHeader(s.RobotsStatus)
+		case s.Robots == "":
+			http.NotFound(w, r)
+		default:
+			fmt.Fprint(w, s.Robots)
+		}
+	})
 	page := func(title, body string) string {
 		return "<!doctype html><html><head><title>" + title + "</title></head><body>" + body + "</body></html>"
 	}
@@ -289,5 +326,8 @@ func (s *Shop) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		fmt.Fprint(w, "a download")
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.record(r)
+		mux.ServeHTTP(w, r)
+	})
 }

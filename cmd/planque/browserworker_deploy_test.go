@@ -180,3 +180,129 @@ func TestAWorkerRollNeverEmptiesPlanquesNetwork(t *testing.T) {
 		}
 	}
 }
+
+// The agent's key (Web Bot Auth) is made once, into Secrets Manager, only
+// with PLANQUE_AGENT_ORIGIN set; it never appears in an aws call's arguments
+// or the script's output, and the task definition carries only its ARN.
+func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^agent\(\) \{.*?^\}`).FindString(string(raw))
+	if fn == "" {
+		t.Fatal("function agent missing")
+	}
+	run := func(origin string, exists bool) (log, out string) {
+		t.Helper()
+		dir := t.TempDir()
+		fake := "#!/usr/bin/env bash\necho \"$*\" >> \"$AWS_LOG\"\ncase \"$*\" in\n" +
+			"  *get-function-configuration*) echo '{}' ;;\n"
+		if exists {
+			fake += "  *describe-secret*) echo arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x ;;\n"
+		} else {
+			fake += "  *describe-secret*) echo 'ResourceNotFoundException' >&2; exit 254 ;;\n" +
+				"  *create-secret*) cat > \"$AWS_LOG.stdin\"; echo arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x ;;\n"
+		}
+		fake += "  *get-secret-value*) echo AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		logf := filepath.Join(dir, "log")
+		script := strings.Join([]string{
+			"set -euo pipefail",
+			`REGION=eu-west-1 MODE=up NAME=planque FN=planque`,
+			`aws() ( command aws --region "$REGION" --output text "$@" )`,
+			`say() { echo "$*"; }; have() { echo "exists: $*"; }; step() { echo "$1"; return 0; }`,
+			`AGENT_ORIGIN="" AGENT_ARN=""`,
+			fn, "agent", `echo "arn=$AGENT_ARN origin=$AGENT_ORIGIN"`,
+		}, "\n")
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_AGENT_ORIGIN="+origin)
+		o, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("agent failed: %v\n%s", err, o)
+		}
+		b, _ := os.ReadFile(logf)
+		if in, err := os.ReadFile(logf + ".stdin"); err == nil {
+			m := regexp.MustCompile(`^\{"keys": "([A-Za-z0-9_-]{43})"\}\n$`).FindSubmatch(in)
+			if m == nil {
+				t.Errorf("the secret made isn't {\"keys\": <a 32-byte seed in base64url>}: %d bytes", len(in))
+			} else if strings.Contains(string(b)+string(o), string(m[1])) {
+				t.Error("the key made is in an aws call's arguments or the output")
+			}
+		}
+		return string(b), string(o)
+	}
+	log, out := run("", false)
+	if strings.Contains(log, "secretsmanager") || !strings.Contains(out, "arn= origin=") {
+		t.Fatalf("no origin: %s\n%s", log, out)
+	}
+	log, out = run("https://agent.example", false)
+	if !strings.Contains(log, "create-secret --name planque/agent-keys --secret-string file:///dev/stdin") || !strings.Contains(out, "arn=arn:aws:secretsmanager") || strings.Contains(log, "get-secret-value") {
+		t.Fatalf("made: %s\n%s", log, out)
+	}
+	log, out = run("https://agent.example", true)
+	if strings.Contains(log, "create-secret") || !strings.Contains(out, "exists: the agent's key") {
+		t.Fatalf("kept: %s\n%s", log, out)
+	}
+	if strings.Contains(log, "get-secret-value") {
+		t.Fatal("the script read the agent's key back")
+	}
+}
+
+// planque reads the agent's key by reference: the worker deploy gives its
+// function PLANQUE_AGENT_KEYS_SECRET (the secret's ARN) and the right to read
+// that one secret, never the key, and takes away a PLANQUE_AGENT_KEYS left in
+// its environment.
+func TestPlanquesFunctionNeverHoldsTheAgentsKey(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^planque\(\) \{.*?^\}`).FindString(string(raw))
+	dir := t.TempDir()
+	fake := "#!/usr/bin/env bash\necho \"$*\" >> \"$AWS_LOG\"\ncase \"$*\" in\n" +
+		`  *get-function-configuration*) echo '{"Environment":{"Variables":{"PLANQUE_TABLE":"t","PLANQUE_AGENT_KEYS":"c3RhbGUtc2VlZC12YWx1ZS1sZWZ0LWJlaGluZA"}}}' ;;` + "\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logf := filepath.Join(dir, "log")
+	script := strings.Join([]string{
+		"set -euo pipefail",
+		`REGION=eu-west-1 W=planque-browser FN=planque LAMBDA_ROLE=planque-lambda NS=planque.internal PORT=8787 PRIV_A=a PRIV_B=b SG_P=sg KEY=browserkey`,
+		`AGENT_ORIGIN=https://agent.example AGENT_ARN=arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x`,
+		`aws() ( command aws --region "$REGION" --output text "$@" )`,
+		`step() { return 0; }`, fn, "planque",
+	}, "\n")
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("planque() failed: %v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(logf)
+	log := string(b)
+	var update string
+	for _, l := range strings.Split(log, "\n") {
+		if strings.Contains(l, "update-function-configuration") {
+			update = l
+		}
+	}
+	if !strings.Contains(update, `"PLANQUE_AGENT_KEYS_SECRET": "arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x"`) || !strings.Contains(update, `"PLANQUE_AGENT_ORIGIN": "https://agent.example"`) {
+		t.Fatalf("the function's environment: %s", update)
+	}
+	if strings.Contains(update, `"PLANQUE_AGENT_KEYS"`) || strings.Contains(update, "c3RhbGUtc2VlZC12YWx1ZS1sZWZ0LWJlaGluZA") {
+		t.Fatalf("a key reached the function's environment: %s", update)
+	}
+	if !strings.Contains(log, "put-role-policy --role-name planque-lambda --policy-name agent-keys") || !strings.Contains(log, `"Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x"`) {
+		t.Fatalf("the read grant: %s", log)
+	}
+	// deploy/aws.sh carries the reference, never a key setting.
+	main, err := os.ReadFile("../../deploy/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(main), `"PLANQUE_AGENT_KEYS"`) {
+		t.Fatal("deploy/aws.sh names PLANQUE_AGENT_KEYS")
+	}
+}

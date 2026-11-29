@@ -1,0 +1,317 @@
+package browserworker
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kiff/planque/internal/webbotauth"
+)
+
+// Agent is how the hosted browser says who it is (Web Bot Auth): each
+// request a session's frames send is signed by the worker, outside Chromium,
+// in the same pause that lets it through (never a refused one); its
+// User-Agent is Chromium's own with the agent's product token after it; and
+// robots.txt, with its crawl-delay, is obeyed for each page a session opens.
+// Nothing about the browser is disguised: no navigator, WebGL, canvas or
+// client-hint value is changed (TestTheWorkerOverridesNoBrowserValue).
+type Agent struct {
+	Signer *webbotauth.Signer
+	// Token is the product token in the User-Agent and the name robots.txt
+	// groups are matched by ("KIFF-agent/1": robots.txt reads "KIFF-agent").
+	Token string
+	// MinGap is the least time between two pages opened on one host, with
+	// no crawl-delay; MaxDelay caps a crawl-delay, so a call never waits for
+	// ever (a site asking for more is still spaced by MaxDelay).
+	MinGap, MaxDelay time.Duration
+}
+
+// name is the token's name, without its version, as robots.txt names it.
+func (a *Agent) name() string {
+	n, _, _ := strings.Cut(a.Token, "/")
+	return n
+}
+
+// userAgent is the browser's own User-Agent with the agent's product token
+// and its directory's origin after it. It's given at launch
+// (--user-agent), which keeps the browser's client hints as they are; an
+// override over CDP would drop them.
+func (a *Agent) userAgent(own string) string {
+	return own + " " + a.Token + " (+" + a.Signer.Agent + ")"
+}
+
+// maxCrawlDelay caps a site's crawl-delay when the agent sets none.
+const maxCrawlDelay = 10 * time.Second
+
+func (a *Agent) gap(delay time.Duration) time.Duration {
+	gap := a.MinGap
+	if gap == 0 {
+		gap = time.Second
+	}
+	most := a.MaxDelay
+	if most == 0 {
+		most = maxCrawlDelay
+	}
+	return max(gap, min(delay, most))
+}
+
+// ownUserAgent is the browser's own User-Agent, read once from a browser
+// launched for it and closed.
+func (l *Local) ownUserAgent(ctx context.Context, path string) (string, error) {
+	l.uaMu.Lock()
+	defer l.uaMu.Unlock()
+	if l.ua != "" {
+		return l.ua, nil
+	}
+	c, err := launch(ctx, path, "127.0.0.1:9", false)
+	if err != nil {
+		return "", err
+	}
+	defer c.stop()
+	var v struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if err := c.call(ctx, "", "Browser.getVersion", nil, &v); err != nil {
+		return "", err
+	}
+	if v.UserAgent == "" || strings.ContainsAny(v.UserAgent, "\r\n") {
+		return "", errors.New("the browser gave no User-Agent")
+	}
+	l.ua = v.UserAgent
+	return l.ua, nil
+}
+
+// requestPaused is the part of Fetch.requestPaused the worker reads.
+type requestPaused = assetPaused
+
+// goOn lets a paused request go on: signed, when the session has an agent,
+// after robots.txt allowed a page (a Document); a page robots.txt disallows
+// is failed, never sent. Every handler that lets a request through comes
+// here, so nothing goes on unsigned that could be signed, and nothing
+// refused is signed.
+func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	cont := map[string]any{"requestId": p.RequestID}
+	if s.agent == nil {
+		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
+		return
+	}
+	u, err := url.Parse(p.Request.URL)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
+		return
+	}
+	if p.ResourceType == "Document" {
+		switch s.robotsAllow(ctx, u) {
+		case robotsRefuse:
+			s.blocked.Add(1)
+			s.robotsRefused.Store(true)
+			s.log().Info("robots.txt refused a page", slog.String("host", u.Hostname()), slog.String("method", p.Request.Method))
+			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+			return
+		case robotsBusy:
+			// The site's spacing didn't come round within the call's time: said as
+			// a pause to wait for, never as a robots.txt refusal.
+			s.paceBusy.Store(true)
+			s.log().Info("a page waited past its call's time for the site's spacing", slog.String("host", u.Hostname()))
+			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+			return
+		}
+	}
+	cont["headers"] = signedHeaders(p.Request.Headers, s.agent.Signer.Request(webbotauth.Authority(u.Scheme, u.Host)))
+	_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
+}
+
+// signedHeaders is a request's headers with the signature's added, in a
+// stable order; a signature header the page set itself is dropped.
+func signedHeaders(own map[string]string, sig map[string]string) []map[string]string {
+	out := make([]map[string]string, 0, len(own)+len(sig))
+	for k, v := range own {
+		switch strings.ToLower(k) {
+		case "signature", "signature-input", "signature-agent":
+			continue
+		}
+		out = append(out, map[string]string{"name": k, "value": v})
+	}
+	for k, v := range sig {
+		out = append(out, map[string]string{"name": k, "value": v})
+	}
+	slices.SortFunc(out, func(a, b map[string]string) int { return strings.Compare(a["name"], b["name"]) })
+	return out
+}
+
+// agentOnly lets each request a session's frames pause go on, signed: the
+// handler for a session with an agent and no other rule (no page hosts, no
+// health check). The browser's proxy still holds every request to the
+// session's sites.
+func (s *session) agentOnly(m cdpMessage) {
+	if m.Method != "Fetch.requestPaused" {
+		return
+	}
+	var p requestPaused
+	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), robotsWait+s.agent.gap(time.Hour)+5*time.Second)
+	defer cancel()
+	s.goOn(ctx, m.SessionID, p)
+}
+
+// agentTarget puts a child frame of a session with an agent under the same
+// pause; one that can't be is closed. A worker has no Fetch domain: its
+// requests go unsigned, never signed falsely.
+func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
+	if p.TargetInfo.Type != "iframe" && p.TargetInfo.Type != "page" {
+		return true
+	}
+	err := s.c.call(ctx, p.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
+	if err == nil {
+		return true
+	}
+	s.log().Warn("a child frame couldn't be signed for: closed", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
+	if err := s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
+		_ = s.c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
+	}
+	return false
+}
+
+// robotsWait bounds a robots.txt fetch.
+const robotsWait = 5 * time.Second
+
+// hostRobots is one host's robots.txt for a session, read once, and when a
+// page was last opened on it.
+type hostRobots struct {
+	once  sync.Once
+	rules robotsRules
+	// none: the host's robots.txt couldn't be reached (a 5xx, or no
+	// answer): every page is disallowed for the session (RFC 9309 2.3.1.4).
+	none bool
+	mu   sync.Mutex
+	last time.Time
+}
+
+// What robotsAllow answers: the page may go on, robots.txt refuses it, or
+// the host's spacing didn't come round before the call's time ran out.
+type robotsAnswer int
+
+const (
+	robotsGo robotsAnswer = iota
+	robotsRefuse
+	robotsBusy
+)
+
+// robotsAllow reads u's host's robots.txt once for the session, says
+// whether it allows u, and when it does, waits until the host's spacing
+// (its crawl-delay, at least the agent's MinGap) has passed since the last
+// page opened there.
+func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
+	host := webbotauth.Authority(u.Scheme, u.Host)
+	s.robotsMu.Lock()
+	if s.robots == nil {
+		s.robots = map[string]*hostRobots{}
+	}
+	h := s.robots[host]
+	if h == nil {
+		h = &hostRobots{}
+		s.robots[host] = h
+	}
+	s.robotsMu.Unlock()
+	h.once.Do(func() { h.rules, h.none = s.fetchRobots(ctx, u) })
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if u.RawQuery != "" {
+		path += "?" + u.RawQuery
+	}
+	if h.none || !h.rules.allows(path) {
+		return robotsRefuse
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if wait := time.Until(h.last.Add(s.agent.gap(h.rules.delay))); !h.last.IsZero() && wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return robotsBusy
+		}
+	}
+	h.last = time.Now()
+	return robotsGo
+}
+
+// fetchRobots reads a host's robots.txt through the session's own proxy (so
+// the session's sites bound it, as they bound the browser), signed like the
+// browser's requests. A 4xx means no rules (all allowed); a 5xx, or no
+// answer, means none could be read, and nothing is allowed (RFC 9309
+// 2.3.1.3 and 2.3.1.4). Either is logged.
+func (s *session) fetchRobots(ctx context.Context, u *url.URL) (robotsRules, bool) {
+	ctx, cancel := context.WithTimeout(ctx, robotsWait)
+	defer cancel()
+	ru := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/robots.txt"}
+	req, err := http.NewRequestWithContext(ctx, "GET", ru.String(), nil)
+	if err != nil {
+		return robotsRules{}, true
+	}
+	for k, v := range s.agent.Signer.Request(webbotauth.Authority(u.Scheme, u.Host)) {
+		req.Header.Set(k, v)
+	}
+	if s.ua != "" {
+		req.Header.Set("User-Agent", s.ua)
+	}
+	res, err := s.robotsClient().Do(req)
+	if err != nil {
+		s.log().Info("robots.txt not reached: the host's pages are refused for the session", slog.String("host", u.Hostname()), slog.String("err", err.Error()))
+		return robotsRules{}, true
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode >= 500:
+		s.log().Info("robots.txt answered an error: the host's pages are refused for the session", slog.String("host", u.Hostname()), slog.Int("status", res.StatusCode))
+		return robotsRules{}, true
+	case res.StatusCode >= 400:
+		s.log().Info("no robots.txt: the host's pages are allowed", slog.String("host", u.Hostname()), slog.Int("status", res.StatusCode))
+		return robotsRules{}, false
+	case res.StatusCode >= 300:
+		// Redirects are followed by the client (up to five, RFC 9309); one
+		// left over is no robots.txt read.
+		return robotsRules{}, true
+	}
+	return parseRobots(res.Body, s.agent.name()), false
+}
+
+// robotsClient is the session's client for robots.txt, through the
+// browser's own proxy.
+func (s *session) robotsClient() *http.Client {
+	s.robotsMu.Lock()
+	defer s.robotsMu.Unlock()
+	if s.robotsHTTP == nil {
+		via, _ := url.Parse("http://" + s.proxyAddr)
+		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: robotsWait}
+		if s.owner != nil && s.owner.AllowLocal {
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests' TLS servers only
+		}
+		s.robotsHTTP = &http.Client{Transport: tr, Timeout: robotsWait, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("robots.txt redirected too often")
+			}
+			// The client carries the first request's headers on: a signature is
+			// for its own authority, so a redirect to another host is signed
+			// anew for that host, never handed the first one's.
+			if r.URL.Host != via[len(via)-1].URL.Host {
+				for k, v := range s.agent.Signer.Request(webbotauth.Authority(r.URL.Scheme, r.URL.Host)) {
+					r.Header.Set(k, v)
+				}
+			}
+			return nil
+		}}
+	}
+	return s.robotsHTTP
+}
