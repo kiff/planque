@@ -77,6 +77,9 @@ type Server struct {
 	// PayRole is planque-pay's task role ARN: the only caller the pay task's
 	// routes serve. Empty, they refuse everyone.
 	PayRole string
+	// PayProxyRole is the pay proxy's task role ARN: the only caller of
+	// the route that gives a pay task's sites.
+	PayProxyRole string
 	// Pay starts planque-pay's task for an assignment; nil, no payment runs.
 	Pay PayRunner
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in
@@ -314,6 +317,7 @@ func (s *Server) Handler() http.Handler {
 	// the handlers, so through the public URL these answer 404.
 	mux.HandleFunc("POST /thune/pay/claim", s.payClaim)
 	mux.HandleFunc("POST /thune/pay/report", s.payReport)
+	mux.HandleFunc("POST /thune/pay/sites", s.paySites)
 	mux.HandleFunc("POST /v1/sweep", s.sweep)
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).

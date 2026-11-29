@@ -360,3 +360,58 @@ func TestPurchaseResultOnTheRelay(t *testing.T) {
 		t.Errorf("tools/list names it: %s", b)
 	}
 }
+
+// The pay proxy gets a task's sites from planque's record: the case's shop
+// alone, to the proxy's role alone, while that task holds the claim,
+// unreported, within payTaskLife.
+func TestPaySitesForTheProxyOnly(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	s.PayRole = payRole
+	s.PayProxyRole = "arn:aws:iam::123456789012:role/planque-pay-proxy"
+	proxy := "arn:aws:sts::123456789012:assumed-role/planque-pay-proxy/p1"
+	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	sites := func(caller, taskID string) (int, string) {
+		res, err := lambda.Serve(ctx, s.Handler(), event("/thune/pay/sites", `{"assignment":"`+id+`","task":"`+taskID+`"}`, caller, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, res.Body
+	}
+	if code, _ := sites(proxy, "0f1e2d3c"); code != 410 {
+		t.Errorf("before the claim: %d", code)
+	}
+	_, token, err := s.claimAssignment(ctx, id, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := sites(proxy, "0f1e2d3c"); code != 200 || !strings.Contains(body, `"hosts":["`+strings.ToLower(testAssignment().Lease.Host)+`"]`) {
+		t.Errorf("the claiming task: %d %s", code, body)
+	}
+	for name, c := range map[string]struct {
+		caller, task string
+		want         int
+	}{
+		"another task":  {proxy, "99aa", 410},
+		"the pay task":  {task, "0f1e2d3c", 403},
+		"no IAM caller": {"", "0f1e2d3c", 404},
+		"another proxy": {"arn:aws:sts::999999999999:assumed-role/planque-pay-proxy/p1", "0f1e2d3c", 403},
+	} {
+		if code, _ := sites(c.caller, c.task); code != c.want {
+			t.Errorf("%s: %d, want %d", name, code, c.want)
+		}
+	}
+	now = now.Add(payTaskLife + time.Second)
+	if code, _ := sites(proxy, "0f1e2d3c"); code != 410 {
+		t.Errorf("past the task's life: %d", code)
+	}
+	now = now.Add(-payTaskLife)
+	if err := s.reportPay(ctx, id, task, token, payjob.PayResult{Outcome: "ordered"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := sites(proxy, "0f1e2d3c"); code != 410 {
+		t.Errorf("after the report: %d", code)
+	}
+}

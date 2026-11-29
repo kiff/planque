@@ -289,6 +289,58 @@ func assumedRoleOf(caller, role string) bool {
 	return ok && session != "" && !strings.Contains(session, "/")
 }
 
+// payTaskLife bounds how long after its claim a pay task's sites are
+// served: past the longest deadline paytask takes (10 minutes).
+const payTaskLife = 11 * time.Minute
+
+// sessionOf is an assumed-role ARN's session name: for an ECS task role,
+// the task's id.
+func sessionOf(caller string) string {
+	i := strings.LastIndex(caller, "/")
+	if i < 0 {
+		return ""
+	}
+	return caller[i+1:]
+}
+
+// paySites gives the pay proxy one pay task's sites: the case's shop host
+// from planque's own assignment record, never what the task says, and only
+// while the task (ECS's task id, the session it claimed with) holds the
+// claim, unreported, within payTaskLife. The proxy's role alone may ask.
+func (s *Server) paySites(w http.ResponseWriter, r *http.Request) {
+	caller := lambda.IAMCaller(r.Context())
+	if caller == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.PayProxyRole == "" || !assumedRoleOf(caller, s.PayProxyRole) {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		return
+	}
+	var in struct {
+		Assignment string `json:"assignment"`
+		Task       string `json:"task"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil || in.Assignment == "" || in.Task == "" {
+		http.Error(w, "the body is {assignment, task}", http.StatusBadRequest)
+		return
+	}
+	var rec assignmentRecord
+	if _, err := getDoc(r.Context(), s.KV, pkIssuing, skAssignment(in.Assignment), &rec); errors.Is(err, errNotFound) {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	} else if err != nil {
+		http.Error(w, "the assignment couldn't be read", http.StatusServiceUnavailable)
+		return
+	}
+	if rec.ClaimedBy == "" || sessionOf(rec.ClaimedBy) != in.Task || rec.Result != nil ||
+		s.now().UTC().After(rec.ClaimedAt.Add(payTaskLife)) || rec.Lease.Host == "" {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": []string{strings.ToLower(rec.Lease.Host)}})
+}
+
 func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 	task, status := s.payCaller(r)
 	if status != 0 {
