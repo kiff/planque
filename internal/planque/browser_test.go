@@ -62,7 +62,13 @@ func (e *browserEnv) ask(body map[string]any) (int, map[string]any) {
 // approves it on the phone: connected at once, no sign-in.
 func (e *browserEnv) connect() *Grant {
 	e.t.Helper()
-	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": []string{"shop.example"}, "currency": "EUR"}})
+	return e.connectSites("shop.example")
+}
+
+// connectSites is connect on a grant whose sites are these.
+func (e *browserEnv) connectSites(sites ...string) *Grant {
+	e.t.Helper()
+	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": sites, "currency": "EUR"}})
 	if st != 201 || out["status"] != StatusPending {
 		e.t.Fatalf("ask: %d %v", st, out)
 	}

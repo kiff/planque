@@ -39,6 +39,15 @@ func TestTheHostedBrowserPaysNothingWhilePayingIsOff(t *testing.T) {
 	if st != 400 || !strings.Contains(mustJSONString(out), "paying in the hosted browser is off") {
 		t.Fatalf("browse_pay asked for, paying off: %d %v", st, out)
 	}
+	// On with no test shop listed, the same: it pays nowhere, so it isn't offered.
+	listed := e.s.BrowserPaySites
+	e.s.BrowserPay, e.s.BrowserPaySites = true, nil
+	st, out = e.ask(map[string]any{"browser": map[string]any{"sites": []string{"shop.example"}, "currency": "EUR"},
+		"tools": []map[string]any{{"tool": browseCheckout}, {"tool": browsePay}}})
+	if st != 400 {
+		t.Fatalf("browse_pay asked for, paying on with no shop listed: %d %v", st, out)
+	}
+	e.s.BrowserPay, e.s.BrowserPaySites = false, listed
 
 	if _, sc := e.call(g, browseCheckout, map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
 		t.Fatalf("a checkout read, paying off: %v", sc)
@@ -73,9 +82,26 @@ func TestBrowserPaySitesFrom(t *testing.T) {
 	if got, err := BrowserPaySitesFrom(""); err != nil || got != nil {
 		t.Fatalf("unset: %v %v", got, err)
 	}
-	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr"} {
+	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr", "myshopify.com", "a-shop.myshopify.com"} {
 		if _, err := BrowserPaySitesFrom(bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
+	}
+}
+
+// A checkout at a listed test shop that redirects to a shop that isn't listed
+// (both on the grant's sites, so the redirect is allowed) pays nothing there:
+// the page the pay lands on is checked too, before any click.
+func TestAPayThatRedirectsToAShopNotListedPaysNothing(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connectSites("shop.example", "other.example")
+	e.s.BrowserPay, e.s.BrowserPaySites = true, []string{"shop.example"}
+	if _, sc := e.call(g, browseCheckout, map[string]any{"url": fakes.Away}); code(sc) != "" || sc["total"] == nil {
+		t.Fatalf("the checkout read: %v", sc)
+	}
+	clicks := e.b.Sent()
+	out, sc := e.call(g, browsePay, map[string]any{"url": fakes.Away, "ref": "place"})
+	if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sent() != clicks || !strings.Contains(out, "redirected to a shop") {
+		t.Fatalf("a pay redirected off the listed shop: %s %v", out, sc)
 	}
 }

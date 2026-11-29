@@ -7,6 +7,14 @@ import (
 	"github.com/kiff/planque/internal/browser"
 )
 
+// browserPays says the hosted browser pays anywhere at all: paying is on and
+// a test shop is listed. Off, browse_pay isn't offered, an ask for it is
+// refused, and the connections say it doesn't pay, so no Card is drafted
+// with money rules every pay would refuse.
+func (s *Server) browserPays() bool {
+	return s.BrowserPay && len(s.BrowserPaySites) > 0
+}
+
 // paysAt says the hosted browser may pay at raw's shop: its host is one of
 // BrowserPaySites or under one. None listed, it pays nowhere.
 func (s *Server) paysAt(raw string) bool {
@@ -38,10 +46,24 @@ func BrowserPaySitesFrom(v string) ([]string, error) {
 		}
 		// A shop's own name, never a suffix many shops share: the list takes
 		// each name's subdomains too.
-		if !strings.Contains(site, ".") || isPublicSuffix(site) {
+		if !strings.Contains(site, ".") || isPublicSuffix(site) || sharedShopHost(site) {
 			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " is a suffix many sites share, not one shop's name")
 		}
 		out = append(out, site)
 	}
 	return out, nil
+}
+
+// sharedShopHosts are hosted-shop platforms whose subdomains are many shops:
+// listing one would pay at every shop on it.
+var sharedShopHosts = []string{"myshopify.com", "shopifypreview.com", "wixsite.com", "square.site", "squarespace.com", "bigcartel.com", "ecwid.com", "company.site", "webflow.io", "storenvy.com", "tictail.com", "lightspeedhq.com"}
+
+// sharedShopHost says site is such a platform, or under one.
+func sharedShopHost(site string) bool {
+	for _, h := range sharedShopHosts {
+		if site == h || strings.HasSuffix(site, "."+h) {
+			return true
+		}
+	}
+	return false
 }
