@@ -112,8 +112,17 @@ func TestDownloadsAreTypedCheckedAndCapped(t *testing.T) {
 			t.Errorf("%s: %+v", label, list)
 		}
 	}
+	// Chromium removes a canceled download's .crdownload on its own time,
+	// a moment after the worker has handed the download over: give it up to
+	// 3 s, and anything still there then is a file left behind.
 	dir := filepath.Join(sess.(*session).c.dir, "downloads")
-	if left, _ := os.ReadDir(dir); len(left) != 0 {
+	var left []os.DirEntry
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if left, _ = os.ReadDir(dir); len(left) == 0 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if len(left) != 0 {
 		t.Errorf("files left after they were handed over: %v", left)
 	}
 }
