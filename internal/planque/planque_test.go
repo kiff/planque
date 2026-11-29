@@ -94,7 +94,10 @@ func (e *env) server() *Server {
 		OAuth:   &oauth.Client{AllowHTTP: true}, MCP: &mcp.Client{}, REST: &rest.Client{AllowHTTP: true},
 		// The tests' account tries any app, as KIFF's test accounts do; the
 		// gate itself is tested in managed_apps_test.go.
-		ManagedTestTenants: map[string]bool{tenant: true}}
+		ManagedTestTenants: map[string]bool{tenant: true},
+		// No robots.txt on the tests' sites (a 404: all allowed); the check
+		// itself is tested in chrome_robots_test.go.
+		RobotsGet: func(context.Context, string) (int, []byte, error) { return 404, nil, nil }}
 }
 
 // do sends a request; phone signs it when not nil, key is a KIFF bearer.

@@ -163,6 +163,18 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
+	// Once the connection can run in its Chrome, and before the Chrome is
+	// asked anything: robots.txt for KIFF-User (chrome_robots.go), then the
+	// ask's page budget on this site (page_budget.go), so a refused page
+	// costs the ask nothing.
+	if code, why := s.chromeRobotsRefusal(ctx, a.URL); code != "" {
+		s.noteChromeRefusal(ctx, g, tool.Tool, code, a.URL)
+		return OpNotSent, browserRefusal(code, why, false)
+	}
+	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, a.URL); code != "" {
+		s.noteChromeRefusal(ctx, g, tool.Tool, code, a.URL)
+		return OpNotSent, browserRefusal(code, why, false)
+	}
 	if !p.Live(s.now()) {
 		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
 	}

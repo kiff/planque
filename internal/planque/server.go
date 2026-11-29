@@ -137,6 +137,10 @@ type Server struct {
 	// fetch in tests.
 	StripeProfiles bool
 	UCPGet         func(ctx context.Context, host string) ([]byte, error)
+	// RobotsGet reads a host's robots.txt (chrome_robots.go); nil, the
+	// public internet's. Tests replace it.
+	RobotsGet func(ctx context.Context, host string) (int, []byte, error)
+	robots    robotsCache
 	// HostedHand offers the hand-over's two tools on the hosted browser's
 	// new connections ("Your turn" through the live view, hosted_hand.go).
 	// Off unless PLANQUE_HOSTED_HAND=on (cmd/planque).
