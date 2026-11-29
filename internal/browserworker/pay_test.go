@@ -65,6 +65,7 @@ func newPayRig(t *testing.T) *payRig {
 	r := &payRig{shop: shop, logs: logs}
 	r.w = &PayWorker{
 		Mode:       cardfill.Test,
+		Sites:      func(h string) bool { return h == "shop.example" },
 		Root:       t.TempDir(),
 		AllowLocal: true,
 		Map:        map[string]string{"shop.example:443": shop.Listener.Addr().String()},

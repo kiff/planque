@@ -68,6 +68,53 @@ func Fillable(m Mode, number string) error {
 	return nil
 }
 
+// Case is what a fill is for: the purchase case, the merchant's host the
+// checkout is on, and the amount and currency approved (minor units).
+type Case struct {
+	ID       string
+	Host     string
+	Amount   int64
+	Currency string
+}
+
+// Errors FillableCase refuses with; none names the number.
+var (
+	ErrHostNotListed  = errors.New("card fill runs only at a listed test shop (PLANQUE_BROWSER_PAY_SITES): this checkout's host isn't one")
+	ErrLiveCard       = errors.New("the issued card is live: card fill runs in test mode only, and a live card is never filled")
+	ErrOtherCase      = errors.New("the issued card is for another purchase case: nothing was filled")
+	ErrCardOutsideCap = errors.New("the issued card's cap or currency isn't this case's: nothing was filled")
+)
+
+// FillableCase says whether card may be filled for c in mode, at a host
+// listed in sites: never when Off; in Test, only at a listed host, and
+// either one of Stripe's published test cards, or the case's own issued
+// card as the worker read it from Stripe (Issued): not live, naming this
+// case, capped at this case's amount in its currency. Paying once is the
+// pay's own guard (PayJob.Arm), not this one's.
+func FillableCase(m Mode, card Card, c Case, sites func(host string) bool) error {
+	if m != Test {
+		return errors.New("card fill is off")
+	}
+	if sites == nil || !sites(strings.ToLower(c.Host)) {
+		return ErrHostNotListed
+	}
+	if card.Issued == nil {
+		return Fillable(m, card.Number)
+	}
+	switch is := card.Issued; {
+	case is.Livemode:
+		return ErrLiveCard
+	case is.CaseID == "" || is.CaseID != c.ID:
+		return ErrOtherCase
+	case is.Cap != c.Amount || !strings.EqualFold(is.Currency, c.Currency):
+		return ErrCardOutsideCap
+	}
+	if len(digitsOf(card.Number)) < 13 {
+		return errors.New("the issued card's number couldn't be read: nothing was filled")
+	}
+	return nil
+}
+
 // paymentHosts are the payment services a checkout's card form talks to,
 // beside the merchant's own site: the published list, kept small. A
 // journey reaches the merchant's site and these, nothing else. 3-D Secure

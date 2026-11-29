@@ -1,0 +1,23 @@
+# planque-pay's task image (cmd/paytask): Chromium's headless shell, the
+# task binary, nothing else. One task per payment; it never outlives
+# `timeout -s KILL 300`, whatever the binary does. Bases pinned as the
+# browser worker's (deploy/browserworker/Dockerfile).
+
+FROM golang:1.26-trixie@sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa762cd886e75e018 AS build
+WORKDIR /src
+COPY go.mod ./
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/paytask ./cmd/paytask
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation ca-certificates tini \
+ && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && chromium-headless-shell --version \
+ && useradd --create-home --uid 10001 pay
+COPY --from=build /out/paytask /usr/local/bin/paytask
+USER pay
+ENV PLANQUE_CHROME=/usr/bin/chromium-headless-shell \
+    HOME=/home/pay
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/bin/timeout", "-s", "KILL", "300", "/usr/local/bin/paytask"]

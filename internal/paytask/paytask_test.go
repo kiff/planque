@@ -1,0 +1,79 @@
+package paytask
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const testNumber = "4000009990001234"
+
+func fakeStripe(t *testing.T, live bool, status int) (*Reveal, *int) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/v1/issuing/cards/ic_1" || r.URL.Query()["expand[]"] == nil {
+			t.Errorf("request %s", r.URL)
+		}
+		if status != 0 {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":{"message":"card ` + testNumber + ` refused"}}`))
+			return
+		}
+		livemode := "false"
+		if live {
+			livemode = "true"
+		}
+		_, _ = w.Write([]byte(`{"id":"ic_1","number":"` + testNumber + `","cvc":"123","exp_month":12,"exp_year":2030,"livemode":` + livemode +
+			`,"currency":"eur","metadata":{"case":"pc_1","case_version":"1","permit":"jti_1"},"spending_controls":{"spending_limits":[{"amount":250,"interval":"all_time"}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	r, err := NewReveal("rk_test_abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Base = srv.URL
+	return r, &calls
+}
+
+// A test-mode card is read with what FillableCase checks: the case from its
+// metadata, not live, its cap and currency.
+func TestRevealReadsTheCase(t *testing.T) {
+	r, _ := fakeStripe(t, false, 0)
+	c, err := r.Card(context.Background(), "ic_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Number != testNumber || c.Issued == nil || c.Issued.CaseID != "pc_1" || c.Issued.Livemode || c.Issued.Cap != 250 || c.Issued.Currency != "eur" {
+		t.Fatalf("read %+v, issued %+v", c, c.Issued)
+	}
+	if strings.Contains(c.String(), "1234") {
+		t.Fatal("a printed card shows digits")
+	}
+}
+
+// A live key sends nothing; a live card is refused; Stripe's refusal never
+// reaches the error with the number in it.
+func TestRevealRefuses(t *testing.T) {
+	if _, err := NewReveal("rk_live_x"); !errors.Is(err, ErrLiveKey) {
+		t.Errorf("a live key: %v", err)
+	}
+	if _, err := (&Reveal{Key: "sk_live_x"}).Card(context.Background(), "ic_1"); !errors.Is(err, ErrLiveKey) {
+		t.Errorf("a live key on the read: %v", err)
+	}
+	live, _ := fakeStripe(t, true, 0)
+	if _, err := live.Card(context.Background(), "ic_1"); !errors.Is(err, ErrLiveCard) {
+		t.Errorf("a live card: %v", err)
+	}
+	refused, calls := fakeStripe(t, false, http.StatusForbidden)
+	_, err := refused.Card(context.Background(), "ic_1")
+	if err == nil || strings.Contains(err.Error(), testNumber) || strings.Contains(err.Error(), "1234") || *calls != 1 {
+		t.Errorf("a refusal: %v (calls %d)", err, *calls)
+	}
+	if _, err := refused.Card(context.Background(), "../x"); err == nil {
+		t.Error("an id with a path in it was read")
+	}
+}
