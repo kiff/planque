@@ -22,7 +22,7 @@ import (
 )
 
 // A purchase's payment runs in planque-pay, one task per payment (the threat
-// model's T3, kiff/work#86): planque mints an assignment, starts one task
+// model's T3): planque mints an assignment, starts one task
 // whose overrides carry the assignment's id alone, and the task fetches the
 // rest with its own IAM identity. The assignment answers once, to the first
 // task that claims it, within assignmentLife of being made; the task's result
