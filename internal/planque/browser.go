@@ -420,7 +420,8 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		how := w.Changes
 		switch t.Tool {
 		case browseOpen, browseRead, browseCheckout:
-			// Each opens the address it's given first: never "reads only".
+			// Each opens its URL first, on either driver (a read included), and
+			// opening a page sends requests the site acts on: never "reads only".
 			how = w.OpensPages
 		case browseAct:
 			how = w.BrowserFills
