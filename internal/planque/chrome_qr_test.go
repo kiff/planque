@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiff/planque/internal/store"
 )
 
 // The lookups and proofs of tafs's vectors/chrome-qr-pairing.json: planque
@@ -317,4 +319,61 @@ func TestStartsAndClaimsAreLimited(t *testing.T) {
 			t.Fatalf("a claim over the limit: %d", st)
 		}
 	})
+}
+
+// A taken lookup counts toward the address's starts as a new one does: a
+// sweep of 409s alone reaches the 429, with no start made.
+func TestTakenLookupsCountTowardTheStartLimit(t *testing.T) {
+	e := chromeEnv(t)
+	key, _ := p256Key(t)
+	// The lookup is live under another pairing already.
+	if err := putDoc(context.Background(), e.s.KV, store.Item{PK: pkChromeLookup(qrLookup), SK: "-", TTL: time.Now().Add(time.Hour).Unix()},
+		chromeLookupRef{Pairing: "pr_other"}, store.Cond{NotExists: true}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range chromeStartsPerAddress {
+		if st, _ := extensionStarts(e, qrLookup, key, qrExtProof); st != 409 {
+			t.Fatalf("start %d on a taken lookup: %d", i, st)
+		}
+	}
+	if st, _ := extensionStarts(e, typedLookup, key, qrExtProof); st != 429 {
+		t.Fatalf("a free lookup after %d taken ones: %d, want 429", chromeStartsPerAddress, st)
+	}
+}
+
+// A lookup another account claimed is never claimed again, even while the
+// started row is still there (a claim whose delete of it failed).
+func TestAClaimedLookupIsNeverClaimedAgain(t *testing.T) {
+	e := chromeEnv(t)
+	acct := "/v1/accounts/" + tenant
+	key, _ := p256Key(t)
+	if st, out := extensionStarts(e, qrLookup, key, qrExtProof); st != 201 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	var ref chromeLookupRef
+	if _, err := getDoc(context.Background(), e.s.KV, pkChromeLookup(qrLookup), "-", &ref); err != nil {
+		t.Fatal(err)
+	}
+	var started ChromePairing
+	startedIt, err := getDoc(context.Background(), e.s.KV, pkChromeStarted(ref.Pairing), "-", &started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phoneKey, _ := p256Key(t)
+	if st, out := e.do("POST", acct+"/chromes/pairings/"+qrLookup+"/claim", map[string]any{"phone_key": phoneKey, "phone_proof": qrPhoneProof}, e.phone, ""); st != 200 {
+		t.Fatalf("claim: %d %v", st, out)
+	}
+	// The started row comes back, as if the claim's delete of it had failed.
+	if err := e.s.KV.Put(context.Background(), startedIt, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := p256Key(t)
+	st, out := e.do("POST", acct+"/chromes/pairings/"+qrLookup+"/claim", map[string]any{"phone_key": other, "phone_proof": qrPhoneProof}, e.phone, "")
+	if st != 404 {
+		t.Fatalf("a second claim with the started row there: %d %v", st, out)
+	}
+	var p ChromePairing
+	if _, err := getDoc(context.Background(), e.s.KV, tenantPK(tenant), skChromePairing(ref.Pairing), &p); err != nil || p.PhoneKey != phoneKey {
+		t.Fatalf("the first claim's phone key was replaced: %v %v", p.PhoneKey == other, err)
+	}
 }
