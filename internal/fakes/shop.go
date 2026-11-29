@@ -1,13 +1,13 @@
 package fakes
 
 import (
-	"time"
 	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kiff/planque/internal/cardfill"
 )
