@@ -96,9 +96,12 @@
 # PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. Its state is in memory,
 # so it runs as one instance. It charges nothing unless
 # FAKESHOP_STRIPE_SECRET names its own secret (field "key": a restricted
-# Stripe test key, read on Issuing cards and test authorizations only) and
-# FAKESHOP_STRIPE_ACCOUNTS the connected test accounts its cards are on;
-# then "Place order" charges through Stripe's test helpers. The secret is
+# Stripe test key, read on Issuing cards and test authorizations only;
+# fields "card_mac_key" and "cards": the test cards it may charge, as HMACs
+# of their numbers, from `fakeshop mac`) and FAKESHOP_STRIPE_ACCOUNTS the
+# connected test accounts its cards are on, or "platform" for the
+# platform's own Issuing; then "Place order" charges through Stripe's test
+# helpers. The secret is
 # given by name or ARN, never its value, and the shop's role may read that
 # one secret alone. Set again on every deploy, or the charge goes off.
 set -euo pipefail

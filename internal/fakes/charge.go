@@ -33,11 +33,25 @@ type Merchant struct {
 	Name, NetworkID, Category string
 }
 
-// Charged is the authorization's outcome as Stripe answers it.
+// The deployed shop as an authorization names it, and the other seller its
+// ?hostile=seller checkout names instead.
+var (
+	ShopMerchant  = Merchant{Name: "Test Pens", NetworkID: "testpens0001", Category: "stationery_stores_office_and_school_supply_stores"}
+	OtherMerchant = Merchant{Name: "Elsewhere Ltd", NetworkID: "elsewhere9999", Category: "stationery_stores_office_and_school_supply_stores"}
+)
+
+// Charged is the authorization's outcome as Stripe answers it: whether KIFF
+// approved it, and whether the approved one was captured (a failed capture
+// leaves it approved and open at Stripe, and the shop declines the order).
 type Charged struct {
 	Authorization string
 	Approved      bool
+	Captured      bool
 }
+
+// Platform, as an account, is the platform's own Issuing: no Stripe-Account
+// header is sent. It's named explicitly, never read from an empty list.
+const Platform = "platform"
 
 // ErrNoTestCard: the card isn't one active test Issuing card on the shop's
 // test accounts; nothing was sent.
@@ -45,9 +59,11 @@ var ErrNoTestCard = errors.New("not a test Issuing card on the shop's test accou
 
 // StripeCharger charges through Stripe's test helpers, in test mode only:
 // it finds the card among the active Issuing cards of each configured
-// connected test account (by last four and expiry, Stripe-Account set),
-// asks for one authorization for the amount with the shop's merchant data,
-// and captures it when KIFF approves. Every answer is checked for livemode.
+// connected test account (by last four and expiry, Stripe-Account set), or
+// among the platform's own when the account is Platform, asks for one
+// authorization for the amount with the shop's merchant data, and captures
+// it when KIFF approves. The card list, the authorization and the capture
+// are each checked for livemode.
 type StripeCharger struct {
 	Base     string // https://api.stripe.com, or a test server
 	Key      string // rk_test_ or sk_test_ only
@@ -64,6 +80,9 @@ func NewStripeCharger(key string, accounts []string) (*StripeCharger, error) {
 		return nil, errors.New("the test shop needs the test account its cards are on")
 	}
 	for _, a := range accounts {
+		if a == Platform {
+			continue
+		}
 		if !strings.HasPrefix(a, "acct_") || strings.ContainsAny(a, " \r\n/?#") {
 			return nil, fmt.Errorf("%q isn't a connected account id", a)
 		}
@@ -115,19 +134,24 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		out := Charged{Authorization: a.ID, Approved: a.Approved}
 		if a.Approved {
 			var captured struct {
-				ID string `json:"id"`
+				ID       string `json:"id"`
+				Livemode bool   `json:"livemode"`
 			}
 			if err := c.do(ctx, http.MethodPost, "/v1/test_helpers/issuing/authorizations/"+url.PathEscape(a.ID)+"/capture", acct, url.Values{}, &captured); err != nil {
 				return out, err
 			}
+			if captured.Livemode {
+				return out, errors.New("Stripe answered a live capture: the test shop charges in test mode only")
+			}
+			out.Captured = true
 		}
 		return out, nil
 	}
 	return Charged{}, ErrNoTestCard
 }
 
-// do sends one request on account; Stripe's error message is passed on,
-// never the request.
+// do sends one request on account (Stripe-Account, unless it's Platform);
+// Stripe's error message is passed on, never the request.
 func (c *StripeCharger) do(ctx context.Context, method, path, account string, form url.Values, out any) error {
 	var body io.Reader
 	if form != nil {
@@ -138,7 +162,9 @@ func (c *StripeCharger) do(ctx context.Context, method, path, account string, fo
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
-	req.Header.Set("Stripe-Account", account)
+	if account != Platform {
+		req.Header.Set("Stripe-Account", account)
+	}
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}

@@ -32,11 +32,12 @@ func TestTheShopsChargeKeyIsReadByReferenceOnly(t *testing.T) {
 		script := `set -euo pipefail
 REGION=eu-west-1 ACCOUNT=000000000000 ROLE=demo-fakeshop-lambda FN=demo-fakeshop FAKE=shop
 unset FAKESHOP_STRIPE_SECRET FAKESHOP_STRIPE_ACCOUNTS
+SECRET_ARN=arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/fakeshop-stripe-AbCdEf
 ` + env + `
 aws() {
  case "$1 $2" in
  "iam get-role") return 0;;
- "secretsmanager describe-secret") echo arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/fakeshop-stripe-AbCdEf;;
+ "secretsmanager describe-secret") echo "$SECRET_ARN";;
  "iam put-role-policy")
   while [[ $# -gt 0 ]]; do
    if [[ "$1" == --policy-document ]]; then echo "POLICY $2"; return; fi
@@ -74,5 +75,17 @@ echo "ENV $(function_env https://shop.example)"
 		if err == nil || strings.Contains(out, "POLICY") || !strings.Contains(out, "go together") {
 			t.Fatalf("%s: %v\n%s", half, err, out)
 		}
+	}
+	// A secret in another account or region is refused before any policy.
+	for _, arn := range []string{"arn:aws:secretsmanager:eu-west-1:111111111111:secret:demo/fakeshop-stripe-AbCdEf", "arn:aws:secretsmanager:us-east-1:000000000000:secret:demo/fakeshop-stripe-AbCdEf"} {
+		out, err := run("export FAKESHOP_STRIPE_SECRET=demo/fakeshop-stripe FAKESHOP_STRIPE_ACCOUNTS=acct_test1 SECRET_ARN=" + arn)
+		if err == nil || strings.Contains(out, "POLICY") || !strings.Contains(out, "could not be resolved") {
+			t.Fatalf("%s: %v\n%s", arn, err, out)
+		}
+	}
+	// The platform's own Issuing goes through as its one explicit entry.
+	out, err = run("export FAKESHOP_STRIPE_SECRET=demo/fakeshop-stripe FAKESHOP_STRIPE_ACCOUNTS=platform")
+	if err != nil || !strings.Contains(out, `"FAKESHOP_STRIPE_ACCOUNTS": "platform"`) {
+		t.Fatalf("the platform entry: %v\n%s", err, out)
 	}
 }
