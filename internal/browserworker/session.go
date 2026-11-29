@@ -133,7 +133,10 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		l.forget(id)
 		return nil, err
 	}
-	p := &Proxy{Sites: start.Sites, Assets: assets, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger}
+	// The browser's proxy reaches the session's sites only, never a page
+	// host: a page's asset from one is fetched by the worker itself
+	// (assets.go), so nothing the browser sends reaches a page host.
+	p := &Proxy{Sites: start.Sites, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger}
 	if l.Resolve != nil {
 		p.Resolve = l.Resolve
 	}
@@ -149,6 +152,12 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		return nil, err
 	}
 	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites}
+	if len(assets) > 0 && !health {
+		if err := s.startAssetFetch(l); err != nil {
+			s.end()
+			return nil, err
+		}
+	}
 	if s.wait == 0 {
 		s.wait = 20 * time.Second
 	}
@@ -184,6 +193,7 @@ type session struct {
 	// a request to an asset host goes on only as a page's asset.
 	assets []string
 	sites  []string
+	fetch  *assetFetch
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -584,6 +594,9 @@ func (s *session) end() {
 	s.closed = true
 	s.c.stop()
 	s.proxy.Close()
+	if s.fetch != nil {
+		s.fetch.close()
+	}
 	if s.owner != nil {
 		s.owner.forget(s.id)
 	}

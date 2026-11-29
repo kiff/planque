@@ -93,7 +93,7 @@ func init() {
 		ReviewedFromF:       "\nOdobrene operacije so pregledane definicije iz %s.",
 		AnySiteF:            "%[1]s sme uporabljati spletna mesta, v brskalniku, ki ga planque zažene samo zanj. Katero koli javno mesto; med klici se nič ne ohrani, razen prijave, ki jo opravite sami.\n\n%[1]s sme:\n",
 		TheseSitesF:         "%[1]s sme uporabljati ta spletna mesta, v brskalniku, ki ga planque zažene samo zanj: %[2]s. Nobeno drugo mesto; med klici se nič ne ohrani, razen prijave, ki jo opravite sami.\n\n%[1]s sme:\n",
-		PageHostsF:          "\nStrani teh spletnih mest nalagajo svoje slike, skripte in sloge tudi z: %s. Od tam se pridobi samo to: nobena stran se ne odpre in nič se ne pošlje.\n",
+		PageHostsF:          "\nStrani teh spletnih mest nalagajo datoteke tudi z: %s (slike, skripti, slogi, pisave, mediji in lastna branja strani). Od tam se pridobijo samo datoteke: tam se ne odpre nobena stran in nič se jim ne pošlje.\n",
 		BrowserFills:        "izpolnjuje obrazce in klika, samo v mejah Card tafa; nikoli plačila, gesla, številke kartice ali kode",
 		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev",
 		BrowserTail:         "\nKo spletno mesto zahteva prijavo, se prijavite sami, v telefonu; taf nikoli ne vidi gesla, številke kartice, kode ali piškotka. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli, kar izbriše ohranjene prijave.",

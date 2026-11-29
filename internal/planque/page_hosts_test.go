@@ -88,7 +88,7 @@ func TestAHostedGrantTakesItsSitesPageHostsAsApproved(t *testing.T) {
 
 	// The words name each one, after what it may do.
 	text := browserText(words.Approve("en"), asked.Request)
-	line := "Pages on these sites also load their images, scripts and styles from: cdn.example, consent.example. Only those are fetched there: no page is opened and nothing is sent."
+	line := "Pages on these sites also load files from: cdn.example, consent.example (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, and nothing is posted to them."
 	if !strings.Contains(text, line) || strings.Index(text, line) < strings.Index(text, "• ") {
 		t.Fatalf("the words: %s", text)
 	}
@@ -130,7 +130,7 @@ func TestAGrantApprovedWithoutPageHostsGetsNone(t *testing.T) {
 	if got := e.b.PageHosts[len(e.b.PageHosts)-1]; got != nil {
 		t.Fatalf("page hosts the owner never saw: %v", got)
 	}
-	if text := browserText(words.Approve("en"), g.Request); strings.Contains(text, "also load") {
+	if text := browserText(words.Approve("en"), g.Request); strings.Contains(text, "also load files") {
 		t.Fatalf("words name page hosts it hasn't: %s", text)
 	}
 }

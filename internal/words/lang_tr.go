@@ -93,7 +93,7 @@ func init() {
 		ReviewedFromF:       "\nOnaylanan işlemler, %s kaynağındaki gözden geçirilmiş tanımlardır.",
 		AnySiteF:            "%[1]s, planque'ın yalnızca onun için çalıştırdığı bir tarayıcıda web sitelerini kullanabilir. Herhangi bir herkese açık site; çağrılar arasında sizin kendi açtığınız oturum dışında hiçbir şey tutulmaz.\n\n%[1]s şunları yapabilir:\n",
 		TheseSitesF:         "%[1]s, planque'ın yalnızca onun için çalıştırdığı bir tarayıcıda şu siteleri kullanabilir: %[2]s. Başka site yok; çağrılar arasında sizin kendi açtığınız oturum dışında hiçbir şey tutulmaz.\n\n%[1]s şunları yapabilir:\n",
-		PageHostsF:          "\nBu sitelerin sayfaları görsellerini, betiklerini ve stillerini şuradan da yükler: %s. Oradan yalnızca bunlar alınır: hiçbir sayfa açılmaz ve hiçbir şey gönderilmez.\n",
+		PageHostsF:          "\nBu sitelerin sayfaları dosyaları şuradan da yükler: %s (görseller, betikler, stiller, yazı tipleri, medya ve sayfanın kendi okumaları). Oradan yalnızca dosyalar alınır: orada hiçbir sayfa açılmaz ve onlara hiçbir şey gönderilmez.\n",
 		BrowserFills:        "formları doldurur ve tıklar, yalnızca taf'ın Card'ı içinde; asla bir ödeme, parola, kart numarası veya kod",
 		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur",
 		BrowserTail:         "\nBir site oturum açmayı istediğinde oturumu kendiniz açarsınız, telefonunuzda; taf asla bir parola, kart numarası, kod veya çerez görmez. Her çağrı yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, tutulan oturumları siler.",

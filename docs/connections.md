@@ -639,18 +639,27 @@ or a parent of one, the site's own names, and every bot check or captcha host
 review. A hosted grant's request carries its sites' entries (`page_hosts`), set
 by planque when it's asked, never by the ask, so the phone signs them, and the
 owner's words name each one after the tools ("Pages on these sites also load
-their images, scripts and styles from: …"). A session gets those the owner
+files from: … Only files are fetched there: no page is opened there, and
+nothing is posted to them."). A session gets those the owner
 approved that the list still gives: a host taken off the list stops at once,
 and a grant approved before its site had an entry gets none until it's
 approved again. The owner's Chrome takes none; it loads pages as the owner
-does. The worker's proxy reaches a page host exactly (no subdomains), and the
-session's browser holds every request to one to a page's asset before it
-leaves (`browserworker/assets.go`): a GET or HEAD of an image, script, style,
-font, media, text track or the page's own read (fetch, XHR). A page, a frame, a
-form post, a beacon or anything sent is failed, never sent, and logged (`page
-host refused`); each frame and worker is held the same way before it runs, or
-closed, and no service worker is registered. So a page host is never a page, a
-navigation, an act or a pay.
+does. The browser never reaches a page host: its proxy passes the session's
+sites only, so a WebSocket, an event stream, a worker's request or anything
+else the browser sends to one is refused at CONNECT. An asset request the
+browser pauses (`Fetch`) to a page host, a GET or HEAD of an image, script,
+style, font, media, text track or the page's own read (fetch, XHR; never an
+event stream), is fetched by the worker itself (`browserworker/assets.go`):
+with no cookie, no body, no authorization and no referrer, only the headers a
+CDN needs (`assetHeaders`), through a proxy of its own that reaches the page
+hosts by public address only, capped at 8 MB and 15 seconds, following a
+redirect only to a page host, and handed to the page (`Fetch.fulfillRequest`)
+with any `Set-Cookie` dropped. A page, a frame, a form post, a beacon or
+anything else to a page host is failed and logged (`page host refused`). So
+only the worker's own GET or HEAD ever reaches a page host: never a page, a
+navigation, an act, a pay or anything posted. planque sends `page_hosts` only
+to a worker known to take them (contract 3); one whose contract can't be read
+gets none.
 
 ```
 GET    /contract                                       → {contract}

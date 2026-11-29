@@ -93,7 +93,7 @@ func init() {
 		ReviewedFromF:       "\nTəsdiq edilən əməliyyatlar %s ünvanından yoxlanılmış təriflərdir.",
 		AnySiteF:            "%[1]s yalnız onun üçün planque-in işlətdiyi brauzerdə veb saytlardan istifadə edə bilər. İstənilən açıq sayt; çağırışlar arasında özünüzün etdiyiniz giriş istisna olmaqla, heç nə saxlanılmır.\n\n%[1]s bunları edə bilər:\n",
 		TheseSitesF:         "%[1]s yalnız onun üçün planque-in işlətdiyi brauzerdə bu saytlardan istifadə edə bilər: %[2]s. Başqa sayt yoxdur; çağırışlar arasında özünüzün etdiyiniz giriş istisna olmaqla, heç nə saxlanılmır.\n\n%[1]s bunları edə bilər:\n",
-		PageHostsF:          "\nBu saytların səhifələri şəkillərini, skriptlərini və üslublarını həm də buradan yükləyir: %s. Oradan yalnız bunlar götürülür: heç bir səhifə açılmır və heç nə göndərilmir.\n",
+		PageHostsF:          "\nBu saytların səhifələri faylları həm də buradan yükləyir: %s (şəkillər, skriptlər, üslublar, şriftlər, media və səhifənin öz sorğuları). Oradan yalnız fayllar götürülür: orada heç bir səhifə açılmır və onlara heç nə göndərilmir.\n",
 		BrowserFills:        "formaları doldurur və klikləyir, yalnız taf-ın Card-ı daxilində; heç vaxt ödəniş, parol, kart nömrəsi və ya kod",
 		BrowserPaysF:        "sifarişi yalnız %s ilə ödəyir, yekun məbləğ səhifədən oxunur, hər dəfə sizin təsdiqiniz üçün saxlanılır",
 		BrowserTail:         "\nSayt giriş tələb edəndə özünüz, telefonunuzda daxil olursunuz; taf heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da saxlanılmış girişləri silir.",

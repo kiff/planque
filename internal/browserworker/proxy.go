@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +31,6 @@ import (
 type Proxy struct {
 	// Sites are the only hosts (and subdomains) reached; nil, any public site.
 	Sites []string
-	// Assets are hosts reached as well, exactly (no subdomains): a site's
-	// page assets (browser.Start.PageHosts). The proxy sees only a host, so
-	// the session's browser holds them to assets (session.assetsOnly).
-	Assets []string
 	// Resolve looks a host up; nil, the system resolver. Tests give one.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// AllowLocal lets tests reach a shop on loopback, over plain http too.
@@ -129,10 +124,10 @@ func (p *Proxy) serve(c net.Conn) {
 		p.refuse(c, http.StatusBadRequest, "bad host")
 		return
 	}
-	addr, why := p.resolve(req.Context(), host, port, sites, p.Assets)
+	addr, why := p.resolve(req.Context(), host, port, sites)
 	// Tests only: a mapped host goes to its loopback address instead, a
 	// listed site still, and a value with no port is refused, not used.
-	if to, ok := p.Map[req.Host]; ok && p.AllowLocal && (len(sites) == 0 || listed(strings.ToLower(host), sites) || slices.Contains(p.Assets, strings.ToLower(host))) {
+	if to, ok := p.Map[req.Host]; ok && p.AllowLocal && (len(sites) == 0 || listed(strings.ToLower(host), sites)) {
 		if toHost, _, err := net.SplitHostPort(to); err == nil && isLoopback(toHost) {
 			addr, why = to, ""
 		}
@@ -157,7 +152,7 @@ func (p *Proxy) serve(c net.Conn) {
 }
 
 // resolve says where host:port may be reached, as an address, or why not.
-func (p *Proxy) resolve(ctx context.Context, host, port string, sites, assets []string) (addr, why string) {
+func (p *Proxy) resolve(ctx context.Context, host, port string, sites []string) (addr, why string) {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if p.AllowLocal && isLoopback(host) {
 		return net.JoinHostPort(host, port), ""
@@ -165,7 +160,7 @@ func (p *Proxy) resolve(ctx context.Context, host, port string, sites, assets []
 	if _, err := netip.ParseAddr(host); err == nil {
 		return "", "the browser opens sites by name, never an address"
 	}
-	if len(sites) > 0 && !listed(host, sites) && !slices.Contains(assets, host) {
+	if len(sites) > 0 && !listed(host, sites) {
 		return "", host + " isn't one of the session's sites"
 	}
 	ips, err := p.lookup(ctx, host)

@@ -22,10 +22,16 @@ func TestPageHostsServeAPagesAssetsOnly(t *testing.T) {
 	if _, err := chromePath(""); err != nil {
 		t.Skip(err)
 	}
-	var sent, pages atomic.Int32
+	var sent, pages, sockets atomic.Int32
 	cdn := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			sent.Add(1)
+		}
+		// A WebSocket's handshake or an event stream: what must never reach it.
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.URL.Path == "/events" {
+			sockets.Add(1)
+			http.Error(w, "no", http.StatusBadRequest)
+			return
 		}
 		switch r.URL.Path {
 		case "/app.js":
@@ -37,13 +43,20 @@ fetch("https://cdn.example/products.json").then(r => r.json()).then(list => {
   document.title = "Loaded";
 });
 fetch("https://cdn.example/collect", {method: "POST", body: "who=owner"}).catch(() => {});
+const img = new Image(); img.src = "https://cdn.example/away.png";
 try { navigator.sendBeacon("https://cdn.example/beacon", "who=owner"); } catch (e) {}
+try { const ws = new WebSocket("wss://cdn.example/socket"); ws.onopen = () => ws.send("who=owner"); } catch (e) {}
+try { new EventSource("https://cdn.example/events"); } catch (e) {}
+try { new Worker(URL.createObjectURL(new Blob(['try { new WebSocket("wss://cdn.example/socket-from-worker") } catch (e) {}'], {type: "text/javascript"}))); } catch (e) {}
 const f = document.createElement("iframe"); f.src = "https://cdn.example/frame"; document.body.appendChild(f);
 `))
 		case "/products.json":
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			_, _ = w.Write([]byte(`["TV 55 inch, 499 EUR", "TV 50 inch, 429 EUR"]`))
+		case "/away.png":
+			// A redirect off the page hosts: the worker's fetch never follows it.
+			http.Redirect(w, r, "https://elsewhere.example/pixel.png", http.StatusFound)
 		case "/site.css":
 			w.Header().Set("Content-Type", "text/css")
 			_, _ = w.Write([]byte(`h1 { color: rgb(1, 2, 3); }`))
@@ -54,6 +67,9 @@ const f = document.createElement("iframe"); f.src = "https://cdn.example/frame";
 		}
 	}))
 	defer cdn.Close()
+	var away atomic.Int32
+	elsewhere := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { away.Add(1) }))
+	defer elsewhere.Close()
 	shop := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
@@ -72,8 +88,9 @@ const f = document.createElement("iframe"); f.src = "https://cdn.example/frame";
 		AllowLocal:   true,
 		NavigateWait: 20 * time.Second,
 		Map: map[string]string{
-			"shop.example:443": shop.Listener.Addr().String(),
-			"cdn.example:443":  cdn.Listener.Addr().String(),
+			"shop.example:443":      shop.Listener.Addr().String(),
+			"cdn.example:443":       cdn.Listener.Addr().String(),
+			"elsewhere.example:443": elsewhere.Listener.Addr().String(),
 		},
 		// Every name answers with a private address: only the tests' map
 		// reaches anything, and only for a host the proxy allows.
@@ -134,6 +151,12 @@ const f = document.createElement("iframe"); f.src = "https://cdn.example/frame";
 	}
 	if n := pages.Load(); n != 0 {
 		t.Errorf("the asset host served %d pages or frames", n)
+	}
+	if n := away.Load(); n != 0 {
+		t.Errorf("a redirect off the page hosts was followed %d times", n)
+	}
+	if n := sockets.Load(); n != 0 {
+		t.Errorf("the asset host got %d WebSocket handshakes or event streams", n)
 	}
 }
 

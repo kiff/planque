@@ -2,9 +2,13 @@ package browserworker
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,15 +18,16 @@ import (
 )
 
 // A site's page hosts (browser.Start.PageHosts): the hosts its pages load
-// their assets from, such as a shop's image CDN or its consent provider.
-// The proxy reaches them by host, exactly; it can't see what a request is,
-// so the session's browser holds every request to one to a page's asset
-// before it leaves: a GET or HEAD of an image, script, style, font, media,
-// text track or a page's own read (fetch, XHR). A page (top-level or a
-// frame), a form post, a beacon, a ping, anything sent and anything else
-// is failed, never sent. Each frame and worker is held the same way before
-// it runs, or closed; no service worker is registered, and the page's
-// requests bypass any, so none goes out unseen.
+// their assets from, such as a shop's image CDN or its consent provider. The
+// browser never reaches one: its proxy passes the session's sites only, so a
+// WebSocket, an event stream, a worker's request or anything else the browser
+// sends to a page host is refused at CONNECT. A page's asset request the
+// browser pauses (Fetch) to a page host, a GET or HEAD of an image, script,
+// style, font, media, text track or the page's own read, is fetched by the
+// worker itself, with no cookie, no body and no referrer, through a proxy of
+// its own that reaches public addresses only, and handed to the page
+// (Fetch.fulfillRequest). Any other request to one is failed. So only the
+// worker's own GET or HEAD ever reaches a page host.
 
 // maxPageHosts bounds a session's page hosts.
 const maxPageHosts = 40
@@ -61,6 +66,17 @@ var assetTypes = map[string]bool{
 	"XHR": true, "Fetch": true,
 }
 
+// streams says the request asks for an event stream (EventSource, which
+// Chrome pauses as XHR): a stream isn't a file, so it's never fetched.
+func streams(headers map[string]string) bool {
+	for k, v := range headers {
+		if strings.EqualFold(k, "Accept") && strings.Contains(strings.ToLower(v), "text/event-stream") {
+			return true
+		}
+	}
+	return false
+}
+
 // asAsset says a request to a page host may go: a GET or HEAD of an asset.
 func asAsset(method, kind string) bool {
 	return (method == "GET" || method == "HEAD") && assetTypes[kind]
@@ -71,6 +87,92 @@ func asAsset(method, kind string) bool {
 const noServiceWorkerHere = `(() => {
   try { if (navigator.serviceWorker) Object.defineProperty(navigator.serviceWorker, "register", {value: () => Promise.reject(new Error("no service workers here")), configurable: false}); } catch (e) {}
 })();`
+
+// assetFetch is the worker's own fetch of page-host assets: a proxy on
+// loopback that reaches the page hosts only, by public address only, and a
+// client through it.
+type assetFetch struct {
+	proxy  *Proxy
+	client *http.Client
+}
+
+// maxAsset bounds one fetched asset; assetWait one fetch.
+const (
+	maxAsset  = 8 << 20
+	assetWait = 15 * time.Second
+)
+
+func (s *session) startAssetFetch(l *Local) error {
+	p := &Proxy{Sites: s.assets, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger, Resolve: l.Resolve}
+	addr, err := p.Start()
+	if err != nil {
+		return err
+	}
+	via, _ := url.Parse("http://" + addr)
+	tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: assetWait, DisableKeepAlives: false, MaxIdleConnsPerHost: 4}
+	if l.AllowLocal {
+		// Tests' TLS servers only: the browser itself ignores certificate
+		// errors there too (launch).
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+	}
+	s.fetch = &assetFetch{proxy: p, client: &http.Client{Transport: tr, Timeout: assetWait,
+		// A redirect is followed only to a page host, never elsewhere.
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 3 || !slices.Contains(s.assets, strings.ToLower(r.URL.Hostname())) || r.URL.Scheme != "https" {
+				return errors.New("an asset's redirect leaves the page hosts")
+			}
+			return nil
+		}}}
+	return nil
+}
+
+func (f *assetFetch) close() {
+	f.client.CloseIdleConnections()
+	_ = f.proxy.Close()
+}
+
+// assetHeaders are the request headers an asset fetch carries: what a CDN
+// needs to answer (the type, the language, the browser, CORS's origin, a
+// range), never a cookie, an authorization or the page's address.
+var assetHeaders = []string{"Accept", "Accept-Language", "User-Agent", "Origin", "Range", "If-None-Match", "If-Modified-Since"}
+
+// get fetches one asset as the browser asked for it.
+func (f *assetFetch) get(ctx context.Context, method, u string, headers map[string]string) (int, []map[string]string, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	for _, h := range assetHeaders {
+		for k, v := range headers {
+			if strings.EqualFold(k, h) {
+				req.Header.Set(h, v)
+			}
+		}
+	}
+	res, err := f.client.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxAsset+1))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if len(body) > maxAsset {
+		return 0, nil, nil, errors.New("the asset is larger than the cap")
+	}
+	var out []map[string]string
+	for k, vs := range res.Header {
+		// Nothing the page host says sets state in the browser.
+		if strings.EqualFold(k, "Set-Cookie") || strings.EqualFold(k, "Content-Length") || strings.EqualFold(k, "Transfer-Encoding") {
+			continue
+		}
+		for _, v := range vs {
+			out = append(out, map[string]string{"name": k, "value": v})
+		}
+	}
+	return res.StatusCode, out, body, nil
+}
 
 // holdAssets puts the session's page under assetsOnly before anything loads.
 func (s *session) holdAssets(ctx context.Context) error {
@@ -89,13 +191,15 @@ type assetPaused struct {
 	RequestID    string `json:"requestId"`
 	ResourceType string `json:"resourceType"`
 	Request      struct {
-		URL    string `json:"url"`
-		Method string `json:"method"`
+		URL     string            `json:"url"`
+		Method  string            `json:"method"`
+		Headers map[string]string `json:"headers"`
 	} `json:"request"`
 }
 
-// assetsOnly answers each request a session's targets pause: one to a page
-// host goes on only as an asset (asAsset); every other goes on, and the
+// assetsOnly answers each request a session's frames pause: one to a page
+// host is fetched by the worker and handed over when it's an asset
+// (asAsset), and failed otherwise; every other goes on, and the browser's
 // proxy holds it to the session's sites.
 func (s *session) assetsOnly(m cdpMessage) {
 	if m.Method != "Fetch.requestPaused" {
@@ -105,32 +209,53 @@ func (s *session) assetsOnly(m cdpMessage) {
 	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), assetWait+5*time.Second)
 	defer cancel()
-	host := ""
+	host, https := "", false
 	if u, err := url.Parse(p.Request.URL); err == nil {
-		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+		host, https = strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), u.Scheme == "https"
 	}
-	if !slices.Contains(s.assets, host) || listed(host, s.sites) || asAsset(p.Request.Method, p.ResourceType) {
+	if !slices.Contains(s.assets, host) || listed(host, s.sites) {
 		_ = s.c.call(ctx, m.SessionID, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil)
 		return
 	}
-	s.blocked.Add(1)
-	s.log().Info("page host refused", slog.String("host", host), slog.String("method", p.Request.Method), slog.String("type", p.ResourceType))
-	_ = s.c.call(ctx, m.SessionID, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+	fail := func(why string) {
+		s.blocked.Add(1)
+		s.log().Info("page host refused", slog.String("host", host), slog.String("method", p.Request.Method), slog.String("type", p.ResourceType), slog.String("why", why))
+		_ = s.c.call(ctx, m.SessionID, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+	}
+	if !https || !asAsset(p.Request.Method, p.ResourceType) || streams(p.Request.Headers) || s.fetch == nil {
+		fail("not an asset")
+		return
+	}
+	code, headers, body, err := s.fetch.get(ctx, p.Request.Method, p.Request.URL, p.Request.Headers)
+	if err != nil || code < 200 || code > 599 {
+		fail("the fetch failed")
+		return
+	}
+	in := map[string]any{"requestId": p.RequestID, "responseCode": code, "responseHeaders": headers}
+	if p.Request.Method != "HEAD" {
+		in["body"] = base64.StdEncoding.EncodeToString(body)
+	}
+	_ = s.c.call(ctx, m.SessionID, "Fetch.fulfillRequest", in, nil)
 }
 
-// assetsTarget puts a child target (a frame, a worker) under the same rule
-// before it runs. One that can't be is closed, never run.
+// assetsTarget puts a child frame under the same rule before it runs; one
+// that can't be is closed. A worker has no Fetch domain: it runs as it is,
+// and its requests to a page host are refused by the browser's proxy, which
+// passes none.
 func (s *session) assetsTarget(ctx context.Context, p attachedTarget) bool {
+	if p.TargetInfo.Type != "iframe" && p.TargetInfo.Type != "page" {
+		return true
+	}
 	err := s.c.call(ctx, p.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
-	if err == nil && (p.TargetInfo.Type == "iframe" || p.TargetInfo.Type == "page") {
+	if err == nil {
 		err = s.c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorkerHere}, nil)
 	}
 	if err == nil {
 		return true
 	}
-	s.log().Warn("a child target couldn't be held to page assets: closed, never run", slog.String("target", p.TargetInfo.TargetID), slog.String("type", p.TargetInfo.Type), slog.String("err", err.Error()))
+	s.log().Warn("a child frame couldn't be held to page assets: closed", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
 	if err := s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
 		_ = s.c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
 	}

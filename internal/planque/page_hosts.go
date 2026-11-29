@@ -126,9 +126,9 @@ func pageHostsOf(sites []string) []string {
 
 // pageHostsFor is the page hosts a session of g reaches: those its owner
 // approved that the list still gives (a host taken off the list stops at
-// once, without asking again), and only on a worker that takes them
-// (contract 3). Nil for the owner's Chrome, which loads pages as the owner
-// does.
+// once, without asking again), and only on a worker known to take them
+// (contract 3; one whose contract can't be read gets none). Nil for the
+// owner's Chrome, which loads pages as the owner does.
 func (s *Server) pageHostsFor(ctx context.Context, g *Grant) []string {
 	b := g.Request.Browser
 	if b == nil || b.Driver != "" || len(b.PageHosts) == 0 {
@@ -144,9 +144,13 @@ func (s *Server) pageHostsFor(ctx context.Context, g *Grant) []string {
 	if len(out) == 0 {
 		return nil
 	}
-	if state, n := s.workerState(ctx); state != "" && n < 3 {
-		s.log().InfoContext(ctx, "page hosts left out: the browser worker is older than them", slog.String("grant", g.ID), slog.Int("worker_contract", n))
-		return nil
+	// Only to a worker known to take them: an older one refuses the field, and
+	// one that can't be read is never sent it.
+	if _, reads := s.Browser.(contractReader); reads {
+		if state, n := s.workerState(ctx); state != workerCurrent || n < 3 {
+			s.log().InfoContext(ctx, "page hosts left out: the browser worker isn't known to take them", slog.String("grant", g.ID), slog.String("worker", state), slog.Int("worker_contract", n))
+			return nil
+		}
 	}
 	return out
 }
