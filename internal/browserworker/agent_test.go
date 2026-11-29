@@ -390,3 +390,26 @@ func TestTheSpacingHoldsAcrossSessions(t *testing.T) {
 		t.Fatalf("two sessions' pages reached the site %v apart, inside the 1 s floor", gap)
 	}
 }
+
+// A click onto a page the site's spacing holds back says so as an open
+// does: a PacedError with its seconds, not the error page.
+func TestAClickOntoAPausedPageIsAPacedError(t *testing.T) {
+	w, _ := agentWorker(t)
+	w.NavigateWait = 3 * time.Second
+	s := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 5\n")
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	page, err := sess.Open(ctx, s.URL+"/item/pen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sess.Do(ctx, browser.Step{Click: mustLink(t, page, "Cart")})
+	var paced *browser.PacedError
+	if !errors.As(err, &paced) || paced.RetryAfter < 3 || paced.RetryAfter > 5 {
+		t.Fatalf("a click onto a paused page: %v, want a PacedError of about 5 s", err)
+	}
+}

@@ -8,6 +8,7 @@ version headings refer to releases, not merely to merged pull requests.
 - **The hosted browser's spacing holds between calls, not only within one.** planque starts a browser session for each call, so the last page opened on each host and each host's robots.txt are now kept by the worker, shared by every session, instead of by the session.
   - A site's crawl-delay (up to 60 s) and the 1-second floor hold from one call to the next. A call that comes inside a site's pause gets `browser_busy` with the seconds left.
   - robots.txt is read once an hour per host (a failed read is tried again after a minute), not on every call.
+  - A click onto a page that robots.txt or the site's pause holds back now says so as an open does (`browser_busy` with `retry_after` for a pause), instead of reading the browser's error page.
   - The agent page says so again: "one page at a time on a site, at least a second apart", and robots.txt "including its Crawl-delay".
   - The spacing is per worker task. planque runs one; if the worker ever runs as several tasks, each keeps its own spacing until it moves to a shared store.
 
