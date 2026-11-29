@@ -376,9 +376,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// What it set, against what KIFF signed, both ways: logged, and for an
 	// account that enforces pins (PLANQUE_ENFORCE_PINS), any difference
 	// refuses the call before anything is sent.
-	s.logPinDiffs(ctx, g, tool, p, vendorArgs)
+	pp := argumentPins(g, tool, p)
+	s.logPinDiffs(ctx, g, tool, pp, vendorArgs)
 	if s.enforcesPins(g.Tenant) {
-		if why := pinRefusal(toolPins(g, tool), p, vendorArgs); why != "" {
+		if why := pinRefusal(toolPins(g, tool), pp, vendorArgs); why != "" {
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePinMismatch, "Not sent: "+why+"."))
 		}
 	}

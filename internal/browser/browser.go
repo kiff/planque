@@ -133,7 +133,9 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// Line is one item in a checkout.
+// Line is one item in a checkout. Price is the line's own total as the row
+// shows it (its last amount: 2 × 6.00 reads 12.00), so a checkout's lines add
+// up to its total before shipping, tax and discounts.
 type Line struct {
 	Item     string `json:"item"`
 	Quantity int    `json:"quantity"`

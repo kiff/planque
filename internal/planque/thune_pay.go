@@ -480,6 +480,8 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it is not placed again: check the account for the order before a new call", false)
 	case !pa.Checkout.Same(rec.Checkout):
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout planque read isn't the case's approved checkout: read it again", false)
+	case !approvedTotal(pa.Checkout, p):
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the case's total isn't the amount the owner approved: nothing was paid", false)
 	}
 	// The card is the one planque made for this case version (issue_card),
 	// never one the call names: a caller's card id reaches no task.

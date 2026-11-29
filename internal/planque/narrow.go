@@ -157,14 +157,14 @@ func unitLookupMissing(tools []ToolRequest) *toolRefusal {
 // checkLookups says what is wrong with the tools' unit and amount lookups,
 // or nil: each names a read of the same request, by its name or its vendor
 // tool, and the read's string argument that takes the resource.
-func checkLookups(tools []ToolRequest, browser bool) *toolRefusal {
+func checkLookups(tools []ToolRequest) *toolRefusal {
 	for k, t := range tools {
 		if l := t.UnitLookup; l != nil {
 			if t.AmountArg == "" || t.AmountUnit == "" || t.ResourceArg == "" {
 				return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "amount_argument, amount_unit and resource_argument",
 					Msg: t.Tool + "'s unit_lookup needs its amount_argument, amount_unit and resource_argument"}
 			}
-			if r := checkLookup(tools, k, *l, "unit_lookup", "currency", false); r != nil {
+			if r := checkLookup(tools, k, *l, "unit_lookup", "currency"); r != nil {
 				return r
 			}
 		}
@@ -173,7 +173,7 @@ func checkLookups(tools []ToolRequest, browser bool) *toolRefusal {
 				return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "amount_lookup", Want: "amount_argument and resource_argument",
 					Msg: t.Tool + "'s amount_lookup needs its amount_argument (the name its Card counts) and resource_argument"}
 			}
-			if r := checkLookup(tools, k, *l, "amount_lookup", "amount", browser); r != nil {
+			if r := checkLookup(tools, k, *l, "amount_lookup", "amount"); r != nil {
 				return r
 			}
 		}
@@ -182,19 +182,14 @@ func checkLookups(tools []ToolRequest, browser bool) *toolRefusal {
 }
 
 // checkLookup checks one lookup of tools[k]: a read-only tool of the same
-// request, its string argument, and a dotted path in its answer. browser: the
-// request is planque's own browser grant, where a pay's amount is read from the
-// checkout it pays, which opens a page and so isn't read-only: that exact pair
-// (browse_pay's amount_lookup naming browse_checkout) is the one exception, as
-// KIFF's gateway makes it. Never for a vendor's tools that share the names.
-func checkLookup(tools []ToolRequest, k int, l kiff.UnitLookup, field, example string, browser bool) *toolRefusal {
+// request, its string argument, and a dotted path in its answer.
+func checkLookup(tools []ToolRequest, k int, l kiff.UnitLookup, field, example string) *toolRefusal {
 	t := tools[k]
 	ref := func(sub, want, msg string) *toolRefusal {
 		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: field + sub, Want: want, Msg: msg}
 	}
 	i := lookupIndex(tools, l.Tool)
-	checkout := browser && i >= 0 && t.Tool == browsePay && tools[i].Tool == browseCheckout
-	if i < 0 || i == k || !tools[i].ReadOnly && !checkout {
+	if i < 0 || i == k || !tools[i].ReadOnly {
 		return ref(".tool", "a read-only tool of the same request", t.Tool+"'s "+field+" must name a read-only tool of the same request")
 	}
 	read := tools[i]

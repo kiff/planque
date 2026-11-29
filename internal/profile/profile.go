@@ -219,7 +219,8 @@ type Resource struct {
 
 // Amount is where a money operation's amount is and what it means.
 type Amount struct {
-	// From is "argument", "path" or "read".
+	// From is "argument", "path", "read" or "checkout_block" (a reviewed
+	// browser's pay: the connection server's signed checkout block).
 	From string `json:"from"`
 	Arg  string `json:"arg,omitempty"`
 	Path string `json:"path,omitempty"`
@@ -455,7 +456,7 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		return errors.New("only records_money or moves_money has an amount")
 	}
 	if a := o.Amount; a != nil {
-		if err := validateAmount(*a, byTool, checkoutChecks(p, o, a)); err != nil {
+		if err := validateAmount(*a, byTool, checkoutBlockPay(p, o)); err != nil {
 			return err
 		}
 	}
@@ -595,35 +596,24 @@ func RecordURL(template, resource string) string {
 	return strings.ReplaceAll(template, RecordPlaceholder, url.PathEscape(resource))
 }
 
-// The reviewed catalog entry of a browser's tools, and a browser tool as the
+// The reviewed catalog entry of a browser's tools, and a browser's pay as the
 // connection server names it for a grant: its own name, alone or with the
 // grant's four-letter mark (KIFF's browserEntry and browserMark).
 var (
 	browserEntry = regexp.MustCompile(`^browser@[0-9]+$`)
-	browserMark  = `(_[a-z0-9]{4})?$`
-	browserPayOp = regexp.MustCompile(`^browse_pay` + browserMark)
-	checkoutOp   = regexp.MustCompile(`^browse_checkout` + browserMark)
+	browserPayOp = regexp.MustCompile(`^browse_pay(_[a-z0-9]{4})?$`)
 )
 
-// checkoutChecks says a's read is the one write that may check an amount: the
-// reviewed browser entry's pay (browse_pay, moving money) reading its amount
-// from its own checkout (browse_checkout, opening pages). Reading a checkout
-// loads its page, so it's a write; nothing else that writes may check an
-// amount, and no other browser tool may (KIFF's same exception, checkoutOf).
-func checkoutChecks(p Profile, o Operation, a *Amount) bool {
-	if p.Source != "catalog" || !browserEntry.MatchString(p.CatalogEntry) || !browserPayOp.MatchString(o.Tool) || o.Effect != EffectMovesMoney ||
-		a.Read == nil || !checkoutOp.MatchString(a.Read.Tool) {
-		return false
-	}
-	for _, c := range p.Operations {
-		if c.Tool == a.Read.Tool {
-			return c.Kind == "write" && c.Effect == EffectOpensPages
-		}
-	}
-	return false
+// checkoutBlockPay says o may take its amount from a checkout block: the
+// reviewed browser entry's pay, moving money, held for its owner on every
+// call. KIFF reads that amount from the connection server's signed block for
+// the pay (planque/checkout/v2, total_minor), never from a call or a read.
+func checkoutBlockPay(p Profile, o Operation) bool {
+	return p.Source == "catalog" && browserEntry.MatchString(p.CatalogEntry) && browserPayOp.MatchString(o.Tool) &&
+		o.Kind == "write" && o.Effect == EffectMovesMoney && o.AskEachCall
 }
 
-func validateAmount(a Amount, byTool map[string]Operation, checkout bool) error {
+func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) error {
 	switch a.From {
 	case "argument":
 		if a.Arg == "" || a.Path != "" || a.Read != nil {
@@ -637,18 +627,26 @@ func validateAmount(a Amount, byTool map[string]Operation, checkout bool) error 
 		if a.Read == nil || a.Arg != "" || a.Path != "" {
 			return errors.New("an amount from a read names only its read")
 		}
-		check := readOf
-		if checkout {
-			check = argsOf
-		}
-		if err := check(a.Read.Tool, a.Read.Args, byTool); err != nil {
+		if err := readOf(a.Read.Tool, a.Read.Args, byTool); err != nil {
 			return fmt.Errorf("amount.read: %w", err)
 		}
 		if !pathExpr.MatchString(a.Read.Path) {
 			return errors.New("amount.read.path is a dotted path")
 		}
+	case "checkout_block":
+		// The connection server's signed block for the pay says the amount,
+		// in minor units at the currency's ISO 4217 exponent: nothing else.
+		e, iso := ISOExponent(a.Unit)
+		switch {
+		case !browserPay:
+			return errors.New("an amount from a checkout block is only a reviewed browser's pay's (browse_pay, moves_money, ask_each_call)")
+		case a.Arg != "" || a.Path != "" || a.Read != nil || a.UnitRead != nil:
+			return errors.New("an amount from a checkout block names no arg, path, read or unit_read")
+		case a.Format != "integer_minor" || !iso || a.Scale != e:
+			return errors.New("an amount from a checkout block is integer_minor at its unit's ISO 4217 exponent")
+		}
 	default:
-		return errors.New(`amount.from is "argument", "path" or "read"`)
+		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"`)
 	}
 	switch a.Format {
 	case "integer_minor", "decimal_string":
@@ -778,15 +776,6 @@ func readOf(tool string, args map[string]string, byTool map[string]Operation) er
 	}
 	if o.Kind != "read" {
 		return fmt.Errorf("%s is a write; only a read can check", tool)
-	}
-	return argsOf(tool, args, byTool)
-}
-
-// argsOf checks that tool is an operation of the same profile, and that its
-// argument references are well formed.
-func argsOf(tool string, args map[string]string, byTool map[string]Operation) error {
-	if _, ok := byTool[tool]; !ok {
-		return fmt.Errorf("%q isn't an operation of this profile", tool)
 	}
 	keys := make([]string, 0, len(args))
 	for k := range args {

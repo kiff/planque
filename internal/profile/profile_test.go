@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -345,48 +346,53 @@ func TestAskEachCallIsAWritesOnly(t *testing.T) {
 	}
 }
 
-// A browser's pay reads its amount from the checkout it pays. Reading a
-// checkout loads its page, so browse_checkout is a write that opens pages; that
-// exact pair, in a catalog profile, is the one write that may check an amount.
-// Any other write, another name, or a drafted profile is refused as before.
-func TestOnlyACheckoutMayCheckAPaysAmount(t *testing.T) {
-	pay := func(source, check, checkKind, payName string) []byte {
-		effect := `,"effect":"opens_pages","shape":"single","resource":{"arg":"url","noun":"page"}`
-		if checkKind == "read" {
-			effect = ""
-		}
+// A browser's pay takes its amount from the connection server's signed
+// checkout block: only the reviewed browser entry's pay (moves_money, held on
+// every call), in integer minor units at its currency's ISO 4217 exponent,
+// naming nothing else. A write still never checks an amount, browse_checkout
+// included: the old exact-pair exception is gone.
+func TestOnlyABrowsersPayTakesItsAmountFromACheckoutBlock(t *testing.T) {
+	pay := func(source, payName, amount string, ask bool) []byte {
 		entry := `,"catalog_entry":"browser@1"`
 		if source != "catalog" {
 			entry = ""
 		}
+		each := ""
+		if ask {
+			each = `,"ask_each_call":true`
+		}
 		return []byte(`{"v":"kiff.profile.v1","vendor":"otto.de","transport":"mcp","pin":{"kind":"none"},"source":"` + source + `"` + entry + `,"test_proven":false,"operations":[` +
-			`{"tool":"browse_checkout","title":"Read a checkout","kind":"` + checkKind + `"` + effect + `,"required_arguments":["url"]},` +
-			`{"tool":"browse_read","title":"Read a page","kind":"write","effect":"opens_pages","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url"]},` +
-			`{"tool":"` + payName + `","title":"Pay a checkout","kind":"write","effect":"moves_money","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url","ref"],"ask_each_call":true,` +
-			`"amount":{"from":"read","read":{"tool":"` + check + `","args":{"url":"$args.url"},"path":"total"},"format":"decimal_string","scale":2,"unit":"EUR"}}]}`)
+			`{"tool":"browse_checkout","title":"Read a checkout","kind":"write","effect":"opens_pages","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url"]},` +
+			`{"tool":"` + payName + `","title":"Pay a checkout","kind":"write","effect":"moves_money","shape":"single","resource":{"arg":"url","noun":"page"},"required_arguments":["url","ref"]` + each + `,` +
+			`"amount":` + amount + `}]}`)
 	}
-	if _, err := Parse(pay("catalog", "browse_checkout", "write", "browse_pay")); err != nil {
-		t.Fatalf("a catalog pay checked by its checkout: %v", err)
+	block := func(format string, scale int, unit string) string {
+		return `{"from":"checkout_block","format":"` + format + `","scale":` + strconv.Itoa(scale) + `,"unit":"` + unit + `"}`
 	}
-	if _, err := Parse(pay("catalog", "browse_checkout", "read", "browse_pay")); err != nil {
-		t.Fatalf("a pay checked by a checkout that's a read, as before: %v", err)
-	}
-	// A grant's tools carry its four-letter mark: matched with exactly that.
-	marked := strings.NewReplacer(`"browse_checkout"`, `"browse_checkout_vqdf"`, `"browse_pay"`, `"browse_pay_vqdf"`).Replace(string(pay("catalog", "browse_checkout", "write", "browse_pay")))
-	if _, err := Parse([]byte(marked)); err != nil {
-		t.Fatalf("a marked pay checked by its marked checkout: %v", err)
-	}
-	longer := strings.NewReplacer(`"browse_checkout"`, `"browse_checkout_vqdfx"`).Replace(string(pay("catalog", "browse_checkout", "write", "browse_pay")))
-	if _, err := Parse([]byte(longer)); err == nil {
-		t.Error("a checkout with a longer mark checked a pay's amount")
+	for _, ok := range [][]byte{
+		pay("catalog", "browse_pay", block("integer_minor", 2, "EUR"), true),
+		pay("catalog", "browse_pay_vqdf", block("integer_minor", 2, "EUR"), true),
+		pay("catalog", "browse_pay", block("integer_minor", 0, "JPY"), true),
+		pay("catalog", "browse_pay", block("integer_minor", 3, "KWD"), true),
+	} {
+		if _, err := Parse(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
 	}
 	for name, raw := range map[string][]byte{
-		"another write checks": pay("catalog", "browse_read", "write", "browse_pay"),
-		"another tool pays":    pay("catalog", "browse_checkout", "write", "pay_checkout"),
-		"a drafted profile":    pay("drafted", "browse_checkout", "write", "browse_pay"),
+		"a drafted profile":        pay("drafted", "browse_pay", block("integer_minor", 2, "EUR"), true),
+		"another tool":             pay("catalog", "pay_checkout", block("integer_minor", 2, "EUR"), true),
+		"a longer mark":            pay("catalog", "browse_pay_vqdfx", block("integer_minor", 2, "EUR"), true),
+		"not held on every call":   pay("catalog", "browse_pay", block("integer_minor", 2, "EUR"), false),
+		"a decimal string":         pay("catalog", "browse_pay", block("decimal_string", 2, "EUR"), true),
+		"EUR at scale 0":           pay("catalog", "browse_pay", block("integer_minor", 0, "EUR"), true),
+		"a code ISO doesn't scale": pay("catalog", "browse_pay", block("integer_minor", 2, "XAU"), true),
+		"with a read":              pay("catalog", "browse_pay", `{"from":"checkout_block","read":{"tool":"browse_checkout","args":{"url":"$args.url"},"path":"total"},"format":"integer_minor","scale":2,"unit":"EUR"}`, true),
+		"with an arg":              pay("catalog", "browse_pay", `{"from":"checkout_block","arg":"amount","format":"integer_minor","scale":2,"unit":"EUR"}`, true),
+		"the checkout as its read": pay("catalog", "browse_pay", `{"from":"read","read":{"tool":"browse_checkout","args":{"url":"$args.url"},"path":"total"},"format":"decimal_string","scale":2,"unit":"EUR"}`, true),
 	} {
-		if _, err := Parse(raw); err == nil || !strings.Contains(err.Error(), "only a read can check") && !strings.Contains(err.Error(), "opens_pages comes only from a catalog entry") {
-			t.Errorf("%s: %v; want refused", name, err)
+		if _, err := Parse(raw); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

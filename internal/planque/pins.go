@@ -97,6 +97,24 @@ func pinDiffs(want []kiff.Pin, p permit.Permit, body json.RawMessage) []string {
 	return out
 }
 
+// argumentPins is p with only the pins that are argument paths: on a browser
+// grant's pay, KIFF also signs the amount it released (checkout_total_minor
+// and checkout_currency), which no argument carries and the pay itself checks
+// (approvedTotal), so the argument comparison leaves them out.
+func argumentPins(g *Grant, tool GrantedTool, p permit.Permit) permit.Permit {
+	if g.Request.Kind != KindBrowser || tool.Tool != browsePay || p.Pins == nil {
+		return p
+	}
+	pins := map[string]any{}
+	for k, v := range p.Pins {
+		if k != PinApprovedMinor && k != PinApprovedCurrency {
+			pins[k] = v
+		}
+	}
+	p.Pins = pins
+	return p
+}
+
 // valueAt reads a dotted path of object keys in a JSON object.
 func valueAt(m map[string]any, path string) (any, bool) {
 	parts := strings.Split(path, ".")

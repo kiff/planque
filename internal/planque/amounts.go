@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math/big"
 	"strings"
+
+	"github.com/kiff/planque/internal/profile"
 )
 
 // An API answers money in its currency's smallest unit ("amount": 700,
@@ -50,19 +52,12 @@ func stripeDecimals(currency string) (int, bool) {
 		return 0, true
 	case has(stripeThree, code):
 		return 3, true
-	case has(isoHundredths, code):
+	}
+	if e, ok := profile.ISOExponent(code); ok && e == 2 {
 		return 2, true
 	}
 	return 0, false
 }
-
-// isoHundredths are the active ISO 4217 currencies at 2 decimals.
-var isoHundredths = strings.Fields(`AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BMD BND BOB BOV BRL
-BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP
-GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD
-MDL MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR
-RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH
-USD USN UYU UZS VES WST XCD YER ZAR ZMW ZWG`)
 
 func has(list []string, code string) bool {
 	for _, c := range list {
@@ -228,4 +223,30 @@ func withMajorAmounts(g *Grant, res any) any {
 		return res
 	}
 	return m
+}
+
+// isoExponent is currency's ISO 4217 minor-unit exponent (EUR 2, JPY 0,
+// KWD 3), and whether ISO lists one for it: profile.ISOExponent, the same
+// table KIFF's profile checks a checkout block's scale against.
+func isoExponent(currency string) (int, bool) { return profile.ISOExponent(currency) }
+
+// minorOf is a decimal string ("12.5", "12.50", "1200") in units of
+// 10^-scale (1250, 1250, 120000 at scale 2), exactly. A sign, an exponent,
+// a group separator, more decimals than scale or a figure past int64 is no
+// amount: a total that doesn't read is never rounded into one.
+func minorOf(total string, scale int) (int64, bool) {
+	whole, frac, dotted := strings.Cut(total, ".")
+	if whole == "" || len(frac) > scale || (dotted && frac == "") {
+		return 0, false
+	}
+	for _, r := range whole + frac {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, ok := new(big.Int).SetString(whole+frac+strings.Repeat("0", scale-len(frac)), 10)
+	if !ok || !n.IsInt64() {
+		return 0, false
+	}
+	return n.Int64(), true
 }
