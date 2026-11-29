@@ -1,6 +1,8 @@
 package planque
 
 import (
+	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -104,4 +106,37 @@ func TestAPayThatRedirectsToAShopNotListedPaysNothing(t *testing.T) {
 	if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sent() != clicks || !strings.Contains(out, "redirected to a shop") {
 		t.Fatalf("a pay redirected off the listed shop: %s %v", out, sc)
 	}
+}
+
+// A refused list pays nowhere and stops nothing else: planque runs, says
+// browser: {pay: false}, and refuses every pay, and the log names the entry.
+func TestARefusedPaySitesListPaysNowhere(t *testing.T) {
+	var logs bytes.Buffer
+	sites := PaySitesOrNone("shop.example,co.uk", slog.New(slog.NewJSONHandler(&logs, nil)))
+	if sites != nil || !strings.Contains(logs.String(), "co.uk") || !strings.Contains(logs.String(), "pays nowhere") {
+		t.Fatalf("a refused list: %v, log %s", sites, logs.String())
+	}
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.s.BrowserPay, e.s.BrowserPaySites = true, sites
+	if b, _ := e.connectionsBrowser(); b["pay"] != false {
+		t.Fatalf("the connections say: %v", b)
+	}
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("browsing goes on: %v", sc)
+	}
+	if _, sc := e.call(g, browseCheckout, map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("a checkout read: %v", sc)
+	}
+	if out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != CodePayOff || len(e.b.Orders) != 0 {
+		t.Fatalf("a pay with a refused list: %s", out)
+	}
+}
+
+// connectionsBrowser is the account's connections' "browser", as the setup key reads it.
+func (e *browserEnv) connectionsBrowser() (map[string]any, int) {
+	e.t.Helper()
+	st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup")
+	b, _ := out["browser"].(map[string]any)
+	return b, st
 }

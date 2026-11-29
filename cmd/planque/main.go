@@ -39,7 +39,9 @@
 //	                   pays nothing and doesn't offer browse_pay
 //	PLANQUE_BROWSER_PAY_SITES the only shops it pays at, host names separated
 //	                   by commas (test merchants, such as the fake shop); unset,
-//	                   none: with PLANQUE_BROWSER_PAY on it still pays nowhere
+//	                   none: with PLANQUE_BROWSER_PAY on it still pays nowhere;
+//	                   a refused entry (a suffix, a platform, not a host) means
+//	                   none at all, said in the log, and planque runs on
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -336,10 +338,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	}
 	// Which accounts planque's hosted browser is offered to: every one, a
 	// few, or none (the default), whatever worker is configured.
-	paySites, err := planque.BrowserPaySitesFrom(os.Getenv("PLANQUE_BROWSER_PAY_SITES"))
-	if err != nil {
-		return nil, err
-	}
+	// A refused list pays nowhere and stops nothing else (PaySitesOrNone).
+	paySites := planque.PaySitesOrNone(os.Getenv("PLANQUE_BROWSER_PAY_SITES"), nil)
 	browserOffer, err := planque.BrowserOfferFrom(os.Getenv("PLANQUE_BROWSER_OFFER"), os.Getenv("PLANQUE_BROWSER_TENANTS"))
 	if err != nil {
 		return nil, err

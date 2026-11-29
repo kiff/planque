@@ -2,6 +2,7 @@ package planque
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/kiff/planque/internal/browser"
@@ -30,10 +31,26 @@ func (s *Server) paysAt(raw string) bool {
 	return false
 }
 
+// PaySitesOrNone is PLANQUE_BROWSER_PAY_SITES as planque runs with it: the
+// list, or, when any entry is refused, none at all, said once in the log
+// naming the entry. A typo in a payment setting fails closed on paying alone:
+// the hosted browser pays nowhere, and every other browsing goes on.
+func PaySitesOrNone(v string, log *slog.Logger) []string {
+	sites, err := BrowserPaySitesFrom(v)
+	if err != nil {
+		if log == nil {
+			log = slog.Default()
+		}
+		log.Error("the hosted browser pays nowhere: PLANQUE_BROWSER_PAY_SITES was refused", slog.String("err", err.Error()))
+		return nil
+	}
+	return sites
+}
+
 // BrowserPaySitesFrom reads PLANQUE_BROWSER_PAY_SITES: the test shops the
 // hosted browser pays at, as host names separated by commas
 // ("shop.example,fake-shop.example"). Unset or empty, none. A name that isn't
-// a host stops planque starting.
+// one shop's host is an error, naming it (PaySitesOrNone).
 func BrowserPaySitesFrom(v string) ([]string, error) {
 	var out []string
 	for _, part := range strings.Split(v, ",") {
