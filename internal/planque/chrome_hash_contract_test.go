@@ -29,11 +29,41 @@ func TestTheExtensionsRealManifestHashIsInTheShippedAllowlist(t *testing.T) {
 		t.Fatalf("the extension's manifests: %v %v", files, err)
 	}
 	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) { manifestPairs(t, file) })
+		t.Run(filepath.Base(file), func(t *testing.T) { manifestPairs(t, file, "chrome-manifest-") })
 	}
 }
 
-func manifestPairs(t *testing.T, file string) {
+// A Chrome Web Store install's manifest isn't the uploaded one: the store adds
+// update_url, and Chrome adds the listing's key and writes the file its own
+// way at install. The extension hashes the installed file, so that hash is
+// the one a store install sends, and it must pair for its version. Each
+// testdata/chrome-store-manifest-<version>.json is a store release's installed
+// manifest byte for byte (0.2.24: rebuilt from the store's CRX as Chrome writes
+// it, sha256 8f391012…, the same as read from a store install).
+func TestAStoreInstalledManifestPairsForItsVersion(t *testing.T) {
+	files, err := filepath.Glob("testdata/chrome-store-manifest-*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the store-installed manifests: %v %v", files, err)
+	}
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m["update_url"] == nil || m["key"] == nil {
+				t.Fatalf("%s isn't a store-installed manifest: it lacks update_url or key", file)
+			}
+			manifestPairs(t, file, "chrome-store-manifest-")
+		})
+	}
+}
+
+func manifestPairs(t *testing.T, file, prefix string) {
 	manifest, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +71,7 @@ func manifestPairs(t *testing.T, file string) {
 	var m struct {
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(manifest, &m); err != nil || m.Version == "" || filepath.Base(file) != "chrome-manifest-"+m.Version+".json" {
+	if err := json.Unmarshal(manifest, &m); err != nil || m.Version == "" || filepath.Base(file) != prefix+m.Version+".json" {
 		t.Fatalf("the manifest's version: %q %v (in %s)", m.Version, err, file)
 	}
 	f, err := os.Open("../../deploy/chrome-builds.txt")

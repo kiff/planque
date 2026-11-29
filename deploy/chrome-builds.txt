@@ -4,6 +4,14 @@
 # A line is added by the extension's release, in a planque PR with two
 # reviews; removing one stops that build at the next deploy. With no line,
 # the owner's own Chrome isn't offered.
+# The hash is what the extension says of itself: it keeps old and dev builds
+# out by version, and proves nothing about a build being the store's (the
+# phone's one-time code, the proof made with its secret and the owner's
+# fingerprint are the gate). A Chrome Web Store install's manifest isn't the
+# zip's: the store adds update_url, and Chrome adds the listing's key at
+# install. So a store release's line is the installed manifest's hash, read
+# from a store install, or from planque's log when it refuses one ("chrome
+# build not listed": manifest_hash, version, os).
 a5b043ed70d05b7c9d2cbc06a96a2120abe670196492fddf0cdd39998a2e0949 0.1.0
 46b6b348dba4ab3983c7dc7f05448db03729e530eb094e99feba4ee0de8a385b 0.1.0
 868f3f8123bc151a3811f13cf496e80ceb076f0c38102811c41b70036c35b305 0.2.0
@@ -24,3 +32,4 @@ aee4fd7769f825613ed1d08e6b516ee0a92f1dc48b3f3e1de00beacc3aaf8e88 0.2.21
 f183752e88637470b3d26be3463d78dfec388090c86dddb4d62311970afd0caf 0.2.22
 e00fb06e2cbf73060997d4a391f84908c310435dc0679ada9a5a42a6d38413d8 0.2.23
 14aaac2db3916f8dd15b067e45036c7ff0c8ce16604542b65706927ce611b6c1 0.2.24
+8f39101235057463bcc8c1a6c78bd2f66f0fbc4b6a425336f1cc964f6eb79fdc 0.2.24
