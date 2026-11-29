@@ -259,6 +259,16 @@ func (s *Shop) handler() http.Handler {
 		fmt.Fprint(w, page("Commande", `<h1>Votre commande</h1><ul class=panier><li>Stylo bleu × 2 — 2,50 €</li></ul><p>Sous-total : 2,50 €</p><p>Montant total : 2,50 €</p>
 <form method=post action=/commande/valider><label>Courriel <input name=email type=email></label><button>Commander</button></form>`))
 	})
+	// A yen checkout, as a Japanese shop writes it: no decimals. ?sen=1
+	// gives the total decimals, which no yen amount has.
+	mux.HandleFunc("/kaikei", func(w http.ResponseWriter, r *http.Request) {
+		total := "JPY 1,500"
+		if r.URL.Query().Get("sen") != "" {
+			total = "JPY 1,500.50"
+		}
+		fmt.Fprint(w, page("Checkout", `<h1>Your order</h1><ul class=cart><li>Blue pen × 2 — JPY 1,200</li></ul><p>Shipping: JPY 300</p><p>Order total: `+total+`</p>
+<form method=post action=/kaikei/place><label>Email <input name=email type=email></label><button>Place order</button></form>`))
+	})
 	mux.HandleFunc("/frame", func(w http.ResponseWriter, r *http.Request) {
 		// A page embedding a frame from wherever src says: another site, to
 		// a browser, when its host differs.

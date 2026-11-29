@@ -219,6 +219,36 @@ func TestWorkerReadsPlacesOrderWithoutWords(t *testing.T) {
 	}
 }
 
+// A yen checkout is read at JPY's exponent, 0: every amount without
+// decimals, as planque and KIFF count yen. A yen total with decimals keeps
+// them, so it counts as no amount, never as 1500 or 150050.
+func TestWorkerReadsYenAtItsExponent(t *testing.T) {
+	w, s := worker(t), shop(t)
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, s.URL+"/kaikei")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Checkout == nil || p.Checkout.Total != "1500" || p.Checkout.Currency != "JPY" || p.Checkout.Shipping != "300" {
+		t.Fatalf("the yen checkout: %+v", p.Checkout)
+	}
+	if len(p.Checkout.Lines) != 1 || p.Checkout.Lines[0] != (browser.Line{Item: "Blue pen", Quantity: 2, Price: "1200"}) {
+		t.Errorf("the yen lines: %+v", p.Checkout.Lines)
+	}
+	p, err = sess.Open(ctx, s.URL+"/kaikei?sen=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Checkout == nil || p.Checkout.Total != "1500.50" {
+		t.Fatalf("yen with decimals: %+v", p.Checkout)
+	}
+}
+
 // 3. A sign-in made in one session is the state the next starts with.
 func TestWorkerKeepsASignInAsTheState(t *testing.T) {
 	w, s := worker(t), shop(t)

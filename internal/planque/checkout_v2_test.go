@@ -28,6 +28,14 @@ func TestATotalIsCountedExactlyInMinorUnits(t *testing.T) {
 	if _, ok := minorOf("15.5", 0); ok {
 		t.Error("15.5 counted at scale 0")
 	}
+	// Yen is written without decimals (the worker writes each amount at its
+	// currency's exponent): "1200.00" at scale 0 is no amount, here as in
+	// KIFF's MinorUnits, so a block's total and total_minor agree on both sides.
+	for _, in := range []string{"1200.00", "1200.0", "1200.50"} {
+		if got, ok := minorOf(in, 0); ok {
+			t.Errorf("%q at 0: %d; want no amount", in, got)
+		}
+	}
 	for c, want := range map[string]int{"EUR": 2, "JPY": 0, "KWD": 3, "CLF": 4, "HUF": 2} {
 		if got, ok := isoExponent(c); !ok || got != want {
 			t.Errorf("%s: %d %v; want %d", c, got, ok, want)
@@ -99,6 +107,50 @@ func TestAPayClicksOnlyOnTheAmountKIFFReleased(t *testing.T) {
 	e.s.EnforcePins = map[string]bool{"*": true}
 	if out, sc := payWith("op_paid", true, map[string]any{PinApprovedMinor: "300", PinApprovedCurrency: "EUR"}); code(sc) != "" || len(e.b.Orders) != 1 {
 		t.Fatalf("the pay: %s", out)
+	}
+}
+
+// A yen checkout as the worker sends it ("JPY 1,200" read as "1200") is
+// described at scale 0, signed as total "1200", total_minor 1200, and paid
+// on KIFF's whole-yen pin; "1200.50" yen is no amount, and a pin with a
+// decimal point releases nothing.
+func TestAZeroDecimalCurrencyIsCountedAsTheWorkerWritesIt(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.ChromeSigner = stepkey.Local{Key: mustKey(t)}
+	g := e.connectPaying("JPY", "shop.example")
+	e.b.Total, e.b.Currency = "1200.50", "JPY"
+	read := func() {
+		t.Helper()
+		if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+			t.Fatalf("read: %v", sc)
+		}
+	}
+	read()
+	if out, sc := e.describePay(g, "op_half", "op_half:describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); sc["browser_block"] != nil || code(sc) != browser.CodeTotalUnread {
+		t.Fatalf("1200.50 JPY described: %s", out)
+	}
+	e.b.Total = "1200"
+	read()
+	payWith := func(op string, minor string) (string, map[string]any) {
+		t.Helper()
+		out, sc := e.describePay(g, op, op+":describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+		bb, _ := sc["browser_block"].(map[string]any)
+		if bb == nil {
+			t.Fatalf("1200.00 JPY not described: %s", out)
+		}
+		block, _ := bb["block"].(map[string]any)
+		if block["total"] != "1200" || block["total_minor"] != float64(1200) || block["scale"] != float64(0) || block["currency"] != "JPY" {
+			t.Fatalf("block: total %v total_minor %v scale %v currency %v", block["total"], block["total_minor"], block["scale"], block["currency"])
+		}
+		raw := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
+		return textOf(e.s.call(context.Background(), g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay,
+			Sub: g.Request.Agent, Op: op, Args: raw, Approval: "exc_" + op, Pins: map[string]any{PinApprovedMinor: minor, PinApprovedCurrency: "JPY"}})))
+	}
+	if out, sc := payWith("op_decimal_pin", "1200.50"); code(sc) != browser.CodeCheckoutChanged || len(e.b.Orders) != 0 {
+		t.Errorf("a decimal pin released the pay: %s", out)
+	}
+	if out, sc := payWith("op_yen", "1200"); code(sc) != "" || len(e.b.Orders) != 1 {
+		t.Fatalf("1200 JPY not paid: %s", out)
 	}
 }
 

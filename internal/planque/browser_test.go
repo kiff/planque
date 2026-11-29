@@ -73,7 +73,13 @@ func (e *browserEnv) connect() *Grant {
 // connectSites is connect on a grant whose sites are these.
 func (e *browserEnv) connectSites(sites ...string) *Grant {
 	e.t.Helper()
-	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": sites, "currency": "EUR"}})
+	return e.connectPaying("EUR", sites...)
+}
+
+// connectPaying is connectSites on a grant paying in currency.
+func (e *browserEnv) connectPaying(currency string, sites ...string) *Grant {
+	e.t.Helper()
+	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": sites, "currency": currency}})
 	if st != 201 || out["status"] != StatusPending {
 		e.t.Fatalf("ask: %d %v", st, out)
 	}
