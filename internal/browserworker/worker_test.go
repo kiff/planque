@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -246,6 +247,36 @@ func TestWorkerReadsYenAtItsExponent(t *testing.T) {
 	}
 	if p.Checkout == nil || p.Checkout.Total != "1500.50" {
 		t.Fatalf("yen with decimals: %+v", p.Checkout)
+	}
+}
+
+// A total is read as the whole figure the shop wrote: grouped by threes or
+// not at all, never a part of it ("€1299" was read as 129, "1299 €" as
+// 299). A figure with a stray decimal is no total.
+func TestWorkerReadsTheWholeFigure(t *testing.T) {
+	w, s := worker(t), shop(t)
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	for written, want := range map[string]string{
+		"€1299": "1299.00 EUR", "1299 €": "1299.00 EUR", "1299,00 €": "1299.00 EUR", "1499 EUR": "1499.00 EUR",
+		"JPY 15000": "15000 JPY", "€1,299.00": "1299.00 EUR", "1.299,00 €": "1299.00 EUR", "1 299,00 €": "1299.00 EUR",
+		"CHF 1'299.00": "1299.00 CHF", "€84.20": "84.20 EUR", "$1999.99": "1999.99 USD", "1,299.5 €": "",
+	} {
+		p, err := sess.Open(ctx, s.URL+"/total?t="+url.QueryEscape(written))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if p.Checkout != nil {
+			got = p.Checkout.Total + " " + p.Checkout.Currency
+		}
+		if got != want {
+			t.Errorf("%q read as %q, want %q", written, got, want)
+		}
 	}
 }
 

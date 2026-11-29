@@ -2,6 +2,7 @@ package fakes
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -268,6 +269,12 @@ func (s *Shop) handler() http.Handler {
 		}
 		fmt.Fprint(w, page("Checkout", `<h1>Your order</h1><ul class=cart><li>Blue pen × 2 — JPY 1,200</li></ul><p>Shipping: JPY 300</p><p>Order total: `+total+`</p>
 <form method=post action=/kaikei/place><label>Email <input name=email type=email></label><button>Place order</button></form>`))
+	})
+	// A checkout whose total is written as ?t= says, for the worker's reading
+	// of amounts as shops write them.
+	mux.HandleFunc("/total", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Checkout", `<h1>Your order</h1><p>Order total: `+html.EscapeString(r.URL.Query().Get("t"))+`</p>
+<form method=post action=/total/place><label>Email <input name=email type=email></label><button>Place order</button></form>`))
 	})
 	mux.HandleFunc("/frame", func(w http.ResponseWriter, r *http.Request) {
 		// A page embedding a frame from wherever src says: another site, to

@@ -95,7 +95,13 @@
   // The checkout's total: one amount next to a "total" word, in one
   // currency. Two different candidates, or none, is no total read.
   const codes = 'EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|HUF|JPY|CAD|AUD|BRL|MXN';
-  const money = new RegExp('(?:(' + codes + ')|([€$£]))\\s?(\\d{1,3}(?:[.,\\s]\\d{3})*(?:[.,]\\d{2})?)|(\\d{1,3}(?:[.,\\s]\\d{3})*(?:[.,]\\d{2})?)\\s?(?:(' + codes + ')|([€$£]))', 'g');
+  // A figure is a whole number: grouped by threes ("1,299.00", "1.299,00",
+  // "1 299,00", "1'299.00") or not grouped at all ("1299", "1299,00"),
+  // never a part of one. It starts after no digit or separator and ends
+  // before no digit, so "€1299" is 1299, never 129 or 299, and "1,299.5" is
+  // no figure.
+  const figure = "(?<![\\d.,'’])(\\d{1,3}(?:[.,\\s'’]\\d{3})+(?:[.,]\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d)";
+  const money = new RegExp('(?:(' + codes + ')|([€$£]))\\s?' + figure + '|' + figure + '\\s?(?:(' + codes + ')|([€$£]))', 'g');
   const symbol = {'€': 'EUR', '$': 'USD', '£': 'GBP'};
   // Each amount is written at its currency's ISO 4217 exponent, as planque
   // and KIFF count it: two decimals for every code above but JPY, which has
@@ -109,7 +115,7 @@
     const m = s.match(/^(.*?)([.,])(\d{2})$/);
     let whole = s, cents = '00';
     if (m) { whole = m[1]; cents = m[3]; }
-    whole = whole.replace(/[.,]/g, '');
+    whole = whole.replace(/[.,'’]/g, '');
     if (exponent[cur] === 0 && cents === '00') return whole;
     return whole + '.' + cents;
   };
