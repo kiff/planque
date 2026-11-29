@@ -69,6 +69,25 @@ type ChromeBuild struct {
 	Version        string
 }
 
+// The shapes a refused build's own words are logged in: anything else is
+// logged as "malformed", so a request can't write what it likes into the log.
+var (
+	manifestHashShape  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	chromeVersionShape = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,5}){0,3}$`)
+	chromeOSShape      = regexp.MustCompile(`^[A-Za-z0-9 ._()-]{1,40}$`)
+)
+
+// shown is v when it has the shape, else "malformed" (or "" when empty).
+func shown(v string, shape *regexp.Regexp) string {
+	switch {
+	case v == "":
+		return ""
+	case shape.MatchString(v):
+		return v
+	}
+	return "malformed"
+}
+
 // ChromeBuildsFrom reads the release allowlist: one build per line,
 // "<manifest sha256> <version>", # comments and blank lines skipped.
 func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
@@ -492,6 +511,12 @@ func (s *Server) postChromeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b, ok := s.ChromeBuilds[req.ManifestHash]; !ok || b.Version != req.Version {
+		// What the build said of itself, so a store release's installed hash
+		// (which the store's own changes to the manifest make differ from the
+		// zip's, and which may differ by system) is read from here to allowlist
+		// it. It's what the extension reports, never proof of a genuine build.
+		s.log().InfoContext(r.Context(), "chrome build not listed", slog.String("manifest_hash", shown(req.ManifestHash, manifestHashShape)),
+			slog.String("version", shown(req.Version, chromeVersionShape)), slog.String("os", shown(req.OS, chromeOSShape)))
 		writeErr(w, http.StatusForbidden, "this build of the extension isn't a released one: install it from the Chrome Web Store")
 		return
 	}
