@@ -88,7 +88,7 @@ func TestAHostedGrantTakesItsSitesPageHostsAsApproved(t *testing.T) {
 
 	// The words name each one, after what it may do.
 	text := browserText(words.Approve("en"), asked.Request)
-	line := "Pages on these sites also load files from: cdn.example, consent.example (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, and nothing is posted to them."
+	line := "Pages on these sites also load files from: cdn.example, consent.example (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, no form is sent, and nothing is uploaded to them."
 	if !strings.Contains(text, line) || strings.Index(text, line) < strings.Index(text, "• ") {
 		t.Fatalf("the words: %s", text)
 	}

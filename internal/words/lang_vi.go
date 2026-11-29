@@ -93,7 +93,7 @@ func init() {
 		ReviewedFromF:       "\nCác thao tác được phê duyệt là các định nghĩa đã được rà soát từ %s.",
 		AnySiteF:            "%[1]s có thể dùng các trang web, trong một trình duyệt planque chạy riêng cho nó. Bất kỳ trang công khai nào; không có gì được giữ giữa các lệnh gọi, ngoại trừ đăng nhập do chính bạn thực hiện.\n\n%[1]s có thể:\n",
 		TheseSitesF:         "%[1]s có thể dùng các trang này, trong một trình duyệt planque chạy riêng cho nó: %[2]s. Không có trang nào khác; không có gì được giữ giữa các lệnh gọi, ngoại trừ đăng nhập do chính bạn thực hiện.\n\n%[1]s có thể:\n",
-		PageHostsF:          "\nCác trang của những trang web này cũng tải tệp từ: %s (hình ảnh, tập lệnh, kiểu, phông chữ, phương tiện và các lần đọc của chính trang). Từ đó chỉ lấy tệp: không mở trang nào ở đó, và không gửi gì đến chúng.\n",
+		PageHostsF:          "\nCác trang của những trang web này cũng tải tệp từ: %s (hình ảnh, tập lệnh, kiểu, phông chữ, phương tiện và các lần đọc của chính trang). Từ đó chỉ lấy tệp: không mở trang nào ở đó, không gửi biểu mẫu nào, và không tải lên gì đến chúng.\n",
 		BrowserFills:        "điền biểu mẫu và nhấp, chỉ trong giới hạn Card của taf; không bao giờ thanh toán, mật khẩu, số thẻ hay mã",
 		BrowserPaysF:        "thanh toán một đơn hàng chỉ bằng %s, với tổng số tiền đọc từ trang, mỗi lần đều được giữ lại chờ bạn phê duyệt",
 		BrowserTail:         "\nKhi một trang yêu cầu đăng nhập, bạn tự đăng nhập, trên điện thoại của bạn; taf không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào, việc này xóa các đăng nhập đã lưu.",

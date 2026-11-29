@@ -93,7 +93,7 @@ func init() {
 		ReviewedFromF:       "\nApstiprinātās darbības ir pārbaudītās definīcijas no %s.",
 		AnySiteF:            "%[1]s drīkst izmantot vietnes pārlūkā, ko planque palaiž tikai tam. Jebkura publiska vietne; starp izsaukumiem netiek saglabāts nekas, izņemot pierakstīšanos, ko veic pats.\n\n%[1]s drīkst:\n",
 		TheseSitesF:         "%[1]s drīkst izmantot šīs vietnes pārlūkā, ko planque palaiž tikai tam: %[2]s. Neviena cita vietne; starp izsaukumiem netiek saglabāts nekas, izņemot pierakstīšanos, ko veic pats.\n\n%[1]s drīkst:\n",
-		PageHostsF:          "\nŠo vietņu lapas ielādē failus arī no: %s (attēli, skripti, stili, fonti, multivide un pašas lapas pieprasījumi). No turienes tiek ņemti tikai faili: tur netiek atvērta neviena lapa, un tām nekas netiek sūtīts.\n",
+		PageHostsF:          "\nŠo vietņu lapas ielādē failus arī no: %s (attēli, skripti, stili, fonti, multivide un pašas lapas pieprasījumi). No turienes tiek ņemti tikai faili: tur netiek atvērta neviena lapa, netiek nosūtīta neviena veidlapa, un uz tām nekas netiek augšupielādēts.\n",
 		BrowserFills:        "aizpilda veidlapas un klikšķina, tikai taf Card robežās; nekad maksājumu, paroli, kartes numuru vai kodu",
 		BrowserPaysF:        "apmaksā pasūtījumu tikai valūtā %s, ar kopsummu, kas nolasīta no lapas, katru reizi aizturētu tavam apstiprinājumam",
 		BrowserTail:         "\nKad vietne prasa pierakstīšanos, tu pierakstīsies pats, tālrunī; taf nekad neredz paroli, kartes numuru, kodu vai sīkdatni. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā, un tas dzēš saglabātās pierakstīšanās.",

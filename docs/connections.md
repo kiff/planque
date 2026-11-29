@@ -639,8 +639,8 @@ or a parent of one, the site's own names, and every bot check or captcha host
 review. A hosted grant's request carries its sites' entries (`page_hosts`), set
 by planque when it's asked, never by the ask, so the phone signs them, and the
 owner's words name each one after the tools ("Pages on these sites also load
-files from: … Only files are fetched there: no page is opened there, and
-nothing is posted to them."). A session gets those the owner
+files from: … Only files are fetched there: no page is opened there, no form
+is sent, and nothing is uploaded to them."). A session gets those the owner
 approved that the list still gives: a host taken off the list stops at once,
 and a grant approved before its site had an entry gets none until it's
 approved again. The owner's Chrome takes none; it loads pages as the owner
