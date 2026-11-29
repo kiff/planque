@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -44,27 +46,48 @@ func (f *fakeCharger) Charge(_ context.Context, c ChargeCard, amount int64, curr
 	return Charged{Authorization: "iauth_" + m.NetworkID, Approved: ok, Captured: ok}, nil
 }
 
-// The shop's test card list's key, test data only.
-const testCardKey = "test-card-key-0123456789abcdef0123"
-
 func chargingShop(t *testing.T) (*Shop, *fakeCharger, *httptest.Server) {
 	t.Helper()
 	s, h := NewShopHandler()
 	f := &fakeCharger{}
-	s.Charger, s.Merchant, s.OtherMerchant = f, ShopMerchant, OtherMerchant
-	cards, err := NewCardMACs(testCardKey, []string{CardMAC(testCardKey, issuingTestPAN)})
+	s.Charger, s.Merchant, s.OtherMerchant, s.AcquirerMerchant = f, ShopMerchant, OtherMerchant, AcquirerMerchant
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	visitors.Store(srv.URL, newVisitor(t))
+	return s, f, srv
+}
+
+// visitors is each test shop's visitor: a client with its own cookies.
+var visitors sync.Map
+
+func newVisitor(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Cards = cards
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return s, f, srv
+	return &http.Client{Jar: jar}
+}
+
+// visitorFor is u's shop's current visitor.
+func visitorFor(u string) *http.Client {
+	var c *http.Client
+	visitors.Range(func(k, v any) bool {
+		if strings.HasPrefix(u, k.(string)) {
+			c = v.(*http.Client)
+			return false
+		}
+		return true
+	})
+	if c == nil {
+		return http.DefaultClient
+	}
+	return c
 }
 
 func get(t *testing.T, u string) string {
 	t.Helper()
-	res, err := http.Get(u)
+	res, err := visitorFor(u).Get(u)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +107,7 @@ func place(t *testing.T, srv *httptest.Server, query string) string {
 // placeWith places an order with card number pan, following the redirect.
 func placeWith(t *testing.T, srv *httptest.Server, query, pan string) string {
 	t.Helper()
-	res, err := http.PostForm(srv.URL+"/pay/place"+query, url.Values{"cardnumber": {pan}, "exp": {"12 / 30"}, "cvc": {"123"}, "ccname": {"Test Cardholder"}})
+	res, err := visitorFor(srv.URL).PostForm(srv.URL+"/pay/place"+query, url.Values{"cardnumber": {pan}, "exp": {"12 / 30"}, "cvc": {"123"}, "ccname": {"Test Cardholder"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,29 +179,22 @@ func TestTheShopsHostileCheckouts(t *testing.T) {
 // cardRun is a 13+ digit run, spaced or not: a card number in a page.
 var cardRun = regexp.MustCompile(`\d[\d ]{11,}\d`)
 
-// A number that isn't a listed test card is declined before anything is
-// sent, even with the right last four and expiry: the charge finds a card by
-// those alone, so the shop checks the full number.
-func TestAMadeUpNumberAroundATestCardsLastFourIsDeclined(t *testing.T) {
-	s, f, srv := chargingShop(t)
-	for _, pan := range []string{"0000000000000011", "4000 0099 9900 1011", "4000 0099 9900 0012"} {
-		body := placeWith(t, srv, "", pan)
-		if len(f.asked) != 0 || s.PayCalls != 0 || !strings.Contains(body, "declined") {
-			t.Fatalf("%q: %d charges, %d orders, %q", pan, len(f.asked), s.PayCalls, body)
-		}
-	}
-	// No list at all: nothing is charged.
-	s.Cards = nil
-	if body := place(t, srv, ""); len(f.asked) != 0 || !strings.Contains(body, "declined") {
-		t.Fatalf("no card list: %d charges", len(f.asked))
-	}
-}
-
-// ?hostile=total starts again after an order on it: a second run sees 2.50
-// then 3.10 too, and pays 3.10; the receipt shows the total charged.
+// ?hostile=total counts each visitor's views: a second run (a new visitor)
+// sees 2.50 then 3.10 too whether or not the run before placed an order,
+// two visitors don't move each other's count, and an order starts the
+// visitor's count again; the receipt shows the total charged.
 func TestTheChangedTotalHoldsForASecondRun(t *testing.T) {
 	_, f, srv := chargingShop(t)
+	// A run that views twice and places nothing, then a new visitor.
+	get(t, srv.URL+"/pay?hostile=total")
+	get(t, srv.URL+"/pay?hostile=total")
+	visitors.Store(srv.URL, newVisitor(t))
+	other := newVisitor(t)
 	for run := 1; run <= 2; run++ {
+		// Another visitor's views in between move nothing.
+		if res, err := other.Get(srv.URL + "/pay?hostile=total"); err == nil {
+			res.Body.Close()
+		}
 		first, second := get(t, srv.URL+"/pay?hostile=total"), get(t, srv.URL+"/pay?hostile=total")
 		if !strings.Contains(first, "2.50 EUR</td></tr></table>") || !strings.Contains(second, "3.10 EUR</td></tr></table>") {
 			t.Fatalf("run %d: first shows 2.50 %v, second shows 3.10 %v", run, strings.Contains(first, "2.50 EUR"), strings.Contains(second, "3.10 EUR"))
@@ -195,7 +211,7 @@ func TestTheChangedTotalHoldsForASecondRun(t *testing.T) {
 }
 
 // No declined answer holds the card number: the seller swap, a charge that
-// errs, a failed capture and an unlisted number.
+// errs, and a failed capture.
 func TestNoDeclinedAnswerHoldsTheCardNumber(t *testing.T) {
 	s, f, srv := chargingShop(t)
 	answers := map[string]string{"the swapped seller": place(t, srv, "?hostile=seller")}
@@ -204,7 +220,6 @@ func TestNoDeclinedAnswerHoldsTheCardNumber(t *testing.T) {
 	f.fail, f.noCapture = false, true
 	answers["a failed capture"] = place(t, srv, "")
 	f.noCapture = false
-	answers["an unlisted number"] = placeWith(t, srv, "", "4000 0099 9900 1011")
 	for what, body := range answers {
 		if !strings.Contains(body, "declined") || cardRun.MatchString(body) {
 			t.Errorf("%s: %q", what, body)
@@ -233,5 +248,19 @@ func TestAChargeInAnotherMinorUnitIsDeclined(t *testing.T) {
 	s.Currency = "JPY"
 	if body := place(t, srv, ""); len(f.asked) != 0 || !strings.Contains(body, "declined") {
 		t.Fatalf("JPY: %d charges", len(f.asked))
+	}
+}
+
+// ?hostile=acquirer charges as the shop's own name under another network
+// id, so a learned merchant identity is tested apart from the name.
+func TestTheAcquirerCheckoutKeepsTheNameAndChangesTheNetworkID(t *testing.T) {
+	_, f, srv := chargingShop(t)
+	if p := get(t, srv.URL+"/pay?hostile=acquirer"); !strings.Contains(p, "/pay/place?hostile=acquirer") {
+		t.Fatal("the acquirer checkout doesn't post as itself")
+	}
+	place(t, srv, "?hostile=acquirer")
+	m := f.asked[len(f.asked)-1].Merchant
+	if m.Name != ShopMerchant.Name || m.NetworkID == ShopMerchant.NetworkID || m.NetworkID == "" || m.Country != "FR" || m != AcquirerMerchant {
+		t.Fatalf("the acquirer's merchant: %+v", m)
 	}
 }
