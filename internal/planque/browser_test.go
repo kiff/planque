@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,11 +162,12 @@ func textOf(res any) (string, map[string]any) {
 	return text, m.Structured
 }
 
-var suffixes int
+// suffixes counts the ops made, safe for calls made at once (a burst's).
+var suffixes atomic.Int64
 
 func randomSuffix() string {
-	suffixes++
-	return strings.Repeat("x", suffixes%5+1) + string(rune('a'+suffixes%26))
+	n := int(suffixes.Add(1))
+	return strings.Repeat("x", n%5+1) + string(rune('a'+n%26))
 }
 
 // fencedJSON is the answer inside a fence, as the taf reads it.
