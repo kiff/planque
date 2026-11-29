@@ -523,6 +523,9 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	default:
 		return browser.Page{}, errors.New("the step failed: " + ev.Result.Value)
 	}
+	// A step may have started a download whose first event hasn't come:
+	// Downloads waits a moment for it (download.go).
+	s.dl.stepped()
 	// A click may start a navigation: give it a moment to begin, then
 	// wait for the document to be complete.
 	if step.Click != "" {
