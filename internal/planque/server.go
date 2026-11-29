@@ -89,6 +89,10 @@ type Server struct {
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in
 	// test mode only (thune_cards.go); nil, no card is made.
 	Issuing *issuing.Client
+	// IssuingAccounts are the tenants with their own connected test account
+	// (PLANQUE_ISSUING_ACCOUNTS): their cards are made, read and canceled
+	// there (Stripe-Account), never on the platform's.
+	IssuingAccounts map[string]issuing.Account
 	// Tokens issues a purchase's shared payment token (path a, B1) from its
 	// Issuing card, in test mode; nil, no token is made.
 	Tokens *spt.Client

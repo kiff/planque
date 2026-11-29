@@ -18,6 +18,8 @@ type rig struct {
 	paid     int
 	reported []payjob.PayResult
 	job      browserworker.PayJob
+	// cardAccount is the assignment's card account; account, what Card got.
+	cardAccount, account string
 }
 
 func (r *rig) steps() Steps {
@@ -26,10 +28,13 @@ func (r *rig) steps() Steps {
 			if r.claimErr != nil {
 				return payjob.Assignment{}, "", r.claimErr
 			}
-			return payjob.Assignment{ID: "a1", CardID: "ic_1", Checkout: "https://shop.example/pay",
+			return payjob.Assignment{ID: "a1", CardID: "ic_1", CardAccount: r.cardAccount, Checkout: "https://shop.example/pay",
 				Lease: payjob.Lease{Case: "pc_1", Amount: 250, Currency: "EUR", Host: "shop.example"}}, "tok", nil
 		},
-		Card: func(context.Context, string) (cardfill.Card, error) { return r.card, r.cardErr },
+		Card: func(_ context.Context, _, account string) (cardfill.Card, error) {
+			r.account = account
+			return r.card, r.cardErr
+		},
 		Pay: func(_ context.Context, j browserworker.PayJob) (cardfill.Result, error) {
 			r.paid++
 			r.job = j
@@ -95,5 +100,15 @@ func TestRunPaysOnceAndReports(t *testing.T) {
 	odd := &rig{card: ownCard(), payRes: cardfill.Result{Outcome: "paid"}}
 	if res, _ := Run(context.Background(), odd.steps()); res.Outcome != "unknown" {
 		t.Errorf("an odd outcome reported as %q, want unknown", res.Outcome)
+	}
+}
+
+// The card is read on the account the assignment names: the task never
+// chooses one.
+func TestTheTaskReadsTheCardOnItsAssignmentsAccount(t *testing.T) {
+	r := &rig{cardAccount: "acct_tenant1", cardErr: errors.New("stop after the read")}
+	_, _ = Run(context.Background(), r.steps())
+	if r.account != "acct_tenant1" {
+		t.Fatalf("the card was read on %q", r.account)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ type Reveal struct {
 	Key  string
 	HTTP *http.Client
 }
+
+// connectedAccount is a connected account's id, as the assignment names it.
+var connectedAccount = regexp.MustCompile(`^acct_[A-Za-z0-9]{1,64}$`)
 
 // ErrLiveKey: the task's key isn't a test key. Nothing is sent to Stripe.
 var ErrLiveKey = errors.New("planque-pay reads cards in test mode only: the key isn't a test key")
@@ -61,12 +65,15 @@ type stripeIssuedCard struct {
 // cardfill.FillableCase check it: the case its metadata names, whether it's
 // live, and the cap its spending is limited to. Errors never carry the
 // number or Stripe's body.
-func (r *Reveal) Card(ctx context.Context, id string) (cardfill.Card, error) {
+func (r *Reveal) Card(ctx context.Context, id, account string) (cardfill.Card, error) {
 	if r == nil || r.Key == "" || (!strings.HasPrefix(r.Key, "rk_test_") && !strings.HasPrefix(r.Key, "sk_test_")) {
 		return cardfill.Card{}, ErrLiveKey
 	}
 	if id == "" || strings.ContainsAny(id, "/?#") {
 		return cardfill.Card{}, errors.New("no card to read")
+	}
+	if account != "" && !connectedAccount.MatchString(account) {
+		return cardfill.Card{}, errors.New("the card's account isn't an account id")
 	}
 	q := url.Values{}
 	q.Add("expand[]", "number")
@@ -76,6 +83,10 @@ func (r *Reveal) Card(ctx context.Context, id string) (cardfill.Card, error) {
 		return cardfill.Card{}, err
 	}
 	req.SetBasicAuth(r.Key, "")
+	// A card on a tenant's own test account is read there.
+	if account != "" {
+		req.Header.Set("Stripe-Account", account)
+	}
 	res, err := r.HTTP.Do(req)
 	if err != nil {
 		return cardfill.Card{}, errors.New("Stripe couldn't be reached to read the card")

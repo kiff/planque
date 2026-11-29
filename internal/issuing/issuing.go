@@ -116,7 +116,35 @@ type Client struct {
 	Base       string // https://api.stripe.com, or a test server
 	Key        string
 	Cardholder string // the test cardholder every card is issued to
-	HTTP       *http.Client
+	// Account is the connected account every call acts on (Stripe-Account),
+	// empty for the platform's own: a tenant with its own test account has
+	// its cards made, read and canceled there, never on the platform.
+	Account string
+	HTTP    *http.Client
+}
+
+// Account is a tenant's own connected account and the cardholder its cards
+// are issued to there.
+type Account struct {
+	ID         string `json:"account"`
+	Cardholder string `json:"cardholder"`
+}
+
+var (
+	accountID    = regexp.MustCompile(`^acct_[A-Za-z0-9]{1,64}$`)
+	cardholderID = regexp.MustCompile(`^ich_[A-Za-z0-9]{1,64}$`)
+)
+
+// OnAccount is cl acting on a, a connected account: every call carries its
+// Stripe-Account, and cards go to its cardholder. An id that isn't an
+// account's or a cardholder's is refused.
+func (cl *Client) OnAccount(a Account) (*Client, error) {
+	if !accountID.MatchString(a.ID) || !cardholderID.MatchString(a.Cardholder) {
+		return nil, errors.New("issuing: a connected account needs an acct_ id and its ich_ cardholder")
+	}
+	c := *cl
+	c.Account, c.Cardholder = a.ID, a.Cardholder
+	return &c, nil
 }
 
 // New is a Client for key, refusing any key that isn't in test mode.
@@ -332,6 +360,9 @@ func (cl *Client) doWith(ctx context.Context, method, path string, form url.Valu
 	if version != "" {
 		req.Header.Set("Stripe-Version", version)
 	}
+	if cl.Account != "" {
+		req.Header.Set("Stripe-Account", cl.Account)
+	}
 	resp, err := cl.HTTP.Do(req)
 	if err != nil {
 		return fmt.Errorf("issuing: Stripe could not be reached: %w", err)
@@ -351,4 +382,38 @@ func (cl *Client) doWith(ctx context.Context, method, path string, form url.Valu
 		return fmt.Errorf("issuing: Stripe answered %d: %s", resp.StatusCode, e.Error.Message)
 	}
 	return json.Unmarshal(b, out)
+}
+
+// Authorization is a test authorization as planque reads it back.
+type Authorization struct {
+	ID       string `json:"id"`
+	Approved bool   `json:"approved"`
+	Status   string `json:"status"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	Livemode bool   `json:"livemode"`
+}
+
+// TestAuthorize asks Stripe's test helper for one authorization on card id,
+// for amount in currency at a merchant named merchant: what a shop's charge
+// would be, in test mode, on the account cl acts on, so the authorization
+// event reaches KIFF from there. It's test mode only: a live answer is
+// refused.
+func (cl *Client) TestAuthorize(ctx context.Context, id string, amount int64, currency, merchant string) (Authorization, error) {
+	if amount <= 0 || !currencyCode.MatchString(currency) || merchant == "" || len(merchant) > 22 {
+		return Authorization{}, errors.New("issuing: a test authorization needs an amount, a lower-case currency and a merchant name of at most 22 characters")
+	}
+	f := url.Values{}
+	f.Set("card", id)
+	f.Set("amount", strconv.FormatInt(amount, 10))
+	f.Set("currency", currency)
+	f.Set("merchant_data[name]", merchant)
+	var a Authorization
+	if err := cl.do(ctx, http.MethodPost, "/v1/test_helpers/issuing/authorizations", f, "", &a); err != nil {
+		return Authorization{}, err
+	}
+	if a.Livemode {
+		return Authorization{}, ErrLiveKey
+	}
+	return a, nil
 }

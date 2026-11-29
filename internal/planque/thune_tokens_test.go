@@ -194,3 +194,23 @@ func TestNoTokensWithoutTheirConnection(t *testing.T) {
 		t.Fatalf("no token connection: %v", err)
 	}
 }
+
+// A card on a tenant's own test account gets no shared payment token (those
+// are issued on the platform): its path is the card, and nothing reaches
+// Stripe's PaymentMethod or token routes for it.
+func TestNoTokenForACardOnATenantsOwnAccount(t *testing.T) {
+	e := newEnv(t)
+	withTokens(t, e)
+	e.s.IssuingAccounts = map[string]issuing.Account{tenant: {ID: "acct_testtenant", Cardholder: "ich_testtenant"}}
+	ctx := context.Background()
+	c := tokenCaseArgs(time.Now().Add(10*time.Minute), nil)
+	mint := func(tool, aud string) string {
+		return e.kiff.Mint(fakes.Permit{Audience: aud, Tenant: tenant, Tool: tool, Sub: "agt_taf", Op: "op_" + tool, Args: c})
+	}
+	if _, err := e.s.issueCard(ctx, tenant, mint(toolIssueCard, e.s.cardsAudience()), c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.issueToken(ctx, tenant, mint(toolIssueToken, e.s.tokensAudience()), c); err == nil || !strings.Contains(err.Error(), "own account") {
+		t.Fatalf("a token for a card on the tenant's own account: %v", err)
+	}
+}

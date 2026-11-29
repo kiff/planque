@@ -43,7 +43,7 @@ func fakeStripe(t *testing.T, live bool, status int) (*Reveal, *int) {
 // metadata, not live, its cap and currency.
 func TestRevealReadsTheCase(t *testing.T) {
 	r, _ := fakeStripe(t, false, 0)
-	c, err := r.Card(context.Background(), "ic_1")
+	c, err := r.Card(context.Background(), "ic_1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,19 +61,45 @@ func TestRevealRefuses(t *testing.T) {
 	if _, err := NewReveal("rk_live_x"); !errors.Is(err, ErrLiveKey) {
 		t.Errorf("a live key: %v", err)
 	}
-	if _, err := (&Reveal{Key: "sk_live_x"}).Card(context.Background(), "ic_1"); !errors.Is(err, ErrLiveKey) {
+	if _, err := (&Reveal{Key: "sk_live_x"}).Card(context.Background(), "ic_1", ""); !errors.Is(err, ErrLiveKey) {
 		t.Errorf("a live key on the read: %v", err)
 	}
 	live, _ := fakeStripe(t, true, 0)
-	if _, err := live.Card(context.Background(), "ic_1"); !errors.Is(err, ErrLiveCard) {
+	if _, err := live.Card(context.Background(), "ic_1", ""); !errors.Is(err, ErrLiveCard) {
 		t.Errorf("a live card: %v", err)
 	}
 	refused, calls := fakeStripe(t, false, http.StatusForbidden)
-	_, err := refused.Card(context.Background(), "ic_1")
+	_, err := refused.Card(context.Background(), "ic_1", "")
 	if err == nil || strings.Contains(err.Error(), testNumber) || strings.Contains(err.Error(), "1234") || *calls != 1 {
 		t.Errorf("a refusal: %v (calls %d)", err, *calls)
 	}
-	if _, err := refused.Card(context.Background(), "../x"); err == nil {
+	if _, err := refused.Card(context.Background(), "../x", ""); err == nil {
 		t.Error("an id with a path in it was read")
+	}
+}
+
+// A card on a tenant's own test account is read there (Stripe-Account); a
+// platform card names none; an account that isn't an account id is never
+// sent.
+func TestRevealReadsACardOnItsOwnAccount(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Stripe-Account"))
+		_, _ = w.Write([]byte(`{"id":"ic_1","number":"` + testNumber + `","cvc":"123","exp_month":12,"exp_year":2030,"livemode":false,"currency":"eur","metadata":{"case":"pc_1"},"spending_controls":{"spending_limits":[{"amount":250}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	r, _ := NewReveal("rk_test_abc")
+	r.Base = srv.URL
+	if _, err := r.Card(context.Background(), "ic_1", "acct_tenant1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Card(context.Background(), "ic_1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Card(context.Background(), "ic_1", "acct_x\r\nX-Evil: 1"); err == nil {
+		t.Fatal("a malformed account was sent")
+	}
+	if len(got) != 2 || got[0] != "acct_tenant1" || got[1] != "" {
+		t.Fatalf("Stripe-Account sent: %q", got)
 	}
 }

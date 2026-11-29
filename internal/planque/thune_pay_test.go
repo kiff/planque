@@ -271,7 +271,7 @@ func TestPurchasePay(t *testing.T) {
 		t.Fatalf("the assignment: %+v, %v", r, err)
 	}
 	a, _, err := s.claimAssignment(ctx, runner.ids[0], "arn:aws:sts::1:assumed-role/r/x")
-	if err != nil || a.CardID != "ic_1" || a.Approved.Total != "2.50" || a.Lease.Case != "pc_1" || a.Checkout != u {
+	if err != nil || a.CardID != "ic_1" || a.CardAccount != "" || a.Approved.Total != "2.50" || a.Lease.Case != "pc_1" || a.Checkout != u {
 		t.Fatalf("the assignment carries %+v, %v", a, err)
 	}
 	// The checkout is armed: a second pay of it sends nothing.
@@ -651,5 +651,36 @@ func TestAClaimAfterTheCardIsCanceledIsAnsweredByItsReport(t *testing.T) {
 	}
 	if out, _ := s.purchaseResult(ctx, g, id, a.Lease.Holder); out["outcome"] != "not_ordered" {
 		t.Errorf("after the task's report: %v", out)
+	}
+}
+
+// A card planque made on a tenant's own test account goes to the pay task
+// with that account, from planque's own record of the card (never from the
+// call), so the task reads the card where it is.
+func TestAPurchasesCardAccountComesFromPlanquesRecord(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now, Account: "acct_t1test"}
+	if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	pa := &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"}, Checkout: co, CardID: "ic_1"}
+	approved := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	if op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: pa}, rec, 1); op != OpUnknown || len(runner.ids) != 1 {
+		t.Fatalf("the pay: op %s, %v", op, out)
+	}
+	a, _, err := s.claimAssignment(ctx, runner.ids[0], "arn:aws:sts::1:assumed-role/r/x")
+	if err != nil || a.CardID != "ic_1" || a.CardAccount != "acct_t1test" {
+		t.Fatalf("the assignment: %+v, %v", a, err)
 	}
 }
