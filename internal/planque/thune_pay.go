@@ -167,6 +167,25 @@ func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, 
 	return *rec.Result, nil
 }
 
+// cancelCaseCard cancels the single-use card planque made for lease's case
+// version, if it made one; false when one exists and couldn't be canceled.
+func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
+	var card issuedCard
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(l.Tenant, l.Case, l.Version), &card); errors.Is(err, errNotFound) {
+		return true
+	} else if err != nil {
+		return false
+	}
+	if s.Issuing == nil {
+		return false
+	}
+	if err := s.Issuing.Cancel(ctx, card.Card); err != nil {
+		s.log().WarnContext(ctx, "pay: the case's card couldn't be canceled", slog.String("case", l.Case))
+		return false
+	}
+	return true
+}
+
 func randomHex(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -483,6 +502,12 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 		case rec.Closed:
 			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy == "" && now.After(rec.Made.Add(assignmentLife)):
+			// The case's single-use card is canceled before anything final
+			// is said: a card that can't be canceled leaves the answer at
+			// submitted, and the pull asks again.
+			if !s.cancelCaseCard(ctx, rec.Lease) {
+				return map[string]string{"outcome": "submitted"}, nil
+			}
 			// Closed first, on the version read: a claim that read it before
 			// the deadline then fails its own conditional write. If the claim
 			// wrote first, this write fails, and the pull reads it again.

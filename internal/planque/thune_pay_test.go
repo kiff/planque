@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/permit"
@@ -478,5 +479,45 @@ func TestNotStartedNeverRacesAClaim(t *testing.T) {
 	now = now.Add(assignmentLife + time.Second)
 	if out, _ := s.purchaseResult(ctx, g, id2, testAssignment().Lease.Holder); out["outcome"] != "submitted" {
 		t.Errorf("claimed, then pulled past the deadline: %v", out)
+	}
+}
+
+// not_started is said only once the case's single-use card is canceled: a
+// card Stripe won't cancel leaves the answer at submitted, and the
+// assignment open for the next pull.
+func TestNotStartedCancelsTheCasesCardFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, stripeUp := range []bool{true, false} {
+		now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+		s := payServer(&now)
+		f := &cardStripe{cards: map[string]map[string]any{"ic_9": {"id": "ic_9", "status": "active"}}}
+		var h http.Handler = f
+		if !stripeUp {
+			h = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusInternalServerError) })
+		}
+		srv := httptest.NewServer(h)
+		cl, err := issuing.New("rk_test_cards", "ich_test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl.Base, cl.HTTP = srv.URL, srv.Client()
+		s.Issuing = cl
+		a := testAssignment()
+		rec := issuedCard{Card: "ic_9", Tenant: a.Lease.Tenant, Case: a.Lease.Case, Version: a.Lease.Version}
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard(a.Lease.Tenant, a.Lease.Case, a.Lease.Version)}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := s.mintAssignment(ctx, "g1", a)
+		now = now.Add(assignmentLife + time.Second)
+		out, err := s.purchaseResult(ctx, &Grant{ID: "g1", Tenant: "t1"}, id, a.Lease.Holder)
+		srv.Close()
+		switch {
+		case err != nil:
+			t.Fatalf("stripe up %v: %v", stripeUp, err)
+		case stripeUp && (out["outcome"] != "not_started" || f.status("ic_9") != "canceled"):
+			t.Errorf("canceled: %v, card %s", out, f.status("ic_9"))
+		case !stripeUp && out["outcome"] != "submitted":
+			t.Errorf("a card that couldn't be canceled: %v", out)
+		}
 	}
 }
