@@ -43,7 +43,6 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 		"https://agent.example" + webbotauth.DirectoryPath,
 		"User-agent: KIFF-agent",
 		"more than 60 seconds between pages",
-		"at least a second apart",
 		"never reads a password",
 		"support@kiff.dev", "security@kiff.dev", "Kiff Agents OÜ",
 	} {
@@ -51,7 +50,9 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	for _, not := range []string{"KIFF-User", "20 pages", "3 seconds", "never sees a password", "never saves"} {
+	// Nor the spacing between calls: each call is its own session, and the
+	// spacing that holds across them comes with that code.
+	for _, not := range []string{"KIFF-User", "20 pages", "3 seconds", "never sees a password", "never saves", "a second apart", "including its Crawl-delay"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page says %q, which the code doesn't do yet", not)
 		}
