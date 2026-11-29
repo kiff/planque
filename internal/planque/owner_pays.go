@@ -68,8 +68,20 @@ func cardInURL(raw string) bool {
 	if browser.MaskText(raw) != raw {
 		return true
 	}
-	d := lenientUnescape(raw)
-	return browser.MaskText(d) != d
+	// Decoded again as long as it changes (three times at most), so a URL
+	// encoded twice ("%2520") is read as the site would end up reading it.
+	d := raw
+	for i := 0; i < 3; i++ {
+		next := lenientUnescape(d)
+		if next == d {
+			break
+		}
+		d = next
+		if browser.MaskText(d) != d {
+			return true
+		}
+	}
+	return false
 }
 
 // lenientUnescape decodes a URL as a query would be read, never failing:
