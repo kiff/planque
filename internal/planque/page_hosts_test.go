@@ -41,6 +41,8 @@ func TestThePageHostListIsReadAndChecked(t *testing.T) {
 		"shop.example img.shop.example",                  // the site's own
 		"shop.example on.aws",                            // a shared cloud name
 		"shop.example eu-west-1.on.aws",                  // a parent of one
+		"shop.example us-west-2.on.aws",                  // any region's, by shape
+		"shop.example s3.amazonaws.com",                  // an AWS service's name
 		"shop.example co.uk",                             // a public suffix
 		"shop.example challenges.cloudflare.com",         // a bot check
 		"shop.example www.google.com",                    // reCAPTCHA's

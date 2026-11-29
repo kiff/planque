@@ -96,7 +96,7 @@ func pageHostRefusal(site, h string) string {
 	if h == site || strings.HasSuffix(h, "."+site) {
 		return h + " is the site's own: it needs no entry"
 	}
-	if isPublicSuffix(h) || sharedShopHost(h) || slices.Contains(sharedCloudHosts, h) || sharedUnder(h) != "" {
+	if isPublicSuffix(h) || sharedShopHost(h) || slices.Contains(sharedCloudHosts, h) || sharedUnder(h) != "" || deepTenantRefusal(h) != "" {
 		return h + " is a suffix many sites share, or a parent of one: a page host is one exact host"
 	}
 	for _, b := range botCheckHosts {
