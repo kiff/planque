@@ -230,7 +230,10 @@ func (s *Server) sweepCards(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	// The platform's cards, then each connected account's: a card is swept
-	// where it was made.
+	// where it was made. An account taken out of PLANQUE_ISSUING_ACCOUNTS is
+	// no longer listed here, so its cards keep only their own end (single
+	// use, cancel after one payment, the case's window) and KIFF's live
+	// authorization; take an account out only once its cards have ended.
 	canceled, first := s.sweepCardsOn(ctx, s.Issuing)
 	for _, tenant := range slices.Sorted(maps.Keys(s.IssuingAccounts)) {
 		cl, err := s.Issuing.OnAccount(s.IssuingAccounts[tenant])

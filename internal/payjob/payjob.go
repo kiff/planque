@@ -32,6 +32,9 @@ type Assignment struct {
 	Approved browser.Checkout `json:"approved"`
 	Delivery cardfill.Address `json:"delivery"`
 	CardID   string           `json:"card_id"`
+	// CardAccount is the connected account the card is on (Stripe-Account),
+	// empty for the platform's: where the task reads it.
+	CardAccount string `json:"card_account,omitempty"`
 }
 
 // PayResult is what the task reports: its outcome, the last four digits of

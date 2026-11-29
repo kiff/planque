@@ -17,7 +17,7 @@ type Steps struct {
 	// nothing it may report on.
 	Claim func(ctx context.Context) (payjob.Assignment, string, error)
 	// Card reads the case's issued card from Stripe (Reveal.Card).
-	Card func(ctx context.Context, id string) (cardfill.Card, error)
+	Card func(ctx context.Context, id, account string) (cardfill.Card, error)
 	// Pay pays the checkout once (the payment-only worker's Pay).
 	Pay func(ctx context.Context, job browserworker.PayJob) (cardfill.Result, error)
 	// Report sends the outcome back once, with the token.
@@ -41,7 +41,7 @@ func Run(ctx context.Context, s Steps) (payjob.PayResult, error) {
 	report := func(r payjob.PayResult) (payjob.PayResult, error) {
 		return r, s.Report(ctx, token, r)
 	}
-	card, err := s.Card(ctx, a.CardID)
+	card, err := s.Card(ctx, a.CardID, a.CardAccount)
 	defer func() { card = cardfill.Card{} }()
 	switch {
 	case err != nil:

@@ -172,25 +172,25 @@ func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, 
 // tenant, case and version, naming exactly this card, for this account and
 // case, and not past its case's window. A card planque didn't make, or made
 // for another case or version, is refused, and nothing is armed or started.
-func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) string {
+func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCard, string) {
 	var card issuedCard
 	_, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(pa.Lease.Tenant, pa.Lease.Case, pa.Lease.Version), &card)
 	switch {
 	case errors.Is(err, errNotFound):
-		return "planque made no card for this case: nothing was paid"
+		return card, "planque made no card for this case: nothing was paid"
 	case err != nil:
-		return "planque couldn't read the case's card: nothing was paid"
+		return card, "planque couldn't read the case's card: nothing was paid"
 	case subtle.ConstantTimeCompare([]byte(card.Card), []byte(pa.CardID)) != 1 || card.Tenant != pa.Lease.Tenant || card.Case != pa.Lease.Case || card.Version != pa.Lease.Version:
-		return "the purchase's card isn't the one planque made for this case: nothing was paid"
+		return card, "the purchase's card isn't the one planque made for this case: nothing was paid"
 	// A record with no window never passes: issuing always writes the case's
 	// own (issuing.Case.Check refuses a case without one), so none means the
 	// record isn't one planque wrote as it should, and it fails closed.
 	case card.Ends.IsZero():
-		return "the case's card has no window: nothing was paid"
+		return card, "the case's card has no window: nothing was paid"
 	case s.now().After(card.Ends):
-		return "the case's card is past its window: nothing was paid"
+		return card, "the case's card is past its window: nothing was paid"
 	}
-	return ""
+	return card, ""
 }
 
 // cancelCaseCard cancels the single-use card planque made for lease's case
@@ -485,13 +485,14 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	}
 	// The card is the one planque made for this case version (issue_card),
 	// never one the call names: a caller's card id reaches no task.
-	if why := s.caseCardRefusal(ctx, pa); why != "" {
+	card, why := s.caseCardRefusal(ctx, pa)
+	if why != "" {
 		return OpNotSent, browserRefusal(CodeBadArguments, why, false)
 	}
 	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
 		return OpNotSent, refusal
 	}
-	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID})
+	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
 	if err != nil {
 		// Armed but never started: unknown stands, and KIFF's pull settles it.
 		return OpUnknown, toolResult("The pay couldn't be handed to planque-pay; planque will not place it again. Check the account before a new call.", true)

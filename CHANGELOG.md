@@ -8,8 +8,9 @@ version headings refer to releases, not merely to merged pull requests.
 - **A tenant can have its own Stripe test account for test purchases.** `PLANQUE_ISSUING_ACCOUNTS` (`tenant=acct_…:ich_…`, comma-separated; account and cardholder ids, no secret) names them. Such a tenant's single-use cards are made, read, swept and canceled on its own connected account (`Stripe-Account`), with its own cardholder, and never on the platform's. Other tenants are unchanged.
   - A card records the account it's on, and is canceled there.
   - No shared payment token is issued for a card on a tenant's own account. Its path is the card.
+  - The pay task reads a card where it was made: the assignment carries the card's account from planque's own record of the card (never from the call), and the reveal sends it as `Stripe-Account`.
   - Set while `PLANQUE_ISSUING` isn't `test`, or malformed, planque doesn't start.
-  - `cmd/issuingsetup` makes the test account (custom, asking for `card_issuing`) and its cardholder, once, by an operator. The key is read by reference from the secret and field the live function reads it from, never from a flag, the environment or a file. Only a `rk_test_`/`sk_test_` key is accepted, and only its prefix, the ids, `livemode`, the capability's status and the names of what Stripe still needs are printed. With `-authorize`, it asks Stripe's test helper for one authorization on a card on that account.
+  - `cmd/issuingsetup` makes the test account (custom, asking for `card_issuing`) and its cardholder, once, by an operator. The key is read by reference from the secret and field the live function reads it from (planque's bundle, read as the function reads it), never from a flag, the environment or a file. Only a `rk_test_`/`sk_test_` key is accepted, and only its prefix, the ids, `livemode`, the capability's status and the names of what Stripe still needs are printed. With `-authorize`, it asks Stripe's test helper for one authorization on a card on that account.
 
 - **The tafs Chrome extension 0.2.25 can pair.** Its packed manifest's hash is listed in `deploy/chrome-builds.txt`, beside the earlier releases.
 

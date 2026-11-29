@@ -4,7 +4,9 @@
 //
 // The key is read by reference from Secrets Manager (-secret and -field, the
 // same secret and field the live planque function reads its Issuing key
-// from), never from a flag, the environment or a file, and never printed:
+// from: planque's bundle, PLANQUE_SECRET, field issuing_test_key, read as
+// the function reads it; else a secret of that one field), never from a
+// flag, the environment or a file, and never printed:
 // only its mode prefix is. A key that isn't rk_test_ or sk_test_ stops it
 // before anything is sent. It prints only the key's prefix, the account's
 // acct_ id, livemode, the card_issuing capability's status, the names of
@@ -126,7 +128,7 @@ func authorizeOnce(secret, field, account, card string, amount int64, currency, 
 func testClient(ctx context.Context, secret, field string, out *os.File) (*issuing.Client, error) {
 	api := &awsapi.Client{Service: "secretsmanager", Region: cmp.Or(os.Getenv("AWS_REGION"), "eu-west-1"), Target: "secretsmanager",
 		JSONType: "application/x-amz-json-1.1", Creds: awsapi.FromEnv}
-	key, err := secretstore.Reader(api, secret, field)(ctx)
+	key, err := keyReader(api, secret, field)(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("the key couldn't be read from the secret named: %w", err)
 	}
@@ -137,4 +139,11 @@ func testClient(ctx context.Context, secret, field string, out *os.File) (*issui
 	}
 	fmt.Fprintf(out, "key            %s…\n", key[:8])
 	return cl, nil
+}
+
+// keyReader reads field the way the planque function does: from planque's
+// bundle (a JSON object of several values and "apps") first, else from a
+// secret holding that field alone.
+func keyReader(api secretstore.JSONAPI, secret, field string) func(context.Context) (string, error) {
+	return secretstore.NewBundle(api, secret).Or(field, secretstore.Reader(api, secret, field))
 }
