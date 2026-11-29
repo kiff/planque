@@ -189,3 +189,30 @@ func (s *Signer) Directory(authority string) (body []byte, headers map[string]st
 		"Cache-Control":   "max-age=60",
 	}
 }
+
+// AgentToken is the agent's product token: its User-Agent's last product,
+// the bot name sites and robots.txt know it by.
+const AgentToken = "KIFF-agent/1"
+
+// FromSettings is the Signer the settings name: origin
+// (PLANQUE_AGENT_ORIGIN) and keys (PLANQUE_AGENT_KEYS, a secret). Neither
+// set is no agent (nil, nil); one without the other is an error. No error
+// carries a key.
+func FromSettings(origin, keys string) (*Signer, error) {
+	origin, keys = strings.TrimSpace(origin), strings.TrimSpace(keys)
+	switch {
+	case origin == "" && keys == "":
+		return nil, nil
+	case origin == "" || keys == "":
+		return nil, errors.New("PLANQUE_AGENT_ORIGIN and PLANQUE_AGENT_KEYS go together: the agent's https origin, and its Ed25519 keys")
+	}
+	ks, err := KeysFrom(keys)
+	if err != nil {
+		return nil, errors.New("PLANQUE_AGENT_KEYS: " + err.Error())
+	}
+	s, err := New(origin, ks...)
+	if err != nil {
+		return nil, errors.New("PLANQUE_AGENT_ORIGIN: " + err.Error())
+	}
+	return s, nil
+}

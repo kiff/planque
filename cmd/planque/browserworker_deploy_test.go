@@ -180,3 +180,73 @@ func TestAWorkerRollNeverEmptiesPlanquesNetwork(t *testing.T) {
 		}
 	}
 }
+
+// The agent's key (Web Bot Auth) is made once, into Secrets Manager, only
+// with PLANQUE_AGENT_ORIGIN set; it never appears in an aws call's arguments
+// or the script's output, and the task definition carries only its ARN.
+func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^agent\(\) \{.*?^\}`).FindString(string(raw))
+	if fn == "" {
+		t.Fatal("function agent missing")
+	}
+	run := func(origin string, exists bool) (log, out string) {
+		t.Helper()
+		dir := t.TempDir()
+		fake := "#!/usr/bin/env bash\necho \"$*\" >> \"$AWS_LOG\"\ncase \"$*\" in\n" +
+			"  *get-function-configuration*) echo '{}' ;;\n"
+		if exists {
+			fake += "  *describe-secret*) echo arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x ;;\n"
+		} else {
+			fake += "  *describe-secret*) echo 'ResourceNotFoundException' >&2; exit 254 ;;\n" +
+				"  *create-secret*) cat > \"$AWS_LOG.stdin\"; echo arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x ;;\n"
+		}
+		fake += "  *get-secret-value*) echo AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		logf := filepath.Join(dir, "log")
+		script := strings.Join([]string{
+			"set -euo pipefail",
+			`REGION=eu-west-1 MODE=up NAME=planque FN=planque`,
+			`aws() ( command aws --region "$REGION" --output text "$@" )`,
+			`say() { echo "$*"; }; have() { echo "exists: $*"; }; step() { echo "$1"; return 0; }`,
+			`AGENT_ORIGIN="" AGENT_ARN="" AGENT_KEYS=""`,
+			fn, "agent", `echo "arn=$AGENT_ARN origin=$AGENT_ORIGIN keys=${#AGENT_KEYS}"`,
+		}, "\n")
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_AGENT_ORIGIN="+origin)
+		o, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("agent failed: %v\n%s", err, o)
+		}
+		b, _ := os.ReadFile(logf)
+		if in, err := os.ReadFile(logf + ".stdin"); err == nil {
+			if !regexp.MustCompile(`^[A-Za-z0-9_-]{43}\n$`).Match(in) {
+				t.Errorf("the key made isn't a 32-byte seed in base64url: %d bytes", len(in))
+			}
+			if strings.Contains(string(b)+string(o), strings.TrimSpace(string(in))) {
+				t.Error("the key made is in an aws call's arguments or the output")
+			}
+		}
+		return string(b), string(o)
+	}
+	log, out := run("", false)
+	if strings.Contains(log, "secretsmanager") || !strings.Contains(out, "arn= origin= keys=0") {
+		t.Fatalf("no origin: %s\n%s", log, out)
+	}
+	log, out = run("https://agent.example", false)
+	if !strings.Contains(log, "create-secret --name planque/agent-keys --secret-string file:///dev/stdin") || !strings.Contains(out, "arn=arn:aws:secretsmanager") || !strings.Contains(out, "keys=43") {
+		t.Fatalf("made: %s\n%s", log, out)
+	}
+	log, out = run("https://agent.example", true)
+	if strings.Contains(log, "create-secret") || !strings.Contains(out, "exists: the agent's key") {
+		t.Fatalf("kept: %s\n%s", log, out)
+	}
+	if strings.Contains(out, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8") {
+		t.Fatal("the key read back is in the output")
+	}
+}
