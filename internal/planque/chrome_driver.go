@@ -75,6 +75,8 @@ var chromeNotRun = map[string]bool{
 	"needs_site_permission": true, "page_changed": true, "ref_unknown": true, "not_visible": true, "secret_field": true,
 	"payment_step": true, "dialog_open": true, "paused_by_owner": true, "paused_failures": true, "paused_no_progress": true, "stopped": true,
 	"option_unknown": true, "disabled": true, "no_page": true, "no_back": true, "given_back": true,
+	// The extension never runs a step whose turn came after planque stopped waiting.
+	"step_expired": true,
 }
 
 // chromeRefusal is a step the Chrome answered with an error: its code, and
