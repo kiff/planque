@@ -72,6 +72,11 @@ type Local struct {
 	// ua is the browser's own User-Agent, read once for an agent.
 	uaMu sync.Mutex
 	ua   string
+	// pace is each host's robots.txt and last page, kept across sessions
+	// (agent.go, hostFor): one worker task spaces its pages on a host
+	// whichever call they come from.
+	paceMu sync.Mutex
+	pace   map[string]*hostRobots
 	// healthNoDocScript leaves out a health check's document script, for a
 	// test that proves the target and network layers hold by themselves.
 	healthNoDocScript bool

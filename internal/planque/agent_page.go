@@ -28,7 +28,8 @@ ul{padding-left:1.25rem}li{margin:.3rem 0}a{color:inherit}
 <p>This page describes the hosted browser of tafs, made by Kiff Agents OÜ (Estonia). It visits a site only for a person who uses tafs and has allowed that site, and only to do what that person asked: it opens and reads pages, and takes the steps they asked for there, such as a search. People sign in to their own accounts themselves. The agent never reads a password or what they type there.</p>
 <h2>How it behaves</h2>
 <ul>
-<li>It obeys robots.txt for <code>{{.Name}}</code>. A site that asks for more than {{.MaxDelay}} seconds between pages is treated as closed to it.</li>
+<li>One page at a time on a site, at least a second apart.</li>
+<li>It obeys robots.txt for <code>{{.Name}}</code>, including its Crawl-delay. A site that asks for more than {{.MaxDelay}} seconds between pages is treated as closed to it.</li>
 <li>It never solves or gets around a CAPTCHA or other bot check. It stops and tells the person.</li>
 <li>It doesn't hide what it is.</li>
 </ul>

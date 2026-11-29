@@ -1,6 +1,7 @@
 package fakes
 
 import (
+	"time"
 	"fmt"
 	"html"
 	"net/http"
@@ -45,6 +46,9 @@ type Shop struct {
 	seen           map[string][]http.Header
 }
 
+// SeenAt is the header Seen adds to each request it keeps: when it arrived.
+const SeenAt = "X-Fake-Seen-At"
+
 // Seen is the headers of each request to path, in order.
 func (s *Shop) Seen(path string) []http.Header {
 	s.seenMu.Lock()
@@ -58,7 +62,11 @@ func (s *Shop) record(r *http.Request) {
 	if s.seen == nil {
 		s.seen = map[string][]http.Header{}
 	}
-	s.seen[r.URL.Path] = append(s.seen[r.URL.Path], r.Header.Clone())
+	h := r.Header.Clone()
+	// When it arrived, for a test of the spacing between pages; never a
+	// header the browser sent.
+	h.Set(SeenAt, time.Now().UTC().Format(time.RFC3339Nano))
+	s.seen[r.URL.Path] = append(s.seen[r.URL.Path], h)
 }
 
 // NewShop serves the shop on loopback, plain http; NewTLSShop over TLS
