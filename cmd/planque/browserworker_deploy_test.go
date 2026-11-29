@@ -1,0 +1,182 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// fakeAWS is an aws command that logs each call, one line of arguments, and
+// answers the reads the worker deploy's network functions make: the ACL has
+// every listed entry plus a stale one each way, and each security group
+// has its listed rules plus a stale one. Authorising a rule that's there
+// already answers as AWS does, InvalidPermission.Duplicate.
+const fakeAWS = `#!/usr/bin/env bash
+echo "$*" >> "$AWS_LOG"
+case "$*" in
+  *describe-network-acls*Egress==?true?*) echo "100	110	120	130	140	150	160	200	300" ;;
+  *describe-network-acls*Egress==?false?*) echo "50	100	110" ;;
+  *describe-network-acls*association.subnet-id*) echo "aclassoc-1" ;;
+  *describe-security-group-rules*sg-worker*) cat <<'J'
+{"SecurityGroupRules":[
+ {"SecurityGroupRuleId":"sgr-w-in","IsEgress":false,"IpProtocol":"tcp","FromPort":8787,"ToPort":8787,"ReferencedGroupInfo":{"GroupId":"sg-planque"}},
+ {"SecurityGroupRuleId":"sgr-w-out","IsEgress":true,"IpProtocol":"tcp","FromPort":443,"ToPort":443,"CidrIpv4":"0.0.0.0/0"},
+ {"SecurityGroupRuleId":"sgr-w-all","IsEgress":true,"IpProtocol":"-1","FromPort":-1,"ToPort":-1,"CidrIpv4":"0.0.0.0/0"}]}
+J
+  ;;
+  *describe-security-group-rules*sg-planque*) cat <<'J'
+{"SecurityGroupRules":[
+ {"SecurityGroupRuleId":"sgr-p-out","IsEgress":true,"IpProtocol":"tcp","FromPort":443,"ToPort":443,"CidrIpv4":"0.0.0.0/0"},
+ {"SecurityGroupRuleId":"sgr-p-w","IsEgress":true,"IpProtocol":"tcp","FromPort":8787,"ToPort":8787,"ReferencedGroupInfo":{"GroupId":"sg-worker"}},
+ {"SecurityGroupRuleId":"sgr-p-in","IsEgress":false,"IpProtocol":"tcp","FromPort":22,"ToPort":22,"CidrIpv4":"0.0.0.0/0"}]}
+J
+  ;;
+  *authorize-security-group-*) echo "An error occurred (InvalidPermission.Duplicate) when calling the operation: the rule already exists" >&2; exit 254 ;;
+esac
+`
+
+// runNetwork runs the worker deploy's acl and groups functions, as written
+// in deploy/browserworker/aws.sh, against fakeAWS, and returns its log.
+func runNetwork(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := func(name string) string {
+		v := regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}`).FindString(string(raw))
+		if v == "" {
+			t.Fatalf("function %s missing", name)
+		}
+		return v
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fakeAWS), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "log")
+	script := strings.Join([]string{
+		"set -euo pipefail",
+		`REGION=eu-west-1 MODE=up W=planque-browser VPC=vpc-1 CIDR=10.42.0.0/16 PORT=8787 PRIV_A=subnet-a PRIV_B=subnet-b`,
+		`aws() ( command aws --region "$REGION" --output text "$@" )`,
+		`say() { :; }; have() { :; }; step() { return 0; }; nametag() { echo tags; }`,
+		`tagged() { case "$1:$2" in network-acl:*) echo acl-1 ;; security-group:*-worker) echo sg-worker ;; security-group:*-planque) echo sg-planque ;; esac; }`,
+		fn("acl"), fn("groups"), fn("stale_rules"),
+		"acl", "groups",
+	}, "\n")
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+log)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the network functions failed: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+// A worker roll resets the private subnets' network ACL and both security
+// groups. planque's Lambda runs in those subnets with one of those groups,
+// so the reset must never pass through an empty list: every listed entry is
+// set in place (replaced, or created when it's new) before anything is
+// deleted, only what isn't listed is deleted, and the same for the groups'
+// rules, added before any is revoked. A roll that emptied them first cut
+// planque's route to DynamoDB for half a minute.
+func TestAWorkerRollNeverEmptiesPlanquesNetwork(t *testing.T) {
+	calls := runNetwork(t)
+	index := func(match func(string) bool) (first, last int) {
+		first, last = -1, -1
+		for i, c := range calls {
+			if match(c) {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
+		}
+		return
+	}
+	has := func(c string, parts ...string) bool {
+		for _, p := range parts {
+			if !strings.Contains(c, p) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// The ACL: listed numbers replaced in place, a new one created, only the
+	// stale ones (egress 300, ingress 50) deleted, and after every set.
+	listedEgress := []string{"100", "110", "120", "130", "140", "150", "160", "200"}
+	for _, n := range listedEgress {
+		if _, last := index(func(c string) bool {
+			return has(c, "replace-network-acl-entry", "--egress", "--rule-number "+n+" ")
+		}); last < 0 {
+			t.Errorf("egress %s isn't replaced in place", n)
+		}
+	}
+	for _, n := range []string{"100", "110"} {
+		if _, last := index(func(c string) bool {
+			return has(c, "replace-network-acl-entry", "--ingress", "--rule-number "+n+" ")
+		}); last < 0 {
+			t.Errorf("ingress %s isn't replaced in place", n)
+		}
+	}
+	if first, _ := index(func(c string) bool { return has(c, "create-network-acl-entry") }); first >= 0 {
+		t.Errorf("an entry that exists is created again: %s", calls[first])
+	}
+	_, lastSet := index(func(c string) bool {
+		return has(c, "replace-network-acl-entry") || has(c, "create-network-acl-entry")
+	})
+	var deleted []string
+	for i, c := range calls {
+		if !has(c, "delete-network-acl-entry") {
+			continue
+		}
+		if i < lastSet {
+			t.Errorf("an entry is deleted before every listed one is set: %s", c)
+		}
+		deleted = append(deleted, c)
+	}
+	if len(deleted) != 2 || !has(deleted[0], "--rule-number 300", "--egress") || !has(deleted[1], "--rule-number 50", "--ingress") {
+		t.Errorf("deleted %q, want only egress 300 and ingress 50", deleted)
+	}
+
+	// The groups: every listed rule authorised (a duplicate is fine) before
+	// any revoke, and only the stale rules revoked.
+	_, lastAllow := index(func(c string) bool { return has(c, "authorize-security-group-") })
+	firstRevoke, _ := index(func(c string) bool { return has(c, "revoke-security-group-") })
+	if lastAllow < 0 || firstRevoke < 0 {
+		t.Fatalf("no authorise or no revoke in %q", calls)
+	}
+	if firstRevoke < lastAllow {
+		t.Errorf("a rule is revoked before every listed one is added: %s", calls[firstRevoke])
+	}
+	var revoked []string
+	for _, c := range calls {
+		if has(c, "revoke-security-group-") {
+			revoked = append(revoked, c)
+		}
+	}
+	want := []string{"revoke-security-group-egress --group-id sg-worker --security-group-rule-ids sgr-w-all",
+		"revoke-security-group-ingress --group-id sg-planque --security-group-rule-ids sgr-p-in"}
+	if len(revoked) != len(want) {
+		t.Fatalf("revoked %q, want %q", revoked, want)
+	}
+	for i := range want {
+		if !strings.Contains(revoked[i], want[i]) {
+			t.Errorf("revoke %d: %q, want %q", i, revoked[i], want[i])
+		}
+	}
+	for _, c := range revoked {
+		for _, listed := range []string{"sgr-w-in", "sgr-w-out", "sgr-p-out", "sgr-p-w"} {
+			if strings.Contains(c, listed) {
+				t.Errorf("a listed rule is revoked: %s", c)
+			}
+		}
+	}
+}

@@ -168,21 +168,30 @@ subnet() { # subnet VAR name cidr zone
 # acl gives the private subnets their own network ACL and sets its entries
 # exactly (ACLs are stateless: each direction is listed). Entries are
 # evaluated lowest number first; the default deny-all closes each list.
+#
+# The entries change in place, never through an empty list: each listed one
+# is replaced if its number exists, else created, and only then are the
+# numbers that aren't listed deleted. planque's Lambda runs in these subnets
+# too, so a list emptied mid-roll cut its route out (DynamoDB's endpoint
+# included) until the entries came back.
 acl() {
   local id; id=$(tagged network-acl "$W-private")
-  if [[ -n "$id" ]]; then have "private subnets' network ACL (entries reset to the listed ones)"; fi
+  if [[ -n "$id" ]]; then have "private subnets' network ACL (entries set to the listed ones, in place)"; fi
   if ! step "network ACL on the private subnets: in the VPC only 8787 and replies; out TCP 443 to public addresses only, private ranges denied"; then return 0; fi
   [[ -n "$id" ]] || id=$(aws ec2 create-network-acl --vpc-id "$VPC" --tag-specifications "$(nametag network-acl "$W-private")" --query NetworkAcl.NetworkAclId)
-  local n e
-  for e in true false; do
-    for n in $(aws ec2 describe-network-acls --network-acl-ids "$id" --query "NetworkAcls[0].Entries[?Egress==\`$e\` && RuleNumber<\`32767\`].RuleNumber"); do
-      aws ec2 delete-network-acl-entry --network-acl-id "$id" --rule-number "$n" $([[ $e == true ]] && echo --egress || echo --ingress)
-    done
-  done
+  local had_egress had_ingress listed_egress=" " listed_ingress=" "
+  # shellcheck disable=SC2046,SC2005
+  had_egress=" $(echo $(aws ec2 describe-network-acls --network-acl-ids "$id" --query "NetworkAcls[0].Entries[?Egress==\`true\` && RuleNumber<\`32767\`].RuleNumber")) "
+  # shellcheck disable=SC2046,SC2005
+  had_ingress=" $(echo $(aws ec2 describe-network-acls --network-acl-ids "$id" --query "NetworkAcls[0].Entries[?Egress==\`false\` && RuleNumber<\`32767\`].RuleNumber")) "
   entry() { # entry egress|ingress number allow|deny proto cidr [from to]
+    local had=$had_ingress verb=create-network-acl-entry
+    [[ $1 == egress ]] && had=$had_egress
+    [[ "$had" == *" $2 "* ]] && verb=replace-network-acl-entry
     local args=(--network-acl-id "$id" "--$1" --rule-number "$2" --rule-action "$3" --protocol "$4" --cidr-block "$5")
     [[ -z "${6:-}" ]] || args+=(--port-range "From=$6,To=$7")
-    aws ec2 create-network-acl-entry "${args[@]}"
+    aws ec2 "$verb" "${args[@]}"
+    if [[ $1 == egress ]]; then listed_egress+="$2 "; else listed_ingress+="$2 "; fi
   }
   entry egress 100 allow 6 "$CIDR" "$PORT" "$PORT"   # planque to the worker
   entry egress 110 allow 6 "$CIDR" 1024 65535         # replies inside the VPC
@@ -194,6 +203,14 @@ acl() {
   entry egress 200 allow 6 0.0.0.0/0 443 443          # the web, over the NAT
   entry ingress 100 allow 6 "$CIDR" "$PORT" "$PORT"  # the worker's port, from the VPC
   entry ingress 110 allow 6 0.0.0.0/0 1024 65535      # replies: the web's, the worker's to planque
+  # Only now, with every listed entry in place: the ones that aren't listed.
+  local n
+  for n in $had_egress; do
+    [[ "$listed_egress" == *" $n "* ]] || aws ec2 delete-network-acl-entry --network-acl-id "$id" --rule-number "$n" --egress
+  done
+  for n in $had_ingress; do
+    [[ "$listed_ingress" == *" $n "* ]] || aws ec2 delete-network-acl-entry --network-acl-id "$id" --rule-number "$n" --ingress
+  done
   local sn assoc
   for sn in "$PRIV_A" "$PRIV_B"; do
     assoc=$(aws ec2 describe-network-acls --filters Name=association.subnet-id,Values="$sn" \
@@ -204,33 +221,63 @@ acl() {
 
 # groups makes both security groups and sets their rules exactly: each
 # group's default allow-all egress is removed, so what's listed is all.
+#
+# Like the ACL, never through an empty group: the listed rules are added
+# first (one already there stays as it is), and only then are the rules that
+# aren't listed revoked. planque's Lambda sends through its group, so a group
+# emptied mid-roll cut its calls.
 groups() {
   SG_W=$(tagged security-group "$W-worker")
   SG_P=$(tagged security-group "$W-planque")
-  if [[ -n "$SG_W" && -n "$SG_P" ]]; then have "security groups (rules reset to the listed ones)"; fi
+  if [[ -n "$SG_W" && -n "$SG_P" ]]; then have "security groups (rules set to the listed ones, added before any is removed)"; fi
   if ! step "security groups: worker in 8787 from planque only, out TCP 443 only; planque out TCP 443 and 8787 to the worker"; then return 0; fi
   [[ -n "$SG_W" ]] || SG_W=$(aws ec2 create-security-group --vpc-id "$VPC" --group-name "$W-worker" \
     --description "planque browser worker" --tag-specifications "$(nametag security-group "$W-worker")" --query GroupId)
   [[ -n "$SG_P" ]] || SG_P=$(aws ec2 create-security-group --vpc-id "$VPC" --group-name "$W-planque" \
     --description "planque Lambda, browser side" --tag-specifications "$(nametag security-group "$W-planque")" --query GroupId)
+  allow() { # allow ingress|egress group permission: added, or already there
+    local err
+    if ! err=$(aws ec2 "authorize-security-group-$1" --group-id "$2" --ip-permissions "$3" 2>&1 >/dev/null); then
+      [[ "$err" == *InvalidPermission.Duplicate* ]] || { echo "$err" >&2; return 1; }
+    fi
+  }
+  allow ingress "$SG_W" "IpProtocol=tcp,FromPort=$PORT,ToPort=$PORT,UserIdGroupPairs=[{GroupId=$SG_P}]"
+  allow egress "$SG_W" "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]"
+  allow egress "$SG_P" "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]"
+  allow egress "$SG_P" "IpProtocol=tcp,FromPort=$PORT,ToPort=$PORT,UserIdGroupPairs=[{GroupId=$SG_W}]"
+  # Only now, with every listed rule in place: the ones that aren't listed.
   local g
   for g in "$SG_W" "$SG_P"; do
-    local rules; rules=$(command aws --region "$REGION" ec2 describe-security-group-rules --filters Name=group-id,Values="$g" --output json)
-    local out in
-    out=$(python3 -c 'import json,sys; print(" ".join(r["SecurityGroupRuleId"] for r in json.load(sys.stdin)["SecurityGroupRules"] if r["IsEgress"]))' <<<"$rules")
-    in=$(python3 -c 'import json,sys; print(" ".join(r["SecurityGroupRuleId"] for r in json.load(sys.stdin)["SecurityGroupRules"] if not r["IsEgress"]))' <<<"$rules")
+    local rules out in
+    rules=$(command aws --region "$REGION" ec2 describe-security-group-rules --filters Name=group-id,Values="$g" --output json)
+    out=$(stale_rules true "$g" <<<"$rules")
+    in=$(stale_rules false "$g" <<<"$rules")
     # shellcheck disable=SC2086
     [[ -z "$out" ]] || aws ec2 revoke-security-group-egress --group-id "$g" --security-group-rule-ids $out >/dev/null
     # shellcheck disable=SC2086
     [[ -z "$in" ]] || aws ec2 revoke-security-group-ingress --group-id "$g" --security-group-rule-ids $in >/dev/null
   done
-  aws ec2 authorize-security-group-ingress --group-id "$SG_W" \
-    --ip-permissions "IpProtocol=tcp,FromPort=$PORT,ToPort=$PORT,UserIdGroupPairs=[{GroupId=$SG_P}]" >/dev/null
-  aws ec2 authorize-security-group-egress --group-id "$SG_W" \
-    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]" >/dev/null
-  aws ec2 authorize-security-group-egress --group-id "$SG_P" \
-    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]" \
-    "IpProtocol=tcp,FromPort=$PORT,ToPort=$PORT,UserIdGroupPairs=[{GroupId=$SG_W}]" >/dev/null
+}
+
+# stale_rules egress(true|false) group, the group's rules as JSON on stdin:
+# the ids of the rules in that direction that groups() doesn't list.
+stale_rules() {
+  python3 -c '
+import json, sys
+egress, g, w, p, port = sys.argv[1] == "true", sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+listed = {
+    (w, False, "tcp", port, port, p),
+    (w, True, "tcp", 443, 443, "0.0.0.0/0"),
+    (p, True, "tcp", 443, 443, "0.0.0.0/0"),
+    (p, True, "tcp", port, port, w),
+    }
+for r in json.load(sys.stdin)["SecurityGroupRules"]:
+    if r["IsEgress"] != egress:
+        continue
+    to = r.get("CidrIpv4") or r.get("CidrIpv6") or r.get("PrefixListId") or (r.get("ReferencedGroupInfo") or {}).get("GroupId")
+    if (g, egress, r.get("IpProtocol"), r.get("FromPort"), r.get("ToPort"), to) not in listed:
+        print(r["SecurityGroupRuleId"])
+' "$1" "$2" "$SG_W" "$SG_P" "$PORT" | tr '\n' ' '
 }
 
 # --- the worker ----------------------------------------------------------
