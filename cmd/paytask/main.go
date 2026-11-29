@@ -10,6 +10,8 @@
 //	PLANQUE_BROWSER_PAY_SITES  the test shops it fills at, exact hosts only
 //	PAY_STRIPE_SECRET     the secret holding its own Stripe test key ("key")
 //	PAY_DEADLINE          how long the payment may run (default 4m)
+//	PAY_CHECK             "network": check the pay network instead of paying
+//	                      (deploy/pay/aws.sh check); no assignment needed
 //	PAY_PROXY             the pay proxy, host:port: the browser's way out (its
 //	                      Go calls take HTTPS_PROXY, set to the same proxy)
 package main
@@ -45,6 +47,15 @@ func run(log *slog.Logger) error {
 	assignment := strings.TrimSpace(os.Getenv("PAY_ASSIGNMENT"))
 	payURL := strings.TrimSpace(os.Getenv("PLANQUE_PAY_URL"))
 	region := strings.TrimSpace(os.Getenv("AWS_REGION"))
+	if os.Getenv("PAY_CHECK") == "network" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := runCheck(ctx, exactHosts(os.Getenv("PLANQUE_BROWSER_PAY_SITES")), payURL, strings.TrimSpace(os.Getenv("PAY_PROXY"))); err != nil {
+			return err
+		}
+		log.Info("pay network holds")
+		return nil
+	}
 	if assignment == "" || !strings.HasPrefix(payURL, "https://") || region == "" {
 		return errors.New("PAY_ASSIGNMENT, PLANQUE_PAY_URL (https) and AWS_REGION are required")
 	}
