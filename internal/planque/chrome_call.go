@@ -58,7 +58,10 @@ func skChromeRead(g *Grant) string {
 // Parts are the page's fields and controls, by ref, kind and label (never a
 // value), so a hand-over can check its element on a page whose read changed.
 type chromeRead struct {
-	URL    string `json:"url"`
+	URL string `json:"url"`
+	// Title is the page's title as read: with URL, what a paged read checks
+	// is still the same page.
+	Title  string `json:"title,omitempty"`
 	Asked  string `json:"asked,omitempty"`
 	Read   string `json:"read"`
 	ReadID string `json:"read_id"`
@@ -183,18 +186,24 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
+	grew := false
 	if a.Offset > 0 {
-		// A paged read continues the read its offset came from, or nothing: a
-		// taf can't page through a page it wasn't given.
-		if browser.Read(page) != a.Read {
+		// A paged read continues the read its offset came from, on the same
+		// page (the same address, without its fragment, and title), or
+		// nothing: a taf can't page through a page it wasn't given. A page
+		// that grew since (a shop's tiles loading late) is read as it is now,
+		// and the answer says so; an act keeps the exact read (browseAct).
+		if latest == nil || latest.Read != a.Read || !samePageAs(page, latest) {
 			return OpNotSent, browserRefusal(browser.CodePageChanged, "the page isn't the read the offset came from ("+a.Read+"): read it again from the start", false)
 		}
+		grew = browser.Read(page) != a.Read
 		if cp, err = sess.read(ctx, a.Offset); err != nil {
 			return OpNotSent, chromeFailed(err, 0)
 		}
-		if browser.Read(cp.Page) != a.Read {
+		if !samePageAs(cp.Page, latest) {
 			return OpNotSent, browserRefusal(browser.CodePageChanged, "the page changed while it was read: read it again from the start", false)
 		}
+		grew = grew || browser.Read(cp.Page) != a.Read
 		page, more, next = cp.Page, cp.More, cp.NextOffset
 	}
 	s.keepChromeRead(ctx, g, page, sess.readID, a.URL, tool.Tool == browseOpen, latest)
@@ -208,6 +217,9 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		v := map[string]any{"site": site, "url": page.URL, "title": page.Title, "read": browser.Read(page), "text": browser.Mask(page, maxReadText).Text}
 		if more {
 			v["more"], v["next_offset"] = true, next
+		}
+		if grew {
+			v["page_grew"] = true
 		}
 		return OpDone, fencedAnswer(v, tag)
 	case browseCheckout:
@@ -352,7 +364,7 @@ func (s *Server) latestChromeRead(ctx context.Context, g *Grant) (*chromeRead, e
 // says the taf is shown this page with its refs; otherwise the read shown
 // stays prev's.
 func (s *Server) keepChromeRead(ctx context.Context, g *Grant, page browser.Page, readID, asked string, shown bool, prev *chromeRead) {
-	r := chromeRead{URL: page.URL, Read: browser.Read(page), ReadID: readID}
+	r := chromeRead{URL: page.URL, Title: page.Title, Read: browser.Read(page), ReadID: readID}
 	if shown {
 		r.Shown = r.Read
 	} else if prev != nil {
@@ -749,4 +761,12 @@ func cut(s string, n int) string {
 		n--
 	}
 	return s[:n] + "…"
+}
+
+// samePageAs says page is still the page read r was taken from: the same
+// address without its fragment, and the same title when r kept one. A read
+// taken before titles were kept is checked by its address alone.
+func samePageAs(page browser.Page, r *chromeRead) bool {
+	noFragment := func(u string) string { return strings.SplitN(u, "#", 2)[0] }
+	return noFragment(page.URL) == noFragment(r.URL) && (r.Title == "" || page.Title == r.Title)
 }
