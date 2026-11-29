@@ -384,7 +384,7 @@ func TestAClaimedLookupIsNeverClaimedAgain(t *testing.T) {
 // then make its own, which binds Chrome's key. The read claims nothing (the
 // claim after it works), says nothing of the account or the pairing's state,
 // answers the same 404 for a code that's unknown, past its two minutes,
-// claimed or of another shape, is limited as claims are, and is the phone's
+// claimed, contested, ended or of another shape, is limited as claims are, and is the phone's
 // signed route.
 func TestThePhoneReadsTheStartedChromeBeforeItClaims(t *testing.T) {
 	e := chromeEnv(t)
@@ -432,6 +432,37 @@ func TestThePhoneReadsTheStartedChromeBeforeItClaims(t *testing.T) {
 	e.s.Now = nil
 	st, out = read("not-a-lookup")
 	gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+	// Contested, or ended, while live and unclaimed: the same 404; the same
+	// pairing with neither reads again, so the flag is what refused it.
+	ctx := context.Background()
+	var ref chromeLookupRef
+	if _, err := getDoc(ctx, e.s.KV, pkChromeLookup(typedLookup), "-", &ref); err != nil {
+		t.Fatal(err)
+	}
+	set := func(change func(*ChromePairing)) {
+		t.Helper()
+		var p ChromePairing
+		it, err := getDoc(ctx, e.s.KV, pkChromeStarted(ref.Pairing), "-", &p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&p)
+		if err := putDoc(ctx, e.s.KV, it, &p, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []func(*ChromePairing, bool){
+		func(p *ChromePairing, on bool) { p.Contested = on },
+		func(p *ChromePairing, on bool) { p.Ended = on },
+	} {
+		set(func(p *ChromePairing) { flag(p, true) })
+		st, out = read(typedLookup)
+		gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+		set(func(p *ChromePairing) { flag(p, false) })
+		if st, out := read(typedLookup); st != 200 {
+			t.Fatalf("the live pairing with the flag off: %d %v", st, out)
+		}
+	}
 	for i, g := range gone {
 		if !strings.HasPrefix(g, "404") || g != gone[0] {
 			t.Fatalf("answer %d isn't the one 404: %q (first: %q)", i, g, gone[0])
