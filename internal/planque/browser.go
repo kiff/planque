@@ -395,9 +395,9 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	for _, t := range q.Tools {
 		how := w.Changes
 		switch t.Tool {
-		case browseOpen:
-			how = w.BrowserOpens
-		case browseRead, browseCheckout:
+		case browseOpen, browseCheckout:
+			how = w.OpensPages
+		case browseRead:
 			how = w.ReadsOnly
 		case browseAct:
 			how = w.BrowserFills
