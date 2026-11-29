@@ -98,6 +98,7 @@ import (
 	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/egress"
+	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/mcp"
@@ -375,7 +376,19 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Thune's single-use cards (thune_cards.go), in test mode only: on with
+	// PLANQUE_ISSUING=test and a test cardholder, the key read once, at
+	// start, from planque's one secret (issuing_test_key), else from its own
+	// (PLANQUE_ISSUING_SECRET's "key"). A live key, or a key that can't be
+	// read, stops start-up: planque never runs believing it can make a card
+	// it can't.
+	cards, err := issuingFrom(os.Getenv("PLANQUE_ISSUING"), os.Getenv("PLANQUE_ISSUING_CARDHOLDER"),
+		bundle.Or("issuing_test_key", own(strings.TrimSpace(os.Getenv("PLANQUE_ISSUING_SECRET")), "key")))
+	if err != nil {
+		return nil, err
+	}
 	srv := &planque.Server{
+		Issuing:            cards,
 		ProofState:         proofState,
 		ManagedTestTenants: testTenants,
 		ProofTestTenants:   proofTenants,
@@ -530,4 +543,31 @@ func proofStateFrom(rawURL, token string, bundle *secretstore.Bundle) (*planque.
 		return nil, errors.New("PLANQUE_PROOF_STATE_URL must name KIFF's proof state (https), with its read-only token in PLANQUE_SECRET (proof_state_token) or PLANQUE_PROOF_STATE_TOKEN")
 	}
 	return p, nil
+}
+
+// issuingFrom is the Issuing client PLANQUE_ISSUING asks for: none unset;
+// with "test", one made from the key read now and the test cardholder.
+// issuing.New refuses any key that isn't a test key. Anything else is an
+// error, never a silent "no cards".
+func issuingFrom(mode, cardholder string, key func(context.Context) (string, error)) (*issuing.Client, error) {
+	switch strings.TrimSpace(mode) {
+	case "":
+		return nil, nil
+	case "test":
+	default:
+		return nil, fmt.Errorf("PLANQUE_ISSUING is %q: only test (or unset) is accepted; there are no live cards", mode)
+	}
+	if strings.TrimSpace(cardholder) == "" {
+		return nil, errors.New("PLANQUE_ISSUING=test needs PLANQUE_ISSUING_CARDHOLDER, the test cardholder's id")
+	}
+	if key == nil {
+		return nil, errors.New("PLANQUE_ISSUING=test needs the key: issuing_test_key in PLANQUE_SECRET, or PLANQUE_ISSUING_SECRET")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	k, err := key(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("PLANQUE_ISSUING=test: the key couldn't be read: %w", err)
+	}
+	return issuing.New(strings.TrimSpace(k), strings.TrimSpace(cardholder))
 }
