@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # This repository is public: its code, docs and tests say each rule as itself, never where it came
-# from. So no coordination thread, no PM, no dated rule, and no team's own name for its lanes.
+# from. So no coordination thread, no PM, no dated rule, no team's own name for its lanes, and no
+# coding session's link.
 # Those names are matched by the first 16 hex digits of their SHA-256, so this script doesn't name
 # them either, nor the reviewer logins outside CODEOWNERS, where GitHub reads them. Fails with where.
 # Every run first proves the check on planted lines ("planted-lane" is a name kept for that), so a
@@ -34,6 +35,8 @@ SAID = re.compile(
     rf"|\bowner(?:'s|,) [0-9]{{1,2}} {MONTH}\b"
     # A status line's own words: the all-caps hand-off word with an arrow, or a board's line.
     r"|\bREADY\s*(?:→|->)|\bBOARD:"
+    # A coding session's own link: private, and it names the session that wrote the change.
+    r"|claude\.ai/code/session_"
 )
 WORD = re.compile(r"(?:^|(?<=[^\w-]))[a-z0-9]+(?:-[a-z0-9]+)*(?=[^\w-]|$)")
 SELF, OWNERS = "tools/public-text.sh", ".github/CODEOWNERS"
@@ -72,6 +75,9 @@ PLANTED = [  # (path, line, whether it must fail)
     ("a.md", "BOARD: two open", True),
     ("a.md", "The page is ready to merge; a circuit BOARD; READY_STATE", False),
     ("", "🤖 Generated with [Claude Code](https://claude.com/claude-code)", False),
+    ("", "https://claude.ai/code/" "session_0123abc", True),  # split, like the lines above
+    ("a.md", "see <https://claude.ai/code/" "session_0123abc> for how", True),
+    ("a.md", "https://claude.ai/code and a session_id field", False),
 ]
 wrong = [p for p in PLANTED if named(p[0], p[1]) != p[2]]
 if wrong:
@@ -83,7 +89,7 @@ if sys.argv[1:] == ["--text"]:
     found = [f"line {n}: {line.strip()[:160]}"
              for n, line in enumerate(os.environ.get("PUBLIC_TEXT_IN", "").splitlines(), 1) if named("", line)]
     if found:
-        print("This pull request's text names a thread, a lane, a manager or a dated rule; say what changed and why:")
+        print("This pull request's text names a thread, a lane, a manager, a dated rule or a coding session's link; say what changed and why:")
         print("\n".join(found))
         sys.exit(1)
     print(f"Public text: clean ({len(PLANTED)} planted lines checked first)")
