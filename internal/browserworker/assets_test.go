@@ -2,10 +2,12 @@ package browserworker
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,4 +192,97 @@ func TestOnlyAnAssetGoesToAPageHost(t *testing.T) {
 			t.Errorf("%s %s: %v, want %v", c.method, c.kind, got, c.ok)
 		}
 	}
+}
+
+// The worker's own fetch of a page's asset: rebuilt headers only (no cookie,
+// authorization or referrer reaches the page host), no Set-Cookie handed to
+// the browser, each asset and the session's bytes capped, and at most so
+// many at once, with a bounded queue.
+func TestAPageHostFetchCarriesNothingAndIsBounded(t *testing.T) {
+	var mu sync.Mutex
+	var seen []http.Header
+	release := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Clone())
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/big":
+			_, _ = w.Write(make([]byte, 2048))
+		case "/slow":
+			<-release
+			_, _ = w.Write([]byte("ok"))
+		default:
+			w.Header().Set("Set-Cookie", "tracker=1; Path=/")
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("png"))
+		}
+	}))
+	defer srv.Close()
+	newFetch := func() *assetFetch { return &assetFetch{client: srv.Client(), slots: make(chan struct{}, assetSlots)} }
+	ctx := context.Background()
+
+	f := newFetch()
+	code, headers, body, err := f.get(ctx, "GET", srv.URL+"/pic.png", map[string]string{
+		"Cookie": "session=owner", "Authorization": "Bearer x", "Referer": "https://shop.example/search?q=tv",
+		"Accept": "image/*", "Origin": "https://shop.example", "X-Other": "y"})
+	if err != nil || code != 200 || string(body) != "png" {
+		t.Fatalf("the fetch: %d %q %v", code, body, err)
+	}
+	h := seen[len(seen)-1]
+	for _, k := range []string{"Cookie", "Authorization", "Referer", "X-Other"} {
+		if h.Get(k) != "" {
+			t.Errorf("%s reached the page host: %q", k, h.Get(k))
+		}
+	}
+	if h.Get("Accept") != "image/*" || h.Get("Origin") != "https://shop.example" {
+		t.Errorf("the headers a CDN needs didn't go: %v", h)
+	}
+	for _, kv := range headers {
+		if strings.EqualFold(kv["name"], "Set-Cookie") {
+			t.Errorf("Set-Cookie handed to the browser: %v", kv)
+		}
+	}
+
+	// One asset past the cap is failed.
+	was := maxAsset
+	maxAsset = 1024
+	if _, _, _, err := newFetch().get(ctx, "GET", srv.URL+"/big", nil); err == nil {
+		t.Error("an asset past the cap was taken")
+	}
+	maxAsset = was
+
+	// The session's bytes are capped: past the budget, nothing more is fetched.
+	wasBudget := assetBudget
+	assetBudget = 2048
+	f = newFetch()
+	_, _, _, _ = f.get(ctx, "GET", srv.URL+"/big", nil)
+	n := len(seen)
+	if _, _, _, err := f.get(ctx, "GET", srv.URL+"/pic.png", nil); !errors.Is(err, errAssetBound) || len(seen) != n {
+		t.Errorf("a fetch past the session's budget: %v (sent: %v)", err, len(seen) != n)
+	}
+	assetBudget = wasBudget
+
+	// At most so many at once, with a bounded queue: the excess is failed, never sent.
+	wasSlots, wasQueue := assetSlots, assetQueue
+	assetSlots, assetQueue = 1, 1
+	f = newFetch()
+	done := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { _, _, _, err := f.get(ctx, "GET", srv.URL+"/slow", nil); done <- err }()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for f.waiting.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, _, _, err := f.get(ctx, "GET", srv.URL+"/pic.png", nil); !errors.Is(err, errAssetBound) {
+		t.Errorf("a fetch past the slots and the queue: %v", err)
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Errorf("a fetch within the bounds: %v", err)
+		}
+	}
+	assetSlots, assetQueue = wasSlots, wasQueue
 }

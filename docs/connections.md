@@ -652,7 +652,8 @@ style, font, media, text track or the page's own read (fetch, XHR; never an
 event stream), is fetched by the worker itself (`browserworker/assets.go`):
 with no cookie, no body, no authorization and no referrer, only the headers a
 CDN needs (`assetHeaders`), through a proxy of its own that reaches the page
-hosts by public address only, capped at 8 MB and 15 seconds, following a
+hosts by public address only, capped at 8 MB and 15 seconds each, 8 at once
+(64 waiting) and 64 MB per session, failing past any of them, following a
 redirect only to a page host, and handed to the page (`Fetch.fulfillRequest`)
 with any `Set-Cookie` dropped. A page, a frame, a form post, a beacon or
 anything else to a page host is failed and logged (`page host refused`). So

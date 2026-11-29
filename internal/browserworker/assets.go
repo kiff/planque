@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -94,13 +95,29 @@ const noServiceWorkerHere = `(() => {
 type assetFetch struct {
 	proxy  *Proxy
 	client *http.Client
+	// slots bounds the fetches at once; waiting, those queued for a slot;
+	// spent, the bytes the session's fetches took.
+	slots   chan struct{}
+	waiting atomic.Int64
+	spent   atomic.Int64
 }
 
-// maxAsset bounds one fetched asset; assetWait one fetch.
-const (
-	maxAsset  = 8 << 20
-	assetWait = 15 * time.Second
+// One session's page-host fetches are bounded: maxAsset bytes and assetWait
+// each, assetSlots at once with at most assetQueue waiting for a slot, and
+// assetBudget bytes in all. A fetch past any of them is failed, never sent:
+// a page firing hundreds of requests at a page host holds neither the
+// worker's memory nor a burst from its address.
+var (
+	maxAsset    = 8 << 20
+	assetSlots  = 8
+	assetQueue  = 64
+	assetBudget = int64(64 << 20)
 )
+
+const assetWait = 15 * time.Second
+
+// errAssetBound: a fetch past the session's bounds.
+var errAssetBound = errors.New("past the session's page-host bounds")
 
 func (s *session) startAssetFetch(l *Local) error {
 	p := &Proxy{Sites: s.assets, AllowLocal: l.AllowLocal, Map: l.Map, Logger: l.Logger, Resolve: l.Resolve}
@@ -115,7 +132,7 @@ func (s *session) startAssetFetch(l *Local) error {
 		// errors there too (launch).
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 	}
-	s.fetch = &assetFetch{proxy: p, client: &http.Client{Transport: tr, Timeout: assetWait,
+	s.fetch = &assetFetch{proxy: p, slots: make(chan struct{}, assetSlots), client: &http.Client{Transport: tr, Timeout: assetWait,
 		// A redirect is followed only to a page host, never elsewhere.
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 3 || !slices.Contains(s.assets, strings.ToLower(r.URL.Hostname())) || r.URL.Scheme != "https" {
@@ -136,8 +153,24 @@ func (f *assetFetch) close() {
 // range), never a cookie, an authorization or the page's address.
 var assetHeaders = []string{"Accept", "Accept-Language", "User-Agent", "Origin", "Range", "If-None-Match", "If-Modified-Since"}
 
-// get fetches one asset as the browser asked for it.
+// get fetches one asset as the browser asked for it, within the session's
+// bounds.
 func (f *assetFetch) get(ctx context.Context, method, u string, headers map[string]string) (int, []map[string]string, []byte, error) {
+	if f.spent.Load() >= assetBudget {
+		return 0, nil, nil, errAssetBound
+	}
+	if f.waiting.Add(1) > int64(assetQueue) {
+		f.waiting.Add(-1)
+		return 0, nil, nil, errAssetBound
+	}
+	select {
+	case f.slots <- struct{}{}:
+		f.waiting.Add(-1)
+	case <-ctx.Done():
+		f.waiting.Add(-1)
+		return 0, nil, nil, ctx.Err()
+	}
+	defer func() { <-f.slots }()
 	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return 0, nil, nil, err
@@ -154,12 +187,16 @@ func (f *assetFetch) get(ctx context.Context, method, u string, headers map[stri
 		return 0, nil, nil, err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxAsset+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, int64(maxAsset)+1))
+	f.spent.Add(int64(len(body)))
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	if len(body) > maxAsset {
 		return 0, nil, nil, errors.New("the asset is larger than the cap")
+	}
+	if f.spent.Load() > assetBudget {
+		return 0, nil, nil, errAssetBound
 	}
 	var out []map[string]string
 	for k, vs := range res.Header {
