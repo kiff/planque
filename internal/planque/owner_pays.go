@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 
@@ -102,12 +103,18 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 		_ = s.saveGrant(ctx, g)
 		return true
 	}
-	marked, first := false, false
+	marked, first, gone := false, false, false
 	for attempt := 0; attempt < 3 && !marked; attempt++ {
 		var cur signInRecord
 		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur)
-		if err != nil || cur.Session != rec.Session {
-			break // the view is gone or replaced: nothing of it is sealed
+		if errors.Is(err, errNotFound) || (err == nil && cur.Session != rec.Session) {
+			// This view is gone or another replaced it: nothing of this one
+			// is sealed, and the other is left as it is.
+			gone = true
+			break
+		}
+		if err != nil {
+			continue
 		}
 		if cur.Paid {
 			marked = true
@@ -119,6 +126,9 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 		}
 	}
 	rec.Paid = true
+	if gone {
+		return true
+	}
 	if !marked {
 		s.dropSignIn(ctx, g)
 		s.log().WarnContext(ctx, "the owner's view ended: a payment page couldn't be marked", slog.String("grant", g.ID), slog.String("site", site))

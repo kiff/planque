@@ -324,3 +324,27 @@ func TestASignInThatCantBeForgottenIsNeverSaidForgotten(t *testing.T) {
 		t.Fatalf("the record: %s", events)
 	}
 }
+
+// 9. A view replaced while its payment page is being marked leaves the new
+// view as it is: only the old one ends.
+func TestAReplacedViewsMarkLeavesTheNewViewOpen(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	// The old view's record, as its request read it, before another ask
+	// replaced it.
+	old, _ := e.s.openSignIn(context.Background(), g)
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopItem})
+	if st != 200 {
+		t.Fatalf("another view: %d %v", st, out)
+	}
+	if ended := e.s.ownerViewPays(context.Background(), g, old, "shop.example"); !ended {
+		t.Fatal("the old view's mark didn't end it")
+	}
+	if st, _, raw := e.view("POST", out["view"].(string)+"/frame", nil); st != 200 {
+		t.Fatalf("the new view after the old one's mark: %d %s", st, raw)
+	}
+}
