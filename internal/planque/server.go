@@ -80,6 +80,9 @@ type Server struct {
 	// PayProxyRole is the pay proxy's task role ARN: the only caller of
 	// the route that gives a pay task's sites.
 	PayProxyRole string
+	// claimRead, tests only, runs in a claim between its read and its
+	// conditional write.
+	claimRead func()
 	// Pay starts planque-pay's task for an assignment; nil, no payment runs.
 	Pay PayRunner
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in

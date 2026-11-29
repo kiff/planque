@@ -51,6 +51,10 @@ type assignmentRecord struct {
 	ClaimedAt time.Time         `json:"claimed_at,omitempty"`
 	TokenHash string            `json:"token_hash,omitempty"`
 	Result    *payjob.PayResult `json:"result,omitempty"`
+	// Closed: the pull found it unclaimed past assignmentLife and closed it,
+	// in a write conditional on what it read, before answering not_started:
+	// a claim that read it earlier then fails its own write.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Errors an assignment answers with. ErrAssignmentGone is the 410: unknown,
@@ -93,8 +97,11 @@ func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.A
 		return payjob.Assignment{}, "", err
 	}
 	now := s.now().UTC()
-	if rec.ClaimedBy != "" || rec.Result != nil || now.After(rec.Made.Add(assignmentLife)) {
+	if rec.ClaimedBy != "" || rec.Result != nil || rec.Closed || now.After(rec.Made.Add(assignmentLife)) {
 		return payjob.Assignment{}, "", ErrAssignmentGone
+	}
+	if s.claimRead != nil {
+		s.claimRead()
 	}
 	token, err := randomHex(32)
 	if err != nil {
@@ -461,7 +468,8 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 		return nil, errOutcomeNotFound
 	}
 	var rec assignmentRecord
-	if _, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(assignment), &rec); errors.Is(err, errNotFound) {
+	it, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(assignment), &rec)
+	if errors.Is(err, errNotFound) {
 		return nil, errOutcomeNotFound
 	} else if err != nil {
 		return nil, err
@@ -472,7 +480,20 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 	if rec.Result == nil {
 		now := s.now().UTC()
 		switch {
+		case rec.Closed:
+			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy == "" && now.After(rec.Made.Add(assignmentLife)):
+			// Closed first, on the version read: a claim that read it before
+			// the deadline then fails its own conditional write. If the claim
+			// wrote first, this write fails, and the pull reads it again.
+			rec.Closed = true
+			ver := it.Ver
+			it.Ver = ver + 1
+			if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); errors.Is(err, store.ErrCondition) {
+				return s.purchaseResult(ctx, g, assignment, holder)
+			} else if err != nil {
+				return nil, err
+			}
 			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy != "" && now.After(rec.ClaimedAt.Add(payTaskLife)):
 			return map[string]string{"outcome": "unknown"}, nil
