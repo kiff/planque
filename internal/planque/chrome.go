@@ -41,6 +41,10 @@ import (
 //  4. The extension reads the confirmation with its key, and checks the
 //     phone's proof and signature itself.
 //
+// Pairing by QR (chrome_qr.go) starts the other way: Chrome starts it with
+// its key and a lookup it drew, the phone claims it by scanning, and both
+// show a match code made with the secret. Steps 3 and 4 are the same.
+//
 // Off unless ChromeBuilds lists at least one released build: an
 // unreleased build can't pair or connect.
 
@@ -143,6 +147,17 @@ type ChromePairing struct {
 	// Contested: a second Chrome posted on this code. The code is spent:
 	// the phone is told and opens a new one, and no Chrome collects it.
 	Contested bool `json:"contested,omitempty"`
+	// Started: Chrome started this pairing, by QR or typed code
+	// (chrome_qr.go), and a phone claims it. PhoneKey and PhoneProof are what
+	// the phone claimed it with, relayed to Chrome before the confirm so
+	// it can check the proof and show the match code; the confirm keeps that
+	// phone key. Ended: the phone said No, or Chrome refused the phone's
+	// proof. The pairing then keeps nothing a step reads, only enough to
+	// tell Chrome it ended, and its lookup is never used again.
+	Started    bool   `json:"started,omitempty"`
+	PhoneKey   string `json:"phone_key,omitempty"`
+	PhoneProof string `json:"phone_proof,omitempty"`
+	Ended      bool   `json:"ended,omitempty"`
 	// What the phone confirmed (step 3).
 	Confirmed *ChromeConfirmation `json:"confirmed,omitempty"`
 }
@@ -456,14 +471,19 @@ func (s *Server) openChromePairing(w http.ResponseWriter, r *http.Request, sr si
 // loadChromeLookup finds the live pairing a lookup code opens.
 func (s *Server) loadChromeLookup(r *http.Request, lookup string) (ChromePairing, store.Item, error) {
 	var p ChromePairing
-	if !lookupPattern.MatchString(lookup) {
+	if !lookupPattern.MatchString(lookup) && !startedLookup(lookup) {
 		return p, store.Item{}, errNotFound
 	}
 	var ref chromeLookupRef
 	if _, err := getDoc(r.Context(), s.KV, pkChromeLookup(lookup), "-", &ref); err != nil {
 		return p, store.Item{}, err
 	}
-	it, err := getDoc(r.Context(), s.KV, tenantPK(ref.Tenant), skChromePairing(ref.Pairing), &p)
+	pk, sk := tenantPK(ref.Tenant), skChromePairing(ref.Pairing)
+	if ref.Tenant == "" {
+		// Started by Chrome, and no phone has claimed it yet.
+		pk, sk = pkChromeStarted(ref.Pairing), "-"
+	}
+	it, err := getDoc(r.Context(), s.KV, pk, sk, &p)
 	if err != nil {
 		return p, it, err
 	}
@@ -490,52 +510,12 @@ func (s *Server) postChromeKey(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	var req struct {
-		Key           string `json:"key"`
-		Version       string `json:"version"`
-		ManifestHash  string `json:"manifest_hash"`
-		Browser       string `json:"browser"`
-		OS            string `json:"os"`
-		Proof         string `json:"proof"`
-		KiffOffer     string `json:"kiff_offer"`
-		ProfileID     string `json:"profile_id"`
-		OneTouch      bool   `json:"one_touch"`
-		OneTouchProof string `json:"one_touch_proof"`
-	}
+	var req chromeKeyBody
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if _, err := spkiP256(req.Key); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if b, ok := s.ChromeBuilds[req.ManifestHash]; !ok || b.Version != req.Version {
-		// What the build said of itself, so a store release's installed hash
-		// (which the store's own changes to the manifest make differ from the
-		// zip's, and which may differ by system) is read from here to allowlist
-		// it. It's what the extension reports, never proof of a genuine build.
-		s.log().InfoContext(r.Context(), "chrome build not listed", slog.String("manifest_hash", shown(req.ManifestHash, manifestHashShape)),
-			slog.String("version", shown(req.Version, chromeVersionShape)), slog.String("os", shown(req.OS, chromeOSShape)))
-		writeErr(w, http.StatusForbidden, "this build of the extension isn't a released one: install it from the Chrome Web Store")
-		return
-	}
-	if proof, err := base64.RawURLEncoding.DecodeString(req.Proof); err != nil || len(proof) != sha256.Size {
-		writeErr(w, http.StatusBadRequest, "proof must be an HMAC-SHA256 in base64url")
-		return
-	}
-	if req.OneTouch || req.OneTouchProof != "" {
-		if proof, err := base64.RawURLEncoding.DecodeString(req.OneTouchProof); !req.OneTouch || err != nil || len(proof) != sha256.Size {
-			writeErr(w, http.StatusBadRequest, "one_touch comes with one_touch_proof, an HMAC-SHA256 in base64url")
-			return
-		}
-	}
-	if req.ProfileID != "" && !profileIDShape(req.ProfileID) {
-		writeErr(w, http.StatusBadRequest, "profile_id is 32 lower-case hex digits")
-		return
-	}
-	if len(req.KiffOffer) > chromeKiffOfferMax {
-		writeErr(w, http.StatusBadRequest, "kiff_offer is at most 4 KiB, as KIFF's pairing offer is")
+	if !s.chromeKeyChecks(w, r, req) {
 		return
 	}
 	p, it, err := s.loadChromeLookup(r, r.PathValue("lookup"))
@@ -549,7 +529,8 @@ func (s *Server) postChromeKey(w http.ResponseWriter, r *http.Request) {
 	// A pairing opened for an account the Chrome is no longer offered to
 	// goes no further, and answers as an unknown code, so a sweep can't
 	// tell it from no pairing.
-	if !s.chromeOnFor(p.Tenant) {
+	// A pairing Chrome started takes no key post: it came with its key.
+	if !s.chromeOnFor(p.Tenant) || p.Started {
 		writeErr(w, http.StatusNotFound, "no pairing has that code, or it expired: start again on your phone")
 		return
 	}
@@ -594,28 +575,7 @@ func (s *Server) readChromePairing(w http.ResponseWriter, r *http.Request, sr si
 		s.fail(w, r, err)
 		return
 	}
-	out := map[string]any{"pairing": p.ID, "expires_at": p.Expires, "status": "waiting_for_chrome"}
-	if p.Key != "" {
-		sum, _ := spkiP256(p.Key)
-		out["status"], out["key"], out["key_sha256"], out["proof"] = "waiting_for_phone", p.Key, sum, p.Proof
-		out["version"], out["browser"], out["os"] = p.Version, p.Browser, p.OS
-		if p.ProfileID != "" {
-			out["profile_id"] = p.ProfileID
-		}
-		if p.OneTouch {
-			out["one_touch"], out["one_touch_proof"] = true, p.OneTouchProof
-		}
-		if p.KiffOffer != "" {
-			out["kiff_offer"] = p.KiffOffer
-		}
-	}
-	if p.Confirmed != nil {
-		out["status"], out["chrome_id"] = "confirmed", p.Confirmed.ChromeID
-	}
-	if p.Contested && p.Confirmed == nil {
-		out = map[string]any{"pairing": p.ID, "expires_at": p.Expires, "status": "contested"}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, chromePairingView(p))
 }
 
 // confirmChromePairing is step 3: the phone confirms the Chrome whose key
@@ -738,6 +698,16 @@ func (s *Server) confirmChromePairing(w http.ResponseWriter, r *http.Request, sr
 		writeErr(w, http.StatusConflict, "another Chrome also used this code, so it can't be trusted: start again on your phone")
 		return
 	}
+	if p.Ended {
+		writeErr(w, http.StatusNotFound, "no such pairing, or it expired")
+		return
+	}
+	// A pairing a phone claimed is confirmed with the phone key it claimed
+	// with: the one Chrome showed the match code for.
+	if p.Started && req.PhoneKey != p.PhoneKey {
+		writeErr(w, http.StatusConflict, "phone_key isn't the key this pairing was claimed with: confirm with the same key, or start again")
+		return
+	}
 	// The phone names the key it checked the proof against: another key
 	// posted in between is never confirmed.
 	sum, _ := spkiP256(p.Key)
@@ -778,6 +748,14 @@ func (s *Server) confirmChromePairing(w http.ResponseWriter, r *http.Request, sr
 		s.fail(w, r, err)
 		return
 	}
+	// A pairing is logged, so a count of a window can see one: the account,
+	// the Chrome's id and build, and how it started, never a key or a proof.
+	how := "code"
+	if p.Started {
+		how = "qr"
+	}
+	s.log().InfoContext(r.Context(), "chrome paired", slog.String("tenant", sr.tenant), slog.String("chrome", c.ID),
+		slog.String("version", shown(c.Version, chromeVersionShape)), slog.String("started", how), slog.Bool("replaces", replaced != nil))
 	// The carried connections move to the new Chrome, their sites now the
 	// pairing's to vouch for; then the old Chrome goes, ending the rest (3).
 	moved := []string{}
@@ -844,12 +822,23 @@ func (s *Server) collectChromePairing(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// The same for its collect: as a pairing that isn't this key's.
-	if !s.chromeOnFor(p.Tenant) {
+	// The same for its collect: as a pairing that isn't this key's. One
+	// Chrome started that no phone has claimed has no account yet.
+	if p.Tenant != "" && !s.chromeOnFor(p.Tenant) {
 		writeErr(w, http.StatusNotFound, "no pairing for this Chrome")
 		return
 	}
+	if p.Ended {
+		writeErr(w, http.StatusGone, "the pairing ended on the phone, or the phone's proof didn't hold: show a new code")
+		return
+	}
 	if p.Confirmed == nil {
+		// A claimed pairing's phone key and proof, for Chrome to check and
+		// show the match code from (chrome_qr.go, step 3).
+		if p.PhoneKey != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "claimed", "claimed": true, "phone_key": p.PhoneKey, "phone_proof": p.PhoneProof})
+			return
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "waiting_for_phone"})
 		return
 	}
