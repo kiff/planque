@@ -510,3 +510,53 @@ func TestOnlyMainsNewestCommitDeploys(t *testing.T) {
 		t.Fatal("the newest-commit check must come before the deploy touches the function")
 	}
 }
+
+// deploy/aws.sh's url_policy_check reads a function's policy by what it
+// grants: the public URL's two statements with their conditions, and no
+// other way for anyone to invoke the function, whatever the action's case or
+// wildcard. Run with the script's own bash and python3.
+func TestTheURLPolicyIsCheckedByWhatItGrants(t *testing.T) {
+	for _, tool := range []string{"bash", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " isn't installed")
+		}
+	}
+	raw, err := os.ReadFile("../../deploy/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "\nurl_policy_check() {")
+	end := strings.Index(src[start+1:], "\n}\n")
+	if start < 0 || end < 0 {
+		t.Fatal("deploy/aws.sh has no url_policy_check")
+	}
+	fn := src[start+1 : start+1+end+3]
+	const (
+		url    = `{"Sid":"url","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunctionUrl","Condition":{"StringEquals":{"lambda:FunctionUrlAuthType":"NONE"}}}`
+		invoke = `{"Sid":"url-invoke","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunction","Condition":{"Bool":{"lambda:InvokedViaFunctionUrl":"true"}}}`
+	)
+	for _, c := range []struct {
+		name, statements string
+		ok               bool
+	}{
+		{"the two, as AWS writes them", url + "," + invoke, true},
+		{"and API Gateway's own", url + "," + invoke + `,{"Sid":"ws","Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"lambda:InvokeFunction"}`, true},
+		{"and a read to anyone", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","Action":"lambda:GetFunction"}`, true},
+		{"url-invoke without its condition", url + `,{"Sid":"url-invoke","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunction"}`, false},
+		{"url-invoke missing", url, false},
+		{"url for any auth type", `{"Sid":"url","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunctionUrl"},` + invoke, false},
+		{"another invoke to anyone", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":{"AWS":"*"},"Action":"lambda:InvokeFunction"}`, false},
+		{"another in any case", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","Action":"Lambda:InvokeFunction"}`, false},
+		{"another by wildcard", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","Action":"lambda:Invoke*"}`, false},
+		{"another by lambda:* in a list", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:Get*","lambda:*"]}`, false},
+		{"NotAction to anyone", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","NotAction":"lambda:DeleteFunction"}`, false},
+	} {
+		cmd := exec.Command("bash", "-c", fn+"\nurl_policy_check")
+		cmd.Stdin = strings.NewReader(`{"Version":"2012-10-17","Statement":[` + c.statements + `]}`)
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != c.ok {
+			t.Errorf("%s: passed=%v, want %v (%s)", c.name, err == nil, c.ok, strings.TrimSpace(string(out)))
+		}
+	}
+}

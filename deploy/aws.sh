@@ -327,7 +327,7 @@ url_permissions() {
 # function URL, and no other statement lets * invoke the function.
 url_policy_check() {
   python3 -c '
-import json, sys
+import fnmatch, json, sys
 pol = json.load(sys.stdin)
 sts = pol.get("Statement", [])
 if isinstance(sts, dict): sts = [sts]
@@ -336,7 +336,10 @@ def anyone(st):
     return p == "*" or (isinstance(p, dict) and p.get("AWS") in ("*", ["*"]))
 def acts(st):
     a = st.get("Action", [])
-    return [a] if isinstance(a, str) else list(a)
+    return [x.lower() for x in ([a] if isinstance(a, str) else list(a))]
+# An action is matched as IAM matches it: any case, * and ? as wildcards.
+def invokes(st):
+    return any(fnmatch.fnmatchcase("lambda:invokefunction", x) for x in acts(st))
 def cond(st, op, key):
     v = (st.get("Condition") or {}).get(op, {}).get(key)
     return [v] if isinstance(v, str) else list(v or [])
@@ -346,16 +349,19 @@ for st in sts:
     sid = st.get("Sid", "")
     if st.get("Effect", "Allow") != "Allow" or not anyone(st):
         continue
+    if "NotAction" in st:
+        bad.append((sid or "a statement") + " gives anyone every action but some (NotAction)")
+        continue
     a = acts(st)
     if sid == "url":
-        if a != ["lambda:InvokeFunctionUrl"] or cond(st, "StringEquals", "lambda:FunctionUrlAuthType") != ["NONE"]:
+        if a != ["lambda:invokefunctionurl"] or cond(st, "StringEquals", "lambda:FunctionUrlAuthType") != ["NONE"]:
             bad.append("url must grant only lambda:InvokeFunctionUrl, with lambda:FunctionUrlAuthType NONE")
         seen.add(sid)
     elif sid == "url-invoke":
-        if a != ["lambda:InvokeFunction"] or [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
+        if a != ["lambda:invokefunction"] or [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
             bad.append("url-invoke must grant only lambda:InvokeFunction, with lambda:InvokedViaFunctionUrl true: without it anyone invokes the function directly (remove it with aws lambda remove-permission --statement-id url-invoke, then run again)")
         seen.add(sid)
-    elif any(x in ("lambda:InvokeFunction", "lambda:*", "*") for x in a) and [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
+    elif invokes(st) and [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
         bad.append(sid + " lets anyone invoke the function directly")
 for sid in ("url", "url-invoke"):
     if sid not in seen:
