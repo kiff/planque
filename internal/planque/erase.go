@@ -241,7 +241,7 @@ func (s *Server) holdsNothing(ctx context.Context, tenant string, g *Grant) (boo
 	if g.Tenant != tenant {
 		return false, nil
 	}
-	for _, sk := range []string{skToken(g.ID), skRenewal(g.ID), skBrowserState(g.ID), skBrowserSignIn(g.ID)} {
+	for _, sk := range []string{skToken(g.ID), skRenewal(g.ID), skBrowserState(g.ID), skBrowserSignIn(g.ID), skBrowserForget(g.ID)} {
 		_, ok, err := s.KV.Get(ctx, tenantPK(tenant), sk)
 		if err != nil || ok {
 			return false, err

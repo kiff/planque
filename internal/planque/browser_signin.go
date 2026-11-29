@@ -453,8 +453,11 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)
 	if rec.Hand == "" && paid {
 		words, said := paidDoneWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out"
-		if !s.forgetSignIns(r.Context(), g, site) {
-			words, said = paidNotForgotWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
+		if forgot, held := s.forgetSignIns(r.Context(), g, site); !forgot {
+			words, said = paidStillThereWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
+			if held {
+				words, said = paidNotForgotWords, said+"; its next session deletes it first, or doesn't start"
+			}
 		}
 		g.event(s.now(), said)
 		_ = s.saveGrant(r.Context(), g)
