@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -224,6 +225,14 @@ type session struct {
 	robotsHTTP    *http.Client
 	robotsRefused atomic.Bool
 	paceBusy      atomic.Bool
+	// paceWait is the seconds a busy page's pause has left; paceClosed, a
+	// site whose crawl-delay is longer than the agent honours.
+	paceWait   atomic.Int64
+	paceClosed atomic.Bool
+	// callUntil is the running call's deadline (unix ns; 0 between calls):
+	// the request handler measures a site's pause against it, so a pause the
+	// call can't wait out is answered at once.
+	callUntil atomic.Int64
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -426,6 +435,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
+	defer s.during(ctx)()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
 	}
@@ -433,8 +443,11 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 		if s.robotsRefused.Swap(false) {
 			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
 		}
+		if s.paceClosed.Swap(false) {
+			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt asks for more than " + strconv.Itoa(int(s.agentMost()/time.Second)) + " seconds between pages, so it isn't open to this agent")
+		}
 		if s.paceBusy.Swap(false) {
-			return browser.Page{}, errors.New("the page couldn't be opened yet: the site asks for a pause between pages; open it again in a few seconds")
+			return browser.Page{}, &browser.PacedError{RetryAfter: int(max(s.paceWait.Swap(0), 1))}
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}
@@ -459,6 +472,15 @@ func navError(code string) string {
 
 // settle waits for the document to be complete, retrying while the frame
 // is navigating.
+// during records ctx's deadline as the running call's, until the returned
+// func is called.
+func (s *session) during(ctx context.Context) func() {
+	if d, ok := ctx.Deadline(); ok {
+		s.callUntil.Store(d.UnixNano())
+	}
+	return func() { s.callUntil.Store(0) }
+}
+
 func (s *session) settle(ctx context.Context) error {
 	deadline := time.Now().Add(s.wait)
 	for {
@@ -545,6 +567,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
+	defer s.during(ctx)()
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {

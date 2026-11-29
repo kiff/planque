@@ -5,6 +5,11 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The hosted browser's public page, and a crawl-delay kept up to a minute.**
+  - `GET /agent` (the agent origin's `/`, through its CDN) says who runs the agent, how it behaves, how to recognise and block it, and whom to write to. It's served only while the agent is configured, and every claim on it is one the code keeps (a test checks them). It says nothing yet about spacing between calls: each call is its own browser session, and the spacing that holds across them comes in a later change.
+  - A site's robots.txt crawl-delay is kept up to 60 seconds (it was capped at 10). A site that asks for more is treated as not open to the agent, never visited faster than it asks.
+  - A page whose site's pause the call can't wait out (measured against the running call's own deadline) is answered at once as `browser_busy` with `retry_after` (the seconds left), so the taf waits and opens it again. It used to be `browser_down` with "in a few seconds". The worker sends the pause typed, and planque passes it on.
+
 - **A tenant can have its own Stripe test account for test purchases.** `PLANQUE_ISSUING_ACCOUNTS` (`tenant=acct_…:ich_…`, comma-separated; account and cardholder ids, no secret) names them. Such a tenant's single-use cards are made, read, swept and canceled on its own connected account (`Stripe-Account`), with its own cardholder, and never on the platform's. Other tenants are unchanged.
   - A card records the account it's on, and is canceled there.
   - No shared payment token is issued for a card on a tenant's own account. Its path is the card.

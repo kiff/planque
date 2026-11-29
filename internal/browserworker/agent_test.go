@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/webbotauth"
 )
@@ -272,5 +274,66 @@ func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
 	h.rules.disallow = []string{"/a"}
 	if got := s.robotsAllow(context.Background(), u); got != robotsRefuse {
 		t.Fatalf("a disallowed page: %v, want refuse", got)
+	}
+}
+
+// A crawl-delay up to the agent's longest (60 s) is kept: a pause the call
+// can't wait out is answered at once with its seconds, for the taf to wait
+// and open the page again. A site asking for more is treated as not open to
+// the agent, never visited faster than it asks.
+func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
+	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
+	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
+	u, _ := url.Parse("https://shop.example/a")
+	h := &hostRobots{rules: robotsRules{delay: 45 * time.Second}, last: time.Now()}
+	h.once.Do(func() {})
+	s.robots = map[string]*hostRobots{"shop.example": h}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if got := s.robotsAllow(ctx, u); got != robotsBusy {
+		t.Fatalf("a 45 s crawl-delay: %v, want busy", got)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("a pause the call can't wait out was waited for %s", waited)
+	}
+	if secs := s.paceWait.Load(); secs < 44 || secs > 45 {
+		t.Fatalf("the pause left: %d s, want about 45", secs)
+	}
+	h.rules.delay = 61 * time.Second
+	if got := s.robotsAllow(ctx, u); got != robotsClosed {
+		t.Fatalf("a 61 s crawl-delay: %v, want closed", got)
+	}
+	h.rules.delay, h.last = 60*time.Second, time.Time{}
+	if got := s.robotsAllow(ctx, u); got != robotsGo {
+		t.Fatalf("a 60 s crawl-delay's first page: %v, want go", got)
+	}
+}
+
+// Through the hosted browser's own request handler: a site's pause the call
+// can't wait out comes back at once as a PacedError with its seconds, not
+// as the call running out of time (the handler measures the pause against
+// the running call's deadline).
+func TestAPauseTheCallCantWaitOutComesBackAtOnce(t *testing.T) {
+	w, _ := agentWorker(t)
+	w.NavigateWait = 3 * time.Second
+	s := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 5\n")
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	if _, err := sess.Open(ctx, s.URL+"/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	_, err = sess.Open(ctx, s.URL+"/cart")
+	var paced *browser.PacedError
+	if !errors.As(err, &paced) || paced.RetryAfter < 3 || paced.RetryAfter > 5 {
+		t.Fatalf("a pause past the call's time: %v, want a PacedError of about 5 s", err)
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("the pause was waited for %s before it was answered", took)
 	}
 }
