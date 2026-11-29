@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The pay-shops list refuses a host shared by path.** `PLANQUE_BROWSER_PAY_SITES` matches a checkout by its host alone, so a host where anyone's content sits under a path (`storage.googleapis.com/<bucket>/…`, `raw.githubusercontent.com`, `github.com`, `docs.google.com`, `firebasestorage.googleapis.com`, hosts under `googleusercontent.com` or `blob.core.windows.net`, Dropbox and the like) would have paid on a checkout anyone put there. Such a host, one under it, or a parent of one is now refused, which makes the list pay nowhere, as for any other shared name.
+
 - **A purchase's card with no window pays nothing.** The card check skipped its window when the case's card record had none, so such a record would have let a pay start. Issuing always writes the case's own window, so this needed a record planque didn't write that way; it now fails closed ("the case's card has no window: nothing was paid").
 
 - **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open`, `browse_read` and `browse_checkout` as "reads only", but each of them opens its page first, on either driver, and opening a page sends requests a site acts on. They now say "opens pages; it fills in and sends nothing itself", in every language. A grant approved before keeps its own text. The browser tools' titles are also in every language now (`TitleOpen` … `TitleHandResult`), ready for planque to word them itself.

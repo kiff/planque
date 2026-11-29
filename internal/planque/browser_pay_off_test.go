@@ -95,9 +95,39 @@ func TestBrowserPaySitesFrom(t *testing.T) {
 		"on.aws", "eu-west-1.on.aws", "lambda-url.eu-west-1.on.aws", "googleusercontent.com", "aws", "pages.dev",
 		// By shape, not by a list of regions: any region's, and AWS services' names.
 		"lambda-url.ap-south-1.on.aws", "us-west-2.on.aws", "lambda-url.us-west-2.on.aws", "x.y.lambda-url.eu-west-1.on.aws",
-		"s3.amazonaws.com", "execute-api.eu-west-1.amazonaws.com", "abc.execute-api.eu-west-1.amazonaws.com", "amazonaws.com"} {
+		"s3.amazonaws.com", "execute-api.eu-west-1.amazonaws.com", "abc.execute-api.eu-west-1.amazonaws.com", "amazonaws.com",
+		// Nor a parent of a host shared by path: it takes the shared host by suffix.
+		"googleapis.com", "githubusercontent.com", "core.windows.net"} {
 		if _, err := BrowserPaySitesFrom(bad); err == nil {
 			t.Errorf("%q was taken", bad)
+		}
+	}
+}
+
+// A host shared by path serves anyone's content (a bucket, a repository, a
+// document) under one name, and a pay site is matched by host alone: every
+// such host, and one under it, is refused, saying why.
+func TestAPaySiteIsNeverAHostSharedByPath(t *testing.T) {
+	for _, h := range pathSharedHosts {
+		for _, site := range []string{h, "x." + h} {
+			_, err := BrowserPaySitesFrom("shop.example, " + site)
+			if h == "s3.amazonaws.com" || site == "blob.core.windows.net" {
+				// Refused earlier: a name under amazonaws.com, and a public suffix.
+				if err == nil {
+					t.Errorf("%s was taken", site)
+				}
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), "anyone's content under its paths") {
+				t.Errorf("%s: %v", site, err)
+			}
+		}
+	}
+	for _, site := range []string{"storage.googleapis.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "objects.githubusercontent.com",
+		"docs.google.com", "drive.google.com", "sites.google.com", "dl.dropboxusercontent.com", "lh3.googleusercontent.com",
+		"firebasestorage.googleapis.com", "acct.blob.core.windows.net"} {
+		if _, err := BrowserPaySitesFrom(site); err == nil {
+			t.Errorf("%s was taken", site)
 		}
 	}
 }

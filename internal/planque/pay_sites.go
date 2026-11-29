@@ -64,6 +64,10 @@ func BrowserPaySitesFrom(v string) ([]string, error) {
 		}
 		// A shop's own name, never a suffix many shops share: the list takes
 		// each name's subdomains too.
+		// A host shared by path: anyone's content under one host name.
+		if pathShared(site) {
+			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " serves anyone's content under its paths (a bucket, a repository, a document), and a pay site is matched by host alone: list a shop's own host")
+		}
 		if !strings.Contains(site, ".") || isPublicSuffix(site) || sharedShopHost(site) || slices.Contains(sharedCloudHosts, site) {
 			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " is a suffix many sites share, not one shop's name")
 		}
@@ -90,6 +94,25 @@ var sharedShopHosts = []string{"myshopify.com", "shopifypreview.com", "wixsite.c
 // own function included: one function's full host under them is listed (its
 // own name), never one of these nor a parent of one.
 var sharedCloudHosts = []string{"on.aws", "googleusercontent.com", "cloudfunctions.net", "run.app", "azurecontainerapps.io", "azurestaticapps.net", "deno.dev", "supabase.co"}
+
+// pathSharedHosts are hosts many owners share by path, not by name: every
+// bucket, repository or document is <host>/<owner>/…, and a pay site is
+// matched by its host alone, so listing one would pay on a checkout anyone
+// puts there. Neither they nor their subdomains are one shop's name.
+var pathSharedHosts = []string{"storage.googleapis.com", "storage.cloud.google.com", "raw.githubusercontent.com", "gist.githubusercontent.com",
+	"objects.githubusercontent.com", "media.githubusercontent.com", "github.com", "gitlab.com", "bitbucket.org", "codeberg.org",
+	"docs.google.com", "drive.google.com", "sites.google.com", "dropbox.com", "dl.dropboxusercontent.com", "s3.amazonaws.com",
+	"firebasestorage.googleapis.com", "googleusercontent.com", "blob.core.windows.net"}
+
+// pathShared says site is a path-shared host or under one.
+func pathShared(site string) bool {
+	for _, h := range pathSharedHosts {
+		if site == h || strings.HasSuffix(site, "."+h) {
+			return true
+		}
+	}
+	return false
+}
 
 // deepTenantRefusal says why site, under a cloud root whose tenants sit
 // more than one label deep, isn't one tenant's own host, or "". A list of
@@ -139,7 +162,7 @@ func sharedUnder(site string) string {
 			return h
 		}
 	}
-	for _, h := range append(append([]string{}, sharedShopHosts...), sharedCloudHosts...) {
+	for _, h := range append(append(append([]string{}, sharedShopHosts...), sharedCloudHosts...), pathSharedHosts...) {
 		if under(h) {
 			return h
 		}

@@ -602,7 +602,11 @@ with `PLANQUE_BROWSER_PAY=on`, and only at the shops
 a suffix many sites share, a parent of one (on.aws would take every function URL
 under it: a test shop on a function URL lists its own full host), nor a hosted-shop platform such as myshopify.com;
 under on.aws only a function's own full host, `<id>.lambda-url.<region>.on.aws`, by shape for every region, and
-nothing under amazonaws.com, whose names are AWS services holding everyone's hosts; a
+nothing under amazonaws.com, whose names are AWS services holding everyone's hosts;
+nor a host shared by path, such as storage.googleapis.com, raw.githubusercontent.com,
+github.com, docs.google.com, firebasestorage.googleapis.com, a host under
+googleusercontent.com or blob.core.windows.net, where anyone's bucket, repository or document is
+`<host>/<owner>/…` and a pay site is matched by host alone, nor a parent of one; a
 list holding a name like that, or a malformed one, pays nowhere at all, said
 once in planque's log, and every other browsing goes on): test merchants, such as the fake shop. Any other
 shop is refused before a browser starts (`pay_off`, nothing clicked), and so is
