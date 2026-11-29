@@ -164,6 +164,21 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		default:
 			rpcResult(w, req.ID, out)
 		}
+	case "planque/issue_card":
+		// A Thune case's card (thune_cards.go), for KIFF's gateway as it
+		// executes a case: not a tool, so no taf, Card or catalog sees it.
+		// The transport credential above lets only the gateway ask, and
+		// KIFF's permit for exactly this case (audience /thune/cards) is
+		// what issueCard checks before anything goes to Stripe.
+		out, err := s.issueCard(r.Context(), g.Tenant, r.Header.Get(permit.Header), req.Params)
+		switch {
+		case errors.Is(err, errCardsOff):
+			rpcError(w, http.StatusOK, req.ID, -32004, "this planque makes no cards")
+		case err != nil:
+			rpcError(w, http.StatusOK, req.ID, -32003, "no card for this case: "+err.Error())
+		default:
+			rpcResult(w, req.ID, map[string]string{"card_id": out.ID})
+		}
 	default:
 		rpcError(w, http.StatusOK, req.ID, -32601, "method not found")
 	}
