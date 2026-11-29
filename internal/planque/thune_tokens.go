@@ -113,6 +113,11 @@ func (s *Server) issueToken(ctx context.Context, tenant, token string, caseJSON 
 	if !now.Before(card.Ends) {
 		return tokenAnswer{}, fmt.Errorf("%w: the case's card has ended", issuing.ErrNotReady)
 	}
+	if card.Account != "" {
+		// A shared payment token is issued on the platform; a card on a
+		// tenant's own account is filled at the shop instead (the card path).
+		return tokenAnswer{}, fmt.Errorf("%w: the case's card is on the tenant's own account, where no shared payment token is issued: its path is the card", issuing.ErrNotReady)
+	}
 	pm, err := s.Issuing.PaymentMethod(ctx, card.Card)
 	if err != nil {
 		return tokenAnswer{}, err

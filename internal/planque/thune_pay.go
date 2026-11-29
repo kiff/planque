@@ -205,7 +205,7 @@ func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
 	if s.Issuing == nil {
 		return false
 	}
-	if err := s.Issuing.Cancel(ctx, card.Card); err != nil {
+	if err := s.cardsOn(card.Account).Cancel(ctx, card.Card); err != nil {
 		s.log().WarnContext(ctx, "pay: the case's card couldn't be canceled", slog.String("case", l.Case))
 		return false
 	}

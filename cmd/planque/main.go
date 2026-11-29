@@ -406,6 +406,14 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The tenants with their own connected test account
+	// (PLANQUE_ISSUING_ACCOUNTS, "tenant=acct_…:ich_…" comma-separated):
+	// their cards are made there, never on the platform's. Account and
+	// cardholder ids, no secret. Set without Issuing on, start-up stops.
+	issuingAccounts, err := issuingAccountsFrom(os.Getenv("PLANQUE_ISSUING_ACCOUNTS"), cards != nil)
+	if err != nil {
+		return nil, err
+	}
 	// planque-pay (deploy/pay/aws.sh sets these): one ECS task per Thune
 	// payment, and the two roles its routes serve. Unset, no payment runs.
 	pay, err := payFrom(os.Getenv("PLANQUE_PAY_CLUSTER"), os.Getenv("PLANQUE_PAY_TASK_DEF"), os.Getenv("PLANQUE_PAY_SUBNETS"),
@@ -419,6 +427,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		PayRole:            pay.role,
 		PayProxyRole:       pay.proxyRole,
 		Issuing:            cards,
+		IssuingAccounts:    issuingAccounts,
 		ProofState:         proofState,
 		ManagedTestTenants: testTenants,
 		ProofTestTenants:   proofTenants,
@@ -631,4 +640,36 @@ func payFrom(cluster, taskDef, subnets, group, role, proxyRole string, ecs planq
 			Subnets: nets, SecurityGroups: []string{strings.TrimSpace(group)}},
 		role: strings.TrimSpace(role), proxyRole: strings.TrimSpace(proxyRole),
 	}, nil
+}
+
+// issuingAccountsFrom reads PLANQUE_ISSUING_ACCOUNTS: "tenant=acct_…:ich_…"
+// pairs, comma-separated, one account per tenant. Unset is none; set while
+// Issuing is off, or malformed, is an error.
+func issuingAccountsFrom(v string, on bool) (map[string]issuing.Account, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil, nil
+	}
+	if !on {
+		return nil, errors.New("PLANQUE_ISSUING_ACCOUNTS is set but PLANQUE_ISSUING isn't test: no card can be made on them")
+	}
+	out := map[string]issuing.Account{}
+	probe := &issuing.Client{}
+	for _, pair := range strings.Split(v, ",") {
+		tenant, ids, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		acct, holder, ok2 := strings.Cut(ids, ":")
+		a := issuing.Account{ID: strings.TrimSpace(acct), Cardholder: strings.TrimSpace(holder)}
+		tenant = strings.TrimSpace(tenant)
+		if !ok || !ok2 || tenant == "" {
+			return nil, fmt.Errorf("PLANQUE_ISSUING_ACCOUNTS: %q isn't tenant=acct_…:ich_…", pair)
+		}
+		if _, err := probe.OnAccount(a); err != nil {
+			return nil, fmt.Errorf("PLANQUE_ISSUING_ACCOUNTS: %q: %w", pair, err)
+		}
+		if _, dup := out[tenant]; dup {
+			return nil, fmt.Errorf("PLANQUE_ISSUING_ACCOUNTS: tenant %q twice", tenant)
+		}
+		out[tenant] = a
+	}
+	return out, nil
 }

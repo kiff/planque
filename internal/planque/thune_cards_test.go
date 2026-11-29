@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,10 @@ type cardStripe struct {
 	creates int
 	cards   map[string]map[string]any
 	n       int
+	// on is the account (Stripe-Account) each card was made on, and calls
+	// every account each request named, "" for the platform's.
+	on    map[string]string
+	calls []string
 }
 
 func (f *cardStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -35,11 +40,23 @@ func (f *cardStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	form, _ := url.ParseQuery(string(b))
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	acct := r.Header.Get("Stripe-Account")
+	f.calls = append(f.calls, acct)
+	if f.on == nil {
+		f.on = map[string]string{}
+	}
+	// A card is reached only on the account it was made on, as Stripe does.
+	if id := strings.TrimPrefix(r.URL.Path, "/v1/issuing/cards/"); id != r.URL.Path && f.cards[id] != nil && f.on[id] != acct {
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(`{"error":{"message":"No such card"}}`))
+		return
+	}
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/issuing/cards":
 		f.creates++
 		f.n++
 		id := "ic_" + strings.Repeat("x", f.n)
+		f.on[id] = acct
 		f.cards[id] = map[string]any{"id": id, "status": "active", "last4": "4242", "currency": form.Get("currency"),
 			"metadata": map[string]string{"case": form.Get("metadata[case]"), "case_version": form.Get("metadata[case_version]"), "permit": form.Get("metadata[permit]")}}
 		_ = json.NewEncoder(w).Encode(f.cards[id])
@@ -49,8 +66,8 @@ func (f *cardStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(c)
 	case r.Method == http.MethodGet:
 		var data []map[string]any
-		for _, c := range f.cards {
-			if c["status"] == "active" {
+		for id, c := range f.cards {
+			if c["status"] == "active" && f.on[id] == acct {
 				data = append(data, c)
 			}
 		}
@@ -263,5 +280,49 @@ func TestACardOnTheRelay(t *testing.T) {
 	tools := relayCall(t, e.s.Handler(), tenant, "g1", "relay-cred", "tools/list", `{}`)
 	if b, _ := json.Marshal(tools); strings.Contains(string(b), "issue_card") {
 		t.Errorf("tools/list names it: %s", b)
+	}
+}
+
+// A tenant with its own test account has its card made, swept and canceled
+// there (Stripe-Account), never on the platform's; a tenant without one stays
+// on the platform's; and no shared payment token is issued for a card on a
+// tenant's own account.
+func TestATenantsOwnAccountHoldsItsCardsAndThePlatformNone(t *testing.T) {
+	e := newEnv(t)
+	f := withCards(t, e)
+	e.s.IssuingAccounts = map[string]issuing.Account{tenant: {ID: "acct_testtenant", Cardholder: "ich_testtenant"}}
+	ctx := context.Background()
+	c := purchaseCaseArgs("approved", time.Now().Add(10*time.Minute))
+	card, err := e.s.issueCard(ctx, tenant, e.kiff.Mint(fakes.Permit{Audience: e.s.cardsAudience(), Tenant: tenant, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_own", Args: c}), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	on, calls := f.on[card.ID], slices.Clone(f.calls)
+	f.mu.Unlock()
+	if on != "acct_testtenant" || slices.Contains(calls, "") {
+		t.Fatalf("the card was made on %q; calls named %q", on, calls)
+	}
+	var rec issuedCard
+	if _, err := getDoc(ctx, e.kv, pkIssuing, skIssuedCard(card.ID), &rec); err != nil || rec.Account != "acct_testtenant" {
+		t.Fatalf("the record: %+v %v", rec, err)
+	}
+	// Another tenant's card stays on the platform's account.
+	other := "t_platform"
+	plat, err := e.s.issueCard(ctx, other, e.kiff.Mint(fakes.Permit{Audience: e.s.cardsAudience(), Tenant: other, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_plat", Args: c}), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	platOn := f.on[plat.ID]
+	f.mu.Unlock()
+	if platOn != "" {
+		t.Fatalf("the other tenant's card went to %q", platOn)
+	}
+	// The sweep reads each account: after both cases end, both cards go,
+	// each canceled where it was made.
+	e.s.Now = func() time.Time { return time.Now().Add(11 * time.Minute) }
+	if n, err := e.s.sweepCards(ctx); err != nil || n != 2 || f.status(card.ID) != "canceled" || f.status(plat.ID) != "canceled" {
+		t.Fatalf("swept %d, %v: own %s, platform %s", n, err, f.status(card.ID), f.status(plat.ID))
 	}
 }

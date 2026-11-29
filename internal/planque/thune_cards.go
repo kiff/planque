@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +59,40 @@ type issuedCard struct {
 	Permit  string    `json:"permit"`
 	Ends    time.Time `json:"ends"`
 	Made    time.Time `json:"made"`
+	// Account is the connected account the card is on, empty for the
+	// platform's: where it's canceled.
+	Account string `json:"account,omitempty"`
+}
+
+// cardsFor is the Issuing client tenant's cards are made with: on its own
+// connected account when it has one, never the platform's then; else the
+// platform's.
+func (s *Server) cardsFor(tenant string) (*issuing.Client, string, error) {
+	a, ok := s.IssuingAccounts[tenant]
+	if !ok {
+		return s.Issuing, "", nil
+	}
+	cl, err := s.Issuing.OnAccount(a)
+	return cl, a.ID, err
+}
+
+// cardsOn is the Issuing client for a card on account (empty: the
+// platform's), for reading and canceling it where it was made.
+func (s *Server) cardsOn(account string) *issuing.Client {
+	if account == "" {
+		return s.Issuing
+	}
+	for _, a := range s.IssuingAccounts {
+		if a.ID == account {
+			if cl, err := s.Issuing.OnAccount(a); err == nil {
+				return cl
+			}
+		}
+	}
+	// An account no longer configured: its id alone still reaches it.
+	c := *s.Issuing
+	c.Account = account
+	return &c
 }
 
 // cardCall is issue_card's arguments: the purchase case as
@@ -159,11 +195,15 @@ func (s *Server) issueCard(ctx context.Context, tenant, token string, caseJSON [
 	if err != nil {
 		return issuing.Card{}, err
 	}
-	card, err := s.Issuing.Create(ctx, c, p.ID, now)
+	cards, account, err := s.cardsFor(tenant)
 	if err != nil {
 		return issuing.Card{}, err
 	}
-	rec := issuedCard{Card: card.ID, Tenant: tenant, Case: c.ID, Version: c.Version, Permit: p.ID, Ends: c.Expires.UTC(), Made: now.UTC()}
+	card, err := cards.Create(ctx, c, p.ID, now)
+	if err != nil {
+		return issuing.Card{}, err
+	}
+	rec := issuedCard{Card: card.ID, Tenant: tenant, Case: c.ID, Version: c.Version, Permit: p.ID, Ends: c.Expires.UTC(), Made: now.UTC(), Account: account}
 	it := store.Item{PK: pkIssuing, SK: skIssuedCard(card.ID), TTL: c.Expires.Add(cardKept).Unix()}
 	err = putDoc(ctx, s.KV, it, rec, store.Cond{})
 	if err == nil {
@@ -171,12 +211,12 @@ func (s *Server) issueCard(ctx context.Context, tenant, token string, caseJSON [
 		err = putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard(tenant, c.ID, c.Version), TTL: it.TTL}, rec, store.Cond{})
 	}
 	if err != nil {
-		if cerr := s.Issuing.Cancel(ctx, card.ID); cerr != nil {
+		if cerr := cards.Cancel(ctx, card.ID); cerr != nil {
 			s.log().ErrorContext(ctx, "issuing: a card without a record could not be canceled", slog.String("card", card.ID), slog.String("case", c.ID), slog.String("err", cerr.Error()))
 		}
 		return issuing.Card{}, fmt.Errorf("the card's record couldn't be kept, so the card was canceled: %w", err)
 	}
-	s.log().InfoContext(ctx, "issuing: card made", slog.String("card", card.ID), slog.String("tenant", tenant), slog.String("case", c.ID), slog.Int("version", c.Version), slog.String("permit", p.ID))
+	s.log().InfoContext(ctx, "issuing: card made", slog.String("card", card.ID), slog.String("tenant", tenant), slog.String("case", c.ID), slog.Int("version", c.Version), slog.String("permit", p.ID), slog.String("account", account))
 	return card, nil
 }
 
@@ -189,9 +229,27 @@ func (s *Server) sweepCards(ctx context.Context) (int, error) {
 	if s.Issuing == nil {
 		return 0, nil
 	}
+	// The platform's cards, then each connected account's: a card is swept
+	// where it was made.
+	canceled, first := s.sweepCardsOn(ctx, s.Issuing)
+	for _, tenant := range slices.Sorted(maps.Keys(s.IssuingAccounts)) {
+		cl, err := s.Issuing.OnAccount(s.IssuingAccounts[tenant])
+		if err != nil {
+			first = cmpErr(first, err)
+			continue
+		}
+		n, err := s.sweepCardsOn(ctx, cl)
+		canceled += n
+		first = cmpErr(first, err)
+	}
+	return canceled, first
+}
+
+// sweepCardsOn sweeps the active cards cl reads (one account's).
+func (s *Server) sweepCardsOn(ctx context.Context, cl *issuing.Client) (int, error) {
 	// Every page is read; on an error the cards read so far are still
 	// swept, and the error is reported.
-	active, err := s.Issuing.Active(ctx, 100)
+	active, err := cl.Active(ctx, 100)
 	now, canceled := s.now(), 0
 	first := err
 	for _, card := range active {
@@ -199,14 +257,14 @@ func (s *Server) sweepCards(ctx context.Context) (int, error) {
 		_, err := getDoc(ctx, s.KV, pkIssuing, skIssuedCard(card.ID), &rec)
 		switch {
 		case errors.Is(err, errNotFound):
-			s.log().ErrorContext(ctx, "issuing alert: an active card planque has no record of, canceled", slog.String("card", card.ID), slog.String("case", card.Case))
+			s.log().ErrorContext(ctx, "issuing alert: an active card planque has no record of, canceled", slog.String("card", card.ID), slog.String("case", card.Case), slog.String("account", cl.Account))
 		case err != nil:
 			first = cmpErr(first, err)
 			continue
 		case now.Before(rec.Ends):
 			continue // its case is still running
 		}
-		if err := s.Issuing.Cancel(ctx, card.ID); err != nil {
+		if err := cl.Cancel(ctx, card.ID); err != nil {
 			first = cmpErr(first, err)
 			continue
 		}

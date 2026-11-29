@@ -29,6 +29,7 @@ type fakeStripe struct {
 type sentReq struct {
 	Method, Path, Query, Idem string
 	Form                      url.Values
+	Account                   string
 }
 
 func newFake(t *testing.T) (*fakeStripe, *Client) {
@@ -49,13 +50,21 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	form, _ := url.ParseQuery(string(b))
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sent = append(f.sent, sentReq{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Idempotency-Key"), form})
+	f.sent = append(f.sent, sentReq{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Idempotency-Key"), form, r.Header.Get("Stripe-Account")})
 	if r.Header.Get("Authorization") != "Bearer rk_test_fake" {
 		w.WriteHeader(401)
 		_, _ = w.Write([]byte(`{"error":{"message":"bad key"}}`))
 		return
 	}
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/accounts":
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "acct_test9", "livemode": false, "capabilities": map[string]string{"card_issuing": "inactive"},
+			"requirements": map[string]any{"currently_due": []string{"tos_acceptance.date", "business_type"}}, "email": form.Get("email")})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/issuing/cardholders":
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "ich_conn9", "status": form.Get("status"), "livemode": false, "name": form.Get("name")})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/test_helpers/issuing/authorizations":
+		amount, _ := strconv.ParseInt(form.Get("amount"), 10, 64)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "iauth_test_1", "approved": true, "status": "pending", "amount": amount, "currency": form.Get("currency"), "livemode": false})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/issuing/cards":
 		f.n++
 		id := fmt.Sprintf("ic_test_%04d", f.n)
@@ -319,5 +328,89 @@ func TestActiveReadsEveryPage(t *testing.T) {
 			t.Errorf("%s twice", c.ID)
 		}
 		seen[c.ID] = true
+	}
+}
+
+// A tenant's own connected account: every call (make, read, list, cancel,
+// a test authorization) carries its Stripe-Account and its cardholder; the
+// platform's client never sends one. Ids that aren't an account's or a
+// cardholder's are refused.
+func TestACardOnAConnectedAccountGoesThereAndNowhereElse(t *testing.T) {
+	f, platform := newFake(t)
+	acct, err := platform.OnAccount(Account{ID: "acct_test1", Cardholder: "ich_conn1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	card, err := acct.Create(ctx, approved(now), "prm_1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acct.Get(ctx, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acct.Active(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	a, err := acct.TestAuthorize(ctx, card.ID, 1250, "eur", "Test Shop")
+	if err != nil || !a.Approved || a.Amount != 1250 || a.Livemode {
+		t.Fatalf("the test authorization: %+v %v", a, err)
+	}
+	if err := acct.Cancel(ctx, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	n := len(f.sent)
+	for _, r := range f.sent {
+		if r.Account != "acct_test1" {
+			t.Fatalf("%s %s went to %q, not the connected account", r.Method, r.Path, r.Account)
+		}
+	}
+	if f.sent[0].Form.Get("cardholder") != "ich_conn1" {
+		t.Fatalf("the card's cardholder: %q", f.sent[0].Form.Get("cardholder"))
+	}
+	if _, err := platform.Create(ctx, approved(now), "prm_2", now); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.sent[n]; r.Account != "" || r.Form.Get("cardholder") != "ich_test" {
+		t.Fatalf("the platform's card: account %q, cardholder %q", r.Account, r.Form.Get("cardholder"))
+	}
+	for _, bad := range []Account{{ID: "acct_x", Cardholder: ""}, {ID: "ich_x", Cardholder: "ich_y"}, {ID: "acct_x\r\nX: y", Cardholder: "ich_y"}} {
+		if _, err := platform.OnAccount(bad); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+	if _, err := acct.TestAuthorize(ctx, card.ID, 0, "eur", "Test Shop"); err == nil {
+		t.Error("a zero test authorization was sent")
+	}
+}
+
+// The setup makes the account on the platform (no Stripe-Account), asking
+// for card_issuing, and the cardholder on that account; each with an
+// idempotency key, and it reads back only ids, status and the names of
+// what's due.
+func TestTheSetupMakesTheAccountThenItsCardholderThere(t *testing.T) {
+	f, cl := newFake(t)
+	ctx := context.Background()
+	a, err := cl.CreateTestAccount(ctx, "FR", "test@example.com", "setup-1")
+	if err != nil || a.ID != "acct_test9" || a.Livemode || a.CardIssuing != "inactive" || !slices.Equal(a.Due, []string{"business_type", "tos_acceptance.date"}) {
+		t.Fatalf("the account: %+v %v", a, err)
+	}
+	h, err := cl.CreateTestCardholder(ctx, a.ID, "Test Cardholder", "test@example.com", TestBilling{"1 Test Street", "Paris", "75001", "FR"}, "setup-1-holder")
+	if err != nil || h.ID != "ich_conn9" || h.Livemode {
+		t.Fatalf("the cardholder: %+v %v", h, err)
+	}
+	acct, holder := f.sent[0], f.sent[1]
+	if acct.Account != "" || acct.Idem != "setup-1" || acct.Form.Get("type") != "custom" || acct.Form.Get("capabilities[card_issuing][requested]") != "true" {
+		t.Fatalf("the account request: %+v", acct)
+	}
+	if holder.Account != "acct_test9" || holder.Idem != "setup-1-holder" || holder.Form.Get("billing[address][country]") != "FR" {
+		t.Fatalf("the cardholder request: %+v", holder)
+	}
+	if _, err := cl.CreateTestAccount(ctx, "fr", "test@example.com", "x"); err == nil {
+		t.Error("a lower-case country accepted")
+	}
+	on, _ := cl.OnAccount(Account{ID: "acct_a", Cardholder: "ich_b"})
+	if _, err := on.CreateTestAccount(ctx, "FR", "test@example.com", "x"); err == nil {
+		t.Error("an account made from inside another account")
 	}
 }
