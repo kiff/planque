@@ -398,7 +398,12 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		case browseOpen, browseCheckout:
 			how = w.OpensPages
 		case browseRead:
-			how = w.ReadsOnly
+			// The hosted browser opens the URL for every call, a read included,
+			// so a read opens a page there too.
+			how = w.OpensPages
+			if b.Driver == DriverExtension {
+				how = w.ReadsOnly
+			}
 		case browseAct:
 			how = w.BrowserFills
 		case browsePay:
