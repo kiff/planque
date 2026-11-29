@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
+	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -200,5 +202,90 @@ func TestPayRoutesServeThePayRoleOnly(t *testing.T) {
 	s.PayRole = ""
 	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", body, task, nil)); res.StatusCode != 403 {
 		t.Errorf("no pay role: %d, want 403", res.StatusCode)
+	}
+}
+
+type countRunner struct{ ids []string }
+
+func (r *countRunner) Run(_ context.Context, id string) error { r.ids = append(r.ids, id); return nil }
+
+// A Thune pay: on the owner's approval, KIFF's checkout equal to planque's
+// read, the checkout armed, then one task started; every other pay refused
+// with nothing started.
+func TestPurchasePay(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	keep := func(s *Server) checkoutRecord {
+		rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	purchase := func() *purchaseArg {
+		return &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"},
+			Checkout: co, CardID: "ic_1"}
+	}
+	approved := permit.Permit{Approval: "apr_1"}
+
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	rec := keep(s)
+	op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: purchase()}, rec, 1)
+	if op != OpUnknown || len(runner.ids) != 1 {
+		t.Fatalf("the pay: op %s, started %v, %v", op, runner.ids, out)
+	}
+	if r, err := s.payResultOf(ctx, runner.ids[0]); err != nil || r.Outcome != "unknown" {
+		t.Fatalf("the assignment: %+v, %v", r, err)
+	}
+	a, _, err := s.claimAssignment(ctx, runner.ids[0], "arn:aws:sts::1:assumed-role/r/x")
+	if err != nil || a.CardID != "ic_1" || a.Approved.Total != "2.50" || a.Lease.Case != "pc_1" || a.Checkout != u {
+		t.Fatalf("the assignment carries %+v, %v", a, err)
+	}
+	// The checkout is armed: a second pay of it sends nothing.
+	if op, _ := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: purchase()}, rec, 1); op != OpNotSent || len(runner.ids) != 1 {
+		t.Fatalf("a second pay: op %s, started %v", op, runner.ids)
+	}
+
+	refusals := map[string]func(*Server) (permit.Permit, *purchaseArg, string){
+		"no approval":    func(*Server) (permit.Permit, *purchaseArg, string) { return permit.Permit{}, purchase(), u },
+		"no planque-pay": func(s *Server) (permit.Permit, *purchaseArg, string) { s.Pay = nil; return approved, purchase(), u },
+		"no card": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.CardID = ""
+			return approved, p, u
+		},
+		"another account": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.Lease.Tenant = "t2"
+			return approved, p, u
+		},
+		"another shop": func(*Server) (permit.Permit, *purchaseArg, string) {
+			return approved, purchase(), "https://other.example/pay"
+		},
+		"another checkout": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.Checkout.Total = "3.00"
+			return approved, p, u
+		},
+		"no amount": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.Lease.Amount = 0
+			return approved, p, u
+		},
+	}
+	for name, setup := range refusals {
+		s := payServer(&now)
+		r := &countRunner{}
+		s.Pay = r
+		rec := keep(s)
+		p, pa, url := setup(s)
+		if op, _ := s.purchasePay(ctx, g, p, browserArgs{URL: url, Purchase: pa}, rec, 1); op != OpNotSent || len(r.ids) != 0 {
+			t.Errorf("%s: op %s, started %v; want nothing sent", name, op, r.ids)
+		}
 	}
 }

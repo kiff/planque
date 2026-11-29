@@ -13,8 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/cardfill"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
+	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -335,4 +338,53 @@ func (s *Server) payReport(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "the result couldn't be kept", http.StatusServiceUnavailable)
 	}
+}
+
+// purchaseArg is browse_pay's purchase argument, as KIFF's gateway signs it:
+// the lease (KIFF's Lease, verbatim), the case's approved checkout and
+// delivery address, and the case's issued card's id.
+type purchaseArg struct {
+	Lease    payjob.Lease     `json:"lease"`
+	Checkout browser.Checkout `json:"checkout"`
+	Delivery cardfill.Address `json:"delivery"`
+	CardID   string           `json:"card_id"`
+}
+
+// purchasePay starts a Thune case's pay in planque-pay: only on the owner's
+// approval, with planque-pay configured, at a checkout never ended unknown,
+// whose kept read is the case's approved checkout. The checkout is armed
+// (marked unknown) before the task starts, so no second pay of it is sent,
+// by any operation; the outcome comes from the task's report, which KIFF
+// pulls. It answers submitted, as unknown: the pay may now happen.
+func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	pa := a.Purchase
+	switch {
+	case p.Approval == "":
+		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)
+	case s.Pay == nil:
+		return OpNotSent, browserRefusal(CodePayOff, "planque-pay isn't configured, so nothing was paid", false)
+	case pa.CardID == "" || pa.Lease.Case == "" || pa.Lease.Holder == "" || pa.Lease.Amount <= 0 || pa.Lease.Currency == "" || pa.Lease.Host == "":
+		return OpNotSent, browserRefusal(CodeBadArguments, "the purchase names no complete lease and card: nothing was paid", false)
+	case pa.Lease.Tenant != g.Tenant:
+		return OpNotSent, browserRefusal(CodeBadArguments, "the purchase is another account's: nothing was paid", false)
+	case !strings.EqualFold(browser.Site(a.URL), pa.Lease.Host):
+		return OpNotSent, browserRefusal(CodeBadArguments, "the checkout isn't on the case's shop: nothing was paid", false)
+	case !rec.UnknownAt.IsZero():
+		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it is not placed again: check the account for the order before a new call", false)
+	case !pa.Checkout.Same(rec.Checkout):
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout planque read isn't the case's approved checkout: read it again", false)
+	}
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+		return OpNotSent, refusal
+	}
+	id, err := s.mintAssignment(ctx, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID})
+	if err != nil {
+		// Armed but never started: unknown stands, and KIFF's pull settles it.
+		return OpUnknown, toolResult("The pay couldn't be handed to planque-pay; planque will not place it again. Check the account before a new call.", true)
+	}
+	if err := s.Pay.Run(ctx, id); err != nil {
+		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
+	}
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
