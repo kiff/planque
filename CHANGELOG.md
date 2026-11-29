@@ -5,7 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
-- **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open`, `browse_read` and `browse_checkout` as "reads only", but each of them opens its page (the hosted browser opens the URL for every call), and opening a page sends requests a site acts on. They now say "opens pages; it fills in and sends nothing itself", in every language. In the owner's Chrome, a read still says "reads only". A grant approved before keeps its own text. The browser tools' titles are also in every language now (`TitleOpen` … `TitleHandResult`), ready for planque to word them itself.
+- **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open`, `browse_read` and `browse_checkout` as "reads only", but each of them opens its page first, on either driver, and opening a page sends requests a site acts on. They now say "opens pages; it fills in and sends nothing itself", in every language. A grant approved before keeps its own text. The browser tools' titles are also in every language now (`TitleOpen` … `TitleHandResult`), ready for planque to word them itself.
 
 - **A purchase pays only with the card planque made for its case.** `browse_pay` with `purchase` took the card id the call named. Now the card must be the single-use card `issue_card` made for the lease's case version (its record by account, case and version), within its case's window; any other card, one for another case or version, or none, is refused before anything is armed or started.
 

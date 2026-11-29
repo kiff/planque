@@ -395,15 +395,10 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	for _, t := range q.Tools {
 		how := w.Changes
 		switch t.Tool {
-		case browseOpen, browseCheckout:
+		case browseOpen, browseRead, browseCheckout:
+			// Each opens its URL first, on either driver (a read included), and
+			// opening a page sends requests the site acts on: never "reads only".
 			how = w.OpensPages
-		case browseRead:
-			// The hosted browser opens the URL for every call, a read included,
-			// so a read opens a page there too.
-			how = w.OpensPages
-			if b.Driver == DriverExtension {
-				how = w.ReadsOnly
-			}
 		case browseAct:
 			how = w.BrowserFills
 		case browsePay:

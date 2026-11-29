@@ -8,8 +8,8 @@ import (
 )
 
 // Opening a page, or a checkout, sends requests a site acts on, so the
-// owner's text never calls browse_open or browse_checkout "reads only".
-// On the hosted browser every call opens its URL, a read included.
+// owner's text never calls browse_open, browse_read or browse_checkout "reads only".
+// Every browser call opens its URL first, a read included, on either driver.
 func TestOpeningAPageIsNeverWordedAsReadsOnly(t *testing.T) {
 	q := Request{
 		Browser: &BrowserRequest{Sites: []string{"otto.de"}},
@@ -29,9 +29,9 @@ func TestOpeningAPageIsNeverWordedAsReadsOnly(t *testing.T) {
 	if !strings.Contains(text, "• Read a checkout: opens pages; it fills in and sends nothing itself\n") {
 		t.Errorf("browse_checkout isn't worded as opening pages:\n%s", text)
 	}
-	// The hosted browser opens the URL for a read too.
+	// Every call opens its URL first, a read included.
 	if !strings.Contains(text, "• Read a page: opens pages; it fills in and sends nothing itself\n") {
-		t.Errorf("a hosted browse_read isn't worded as opening pages:\n%s", text)
+		t.Errorf("browse_read isn't worded as opening pages:\n%s", text)
 	}
 	for _, lang := range []string{"de", "fr", "ja"} {
 		w := words.Approve(lang)
@@ -39,11 +39,10 @@ func TestOpeningAPageIsNeverWordedAsReadsOnly(t *testing.T) {
 			t.Errorf("%s: browse_open isn't worded with OpensPages:\n%s", lang, got)
 		}
 	}
-	// The owner's Chrome keeps "reads only" for a read until its path is
-	// checked the same way.
+	// The owner's Chrome opens a read's URL too (firstPage), so it's the same.
 	c := q
 	c.Browser = &BrowserRequest{Driver: DriverExtension, Sites: []string{"otto.de"}, ChromeName: "Chrome"}
-	if got := browserText(words.Approve("en"), c); !strings.Contains(got, "• Read a page: reads only\n") {
-		t.Errorf("the owner's Chrome lost the read's line:\n%s", got)
+	if got := browserText(words.Approve("en"), c); !strings.Contains(got, "• Read a page: opens pages; it fills in and sends nothing itself\n") {
+		t.Errorf("the owner's Chrome words a read as reads only:\n%s", got)
 	}
 }
