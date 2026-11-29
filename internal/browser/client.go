@@ -63,9 +63,13 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	}
 	if res.StatusCode >= 300 {
 		var e struct {
-			Error string `json:"error"`
+			Error      string `json:"error"`
+			RetryAfter int    `json:"retry_after"`
 		}
 		_ = json.Unmarshal(raw, &e)
+		if e.RetryAfter > 0 {
+			return &PacedError{RetryAfter: e.RetryAfter}
+		}
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("the browser worker answered %d", res.StatusCode)
 		}
@@ -224,4 +228,16 @@ func (c *Client) Health(ctx context.Context, check HealthCheck) (HealthResult, e
 	var out HealthResult
 	err := c.do(ctx, "POST", "/health", check, &out)
 	return out, err
+}
+
+// PacedError is a page not opened yet because its site's robots.txt asks for
+// a pause between pages (its crawl-delay) that the call couldn't wait out:
+// nothing was opened, and the page can be opened again after RetryAfter
+// seconds. It's a pause to wait for, never a failure.
+type PacedError struct {
+	RetryAfter int
+}
+
+func (e *PacedError) Error() string {
+	return fmt.Sprintf("the page couldn't be opened yet: the site asks for a pause between pages; open it again in %d seconds", e.RetryAfter)
 }

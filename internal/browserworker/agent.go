@@ -29,8 +29,9 @@ type Agent struct {
 	// groups are matched by ("KIFF-agent/1": robots.txt reads "KIFF-agent").
 	Token string
 	// MinGap is the least time between two pages opened on one host, with
-	// no crawl-delay; MaxDelay caps a crawl-delay, so a call never waits for
-	// ever (a site asking for more is still spaced by MaxDelay).
+	// no crawl-delay. MaxDelay is the longest crawl-delay honoured (as a
+	// pause the taf waits out, retry_after); a site asking for more is
+	// treated as not open to the agent.
 	MinGap, MaxDelay time.Duration
 }
 
@@ -48,19 +49,28 @@ func (a *Agent) userAgent(own string) string {
 	return own + " " + a.Token + " (+" + a.Signer.Agent + ")"
 }
 
-// maxCrawlDelay caps a site's crawl-delay when the agent sets none.
-const maxCrawlDelay = 10 * time.Second
+// MaxCrawlDelay is the longest crawl-delay honoured when the agent sets
+// none: up to it, a site's spacing is kept; above it, the site is treated as
+// not open to the agent, rather than visited faster than it asks.
+const MaxCrawlDelay = 60 * time.Second
 
+// most is the longest crawl-delay the agent honours.
+func (a *Agent) most() time.Duration {
+	if a.MaxDelay == 0 {
+		return MaxCrawlDelay
+	}
+	return a.MaxDelay
+}
+
+// gap is the spacing kept between two pages on a host whose robots.txt asks
+// for delay: the delay itself, at least MinGap. A delay above most closes
+// the host instead (robotsAllow).
 func (a *Agent) gap(delay time.Duration) time.Duration {
 	gap := a.MinGap
 	if gap == 0 {
 		gap = time.Second
 	}
-	most := a.MaxDelay
-	if most == 0 {
-		most = maxCrawlDelay
-	}
-	return max(gap, min(delay, most))
+	return max(gap, delay)
 }
 
 // ownUserAgent is the browser's own User-Agent, read once from a browser
@@ -116,9 +126,16 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 			s.log().Info("robots.txt refused a page", slog.String("host", u.Hostname()), slog.String("method", p.Request.Method))
 			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 			return
+		case robotsClosed:
+			s.blocked.Add(1)
+			s.paceClosed.Store(true)
+			s.log().Info("robots.txt asks for a longer pause than the agent honours: the site is treated as not open to it", slog.String("host", u.Hostname()))
+			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+			return
 		case robotsBusy:
-			// The site's spacing didn't come round within the call's time: said as
-			// a pause to wait for, never as a robots.txt refusal.
+			// The site's spacing doesn't come round within the call's time: said as
+			// a pause to wait for (paceWait, its seconds), never as a robots.txt
+			// refusal.
 			s.paceBusy.Store(true)
 			s.log().Info("a page waited past its call's time for the site's spacing", slog.String("host", u.Hostname()))
 			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
@@ -205,6 +222,8 @@ const (
 	robotsGo robotsAnswer = iota
 	robotsRefuse
 	robotsBusy
+	// robotsClosed: the host's crawl-delay is longer than the agent honours.
+	robotsClosed
 )
 
 // robotsAllow reads u's host's robots.txt once for the session, says
@@ -234,12 +253,22 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 	if h.none || !h.rules.allows(path) {
 		return robotsRefuse
 	}
+	if h.rules.delay > s.agent.most() {
+		return robotsClosed
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if wait := time.Until(h.last.Add(s.agent.gap(h.rules.delay))); !h.last.IsZero() && wait > 0 {
+		// A pause the call can't wait out is answered at once with its length,
+		// for the taf to wait and open the page again.
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+			s.paceWait.Store(int64((wait + time.Second - 1) / time.Second))
+			return robotsBusy
+		}
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
+			s.paceWait.Store(1)
 			return robotsBusy
 		}
 	}
@@ -314,4 +343,12 @@ func (s *session) robotsClient() *http.Client {
 		}}
 	}
 	return s.robotsHTTP
+}
+
+// agentMost is the longest crawl-delay the session's agent honours.
+func (s *session) agentMost() time.Duration {
+	if s.agent == nil {
+		return MaxCrawlDelay
+	}
+	return s.agent.most()
 }

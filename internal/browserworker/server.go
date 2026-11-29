@@ -231,6 +231,11 @@ func (s *Server) open(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.release(h)
 	p, err := h.sess.Open(r.Context(), in.URL)
+	var paced *browser.PacedError
+	if errors.As(err, &paced) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error(), "retry_after": paced.RetryAfter})
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

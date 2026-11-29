@@ -2,6 +2,8 @@ package planque
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -73,6 +75,14 @@ func (s *Server) workerState(ctx context.Context) (string, int) {
 // failed, for which grant and tool, and the worker's contract when it's
 // older than this planque, which the words then say too.
 func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, err error) map[string]any {
+	// A site's crawl-delay the call couldn't wait out: a pause, answered as
+	// busy with when to try again, never as the browser being down.
+	var paced *browser.PacedError
+	if errors.As(err, &paced) {
+		r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the site asks for a pause between pages (its robots.txt crawl-delay); open the page again in about %d seconds", paced.RetryAfter), false)
+		r["structuredContent"].(map[string]any)["retry_after"] = paced.RetryAfter
+		return r
+	}
 	why := what + ": " + err.Error()
 	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.String("err", err.Error())}
 	if state, n := s.workerState(ctx); state != "" {

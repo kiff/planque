@@ -311,6 +311,8 @@ func (s *Server) Handler() http.Handler {
 	// The hosted browser's key directory (Web Bot Auth), on the agent's
 	// origin: public keys only, signed by each over the request's authority.
 	mux.HandleFunc("GET "+webbotauth.DirectoryPath, s.agentDirectory)
+	// Its public page: who runs it, how it behaves, how to block it.
+	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
 		if state, _ := s.workerState(r.Context()); state != "" {

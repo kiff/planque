@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -224,6 +225,10 @@ type session struct {
 	robotsHTTP    *http.Client
 	robotsRefused atomic.Bool
 	paceBusy      atomic.Bool
+	// paceWait is the seconds a busy page's pause has left; paceClosed, a
+	// site whose crawl-delay is longer than the agent honours.
+	paceWait   atomic.Int64
+	paceClosed atomic.Bool
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -433,8 +438,11 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 		if s.robotsRefused.Swap(false) {
 			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
 		}
+		if s.paceClosed.Swap(false) {
+			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt asks for more than " + strconv.Itoa(int(s.agentMost()/time.Second)) + " seconds between pages, so it isn't open to this agent")
+		}
 		if s.paceBusy.Swap(false) {
-			return browser.Page{}, errors.New("the page couldn't be opened yet: the site asks for a pause between pages; open it again in a few seconds")
+			return browser.Page{}, &browser.PacedError{RetryAfter: int(max(s.paceWait.Swap(0), 1))}
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}

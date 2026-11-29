@@ -274,3 +274,36 @@ func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
 		t.Fatalf("a disallowed page: %v, want refuse", got)
 	}
 }
+
+// A crawl-delay up to the agent's longest (60 s) is kept: a pause the call
+// can't wait out is answered at once with its seconds, for the taf to wait
+// and open the page again. A site asking for more is treated as not open to
+// the agent, never visited faster than it asks.
+func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
+	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
+	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
+	u, _ := url.Parse("https://shop.example/a")
+	h := &hostRobots{rules: robotsRules{delay: 45 * time.Second}, last: time.Now()}
+	h.once.Do(func() {})
+	s.robots = map[string]*hostRobots{"shop.example": h}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if got := s.robotsAllow(ctx, u); got != robotsBusy {
+		t.Fatalf("a 45 s crawl-delay: %v, want busy", got)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("a pause the call can't wait out was waited for %s", waited)
+	}
+	if secs := s.paceWait.Load(); secs < 44 || secs > 45 {
+		t.Fatalf("the pause left: %d s, want about 45", secs)
+	}
+	h.rules.delay = 61 * time.Second
+	if got := s.robotsAllow(ctx, u); got != robotsClosed {
+		t.Fatalf("a 61 s crawl-delay: %v, want closed", got)
+	}
+	h.rules.delay, h.last = 60*time.Second, time.Time{}
+	if got := s.robotsAllow(ctx, u); got != robotsGo {
+		t.Fatalf("a 60 s crawl-delay's first page: %v, want go", got)
+	}
+}
