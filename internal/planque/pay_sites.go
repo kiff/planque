@@ -67,6 +67,11 @@ func BrowserPaySitesFrom(v string) ([]string, error) {
 		if !strings.Contains(site, ".") || isPublicSuffix(site) || sharedShopHost(site) || slices.Contains(sharedCloudHosts, site) {
 			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " is a suffix many sites share, not one shop's name")
 		}
+		// Under a cloud root whose tenants sit deeper, only a tenant's own
+		// full host, by its shape: a list of regions misses the next one.
+		if why := deepTenantRefusal(site); why != "" {
+			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " " + why)
+		}
 		// Nor a parent of one: the list takes each name's subdomains, so
 		// on.aws would take every function URL anyone deploys under it.
 		if shared := sharedUnder(site); shared != "" {
@@ -84,8 +89,31 @@ var sharedShopHosts = []string{"myshopify.com", "shopifypreview.com", "wixsite.c
 // sharedCloudHosts are cloud names under which anyone deploys, a test shop's
 // own function included: one function's full host under them is listed (its
 // own name), never one of these nor a parent of one.
-var sharedCloudHosts = []string{"lambda-url.us-east-1.on.aws", "lambda-url.eu-west-1.on.aws", "lambda-url.eu-central-1.on.aws",
-	"on.aws", "googleusercontent.com", "cloudfunctions.net", "run.app", "azurecontainerapps.io", "azurestaticapps.net", "deno.dev", "supabase.co"}
+var sharedCloudHosts = []string{"on.aws", "googleusercontent.com", "cloudfunctions.net", "run.app", "azurecontainerapps.io", "azurestaticapps.net", "deno.dev", "supabase.co"}
+
+// deepTenantRefusal says why site, under a cloud root whose tenants sit
+// more than one label deep, isn't one tenant's own host, or "". A list of
+// such names (a region's function URLs) always misses the next region, so
+// these go by shape:
+//   - on.aws: only a Lambda function's full URL host,
+//     <id>.lambda-url.<region>.on.aws; anything shorter (a region, a
+//     region's function URLs) holds everyone's functions;
+//   - amazonaws.com: nothing. Its names are AWS services' (s3,
+//     execute-api.<region>, compute), each holding everyone's hosts, and a
+//     test shop is listed by its own function URL host.
+func deepTenantRefusal(site string) string {
+	switch {
+	case site == "on.aws" || strings.HasSuffix(site, ".on.aws"):
+		labels := strings.Split(site, ".")
+		if len(labels) == 5 && labels[1] == "lambda-url" && labels[0] != "" && labels[2] != "" {
+			return ""
+		}
+		return "is under on.aws, where anyone has a host: list a function's own full URL host (<id>.lambda-url.<region>.on.aws)"
+	case site == "amazonaws.com" || strings.HasSuffix(site, ".amazonaws.com"):
+		return "is an AWS service's name, where anyone has a host: a test shop is listed by its own function URL host"
+	}
+	return ""
+}
 
 // sharedShopHost says site is such a platform, or under one.
 func sharedShopHost(site string) bool {

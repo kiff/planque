@@ -600,7 +600,9 @@ Paying is a setting of its own: the hosted browser pays (`browse_pay`) only
 with `PLANQUE_BROWSER_PAY=on`, and only at the shops
 `PLANQUE_BROWSER_PAY_SITES` lists (host names, each with its subdomains, never
 a suffix many sites share, a parent of one (on.aws would take every function URL
-under it: a test shop on a function URL lists its own full host), nor a hosted-shop platform such as myshopify.com; a
+under it: a test shop on a function URL lists its own full host), nor a hosted-shop platform such as myshopify.com;
+under on.aws only a function's own full host, `<id>.lambda-url.<region>.on.aws`, by shape for every region, and
+nothing under amazonaws.com, whose names are AWS services holding everyone's hosts; a
 list holding a name like that, or a malformed one, pays nowhere at all, said
 once in planque's log, and every other browsing goes on): test merchants, such as the fake shop. Any other
 shop is refused before a browser starts (`pay_off`, nothing clicked), and so is

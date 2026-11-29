@@ -82,15 +82,20 @@ func TestBrowserPaySitesFrom(t *testing.T) {
 		t.Fatalf("the list: %v %v", got, err)
 	}
 	// A test shop's own function host, under a cloud name anyone deploys under, is its own name.
-	if got, err := BrowserPaySitesFrom("abc123def.lambda-url.eu-west-1.on.aws"); err != nil || len(got) != 1 {
-		t.Fatalf("a function's own host: %v %v", got, err)
+	for _, own := range []string{"abc123def.lambda-url.eu-west-1.on.aws", "dx7jqb5aqxlyxvoiwoyiuysxxi0hmimy.lambda-url.ap-south-1.on.aws"} {
+		if got, err := BrowserPaySitesFrom(own); err != nil || len(got) != 1 {
+			t.Fatalf("a function's own host, %s: %v %v", own, got, err)
+		}
 	}
 	if got, err := BrowserPaySitesFrom(""); err != nil || got != nil {
 		t.Fatalf("unset: %v %v", got, err)
 	}
 	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr", "myshopify.com", "a-shop.myshopify.com",
 		// A parent of a shared host takes everyone's hosts under it.
-		"on.aws", "eu-west-1.on.aws", "lambda-url.eu-west-1.on.aws", "googleusercontent.com", "aws", "pages.dev"} {
+		"on.aws", "eu-west-1.on.aws", "lambda-url.eu-west-1.on.aws", "googleusercontent.com", "aws", "pages.dev",
+		// By shape, not by a list of regions: any region's, and AWS services' names.
+		"lambda-url.ap-south-1.on.aws", "us-west-2.on.aws", "lambda-url.us-west-2.on.aws", "x.y.lambda-url.eu-west-1.on.aws",
+		"s3.amazonaws.com", "execute-api.eu-west-1.amazonaws.com", "abc.execute-api.eu-west-1.amazonaws.com", "amazonaws.com"} {
 		if _, err := BrowserPaySitesFrom(bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
