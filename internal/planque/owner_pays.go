@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"log/slog"
+	"net/url"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/store"
@@ -30,12 +31,18 @@ import (
 const (
 	whyCardTyped    = "That looks like a card number, so it wasn't typed: planque's view never types card details. Pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
 	whyPaymentTyped = "This page takes a payment, so nothing typed is sent to it: planque's view never types card details. Tap to pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
-	whyPageUnread   = "The page couldn't be checked, so nothing was typed; try again in a moment."
+	whyPageUnread   = "The page couldn't be checked, so nothing was sent to it; try again in a moment."
 )
 
-// paidDoneWords answer Done on a view that reached a page that takes a
-// payment: nothing of the site was kept.
-const paidDoneWords = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
+// Done's words on the owner's own view that kept nothing: after a page that
+// takes a payment, the same when the saved sign-in couldn't be deleted (it
+// says so, never that it was), and when the page couldn't be checked.
+const (
+	paidDoneWords      = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
+	paidNotForgotWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
+	uncheckedDoneWords = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
+	whyNotForgotEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
+)
 
 // livePage is the page a live view's session shows now, read without acting;
 // ok is false when the session can't say.
@@ -49,6 +56,18 @@ func livePage(ctx context.Context, sess browser.Session) (browser.Page, bool) {
 		return browser.Page{}, false
 	}
 	return p, true
+}
+
+// cardInURL says a URL holds a card number, as written or as its query
+// decodes it ("+" and "%20" are spaces there).
+func cardInURL(raw string) bool {
+	if browser.MaskText(raw) != raw {
+		return true
+	}
+	if d, err := url.QueryUnescape(raw); err == nil && browser.MaskText(d) != d {
+		return true
+	}
+	return false
 }
 
 // typedRefusal is why text the person typed in a live view isn't sent, or
@@ -77,7 +96,12 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 	if rec.Hand != "" || rec.Paid {
 		return false
 	}
-	s.forgetSignIns(ctx, g, site)
+	if !s.forgetSignIns(ctx, g, site) {
+		s.dropSignIn(ctx, g)
+		g.event(s.now(), "the owner's view at "+site+" ended at a page that takes a payment: the connection's saved sign-in couldn't be deleted, and nothing from the view was kept")
+		_ = s.saveGrant(ctx, g)
+		return true
+	}
 	marked, first := false, false
 	for attempt := 0; attempt < 3 && !marked; attempt++ {
 		var cur signInRecord
@@ -109,16 +133,26 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 	return false
 }
 
-// whyViewEnded answers a view ended by ownerViewPays.
-const whyViewEnded = "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
+// whyViewEnded answers a view ended by ownerViewPays: the words say what
+// was and wasn't done.
+func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
+	if _, ok, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil || ok {
+		return whyNotForgotEnded
+	}
+	return "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
+}
 
 // forgetSignIns deletes the grant's sealed sign-ins after a page that takes
-// a payment, and says so in the log: the read-back that the shop's session
-// is gone.
-func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) {
-	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
-		s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
-		return
+// a payment, tried three times, and says so in the log: the read-back that
+// the shop's session is gone. False when it couldn't, which callers say.
+func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) bool {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if _, _, err = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err == nil {
+			s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
+			return true
+		}
 	}
-	s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
+	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+	return false
 }

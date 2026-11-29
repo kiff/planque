@@ -384,9 +384,12 @@ the owner taps through the shop's checkout with what the shop already holds
   nothing sent to the browser) on a page that takes a payment (a card or
   code field, a payment frame, or a control that places an order), and on
   any page, in any view, when it holds a card number (13 to 19 digits,
-  spaces or dashes between, passing Luhn). Taps, Enter, Backspace and scroll
-  still go. The refused text is in no log line and no answer. A page that
-  can't be read takes no typing. A shop that insists on a typed card is
+  spaces or dashes between, passing Luhn); a URL the person goes to is
+  checked the same way, as written and as its query decodes. Taps, Enter, Backspace and scroll
+  still go. The refused text is in no log line and no answer. In the
+  owner's view, a page that can't be read takes no input at all (no tap,
+  key or go: an unseen checkout is never tapped through), and Done on one
+  keeps nothing. A shop that insists on a typed card is
   paid on the owner's own phone instead. A known limit: planque reads the
   page, not which field has focus, so text typed a few digits at a time on
   a page that doesn't read as taking a payment isn't caught; a page with a
@@ -394,7 +397,8 @@ the owner taps through the shop's checkout with what the shop already holds
 - **The shop's session never outlives the order.** The first page that
   takes a payment in the owner's view (seen on a frame, an input or Done)
   deletes the grant's sealed sign-ins and marks the view (a mark that can't
-  be written ends the view at once, nothing kept), and the view's Done seals nothing,
+  be written ends the view at once, nothing kept; sign-ins that can't be
+  deleted end it too, and the words say they're still there), and the view's Done seals nothing,
   so the grant's next session starts signed out and a saved card at the
   shop is never a buying power a later run starts with. A view that lapses
   or is replaced keeps nothing either; each session's browser profile

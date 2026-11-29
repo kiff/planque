@@ -249,3 +249,78 @@ func TestAnOwnersViewWhosePaymentCantBeRecordedEnds(t *testing.T) {
 		t.Fatalf("the next session started signed in: %s", last)
 	}
 }
+
+// 6. The owner's own view sends nothing to a page it can't read, and a Done
+// on one keeps nothing: an unseen checkout is never tapped through and then
+// sealed.
+func TestAnOwnersViewOnAPageItCantReadSendsAndKeepsNothing(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	_, verBefore, _ := e.s.openBrowserState(t.Context(), g)
+	e.b.LookDown = true
+	inputs := len(e.b.Inputs)
+	for _, in := range []map[string]any{{"kind": "tap", "x": 1, "y": 1}, {"kind": "key", "key": "Enter"}, {"kind": "go", "url": fakes.ShopCheckout}} {
+		if st, _, raw := e.view("POST", viewURL+"/input", in); st != 409 || !strings.Contains(string(raw), "couldn't be checked") {
+			t.Fatalf("input %v on a page that can't be read: %d %s", in, st, raw)
+		}
+	}
+	if len(e.b.Inputs) != inputs {
+		t.Fatalf("an input reached the browser: %+v", e.b.Inputs[inputs:])
+	}
+	st, _, raw := e.view("POST", viewURL+"/done", nil)
+	if st != 200 || !strings.Contains(string(raw), "nothing from this view was kept") {
+		t.Fatalf("done on a page that can't be read: %d %s", st, raw)
+	}
+	if _, verAfter, _ := e.s.openBrowserState(t.Context(), g); verAfter != verBefore {
+		t.Fatalf("something was sealed: version %d, was %d", verAfter, verBefore)
+	}
+}
+
+// 7. A card number in a URL the owner goes to is refused, in any view.
+func TestACardNumberInAURLIsNeverSent(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 200 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	viewURL := out["view"].(string)
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopSearch + "?q=4242+4242+4242+4242"}); st != 409 || !strings.Contains(string(raw), "card number") {
+		t.Fatalf("a card number in a URL: %d %s", st, raw)
+	}
+	if strings.Contains(mustJSONString(e.b.Inputs), "4242") {
+		t.Fatalf("the URL reached the browser: %s", mustJSONString(e.b.Inputs))
+	}
+}
+
+// stateDeleteFailKV refuses to delete a grant's sealed sign-ins.
+type stateDeleteFailKV struct{ store.KV }
+
+func (k stateDeleteFailKV) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if strings.HasPrefix(sk, "BROWSER#") { // the sealed sign-ins (skBrowserState), not BROWSER_SIGNIN#
+		return store.Item{}, false, errors.New("synthetic delete failure")
+	}
+	return k.KV.Delete(ctx, pk, sk)
+}
+
+// 8. A saved sign-in that can't be deleted is never said to be: the view
+// ends, and the words and the record say it's still there.
+func TestASignInThatCantBeForgottenIsNeverSaidForgotten(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	e.s.KV = stateDeleteFailKV{e.s.KV}
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	st, _, raw := e.view("POST", viewURL+"/frame", nil)
+	if st != 404 || !strings.Contains(string(raw), "couldn't delete") || strings.Contains(string(raw), "forgot") {
+		t.Fatalf("the frame when the sign-in can't be deleted: %d %s", st, raw)
+	}
+	gv, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	events := mustJSONString(gv.Events)
+	if !strings.Contains(events, "couldn't be deleted") || strings.Contains(events, "saved sign-ins were deleted") {
+		t.Fatalf("the record: %s", events)
+	}
+}

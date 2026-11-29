@@ -20,6 +20,8 @@ type Browser struct {
 	mu sync.Mutex
 	// Down: the worker can't be reached; Start fails.
 	Down bool
+	// LookDown: a session's page can't be read (Look fails).
+	LookDown bool
 	// Total is the shop's checkout total now; a test changes it between a
 	// read and a pay.
 	Total string
@@ -305,6 +307,9 @@ func (s *browserSession) Look(context.Context) (browser.Page, error) {
 	defer s.b.mu.Unlock()
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
+	}
+	if s.b.LookDown {
+		return browser.Page{}, errors.New("the page couldn't be read")
 	}
 	return browser.Mask(s.page, 0), nil
 }

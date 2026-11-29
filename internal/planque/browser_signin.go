@@ -320,7 +320,7 @@ func (s *Server) browserViewFrame(w http.ResponseWriter, r *http.Request) {
 	if rec.Hand == "" && !rec.Paid {
 		if page, ok := livePage(r.Context(), sess); ok && browser.Payment(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
-				writeErr(w, http.StatusNotFound, whyViewEnded)
+				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), g))
 				return
 			}
 		}
@@ -368,11 +368,23 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 	// A card is never typed through planque (owner_pays.go): a card number
 	// on any page, and anything on a page that takes a payment, stops here.
 	// The owner's own view on such a page also forgets the grant's sign-ins.
+	// A card number in a URL is typed into the browser and sent to the site
+	// as surely as typed text is.
+	if in.Kind == "go" && cardInURL(in.URL) {
+		writeErr(w, http.StatusConflict, whyCardTyped)
+		return
+	}
 	if in.Kind == "type" || rec.Hand == "" {
 		page, read := livePage(r.Context(), sess)
-		if rec.Hand == "" && read && browser.Payment(page) {
+		// The owner's own view sends nothing to a page it can't read: a tap
+		// there could place an order unseen, and the view not forget it.
+		if rec.Hand == "" && !read {
+			writeErr(w, http.StatusConflict, whyPageUnread)
+			return
+		}
+		if rec.Hand == "" && browser.Payment(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
-				writeErr(w, http.StatusNotFound, whyViewEnded)
+				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), g))
 				return
 			}
 		}
@@ -425,11 +437,14 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	}
 	// The owner's own view that reached a page that takes a payment, now or
 	// before, keeps nothing (owner_pays.go).
-	paid, site := rec.Paid, rec.Site
+	paid, site, unchecked := rec.Paid, rec.Site, false
 	if rec.Hand == "" {
 		if page, ok := livePage(r.Context(), sess); ok {
 			site = browser.Site(page.URL)
 			paid = paid || browser.Payment(page)
+		} else {
+			// A page it can't read may be anything: the view keeps nothing.
+			unchecked = true
 		}
 	}
 	state, err := sess.Close(r.Context())
@@ -437,10 +452,19 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	_, _, _ = s.KV.Delete(r.Context(), pkSignInToken(rec.TokenSHA256), "-")
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)
 	if rec.Hand == "" && paid {
-		s.forgetSignIns(r.Context(), g, site)
-		g.event(s.now(), "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out")
+		words, said := paidDoneWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out"
+		if !s.forgetSignIns(r.Context(), g, site) {
+			words, said = paidNotForgotWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
+		}
+		g.event(s.now(), said)
 		_ = s.saveGrant(r.Context(), g)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": paidDoneWords})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": words})
+		return
+	}
+	if rec.Hand == "" && unchecked {
+		g.event(s.now(), "the owner's view was closed on a page planque couldn't check; nothing from it was sealed")
+		_ = s.saveGrant(r.Context(), g)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": uncheckedDoneWords})
 		return
 	}
 	_, l := speech(r, g)
