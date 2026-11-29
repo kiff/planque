@@ -34,6 +34,16 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api "repos/$REPO/pulls/$PR" --jq '.title + "\n" + (.body // "")' | bash tools/public-text.sh --text
+      # Each commit's message too: a squash merge keeps only the title and body, but the commits stay readable on the
+      # pull request, and a rebase or fast-forward merge would put them on main, a coding session's trailer and all.
+      - name: The pull request's commit messages
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].commit.message' | bash tools/public-text.sh --text
       - name: The review's body, as it reads now
         if: github.event_name == 'pull_request_review'
         shell: bash
