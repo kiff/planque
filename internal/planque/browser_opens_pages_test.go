@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/words"
 )
 
@@ -89,29 +89,38 @@ func TestABrowserToolsFlagAndTitleArePlanques(t *testing.T) {
 	}
 }
 
-// A pay's amount is read from the checkout it pays, and the checkout opens a
-// page, so it isn't read-only: on planque's own browser grant that exact pair
-// is allowed as an amount lookup. A vendor's tools that share the names, or any
-// other write named as the lookup, are refused as before.
-func TestOnlyABrowserGrantsCheckoutMayBeAPaysAmountLookup(t *testing.T) {
-	lookup := &kiff.UnitLookup{Tool: browseCheckout, Argument: "url", Path: "total"}
-	tools := func(check string, readOnly bool) []ToolRequest {
-		return []ToolRequest{
-			{Tool: check, Name: check, Title: "Read a checkout", ReadOnly: readOnly},
-			{Tool: browsePay, Name: browsePay, Title: "Pay a checkout", AmountArg: "amount", ResourceArg: "url",
-				AmountLookup: &kiff.UnitLookup{Tool: check, Argument: lookup.Argument, Path: lookup.Path}},
+// A pay's amount is planque's signed block for it, never a read: the profile
+// says checkout_block, in minor units at the currency's ISO 4217 exponent, and
+// no tool is anyone's amount lookup, so the connection meets no lookup test.
+func TestABrowserPaysAmountIsItsCheckoutBlock(t *testing.T) {
+	for currency, scale := range map[string]int{"EUR": 2, "JPY": 0, "KWD": 3} {
+		b := &BrowserRequest{Sites: []string{"shop.example"}, Currency: currency}
+		_, tools, raw, msg := browserAsk(b, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true)
+		if raw == nil {
+			t.Fatalf("%s: the ask was refused: %s", currency, msg)
+		}
+		p, err := profile.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pay *profile.Operation
+		for i := range p.Operations {
+			if p.Operations[i].Tool == browsePay {
+				pay = &p.Operations[i]
+			}
+		}
+		want := profile.Amount{From: "checkout_block", Format: "integer_minor", Scale: scale, Unit: currency}
+		if pay == nil || pay.Amount == nil || !reflect.DeepEqual(*pay.Amount, want) || !pay.AskEachCall {
+			t.Fatalf("%s: the pay's amount: %+v", currency, pay)
+		}
+		for _, tool := range tools {
+			if tool.AmountLookup != nil || tool.UnitLookup != nil {
+				t.Errorf("%s: %s names a lookup", currency, tool.Tool)
+			}
 		}
 	}
-	if r := checkLookups(tools(browseCheckout, false), true); r != nil {
-		t.Fatalf("a browser grant's pay checked by its checkout: %+v", r)
-	}
-	if r := checkLookups(tools(browseCheckout, false), false); r == nil {
-		t.Fatal("a vendor's browse_pay and browse_checkout took the browser's exception")
-	}
-	if r := checkLookups(tools(browseRead, false), true); r == nil {
-		t.Fatal("browse_read was allowed as a pay's amount lookup")
-	}
-	if r := checkLookups(tools(browseCheckout, true), false); r != nil {
-		t.Fatalf("a read-only lookup, as before: %+v", r)
+	// A currency ISO lists no minor unit for: no pay.
+	if _, _, raw, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "XAU"}, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true); raw != nil || !strings.Contains(msg, "ISO 4217") {
+		t.Errorf("XAU: %s", msg)
 	}
 }

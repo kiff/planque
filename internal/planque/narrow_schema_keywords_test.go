@@ -29,7 +29,7 @@ func TestAProvidersAnnotationsAreDroppedFromAnArgumentsSchema(t *testing.T) {
 		"oneOf null first": `{"oneOf":[{"type":"null"},{"type":"array","items":{"type":"string"},"description":"inner"}],"nullable":true,"description":"Cc addresses."}`,
 	} {
 		tools := []ToolRequest{draftTool(cc)}
-		if r := checkTools("agt_1", tools, false); r != nil {
+		if r := checkTools("agt_1", tools); r != nil {
 			t.Errorf("%s: refused: %s", name, r.Msg)
 			continue
 		}
@@ -66,7 +66,7 @@ func TestDroppingAnnotationsKeepsWhatRestricts(t *testing.T) {
 		"properties":{"title":{"type":"string","maxLength":40,"default":"x"},
 		"kind":{"anyOf":[{"type":"string","enum":["a","b"]},{"type":"null"}],"title":"Kind"}}}}`
 	tool := draftTool(in)
-	if r := checkTools("agt_1", []ToolRequest{tool}, false); r != nil {
+	if r := checkTools("agt_1", []ToolRequest{tool}); r != nil {
 		t.Fatal(r.Msg)
 	}
 	got := string(tool.Arguments["cc"].Schema)

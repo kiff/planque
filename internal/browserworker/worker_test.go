@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -216,6 +217,67 @@ func TestWorkerReadsPlacesOrderWithoutWords(t *testing.T) {
 	}
 	if c := find(p.Controls, "Commander"); c == nil || !c.PlacesOrder {
 		t.Errorf("commander: %+v", p.Controls)
+	}
+}
+
+// A yen checkout is read at JPY's exponent, 0: every amount without
+// decimals, as planque and KIFF count yen. A yen total with decimals keeps
+// them, so it counts as no amount, never as 1500 or 150050.
+func TestWorkerReadsYenAtItsExponent(t *testing.T) {
+	w, s := worker(t), shop(t)
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, s.URL+"/kaikei")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Checkout == nil || p.Checkout.Total != "1500" || p.Checkout.Currency != "JPY" || p.Checkout.Shipping != "300" {
+		t.Fatalf("the yen checkout: %+v", p.Checkout)
+	}
+	if len(p.Checkout.Lines) != 1 || p.Checkout.Lines[0] != (browser.Line{Item: "Blue pen", Quantity: 2, Price: "1200"}) {
+		t.Errorf("the yen lines: %+v", p.Checkout.Lines)
+	}
+	p, err = sess.Open(ctx, s.URL+"/kaikei?sen=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Checkout == nil || p.Checkout.Total != "1500.50" {
+		t.Fatalf("yen with decimals: %+v", p.Checkout)
+	}
+}
+
+// A total is read as the whole figure the shop wrote: grouped by threes or
+// not at all, never a part of it ("€1299" was read as 129, "1299 €" as
+// 299). A figure with a stray decimal is no total.
+func TestWorkerReadsTheWholeFigure(t *testing.T) {
+	w, s := worker(t), shop(t)
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	for written, want := range map[string]string{
+		"€1299": "1299.00 EUR", "1299 €": "1299.00 EUR", "1299,00 €": "1299.00 EUR", "1499 EUR": "1499.00 EUR",
+		"JPY 15000": "15000 JPY", "€1,299.00": "1299.00 EUR", "1.299,00 €": "1299.00 EUR", "1 299,00 €": "1299.00 EUR",
+		"CHF 1'299.00": "1299.00 CHF", "€84.20": "84.20 EUR", "$1999.99": "1999.99 USD", "1,299.5 €": "",
+		"€1.299": "1299.00 EUR", "€ 1299.-": "1299.00 EUR", "2 × €1299": "1299.00 EUR", "€12999.00": "12999.00 EUR",
+	} {
+		p, err := sess.Open(ctx, s.URL+"/total?t="+url.QueryEscape(written))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if p.Checkout != nil {
+			got = p.Checkout.Total + " " + p.Checkout.Currency
+		}
+		if got != want {
+			t.Errorf("%q read as %q, want %q", written, got, want)
+		}
 	}
 }
 

@@ -349,16 +349,25 @@ or the owner's sign-in view. A call that finds it busy is refused before
 anything starts (`browser_busy`, with `retry_after` in seconds); one the
 owner approved waits for it, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
 
-Money goes only through `browse_pay`. Its profile reads the amount with
-`browse_checkout` at the call's `url` (`amount.from: "read"`, path
-`total`, in the grant's currency), so KIFF counts what the page showed and
-holds the call for the owner. A checkout in another currency, or a page
-that isn't a checkout, gives no total, so KIFF reads none. With the permit,
-planque opens the checkout again and reads it again: it sends nothing when
+Money goes only through `browse_pay`. Its profile takes the amount from
+planque's signed checkout block for the pay (`amount.from:
+"checkout_block"`, `integer_minor` at the grant's currency's ISO 4217
+exponent), not from a read or an argument: KIFF's gateway describes the pay
+(below), and KIFF counts the block's `total_minor` and holds the call for the
+owner. No tool is an amount lookup, so a browser pay meets no lookup check
+when it connects. A checkout in another currency, or a page that isn't a
+checkout, gives no total, so there's nothing to describe. With the permit,
+planque opens the checkout again and reads it again. It sends nothing when the
+pay wasn't described on the checkout as last read (a new read replaces the
+record, and its describes with it; `checkout_changed`), when
 no total was read in the last 15 minutes (`total_unread`), when the lines,
 total or currency changed (`checkout_changed`), when the page is in
-another currency (`currency_other`), or when `ref` isn't the control whose
-words place the order (`ref_unknown`). Then it marks the checkout and
+another currency (`currency_other`), when the page's total, in minor units, isn't
+exactly the amount KIFF's permit pins as approved (`checkout_total_minor`
+and `checkout_currency`; a permit with neither approves no amount;
+`checkout_changed`), or when `ref` isn't the control whose words place the
+order (`ref_unknown`). The amount pins are no argument's, so an account that
+enforces pins doesn't compare them with the call's arguments. Then it marks the checkout and
 clicks once; a replay answers as the first call did. The mark is written
 before the click, as a conditional write, and a success removes it: a click
 whose outcome is not known (it errors, or never returns) leaves it for 24
@@ -459,16 +468,28 @@ refused.
 
 Before KIFF decides a `browse_pay`, its gateway sends the pay with its own
 header `KIFF-Checkout-Describe` (the pay's operation), under KIFF's permit
-for `<op>:describe`, with the argument `checkout_describe` set to the same
+for `<op>:describe` (or `<op>:describe:<n>`, n from 2 to 9999, when KIFF describes a
+held pay again after its block expired; past 9999 it describes no more), with the argument `checkout_describe` set to the same
 operation inside the permit's arguments. A describe without that argument,
 or with another operation, is refused. So is the argument without the header,
 before anything runs. A planque that doesn't describe refuses the argument as
 unknown, so a describe can never run as a pay. planque answers `browser_block {block, sig}` from the
 checkout it read and kept at `browse_checkout`. The block is
-`planque/checkout/v1`, with the account, the operation, the grant, the site,
-the URL, `ref` (the control that pays), the lines, total and currency,
-shipping, tax, merchant, delivery address, `stripe_profile` and
-`stripe_profile_from`, and `read_at`. It's signed with planque's describe key
+`planque/checkout/v2`, with the account, the operation, the grant, the site,
+the URL, `ref` (the control that pays), the lines, `total` (as the page
+shows it, for people) and `currency`, `total_minor` and `scale` (the total
+in minor units at the currency's ISO 4217 exponent: 12.00 EUR is 1200 at 2;
+a total that doesn't count exactly gets no block), shipping, tax, merchant,
+delivery address, `stripe_profile` and `stripe_profile_from`, `site_domain`
+(the URL host's registrable domain, by the Public Suffix List), `read_at`,
+`expires` (15 minutes after `read_at`) and `nonce` (16 random bytes,
+base64url, 22 characters; KIFF takes it once, at release, for the pay's
+operation). KIFF counts the amount from `total_minor` only. Each describe is
+also kept on the read, under the pay's operation, and the pay runs only on a
+read described for it. `testdata/checkout-v2.json` (in `internal/planque`)
+is the shared test vector: a block, its signature and signed bytes under a
+test key, and blocks each refused for one reason, validly signed.
+It's signed with planque's describe key
 under its own label, so it never passes for a sealed fill's block. No
 browser starts and nothing reaches the site; the taf is told nothing. A pay
 with no kept read, one read too long ago, or one whose earlier pay ended

@@ -43,3 +43,17 @@ func TestASharedDomainIsntASite(t *testing.T) {
 		t.Fatalf("the list holds %d rules, without its private section?", len(publicSuffixes))
 	}
 }
+
+func TestRegistrableDomain(t *testing.T) {
+	for host, want := range map[string]string{"shop.example": "shop.example", "www.otto.de": "otto.de", "a.shop.example.co.uk": "example.co.uk",
+		"x.shop.github.io": "shop.github.io", "OTTO.DE.": "otto.de", "xn--mnchen-3ya.de": "xn--mnchen-3ya.de"} {
+		if got, ok := RegistrableDomain(host); !ok || got != want {
+			t.Errorf("%s: %q %v; want %q", host, got, ok, want)
+		}
+	}
+	for _, host := range []string{"", "de", "co.uk", "github.io", "127.0.0.1", "[::1]", "localhost"} {
+		if got, ok := RegistrableDomain(host); ok {
+			t.Errorf("%s: %q", host, got)
+		}
+	}
+}

@@ -91,7 +91,8 @@ func TestAPayIsDescribedFromItsKeptRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.V != labelCheckout || b.Tenant != tenant || b.Op != "op_pay1" || b.Grant != g.ID || b.Site != "shop.example" || b.Ref != "place" ||
-		b.Total != "2.50" || b.Currency != "EUR" || len(b.Lines) != 1 || b.Delivery == nil || b.Delivery.Line1 != "12 rue des Lilas" || b.ReadAt.IsZero() {
+		b.Total != "2.50" || b.Currency != "EUR" || len(b.Lines) != 1 || b.Delivery == nil || b.Delivery.Line1 != "12 rue des Lilas" || b.ReadAt.IsZero() ||
+		b.TotalMinor != 250 || b.Scale != 2 || b.SiteDomain != "shop.example" || !b.Expires.Equal(b.ReadAt.Add(15*time.Minute)) || len(b.Nonce) != 22 {
 		t.Fatalf("block: %+v", b)
 	}
 	if !stepkey.Verify(signer.PublicKey(), labelCheckout, b, bb["sig"].(string)) {

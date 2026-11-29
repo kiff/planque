@@ -2,8 +2,12 @@ package planque
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +15,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -68,7 +73,13 @@ func (e *browserEnv) connect() *Grant {
 // connectSites is connect on a grant whose sites are these.
 func (e *browserEnv) connectSites(sites ...string) *Grant {
 	e.t.Helper()
-	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": sites, "currency": "EUR"}})
+	return e.connectPaying("EUR", sites...)
+}
+
+// connectPaying is connectSites on a grant paying in currency.
+func (e *browserEnv) connectPaying(currency string, sites ...string) *Grant {
+	e.t.Helper()
+	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": sites, "currency": currency}})
 	if st != 201 || out["status"] != StatusPending {
 		e.t.Fatalf("ask: %d %v", st, out)
 	}
@@ -100,8 +111,33 @@ func (e *browserEnv) call(g *Grant, tool string, args map[string]any) (string, m
 	if tool == browsePay {
 		// KIFF holds every pay for its owner, so its permit names the approval.
 		mint.Approval = "exc_" + op
+		return textOf(e.s.call(context.Background(), g, tool, raw, e.payPermit(g, mint)))
 	}
 	return textOf(e.s.call(context.Background(), g, tool, raw, e.kiff.Mint(mint)))
+}
+
+// payPermit is KIFF's permit for a pay, as its gateway and API make it: the
+// pay is described first (planque's signed checkout block for its op), and
+// the permit pins the amount released from that block. A pay planque can't
+// describe (no read yet) gets a permit with no amount.
+func (e *browserEnv) payPermit(g *Grant, mint fakes.Permit) string {
+	e.t.Helper()
+	if e.s.ChromeSigner == nil {
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		e.s.ChromeSigner = stepkey.Local{Key: key}
+	}
+	var args map[string]any
+	_ = json.Unmarshal(mint.Args, &args)
+	_, sc := e.describePay(g, mint.Op, mint.Op+":describe", map[string]any{"url": args["url"], "ref": args["ref"]})
+	if bb, _ := sc["browser_block"].(map[string]any); bb != nil {
+		var b checkoutBlock
+		_ = json.Unmarshal(mustJSON(bb["block"]), &b)
+		if mint.Pins == nil {
+			mint.Pins = map[string]any{}
+		}
+		mint.Pins[PinApprovedMinor], mint.Pins[PinApprovedCurrency] = strconv.FormatInt(b.TotalMinor, 10), b.Currency
+	}
+	return e.kiff.Mint(mint)
 }
 
 // textOf is a tool result as the agent reads it (its text) and its
@@ -181,7 +217,7 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 		switch op.Tool {
 		case "browse_pay":
 			// Every pay waits for its owner, whatever a Card's room.
-			if op.Effect != profile.EffectMovesMoney || !op.AskEachCall || op.Amount == nil || op.Amount.From != "read" || op.Amount.Read.Tool != "browse_checkout" || op.Amount.Unit != "EUR" || op.Amount.Read.Args["url"] != "$args.url" {
+			if op.Effect != profile.EffectMovesMoney || !op.AskEachCall || op.Amount == nil || *op.Amount != (profile.Amount{From: "checkout_block", Format: "integer_minor", Scale: 2, Unit: "EUR"}) {
 				t.Errorf("browse_pay: %+v", op)
 			}
 		case "browse_act":
@@ -235,7 +271,9 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 }
 
 // 2. Approving connects at once, with the tools in KIFF as the profile
-// says: browse_pay's amount is looked up with browse_checkout, in EUR.
+// says: browse_pay names no amount lookup (its amount is planque's signed
+// checkout block, which KIFF reads at decide), so KIFF's connect test of a
+// decimal amount lookup never meets it.
 func TestBrowserGrantConnectsOnApprovalWithTheProfileInKIFF(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
@@ -243,8 +281,7 @@ func TestBrowserGrantConnectsOnApprovalWithTheProfileInKIFF(t *testing.T) {
 		t.Fatalf("connected grant: %+v", g)
 	}
 	pay, ok := e.kiff.Connection(tenant, "browse_pay")
-	if !ok || pay.Mode != "relay" || pay.ReadOnly || pay.AmountLookup == nil || pay.AmountLookup.Tool != "browse_checkout" || pay.AmountLookup.Argument != "url" || pay.AmountLookup.Path != "total" ||
-		pay.AmountUnit != "EUR" || pay.AmountFormat != "decimal_string" || pay.ResourceArg != "url" || pay.VendorTool != "browse_pay" {
+	if !ok || pay.Mode != "relay" || pay.ReadOnly || pay.AmountLookup != nil || pay.UnitLookup != nil || pay.VendorTool != "browse_pay" {
 		t.Errorf("browse_pay in KIFF: %+v", pay)
 	}
 	// Registered as they're profiled: none of the three is read-only, as KIFF's
@@ -445,7 +482,7 @@ func TestBrowserPaysOnceWhatWasRead(t *testing.T) {
 	// Paid once, with the permit; the same permit again sends nothing.
 	op := "op_pay_once"
 	args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
-	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+	permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
 	first, _ := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 	if strings.Contains(first, "Refused") || len(e.b.Orders) != 1 || !strings.Contains(first, `"total": "3.00"`) || !strings.Contains(first, "Order 1001 placed") {
 		t.Fatalf("pay: %s (orders %v)", first, e.b.Orders)
@@ -478,7 +515,7 @@ func TestAnUnknownPayBlocksTheSameCheckoutUnderAnyOperation(t *testing.T) {
 	var last map[string]any
 	pay := func(op string) string {
 		args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
-		permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+		permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
 		out, sc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 		last = sc
 		return out
@@ -526,7 +563,7 @@ func TestThePayIsMarkedBeforeItsClick(t *testing.T) {
 	}
 	pay := func(e *browserEnv, g *Grant, op string) (string, map[string]any) {
 		args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
-		permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+		permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
 		return textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 	}
 	t.Run("two pays at once", func(t *testing.T) {
@@ -611,7 +648,7 @@ func TestAnUnknownMarkLastsADayNotTwentyMinutes(t *testing.T) {
 		// Only the table's clock moves: the mark's lifetime is the table's TTL, and a permit is signed in real time.
 		e.kv.Now = func() time.Time { return time.Now().Add(after) }
 		args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
-		permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+		permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
 		out, sc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 		last = sc
 		return out
@@ -655,7 +692,7 @@ func TestACheckoutReadCountsForFifteenMinutes(t *testing.T) {
 			}
 			e.kv.Now = func() time.Time { return base.Add(c.after) }
 			args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: "op_" + c.name})
-			permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: "op_" + c.name, Args: args, IssuedAt: base, Approval: "exc_" + c.name})
+			permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: "op_" + c.name, Args: args, IssuedAt: base, Approval: "exc_" + c.name})
 			out, sc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 			if code(sc) != c.code || len(e.b.Orders) != c.orders {
 				t.Fatalf("a pay %s after the read: %s (orders %v)", c.name, out, e.b.Orders)
@@ -827,7 +864,7 @@ func TestAPayWithoutTheOwnersApprovalPaysNothing(t *testing.T) {
 	sessions := e.b.Sessions
 	op := "op_pay_room"
 	args := mustJSON(map[string]any{"url": fakes.ShopCheckout, "ref": "place", IdempotencyArg: op})
-	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args})
+	permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args})
 	out, sc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
 	if code(sc) != browser.CodePayNotApproved || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sessions != sessions {
 		t.Fatalf("a pay a Card's room allowed: %s (orders %v, sessions %d → %d)", out, e.b.Orders, sessions, e.b.Sessions)

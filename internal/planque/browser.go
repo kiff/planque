@@ -314,6 +314,9 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 		if b.Currency == "" {
 			return nil, nil, nil, "browser.currency is required with browse_pay: the only currency it pays in"
 		}
+		if _, ok := isoExponent(b.Currency); !ok {
+			return nil, nil, nil, "browser.currency " + b.Currency + " has no ISO 4217 minor unit, so browse_pay can't count it"
+		}
 		if !slices.ContainsFunc(tools, func(t ToolRequest) bool { return t.Tool == browseCheckout }) {
 			return nil, nil, nil, "browse_pay needs browse_checkout: the total it pays is read there"
 		}
@@ -334,17 +337,11 @@ func browserToolNames() string {
 }
 
 // browserProfile is planque's reviewed profile for the tools asked: the
-// reads read, browse_act writes, and browse_pay moves money whose amount
-// is read with browse_checkout at the call's url, in the grant's currency.
+// reads read, browse_act writes, and browse_pay moves money whose amount is
+// planque's signed checkout block for the pay, in the grant's currency.
 func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, error) {
 	p := profile.Profile{V: profile.Version, Vendor: browserVendorName(b), Transport: "mcp", Pin: profile.Pin{Kind: "none"},
 		Source: "catalog", CatalogEntry: BrowserEntry + "@1"}
-	checkout := ""
-	for _, t := range tools {
-		if t.Tool == browseCheckout {
-			checkout = t.Name
-		}
-	}
 	for _, t := range tools {
 		bt, _ := browserToolNamed(t.Tool)
 		op := profile.Operation{Tool: t.Name, Title: bt.Title, Kind: "read", RequiredArguments: bt.Required}
@@ -355,8 +352,10 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 		if t.Tool == browsePay {
 			// Every pay waits for its owner, whatever a Card's room.
 			op.AskEachCall = true
-			op.Amount = &profile.Amount{From: "read", Read: &profile.Read{Tool: checkout, Args: map[string]string{"url": "$args.url"}, Path: "total"},
-				Format: "decimal_string", Scale: 2, Unit: b.Currency}
+			// Its amount is planque's signed block for the pay (checkout_describe.go), in
+			// minor units at the currency's ISO 4217 exponent: KIFF counts total_minor.
+			scale, _ := isoExponent(b.Currency)
+			op.Amount = &profile.Amount{From: "checkout_block", Format: "integer_minor", Scale: scale, Unit: b.Currency}
 		}
 		p.Operations = append(p.Operations, op)
 	}
@@ -567,6 +566,39 @@ type checkoutRecord struct {
 	// UnknownAt is when a pay click on this checkout ended unknown: the
 	// order may have been placed, so this checkout is never paid again.
 	UnknownAt time.Time `json:"unknown_at,omitzero"`
+	// Described is each pay op's signed describe of this read
+	// (checkout_describe.go): the total the owner approved.
+	Described map[string]describedPay `json:"described,omitempty"`
+}
+
+// Pins KIFF signs on a released pay's permit: the amount the owner approved,
+// from the verified checkout block, as a decimal string of minor units and
+// its currency. planque compares the page with these, never with its own
+// latest describe, so a price that changed needs both sides to miss it.
+const (
+	PinApprovedMinor    = "checkout_total_minor"
+	PinApprovedCurrency = "checkout_currency"
+)
+
+// approvedTotal is whether co's total, in minor units at its currency's ISO
+// 4217 exponent, is exactly the amount p's signed pins say the owner
+// approved. A permit without both pins approves no amount.
+func approvedTotal(co browser.Checkout, p permit.Permit) bool {
+	minorPin, _ := p.Pins[PinApprovedMinor].(string)
+	currencyPin, _ := p.Pins[PinApprovedCurrency].(string)
+	if !p.PinsSigned || minorPin == "" || currencyPin != co.Currency {
+		return false
+	}
+	approved, ok := minorOf(minorPin, 0)
+	if !ok {
+		return false
+	}
+	scale, ok := isoExponent(co.Currency)
+	if !ok {
+		return false
+	}
+	minor, ok := minorOf(co.Total, scale)
+	return ok && minor == approved
 }
 
 // browserRefusal is a browser call refused: who refused it, its code, and
@@ -1105,6 +1137,14 @@ func ranNoPage(step, ran, notSent int, openTool string) map[string]any {
 // checkout is opened again and read again, and nothing is clicked unless
 // it shows what was read before, in the grant's currency.
 func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	// KIFF decides a pay from planque's signed describe of this read, for this
+	// op: a pay with none (the checkout was read again since, and the record
+	// replaced) clicks nothing. A checkout marked unknown is never described,
+	// and is refused as unknown below. The amount it clicks on is the one KIFF's
+	// permit pins as approved (approvedTotal).
+	if _, ok := rec.Described[p.Op]; !ok && rec.UnknownAt.IsZero() {
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
+	}
 	if a.Purchase != nil {
 		return s.purchasePay(ctx, g, p, a, rec, ver)
 	}
@@ -1173,6 +1213,10 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// A pay on this checkout ended unknown: the order may exist, so it is not placed again, by any operation.
 	if !rec.UnknownAt.IsZero() {
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it is not placed again: check the account for the order before a new call", false)
+	}
+	// The amount the owner approved, as signed: the page's total, in minor units, is exactly it.
+	if !approvedTotal(*co, p) {
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout's total "+co.Total+" "+co.Currency+" isn't the amount the owner approved: nothing was paid", false)
 	}
 	i := slices.IndexFunc(page.Controls, func(c browser.Control) bool { return c.Ref == a.Ref })
 	if i < 0 {

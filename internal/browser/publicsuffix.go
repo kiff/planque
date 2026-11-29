@@ -48,3 +48,27 @@ func PublicSuffix(name string) bool {
 	}
 	return false
 }
+
+// RegistrableDomain is the name its owner registered for host (lower case,
+// ASCII): the public suffix it sits under and one label more, as
+// "shop.example.co.uk" → "example.co.uk" and "a.b.github.io" → "b.github.io".
+// A host that is itself a public suffix, an IP address or empty has none.
+func RegistrableDomain(host string) (string, bool) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "" || strings.Trim(host, "0123456789.:[]") == "" || PublicSuffix(host) {
+		return "", false
+	}
+	labels := strings.Split(host, ".")
+	// The longest suffix of host that is a public suffix: the registrable
+	// domain is the name one label longer. A host under no listed suffix
+	// counts its last label as one (the list's default rule "*").
+	for i := 1; i < len(labels); i++ {
+		if PublicSuffix(strings.Join(labels[i:], ".")) {
+			return strings.Join(labels[i-1:], "."), true
+		}
+	}
+	if len(labels) < 2 {
+		return "", false
+	}
+	return strings.Join(labels[len(labels)-2:], "."), true
+}

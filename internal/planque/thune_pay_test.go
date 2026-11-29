@@ -244,12 +244,25 @@ func TestPurchasePay(t *testing.T) {
 		return &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"},
 			Checkout: co, CardID: "ic_1"}
 	}
-	approved := permit.Permit{Approval: "apr_1"}
+	// KIFF's released permit pins the amount it approved: 2.50 EUR.
+	approved := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
 
 	s := payServer(&now)
 	runner := &countRunner{}
 	s.Pay = runner
 	rec := keep(s)
+	// A permit that approved another amount, another currency, or none: nothing starts.
+	for name, pins := range map[string]map[string]any{
+		"another amount":   {PinApprovedMinor: "249", PinApprovedCurrency: "EUR"},
+		"another currency": {PinApprovedMinor: "250", PinApprovedCurrency: "USD"},
+		"no amount":        {},
+	} {
+		other := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: pins}
+		op, out := s.purchasePay(ctx, g, other, browserArgs{URL: u, Purchase: purchase()}, rec, 1)
+		if _, sc := textOf(out); op != OpNotSent || len(runner.ids) != 0 || code(sc) != browser.CodeCheckoutChanged {
+			t.Fatalf("%s: op %s, started %v, %v", name, op, runner.ids, out)
+		}
+	}
 	op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: purchase()}, rec, 1)
 	if op != OpUnknown || len(runner.ids) != 1 {
 		t.Fatalf("the pay: op %s, started %v, %v", op, runner.ids, out)
