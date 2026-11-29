@@ -10,7 +10,7 @@ version headings refer to releases, not merely to merged pull requests.
   - robots.txt is read once an hour per host (a failed read is tried again after a minute), not on every call.
   - A click onto a page that robots.txt or the site's pause holds back now says so as an open does (`browser_busy` with `retry_after` for a pause), instead of reading the browser's error page.
   - The agent page says so again: "one page at a time on a site, at least a second apart", and robots.txt "including its Crawl-delay".
-  - The spacing is per worker task. planque runs one; if the worker ever runs as several tasks, each keeps its own spacing until it moves to a shared store.
+  - The spacing is per worker task, so `deploy/browserworker/aws.sh` refuses `BROWSER_TASKS` above 1 until the spacing moves to a shared store. A site idle for over an hour is dropped from the worker's memory.
 
 - **The hosted browser's public page, and a crawl-delay kept up to a minute.**
   - `GET /agent` (the agent origin's `/`, through its CDN) says who runs the agent, how it behaves, how to recognise and block it, and whom to write to. It's served only while the agent is configured, and every claim on it is one the code keeps (a test checks them). It says nothing yet about spacing between calls: each call is its own browser session, and the spacing that holds across them comes in a later change.

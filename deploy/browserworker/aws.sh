@@ -72,6 +72,10 @@ MEM=${BROWSER_MEMORY:-2048}
 MAX=${BROWSER_MAX_SESSIONS:-1}
 [[ "$MAX" =~ ^[1-9][0-9]*$ ]] || { echo "BROWSER_MAX_SESSIONS is a count of at least 1" >&2; exit 2; }
 TASKS=${BROWSER_TASKS:-1}
+# The worker keeps each site's spacing and robots.txt in memory (one task's
+# own), so the agent page's "one page at a time on a site" holds only with
+# one task: more is refused until the spacing moves to a shared store.
+[[ "$TASKS" == 0 || "$TASKS" == 1 ]] || { echo "BROWSER_TASKS is 0 or 1: the spacing between pages on a site is kept per task, so a second task would open pages on a site at once" >&2; exit 2; }
 [[ "$TASKS" =~ ^[1-9][0-9]*$ ]] || { echo "BROWSER_TASKS is a count of at least 1" >&2; exit 2; }
 W=$NAME-browser
 FN=$NAME

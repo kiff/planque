@@ -484,3 +484,32 @@ func TestACallBehindAnotherKeepsItsOwnDeadline(t *testing.T) {
 		t.Fatalf("the waiting call: %v", err)
 	}
 }
+
+// The worker's map keeps only the sites visited lately: an entry idle past
+// robotsKept goes at the next sweep, one in use or visited lately stays.
+func TestTheWorkerForgetsSitesIdleForAnHour(t *testing.T) {
+	l := &Local{}
+	old := time.Now().Add(-2 * robotsKept)
+	l.pace = map[string]*hostRobots{
+		"idle.example":   {sem: make(chan struct{}, 1), read: old, last: old},
+		"recent.example": {sem: make(chan struct{}, 1), read: old, last: time.Now()},
+		"busy.example":   {sem: make(chan struct{}, 1), read: old, last: old},
+	}
+	l.pace["busy.example"].sem <- struct{}{} // in use
+	s := &session{owner: l}
+	_ = s.hostFor("new.example")
+	if _, ok := l.pace["idle.example"]; ok {
+		t.Error("an idle site was kept")
+	}
+	for _, h := range []string{"recent.example", "busy.example", "new.example"} {
+		if _, ok := l.pace[h]; !ok {
+			t.Errorf("%s was dropped", h)
+		}
+	}
+	// Swept at most every robotsKept: a second call doesn't sweep again.
+	l.pace["idle2.example"] = &hostRobots{sem: make(chan struct{}, 1), read: old, last: old}
+	_ = s.hostFor("new.example")
+	if _, ok := l.pace["idle2.example"]; !ok {
+		t.Error("swept again within robotsKept")
+	}
+}

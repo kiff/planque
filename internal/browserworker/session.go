@@ -75,8 +75,9 @@ type Local struct {
 	// pace is each host's robots.txt and last page, kept across sessions
 	// (agent.go, hostFor): one worker task spaces its pages on a host
 	// whichever call they come from.
-	paceMu sync.Mutex
-	pace   map[string]*hostRobots
+	paceMu    sync.Mutex
+	pace      map[string]*hostRobots
+	paceSwept time.Time
 	// healthNoDocScript leaves out a health check's document script, for a
 	// test that proves the target and network layers hold by themselves.
 	healthNoDocScript bool

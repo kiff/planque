@@ -240,6 +240,9 @@ func (s *session) hostFor(host string) *hostRobots {
 	if *m == nil {
 		*m = map[string]*hostRobots{}
 	}
+	if s.owner != nil {
+		s.owner.sweepPace(*m)
+	}
 	h := (*m)[host]
 	if h == nil {
 		h = &hostRobots{sem: make(chan struct{}, 1)}
@@ -417,4 +420,27 @@ func (s *session) pauseDeadline() time.Time {
 		d = time.Unix(0, until)
 	}
 	return d
+}
+
+// sweepPace drops, at most every robotsKept, each host entry idle for longer
+// than robotsKept (its robots.txt due to be read again anyway, its last page
+// long past any spacing) and not in use, so the worker's map holds only the
+// sites visited lately. Called with paceMu held.
+func (l *Local) sweepPace(m map[string]*hostRobots) {
+	now := time.Now()
+	if now.Sub(l.paceSwept) < robotsKept {
+		return
+	}
+	l.paceSwept = now
+	for host, h := range m {
+		select {
+		case h.sem <- struct{}{}:
+		default:
+			continue // in use
+		}
+		if now.Sub(h.read) > robotsKept && now.Sub(h.last) > robotsKept {
+			delete(m, host)
+		}
+		<-h.sem
+	}
 }
