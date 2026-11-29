@@ -43,6 +43,9 @@ func skAssignment(id string) string { return "PAYASSIGN#" + id }
 // report token's hash, and the result once reported.
 type assignmentRecord struct {
 	payjob.Assignment
+	// Grant is the browser grant whose pay minted it: the only relay that
+	// may read its outcome (planque/purchase_result).
+	Grant     string            `json:"grant"`
 	Made      time.Time         `json:"made"`
 	ClaimedBy string            `json:"claimed_by,omitempty"`
 	ClaimedAt time.Time         `json:"claimed_at,omitempty"`
@@ -60,14 +63,14 @@ var (
 
 // mintAssignment keeps a new assignment for a and returns its id: the only
 // value run-task's overrides carry.
-func (s *Server) mintAssignment(ctx context.Context, a payjob.Assignment) (string, error) {
+func (s *Server) mintAssignment(ctx context.Context, grant string, a payjob.Assignment) (string, error) {
 	id, err := randomHex(16)
 	if err != nil {
 		return "", err
 	}
 	a.ID = id
 	now := s.now().UTC()
-	rec := assignmentRecord{Assignment: a, Made: now}
+	rec := assignmentRecord{Assignment: a, Grant: grant, Made: now}
 	it := store.Item{PK: pkIssuing, SK: skAssignment(id), Ver: 1, TTL: now.Add(assignmentKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{NotExists: true}); err != nil {
 		return "", err
@@ -377,7 +380,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
 		return OpNotSent, refusal
 	}
-	id, err := s.mintAssignment(ctx, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID})
+	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID})
 	if err != nil {
 		// Armed but never started: unknown stands, and KIFF's pull settles it.
 		return OpUnknown, toolResult("The pay couldn't be handed to planque-pay; planque will not place it again. Check the account before a new call.", true)
@@ -387,4 +390,39 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
 	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+}
+
+// errOutcomeNotFound answers every purchase_result that doesn't match: an
+// unknown assignment, another grant's or account's, another holder. All look
+// the same, so a caller learns nothing about assignments it doesn't hold.
+var errOutcomeNotFound = errors.New("no such purchase for this lease")
+
+// purchaseResult is the relay's planque/purchase_result (KIFF's pull): the
+// outcome of g's assignment for the lease holder, as the task reported it, or
+// submitted until it does. Only the outcome, last four and order reference:
+// never a card id, key, number or page text. It reads, and starts nothing.
+func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holder string) (map[string]string, error) {
+	if assignment == "" || holder == "" {
+		return nil, errOutcomeNotFound
+	}
+	var rec assignmentRecord
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(assignment), &rec); errors.Is(err, errNotFound) {
+		return nil, errOutcomeNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if rec.Grant != g.ID || rec.Lease.Tenant != g.Tenant || subtle.ConstantTimeCompare([]byte(rec.Lease.Holder), []byte(holder)) != 1 {
+		return nil, errOutcomeNotFound
+	}
+	if rec.Result == nil {
+		return map[string]string{"outcome": "submitted"}, nil
+	}
+	out := map[string]string{"outcome": rec.Result.Outcome}
+	if rec.Result.Last4 != "" {
+		out["last4"] = rec.Result.Last4
+	}
+	if rec.Result.OrderRef != "" {
+		out["order_ref"] = rec.Result.OrderRef
+	}
+	return out, nil
 }

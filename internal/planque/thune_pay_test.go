@@ -2,8 +2,12 @@ package planque
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +38,7 @@ func TestAssignmentClaimsOnce(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	s := payServer(&now)
-	id, err := s.mintAssignment(ctx, testAssignment())
+	id, err := s.mintAssignment(ctx, "g1", testAssignment())
 	if err != nil || len(id) != 32 {
 		t.Fatalf("mint: %q, %v", id, err)
 	}
@@ -60,7 +64,7 @@ func TestAssignmentExpires(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	s := payServer(&now)
-	id, _ := s.mintAssignment(ctx, testAssignment())
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
 	now = now.Add(assignmentLife + time.Second)
 	if _, _, err := s.claimAssignment(ctx, id, "arn:aws:ecs:task/1"); !errors.Is(err, ErrAssignmentGone) {
 		t.Fatalf("a late claim: %v; want gone", err)
@@ -73,7 +77,7 @@ func TestPayReportsOnce(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	s := payServer(&now)
-	id, _ := s.mintAssignment(ctx, testAssignment())
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
 	if r, err := s.payResultOf(ctx, id); err != nil || r.Outcome != "unknown" {
 		t.Fatalf("before any claim: %+v, %v", r, err)
 	}
@@ -132,7 +136,7 @@ func TestECSRunnerSendsTheIDAlone(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	s := payServer(&now)
-	id, _ := s.mintAssignment(ctx, testAssignment())
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
 	if err := r.Run(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +176,7 @@ func TestPayRoutesServeThePayRoleOnly(t *testing.T) {
 	s := payServer(&now)
 	s.PayRole = payRole
 	h := s.Handler()
-	id, _ := s.mintAssignment(ctx, testAssignment())
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
 	body := `{"assignment":"` + id + `"}`
 	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
 	cases := []struct {
@@ -287,5 +291,72 @@ func TestPurchasePay(t *testing.T) {
 		if op, _ := s.purchasePay(ctx, g, p, browserArgs{URL: url, Purchase: pa}, rec, 1); op != OpNotSent || len(r.ids) != 0 {
 			t.Errorf("%s: op %s, started %v; want nothing sent", name, op, r.ids)
 		}
+	}
+}
+
+// relayCall posts one JSON-RPC call to g's relay with cred (none when "").
+func relayCall(t *testing.T, h http.Handler, tenant, grant, cred, method, params string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/mcp/"+tenant+"/"+grant, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+	if cred != "" {
+		req.Header.Set("Authorization", "Bearer "+cred)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	out := map[string]any{"status": float64(rec.Code)}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	out["status"] = float64(rec.Code)
+	return out
+}
+
+// KIFF's pull (planque/purchase_result): on the grant's relay, with its
+// transport credential, for the lease holder only; submitted until the task
+// reports, then the outcome, any number of times; never in tools/list.
+func TestPurchaseResultOnTheRelay(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	sum := sha256.Sum256([]byte("relay-cred"))
+	for _, g := range []Grant{{ID: "g1", Tenant: "t1", Status: StatusConnected, Transport: hex.EncodeToString(sum[:])},
+		{ID: "g2", Tenant: "t1", Status: StatusConnected, Transport: hex.EncodeToString(sum[:])}} {
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: 1}, g, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := s.Handler()
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	params := func(assignment, holder string) string {
+		return `{"assignment":"` + assignment + `","holder":"` + holder + `"}`
+	}
+	if out := relayCall(t, h, "t1", "g1", "", "planque/purchase_result", params(id, "exe_1")); out["status"] != float64(401) {
+		t.Fatalf("no credential: %v", out)
+	}
+	if out := relayCall(t, h, "t1", "g1", "relay-cred", "planque/purchase_result", params(id, "exe_1")); out["result"].(map[string]any)["outcome"] != "submitted" {
+		t.Fatalf("before the report: %v", out)
+	}
+	for name, c := range map[string][2]string{"another holder": {"g1", "exe_2"}, "another grant": {"g2", "exe_1"}, "an unknown assignment": {"g1", "exe_1"}} {
+		a := id
+		if name == "an unknown assignment" {
+			a = "0000"
+		}
+		out := relayCall(t, h, "t1", c[0], "relay-cred", "planque/purchase_result", params(a, c[1]))
+		if out["result"] != nil || out["error"] == nil {
+			t.Errorf("%s: %v; want refused", name, out)
+		}
+	}
+	_, token, _ := s.claimAssignment(ctx, id, "arn:aws:sts::1:assumed-role/r/x")
+	if err := s.reportPay(ctx, id, "arn:aws:sts::1:assumed-role/r/x", token, payjob.PayResult{Outcome: "ordered", Last4: "1234", OrderRef: "A-1001"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		out := relayCall(t, h, "t1", "g1", "relay-cred", "planque/purchase_result", params(id, "exe_1"))
+		res := out["result"].(map[string]any)
+		if res["outcome"] != "ordered" || res["last4"] != "1234" || res["order_ref"] != "A-1001" || len(res) != 3 {
+			t.Fatalf("after the report: %v", out)
+		}
+	}
+	tools := relayCall(t, h, "t1", "g1", "relay-cred", "tools/list", `{}`)
+	if b, _ := json.Marshal(tools); strings.Contains(string(b), "purchase_result") {
+		t.Errorf("tools/list names it: %s", b)
 	}
 }
