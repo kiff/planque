@@ -52,9 +52,30 @@ func NewTLSShop() *Shop {
 // NewShopHandler is the shop's pages without a test server, for the fake
 // shop's command (internal/fakes/cmd/fakeshop): a test merchant served on its
 // own host, so the hosted browser has somewhere to pay in test mode.
+//
+// It serves the pay checkout alone (/pay, /pay/place and the pages after it):
+// the shop's other pages frame a URL a visitor gives and echo what they type,
+// which a public host the hosted browser may pay at must never do.
 func NewShopHandler() (*Shop, http.Handler) {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
-	return s, s.handler()
+	all := s.handler()
+	return s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !payPath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		all.ServeHTTP(w, r)
+	})
+}
+
+// payPath says whether the deployed shop serves path: the pay checkout and
+// the pages after it, nothing else.
+func payPath(path string) bool {
+	switch path {
+	case "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done":
+		return true
+	}
+	return false
 }
 
 // defaultShip is the pay checkout's delivery address: the contract's test
@@ -131,7 +152,10 @@ func (s *Shop) handler() http.Handler {
 		// ?end= picks the page after the order: "failed" (a payment that
 		// didn't go through) or "plain" (no confirmation, no reference).
 		action := "/pay/place"
-		if end := r.URL.Query().Get("end"); end != "" {
+		// Only the endings the shop has: anything else a visitor writes is
+		// dropped, never put in the page.
+		switch end := r.URL.Query().Get("end"); end {
+		case "failed", "plain", "unprocessed", "refonly":
 			action += "?end=" + end
 		}
 		card := `<label>Card number <input name=cardnumber autocomplete=cc-number inputmode=numeric></label>
