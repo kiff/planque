@@ -39,6 +39,10 @@ import (
 type PayWorker struct {
 	// Mode is cardfill's mode: Off refuses every payment.
 	Mode cardfill.Mode
+	// Sites says whether a host is a listed test shop
+	// (PLANQUE_BROWSER_PAY_SITES): a card is filled nowhere else. Nil, it is
+	// filled nowhere.
+	Sites func(host string) bool
 	// Chrome is the browser's path; empty, chromePath looks.
 	Chrome string
 	// Root holds the payment profiles; empty, planque-pay in the system's
@@ -76,11 +80,22 @@ type PayJob struct {
 	Delivery cardfill.Address
 	// Card is the one card filled.
 	Card cardfill.Card
+	// Case is the purchase case the card is for: its id, and the amount
+	// (minor units) and currency approved. An issued card is filled only for
+	// its own case, capped at exactly that (cardfill.FillableCase).
+	Case PayCase
 	// Arm marks the payment as sent before the click (planque's pay-once
 	// guard: a conditional write, so a second payment of the same case
 	// finds it marked and sends nothing). Its error means nothing is
 	// clicked. Required.
 	Arm func(ctx context.Context) error
+}
+
+// PayCase is the part of the purchase case a fill is checked against.
+type PayCase struct {
+	ID       string
+	Amount   int64
+	Currency string
 }
 
 // payPrefs are the profile's preferences: no autofill of addresses or
@@ -148,7 +163,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 		return notOrdered(ErrPayBusy)
 	}
 	defer w.mu.Unlock()
-	if err := cardfill.Fillable(w.Mode, job.Card.Number); err != nil {
+	if err := cardfill.FillableCase(w.Mode, job.Card, cardfill.Case{ID: job.Case.ID, Host: job.Merchant, Amount: job.Case.Amount, Currency: job.Case.Currency}, w.Sites); err != nil {
 		return notOrdered(err)
 	}
 	if job.Arm == nil {
