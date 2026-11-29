@@ -387,7 +387,18 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// planque-pay (deploy/pay/aws.sh sets these): one ECS task per Thune
+	// payment, and the two roles its routes serve. Unset, no payment runs.
+	pay, err := payFrom(os.Getenv("PLANQUE_PAY_CLUSTER"), os.Getenv("PLANQUE_PAY_TASK_DEF"), os.Getenv("PLANQUE_PAY_SUBNETS"),
+		os.Getenv("PLANQUE_PAY_SECURITY_GROUP"), os.Getenv("PLANQUE_PAY_ROLE"), os.Getenv("PLANQUE_PAY_PROXY_ROLE"),
+		&awsapi.Client{Service: "ecs", Region: region, Target: "AmazonEC2ContainerServiceV20141113", JSONType: "application/x-amz-json-1.1", Creds: creds})
+	if err != nil {
+		return nil, err
+	}
 	srv := &planque.Server{
+		Pay:                pay.runner,
+		PayRole:            pay.role,
+		PayProxyRole:       pay.proxyRole,
 		Issuing:            cards,
 		ProofState:         proofState,
 		ManagedTestTenants: testTenants,
@@ -570,4 +581,34 @@ func issuingFrom(mode, cardholder string, key func(context.Context) (string, err
 		return nil, fmt.Errorf("PLANQUE_ISSUING=test: the key couldn't be read: %w", err)
 	}
 	return issuing.New(strings.TrimSpace(k), strings.TrimSpace(cardholder))
+}
+
+// paySettings is planque-pay as start-up read it.
+type paySettings struct {
+	runner          planque.PayRunner
+	role, proxyRole string
+}
+
+// payFrom is planque-pay from its settings: none when the cluster is unset;
+// every setting when it's set, or start-up stops.
+func payFrom(cluster, taskDef, subnets, group, role, proxyRole string, ecs planque.JSONAPI) (paySettings, error) {
+	cluster = strings.TrimSpace(cluster)
+	if cluster == "" {
+		return paySettings{}, nil
+	}
+	var nets []string
+	for _, s := range strings.Split(subnets, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			nets = append(nets, s)
+		}
+	}
+	isRole := func(v string) bool { return strings.HasPrefix(v, "arn:aws:iam::") && strings.Contains(v, ":role/") }
+	if strings.TrimSpace(taskDef) == "" || len(nets) == 0 || strings.TrimSpace(group) == "" || !isRole(role) || !isRole(proxyRole) {
+		return paySettings{}, errors.New("PLANQUE_PAY_CLUSTER needs PLANQUE_PAY_TASK_DEF, PLANQUE_PAY_SUBNETS, PLANQUE_PAY_SECURITY_GROUP and the two role ARNs, PLANQUE_PAY_ROLE and PLANQUE_PAY_PROXY_ROLE")
+	}
+	return paySettings{
+		runner: &planque.ECSRunner{API: ecs, Cluster: cluster, TaskDefinition: strings.TrimSpace(taskDef), Container: "pay",
+			Subnets: nets, SecurityGroups: []string{strings.TrimSpace(group)}},
+		role: strings.TrimSpace(role), proxyRole: strings.TrimSpace(proxyRole),
+	}, nil
 }

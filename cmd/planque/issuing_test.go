@@ -40,3 +40,26 @@ func TestIssuingFrom(t *testing.T) {
 		t.Fatalf("a test key: %+v, %v", got, err)
 	}
 }
+
+// planque-pay is off with no cluster; with one, every setting is needed.
+func TestPayFrom(t *testing.T) {
+	if p, err := payFrom("", "", "", "", "", "", nil); err != nil || p.runner != nil || p.role != "" {
+		t.Errorf("unset: %+v %v", p, err)
+	}
+	role, proxy := "arn:aws:iam::1:role/planque-pay-task", "arn:aws:iam::1:role/planque-pay-proxy"
+	p, err := payFrom("pay", "planque-pay:3", "subnet-a, subnet-b", "sg-1", role, proxy, nil)
+	if err != nil || p.runner == nil || p.role != role || p.proxyRole != proxy {
+		t.Fatalf("set: %+v %v", p, err)
+	}
+	for _, c := range [][6]string{
+		{"pay", "", "subnet-a", "sg-1", role, proxy},
+		{"pay", "td", "", "sg-1", role, proxy},
+		{"pay", "td", "subnet-a", "", role, proxy},
+		{"pay", "td", "subnet-a", "sg-1", "planque-pay-task", proxy},
+		{"pay", "td", "subnet-a", "sg-1", role, ""},
+	} {
+		if _, err := payFrom(c[0], c[1], c[2], c[3], c[4], c[5], nil); err == nil {
+			t.Errorf("%v accepted", c)
+		}
+	}
+}
