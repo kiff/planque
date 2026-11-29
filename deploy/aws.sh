@@ -288,13 +288,16 @@ wsapi() {
   fi
 }
 
-# url_permissions makes sure the public function URL can be called: since late
-# 2025 AWS wants two statements on the function, lambda:InvokeFunctionUrl
-# (url) and lambda:InvokeFunction through the URL (url-invoke). Without the
-# second, every path answers 403. Each missing one is added, a failure says
-# why and stops the deploy (an AWS CLI too old for --invoked-via-function-url
-# among them), and both are read back. A rerun mends a function a past run
-# left without one.
+# url_permissions makes sure the public function URL can be called, and the
+# function can't be called any other way: since late 2025 AWS wants two
+# statements on the function, lambda:InvokeFunctionUrl (url) and
+# lambda:InvokeFunction through the URL (url-invoke). Without the second,
+# every path answers 403; without its condition, any AWS account invokes the
+# function directly, around the URL. Each missing one is added; a failure
+# says why and stops the deploy (an AWS CLI too old for
+# --invoked-via-function-url among them). Then the policy is read back and
+# checked by what it grants (url_policy_check), not by name, and the deploy
+# stops on a wrong one. A rerun mends a function a past run left without one.
 url_permissions() {
   local policy sid out
   policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
@@ -312,12 +315,55 @@ url_permissions() {
     fi
   done
   policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text)
-  for sid in url url-invoke; do
-    if ! grep -Eq "\"Sid\" *: *\"$sid\"" <<<"$policy"; then
-      echo "the function URL's $sid permission isn't on $FN after adding it" >&2
-      exit 1
-    fi
-  done
+  if ! out=$(url_policy_check <<<"$policy" 2>&1); then
+    echo "$FN's policy isn't what its public URL needs: $out" >&2
+    exit 1
+  fi
+}
+
+# url_policy_check reads a function's policy on stdin and fails, saying why,
+# unless url grants lambda:InvokeFunctionUrl to * for auth type NONE only,
+# url-invoke grants lambda:InvokeFunction to * only when invoked via the
+# function URL, and no other statement lets * invoke the function.
+url_policy_check() {
+  python3 -c '
+import json, sys
+pol = json.load(sys.stdin)
+sts = pol.get("Statement", [])
+if isinstance(sts, dict): sts = [sts]
+def anyone(st):
+    p = st.get("Principal")
+    return p == "*" or (isinstance(p, dict) and p.get("AWS") in ("*", ["*"]))
+def acts(st):
+    a = st.get("Action", [])
+    return [a] if isinstance(a, str) else list(a)
+def cond(st, op, key):
+    v = (st.get("Condition") or {}).get(op, {}).get(key)
+    return [v] if isinstance(v, str) else list(v or [])
+bad = []
+seen = set()
+for st in sts:
+    sid = st.get("Sid", "")
+    if st.get("Effect", "Allow") != "Allow" or not anyone(st):
+        continue
+    a = acts(st)
+    if sid == "url":
+        if a != ["lambda:InvokeFunctionUrl"] or cond(st, "StringEquals", "lambda:FunctionUrlAuthType") != ["NONE"]:
+            bad.append("url must grant only lambda:InvokeFunctionUrl, with lambda:FunctionUrlAuthType NONE")
+        seen.add(sid)
+    elif sid == "url-invoke":
+        if a != ["lambda:InvokeFunction"] or [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
+            bad.append("url-invoke must grant only lambda:InvokeFunction, with lambda:InvokedViaFunctionUrl true: without it anyone invokes the function directly (remove it with aws lambda remove-permission --statement-id url-invoke, then run again)")
+        seen.add(sid)
+    elif any(x in ("lambda:InvokeFunction", "lambda:*", "*") for x in a) and [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
+        bad.append(sid + " lets anyone invoke the function directly")
+for sid in ("url", "url-invoke"):
+    if sid not in seen:
+        bad.append(sid + " is missing")
+if bad:
+    print("; ".join(bad))
+    sys.exit(1)
+'
 }
 
 # wsapi_wire points the API's three routes at the function, lets the API (and
