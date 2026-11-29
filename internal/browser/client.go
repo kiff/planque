@@ -94,29 +94,41 @@ const Contract = 3
 // predates GET /contract (it answers 404), which is older than any planque
 // that asks.
 func (c *Client) WorkerContract(ctx context.Context) (int, error) {
+	n, _, err := c.WorkerBuild(ctx)
+	return n, err
+}
+
+// WorkerCommit is the commit the worker was built from, set at build
+// (deploy/browserworker/Dockerfile, -X); "" in a build that didn't set it.
+var WorkerCommit = ""
+
+// WorkerBuild is the worker's contract and the commit it was built from
+// ("" from a worker too old to say).
+func (c *Client) WorkerBuild(ctx context.Context) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/contract", nil)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set(KeyHeader, c.Key)
 	res, err := c.http().Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("the browser worker couldn't be reached: %w", err)
+		return 0, "", fmt.Errorf("the browser worker couldn't be reached: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
-		return 0, nil
+		return 0, "", nil
 	}
 	if res.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("the browser worker answered %d", res.StatusCode)
+		return 0, "", fmt.Errorf("the browser worker answered %d", res.StatusCode)
 	}
 	var out struct {
-		Contract int `json:"contract"`
+		Contract int    `json:"contract"`
+		Commit   string `json:"commit"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(&out); err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return out.Contract, nil
+	return out.Contract, out.Commit, nil
 }
 
 // Start begins a session on the worker.

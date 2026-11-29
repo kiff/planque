@@ -313,7 +313,8 @@ image() {
     have "image $repo:$tag"
   elif step "build deploy/browserworker/Dockerfile for linux/arm64 and push it as $repo:$tag"; then
     aws ecr get-login-password | docker login --username AWS --password-stdin "$host" >/dev/null
-    docker buildx build --pull --no-cache --platform linux/arm64 -f "$ROOT/deploy/browserworker/Dockerfile" -t "$IMAGE" --push "$ROOT" >&2
+    docker buildx build --pull --no-cache --platform linux/arm64 -f "$ROOT/deploy/browserworker/Dockerfile" \
+      --build-arg COMMIT="$(git -C "$ROOT" rev-parse HEAD)" -t "$IMAGE" --push "$ROOT" >&2
   fi
 }
 

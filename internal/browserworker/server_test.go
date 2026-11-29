@@ -78,3 +78,23 @@ func TestWorkerAPIServesPlanquesClient(t *testing.T) {
 		t.Errorf("healthz: %v %v", err, res)
 	}
 }
+
+// The worker says the commit it was built from with its contract, behind its
+// key, so planque's /healthz can name which code runs.
+func TestTheWorkerSaysItsBuildCommit(t *testing.T) {
+	old := browser.WorkerCommit
+	browser.WorkerCommit = "7523f15c0ffee"
+	t.Cleanup(func() { browser.WorkerCommit = old })
+	sum := sha256.Sum256([]byte("worker-key"))
+	srv := &Server{Local: worker(t), KeySHA256: hex.EncodeToString(sum[:])}
+	api := httptest.NewServer(srv.Handler())
+	defer api.Close()
+	defer srv.Shutdown(context.Background())
+	n, commit, err := (&browser.Client{URL: api.URL, Key: "worker-key"}).WorkerBuild(context.Background())
+	if err != nil || n != browser.Contract || commit != "7523f15c0ffee" {
+		t.Fatalf("the worker's build: %d %q %v", n, commit, err)
+	}
+	if _, _, err := (&browser.Client{URL: api.URL, Key: "not-the-key"}).WorkerBuild(context.Background()); err == nil {
+		t.Fatal("the build was said without the key")
+	}
+}

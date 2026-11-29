@@ -24,6 +24,11 @@ type contractReader interface {
 	WorkerContract(ctx context.Context) (int, error)
 }
 
+// buildReader is a worker that also says the commit it was built from.
+type buildReader interface {
+	WorkerBuild(ctx context.Context) (int, string, error)
+}
+
 // Worker states, as /healthz says them.
 const (
 	workerCurrent     = "current"     // the worker speaks this planque's contract or a newer one
@@ -40,6 +45,9 @@ type workerCheck struct {
 	state    string
 	contract int
 	at       time.Time
+	// commit is the commit the worker says it was built from ("" when it
+	// doesn't say).
+	commit string
 }
 
 // workerState is the worker's state, checked at most once a minute, or ""
@@ -57,7 +65,14 @@ func (s *Server) workerState(ctx context.Context) (string, int) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	n, err := r.WorkerContract(ctx)
+	var n int
+	var err error
+	commit := ""
+	if b, ok := s.Browser.(buildReader); ok {
+		n, commit, err = b.WorkerBuild(ctx)
+	} else {
+		n, err = r.WorkerContract(ctx)
+	}
 	switch {
 	case err != nil:
 		c.state = workerUnreachable
@@ -66,8 +81,16 @@ func (s *Server) workerState(ctx context.Context) (string, int) {
 	default:
 		c.state = workerCurrent
 	}
-	c.contract, c.at = n, time.Now()
+	c.contract, c.commit, c.at = n, commit, time.Now()
 	return c.state, n
+}
+
+// workerCommit is the commit the worker last said it was built from, as
+// workerState read it ("" when it hasn't said).
+func (s *Server) workerCommit() string {
+	s.worker.mu.Lock()
+	defer s.worker.mu.Unlock()
+	return s.worker.commit
 }
 
 // browserDown is the refusal for a browser that couldn't start or open a

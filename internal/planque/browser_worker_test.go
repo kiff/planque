@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -69,4 +71,30 @@ func (e *browserEnv) healthz() (int, map[string]any) {
 	var out map[string]any
 	_ = json.NewDecoder(res.Body).Decode(&out)
 	return res.StatusCode, out
+}
+
+// /healthz says which commit the worker was built from, as the worker's
+// /contract answers it, so a read-back after a rebuild proves which code
+// runs; a worker that doesn't say (an older build) leaves it out.
+func TestHealthzSaysTheWorkersBuildCommit(t *testing.T) {
+	e := newBrowserEnv(t)
+	commit := "7523f15c0ffee0000000000000000000deadbeef"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/contract" || r.Header.Get(browser.KeyHeader) != "wk_test" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"contract": browser.Contract, "commit": commit})
+	}))
+	t.Cleanup(srv.Close)
+	e.s.Browser = &browser.Client{URL: srv.URL, Key: "wk_test"}
+	e.s.worker = workerCheck{}
+	if _, out := e.healthz(); out["browser"] != workerCurrent || out["browser_commit"] != commit {
+		t.Fatalf("healthz: %v", out)
+	}
+	commit = ""
+	e.s.worker = workerCheck{}
+	if _, out := e.healthz(); out["browser"] != workerCurrent || out["browser_commit"] != nil {
+		t.Fatalf("a worker that doesn't say its commit: %v", out)
+	}
 }

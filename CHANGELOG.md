@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's `/healthz` says which commit the hosted browser runs** (`browser_commit`), as the worker's image was built (`deploy/browserworker/Dockerfile`'s `COMMIT`, set by `aws.sh` from the checked-out commit) and its `/contract` now says. A read-back after a worker rebuild proves which code is live. A worker built before this leaves it out.
+
 - **The hosted browser's spacing holds between calls, not only within one.** planque starts a browser session for each call, so the last page opened on each host and each host's robots.txt are now kept by the worker, shared by every session, instead of by the session.
   - A site's crawl-delay (up to 60 s) and the 1-second floor hold from one call to the next. A call that comes inside a site's pause gets `browser_busy` with the seconds left.
   - robots.txt is read once an hour per host (a failed read is tried again after a minute), not on every call.

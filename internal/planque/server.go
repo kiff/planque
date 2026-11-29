@@ -317,6 +317,11 @@ func (s *Server) Handler() http.Handler {
 		out := map[string]any{"ok": true}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
+			// Which code the worker runs, as its build says: a read-back after
+			// a rebuild proves it.
+			if c := s.workerCommit(); c != "" {
+				out["browser_commit"] = c
+			}
 		}
 		writeJSON(w, 200, out)
 	})
