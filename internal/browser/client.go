@@ -77,12 +77,55 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	return nil
 }
 
+// Contract is the version of the worker's API that this planque speaks:
+// what /sessions takes, and the routes it calls. The worker reports its own
+// at GET /contract (keyed); a worker older than planque refuses what planque
+// sends (a field it doesn't know is a bad body), so planque reads it to say
+// so and its deploy checks it. 2: /sessions takes downloads, and /contract
+// exists. Raise it whenever the worker must change before planque may send
+// something new.
+const Contract = 2
+
+// WorkerContract is the contract the worker reports: 0 for a worker that
+// predates GET /contract (it answers 404), which is older than any planque
+// that asks.
+func (c *Client) WorkerContract(ctx context.Context) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/contract", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set(KeyHeader, c.Key)
+	res, err := c.http().Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("the browser worker couldn't be reached: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return 0, nil
+	}
+	if res.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("the browser worker answered %d", res.StatusCode)
+	}
+	var out struct {
+		Contract int `json:"contract"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(&out); err != nil {
+		return 0, err
+	}
+	return out.Contract, nil
+}
+
 // Start begins a session on the worker.
 func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	var out struct {
 		Session string `json:"session"`
 	}
-	in := map[string]any{"grant": start.Grant, "sites": start.Sites, "downloads": start.Downloads}
+	in := map[string]any{"grant": start.Grant, "sites": start.Sites}
+	// Downloads only when asked: a worker older than it refuses the field,
+	// and it's on only for the accounts that take files.
+	if start.Downloads {
+		in["downloads"] = true
+	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)
 	}

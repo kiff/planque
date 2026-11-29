@@ -217,6 +217,9 @@ type Server struct {
 	// BrowserPay on: paying on means paying in test until a real shop is
 	// listed on purpose.
 	BrowserPaySites []string
+	// worker is the browser worker's contract as last checked
+	// (browser_worker.go), at most once a minute.
+	worker workerCheck
 	// ProofTestTenants are the accounts a robot test user runs
 	// (PLANQUE_PROOF_TEST_TENANTS, test_tenants.go): they take no live
 	// Stripe key, and none of their tafs pays (browse_pay).
@@ -283,7 +286,16 @@ func (s *Server) redirect() string { return s.BaseURL + "/oauth/callback" }
 // Handler serves planque's routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	// /healthz: planque answers, and with a browser worker configured,
+	// whether it speaks this planque's contract ("browser": current, older or
+	// unreachable), which planque's deploy reads (browser_worker.go).
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		out := map[string]any{"ok": true}
+		if state, _ := s.workerState(r.Context()); state != "" {
+			out["browser"] = state
+		}
+		writeJSON(w, 200, out)
+	})
 	// Crawlers keep off planque.kiff.dev: its URLs are for programs, and a
 	// crawler that follows one from a public page only gets errors.
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {

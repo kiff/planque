@@ -22,7 +22,8 @@ import (
 // the shared key; a session is its caller's for its life and ends on its
 // own after idle time, so a planque that died mid-call leaves no browser.
 //
-//	POST   /sessions                  {grant, state, sites} → {session}
+//	GET    /contract                                        → {contract}
+//	POST   /sessions                  {grant, state, sites, downloads} → {session}
 //	POST   /sessions/{id}/open        {url}                 → {page}
 //	POST   /sessions/{id}/step        {step}                → {page}
 //	POST   /sessions/{id}/screenshot                        → {png (base64)}
@@ -61,6 +62,9 @@ func (s *Server) log() *slog.Logger {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]int{"contract": browser.Contract})
+	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
 	mux.HandleFunc("POST /sessions/{id}/open", s.keyed(s.open))
@@ -81,6 +85,9 @@ func (s *Server) keyed(h http.HandlerFunc) http.HandlerFunc {
 		want := strings.ToLower(s.KeySHA256)
 		got := hexOf(sum[:])
 		if want == "" || len(got) != len(want) || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+			// Said in the log, never with the key: a planque whose key
+			// doesn't match would otherwise fail with nothing here.
+			s.log().Warn("request refused: the key didn't match", slog.String("method", r.Method), slog.String("path", r.URL.Path))
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "the worker's key is required"})
 			return
 		}
@@ -125,11 +132,15 @@ type startBody struct {
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var in startBody
 	if err := decode(r, &in); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad body")
+		// The decoder's words name a field planque sent that this worker
+		// doesn't know (an older worker than planque), never a value.
+		s.log().Warn("session not started: bad body", slog.String("err", err.Error()), slog.Int("contract", browser.Contract))
+		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
 		return
 	}
 	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads})
 	if errors.Is(err, ErrBusy) {
+		s.log().Warn("session not started: busy")
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}

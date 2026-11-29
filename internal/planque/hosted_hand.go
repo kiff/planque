@@ -62,7 +62,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	sess, err := resumer.(browser.Worker).Start(ctx, browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the browser couldn't be started: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, browseHand, "the browser couldn't be started", err)
 	}
 	kept := false
 	defer func() {
@@ -76,7 +76,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	}
 	page, err := sess.Open(ctx, a.URL)
 	if err != nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the page couldn't be opened: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, browseHand, "the page couldn't be opened", err)
 	}
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
