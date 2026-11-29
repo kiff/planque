@@ -85,6 +85,10 @@
 # Its state is in its own table of that name, so any instance answers.
 # FAKEVENDOR_REDIRECTS (default https://planque.kiff.dev/oauth/callback) is
 # the only redirect a client may register: it consents on its own.
+# FAKESHOP=1 deploys the test shop (internal/fakes, Shop), named
+# $PLANQUE_NAME-fakeshop: a test merchant on its own host, the one
+# PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. It charges nothing, and
+# its state is in memory, so it runs as one instance.
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
@@ -106,11 +110,15 @@ PKG=./cmd/planque
 FAKE=""
 if [[ "${FAKEKIFF:-}" == 1 ]]; then FAKE=kiff; fi
 if [[ "${FAKEVENDOR:-}" == 1 ]]; then FAKE=vendor; fi
+if [[ "${FAKESHOP:-}" == 1 ]]; then FAKE=shop; fi
 if [[ "$FAKE" == vendor ]]; then
   FN=$NAME-fakevendor ROLE=$NAME-fakevendor-lambda PKG=./internal/fakes/cmd/fakevendor TABLE=$NAME-fakevendor
 fi
 if [[ "$FAKE" == kiff ]]; then
   FN=$NAME-fakekiff ROLE=$NAME-fakekiff-lambda PKG=./internal/fakes/cmd/fakekiff
+fi
+if [[ "$FAKE" == shop ]]; then
+  FN=$NAME-fakeshop ROLE=$NAME-fakeshop-lambda PKG=./internal/fakes/cmd/fakeshop
 fi
 
 build() {
@@ -322,6 +330,9 @@ if key: v["FAKEVENDOR_DESK_KEY"]=key
 print(json.dumps({"Variables": v}))' "$1" "$TABLE"
   elif [[ "$FAKE" == kiff ]]; then
     python3 -c 'import json,os,sys; print(json.dumps({"Variables": json.loads(os.environ["FAKEKIFF_ENV"]) | {"FAKEKIFF_ISSUER": sys.argv[1]}}))' "$1"
+  elif [[ "$FAKE" == shop ]]; then
+    # The shop takes no setting.
+    echo '{"Variables":{}}'
   else
     # The browser worker's address and key are set by
     # deploy/browserworker/aws.sh and kept here as they are; so is which
@@ -447,7 +458,7 @@ up() {
     done
     aws lambda wait function-active-v2 --function-name "$FN"
   fi
-  if [[ "$FAKE" == kiff ]]; then
+  if [[ "$FAKE" == kiff || "$FAKE" == shop ]]; then
     # Its state is in memory: one instance.
     aws lambda put-function-concurrency --function-name "$FN" --reserved-concurrent-executions 1 >/dev/null
   elif [[ "$FAKE" == vendor ]]; then

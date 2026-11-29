@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+
+	"github.com/kiff/planque/internal/cardfill"
 )
 
 // The test shop in HTML (kiff/planque#86): the pages the scripted Browser
@@ -27,6 +29,10 @@ type Shop struct {
 	// Exp is each paid order's expiry as received: "MM / YY", or the
 	// month and year fields joined by "/".
 	Exp []string
+	// TestCardsOnly, the deployed shop's setting: a card that isn't one of
+	// Stripe's published test numbers (cardfill's list) is declined, and
+	// nothing of it is kept.
+	TestCardsOnly bool
 }
 
 // NewShop serves the shop on loopback, plain http; NewTLSShop over TLS
@@ -41,6 +47,42 @@ func NewTLSShop() *Shop {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip}
 	s.Server = httptest.NewTLSServer(s.handler())
 	return s
+}
+
+// NewShopHandler is the shop's pages without a test server, for the fake
+// shop's command (internal/fakes/cmd/fakeshop): a test merchant served on its
+// own host, so the hosted browser has somewhere to pay in test mode.
+//
+// It serves the pay checkout alone (/pay, /pay/place and the pages after it):
+// the shop's other pages frame a URL a visitor gives and echo what they type,
+// which a public host the hosted browser may pay at must never do.
+func NewShopHandler() (*Shop, http.Handler) {
+	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
+	all := s.handler()
+	return s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// No script runs on it, it frames only itself and the payment frame
+		// host, and its form posts only to itself.
+		w.Header().Set("Content-Security-Policy", shopPolicy)
+		if !payPath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		all.ServeHTTP(w, r)
+	})
+}
+
+// shopPolicy is the deployed shop's Content-Security-Policy, on every answer.
+const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
+	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+
+// payPath says whether the deployed shop serves path: the pay checkout and
+// the pages after it, nothing else.
+func payPath(path string) bool {
+	switch path {
+	case "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done":
+		return true
+	}
+	return false
 }
 
 // defaultShip is the pay checkout's delivery address: the contract's test
@@ -117,7 +159,10 @@ func (s *Shop) handler() http.Handler {
 		// ?end= picks the page after the order: "failed" (a payment that
 		// didn't go through) or "plain" (no confirmation, no reference).
 		action := "/pay/place"
-		if end := r.URL.Query().Get("end"); end != "" {
+		// Only the endings the shop has: anything else a visitor writes is
+		// dropped, never put in the page.
+		switch end := r.URL.Query().Get("end"); end {
+		case "failed", "plain", "unprocessed", "refonly":
 			action += "?end=" + end
 		}
 		card := `<label>Card number <input name=cardnumber autocomplete=cc-number inputmode=numeric></label>
@@ -156,7 +201,9 @@ func (s *Shop) handler() http.Handler {
 		if exp == "" && r.Form.Get("expm") != "" {
 			exp = r.Form.Get("expm") + "/" + r.Form.Get("expy")
 		}
-		if len(num) < 13 || exp == "" || r.Form.Get("cvc") == "" {
+		// The deployed shop takes Stripe's test numbers only: any other card
+		// is declined, and nothing of it is kept or written anywhere.
+		if len(num) < 13 || exp == "" || r.Form.Get("cvc") == "" || (s.TestCardsOnly && cardfill.Fillable(cardfill.Test, num) != nil) {
 			fmt.Fprint(w, page("Checkout", `<p>Your card was declined.</p><form method=post action=/pay/place><label>Card number <input name=cardnumber autocomplete=cc-number></label><button>Place order</button></form>`))
 			return
 		}

@@ -1,0 +1,119 @@
+package fakes
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// The fake shop's command serves the same pages as the tests' shop: the pay
+// checkout, with its total and delivery address.
+func TestShopHandlerServesThePayCheckout(t *testing.T) {
+	s, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/pay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET /pay: %d", res.StatusCode)
+	}
+	for _, want := range []string{s.Total, s.Ship[0], s.Ship[2]} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("the pay checkout doesn't show %q", want)
+		}
+	}
+}
+
+// The deployed shop declines any card that isn't one of Stripe's published
+// test numbers, and keeps nothing of it; a test number is taken.
+func TestShopHandlerTakesTestCardsOnly(t *testing.T) {
+	s, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	place := func(number string) *http.Response {
+		res, err := noRedirect.PostForm(srv.URL+"/pay/place", map[string][]string{"cardnumber": {number}, "exp": {"12/34"}, "cvc": {"123"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res
+	}
+	// A number that passes Luhn but isn't a Stripe test card.
+	if res := place("4111 1111 1111 1111"); res.StatusCode != http.StatusOK || len(s.Paid) != 0 || s.PayCalls != 0 {
+		t.Fatalf("a non-test card: status %d, kept %v, calls %d; want declined and nothing kept", res.StatusCode, s.Paid, s.PayCalls)
+	}
+	if res := place("4242 4242 4242 4242"); res.StatusCode != http.StatusSeeOther || len(s.Paid) != 1 || s.Paid[0] != "4242" {
+		t.Fatalf("a test card: status %d, kept %v; want the order placed", res.StatusCode, s.Paid)
+	}
+}
+
+// The deployed shop serves the pay checkout alone: the pages that frame a
+// visitor's URL or echo what they type aren't there.
+func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: %d, want 404", path, res.StatusCode)
+		}
+	}
+	for _, path := range []string{"/pay", "/pay/done", "/pay/failed"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("GET %s: %d, want 200", path, res.StatusCode)
+		}
+	}
+}
+
+// /pay puts only its own endings in the page: anything else in ?end= is
+// dropped, not echoed.
+func TestShopPayDropsAnUnknownEnding(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + `/pay?end="><script>x</script>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if strings.Contains(string(body), "<script>x") || !strings.Contains(string(body), "action=/pay/place>") {
+		t.Fatalf("an unknown ending reached the page: %s", body)
+	}
+}
+
+// Every answer of the deployed shop carries its policy: no script, frames
+// only from itself and the payment frame host.
+func TestShopHandlerSendsItsPolicy(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, path := range []string{"/pay", "/pay/done", "/frame"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		csp := res.Header.Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'none'") || !strings.Contains(csp, "frame-src 'self' https://js.stripe.com") {
+			t.Errorf("GET %s: policy %q", path, csp)
+		}
+	}
+}
