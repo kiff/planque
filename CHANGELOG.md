@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The tafs Chrome extension 0.2.25 can pair.** Its packed manifest's hash is listed in `deploy/chrome-builds.txt`, beside the earlier releases.
+
 - **The hosted browser says who it is (Web Bot Auth).** With `PLANQUE_AGENT_ORIGIN` set on the worker and on planque, and the keys in one secret (the worker gets them through its task's secrets as `PLANQUE_AGENT_KEYS`; planque reads them by reference, `PLANQUE_AGENT_KEYS_SECRET`, so no key is in a function's environment):
   - each request a session lets through is signed (RFC 9421, Ed25519, `tag="web-bot-auth"`), by the worker, outside Chromium, in the pause that lets it go on; a refused request is never signed;
   - the User-Agent is Chromium's own plus `KIFF-agent/1 (+<origin>)`, given at launch so the client hints stay true;
