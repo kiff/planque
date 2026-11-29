@@ -81,10 +81,16 @@ func TestBrowserPaySitesFrom(t *testing.T) {
 	if got, err := BrowserPaySitesFrom(" Shop.Example , fake-shop.example ,"); err != nil || len(got) != 2 || got[0] != "shop.example" || got[1] != "fake-shop.example" {
 		t.Fatalf("the list: %v %v", got, err)
 	}
+	// A test shop's own function host, under a cloud name anyone deploys under, is its own name.
+	if got, err := BrowserPaySitesFrom("abc123def.lambda-url.eu-west-1.on.aws"); err != nil || len(got) != 1 {
+		t.Fatalf("a function's own host: %v %v", got, err)
+	}
 	if got, err := BrowserPaySitesFrom(""); err != nil || got != nil {
 		t.Fatalf("unset: %v %v", got, err)
 	}
-	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr", "myshopify.com", "a-shop.myshopify.com"} {
+	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr", "myshopify.com", "a-shop.myshopify.com",
+		// A parent of a shared host takes everyone's hosts under it.
+		"on.aws", "eu-west-1.on.aws", "lambda-url.eu-west-1.on.aws", "googleusercontent.com", "aws", "pages.dev"} {
 		if _, err := BrowserPaySitesFrom(bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
