@@ -60,6 +60,9 @@ func NewShopHandler() (*Shop, http.Handler) {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
 	all := s.handler()
 	return s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// No script runs on it, it frames only itself and the payment frame
+		// host, and its form posts only to itself.
+		w.Header().Set("Content-Security-Policy", shopPolicy)
 		if !payPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
@@ -67,6 +70,10 @@ func NewShopHandler() (*Shop, http.Handler) {
 		all.ServeHTTP(w, r)
 	})
 }
+
+// shopPolicy is the deployed shop's Content-Security-Policy, on every answer.
+const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
+	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // payPath says whether the deployed shop serves path: the pay checkout and
 // the pages after it, nothing else.

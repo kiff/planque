@@ -98,3 +98,22 @@ func TestShopPayDropsAnUnknownEnding(t *testing.T) {
 		t.Fatalf("an unknown ending reached the page: %s", body)
 	}
 }
+
+// Every answer of the deployed shop carries its policy: no script, frames
+// only from itself and the payment frame host.
+func TestShopHandlerSendsItsPolicy(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, path := range []string{"/pay", "/pay/done", "/frame"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		csp := res.Header.Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'none'") || !strings.Contains(csp, "frame-src 'self' https://js.stripe.com") {
+			t.Errorf("GET %s: policy %q", path, csp)
+		}
+	}
+}
