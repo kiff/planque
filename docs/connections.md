@@ -593,7 +593,14 @@ holds opens nothing: each call is refused before a browser starts
 starting.
 
 Paying is a setting of its own: the hosted browser pays (`browse_pay`) only
-with `PLANQUE_BROWSER_PAY=on`. Unset, it opens, reads, fills and reads a
+with `PLANQUE_BROWSER_PAY=on`, and only at the shops
+`PLANQUE_BROWSER_PAY_SITES` lists (host names, each with its subdomains, never
+a suffix many sites share nor a hosted-shop platform such as myshopify.com; a
+list holding a name like that, or a malformed one, pays nowhere at all, said
+once in planque's log, and every other browsing goes on): test merchants, such as the fake shop. Any other
+shop is refused before a browser starts (`pay_off`, nothing clicked), and so is
+a checkout that lands on one after a redirect. Unset, it pays nowhere, so
+paying on means paying in test until a real shop is listed on purpose. Unset, it opens, reads, fills and reads a
 checkout, but `browse_pay` isn't offered, a grant that asks for it is
 refused, and a call to it is refused before any browser starts (`pay_off`),
 whatever the owner approved. A click that would pay is refused by

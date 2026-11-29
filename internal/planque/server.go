@@ -211,6 +211,12 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// BrowserPaySites are the only shops the hosted browser pays at
+	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
+	// each a host with its subdomains. Empty, it pays nowhere, even with
+	// BrowserPay on: paying on means paying in test until a real shop is
+	// listed on purpose.
+	BrowserPaySites []string
 	// ProofTestTenants are the accounts a robot test user runs
 	// (PLANQUE_PROOF_TEST_TENANTS, test_tenants.go): they take no live
 	// Stripe key, and none of their tafs pays (browse_pay).

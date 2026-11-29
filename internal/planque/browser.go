@@ -615,6 +615,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if tool.Tool == browsePay && !chromeGrant(g) && !s.BrowserPay {
 		return OpNotSent, browserRefusal(CodePayOff, "paying in the hosted browser is off: nothing was paid", false)
 	}
+	// It pays only at a listed test shop (PLANQUE_BROWSER_PAY_SITES), before
+	// any browser starts: any other shop, however the grant reads, is refused.
+	if tool.Tool == browsePay && !chromeGrant(g) && !s.paysAt(a.URL) {
+		return OpNotSent, browserRefusal(CodePayOff, "the hosted browser pays only at the test shops listed for it, and this isn't one: nothing was paid", false)
+	}
 	// The sites an ask is held to now, at each use too.
 	if why := grantSitesRefusal(g); why != "" {
 		return OpNotSent, browserRefusal(CodeSitesUnsafe, why, false)
@@ -1092,6 +1097,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
+	}
+	// The page it landed on, too: a test shop that redirects to a real one
+	// pays nothing there.
+	if !s.paysAt(page.URL) {
+		return OpNotSent, browserRefusal(CodePayOff, "the checkout redirected to a shop the hosted browser doesn't pay at: nothing was paid", false)
 	}
 	co := page.Checkout
 	if co != nil {

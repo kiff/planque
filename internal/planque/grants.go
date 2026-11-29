@@ -388,7 +388,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "a browser grant takes agent, tools and browser {sites, currency}: its profile is planque's")
 			return
 		}
-		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.BrowserPay)
+		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.browserPays())
 		if msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
 			return
@@ -4152,7 +4152,7 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 	// drafts no payment rules a browser that can't pay would never use.
 	// Nothing about it while it isn't offered.
 	if s.browserOnFor(tenant) {
-		answer["browser"] = map[string]bool{"pay": s.BrowserPay}
+		answer["browser"] = map[string]bool{"pay": s.browserPays()}
 	}
 	writeJSON(w, http.StatusOK, answer)
 }
