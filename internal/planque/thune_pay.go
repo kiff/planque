@@ -182,7 +182,12 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) string {
 		return "planque couldn't read the case's card: nothing was paid"
 	case subtle.ConstantTimeCompare([]byte(card.Card), []byte(pa.CardID)) != 1 || card.Tenant != pa.Lease.Tenant || card.Case != pa.Lease.Case || card.Version != pa.Lease.Version:
 		return "the purchase's card isn't the one planque made for this case: nothing was paid"
-	case !card.Ends.IsZero() && s.now().After(card.Ends):
+	// A record with no window never passes: issuing always writes the case's
+	// own (issuing.Case.Check refuses a case without one), so none means the
+	// record isn't one planque wrote as it should, and it fails closed.
+	case card.Ends.IsZero():
+		return "the case's card has no window: nothing was paid"
+	case s.now().After(card.Ends):
 		return "the case's card is past its window: nothing was paid"
 	}
 	return ""

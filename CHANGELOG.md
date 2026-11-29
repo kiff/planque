@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A purchase's card with no window pays nothing.** The card check skipped its window when the case's card record had none, so such a record would have let a pay start. Issuing always writes the case's own window, so this needed a record planque didn't write that way; it now fails closed ("the case's card has no window: nothing was paid").
+
 - **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open`, `browse_read` and `browse_checkout` as "reads only", but each of them opens its page first, on either driver, and opening a page sends requests a site acts on. They now say "opens pages; it fills in and sends nothing itself", in every language. A grant approved before keeps its own text. The browser tools' titles are also in every language now (`TitleOpen` … `TitleHandResult`), ready for planque to word them itself.
 
 - **A purchase pays only with the card planque made for its case.** `browse_pay` with `purchase` took the card id the call named. Now the card must be the single-use card `issue_card` made for the lease's case version (its record by account, case and version), within its case's window; any other card, one for another case or version, or none, is refused before anything is armed or started.

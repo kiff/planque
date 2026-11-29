@@ -308,6 +308,14 @@ func TestPurchasePay(t *testing.T) {
 			}
 			return approved, purchase(), u
 		},
+		// A record with no window fails closed, never as "no window to pass".
+		"the card with no window": func(s *Server) (permit.Permit, *purchaseArg, string) {
+			card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Made: now.Add(-time.Hour)}
+			if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			return approved, purchase(), u
+		},
 		"the card past its window": func(s *Server) (permit.Permit, *purchaseArg, string) {
 			card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(-time.Minute), Made: now.Add(-time.Hour)}
 			if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
