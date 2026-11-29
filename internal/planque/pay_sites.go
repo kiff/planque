@@ -62,12 +62,14 @@ func BrowserPaySitesFrom(v string) ([]string, error) {
 		if err := browser.CheckSite(site); err != nil {
 			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + err.Error())
 		}
+		// A host shared by path: anyone's content under one host name. The list
+		// catches the common ones, not every such host: whoever sets the list
+		// still checks that each entry is a shop's own host.
+		if pathShared(site) {
+			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " serves anyone's content under its paths (a bucket, a repository, a document, a provider's checkout), and a pay site is matched by host alone: list a shop's own host (planque refuses the common shared hosts, not all of them)")
+		}
 		// A shop's own name, never a suffix many shops share: the list takes
 		// each name's subdomains too.
-		// A host shared by path: anyone's content under one host name.
-		if pathShared(site) {
-			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " serves anyone's content under its paths (a bucket, a repository, a document), and a pay site is matched by host alone: list a shop's own host")
-		}
 		if !strings.Contains(site, ".") || isPublicSuffix(site) || sharedShopHost(site) || slices.Contains(sharedCloudHosts, site) {
 			return nil, errors.New("PLANQUE_BROWSER_PAY_SITES: " + site + " is a suffix many sites share, not one shop's name")
 		}
@@ -99,7 +101,8 @@ var sharedCloudHosts = []string{"on.aws", "googleusercontent.com", "cloudfunctio
 // bucket, repository, document or payment provider's checkout is
 // <host>/<owner>/…, and a pay site is matched by its host alone, so listing
 // one would pay on a checkout anyone puts there. Neither they nor their
-// subdomains are one shop's name.
+// subdomains are one shop's name. It holds the common ones, not every such
+// host: a deny-list can't, so the list's operator still checks each entry.
 var pathSharedHosts = []string{"storage.googleapis.com", "storage.cloud.google.com", "raw.githubusercontent.com", "gist.githubusercontent.com",
 	"objects.githubusercontent.com", "media.githubusercontent.com", "github.com", "gitlab.com", "bitbucket.org", "codeberg.org",
 	"docs.google.com", "drive.google.com", "sites.google.com", "dropbox.com", "dl.dropboxusercontent.com", "s3.amazonaws.com",
@@ -108,7 +111,11 @@ var pathSharedHosts = []string{"storage.googleapis.com", "storage.cloud.google.c
 	// <host>/<merchant's session>, so listing one would pay on any merchant's. A shop is never a provider's own
 	// domain, so the provider's domain goes whole, its checkout hosts with it (checkout.stripe.com, buy.stripe.com).
 	"stripe.com", "paypal.com", "paypal.me", "shopify.com", "square.link", "sumup.com", "pay.google.com",
-	"klarna.com", "mollie.com", "adyen.com"}
+	"klarna.com", "mollie.com", "adyen.com",
+	// Anyone's page, script, file or package under one host: web apps, archives, content by hash, package CDNs,
+	// published notes and shared drives.
+	"script.google.com", "drive.usercontent.google.com", "web.archive.org", "ipfs.io", "dweb.link", "arweave.net",
+	"unpkg.com", "cdn.jsdelivr.net", "notion.so", "onedrive.live.com", "app.box.com", "sourceforge.net", "codepen.io"}
 
 // pathShared says site is a path-shared host or under one.
 func pathShared(site string) bool {

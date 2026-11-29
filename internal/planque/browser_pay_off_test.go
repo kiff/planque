@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 )
 
@@ -111,8 +112,8 @@ func TestAPaySiteIsNeverAHostSharedByPath(t *testing.T) {
 	for _, h := range pathSharedHosts {
 		for _, site := range []string{h, "x." + h} {
 			_, err := BrowserPaySitesFrom("shop.example, " + site)
-			if h == "s3.amazonaws.com" || site == "blob.core.windows.net" {
-				// Refused earlier: a name under amazonaws.com, and a public suffix.
+			if h == "s3.amazonaws.com" || browser.PublicSuffix(site) {
+				// Refused earlier: a name under amazonaws.com, or a public suffix itself.
 				if err == nil {
 					t.Errorf("%s was taken", site)
 				}
@@ -129,7 +130,11 @@ func TestAPaySiteIsNeverAHostSharedByPath(t *testing.T) {
 		// Payment providers' hosted checkouts and links: any merchant's checkout there.
 		"checkout.stripe.com", "buy.stripe.com", "stripe.com", "www.paypal.com", "paypal.com", "paypal.me",
 		"checkout.shopify.com", "pay.shopify.com", "shopify.com", "square.link", "pay.sumup.com", "pay.google.com",
-		"pay.klarna.com", "pay.mollie.com", "checkoutshopper-live.adyen.com", "checkout.square.site"} {
+		"pay.klarna.com", "pay.mollie.com", "checkoutshopper-live.adyen.com", "checkout.square.site",
+		// Anyone's web app, archived page, content by hash, package file, note or shared file.
+		"script.google.com", "web.archive.org", "ipfs.io", "dweb.link", "arweave.net", "unpkg.com", "cdn.jsdelivr.net",
+		"notion.so", "drive.usercontent.google.com", "onedrive.live.com", "app.box.com", "sourceforge.net", "codepen.io",
+		"x.ipfs.io", "www.notion.so"} {
 		if _, err := BrowserPaySitesFrom(site); err == nil {
 			t.Errorf("%s was taken", site)
 		}
