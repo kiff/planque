@@ -286,8 +286,21 @@ func TestACardNumberInAURLIsNeverSent(t *testing.T) {
 		t.Fatalf("start: %d %v", st, out)
 	}
 	viewURL := out["view"].(string)
-	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopSearch + "?q=4242+4242+4242+4242"}); st != 409 || !strings.Contains(string(raw), "card number") {
-		t.Fatalf("a card number in a URL: %d %s", st, raw)
+	for _, q := range []string{
+		"?q=4242+4242+4242+4242",
+		// A stray or invalid escape elsewhere never skips the check.
+		"?q=4242+4242+4242+4242&x=100%",
+		"?q=4242%204242%204242%204242&x=%zz",
+		"?q=4242%2D4242%2D4242%2D4242&x=%",
+		"?q=4242%2d4242%2d4242%2d4242%",
+	} {
+		if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopSearch + q}); st != 409 || !strings.Contains(string(raw), "card number") {
+			t.Fatalf("a card number in a URL (%s): %d %s", q, st, raw)
+		}
+	}
+	// An ordinary search with a stray % still goes.
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopSearch + "?q=100%25+cotton&x=50%"}); st != 200 {
+		t.Fatalf("an ordinary search: %d %s", st, raw)
 	}
 	if strings.Contains(mustJSONString(e.b.Inputs), "4242") {
 		t.Fatalf("the URL reached the browser: %s", mustJSONString(e.b.Inputs))

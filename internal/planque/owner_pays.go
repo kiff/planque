@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/url"
+	"strings"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/store"
@@ -59,16 +59,47 @@ func livePage(ctx context.Context, sess browser.Session) (browser.Page, bool) {
 	return p, true
 }
 
-// cardInURL says a URL holds a card number, as written or as its query
-// decodes it ("+" and "%20" are spaces there).
+// cardInURL says a URL holds a card number, as written or as a site would
+// decode it: "+" is a space, each valid %XX its byte, and anything else
+// (a stray "%") left as written, so one bad escape never skips the check.
 func cardInURL(raw string) bool {
 	if browser.MaskText(raw) != raw {
 		return true
 	}
-	if d, err := url.QueryUnescape(raw); err == nil && browser.MaskText(d) != d {
-		return true
+	d := lenientUnescape(raw)
+	return browser.MaskText(d) != d
+}
+
+// lenientUnescape decodes a URL as a query would be read, never failing:
+// "+" becomes a space, a valid %XX its byte, anything invalid stays as it is.
+func lenientUnescape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '+':
+			b.WriteByte(' ')
+		case c == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
+			b.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))
+			i += 2
+		default:
+			b.WriteByte(c)
+		}
 	}
-	return false
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhex(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	}
+	return c - 'A' + 10
 }
 
 // typedRefusal is why text the person typed in a live view isn't sent, or
