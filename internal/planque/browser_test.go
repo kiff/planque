@@ -44,6 +44,7 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	e.s.Browser, e.s.Evidence = be.b, be.ev
 	// These tests pay; paying off is tested on its own (browser_pay_off_test.go).
 	e.s.BrowserPay = true
+	e.s.BrowserPaySites = []string{"shop.example"}
 	return be
 }
 

@@ -48,9 +48,34 @@ func TestTheHostedBrowserPaysNothingWhilePayingIsOff(t *testing.T) {
 	if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sessions != sessions || !strings.Contains(out2, "nothing was paid") {
 		t.Fatalf("a pay, paying off: %s %v", out2, sc)
 	}
-	// Turned on, the same grant pays, once.
+	// Turned on with no test shop listed, it still pays nowhere: paying on
+	// means paying in test, at the shops listed for it.
 	e.s.BrowserPay = true
+	for _, sites := range [][]string{nil, {"other.example"}, {"myshop.example"}} {
+		e.s.BrowserPaySites = sites
+		out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+		if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sessions != sessions || !strings.Contains(out, "test shops") {
+			t.Fatalf("a pay at a shop not listed (%v): %s %v", sites, out, sc)
+		}
+	}
+	// Listed, the same grant pays, once.
+	e.s.BrowserPaySites = []string{"shop.example"}
 	if _, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != "" || len(e.b.Orders) != 1 {
 		t.Fatalf("a pay, paying on: %v", sc)
+	}
+}
+
+// The list reads host names only, and a malformed one stops planque.
+func TestBrowserPaySitesFrom(t *testing.T) {
+	if got, err := BrowserPaySitesFrom(" Shop.Example , fake-shop.example ,"); err != nil || len(got) != 2 || got[0] != "shop.example" || got[1] != "fake-shop.example" {
+		t.Fatalf("the list: %v %v", got, err)
+	}
+	if got, err := BrowserPaySitesFrom(""); err != nil || got != nil {
+		t.Fatalf("unset: %v %v", got, err)
+	}
+	for _, bad := range []string{"https://shop.example", "shop.example/checkout", "shop.example:443", "example", "co.uk", "fr"} {
+		if _, err := BrowserPaySitesFrom(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
 	}
 }

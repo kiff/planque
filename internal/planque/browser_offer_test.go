@@ -115,6 +115,7 @@ func TestTheConnectionsSayWhetherTheHostedBrowserPays(t *testing.T) {
 		t.Errorf("paying off: %v", read()["browser"])
 	}
 	e.s.BrowserPay = true
+	e.s.BrowserPaySites = []string{"shop.example"}
 	if b, _ := read()["browser"].(map[string]any); b == nil || b["pay"] != true {
 		t.Errorf("paying on: %v", read()["browser"])
 	}
