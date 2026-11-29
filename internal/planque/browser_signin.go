@@ -319,7 +319,10 @@ func (s *Server) browserViewFrame(w http.ResponseWriter, r *http.Request) {
 	// sealed sign-ins go now, and Done will keep nothing (owner_pays.go).
 	if rec.Hand == "" && !rec.Paid {
 		if page, ok := livePage(r.Context(), sess); ok && browser.Payment(page) {
-			s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL))
+			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
+				writeErr(w, http.StatusNotFound, whyViewEnded)
+				return
+			}
 		}
 	}
 	jpeg, err := sess.Frame(r.Context())
@@ -368,7 +371,10 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 	if in.Kind == "type" || rec.Hand == "" {
 		page, read := livePage(r.Context(), sess)
 		if rec.Hand == "" && read && browser.Payment(page) {
-			s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL))
+			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
+				writeErr(w, http.StatusNotFound, whyViewEnded)
+				return
+			}
 		}
 		if in.Kind == "type" {
 			if why := typedRefusal(page, read, in.Text); why != "" {

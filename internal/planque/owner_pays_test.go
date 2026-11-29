@@ -3,12 +3,14 @@ package planque
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
 )
 
 // signedInView is the owner's own view, signed in at the shop and that
@@ -208,5 +210,42 @@ func TestATafsHandOverStillEndsOnAPaymentPage(t *testing.T) {
 	// the owner's own view forgets it.
 	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); !ok {
 		t.Fatal("a taf's hand-over forgot the grant's sign-in")
+	}
+}
+
+// paidFailKV refuses every write that marks an owner's view paid.
+type paidFailKV struct{ store.KV }
+
+func (k paidFailKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, "BROWSER_SIGNIN#") && strings.Contains(string(it.Doc), `"paid":true`) {
+		return errors.New("synthetic write failure")
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// 5. A payment page that can't be recorded on the view ends it at once,
+// nothing kept: no Done could seal the shop's session afterwards.
+func TestAnOwnersViewWhosePaymentCantBeRecordedEnds(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	e.s.KV = paidFailKV{e.s.KV}
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	if st, _, raw := e.view("POST", viewURL+"/frame", nil); st != 404 || !strings.Contains(string(raw), "nothing was kept") {
+		t.Fatalf("the frame after an unrecorded payment page: %d %s", st, raw)
+	}
+	if st, _, _ := e.view("POST", viewURL+"/done", nil); st != 404 {
+		t.Fatalf("Done after the view ended: %d", st)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("the shop's session was kept")
+	}
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("the taf's next call: %v", sc)
+	}
+	if last := e.b.States[len(e.b.States)-1]; strings.Contains(string(last), "signed-in") {
+		t.Fatalf("the next session started signed in: %s", last)
 	}
 }

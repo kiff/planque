@@ -70,26 +70,47 @@ func typedRefusal(page browser.Page, read bool, text string) string {
 // ownerViewPays marks the owner's own view as having reached a page that
 // takes a payment, the first time it does: the record says so (Done then
 // seals nothing), and the grant's sealed sign-ins are deleted now, so
-// nothing of the shop's session survives the view however it ends. It
-// reports whether this call was the first.
-func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord, site string) bool {
+// nothing of the shop's session survives the view however it ends. A mark
+// that can't be written ends the view at once with nothing kept, rather
+// than leave a Done that would seal the shop's session; ended says so.
+func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord, site string) (ended bool) {
 	if rec.Hand != "" || rec.Paid {
 		return false
 	}
-	first := false
-	var cur signInRecord
-	if it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur); err == nil && cur.Session == rec.Session && !cur.Paid {
+	s.forgetSignIns(ctx, g, site)
+	marked, first := false, false
+	for attempt := 0; attempt < 3 && !marked; attempt++ {
+		var cur signInRecord
+		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur)
+		if err != nil || cur.Session != rec.Session {
+			break // the view is gone or replaced: nothing of it is sealed
+		}
+		if cur.Paid {
+			marked = true
+			break
+		}
 		cur.Paid = true
-		first = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, cur, store.Cond{Ver: &it.Ver}) == nil
+		if putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, cur, store.Cond{Ver: &it.Ver}) == nil {
+			marked, first = true, true
+		}
 	}
 	rec.Paid = true
-	s.forgetSignIns(ctx, g, site)
+	if !marked {
+		s.dropSignIn(ctx, g)
+		s.log().WarnContext(ctx, "the owner's view ended: a payment page couldn't be marked", slog.String("grant", g.ID), slog.String("site", site))
+		g.event(s.now(), "the owner's view at "+site+" ended at a page that takes a payment, since planque couldn't record it; nothing from it was kept")
+		_ = s.saveGrant(ctx, g)
+		return true
+	}
 	if first {
 		g.event(s.now(), "the owner's view reached a page that takes a payment at "+site+": the connection's saved sign-ins were deleted, and nothing from this view will be kept")
 		_ = s.saveGrant(ctx, g)
 	}
-	return first
+	return false
 }
+
+// whyViewEnded answers a view ended by ownerViewPays.
+const whyViewEnded = "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
 
 // forgetSignIns deletes the grant's sealed sign-ins after a page that takes
 // a payment, and says so in the log: the read-back that the shop's session
