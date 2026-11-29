@@ -176,7 +176,7 @@ func (s *session) agentOnly(m cdpMessage) {
 	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), robotsWait+s.agent.gap(time.Hour)+5*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), s.pauseDeadline())
 	defer cancel()
 	s.goOn(ctx, m.SessionID, p)
 }
@@ -351,4 +351,17 @@ func (s *session) agentMost() time.Duration {
 		return MaxCrawlDelay
 	}
 	return s.agent.most()
+}
+
+// pauseDeadline is how long a paused request may wait for robots.txt and
+// the site's spacing: the running call's deadline, so a pause the call
+// can't wait out is answered at once (robotsBusy with its seconds), never
+// waited past the call; with no call running (a page's own late request),
+// robots.txt's read plus the longest honoured spacing.
+func (s *session) pauseDeadline() time.Time {
+	d := time.Now().Add(robotsWait + s.agentMost() + 5*time.Second)
+	if until := s.callUntil.Load(); until > 0 && time.Unix(0, until).Before(d) {
+		d = time.Unix(0, until)
+	}
+	return d
 }
