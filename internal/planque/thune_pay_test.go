@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/store"
 )
@@ -144,5 +145,60 @@ func TestECSRunnerSendsTheIDAlone(t *testing.T) {
 		if strings.Contains(body, never) {
 			t.Errorf("RunTask carries %q: %s", never, body)
 		}
+	}
+}
+
+// event is a function URL request for path, signed by caller when one is
+// given (an AWS_IAM URL), as the Lambda adapter receives it.
+func event(path, body, caller string, headers map[string]string) lambda.Event {
+	var e lambda.Event
+	e.RawPath, e.Body, e.Headers = path, body, headers
+	e.RequestContext.DomainName = "planque.example"
+	e.RequestContext.HTTP.Method = "POST"
+	e.RequestContext.Authorizer.IAM.UserARN = caller
+	return e
+}
+
+const payRole = "arn:aws:iam::123456789012:role/planque-pay-task"
+
+// The pay task's routes: no IAM caller (the public URL) is 404, a header
+// claiming one gets nothing, another role is 403, and planque-pay's role
+// claims once, then 410.
+func TestPayRoutesServeThePayRoleOnly(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	s.PayRole = payRole
+	h := s.Handler()
+	id, _ := s.mintAssignment(ctx, testAssignment())
+	body := `{"assignment":"` + id + `"}`
+	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
+	cases := []struct {
+		name    string
+		caller  string
+		headers map[string]string
+		want    int
+	}{
+		{"the public URL", "", nil, 404},
+		{"a forged header", "", map[string]string{"x-amzn-iam-caller": task, "x-iam-caller": task}, 404},
+		{"another role", "arn:aws:sts::123456789012:assumed-role/planque-lambda/x", nil, 403},
+		{"another account", "arn:aws:sts::999999999999:assumed-role/planque-pay-task/x", nil, 403},
+		{"a user, not the role", "arn:aws:iam::123456789012:user/planque-pay-task", nil, 403},
+		{"the pay role", task, nil, 200},
+		{"the pay role again", task, nil, 410},
+	}
+	for _, c := range cases {
+		res, err := lambda.Serve(ctx, h, event("/thune/pay/claim", body, c.caller, c.headers))
+		if err != nil || res.StatusCode != c.want {
+			t.Errorf("%s: %d, %v; want %d", c.name, res.StatusCode, err, c.want)
+		}
+		if c.want == 200 && (!strings.Contains(res.Body, `"token"`) || !strings.Contains(res.Body, `"ic_1"`)) {
+			t.Errorf("%s: the claim's answer: %s", c.name, res.Body)
+		}
+	}
+	// With no pay role configured, the route refuses everyone.
+	s.PayRole = ""
+	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", body, task, nil)); res.StatusCode != 403 {
+		t.Errorf("no pay role: %d, want 403", res.StatusCode)
 	}
 }

@@ -43,6 +43,14 @@ type Event struct {
 			Method   string `json:"method"`
 			SourceIP string `json:"sourceIp"`
 		} `json:"http"`
+		// Authorizer.IAM is set by a function URL with AWS_IAM auth: the
+		// signed caller, which AWS checked before the call reached here. A
+		// public (NONE) URL's request has none.
+		Authorizer struct {
+			IAM struct {
+				UserARN string `json:"userArn"`
+			} `json:"iam"`
+		} `json:"authorizer"`
 	} `json:"requestContext"`
 }
 
@@ -68,6 +76,11 @@ func Serve(ctx context.Context, h http.Handler, e Event) (Response, error) {
 	u := "https://" + e.RequestContext.DomainName + e.RawPath
 	if e.RawQueryString != "" {
 		u += "?" + e.RawQueryString
+	}
+	// The IAM caller goes to handlers in the request's context, never as a
+	// header: a header is anyone's to send.
+	if arn := e.RequestContext.Authorizer.IAM.UserARN; arn != "" {
+		ctx = context.WithValue(ctx, iamCallerKey{}, arn)
 	}
 	req, err := http.NewRequestWithContext(ctx, e.RequestContext.HTTP.Method, u, bytes.NewReader(body))
 	if err != nil {
@@ -188,4 +201,13 @@ func post(hc *http.Client, u string, b []byte) {
 	if err == nil {
 		resp.Body.Close()
 	}
+}
+
+type iamCallerKey struct{}
+
+// IAMCaller is the IAM ARN that signed the request, when it came through a
+// function URL with AWS_IAM auth; "" otherwise (a public URL, a local run).
+func IAMCaller(ctx context.Context) string {
+	arn, _ := ctx.Value(iamCallerKey{}).(string)
+	return arn
 }

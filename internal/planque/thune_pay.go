@@ -6,9 +6,14 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/store"
 )
@@ -242,4 +247,92 @@ func (r *ECSRunner) Run(ctx context.Context, assignment string) error {
 		return errors.New("planque-pay: " + why)
 	}
 	return nil
+}
+
+// The pay task's two routes, on planque's AWS_IAM function URL only: the
+// task fetches its assignment, then reports its result. Both check the
+// signed caller themselves, whatever URL the call came through: no IAM
+// caller (the public URL) is a 404, any role but planque-pay's a 403.
+
+// payCaller is the task's identity when the signed caller is planque-pay's
+// task role (PayRole, the role's ARN), any session; "" otherwise.
+func (s *Server) payCaller(r *http.Request) (string, int) {
+	caller := lambda.IAMCaller(r.Context())
+	if caller == "" {
+		return "", http.StatusNotFound
+	}
+	if s.PayRole == "" || !assumedRoleOf(caller, s.PayRole) {
+		return "", http.StatusForbidden
+	}
+	return caller, 0
+}
+
+// assumedRoleOf says whether caller, an STS assumed-role ARN
+// (arn:aws:sts::ACCOUNT:assumed-role/NAME/SESSION), is a session of role
+// (arn:aws:iam::ACCOUNT:role/NAME): the same account and the exact name.
+func assumedRoleOf(caller, role string) bool {
+	rest, ok := strings.CutPrefix(role, "arn:aws:iam::")
+	if !ok {
+		return false
+	}
+	account, name, ok := strings.Cut(rest, ":role/")
+	if !ok || account == "" || name == "" || strings.Contains(name, "/") {
+		return false
+	}
+	session, ok := strings.CutPrefix(caller, "arn:aws:sts::"+account+":assumed-role/"+name+"/")
+	return ok && session != "" && !strings.Contains(session, "/")
+}
+
+func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
+	task, status := s.payCaller(r)
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	var in struct {
+		Assignment string `json:"assignment"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
+		http.Error(w, "the body is {assignment}", http.StatusBadRequest)
+		return
+	}
+	a, token, err := s.claimAssignment(r.Context(), in.Assignment, task)
+	if errors.Is(err, ErrAssignmentGone) {
+		s.log().WarnContext(r.Context(), "pay: assignment refused", slog.String("task", task))
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	} else if err != nil {
+		http.Error(w, "the assignment couldn't be read", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignment": a, "token": token})
+}
+
+func (s *Server) payReport(w http.ResponseWriter, r *http.Request) {
+	task, status := s.payCaller(r)
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	var in struct {
+		Assignment string           `json:"assignment"`
+		Token      string           `json:"token"`
+		Result     payjob.PayResult `json:"result"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
+		http.Error(w, "the body is {assignment, token, result}", http.StatusBadRequest)
+		return
+	}
+	switch err := s.reportPay(r.Context(), in.Assignment, task, in.Token, in.Result); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, ErrAssignmentGone):
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+	case errors.Is(err, ErrReportToken):
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	case errors.Is(err, ErrPayOutcome):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		http.Error(w, "the result couldn't be kept", http.StatusServiceUnavailable)
+	}
 }

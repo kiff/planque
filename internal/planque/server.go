@@ -74,6 +74,11 @@ type Server struct {
 	MCP      *mcp.Client
 	// REST reaches an API-key grant's vendor (kiff/planque#64).
 	REST *rest.Client
+	// PayRole is planque-pay's task role ARN: the only caller the pay task's
+	// routes serve. Empty, they refuse everyone.
+	PayRole string
+	// Pay starts planque-pay's task for an assignment; nil, no payment runs.
+	Pay PayRunner
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in
 	// test mode only (thune_cards.go); nil, no card is made.
 	Issuing *issuing.Client
@@ -305,6 +310,10 @@ func (s *Server) Handler() http.Handler {
 	// The apps that connect today, the way a check ran them (proved.json), for
 	// readers with no account: kiff.dev's apps list. Public, reviewed data only.
 	mux.HandleFunc("GET /v1/proved", s.servePublicProofs)
+	// planque-pay's task (thune_pay.go): its IAM-signed caller is checked in
+	// the handlers, so through the public URL these answer 404.
+	mux.HandleFunc("POST /thune/pay/claim", s.payClaim)
+	mux.HandleFunc("POST /thune/pay/report", s.payReport)
 	mux.HandleFunc("POST /v1/sweep", s.sweep)
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).
