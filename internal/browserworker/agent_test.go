@@ -263,7 +263,7 @@ func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
 	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
 	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
 	u, _ := url.Parse("https://shop.example/a")
-	h := &hostRobots{rules: robotsRules{delay: 5 * time.Second}, last: time.Now(), read: time.Now()}
+	h := &hostRobots{sem: make(chan struct{}, 1), rules: robotsRules{delay: 5 * time.Second}, last: time.Now(), read: time.Now()}
 	s.robots = map[string]*hostRobots{"shop.example": h}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -284,7 +284,7 @@ func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
 	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
 	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
 	u, _ := url.Parse("https://shop.example/a")
-	h := &hostRobots{rules: robotsRules{delay: 45 * time.Second}, last: time.Now(), read: time.Now()}
+	h := &hostRobots{sem: make(chan struct{}, 1), rules: robotsRules{delay: 45 * time.Second}, last: time.Now(), read: time.Now()}
 	s.robots = map[string]*hostRobots{"shop.example": h}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -411,5 +411,76 @@ func TestAClickOntoAPausedPageIsAPacedError(t *testing.T) {
 	var paced *browser.PacedError
 	if !errors.As(err, &paced) || paced.RetryAfter < 3 || paced.RetryAfter > 5 {
 		t.Fatalf("a click onto a paused page: %v, want a PacedError of about 5 s", err)
+	}
+}
+
+// A call that ends while a slow robots.txt is being read doesn't close the
+// site to the calls after it: robots.txt is read on its own time, so the
+// next session, with time to spare, finds it read and opens its page.
+func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
+	w, _ := agentWorker(t)
+	s := agentShop(t, "User-agent: *\nAllow: /\n")
+	s.RobotsDelay = 3 * time.Second
+	ctx := context.Background()
+	start := func() browser.Session {
+		sess, err := w.Start(ctx, startFor(s.Server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = sess.Close(ctx) })
+		return sess
+	}
+	// Long enough for the page's request to start the read, too short for
+	// the read to finish.
+	short, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	_, _ = start().Open(short, s.URL+"/item/pen")
+	if len(s.Seen("/robots.txt")) != 1 {
+		t.Fatal("the first call ended before robots.txt was asked for: nothing was read mid-call")
+	}
+	time.Sleep(2500 * time.Millisecond) // the read finishes on its own time
+	if _, err := start().Open(ctx, s.URL+"/cart"); err != nil {
+		t.Fatalf("the next session after a call ended mid-read: %v", err)
+	}
+	if n := len(s.Seen("/robots.txt")); n != 1 {
+		t.Fatalf("robots.txt read %d times", n)
+	}
+}
+
+// A call waiting behind another on the same site keeps its own deadline:
+// the first takes its slot and waits outside the host's lock, so a second
+// whose slot lies past its deadline is answered busy at once with its
+// seconds, not after the first's wait.
+func TestACallBehindAnotherKeepsItsOwnDeadline(t *testing.T) {
+	w, _ := agentWorker(t)
+	s := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 3\n")
+	ctx := context.Background()
+	start := func() browser.Session {
+		sess, err := w.Start(ctx, startFor(s.Server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = sess.Close(ctx) })
+		return sess
+	}
+	if _, err := start().Open(ctx, s.URL+"/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan error, 1)
+	go func() { _, err := start().Open(ctx, s.URL+"/cart"); waiting <- err }() // takes the next slot, about 3 s on
+	time.Sleep(500 * time.Millisecond)
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	began := time.Now()
+	_, err := start().Open(short, s.URL+"/login")
+	var paced *browser.PacedError
+	if !errors.As(err, &paced) || paced.RetryAfter < 4 {
+		t.Fatalf("a call behind another, past its deadline: %v, want a PacedError of about 5 s", err)
+	}
+	if took := time.Since(began); took > 1500*time.Millisecond {
+		t.Fatalf("it answered after %s, held behind the other call", took)
+	}
+	if err := <-waiting; err != nil {
+		t.Fatalf("the waiting call: %v", err)
 	}
 }

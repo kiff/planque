@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/webbotauth"
@@ -204,11 +203,14 @@ const robotsWait = 5 * time.Second
 
 // hostRobots is one host's robots.txt and when a page was last opened on
 // it, kept by the worker for every session (planque starts a session per
-// call, so a session's own would space nothing between calls). mu guards
-// it all, and is held while robots.txt is read and while a page waits for
-// the host's spacing, so pages on one host go one after another.
+// call, so a session's own would space nothing between calls). sem guards
+// it all: it's taken with the call's deadline (a call that can't get it in
+// time is busy, not late), held while robots.txt is read and while a page's
+// slot is reserved, and let go before the page waits for its slot, so pages
+// on one host go one after another without one call holding up another's
+// answer.
 type hostRobots struct {
-	mu    sync.Mutex
+	sem   chan struct{}
 	rules robotsRules
 	// none: the host's robots.txt couldn't be reached (a 5xx, or no
 	// answer): every page is disallowed until it's read again (RFC 9309
@@ -240,7 +242,7 @@ func (s *session) hostFor(host string) *hostRobots {
 	}
 	h := (*m)[host]
 	if h == nil {
-		h = &hostRobots{}
+		h = &hostRobots{sem: make(chan struct{}, 1)}
 		(*m)[host] = h
 	}
 	return h
@@ -264,14 +266,29 @@ const (
 // since the last page opened there by any session of this worker.
 func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 	h := s.hostFor(webbotauth.Authority(u.Scheme, u.Host))
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	select {
+	case h.sem <- struct{}{}:
+	case <-ctx.Done():
+		s.paceWait.Store(1)
+		return robotsBusy
+	}
+	held := true
+	release := func() {
+		if held {
+			<-h.sem
+			held = false
+		}
+	}
+	defer release()
 	keep := robotsKept
 	if h.none {
 		keep = robotsRetry
 	}
 	if h.read.IsZero() || time.Since(h.read) > keep {
-		h.rules, h.none = s.fetchRobots(ctx, u)
+		// robots.txt is read on its own time, not the call's: a call that
+		// ends mid-read mustn't leave every later call refused (as "couldn't
+		// be read") for robotsRetry.
+		h.rules, h.none = s.fetchRobots(context.WithoutCancel(ctx), u)
 		h.read = time.Now()
 	}
 	path := u.EscapedPath()
@@ -287,13 +304,21 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 	if h.rules.delay > s.agent.most() {
 		return robotsClosed
 	}
-	if wait := time.Until(h.last.Add(s.agent.gap(h.rules.delay))); !h.last.IsZero() && wait > 0 {
-		// A pause the call can't wait out is answered at once with its length,
-		// for the taf to wait and open the page again.
-		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
-			s.paceWait.Store(int64((wait + time.Second - 1) / time.Second))
-			return robotsBusy
-		}
+	// The page's slot: the host's spacing after the last one reserved.
+	slot := time.Now()
+	if next := h.last.Add(s.agent.gap(h.rules.delay)); !h.last.IsZero() && next.After(slot) {
+		slot = next
+	}
+	wait := time.Until(slot)
+	// A pause the call can't wait out is answered at once with its length,
+	// for the taf to wait and open the page again; the slot stays free.
+	if deadline, ok := ctx.Deadline(); ok && wait > 0 && time.Until(deadline) < wait {
+		s.paceWait.Store(int64((wait + time.Second - 1) / time.Second))
+		return robotsBusy
+	}
+	h.last = slot
+	release()
+	if wait > 0 {
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -301,7 +326,6 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 			return robotsBusy
 		}
 	}
-	h.last = time.Now()
 	return robotsGo
 }
 
