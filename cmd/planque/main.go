@@ -110,7 +110,6 @@ import (
 	"github.com/kiff/planque/internal/secretstore"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
-	"github.com/kiff/planque/internal/webbotauth"
 	"github.com/kiff/planque/internal/wsapi"
 )
 
@@ -352,12 +351,6 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The hosted browser's agent identity (Web Bot Auth): planque serves its
-	// key directory; the worker signs with the same keys.
-	agent, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), os.Getenv("PLANQUE_AGENT_KEYS"))
-	if err != nil {
-		return nil, err
-	}
 	neverUse, err := planque.NeverUseFrom(os.Getenv("PLANQUE_NEVER_USE"))
 	if err != nil {
 		return nil, err
@@ -419,7 +412,6 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BrowserOffer:       browserOffer,
 		ChromeBuilds:       chromeBuilds,
 		ChromeOffer:        chromeOffer,
-		Agent:              agent,
 		ChromeScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_CHROME_SCREENSHOTS")) == "on",
 		// The hand-over's tools, offered to new Chrome connections only: on
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).

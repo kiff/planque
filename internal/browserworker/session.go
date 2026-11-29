@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -49,9 +48,6 @@ type Options struct {
 	Logger  *slog.Logger
 	// NavigateWait bounds how long a page may take to load.
 	NavigateWait time.Duration
-	// Agent, when set, signs each session's requests and says who the
-	// browser is (agent.go); nil, nothing is signed.
-	Agent *Agent
 }
 
 // Local is the worker in-process: planque's browser.Worker for tests, and
@@ -68,9 +64,6 @@ type Local struct {
 	mu   sync.Mutex
 	open map[string]*session
 	seq  int
-	// ua is the browser's own User-Agent, read once for an agent.
-	uaMu sync.Mutex
-	ua   string
 	// healthNoDocScript leaves out a health check's document script, for a
 	// test that proves the target and network layers hold by themselves.
 	healthNoDocScript bool
@@ -152,26 +145,13 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		l.forget(id)
 		return nil, err
 	}
-	var extra []string
-	ua := ""
-	if l.Agent != nil {
-		own, err := l.ownUserAgent(ctx, path)
-		if err != nil {
-			p.Close()
-			l.forget(id)
-			return nil, err
-		}
-		ua = l.Agent.userAgent(own)
-		extra = append(extra, "--user-agent="+ua)
-	}
-	c, err := launchIn(context.Background(), path, addr, l.AllowLocal, "", "planque-browser-", nil, extra...)
+	c, err := launch(context.Background(), path, addr, l.AllowLocal)
 	if err != nil {
 		p.Close()
 		l.forget(id)
 		return nil, err
 	}
-	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
-		agent: l.Agent, ua: ua}
+	s := &session{c: c, proxy: p, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites}
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
 			s.end()
@@ -214,15 +194,6 @@ type session struct {
 	assets []string
 	sites  []string
 	fetch  *assetFetch
-	// agent signs the session's requests (agent.go), ua is the User-Agent
-	// it launched with, and robots each host's robots.txt for the session.
-	agent         *Agent
-	ua            string
-	proxyAddr     string
-	robotsMu      sync.Mutex
-	robots        map[string]*hostRobots
-	robotsHTTP    *http.Client
-	robotsRefused atomic.Bool
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -304,12 +275,6 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 		if err := s.holdAssets(ctx); err != nil {
 			return err
 		}
-	} else if s.agent != nil {
-		// Every request is paused to be signed as it goes on (agent.go).
-		s.c.handle(s.agentOnly)
-		if err := s.c.call(ctx, s.sid, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil); err != nil {
-			return err
-		}
 	}
 	s.c.handle(s.armChild)
 	if err := s.c.call(ctx, s.sid, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil); err != nil {
@@ -376,9 +341,6 @@ func (s *session) armChild(m cdpMessage) {
 	if !s.health && len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
 		return
 	}
-	if !s.health && len(s.assets) == 0 && s.agent != nil && !s.agentTarget(ctx, p) {
-		return
-	}
 	armTarget(ctx, s.c, p, s.log())
 }
 
@@ -429,9 +391,6 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 		return browser.Page{}, err
 	}
 	if nav.ErrorText != "" {
-		if s.robotsRefused.Swap(false) {
-			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
-		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}
 	if err := s.settle(ctx); err != nil {
@@ -640,9 +599,6 @@ func (s *session) end() {
 	s.proxy.Close()
 	if s.fetch != nil {
 		s.fetch.close()
-	}
-	if s.robotsHTTP != nil {
-		s.robotsHTTP.CloseIdleConnections()
 	}
 	if s.owner != nil {
 		s.owner.forget(s.id)

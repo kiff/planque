@@ -13,12 +13,6 @@
 # build time, so a rebuild takes the newest Chromium security release (wanted
 # for a browser). The build prints that version, so a scan or a test names
 # the Chromium it checked.
-#
-# Real fonts, so a page renders as it does for a person: Noto for the
-# world's scripts (Arabic, Hebrew, Devanagari, Thai and the rest), its CJK
-# set, and colour emoji, beside Liberation. Without them those pages draw
-# boxes, a broken browser rather than a true one. Nothing else about the
-# browser is changed.
 
 FROM golang:1.26-trixie@sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa762cd886e75e018 AS build
 WORKDIR /src
@@ -28,7 +22,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/browserworker ./cmd/bro
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates tini \
+ && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation ca-certificates tini \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
  && chromium-headless-shell --version \

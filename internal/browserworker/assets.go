@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
-	"github.com/kiff/planque/internal/webbotauth"
 )
 
 // A site's page hosts (browser.Start.PageHosts): the hosts its pages load
@@ -96,8 +95,6 @@ const noServiceWorkerHere = `(() => {
 type assetFetch struct {
 	proxy  *Proxy
 	client *http.Client
-	// agent signs each fetch, as the browser's requests are signed.
-	agent *Agent
 	// slots bounds the fetches at once; waiting, those queued for a slot;
 	// spent, the bytes the session's fetches took.
 	slots   chan struct{}
@@ -135,7 +132,7 @@ func (s *session) startAssetFetch(l *Local) error {
 		// errors there too (launch).
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 	}
-	s.fetch = &assetFetch{proxy: p, agent: l.Agent, slots: make(chan struct{}, assetSlots), client: &http.Client{Transport: tr, Timeout: assetWait,
+	s.fetch = &assetFetch{proxy: p, slots: make(chan struct{}, assetSlots), client: &http.Client{Transport: tr, Timeout: assetWait,
 		// A redirect is followed only to a page host, never elsewhere.
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 3 || !slices.Contains(s.assets, strings.ToLower(r.URL.Hostname())) || r.URL.Scheme != "https" {
@@ -189,12 +186,6 @@ func (f *assetFetch) get(ctx context.Context, method, u string, headers map[stri
 			if strings.EqualFold(k, h) {
 				req.Header.Set(h, v)
 			}
-		}
-	}
-	// The worker's own fetch says who it is, as the browser's requests do.
-	if f.agent != nil {
-		for k, v := range f.agent.Signer.Request(webbotauth.Authority(req.URL.Scheme, req.URL.Host)) {
-			req.Header.Set(k, v)
 		}
 	}
 	res, err := f.client.Do(req)
@@ -268,7 +259,7 @@ func (s *session) assetsOnly(m cdpMessage) {
 		host, https = strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), u.Scheme == "https"
 	}
 	if !slices.Contains(s.assets, host) || listed(host, s.sites) {
-		s.goOn(ctx, m.SessionID, p)
+		_ = s.c.call(ctx, m.SessionID, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil)
 		return
 	}
 	fail := func(why string) {

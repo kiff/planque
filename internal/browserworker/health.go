@@ -80,20 +80,28 @@ func (l *Local) Health(ctx context.Context, check browser.HealthCheck) (browser.
 	return res, nil
 }
 
+// fetchPaused is the part of Fetch.requestPaused a health check reads.
+type fetchPaused struct {
+	RequestID string `json:"requestId"`
+	Request   struct {
+		Method string `json:"method"`
+	} `json:"request"`
+}
+
 // readOnly answers each request a health session's targets pause: a GET or
 // HEAD goes on; anything else is failed, never sent, and counted.
 func (s *session) readOnly(m cdpMessage) {
 	if m.Method != "Fetch.requestPaused" {
 		return
 	}
-	var p requestPaused
+	var p fetchPaused
 	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second+robotsWait)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if readOnlyMethod(p.Request.Method) {
-		s.goOn(ctx, m.SessionID, p)
+		_ = s.c.call(ctx, m.SessionID, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil)
 		return
 	}
 	s.blocked.Add(1)
