@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+
+	"github.com/kiff/planque/internal/cardfill"
 )
 
 // The test shop in HTML (kiff/planque#86): the pages the scripted Browser
@@ -27,6 +29,10 @@ type Shop struct {
 	// Exp is each paid order's expiry as received: "MM / YY", or the
 	// month and year fields joined by "/".
 	Exp []string
+	// TestCardsOnly, the deployed shop's setting: a card that isn't one of
+	// Stripe's published test numbers (cardfill's list) is declined, and
+	// nothing of it is kept.
+	TestCardsOnly bool
 }
 
 // NewShop serves the shop on loopback, plain http; NewTLSShop over TLS
@@ -41,6 +47,14 @@ func NewTLSShop() *Shop {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip}
 	s.Server = httptest.NewTLSServer(s.handler())
 	return s
+}
+
+// NewShopHandler is the shop's pages without a test server, for the fake
+// shop's command (internal/fakes/cmd/fakeshop): a test merchant served on its
+// own host, so the hosted browser has somewhere to pay in test mode.
+func NewShopHandler() (*Shop, http.Handler) {
+	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
+	return s, s.handler()
 }
 
 // defaultShip is the pay checkout's delivery address: the contract's test
@@ -156,7 +170,9 @@ func (s *Shop) handler() http.Handler {
 		if exp == "" && r.Form.Get("expm") != "" {
 			exp = r.Form.Get("expm") + "/" + r.Form.Get("expy")
 		}
-		if len(num) < 13 || exp == "" || r.Form.Get("cvc") == "" {
+		// The deployed shop takes Stripe's test numbers only: any other card
+		// is declined, and nothing of it is kept or written anywhere.
+		if len(num) < 13 || exp == "" || r.Form.Get("cvc") == "" || (s.TestCardsOnly && cardfill.Fillable(cardfill.Test, num) != nil) {
 			fmt.Fprint(w, page("Checkout", `<p>Your card was declined.</p><form method=post action=/pay/place><label>Card number <input name=cardnumber autocomplete=cc-number></label><button>Place order</button></form>`))
 			return
 		}
