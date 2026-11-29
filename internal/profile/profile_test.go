@@ -371,6 +371,15 @@ func TestOnlyACheckoutMayCheckAPaysAmount(t *testing.T) {
 	if _, err := Parse(pay("catalog", "browse_checkout", "read", "browse_pay")); err != nil {
 		t.Fatalf("a pay checked by a checkout that's a read, as before: %v", err)
 	}
+	// A grant's tools carry its four-letter mark: matched with exactly that.
+	marked := strings.NewReplacer(`"browse_checkout"`, `"browse_checkout_vqdf"`, `"browse_pay"`, `"browse_pay_vqdf"`).Replace(string(pay("catalog", "browse_checkout", "write", "browse_pay")))
+	if _, err := Parse([]byte(marked)); err != nil {
+		t.Fatalf("a marked pay checked by its marked checkout: %v", err)
+	}
+	longer := strings.NewReplacer(`"browse_checkout"`, `"browse_checkout_vqdfx"`).Replace(string(pay("catalog", "browse_checkout", "write", "browse_pay")))
+	if _, err := Parse([]byte(longer)); err == nil {
+		t.Error("a checkout with a longer mark checked a pay's amount")
+	}
 	for name, raw := range map[string][]byte{
 		"another write checks": pay("catalog", "browse_read", "write", "browse_pay"),
 		"another tool pays":    pay("catalog", "browse_checkout", "write", "pay_checkout"),
