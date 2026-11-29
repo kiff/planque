@@ -455,7 +455,7 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		return errors.New("only records_money or moves_money has an amount")
 	}
 	if a := o.Amount; a != nil {
-		if err := validateAmount(*a, byTool); err != nil {
+		if err := validateAmount(*a, byTool, checkoutChecks(p, o, a)); err != nil {
 			return err
 		}
 	}
@@ -595,7 +595,24 @@ func RecordURL(template, resource string) string {
 	return strings.ReplaceAll(template, RecordPlaceholder, url.PathEscape(resource))
 }
 
-func validateAmount(a Amount, byTool map[string]Operation) error {
+// checkoutChecks says a's read is the one write that may check an amount: a
+// browser's pay reading its amount from the checkout it pays (browse_pay from
+// browse_checkout, by those exact names), in a catalog profile, the checkout
+// opening pages (EffectOpensPages). Reading a checkout loads its page, so it's a
+// write; nothing else that writes may check an amount (KIFF's same exception).
+func checkoutChecks(p Profile, o Operation, a *Amount) bool {
+	if p.Source != "catalog" || o.Tool != "browse_pay" || a.Read == nil || a.Read.Tool != "browse_checkout" {
+		return false
+	}
+	for _, c := range p.Operations {
+		if c.Tool == "browse_checkout" {
+			return c.Kind == "write" && c.Effect == EffectOpensPages
+		}
+	}
+	return false
+}
+
+func validateAmount(a Amount, byTool map[string]Operation, checkout bool) error {
 	switch a.From {
 	case "argument":
 		if a.Arg == "" || a.Path != "" || a.Read != nil {
@@ -609,7 +626,11 @@ func validateAmount(a Amount, byTool map[string]Operation) error {
 		if a.Read == nil || a.Arg != "" || a.Path != "" {
 			return errors.New("an amount from a read names only its read")
 		}
-		if err := readOf(a.Read.Tool, a.Read.Args, byTool); err != nil {
+		check := readOf
+		if checkout {
+			check = argsOf
+		}
+		if err := check(a.Read.Tool, a.Read.Args, byTool); err != nil {
 			return fmt.Errorf("amount.read: %w", err)
 		}
 		if !pathExpr.MatchString(a.Read.Path) {
@@ -746,6 +767,15 @@ func readOf(tool string, args map[string]string, byTool map[string]Operation) er
 	}
 	if o.Kind != "read" {
 		return fmt.Errorf("%s is a write; only a read can check", tool)
+	}
+	return argsOf(tool, args, byTool)
+}
+
+// argsOf checks that tool is an operation of the same profile, and that its
+// argument references are well formed.
+func argsOf(tool string, args map[string]string, byTool map[string]Operation) error {
+	if _, ok := byTool[tool]; !ok {
+		return fmt.Errorf("%q isn't an operation of this profile", tool)
 	}
 	keys := make([]string, 0, len(args))
 	for k := range args {
