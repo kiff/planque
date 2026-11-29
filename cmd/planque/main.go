@@ -98,6 +98,7 @@ import (
 	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/egress"
+	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/mcp"
@@ -375,7 +376,30 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Thune's single-use cards (thune_cards.go), in test mode only: on with
+	// PLANQUE_ISSUING=test and a test cardholder, the key read once, at
+	// start, from planque's one secret (issuing_test_key), else from its own
+	// (PLANQUE_ISSUING_SECRET's "key"). A live key, or a key that can't be
+	// read, stops start-up: planque never runs believing it can make a card
+	// it can't.
+	cards, err := issuingFrom(os.Getenv("PLANQUE_ISSUING"), os.Getenv("PLANQUE_ISSUING_CARDHOLDER"),
+		bundle.Or("issuing_test_key", own(strings.TrimSpace(os.Getenv("PLANQUE_ISSUING_SECRET")), "key")))
+	if err != nil {
+		return nil, err
+	}
+	// planque-pay (deploy/pay/aws.sh sets these): one ECS task per Thune
+	// payment, and the two roles its routes serve. Unset, no payment runs.
+	pay, err := payFrom(os.Getenv("PLANQUE_PAY_CLUSTER"), os.Getenv("PLANQUE_PAY_TASK_DEF"), os.Getenv("PLANQUE_PAY_SUBNETS"),
+		os.Getenv("PLANQUE_PAY_SECURITY_GROUP"), os.Getenv("PLANQUE_PAY_ROLE"), os.Getenv("PLANQUE_PAY_PROXY_ROLE"),
+		&awsapi.Client{Service: "ecs", Region: region, Target: "AmazonEC2ContainerServiceV20141113", JSONType: "application/x-amz-json-1.1", Creds: creds})
+	if err != nil {
+		return nil, err
+	}
 	srv := &planque.Server{
+		Pay:                pay.runner,
+		PayRole:            pay.role,
+		PayProxyRole:       pay.proxyRole,
+		Issuing:            cards,
 		ProofState:         proofState,
 		ManagedTestTenants: testTenants,
 		ProofTestTenants:   proofTenants,
@@ -530,4 +554,61 @@ func proofStateFrom(rawURL, token string, bundle *secretstore.Bundle) (*planque.
 		return nil, errors.New("PLANQUE_PROOF_STATE_URL must name KIFF's proof state (https), with its read-only token in PLANQUE_SECRET (proof_state_token) or PLANQUE_PROOF_STATE_TOKEN")
 	}
 	return p, nil
+}
+
+// issuingFrom is the Issuing client PLANQUE_ISSUING asks for: none unset;
+// with "test", one made from the key read now and the test cardholder.
+// issuing.New refuses any key that isn't a test key. Anything else is an
+// error, never a silent "no cards".
+func issuingFrom(mode, cardholder string, key func(context.Context) (string, error)) (*issuing.Client, error) {
+	switch strings.TrimSpace(mode) {
+	case "":
+		return nil, nil
+	case "test":
+	default:
+		return nil, fmt.Errorf("PLANQUE_ISSUING is %q: only test (or unset) is accepted; there are no live cards", mode)
+	}
+	if strings.TrimSpace(cardholder) == "" {
+		return nil, errors.New("PLANQUE_ISSUING=test needs PLANQUE_ISSUING_CARDHOLDER, the test cardholder's id")
+	}
+	if key == nil {
+		return nil, errors.New("PLANQUE_ISSUING=test needs the key: issuing_test_key in PLANQUE_SECRET, or PLANQUE_ISSUING_SECRET")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	k, err := key(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("PLANQUE_ISSUING=test: the key couldn't be read: %w", err)
+	}
+	return issuing.New(strings.TrimSpace(k), strings.TrimSpace(cardholder))
+}
+
+// paySettings is planque-pay as start-up read it.
+type paySettings struct {
+	runner          planque.PayRunner
+	role, proxyRole string
+}
+
+// payFrom is planque-pay from its settings: none when the cluster is unset;
+// every setting when it's set, or start-up stops.
+func payFrom(cluster, taskDef, subnets, group, role, proxyRole string, ecs planque.JSONAPI) (paySettings, error) {
+	cluster = strings.TrimSpace(cluster)
+	if cluster == "" {
+		return paySettings{}, nil
+	}
+	var nets []string
+	for _, s := range strings.Split(subnets, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			nets = append(nets, s)
+		}
+	}
+	isRole := func(v string) bool { return strings.HasPrefix(v, "arn:aws:iam::") && strings.Contains(v, ":role/") }
+	if strings.TrimSpace(taskDef) == "" || len(nets) == 0 || strings.TrimSpace(group) == "" || !isRole(role) || !isRole(proxyRole) {
+		return paySettings{}, errors.New("PLANQUE_PAY_CLUSTER needs PLANQUE_PAY_TASK_DEF, PLANQUE_PAY_SUBNETS, PLANQUE_PAY_SECURITY_GROUP and the two role ARNs, PLANQUE_PAY_ROLE and PLANQUE_PAY_PROXY_ROLE")
+	}
+	return paySettings{
+		runner: &planque.ECSRunner{API: ecs, Cluster: cluster, TaskDefinition: strings.TrimSpace(taskDef), Container: "pay",
+			Subnets: nets, SecurityGroups: []string{strings.TrimSpace(group)}},
+		role: strings.TrimSpace(role), proxyRole: strings.TrimSpace(proxyRole),
+	}, nil
 }

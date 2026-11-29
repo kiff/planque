@@ -143,6 +143,27 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		res := s.call(withCheckoutHeader(withSealedHeaders(r.Context(), r.Header), r.Header), g, p.Name, p.Arguments, r.Header.Get(permit.Header))
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
+	case "planque/purchase_result":
+		// KIFF's pull of a Thune pay's outcome (thune_pay.go): not a tool, so
+		// no taf, Card or catalog sees it; the transport credential above is
+		// what lets only KIFF's gateway ask.
+		var p struct {
+			Assignment string `json:"assignment"`
+			Holder     string `json:"holder"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil {
+			rpcError(w, http.StatusOK, req.ID, -32602, "invalid params")
+			return
+		}
+		out, err := s.purchaseResult(r.Context(), g, p.Assignment, p.Holder)
+		switch {
+		case errors.Is(err, errOutcomeNotFound):
+			rpcError(w, http.StatusOK, req.ID, -32004, "no such purchase for this lease")
+		case err != nil:
+			rpcError(w, http.StatusOK, req.ID, -32603, "the purchase's outcome couldn't be read")
+		default:
+			rpcResult(w, req.ID, out)
+		}
 	default:
 		rpcError(w, http.StatusOK, req.ID, -32601, "method not found")
 	}

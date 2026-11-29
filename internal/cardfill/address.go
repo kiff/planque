@@ -18,6 +18,22 @@ type Card struct {
 	ExpYear  int // four digits
 	CVC      string
 	Name     string
+	// Issued is set only by the payment worker's own Stripe Issuing read of
+	// the case's card (never from a call's arguments, a page or a message):
+	// what lets an issued card's number be filled in test mode
+	// (FillableCase). Nil for a published test card.
+	Issued *Issued
+}
+
+// Issued is what Stripe Issuing said of the card the worker read: its id,
+// the purchase case its metadata names, whether it's live, and the amount
+// and currency its spending is capped at (minor units, lower case).
+type Issued struct {
+	CardID   string
+	CaseID   string
+	Livemode bool
+	Cap      int64
+	Currency string
 }
 
 // String is the card as a log may show it: no digit at all, so a Card

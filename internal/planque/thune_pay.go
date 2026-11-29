@@ -1,0 +1,480 @@
+package planque
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/cardfill"
+	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/payjob"
+	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
+)
+
+// A purchase's payment runs in planque-pay, one task per payment (the threat
+// model's T3): planque mints an assignment, starts one task
+// whose overrides carry the assignment's id alone, and the task fetches the
+// rest with its own IAM identity. The assignment answers once, to the first
+// task that claims it, within assignmentLife of being made; the task's result
+// comes back once, with the report token minted beside it, for that case only.
+// What the task pays against is KIFF's lease, carried as KIFF returned it,
+// never planque's own copy of the case.
+
+// assignmentLife is how long an assignment waits to be claimed.
+const assignmentLife = 2 * time.Minute
+
+// assignmentKept is how long an assignment's record stays after it ends,
+// for the pull that reads its result.
+const assignmentKept = 24 * time.Hour
+
+func skAssignment(id string) string { return "PAYASSIGN#" + id }
+
+// assignmentRecord is the assignment as kept: who claimed it and when, the
+// report token's hash, and the result once reported.
+type assignmentRecord struct {
+	payjob.Assignment
+	// Grant is the browser grant whose pay minted it: the only relay that
+	// may read its outcome (planque/purchase_result).
+	Grant     string            `json:"grant"`
+	Made      time.Time         `json:"made"`
+	ClaimedBy string            `json:"claimed_by,omitempty"`
+	ClaimedAt time.Time         `json:"claimed_at,omitempty"`
+	TokenHash string            `json:"token_hash,omitempty"`
+	Result    *payjob.PayResult `json:"result,omitempty"`
+}
+
+// Errors an assignment answers with. ErrAssignmentGone is the 410: unknown,
+// expired, already claimed by another task, or already reported.
+var (
+	ErrAssignmentGone = errors.New("the payment assignment is gone: unknown, expired, claimed or reported")
+	ErrReportToken    = errors.New("the report token isn't this assignment's")
+	ErrPayOutcome     = errors.New("the outcome is ordered, not_ordered, issuer_check or unknown")
+)
+
+// mintAssignment keeps a new assignment for a and returns its id: the only
+// value run-task's overrides carry.
+func (s *Server) mintAssignment(ctx context.Context, grant string, a payjob.Assignment) (string, error) {
+	id, err := randomHex(16)
+	if err != nil {
+		return "", err
+	}
+	a.ID = id
+	now := s.now().UTC()
+	rec := assignmentRecord{Assignment: a, Grant: grant, Made: now}
+	it := store.Item{PK: pkIssuing, SK: skAssignment(id), Ver: 1, TTL: now.Add(assignmentKept).Unix()}
+	if err := putDoc(ctx, s.KV, it, rec, store.Cond{NotExists: true}); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// claimAssignment gives the assignment to task, the first task that asks,
+// within assignmentLife of its making, and the report token made now:
+// returned this once, to that task alone, and kept only as its hash.
+func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.Assignment, string, error) {
+	if id == "" || task == "" {
+		return payjob.Assignment{}, "", ErrAssignmentGone
+	}
+	var rec assignmentRecord
+	it, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(id), &rec)
+	if errors.Is(err, errNotFound) {
+		return payjob.Assignment{}, "", ErrAssignmentGone
+	} else if err != nil {
+		return payjob.Assignment{}, "", err
+	}
+	now := s.now().UTC()
+	if rec.ClaimedBy != "" || rec.Result != nil || now.After(rec.Made.Add(assignmentLife)) {
+		return payjob.Assignment{}, "", ErrAssignmentGone
+	}
+	token, err := randomHex(32)
+	if err != nil {
+		return payjob.Assignment{}, "", err
+	}
+	rec.ClaimedBy, rec.ClaimedAt, rec.TokenHash = task, now, hashOf(token)
+	ver := it.Ver
+	it.Ver = ver + 1
+	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil {
+		if errors.Is(err, store.ErrCondition) {
+			return payjob.Assignment{}, "", ErrAssignmentGone
+		}
+		return payjob.Assignment{}, "", err
+	}
+	return rec.Assignment, token, nil
+}
+
+// reportPay keeps the task's result, once, from the task that claimed the
+// assignment, with its report token.
+func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob.PayResult) error {
+	switch r.Outcome {
+	case "ordered", "not_ordered", "issuer_check", "unknown":
+	default:
+		return ErrPayOutcome
+	}
+	var rec assignmentRecord
+	it, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(id), &rec)
+	if errors.Is(err, errNotFound) {
+		return ErrAssignmentGone
+	} else if err != nil {
+		return err
+	}
+	if rec.ClaimedBy == "" || rec.ClaimedBy != task || rec.Result != nil {
+		return ErrAssignmentGone
+	}
+	if subtle.ConstantTimeCompare([]byte(hashOf(token)), []byte(rec.TokenHash)) != 1 {
+		return ErrReportToken
+	}
+	rec.Result = &r
+	ver := it.Ver
+	it.Ver = ver + 1
+	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil {
+		if errors.Is(err, store.ErrCondition) {
+			return ErrAssignmentGone
+		}
+		return err
+	}
+	return nil
+}
+
+// payResultOf is the case's result as the pull reads it: the outcome the
+// task reported, or unknown when none came (still running, or lost).
+func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, error) {
+	var rec assignmentRecord
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(id), &rec); errors.Is(err, errNotFound) {
+		return payjob.PayResult{}, ErrAssignmentGone
+	} else if err != nil {
+		return payjob.PayResult{}, err
+	}
+	if rec.Result == nil {
+		return payjob.PayResult{Outcome: "unknown"}, nil
+	}
+	return *rec.Result, nil
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// PayRunner starts the one planque-pay task for an assignment. Nil, no
+// payment runs.
+type PayRunner interface {
+	Run(ctx context.Context, assignment string) error
+}
+
+// ECSRunner starts planque-pay's task in ECS (RunTask): Fargate, on private
+// subnets, in the pay task's own security group, no public address, and one
+// override only, the assignment's id (PAY_ASSIGNMENT). ECS's API and
+// CloudTrail see the request, so nothing else of the payment is in it: no
+// case, no card id, no token.
+type ECSRunner struct {
+	API            JSONAPI
+	Cluster        string
+	TaskDefinition string
+	Container      string
+	Subnets        []string
+	SecurityGroups []string
+}
+
+// JSONAPI is an AWS JSON API (awsapi.Client).
+type JSONAPI interface {
+	Do(ctx context.Context, action string, in, out any) error
+}
+
+// runTaskRequest is RunTask's request, as the runner sends it.
+type runTaskRequest struct {
+	Cluster              string `json:"cluster"`
+	TaskDefinition       string `json:"taskDefinition"`
+	LaunchType           string `json:"launchType"`
+	Count                int    `json:"count"`
+	StartedBy            string `json:"startedBy"`
+	NetworkConfiguration struct {
+		AwsvpcConfiguration struct {
+			Subnets        []string `json:"subnets"`
+			SecurityGroups []string `json:"securityGroups"`
+			AssignPublicIP string   `json:"assignPublicIp"`
+		} `json:"awsvpcConfiguration"`
+	} `json:"networkConfiguration"`
+	Overrides struct {
+		ContainerOverrides []containerOverride `json:"containerOverrides"`
+	} `json:"overrides"`
+}
+
+type containerOverride struct {
+	Name        string    `json:"name"`
+	Environment []envPair `json:"environment"`
+}
+
+type envPair struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Run starts the task for assignment; an answer that started none is an error.
+func (r *ECSRunner) Run(ctx context.Context, assignment string) error {
+	if r == nil || r.API == nil || assignment == "" {
+		return errors.New("planque-pay isn't configured")
+	}
+	var req runTaskRequest
+	req.Cluster, req.TaskDefinition, req.LaunchType, req.Count, req.StartedBy = r.Cluster, r.TaskDefinition, "FARGATE", 1, "planque"
+	req.NetworkConfiguration.AwsvpcConfiguration.Subnets = r.Subnets
+	req.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups = r.SecurityGroups
+	req.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIP = "DISABLED"
+	req.Overrides.ContainerOverrides = []containerOverride{{Name: r.Container, Environment: []envPair{{Name: "PAY_ASSIGNMENT", Value: assignment}}}}
+	var out struct {
+		Tasks    []struct{ TaskArn string } `json:"tasks"`
+		Failures []struct{ Reason string }  `json:"failures"`
+	}
+	if err := r.API.Do(ctx, "RunTask", req, &out); err != nil {
+		return err
+	}
+	if len(out.Tasks) != 1 {
+		why := "no task started"
+		if len(out.Failures) > 0 {
+			why = out.Failures[0].Reason
+		}
+		return errors.New("planque-pay: " + why)
+	}
+	return nil
+}
+
+// The pay task's two routes, on planque's AWS_IAM function URL only: the
+// task fetches its assignment, then reports its result. Both check the
+// signed caller themselves, whatever URL the call came through: no IAM
+// caller (the public URL) is a 404, any role but planque-pay's a 403.
+
+// payCaller is the task's identity when the signed caller is planque-pay's
+// task role (PayRole, the role's ARN), any session; "" otherwise.
+func (s *Server) payCaller(r *http.Request) (string, int) {
+	caller := lambda.IAMCaller(r.Context())
+	if caller == "" {
+		return "", http.StatusNotFound
+	}
+	if s.PayRole == "" || !assumedRoleOf(caller, s.PayRole) {
+		return "", http.StatusForbidden
+	}
+	return caller, 0
+}
+
+// assumedRoleOf says whether caller, an STS assumed-role ARN
+// (arn:aws:sts::ACCOUNT:assumed-role/NAME/SESSION), is a session of role
+// (arn:aws:iam::ACCOUNT:role/NAME): the same account and the exact name.
+func assumedRoleOf(caller, role string) bool {
+	rest, ok := strings.CutPrefix(role, "arn:aws:iam::")
+	if !ok {
+		return false
+	}
+	account, name, ok := strings.Cut(rest, ":role/")
+	if !ok || account == "" || name == "" || strings.Contains(name, "/") {
+		return false
+	}
+	session, ok := strings.CutPrefix(caller, "arn:aws:sts::"+account+":assumed-role/"+name+"/")
+	return ok && session != "" && !strings.Contains(session, "/")
+}
+
+// payTaskLife bounds how long after its claim a pay task's sites are
+// served: past the longest deadline paytask takes (10 minutes).
+const payTaskLife = 11 * time.Minute
+
+// sessionOf is an assumed-role ARN's session name: for an ECS task role,
+// the task's id.
+func sessionOf(caller string) string {
+	i := strings.LastIndex(caller, "/")
+	if i < 0 {
+		return ""
+	}
+	return caller[i+1:]
+}
+
+// paySites gives the pay proxy one pay task's sites: the case's shop host
+// from planque's own assignment record, never what the task says, and only
+// while the task (ECS's task id, the session it claimed with) holds the
+// claim, unreported, within payTaskLife. The proxy's role alone may ask.
+func (s *Server) paySites(w http.ResponseWriter, r *http.Request) {
+	caller := lambda.IAMCaller(r.Context())
+	if caller == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.PayProxyRole == "" || !assumedRoleOf(caller, s.PayProxyRole) {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		return
+	}
+	var in struct {
+		Assignment string `json:"assignment"`
+		Task       string `json:"task"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil || in.Assignment == "" || in.Task == "" {
+		http.Error(w, "the body is {assignment, task}", http.StatusBadRequest)
+		return
+	}
+	var rec assignmentRecord
+	if _, err := getDoc(r.Context(), s.KV, pkIssuing, skAssignment(in.Assignment), &rec); errors.Is(err, errNotFound) {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	} else if err != nil {
+		http.Error(w, "the assignment couldn't be read", http.StatusServiceUnavailable)
+		return
+	}
+	if rec.ClaimedBy == "" || sessionOf(rec.ClaimedBy) != in.Task || rec.Result != nil ||
+		s.now().UTC().After(rec.ClaimedAt.Add(payTaskLife)) || rec.Lease.Host == "" {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": []string{strings.ToLower(rec.Lease.Host)}})
+}
+
+func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
+	task, status := s.payCaller(r)
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	var in struct {
+		Assignment string `json:"assignment"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
+		http.Error(w, "the body is {assignment}", http.StatusBadRequest)
+		return
+	}
+	a, token, err := s.claimAssignment(r.Context(), in.Assignment, task)
+	if errors.Is(err, ErrAssignmentGone) {
+		s.log().WarnContext(r.Context(), "pay: assignment refused", slog.String("task", task))
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	} else if err != nil {
+		http.Error(w, "the assignment couldn't be read", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignment": a, "token": token})
+}
+
+func (s *Server) payReport(w http.ResponseWriter, r *http.Request) {
+	task, status := s.payCaller(r)
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	var in struct {
+		Assignment string           `json:"assignment"`
+		Token      string           `json:"token"`
+		Result     payjob.PayResult `json:"result"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
+		http.Error(w, "the body is {assignment, token, result}", http.StatusBadRequest)
+		return
+	}
+	switch err := s.reportPay(r.Context(), in.Assignment, task, in.Token, in.Result); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, ErrAssignmentGone):
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+	case errors.Is(err, ErrReportToken):
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	case errors.Is(err, ErrPayOutcome):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		http.Error(w, "the result couldn't be kept", http.StatusServiceUnavailable)
+	}
+}
+
+// purchaseArg is browse_pay's purchase argument, as KIFF's gateway signs it:
+// the lease (KIFF's Lease, verbatim), the case's approved checkout and
+// delivery address, and the case's issued card's id.
+type purchaseArg struct {
+	Lease    payjob.Lease     `json:"lease"`
+	Checkout browser.Checkout `json:"checkout"`
+	Delivery cardfill.Address `json:"delivery"`
+	CardID   string           `json:"card_id"`
+}
+
+// purchasePay starts a Thune case's pay in planque-pay: only on the owner's
+// approval, with planque-pay configured, at a checkout never ended unknown,
+// whose kept read is the case's approved checkout. The checkout is armed
+// (marked unknown) before the task starts, so no second pay of it is sent,
+// by any operation; the outcome comes from the task's report, which KIFF
+// pulls. It answers submitted, as unknown: the pay may now happen.
+func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	pa := a.Purchase
+	switch {
+	case p.Approval == "":
+		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)
+	case s.Pay == nil:
+		return OpNotSent, browserRefusal(CodePayOff, "planque-pay isn't configured, so nothing was paid", false)
+	case pa.CardID == "" || pa.Lease.Case == "" || pa.Lease.Holder == "" || pa.Lease.Amount <= 0 || pa.Lease.Currency == "" || pa.Lease.Host == "":
+		return OpNotSent, browserRefusal(CodeBadArguments, "the purchase names no complete lease and card: nothing was paid", false)
+	case pa.Lease.Tenant != g.Tenant:
+		return OpNotSent, browserRefusal(CodeBadArguments, "the purchase is another account's: nothing was paid", false)
+	case !strings.EqualFold(browser.Site(a.URL), pa.Lease.Host):
+		return OpNotSent, browserRefusal(CodeBadArguments, "the checkout isn't on the case's shop: nothing was paid", false)
+	case !rec.UnknownAt.IsZero():
+		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it is not placed again: check the account for the order before a new call", false)
+	case !pa.Checkout.Same(rec.Checkout):
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout planque read isn't the case's approved checkout: read it again", false)
+	}
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+		return OpNotSent, refusal
+	}
+	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID})
+	if err != nil {
+		// Armed but never started: unknown stands, and KIFF's pull settles it.
+		return OpUnknown, toolResult("The pay couldn't be handed to planque-pay; planque will not place it again. Check the account before a new call.", true)
+	}
+	if err := s.Pay.Run(ctx, id); err != nil {
+		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
+	}
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+}
+
+// errOutcomeNotFound answers every purchase_result that doesn't match: an
+// unknown assignment, another grant's or account's, another holder. All look
+// the same, so a caller learns nothing about assignments it doesn't hold.
+var errOutcomeNotFound = errors.New("no such purchase for this lease")
+
+// purchaseResult is the relay's planque/purchase_result (KIFF's pull): the
+// outcome of g's assignment for the lease holder, as the task reported it, or
+// submitted until it does. Only the outcome, last four and order reference:
+// never a card id, key, number or page text. It reads, and starts nothing.
+func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holder string) (map[string]string, error) {
+	if assignment == "" || holder == "" {
+		return nil, errOutcomeNotFound
+	}
+	var rec assignmentRecord
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skAssignment(assignment), &rec); errors.Is(err, errNotFound) {
+		return nil, errOutcomeNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if rec.Grant != g.ID || rec.Lease.Tenant != g.Tenant || subtle.ConstantTimeCompare([]byte(rec.Lease.Holder), []byte(holder)) != 1 {
+		return nil, errOutcomeNotFound
+	}
+	if rec.Result == nil {
+		return map[string]string{"outcome": "submitted"}, nil
+	}
+	out := map[string]string{"outcome": rec.Result.Outcome}
+	if rec.Result.Last4 != "" {
+		out["last4"] = rec.Result.Last4
+	}
+	if rec.Result.OrderRef != "" {
+		out["order_ref"] = rec.Result.OrderRef
+	}
+	return out, nil
+}

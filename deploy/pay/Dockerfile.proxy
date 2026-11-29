@@ -1,0 +1,18 @@
+# The pay proxy's image (cmd/payproxy): the binary and CA certificates.
+
+FROM golang:1.26-trixie@sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa762cd886e75e018 AS build
+WORKDIR /src
+COPY go.mod ./
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/payproxy ./cmd/payproxy
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && useradd --uid 10001 proxy
+COPY --from=build /out/payproxy /usr/local/bin/payproxy
+USER proxy
+ENV PAYPROXY_LISTEN=:3128
+EXPOSE 3128
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/payproxy"]

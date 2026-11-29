@@ -597,6 +597,10 @@ type browserArgs struct {
 	// (checkout_describe.go). A planque without describes refuses it as an
 	// unknown argument, so a describe never runs as a pay.
 	CheckoutDescribe string `json:"checkout_describe"`
+	// Purchase is a Thune case's pay (thune_pay.go): KIFF's lease, the case's
+	// approved checkout and delivery address, and its issued card's id,
+	// inside the permit's arguments. With it, the pay runs in planque-pay.
+	Purchase *purchaseArg `json:"purchase"`
 	// unshown: the read named came with no refs (browse_read's), so planque
 	// set it aside; never an argument.
 	unshown bool
@@ -1075,6 +1079,9 @@ func ranNoPage(step, ran, notSent int, openTool string) map[string]any {
 // checkout is opened again and read again, and nothing is clicked unless
 // it shows what was read before, in the grant's currency.
 func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	if a.Purchase != nil {
+		return s.purchasePay(ctx, g, p, a, rec, ver)
+	}
 	// A pay runs only on its owner's approval, whatever a Card's room: KIFF
 	// holds every browse_pay call (its profile's ask_each_call), and a
 	// permit minted from the owner's approval names it. One that names none
