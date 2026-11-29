@@ -189,8 +189,10 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 				t.Errorf("browse_act: %+v", op)
 			}
 		default:
-			if op.Kind != "read" {
-				t.Errorf("%s isn't a read", op.Tool)
+			// Open, read and checkout each open their address first: writes that
+			// open pages, never reads (the card says "opens pages").
+			if op.Kind != "write" || op.Effect != profile.EffectOpensPages {
+				t.Errorf("%s isn't a write that opens pages: %+v", op.Tool, op)
 			}
 		}
 	}
@@ -245,8 +247,10 @@ func TestBrowserGrantConnectsOnApprovalWithTheProfileInKIFF(t *testing.T) {
 		pay.AmountUnit != "EUR" || pay.AmountFormat != "decimal_string" || pay.ResourceArg != "url" || pay.VendorTool != "browse_pay" {
 		t.Errorf("browse_pay in KIFF: %+v", pay)
 	}
+	// Registered as they're profiled: none of the three is read-only, as KIFF's
+	// gateway checks the connection and the profile agree.
 	for _, name := range []string{"browse_open", "browse_read", "browse_checkout"} {
-		if c, ok := e.kiff.Connection(tenant, name); !ok || !c.ReadOnly {
+		if c, ok := e.kiff.Connection(tenant, name); !ok || c.ReadOnly {
 			t.Errorf("%s in KIFF: %+v", name, c)
 		}
 	}

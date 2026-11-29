@@ -399,7 +399,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if r := checkTools(req.Agent, *req.Tools); r != nil {
+	if r := checkTools(req.Agent, *req.Tools, req.Kind == KindBrowser); r != nil {
 		writeRefusal(w, r)
 		return
 	}
@@ -768,7 +768,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 // It first normalises each array argument's schema in place
 // (normaliseArguments), so the request stored, shown and signed after it
 // carries the schema checked.
-func checkTools(agent string, tools []ToolRequest) *toolRefusal {
+func checkTools(agent string, tools []ToolRequest, browser bool) *toolRefusal {
 	for _, t := range tools {
 		normaliseArguments(t)
 	}
@@ -826,7 +826,7 @@ func checkTools(agent string, tools []ToolRequest) *toolRefusal {
 	if r := checkOneOf(tools); r != nil {
 		return r
 	}
-	return checkLookups(tools)
+	return checkLookups(tools, browser)
 }
 
 // untitledTools is the refusal of an ask whose tools aren't all titled, in
@@ -1915,7 +1915,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	req.Tools = all[len(has):]
 	originalNames := toolNames(req.Tools)
 
-	if r := checkTools(g.Request.Agent, req.Tools); r != nil {
+	if r := checkTools(g.Request.Agent, req.Tools, g.Request.Kind == KindBrowser); r != nil {
 		writeRefusal(w, r)
 		return
 	}
