@@ -707,7 +707,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	started := time.Now()
 	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant)})
 	if err != nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the browser couldn't be started: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}
 	defer s.endSession(ctx, g, sess, from)
 	startMS := time.Since(started).Milliseconds()
@@ -721,7 +721,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	s.log().InfoContext(ctx, "browser session timing", slog.String("grant", g.ID), slog.String("tool", tool.Tool),
 		slog.Int64("start_ms", startMS), slog.Int64("open_ms", time.Since(opened).Milliseconds()), slog.Int("sessions", s.browserSessions()))
 	if err != nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the page couldn't be opened: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the page couldn't be opened", err)
 	}
 	// The page the browser landed on, not the URL asked for: a redirect
 	// off the sites is refused, and the page it reached is not read.
@@ -1091,7 +1091,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites})
 	if err != nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the browser couldn't be started: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, browsePay, "the browser couldn't be started", err)
 	}
 	defer s.endSession(ctx, g, sess, from)
 	if !p.Live(s.now()) {
@@ -1099,7 +1099,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	page, err := sess.Open(ctx, a.URL)
 	if err != nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the checkout couldn't be opened: "+err.Error(), false)
+		return OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
 	}
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)

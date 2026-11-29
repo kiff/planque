@@ -610,8 +610,24 @@ refused, and a call to it is refused before any browser starts (`pay_off`),
 whatever the owner approved. A click that would pay is refused by
 `browse_act` either way (`payment_step`), and downloads are denied.
 
+The worker is deployed on its own (`deploy/browserworker/aws.sh`), so it can
+run older code than planque. It reports the API it speaks at `GET /contract`
+(keyed; `browser.Contract`, raised whenever planque may send something an
+older worker would refuse), and planque says what it finds in three places:
+one log line on every `browser_unavailable` (`browser unavailable`, with the
+grant, the tool, the worker's own words and its contract, never a key), the
+refusal's words ("it needs redeploying" when the worker is older), and
+`/healthz`'s `browser`: `current`, `older` or `unreachable` (absent with no
+worker), checked at most once a minute. planque's deploy reads that and fails
+when the worker isn't current, so the worker is redeployed from that commit;
+planque's own code stays live. The worker logs every request it refuses (a
+key that doesn't match, a body it can't read, naming the field, a full
+worker), and planque sends `downloads` only when it's on, so an older worker
+still serves every other call.
+
 ```
-POST   /sessions                 {grant, state, sites} → {session}
+GET    /contract                                       → {contract}
+POST   /sessions                 {grant, state, sites, downloads?} → {session}
 POST   /sessions/{id}/open       {url}                 → {page}
 POST   /sessions/{id}/step       {step}                → {page}
 POST   /sessions/{id}/screenshot                       → {png}

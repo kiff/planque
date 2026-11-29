@@ -1,0 +1,86 @@
+package planque
+
+import (
+	"context"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// The browser worker's contract. planque's worker is deployed on its own
+// (deploy/browserworker/aws.sh), not with planque's code, so the two can
+// drift: a worker older than planque refuses what planque sends, and every
+// browser call fails. planque says so in three places: one log line on every
+// browser_unavailable, the refusal's words, and /healthz's "browser", which
+// planque's deploy reads and fails on.
+
+// contractReader is a worker that reports its contract (browser.Client).
+type contractReader interface {
+	WorkerContract(ctx context.Context) (int, error)
+}
+
+// Worker states, as /healthz says them.
+const (
+	workerCurrent     = "current"     // the worker speaks this planque's contract or a newer one
+	workerOlder       = "older"       // the worker is older than this planque: redeploy it
+	workerUnreachable = "unreachable" // the worker didn't answer
+)
+
+// workerCheckFor is how long a worker check is kept, per process: /healthz
+// is public, so it asks the worker at most once a minute.
+const workerCheckFor = time.Minute
+
+type workerCheck struct {
+	mu       sync.Mutex
+	state    string
+	contract int
+	at       time.Time
+}
+
+// workerState is the worker's state, checked at most once a minute, or ""
+// when there is no worker or it can't report one.
+func (s *Server) workerState(ctx context.Context) (string, int) {
+	r, ok := s.Browser.(contractReader)
+	if s.Browser == nil || !ok {
+		return "", 0
+	}
+	c := &s.worker
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != "" && time.Since(c.at) < workerCheckFor {
+		return c.state, c.contract
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	n, err := r.WorkerContract(ctx)
+	switch {
+	case err != nil:
+		c.state = workerUnreachable
+	case n < browser.Contract:
+		c.state = workerOlder
+	default:
+		c.state = workerCurrent
+	}
+	c.contract, c.at = n, time.Now()
+	return c.state, n
+}
+
+// browserDown is the refusal for a browser that couldn't start or open a
+// page, said once in the log with the worker's own words (never a key): what
+// failed, for which grant and tool, and the worker's contract when it's
+// older than this planque, which the words then say too.
+func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, err error) map[string]any {
+	why := what + ": " + err.Error()
+	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.String("err", err.Error())}
+	if state, n := s.workerState(ctx); state != "" {
+		attrs = append(attrs, slog.String("worker", state), slog.Int("worker_contract", n), slog.Int("contract", browser.Contract))
+		if state == workerOlder {
+			why += " (planque's browser runs older code than planque, contract " + strconv.Itoa(n) + " of " + strconv.Itoa(browser.Contract) + ": it needs redeploying)"
+		}
+	}
+	s.log().WarnContext(ctx, "browser unavailable", attrs...)
+	return browserRefusal(browser.CodeBrowserDown, why, false)
+}

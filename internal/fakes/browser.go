@@ -22,6 +22,9 @@ type Browser struct {
 	Down bool
 	// LookDown: a session's page can't be read (Look fails).
 	LookDown bool
+	// OldContract: the worker predates planque's contract (WorkerContract
+	// reports 1, older than browser.Contract).
+	OldContract bool
 	// Total is the shop's checkout total now; a test changes it between a
 	// read and a pay.
 	Total string
@@ -170,6 +173,19 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 }
 
 // Start opens a session on the shop.
+// WorkerContract is the contract the fake worker reports.
+func (b *Browser) WorkerContract(context.Context) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.Down && !b.OldContract:
+		return 0, errors.New("the browser worker is down")
+	case b.OldContract:
+		return 1, nil
+	}
+	return browser.Contract, nil
+}
+
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -123,4 +123,15 @@ jobs:
           deploy previous.zip
           answers "$PUBLIC_URL/healthz" 200 || true
           exit 1
+      - name: The browser worker speaks this planque's contract
+        # The worker is deployed on its own (deploy/browserworker/aws.sh). One older than planque refuses what planque
+        # sends, and every browser call fails, silently from the outside (28 Nov). /healthz says so; planque's code
+        # stays live (it's right), and this fails so the worker is redeployed from this commit.
+        run: |
+          set -euo pipefail
+          state=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '.browser // "none"')
+          case "$state" in
+            current|none) echo "browser worker: $state" ;;
+            *) echo "::error::planque's browser worker is $state: redeploy it from this commit (bash deploy/browserworker/aws.sh up)"; exit 1 ;;
+          esac
 
