@@ -263,6 +263,56 @@ func (s *Server) claimChromePairing(w http.ResponseWriter, r *http.Request, sr s
 	writeJSON(w, http.StatusOK, chromePairingView(p))
 }
 
+// readStartedChromePairing is step 2's first half: the owner's phone reads
+// the Chrome behind the code it scanned (its key, its proof, its browser and
+// system, and its KIFF offer) before it makes its own proof, which binds
+// Chrome's key. The phone checks Chrome's proof with the code's secret first:
+// planque never has the secret, so it can't swap the key unseen. The read
+// claims nothing and says nothing of the account or the pairing's state: a
+// code that isn't live and unclaimed answers the same 404 whatever the
+// reason, and the reads are limited as claims are.
+func (s *Server) readStartedChromePairing(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	if s.chromeOffFor(w, sr.tenant) {
+		return
+	}
+	if !s.chromeCounted(r, "read#account#"+sr.tenant, chromeClaimWindow, chromeClaimsPerAccount) ||
+		!s.chromeCounted(r, "read#"+chromeAddress(r), chromeClaimWindow, chromeClaimsPerAddress) ||
+		!s.chromeCounted(r, "read", time.Minute, chromeClaimsInAll) {
+		writeErr(w, http.StatusTooManyRequests, "too many codes tried: wait a few minutes, then scan a new one")
+		return
+	}
+	gone := func() {
+		writeErr(w, http.StatusNotFound, "no Chrome shows that code now: show a new code in Chrome's tafs side panel, then scan it")
+	}
+	lookup := r.PathValue("lookup")
+	if !startedLookup(lookup) {
+		gone()
+		return
+	}
+	var ref chromeLookupRef
+	if _, err := getDoc(r.Context(), s.KV, pkChromeLookup(lookup), "-", &ref); errors.Is(err, errNotFound) || err == nil && ref.Tenant != "" {
+		gone()
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var p ChromePairing
+	if _, err := getDoc(r.Context(), s.KV, pkChromeStarted(ref.Pairing), "-", &p); errors.Is(err, errNotFound) ||
+		err == nil && (!s.now().Before(p.Expires) || p.Lookup != lookup || !p.Started || p.Key == "" || p.Contested || p.Ended) {
+		gone()
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]any{"key": p.Key, "proof": p.Proof, "browser": p.Browser, "os": p.OS}
+	if p.KiffOffer != "" {
+		out["kiff_offer"] = p.KiffOffer
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // cancelChromePairing is the phone ending a pairing before its confirm: the
 // owner said the match code isn't the one their Chrome shows, or stopped.
 func (s *Server) cancelChromePairing(w http.ResponseWriter, r *http.Request, sr signedRequest) {
