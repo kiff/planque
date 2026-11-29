@@ -1,0 +1,80 @@
+package payproxy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+)
+
+type fakeECS struct {
+	tasks string
+	calls int
+}
+
+func (f *fakeECS) Do(_ context.Context, action string, in, out any) error {
+	f.calls++
+	switch action {
+	case "ListTasks":
+		return json.Unmarshal([]byte(`{"taskArns":["arn:aws:ecs:eu-west-1:1:task/pay/aa11","arn:aws:ecs:eu-west-1:1:task/pay/bb22"]}`), out)
+	case "DescribeTasks":
+		return json.Unmarshal([]byte(f.tasks), out)
+	}
+	return errors.New(action)
+}
+
+type fakePlanque struct{ asked []string }
+
+func (f *fakePlanque) Sites(_ context.Context, assignment, task string) ([]string, error) {
+	f.asked = append(f.asked, assignment+"/"+task)
+	if assignment == "as1" && task == "aa11" {
+		return []string{"Shop.Example"}, nil
+	}
+	return nil, nil
+}
+
+const twoTasks = `{"tasks":[
+ {"taskArn":"arn:aws:ecs:eu-west-1:1:task/pay/aa11","lastStatus":"RUNNING",
+  "attachments":[{"type":"ElasticNetworkInterface","details":[{"name":"privateIPv4Address","value":"10.0.1.5"}]}],
+  "overrides":{"containerOverrides":[{"environment":[{"name":"PAY_ASSIGNMENT","value":"as1"}]}]}},
+ {"taskArn":"arn:aws:ecs:eu-west-1:1:task/pay/bb22","lastStatus":"RUNNING",
+  "attachments":[{"type":"ElasticNetworkInterface","details":[{"name":"privateIPv4Address","value":"10.0.1.6"}]}],
+  "overrides":{"containerOverrides":[{"environment":[{"name":"PAY_ASSIGNMENT","value":"as2"}]}]}}]}`
+
+// A task gets the hosts every pay task needs, and its own case's shop once
+// planque says it holds the claim; another task gets only its own; an
+// address that is no pay task gets nothing.
+func TestSitesBySource(t *testing.T) {
+	now := time.Date(2026, 11, 29, 5, 0, 0, 0, time.UTC)
+	ecs, pl := &fakeECS{tasks: twoTasks}, &fakePlanque{}
+	s := &Sites{ECS: ecs, Cluster: "pay", Planque: pl, Always: []string{"planque.example", "api.stripe.com"}, Now: func() time.Time { return now }}
+	ctx := context.Background()
+	got, err := s.For(ctx, netip.MustParseAddr("10.0.1.5"))
+	if err != nil || !reflect.DeepEqual(got, []string{"planque.example", "api.stripe.com", "shop.example"}) {
+		t.Fatalf("the claiming task: %v %v", got, err)
+	}
+	got, err = s.For(ctx, netip.MustParseAddr("10.0.1.6"))
+	if err != nil || !reflect.DeepEqual(got, []string{"planque.example", "api.stripe.com"}) {
+		t.Errorf("the other task: %v %v", got, err)
+	}
+	if _, err := s.For(ctx, netip.MustParseAddr("10.0.1.7")); !errors.Is(err, ErrNotAPayTask) {
+		t.Errorf("no task at that address: %v", err)
+	}
+	if !reflect.DeepEqual(pl.asked, []string{"as1/aa11", "as2/bb22"}) {
+		t.Errorf("planque asked %v", pl.asked)
+	}
+	// Kept for cacheFor, then asked again.
+	calls := ecs.calls
+	_, _ = s.For(ctx, netip.MustParseAddr("10.0.1.5"))
+	if ecs.calls != calls {
+		t.Error("asked ECS again within cacheFor")
+	}
+	now = now.Add(cacheFor)
+	ecs.tasks = `{"tasks":[]}`
+	if _, err := s.For(ctx, netip.MustParseAddr("10.0.1.5")); !errors.Is(err, ErrNotAPayTask) {
+		t.Errorf("a stopped task's address: %v", err)
+	}
+}

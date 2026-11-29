@@ -116,3 +116,23 @@ func (p *Planque) Report(ctx context.Context, assignment, token string, r payjob
 	}
 	return nil
 }
+
+// Sites is the pay proxy's call: the sites planque gives one pay task
+// (ECS's task id) for its assignment. A 410 is no sites: not claimed by
+// that task, reported, or past its life.
+func (p *Planque) Sites(ctx context.Context, assignment, task string) ([]string, error) {
+	var out struct {
+		Hosts []string `json:"hosts"`
+	}
+	status, err := p.post(ctx, "/thune/pay/sites", map[string]string{"assignment": assignment, "task": task}, &out)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusGone {
+		return nil, nil
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("planque refused the sites (%d)", status)
+	}
+	return out.Hosts, nil
+}
