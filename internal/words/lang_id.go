@@ -94,6 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s boleh memakai situs web, di peramban yang dijalankan planque khusus untuknya. Situs publik mana pun; tidak ada yang disimpan di antara panggilan kecuali proses masuk yang Anda lakukan sendiri.\n\n%[1]s boleh:\n",
 		TheseSitesF:         "%[1]s boleh memakai situs ini, di peramban yang dijalankan planque khusus untuknya: %[2]s. Tidak ada situs lain; tidak ada yang disimpan di antara panggilan kecuali proses masuk yang Anda lakukan sendiri.\n\n%[1]s boleh:\n",
 		PageHostsF:          "\nHalaman situs ini juga memuat berkas dari: %s (gambar, skrip, gaya, fon, media, dan bacaan milik halaman itu sendiri). Hanya berkas yang diambil dari sana: tidak ada halaman yang dibuka di sana, tidak ada formulir yang dikirim, dan tidak ada yang diunggah ke sana.\n",
+		BrowserOpens:        "membuka halaman, tidak mengirim formulir, dan tidak mengetik apa pun",
 		BrowserFills:        "mengisi formulir dan mengeklik, hanya dalam batas Card taf; tidak pernah pembayaran, kata sandi, nomor kartu, atau kode",
 		BrowserPaysF:        "membayar pesanan hanya dalam %s, dengan total yang dibaca dari halaman, ditahan untuk persetujuan Anda setiap kali",
 		BrowserTail:         "\nSaat situs meminta masuk, Anda masuk sendiri, di ponsel Anda; taf tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja, yang menghapus proses masuk yang tersimpan.",

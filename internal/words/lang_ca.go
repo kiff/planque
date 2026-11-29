@@ -94,6 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s pot fer servir llocs web, en un navegador que planque executa només per a ell. Qualsevol lloc públic; no es conserva res entre crides tret d'un inici de sessió que facis tu mateix.\n\n%[1]s pot:\n",
 		TheseSitesF:         "%[1]s pot fer servir aquests llocs, en un navegador que planque executa només per a ell: %[2]s. Cap altre lloc; no es conserva res entre crides tret d'un inici de sessió que facis tu mateix.\n\n%[1]s pot:\n",
 		PageHostsF:          "\nLes pàgines d'aquests llocs també carreguen fitxers des de: %s (imatges, scripts, estils, tipus de lletra, multimèdia i les lectures pròpies de la pàgina). D'allà només s'obtenen fitxers: no s'hi obre cap pàgina, no s'hi envia cap formulari i no s'hi puja res.\n",
+		BrowserOpens:        "obrir pàgines, sense enviar cap formulari ni escriure res",
 		BrowserFills:        "omplir formularis i fer clic, només dins del Card del taf; mai un pagament, una contrasenya, un número de targeta ni un codi",
 		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació",
 		BrowserTail:         "\nQuan un lloc demana iniciar la sessió, la inicies tu mateix, al telèfon; el taf no veu mai una contrasenya, un número de targeta, un codi ni una galeta. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment, cosa que elimina els inicis de sessió conservats.",

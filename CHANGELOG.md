@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open` as "reads only", but opening a page sends requests a site acts on. It now says it "opens pages, sends no form and types nothing", in every language; reading a page still says "reads only". A grant approved before keeps its own text.
+
 - **A purchase pays only with the card planque made for its case.** `browse_pay` with `purchase` took the card id the call named. Now the card must be the single-use card `issue_card` made for the lease's case version (its record by account, case and version), within its case's window; any other card, one for another case or version, or none, is refused before anything is armed or started.
 
 - **A file a click downloads is handed over with that click, even when the browser hears of it a moment later.** The browser's first event for a download comes after the click's step has answered, so asking for the files at once could find none, and the file waited for the next ask. Now, just after a step and knowing of no file, the worker waits up to 1.5 seconds to hear of one. A step that starts no download costs at most that, and only for the accounts that take files.

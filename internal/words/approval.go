@@ -71,6 +71,7 @@ type Approval struct {
 	AnySiteF     string // the taf, opening a sentence
 	TheseSitesF  string // the taf, opening a sentence, then the sites
 	PageHostsF   string // the hosts the sites' pages load their assets from (a line of its own, after TheseSitesF)
+	BrowserOpens string // browse_open: it opens pages, so never "reads only"
 	BrowserFills string
 	BrowserPaysF string // the currency
 	BrowserTail  string

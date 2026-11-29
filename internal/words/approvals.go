@@ -60,6 +60,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s may use websites, in a browser planque runs for it alone. Any public site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
 		TheseSitesF:  "%[1]s may use these sites, in a browser planque runs for it alone: %[2]s. No other site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
 		PageHostsF:   "\nPages on these sites also load files from: %s (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, no form is sent, and nothing is uploaded to them.\n",
+		BrowserOpens: "opens pages, sends no form and types nothing",
 		BrowserFills: "fills in forms and clicks, only within the taf's Card; never a payment, a password, a card number or a code",
 		BrowserPaysF: "pays a checkout in %s only, with the total read from the page, held for your approval each time",
 		BrowserTail: "\nWhen a site needs a sign-in, you sign in yourself, on your phone; the taf never sees a password, a card number, a code or a cookie. " +
@@ -150,6 +151,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s darf Websites nutzen, in einem Browser, den planque nur für ihn betreibt. Jede öffentliche Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
 		TheseSitesF:  "%[1]s darf diese Seiten nutzen, in einem Browser, den planque nur für ihn betreibt: %[2]s. Keine andere Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
 		PageHostsF:   "\nSeiten dieser Websites laden auch Dateien von: %s (Bilder, Skripte, Stile, Schriften, Medien und die eigenen Abrufe der Seite). Dort werden nur Dateien abgerufen: Dort wird keine Seite geöffnet, kein Formular gesendet und nichts zu ihnen hochgeladen.\n",
+		BrowserOpens: "öffnet Seiten, sendet kein Formular und tippt nichts",
 		BrowserFills: "füllt Formulare aus und klickt, nur im Rahmen der Card des tafs; nie eine Zahlung, ein Passwort, eine Kartennummer oder ein Code",
 		BrowserPaysF: "bezahlt einen Checkout nur in %s, mit dem Betrag von der Seite, jedes Mal zu deiner Genehmigung zurückgehalten",
 		BrowserTail: "\nWenn eine Seite eine Anmeldung braucht, meldest du dich selbst an, auf deinem Telefon; der taf sieht nie ein Passwort, eine Kartennummer, einen Code oder ein Cookie. " +
@@ -240,6 +242,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s pourra utiliser des sites web, dans un navigateur que planque fait tourner pour lui seul. N'importe quel site public ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
 		TheseSitesF:  "%[1]s pourra utiliser ces sites, dans un navigateur que planque fait tourner pour lui seul : %[2]s. Aucun autre site ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
 		PageHostsF:   "\nLes pages de ces sites chargent aussi des fichiers depuis : %s (images, scripts, styles, polices, médias et les lectures propres à la page). Seuls des fichiers y sont récupérés : aucune page n'y est ouverte, aucun formulaire n'y est envoyé et rien n'y est téléversé.\n",
+		BrowserOpens: "ouvre des pages, n'envoie aucun formulaire et ne saisit rien",
 		BrowserFills: "remplit des formulaires et clique, uniquement dans le cadre de la Card du taf ; jamais un paiement, un mot de passe, un numéro de carte ou un code",
 		BrowserPaysF: "paie une commande en %s uniquement, avec le total lu sur la page, retenu pour votre approbation à chaque fois",
 		BrowserTail: "\nQuand un site demande une connexion, vous vous connectez vous-même, sur votre téléphone ; le taf ne voit jamais un mot de passe, un numéro de carte, un code ou un cookie. " +
@@ -330,6 +333,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s podrá usar sitios web, en un navegador que planque ejecuta solo para él. Cualquier sitio público; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
 		TheseSitesF:  "%[1]s podrá usar estos sitios, en un navegador que planque ejecuta solo para él: %[2]s. Ningún otro sitio; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
 		PageHostsF:   "\nLas páginas de estos sitios también cargan archivos desde: %s (imágenes, scripts, estilos, fuentes, medios y las lecturas propias de la página). Allí solo se obtienen archivos: no se abre ninguna página allí, no se envía ningún formulario y no se les sube nada.\n",
+		BrowserOpens: "abre páginas, no envía formularios ni escribe nada",
 		BrowserFills: "rellena formularios y hace clic, solo dentro de la Card del taf; nunca un pago, una contraseña, un número de tarjeta ni un código",
 		BrowserPaysF: "paga un pedido solo en %s, con el total leído de la página, retenido para tu aprobación cada vez",
 		BrowserTail: "\nCuando un sitio pide iniciar sesión, la inicias tú, en tu teléfono; el taf nunca ve una contraseña, un número de tarjeta, un código ni una cookie. " +
@@ -420,6 +424,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s potrà usare siti web, in un browser che planque esegue solo per lui. Qualsiasi sito pubblico; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
 		TheseSitesF:  "%[1]s potrà usare questi siti, in un browser che planque esegue solo per lui: %[2]s. Nessun altro sito; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
 		PageHostsF:   "\nLe pagine di questi siti caricano anche file da: %s (immagini, script, stili, caratteri, media e le letture proprie della pagina). Da lì si prendono solo file: lì non si apre nessuna pagina, non si invia alcun modulo e non si carica nulla su di loro.\n",
+		BrowserOpens: "apre pagine, non invia moduli e non digita nulla",
 		BrowserFills: "compila moduli e fa clic, solo entro la Card del taf; mai un pagamento, una password, un numero di carta o un codice",
 		BrowserPaysF: "paga un checkout solo in %s, con il totale letto dalla pagina, trattenuto ogni volta per la tua approvazione",
 		BrowserTail: "\nQuando un sito chiede un accesso, accedi tu, sul tuo telefono; il taf non vede mai una password, un numero di carta, un codice o un cookie. " +
@@ -510,6 +515,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s poderá usar sites, num navegador que planque executa só para ele. Qualquer site público; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
 		TheseSitesF:  "%[1]s poderá usar estes sites, num navegador que planque executa só para ele: %[2]s. Nenhum outro site; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
 		PageHostsF:   "\nAs páginas destes sites também carregam ficheiros de: %s (imagens, scripts, estilos, tipos de letra, multimédia e as leituras da própria página). Só se obtêm ficheiros aí: nenhuma página é aberta aí, nenhum formulário é enviado e nada é carregado para lá.\n",
+		BrowserOpens: "abre páginas, não envia formulários nem escreve nada",
 		BrowserFills: "preenche formulários e clica, só dentro do Card do taf; nunca um pagamento, uma palavra-passe, um número de cartão ou um código",
 		BrowserPaysF: "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez",
 		BrowserTail: "\nQuando um site pede um início de sessão, é você que inicia sessão, no seu telemóvel; o taf nunca vê uma palavra-passe, um número de cartão, um código ou um cookie. " +
@@ -600,6 +606,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s mag websites gebruiken, in een browser die planque alleen ervoor draait. Elke openbare site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
 		TheseSitesF:  "%[1]s mag deze sites gebruiken, in een browser die planque alleen ervoor draait: %[2]s. Geen andere site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
 		PageHostsF:   "\nPagina's van deze sites laden ook bestanden van: %s (afbeeldingen, scripts, stijlen, lettertypen, media en de eigen opvragingen van de pagina). Daar worden alleen bestanden opgehaald: er wordt daar geen pagina geopend, geen formulier verstuurd en niets naartoe geüpload.\n",
+		BrowserOpens: "opent pagina's, verstuurt geen formulier en typt niets",
 		BrowserFills: "vult formulieren in en klikt, alleen binnen de Card van het taf; nooit een betaling, een wachtwoord, een kaartnummer of een code",
 		BrowserPaysF: "betaalt een checkout alleen in %s, met het totaal van de pagina, elke keer vastgehouden voor je goedkeuring",
 		BrowserTail: "\nAls een site een inlog nodig heeft, log je zelf in, op je telefoon; het taf ziet nooit een wachtwoord, een kaartnummer, een code of een cookie. " +
@@ -690,6 +697,7 @@ var approvals = map[string]Approval{
 		AnySiteF:     "%[1]s może korzystać ze stron internetowych, w przeglądarce, którą planque uruchamia tylko dla niego. Dowolna publiczna strona; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
 		TheseSitesF:  "%[1]s może korzystać z tych stron, w przeglądarce, którą planque uruchamia tylko dla niego: %[2]s. Żadnej innej strony; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
 		PageHostsF:   "\nStrony tych witryn wczytują też pliki z: %s (obrazy, skrypty, style, czcionki, multimedia i własne odczyty strony). Stamtąd pobierane są tylko pliki: żadna strona nie jest tam otwierana, żaden formularz nie jest wysyłany i nic nie jest tam przesyłane.\n",
+		BrowserOpens: "otwiera strony, nie wysyła formularzy i niczego nie wpisuje",
 		BrowserFills: "wypełnia formularze i klika, tylko w ramach Card tafa; nigdy płatność, hasło, numer karty ani kod",
 		BrowserPaysF: "płaci za zamówienie tylko w %s, kwotą odczytaną ze strony, za każdym razem wstrzymaną do Twojego zatwierdzenia",
 		BrowserTail: "\nGdy strona wymaga logowania, logujesz się sam, na swoim telefonie; taf nigdy nie widzi hasła, numeru karty, kodu ani pliku cookie. " +
