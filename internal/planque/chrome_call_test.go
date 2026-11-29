@@ -1226,3 +1226,55 @@ func TestAHandStepsAnswerIsHandedWithNoPage(t *testing.T) {
 		t.Fatal("a page step's answer with no page was taken")
 	}
 }
+
+// A shop page that grows after it loads (tiles and links arriving late) can
+// still be read to its end: the read of the rest, on the same address and
+// title, answers the page as it is now and says page_grew. A page that
+// navigated away is still refused, and an act on the read from before it grew
+// is still page_changed.
+func TestAPagedReadOfAPageThatGrewAnswersItAsItIsNow(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t, browseRead, browseAct)
+	grown := false
+	moved := false
+	more := []any{map[string]any{"ref": "l1", "label": "Lamp", "url": "https://shop.example/items/lamp"},
+		map[string]any{"ref": "l2", "label": "Desk", "url": "https://shop.example/items/desk"}}
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		extra := map[string]any{"text": "part one", "more": true, "next_offset": 20000}
+		if step["op"] == "read" && step["offset"] == float64(20000) {
+			extra = map[string]any{"text": "part two", "offset": 20000}
+		}
+		if grown {
+			extra["links"] = more
+		}
+		if moved {
+			extra["url"] = "https://shop.example/elsewhere"
+		}
+		if step["op"] == "act" {
+			return false, nil, browser.CodePageChanged
+		}
+		return true, shopPage("rd_1", extra), ""
+	}
+	c.online(t)
+	_, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/"})
+	read := sc["read"].(string)
+	if sc["page_grew"] != nil {
+		t.Fatalf("a first read says page_grew: %v", sc)
+	}
+	grown = true
+	_, sc = c.call(g, browseRead, map[string]any{"url": "https://shop.example/", "offset": 20000, "read": read})
+	if code(sc) != "" || !strings.Contains(sc["text"].(string), "part two") || sc["page_grew"] != true || sc["read"] == read {
+		t.Fatalf("the rest of a page that grew: %v", sc)
+	}
+	// An act on the read from before the page grew is refused, as before.
+	if _, sc := c.call(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Search"}}}); code(sc) != browser.CodePageChanged {
+		t.Fatalf("an act on the old read: %v", sc)
+	}
+	// A page that navigated away is refused.
+	_, sc = c.call(g, browseRead, map[string]any{"url": "https://shop.example/"})
+	read = sc["read"].(string)
+	moved = true
+	if _, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/", "offset": 20000, "read": read}); code(sc) != browser.CodePageChanged {
+		t.Fatalf("a page that navigated: %v", sc)
+	}
+}
