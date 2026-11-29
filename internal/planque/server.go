@@ -331,6 +331,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/chromes/pairings", s.signed(s.openChromePairing))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/pairings/{pairing}", s.signedSafe(s.readChromePairing))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/chromes/pairings/{pairing}/confirm", s.signed(s.confirmChromePairing))
+	// Pairing by QR (chrome_qr.go): the phone claims the code Chrome started,
+	// or ends a pairing before its confirm.
+	mux.HandleFunc("POST /v1/accounts/{tenant}/chromes/pairings/{lookup}/claim", s.signed(s.claimChromePairing))
+	mux.HandleFunc("DELETE /v1/accounts/{tenant}/chromes/pairings/{pairing}", s.signedSafe(s.cancelChromePairing))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes", s.signedSafe(s.listChromes))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/self/runs", s.chromeOwnRuns)
 	// An acting step's image in the owner's own Chrome: the extension sends
@@ -342,7 +346,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/chromes/{chrome}", s.signedSafe(s.unpairChrome))
 	mux.HandleFunc("PUT /v1/accounts/{tenant}/grants/{id}/chrome", s.signed(s.switchChrome))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/chrome/run", s.readChromeRun)
+	mux.HandleFunc("POST /v1/extension/pairings", extensionCORS(s.startChromePairing))
 	mux.HandleFunc("POST /v1/extension/pairings/{lookup}", extensionCORS(s.postChromeKey))
+	mux.HandleFunc("POST /v1/extension/pairings/{lookup}/refused", extensionCORS(s.refusedChromePairing))
 	mux.HandleFunc("GET /v1/extension/pairings/{lookup}", extensionCORS(s.collectChromePairing))
 	mux.HandleFunc("GET /v1/extension/push-key", extensionCORS(s.pushKey))
 	mux.HandleFunc("POST /v1/extension/unpair", extensionCORS(s.extensionUnpair))
