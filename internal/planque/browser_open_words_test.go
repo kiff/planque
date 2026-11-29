@@ -35,7 +35,8 @@ func TestOpeningAPageIsNeverWordedAsReadsOnly(t *testing.T) {
 	}
 	for _, lang := range []string{"de", "fr", "ja"} {
 		w := words.Approve(lang)
-		if got := browserText(w, q); !strings.Contains(got, "Open a page: "+w.OpensPages) || strings.Contains(got, "Open a page: "+w.ReadsOnly+"\n") {
+		// The title is planque's own, in the owner's language.
+		if got := browserText(w, q); !strings.Contains(got, w.TitleOpen+": "+w.OpensPages) || strings.Contains(got, w.TitleOpen+": "+w.ReadsOnly+"\n") {
 			t.Errorf("%s: browse_open isn't worded with OpensPages:\n%s", lang, got)
 		}
 	}

@@ -172,7 +172,7 @@ func (e CatalogEntry) validate(apps map[string]appconfig.Application) error {
 	if _, err := deriveProfileFields(e.Profile, tools, true); err != nil {
 		return err
 	}
-	if r := checkTools("catalog", tools); r != nil {
+	if r := checkTools("catalog", tools, false); r != nil {
 		return errors.New(r.Msg)
 	}
 	if msg := oneOfWithoutKey(e.Kind, tools); msg != "" {

@@ -480,7 +480,7 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 	}
-	if r := checkTools(ask.Agent, nil); r != nil {
+	if r := checkTools(ask.Agent, nil, false); r != nil {
 		writeRefusal(w, r)
 		return
 	}

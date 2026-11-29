@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/words"
 )
 
@@ -85,5 +86,32 @@ func TestABrowserToolsFlagAndTitleArePlanques(t *testing.T) {
 	fr := browserText(words.Approve("fr"), q)
 	if !strings.Contains(fr, words.Approve("fr").TitleRead) || strings.Contains(fr, "Read a page") {
 		t.Errorf("French words:\n%s", fr)
+	}
+}
+
+// A pay's amount is read from the checkout it pays, and the checkout opens a
+// page, so it isn't read-only: on planque's own browser grant that exact pair
+// is allowed as an amount lookup. A vendor's tools that share the names, or any
+// other write named as the lookup, are refused as before.
+func TestOnlyABrowserGrantsCheckoutMayBeAPaysAmountLookup(t *testing.T) {
+	lookup := &kiff.UnitLookup{Tool: browseCheckout, Argument: "url", Path: "total"}
+	tools := func(check string, readOnly bool) []ToolRequest {
+		return []ToolRequest{
+			{Tool: check, Name: check, Title: "Read a checkout", ReadOnly: readOnly},
+			{Tool: browsePay, Name: browsePay, Title: "Pay a checkout", AmountArg: "amount", ResourceArg: "url",
+				AmountLookup: &kiff.UnitLookup{Tool: check, Argument: lookup.Argument, Path: lookup.Path}},
+		}
+	}
+	if r := checkLookups(tools(browseCheckout, false), true); r != nil {
+		t.Fatalf("a browser grant's pay checked by its checkout: %+v", r)
+	}
+	if r := checkLookups(tools(browseCheckout, false), false); r == nil {
+		t.Fatal("a vendor's browse_pay and browse_checkout took the browser's exception")
+	}
+	if r := checkLookups(tools(browseRead, false), true); r == nil {
+		t.Fatal("browse_read was allowed as a pay's amount lookup")
+	}
+	if r := checkLookups(tools(browseCheckout, true), false); r != nil {
+		t.Fatalf("a read-only lookup, as before: %+v", r)
 	}
 }
