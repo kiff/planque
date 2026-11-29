@@ -1,0 +1,38 @@
+{
+   "action": {
+      "default_icon": {
+         "128": "icons/icon-128.png",
+         "16": "icons/icon-16.png",
+         "32": "icons/icon-32.png",
+         "48": "icons/icon-48.png"
+      },
+      "default_title": "__MSG_name__"
+   },
+   "background": {
+      "service_worker": "src/sw.js",
+      "type": "module"
+   },
+   "content_security_policy": {
+      "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+   },
+   "default_locale": "en",
+   "description": "__MSG_description__",
+   "host_permissions": [ "https://*/*" ],
+   "icons": {
+      "128": "icons/icon-128.png",
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+   },
+   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhC2TJVcDN6SVvpm+9uYHge+fo/Lpz1w/X2+To8XlH8wW3QmWZQe5L83UJnUGLH/o+3OorRm3TODIJPGMEnGuW6LwwUbWWKbQZ26coLyfgxjR4gWRgoXE++dVcJbEZjzen4zgSa6iWQNmdac6FIThr+YxCERX4FEFnpX6T94E5W0pdlyV3amJocKbey2b2fpZV3wNm6PaTAtZRUMneyuNXRmjsQ5yqs14J22ufy2rsUdSP6JNccLacJJCtGgWP1EkNHi7rREgTBmTkEXqSrbXtFNjvJZLo1gT+SNtvjhiE39t4XigsdW5dGddKN67Ql9Hiex9q6Xg9LlL+7GpahMFOwIDAQAB",
+   "manifest_version": 3,
+   "minimum_chrome_version": "116",
+   "name": "__MSG_name__",
+   "permissions": [ "storage", "alarms", "scripting", "sidePanel", "tabs", "tabGroups", "webNavigation", "declarativeNetRequest", "notifications" ],
+   "short_name": "tafs",
+   "side_panel": {
+      "default_path": "sidepanel/index.html"
+   },
+   "update_url": "https://clients2.google.com/service/update2/crx",
+   "version": "0.2.24"
+}
