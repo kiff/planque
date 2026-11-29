@@ -3,6 +3,7 @@ package planque
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/png"
 	"io"
@@ -13,6 +14,9 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 )
+
+// pngSignature is the eight bytes every PNG starts with.
+var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
 // The evidence pictures, kept sealed: a write's picture is kept under the
 // grant with the operation, read back as a PNG with the account's key, and
@@ -33,7 +37,11 @@ func TestEvidencePicturesAreKeptSealed(t *testing.T) {
 	}
 	items, _ := e.s.KV.Query(context.Background(), tenantPK(tenant), "BFILEPART#"+g.ID+"#")
 	for _, it := range items {
-		if bytes.Contains(it.Doc, []byte("PNG")) || it.TTL == 0 {
+		// In the clear, a part holds the picture's own bytes or their base64,
+		// which starts with the PNG signature's ("iVBORw0KGgo"). Three letters
+		// "PNG" can occur in sealed bytes' base64 by chance, so they prove nothing.
+		if bytes.Contains(it.Doc, pngSignature) || bytes.Contains(it.Doc, []byte(base64.StdEncoding.EncodeToString(pngSignature))[:11]) ||
+			bytes.Contains(it.Doc, []byte(base64.StdEncoding.EncodeToString(pic.Bytes()))[:40]) || it.TTL == 0 {
 			t.Fatal("a picture's part in the clear, or with no TTL")
 		}
 	}
