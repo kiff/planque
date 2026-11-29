@@ -293,6 +293,11 @@ func TestACardNumberInAURLIsNeverSent(t *testing.T) {
 		"?q=4242%204242%204242%204242&x=%zz",
 		"?q=4242%2D4242%2D4242%2D4242&x=%",
 		"?q=4242%2d4242%2d4242%2d4242%",
+		// Other separators, and a URL encoded twice.
+		"?q=4242%094242%094242%094242",
+		"?q=4242/4242/4242/4242",
+		"?q=4242_4242_4242_4242",
+		"?q=4242%25204242%25204242%25204242",
 	} {
 		if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopSearch + q}); st != 409 || !strings.Contains(string(raw), "card number") {
 			t.Fatalf("a card number in a URL (%s): %d %s", q, st, raw)

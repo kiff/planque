@@ -519,13 +519,14 @@ func Mask(p Page, maxText int) Page {
 	return out
 }
 
-// cardRun is a run of 13 to 19 digits, spaces or dashes between groups
-// allowed, as a card number is written.
-var cardRun = regexp.MustCompile(`\b(?:\d[ .-]?){12,18}\d\b`)
+// cardRun is a run of 13 to 19 digits, one separator allowed between any
+// two: a space, dot or dash as a card number is written, or a tab, slash or
+// underscore, as it might be rewritten to slip past a check.
+var cardRun = regexp.MustCompile(`\b(?:\d[ .\-/_\t]?){12,18}\d\b`)
 
 // MaskText is text with every card number in it masked to its last four
 // digits: a run of 13 to 19 digits that passes the Luhn check, with or
-// without spaces or dashes. An order number or a phone number doesn't
+// without a separator between them (cardRun). An order number or a phone number doesn't
 // pass, as a rule; one that does is masked all the same, which costs
 // nothing. A one-time code can't be told from any other number, so the
 // page's own masking of its field is what keeps it out.

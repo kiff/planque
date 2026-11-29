@@ -383,9 +383,11 @@ the owner taps through the shop's checkout with what the shop already holds
 - **A card is never typed through planque.** Typed text is refused (409,
   nothing sent to the browser) on a page that takes a payment (a card or
   code field, a payment frame, or a control that places an order), and on
-  any page, in any view, when it holds a card number (13 to 19 digits,
-  spaces or dashes between, passing Luhn); a URL the person goes to is
-  checked the same way, as written and as its query decodes. Taps, Enter, Backspace and scroll
+  any page, in any view, when it holds a card number (13 to 19 digits, one
+  space, dot, dash, tab, slash or underscore allowed between any two,
+  passing Luhn); a URL the person goes to is checked the same way, as
+  written and as its query decodes, decoded again while it changes (a URL
+  encoded twice). Taps, Enter, Backspace and scroll
   still go. The refused text is in no log line and no answer. In the
   owner's view, a page that can't be read takes no input at all (no tap,
   key or go: an unseen checkout is never tapped through), and Done on one

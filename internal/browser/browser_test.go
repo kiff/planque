@@ -128,6 +128,10 @@ func TestMaskTextHidesCardNumbersInText(t *testing.T) {
 		{"Paying with card 4242 4242 4242 4242 ending soon", "Paying with card •••• 4242 ending soon"},
 		{"card 4242424242424242.", "card •••• 4242."},
 		{"card 4242-4242-4242-4242", "card •••• 4242"},
+		{"tab 4242\t4242\t4242\t4242 end", "tab •••• 4242 end"},
+		{"slash 4242/4242/4242/4242 end", "slash •••• 4242 end"},
+		{"underscore x 4242_4242_4242_4242 end", "underscore x •••• 4242 end"},
+		{"A date 2026/11/29 and 12/31/2026 stay.", "A date 2026/11/29 and 12/31/2026 stay."},
 		{"Amex 3782 822463 10005", "Amex •••• 0005"},
 		{"Order 1001, total 2.50 EUR, ref 123456789012", "Order 1001, total 2.50 EUR, ref 123456789012"}, // fails Luhn
 		{"Phone +33 6 12 34 56 78", "Phone +33 6 12 34 56 78"},
