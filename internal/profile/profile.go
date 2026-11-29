@@ -295,6 +295,12 @@ const (
 	EffectWrites        = "writes"
 	EffectRecordsMoney  = "records_money"
 	EffectMovesMoney    = "moves_money"
+	// EffectOpensPages opens pages on websites: a browser's open, read and
+	// checkout read a page but can act on a site through the address they open
+	// (a link that unsubscribes, confirms or adds to a cart). A write, never
+	// "changes nothing"; only a reviewed catalog entry names it, as KIFF's
+	// kiff.profile.v1 says (kiff/cloud's EffectOpensPages).
+	EffectOpensPages    = "opens_pages"
 	maxScale            = 8
 	maxNoEffectStatuses = 20
 )
@@ -413,9 +419,12 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		}
 	case "write":
 		switch o.Effect {
-		case EffectDraft, EffectSends, EffectWrites, EffectRecordsMoney, EffectMovesMoney:
+		case EffectDraft, EffectSends, EffectWrites, EffectRecordsMoney, EffectMovesMoney, EffectOpensPages:
 		default:
-			return errors.New("effect is none_until_approved, sends, writes, records_money or moves_money")
+			return errors.New("effect is none_until_approved, sends, writes, records_money, moves_money or opens_pages")
+		}
+		if o.Effect == EffectOpensPages && p.Source != "catalog" {
+			return errors.New("opens_pages comes only from a catalog entry merged by review (a browser's open)")
 		}
 	default:
 		return errors.New(`kind is "read" or "write"`)
