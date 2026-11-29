@@ -40,6 +40,27 @@ type Proxy struct {
 	Map    map[string]string
 	Logger *slog.Logger
 
+	// The pay proxy's settings (cmd/payproxy), all off for a session's or a
+	// payment's own proxy:
+	//
+	// Listen is where it listens; empty, a loopback port.
+	Listen string
+	// SitesFor, when set, gives the sites for the connection's source
+	// address (one pay task's ENI) instead of Sites: an error, or none,
+	// refuses the connection.
+	SitesFor func(ctx context.Context, from netip.Addr) ([]string, error)
+	// Exact lists exact hosts only: no subdomain of a listed site.
+	Exact bool
+	// CheckSNI reads the tunnel's TLS ClientHello before any byte goes
+	// out, and refuses a server name that isn't the CONNECT host, or no
+	// TLS at all.
+	CheckSNI bool
+	// Upstream, when set, is the proxy every tunnel goes out through, by
+	// CONNECT (a pay task's browser, through the pay proxy): this proxy
+	// still refuses addresses and unlisted hosts, and the upstream
+	// resolves.
+	Upstream string
+
 	mu sync.Mutex
 	ln net.Listener
 	// refused counts what the proxy refused, for tests and the log: read
@@ -56,7 +77,11 @@ func (p *Proxy) Refused() int {
 
 // Start listens on loopback and serves until Close.
 func (p *Proxy) Start() (addr string, err error) {
-	p.ln, err = net.Listen("tcp", "127.0.0.1:0")
+	listen := p.Listen
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	p.ln, err = net.Listen("tcp", listen)
 	if err != nil {
 		return "", err
 	}
@@ -106,6 +131,17 @@ func (p *Proxy) serve(c net.Conn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	sites := p.Sites
+	if p.SitesFor != nil {
+		from, err := netip.ParseAddrPort(c.RemoteAddr().String())
+		if err == nil {
+			sites, err = p.SitesFor(req.Context(), from.Addr().Unmap())
+		}
+		if err != nil || len(sites) == 0 {
+			p.log().Info("egress refused", slog.String("why", "no payment for this source"))
+			p.refuse(c, http.StatusForbidden, "no payment for this source")
+			return
+		}
+	}
 	if req.Method != http.MethodConnect {
 		if p.AllowLocal && req.URL != nil && req.URL.Scheme == "http" && isLoopback(req.URL.Hostname()) {
 			p.plainLocal(c, req)
@@ -124,10 +160,15 @@ func (p *Proxy) serve(c net.Conn) {
 		p.refuse(c, http.StatusBadRequest, "bad host")
 		return
 	}
-	addr, why := p.resolve(req.Context(), host, port, sites)
+	var addr, why string
+	if p.Upstream != "" {
+		why = p.check(host, port, sites)
+	} else {
+		addr, why = p.resolve(req.Context(), host, port, sites)
+	}
 	// Tests only: a mapped host goes to its loopback address instead, a
 	// listed site still, and a value with no port is refused, not used.
-	if to, ok := p.Map[req.Host]; ok && p.AllowLocal && (len(sites) == 0 || listed(strings.ToLower(host), sites)) {
+	if to, ok := p.Map[req.Host]; ok && p.AllowLocal && (len(sites) == 0 || p.listed(strings.ToLower(host), sites)) {
 		if toHost, _, err := net.SplitHostPort(to); err == nil && isLoopback(toHost) {
 			addr, why = to, ""
 		}
@@ -137,18 +178,86 @@ func (p *Proxy) serve(c net.Conn) {
 		p.refuse(c, http.StatusForbidden, why)
 		return
 	}
-	up, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	var hello []byte
+	if p.CheckSNI {
+		// The client's first bytes are read before anything is dialed: a
+		// server name that isn't the CONNECT host reaches nothing.
+		_, _ = io.WriteString(c, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		name, read, err := serverName(c)
+		if err != nil || !strings.EqualFold(strings.TrimSuffix(name, "."), strings.TrimSuffix(host, ".")) {
+			p.log().Info("egress refused", slog.String("host", host), slog.String("why", "the TLS server name isn't the CONNECT host"))
+			p.mu.Lock()
+			p.refused++
+			p.mu.Unlock()
+			c.Close()
+			return
+		}
+		hello = read
+	}
+	var up net.Conn
+	if p.Upstream != "" && addr == "" {
+		up, err = connectVia(p.Upstream, net.JoinHostPort(strings.ToLower(host), port))
+	} else {
+		up, err = net.DialTimeout("tcp", addr, 10*time.Second)
+	}
 	if err != nil {
+		if p.CheckSNI {
+			c.Close()
+			return
+		}
 		p.refuse(c, http.StatusBadGateway, "couldn't reach "+host)
 		return
 	}
-	_, _ = io.WriteString(c, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	p.log().Info("egress", slog.String("host", host))
+	if hello != nil {
+		if _, err := up.Write(hello); err != nil {
+			up.Close()
+			c.Close()
+			return
+		}
+	} else {
+		_, _ = io.WriteString(c, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	}
 	go func() {
 		_, _ = io.Copy(up, c)
 		up.Close()
 	}()
 	_, _ = io.Copy(c, up)
 	c.Close()
+}
+
+// check says why host:port may not go through an upstream, or "": a name,
+// never an address, listed, on 443.
+func (p *Proxy) check(host, port string, sites []string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if _, err := netip.ParseAddr(host); err == nil {
+		return "the browser opens sites by name, never an address"
+	}
+	if len(sites) > 0 && !p.listed(host, sites) {
+		return host + " isn't one of the session's sites"
+	}
+	if port != "443" {
+		return "the browser reaches sites on 443 only"
+	}
+	return ""
+}
+
+// connectVia opens a tunnel to target through the proxy at upstream.
+func connectVia(upstream, target string) (net.Conn, error) {
+	up, err := net.DialTimeout("tcp", upstream, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	_ = up.SetDeadline(time.Now().Add(15 * time.Second))
+	fmt.Fprintf(up, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	br := bufio.NewReader(up)
+	res, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	if err != nil || res.StatusCode != http.StatusOK || br.Buffered() > 0 {
+		up.Close()
+		return nil, fmt.Errorf("the upstream proxy refused %s", target)
+	}
+	_ = up.SetDeadline(time.Time{})
+	return up, nil
 }
 
 // resolve says where host:port may be reached, as an address, or why not.
@@ -160,7 +269,7 @@ func (p *Proxy) resolve(ctx context.Context, host, port string, sites []string) 
 	if _, err := netip.ParseAddr(host); err == nil {
 		return "", "the browser opens sites by name, never an address"
 	}
-	if len(sites) > 0 && !listed(host, sites) {
+	if len(sites) > 0 && !p.listed(host, sites) {
 		return "", host + " isn't one of the session's sites"
 	}
 	ips, err := p.lookup(ctx, host)
@@ -192,6 +301,18 @@ func (p *Proxy) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+}
+
+func (p *Proxy) listed(host string, sites []string) bool {
+	if p.Exact {
+		for _, s := range sites {
+			if host == s {
+				return true
+			}
+		}
+		return false
+	}
+	return listed(host, sites)
 }
 
 func listed(host string, sites []string) bool {
