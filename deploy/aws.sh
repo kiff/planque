@@ -324,7 +324,8 @@ url_permissions() {
 # url_policy_check reads a function's policy on stdin and fails, saying why,
 # unless url grants lambda:InvokeFunctionUrl to * for auth type NONE only,
 # url-invoke grants lambda:InvokeFunction to * only when invoked via the
-# function URL, and no other statement lets * invoke the function.
+# function URL, no other statement lets * invoke the function, and no other
+# opens a function URL to * (an AWS_IAM alias URL stays its role's only).
 url_policy_check() {
   python3 -c '
 import fnmatch, json, sys
@@ -338,8 +339,10 @@ def acts(st):
     a = st.get("Action", [])
     return [x.lower() for x in ([a] if isinstance(a, str) else list(a))]
 # An action is matched as IAM matches it: any case, * and ? as wildcards.
+def grants(st, action):
+    return any(fnmatch.fnmatchcase(action, x) for x in acts(st))
 def invokes(st):
-    return any(fnmatch.fnmatchcase("lambda:invokefunction", x) for x in acts(st))
+    return grants(st, "lambda:invokefunction")
 def cond(st, op, key):
     v = (st.get("Condition") or {}).get(op, {}).get(key)
     return [v] if isinstance(v, str) else list(v or [])
@@ -361,8 +364,13 @@ for st in sts:
         if a != ["lambda:invokefunction"] or [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
             bad.append("url-invoke must grant only lambda:InvokeFunction, with lambda:InvokedViaFunctionUrl true: without it anyone invokes the function directly (remove it with aws lambda remove-permission --statement-id url-invoke, then run again)")
         seen.add(sid)
-    elif invokes(st) and [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
-        bad.append(sid + " lets anyone invoke the function directly")
+    else:
+        if invokes(st) and [v.lower() for v in cond(st, "Bool", "lambda:InvokedViaFunctionUrl")] != ["true"]:
+            bad.append(sid + " lets anyone invoke the function directly")
+        # Only url opens a function URL to anyone: another would open an
+        # AWS_IAM URL (an alias) to every account.
+        if grants(st, "lambda:invokefunctionurl"):
+            bad.append(sid + " opens a function URL to anyone: only url may")
 for sid in ("url", "url-invoke"):
     if sid not in seen:
         bad.append(sid + " is missing")

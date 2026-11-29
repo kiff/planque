@@ -551,6 +551,8 @@ func TestTheURLPolicyIsCheckedByWhatItGrants(t *testing.T) {
 		{"another by wildcard", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","Action":"lambda:Invoke*"}`, false},
 		{"another by lambda:* in a list", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:Get*","lambda:*"]}`, false},
 		{"NotAction to anyone", url + "," + invoke + `,{"Sid":"x","Effect":"Allow","Principal":"*","NotAction":"lambda:DeleteFunction"}`, false},
+		{"a second URL open to anyone (an IAM alias's)", url + "," + invoke + `,{"Sid":"pay","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunctionUrl","Condition":{"StringEquals":{"lambda:FunctionUrlAuthType":"AWS_IAM"}}}`, false},
+		{"an IAM alias's URL for its role only", url + "," + invoke + `,{"Sid":"pay","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:role/planque-pay-task"},"Action":"lambda:InvokeFunctionUrl","Condition":{"StringEquals":{"lambda:FunctionUrlAuthType":"AWS_IAM"}}}`, true},
 	} {
 		cmd := exec.Command("bash", "-c", fn+"\nurl_policy_check")
 		cmd.Stdin = strings.NewReader(`{"Version":"2012-10-17","Statement":[` + c.statements + `]}`)
