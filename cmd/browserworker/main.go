@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browserworker"
+	"github.com/kiff/planque/internal/webbotauth"
 )
 
 func main() {
@@ -54,7 +55,19 @@ func main() {
 		}
 		maxSessions = n
 	}
-	srv := &browserworker.Server{Local: &browserworker.Local{Options: browserworker.Options{Chrome: os.Getenv("PLANQUE_CHROME"), Logger: logger}, MaxSessions: maxSessions},
+	// The agent's identity (Web Bot Auth): each request signed, the
+	// product token in the User-Agent, robots.txt obeyed. Unset, none.
+	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), os.Getenv("PLANQUE_AGENT_KEYS"))
+	if err != nil {
+		logger.Error(err.Error())
+		os.Exit(2)
+	}
+	var agent *browserworker.Agent
+	if signer != nil {
+		agent = &browserworker.Agent{Signer: signer, Token: webbotauth.AgentToken}
+		logger.Info("web bot auth on", slog.String("agent", signer.Agent), slog.String("keyid", signer.KeyID()))
+	}
+	srv := &browserworker.Server{Local: &browserworker.Local{Options: browserworker.Options{Chrome: os.Getenv("PLANQUE_CHROME"), Logger: logger, Agent: agent}, MaxSessions: maxSessions},
 		KeySHA256: keySum, Idle: idle, Logger: logger}
 	hs := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

@@ -146,3 +146,28 @@ func TestKeysAndAgentAreChecked(t *testing.T) {
 		}
 	}
 }
+
+// The settings go together, and no refusal repeats a key, however close to
+// one it is.
+func TestTheSettingsNeverPrintAKey(t *testing.T) {
+	if s, err := FromSettings("", ""); s != nil || err != nil {
+		t.Fatalf("no settings: %v %v", s, err)
+	}
+	seed := base64.RawURLEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+	if s, err := FromSettings("https://agent.example", seed); err != nil || s == nil {
+		t.Fatalf("both: %v %v", s, err)
+	}
+	for _, c := range [][2]string{
+		{"https://agent.example", seed + "x"}, {"https://agent.example", seed[:40]}, {"", seed}, {"http://agent.example", seed},
+		{"https://agent.example", seed + "," + seed[:10]},
+	} {
+		_, err := FromSettings(c[0], c[1])
+		if err == nil {
+			t.Errorf("%q accepted", c)
+			continue
+		}
+		if strings.Contains(err.Error(), seed[:10]) {
+			t.Errorf("the refusal carries the key: %v", err)
+		}
+	}
+}

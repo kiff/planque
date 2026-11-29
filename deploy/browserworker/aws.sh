@@ -43,6 +43,14 @@
 #     held in a variable; planque gets PLANQUE_BROWSER_KEY, the worker only
 #     its SHA-256 (PLANQUE_WORKER_KEY_SHA256). planque's other settings are
 #     kept as they are.
+#   - the agent's identity (Web Bot Auth), only with PLANQUE_AGENT_ORIGIN
+#     set (or already on planque): an Ed25519 key made here once and kept in
+#     Secrets Manager as <name>/agent-keys, never printed. The task reads it
+#     through ECS secrets (its execution role may read that one secret, and
+#     the task definition carries only its ARN); planque gets
+#     PLANQUE_AGENT_ORIGIN and PLANQUE_AGENT_KEYS to serve the key
+#     directory. Rotating: put "<new>,<old>" in the secret, roll, then
+#     "<new>" alone.
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
 # planque), BROWSER_VPC_CIDR (default 10.42.0.0/16), BROWSER_NAMESPACE
@@ -316,6 +324,26 @@ key() {
   if [[ -n "$KEY" ]]; then KEY_SUM=$(printf %s "$KEY" | shasum -a 256 | cut -d' ' -f1); fi
 }
 
+AGENT_ORIGIN="" AGENT_ARN="" AGENT_KEYS=""
+
+# agent keeps the agent's key when planque has one, otherwise makes one,
+# only when the agent's origin is set. Never printed.
+agent() {
+  local now; now=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json 2>/dev/null || echo '{}')
+  AGENT_ORIGIN=${PLANQUE_AGENT_ORIGIN:-$(printf %s "$now" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("Environment") or {}).get("Variables",{}).get("PLANQUE_AGENT_ORIGIN",""))')}
+  if [[ -z "$AGENT_ORIGIN" ]]; then have "no agent identity (PLANQUE_AGENT_ORIGIN unset): requests go unsigned"; return 0; fi
+  [[ "$AGENT_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || { echo "PLANQUE_AGENT_ORIGIN is an https origin, such as https://agent.example" >&2; exit 2; }
+  AGENT_ARN=$(aws secretsmanager describe-secret --secret-id "$NAME/agent-keys" --query ARN 2>/dev/null || true)
+  if [[ -n "$AGENT_ARN" && "$AGENT_ARN" != None ]]; then have "the agent's key, in Secrets Manager ($NAME/agent-keys)"
+  elif step "make the agent's Ed25519 key (32 random bytes) and keep it in Secrets Manager as $NAME/agent-keys"; then
+    AGENT_ARN=$(python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode())' \
+      | aws secretsmanager create-secret --name "$NAME/agent-keys" --secret-string file:///dev/stdin --query ARN)
+  fi
+  if [[ -n "$AGENT_ARN" && "$AGENT_ARN" != None && "$MODE" != plan ]]; then
+    AGENT_KEYS=$(aws secretsmanager get-secret-value --secret-id "$AGENT_ARN" --query SecretString)
+  fi
+}
+
 NS_ID="" SVC_REG=""
 
 discovery() {
@@ -348,6 +376,10 @@ worker() {
     aws iam attach-role-policy --role-name "$EXEC_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
     sleep 10 # IAM is eventually consistent
   fi
+  if [[ -n "$AGENT_ARN" ]] && step "let the task execution role read $NAME/agent-keys (that secret only)"; then
+    aws iam put-role-policy --role-name "$EXEC_ROLE" --policy-name agent-keys --policy-document \
+      "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$AGENT_ARN\"}]}"
+  fi
   if step "keep the worker's logs 30 days in $LOGS"; then
     aws logs create-log-group --log-group-name "$LOGS" >/dev/null 2>&1 || true
     aws logs put-retention-policy --log-group-name "$LOGS" --retention-in-days 30
@@ -360,16 +392,20 @@ worker() {
   local td=""
   if step "register the task: arm64, $CPU CPU units, $MEM MB, at most $MAX sessions, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
     td=$(python3 -c 'import json,sys
-img,logs,region,cpu,mem,port,ks,role,fam,health,mx=sys.argv[1:]
+img,logs,region,cpu,mem,port,ks,role,fam,health,mx,origin,arn=sys.argv[1:]
+env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx}]
+secrets=[]
+if origin and arn:
+  env.append({"name":"PLANQUE_AGENT_ORIGIN","value":origin}); secrets.append({"name":"PLANQUE_AGENT_KEYS","valueFrom":arn})
 print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMode":"awsvpc","cpu":cpu,"memory":mem,
  "runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},"executionRoleArn":role,
  "containerDefinitions":[{"name":"worker","image":img,"essential":True,"stopTimeout":30,
   "portMappings":[{"containerPort":int(port),"protocol":"tcp"}],
-  "environment":[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx}],
+  "environment":env,"secrets":secrets,
   "healthCheck":{"command":["CMD","bash","-c",health],"interval":30,"timeout":5,"retries":3,"startPeriod":20},
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"worker"}}}]}))' \
       "$IMAGE" "$LOGS" "$REGION" "$CPU" "$MEM" "$PORT" "$KEY_SUM" \
-      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$HEALTH" "$MAX")
+      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$HEALTH" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
   fi
   local net="awsvpcConfiguration={subnets=[$PRIV_A,$PRIV_B],securityGroups=[$SG_W],assignPublicIp=DISABLED}"
@@ -392,9 +428,11 @@ planque() {
   if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=http://worker.$NS:$PORT and PLANQUE_BROWSER_KEY (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
   aws iam attach-role-policy --role-name "$LAMBDA_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
   local env; env=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json \
-    | PLANQUE_BROWSER_KEY="$KEY" python3 -c 'import json,os,sys
+    | PLANQUE_BROWSER_KEY="$KEY" AGENT_ORIGIN="$AGENT_ORIGIN" AGENT_KEYS="$AGENT_KEYS" python3 -c 'import json,os,sys
 v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
 v["PLANQUE_BROWSER_URL"]=sys.argv[1]; v["PLANQUE_BROWSER_KEY"]=os.environ["PLANQUE_BROWSER_KEY"]
+if os.environ.get("AGENT_ORIGIN") and os.environ.get("AGENT_KEYS"):
+  v["PLANQUE_AGENT_ORIGIN"]=os.environ["AGENT_ORIGIN"]; v["PLANQUE_AGENT_KEYS"]=os.environ["AGENT_KEYS"]
 print(json.dumps({"Variables":v}))' "http://worker.$NS:$PORT")
   aws lambda update-function-configuration --function-name "$FN" --environment "$env" \
     --vpc-config "SubnetIds=$PRIV_A,$PRIV_B,SecurityGroupIds=$SG_P" --query FunctionName >/dev/null
@@ -496,6 +534,7 @@ network
 acl
 image
 key
+agent
 discovery
 worker
 planque

@@ -37,6 +37,7 @@ import (
 	"github.com/kiff/planque/internal/spt"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/webbotauth"
 	"github.com/kiff/planque/internal/words"
 	"github.com/kiff/planque/internal/wsapi"
 )
@@ -108,6 +109,9 @@ type Server struct {
 	// once a build is listed (PLANQUE_CHROME_OFFER, ChromeOfferFrom): every
 	// account (All), or only Tenants. Neither, it's offered to none.
 	ChromeOffer ChromeOffer
+	// Agent is the hosted browser's agent identity: planque serves its key
+	// directory (webbotauth); nil, none is served.
+	Agent *webbotauth.Signer
 	// ChromeScreenshots keeps an image of each acting step in the owner's
 	// own Chrome, for the taf's Activity (PLANQUE_CHROME_SCREENSHOTS=on,
 	// chrome_screenshot.go). Off, the routes answer 404 and nothing is kept.
@@ -300,6 +304,9 @@ func (s *Server) Handler() http.Handler {
 	// /healthz: planque answers, and with a browser worker configured,
 	// whether it speaks this planque's contract ("browser": current, older or
 	// unreachable), which planque's deploy reads (browser_worker.go).
+	// The hosted browser's key directory (Web Bot Auth), on the agent's
+	// origin: public keys only, signed by each over the request's authority.
+	mux.HandleFunc("GET "+webbotauth.DirectoryPath, s.agentDirectory)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
 		if state, _ := s.workerState(r.Context()); state != "" {
