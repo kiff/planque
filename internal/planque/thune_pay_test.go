@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -104,5 +105,43 @@ func TestPayReportsOnce(t *testing.T) {
 	// A reported assignment can't be claimed again.
 	if _, _, err := s.claimAssignment(ctx, id, "arn:aws:ecs:task/3"); !errors.Is(err, ErrAssignmentGone) {
 		t.Errorf("a claim after the report: %v", err)
+	}
+}
+
+// fakeECS keeps the RunTask request it got, as JSON, and answers with one task.
+type fakeECS struct {
+	action string
+	body   []byte
+}
+
+func (f *fakeECS) Do(_ context.Context, action string, in, out any) error {
+	f.action = action
+	f.body, _ = json.Marshal(in)
+	return json.Unmarshal([]byte(`{"tasks":[{"taskArn":"arn:aws:ecs:task/1"}]}`), out)
+}
+
+// RunTask carries the assignment's id and nothing else of the payment: no
+// case, card id, amount, host or token reaches ECS's API.
+func TestECSRunnerSendsTheIDAlone(t *testing.T) {
+	f := &fakeECS{}
+	r := &ECSRunner{API: f, Cluster: "planque-pay", TaskDefinition: "planque-pay:3", Container: "pay", Subnets: []string{"subnet-1"}, SecurityGroups: []string{"sg-pay"}}
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	id, _ := s.mintAssignment(ctx, testAssignment())
+	if err := r.Run(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if f.action != "RunTask" {
+		t.Fatalf("action %q", f.action)
+	}
+	body := string(f.body)
+	if !strings.Contains(body, `"PAY_ASSIGNMENT"`) || !strings.Contains(body, id) || !strings.Contains(body, `"assignPublicIp":"DISABLED"`) {
+		t.Fatalf("the request: %s", body)
+	}
+	for _, never := range []string{"pc_1", "ic_1", "shop.example", "250", "EUR", "sha256:abc", "exe_1"} {
+		if strings.Contains(body, never) {
+			t.Errorf("RunTask carries %q: %s", never, body)
+		}
 	}
 }

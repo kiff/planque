@@ -198,3 +198,85 @@ func hashOf(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+// PayRunner starts the one planque-pay task for an assignment. Nil, no
+// payment runs.
+type PayRunner interface {
+	Run(ctx context.Context, assignment string) error
+}
+
+// ECSRunner starts planque-pay's task in ECS (RunTask): Fargate, on private
+// subnets, in the pay task's own security group, no public address, and one
+// override only, the assignment's id (PAY_ASSIGNMENT). ECS's API and
+// CloudTrail see the request, so nothing else of the payment is in it: no
+// case, no card id, no token.
+type ECSRunner struct {
+	API            JSONAPI
+	Cluster        string
+	TaskDefinition string
+	Container      string
+	Subnets        []string
+	SecurityGroups []string
+}
+
+// JSONAPI is an AWS JSON API (awsapi.Client).
+type JSONAPI interface {
+	Do(ctx context.Context, action string, in, out any) error
+}
+
+// runTaskRequest is RunTask's request, as the runner sends it.
+type runTaskRequest struct {
+	Cluster              string `json:"cluster"`
+	TaskDefinition       string `json:"taskDefinition"`
+	LaunchType           string `json:"launchType"`
+	Count                int    `json:"count"`
+	StartedBy            string `json:"startedBy"`
+	NetworkConfiguration struct {
+		AwsvpcConfiguration struct {
+			Subnets        []string `json:"subnets"`
+			SecurityGroups []string `json:"securityGroups"`
+			AssignPublicIP string   `json:"assignPublicIp"`
+		} `json:"awsvpcConfiguration"`
+	} `json:"networkConfiguration"`
+	Overrides struct {
+		ContainerOverrides []containerOverride `json:"containerOverrides"`
+	} `json:"overrides"`
+}
+
+type containerOverride struct {
+	Name        string    `json:"name"`
+	Environment []envPair `json:"environment"`
+}
+
+type envPair struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Run starts the task for assignment; an answer that started none is an error.
+func (r *ECSRunner) Run(ctx context.Context, assignment string) error {
+	if r == nil || r.API == nil || assignment == "" {
+		return errors.New("planque-pay isn't configured")
+	}
+	var req runTaskRequest
+	req.Cluster, req.TaskDefinition, req.LaunchType, req.Count, req.StartedBy = r.Cluster, r.TaskDefinition, "FARGATE", 1, "planque"
+	req.NetworkConfiguration.AwsvpcConfiguration.Subnets = r.Subnets
+	req.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups = r.SecurityGroups
+	req.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIP = "DISABLED"
+	req.Overrides.ContainerOverrides = []containerOverride{{Name: r.Container, Environment: []envPair{{Name: "PAY_ASSIGNMENT", Value: assignment}}}}
+	var out struct {
+		Tasks    []struct{ TaskArn string } `json:"tasks"`
+		Failures []struct{ Reason string }  `json:"failures"`
+	}
+	if err := r.API.Do(ctx, "RunTask", req, &out); err != nil {
+		return err
+	}
+	if len(out.Tasks) != 1 {
+		why := "no task started"
+		if len(out.Failures) > 0 {
+			why = out.Failures[0].Reason
+		}
+		return errors.New("planque-pay: " + why)
+	}
+	return nil
+}
