@@ -61,6 +61,9 @@ func TestPayDeployKeepsItsBounds(t *testing.T) {
 	if n := strings.Count(roles, `lambda:InvokeFunction\"`); n != 2 || strings.Count(roles, `lambda:InvokedViaFunctionUrl\":\"true\"`) != n {
 		t.Errorf("Invoke without the function URL condition (%d grants)", n)
 	}
+	if !strings.Contains(fn("payurl"), "get-policy --function-name \"$FN\" --qualifier pay") {
+		t.Error("the deploy doesn't check the pay alias has no resource policy")
+	}
 	img, err := os.ReadFile("../../deploy/pay/Dockerfile.task")
 	if err != nil || !strings.Contains(string(img), `"/usr/bin/timeout", "-s", "KILL", "300"`) {
 		t.Errorf("the task image's hard lifetime: %v", err)

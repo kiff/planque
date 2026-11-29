@@ -355,6 +355,26 @@ func TestPurchaseResultOnTheRelay(t *testing.T) {
 			t.Fatalf("after the report: %v", out)
 		}
 	}
+	// Before a report, what planque knows: never claimed past its life is
+	// not_started (it can't be claimed now); claimed, then past the task's
+	// life with no report, is unknown.
+	outcome := func(a string) any {
+		return relayCall(t, h, "t1", "g1", "relay-cred", "planque/purchase_result", params(a, "exe_1"))["result"].(map[string]any)["outcome"]
+	}
+	idle, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	lost, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	_, _, _ = s.claimAssignment(ctx, lost, "arn:aws:sts::1:assumed-role/r/y")
+	now = now.Add(assignmentLife + time.Second)
+	if o := outcome(idle); o != "not_started" {
+		t.Errorf("never claimed: %v", o)
+	}
+	if o := outcome(lost); o != "submitted" {
+		t.Errorf("claimed, within the task's life: %v", o)
+	}
+	now = now.Add(payTaskLife)
+	if o := outcome(lost); o != "unknown" {
+		t.Errorf("claimed, past the task's life: %v", o)
+	}
 	tools := relayCall(t, h, "t1", "g1", "relay-cred", "tools/list", `{}`)
 	if b, _ := json.Marshal(tools); strings.Contains(string(b), "purchase_result") {
 		t.Errorf("tools/list names it: %s", b)
@@ -413,5 +433,50 @@ func TestPaySitesForTheProxyOnly(t *testing.T) {
 	}
 	if code, _ := sites(proxy, "0f1e2d3c"); code != 410 {
 		t.Errorf("after the report: %d", code)
+	}
+}
+
+// A pull and a claim at the deadline: the claim reads just before it, the
+// pull reads just after and closes the assignment, then the claim's write
+// fails. Either the pull says not_started and the claim fails, or the claim
+// lands first and the pull says submitted: never not_started with a claim.
+func TestNotStartedNeverRacesAClaim(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	task := "arn:aws:sts::1:assumed-role/r/x"
+
+	// The pull lands between the claim's read and its write.
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	now = now.Add(assignmentLife - time.Millisecond)
+	var said map[string]string
+	s.claimRead = func() {
+		s.claimRead = nil
+		now = now.Add(2 * time.Millisecond)
+		out, err := s.purchaseResult(ctx, g, id, testAssignment().Lease.Holder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said = out
+	}
+	if _, _, err := s.claimAssignment(ctx, id, task); !errors.Is(err, ErrAssignmentGone) {
+		t.Fatalf("the claim after the pull closed it: %v", err)
+	}
+	if said["outcome"] != "not_started" {
+		t.Fatalf("the pull: %v", said)
+	}
+	if out, _ := s.purchaseResult(ctx, g, id, testAssignment().Lease.Holder); out["outcome"] != "not_started" {
+		t.Errorf("read again: %v", out)
+	}
+
+	// The claim lands first: the pull, past the deadline, says submitted.
+	id2, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	if _, _, err := s.claimAssignment(ctx, id2, task); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(assignmentLife + time.Second)
+	if out, _ := s.purchaseResult(ctx, g, id2, testAssignment().Lease.Holder); out["outcome"] != "submitted" {
+		t.Errorf("claimed, then pulled past the deadline: %v", out)
 	}
 }

@@ -273,6 +273,19 @@ payurl() {
     url=$(aws lambda create-function-url-config --function-name "$FN" --qualifier pay --auth-type AWS_IAM --query FunctionUrl)
   fi
   [[ -z "$url" || "$url" == None ]] || { url=${url%/}; PAY_HOST=${url#https://}; }
+  # The alias has no resource policy at all: only the two roles' own
+  # policies reach it. A statement found there stops the deploy.
+  local pol err
+  if pol=$(command aws --region "$REGION" lambda get-policy --function-name "$FN" --qualifier pay --output json 2>/dev/null); then
+    say "planque's pay alias has a resource policy; it must have none: remove it, then run this again"
+    exit 1
+  else
+    err=$(command aws --region "$REGION" lambda get-policy --function-name "$FN" --qualifier pay 2>&1 >/dev/null || true)
+    if [[ -n "$err" && "$err" != *ResourceNotFoundException* ]]; then
+      if [[ "$MODE" == plan && "$err" == *"Function not found"* ]]; then :; else say "the pay alias's policy couldn't be read: $err"; exit 1; fi
+    fi
+    [[ -z "$pol" ]] && have "no resource policy on the pay alias"
+  fi
 }
 
 # --- roles and the secret ------------------------------------------------

@@ -72,14 +72,14 @@
 # PLANQUE_BROWSER_OFFER=on, test (only PLANQUE_BROWSER_TENANTS) or off. Unset,
 # it's offered to none, whatever PLANQUE_BROWSER_URL says. A rerun keeps both.
 # Paying in it is PLANQUE_BROWSER_PAY=on, and only at the shops
+# PLANQUE_BROWSER_PAY_SITES lists (test merchants); both are taken from the
+# environment when given, else kept from the function.
 # PLANQUE_ISSUING=test turns on Thune's single-use cards (test mode only),
 # for the test cardholder PLANQUE_ISSUING_CARDHOLDER names; the key is
 # issuing_test_key in PLANQUE_SECRET, else PLANQUE_ISSUING_SECRET's "key".
+# All three are taken from the environment when given, else kept.
 # planque-pay's settings (PLANQUE_PAY_CLUSTER, _TASK_DEF, _SUBNETS,
 # _SECURITY_GROUP, _ROLE, _PROXY_ROLE) are set by deploy/pay/aws.sh and kept.
-# All three are taken from the environment when given, else kept.
-# PLANQUE_BROWSER_PAY_SITES lists (test merchants); both are taken from the
-# environment when given, else kept from the function.
 #
 # FAKEKIFF=1 deploys the KIFF stand-in used by the live check instead,
 # named $PLANQUE_NAME-fakekiff, configured from FAKEKIFF_ENV (JSON).
