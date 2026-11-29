@@ -20,13 +20,13 @@ func TestOpeningAPageIsNeverWordedAsReadsOnly(t *testing.T) {
 		},
 	}
 	text := browserText(words.Approve("en"), q)
-	if !strings.Contains(text, "• Open a page: opens pages, sends no form and types nothing\n") {
+	if !strings.Contains(text, "• Open a page: opens pages; it fills in and sends nothing itself\n") {
 		t.Errorf("browse_open isn't worded as opening pages:\n%s", text)
 	}
 	if strings.Contains(text, "Open a page: reads only") {
 		t.Errorf("browse_open is worded as reads only, even with read_only set:\n%s", text)
 	}
-	if !strings.Contains(text, "• Read a checkout: opens pages, sends no form and types nothing\n") {
+	if !strings.Contains(text, "• Read a checkout: opens pages; it fills in and sends nothing itself\n") {
 		t.Errorf("browse_checkout isn't worded as opening pages:\n%s", text)
 	}
 	if !strings.Contains(text, "• Read a page: reads only\n") {

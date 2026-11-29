@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s tohib kasutada veebilehti, brauseris, mida planque käivitab ainult tema jaoks. Mis tahes avalik leht; kutsete vahel ei säilitata midagi peale sisselogimise, mille teed ise.\n\n%[1]s tohib:\n",
 		TheseSitesF:         "%[1]s tohib kasutada neid lehti, brauseris, mida planque käivitab ainult tema jaoks: %[2]s. Ühtegi teist lehte; kutsete vahel ei säilitata midagi peale sisselogimise, mille teed ise.\n\n%[1]s tohib:\n",
 		PageHostsF:          "\nNende saitide lehed laadivad faile ka siit: %s (pildid, skriptid, stiilid, fondid, meedia ja lehe enda päringud). Sealt võetakse ainult faile: seal ei avata ühtegi lehte, ei saadeta ühtegi vormi ja neile ei laadita midagi üles.\n",
-		OpensPages:          "avab lehti, ei saada ühtegi vormi ega trüki midagi",
+		OpensPages:          "avab lehti; ise ei täida ega saada midagi",
 		TitleOpen:           "Ava leht",
 		TitleRead:           "Loe lehte",
 		TitleCheckout:       "Loe tellimust",

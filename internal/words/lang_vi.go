@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s có thể dùng các trang web, trong một trình duyệt planque chạy riêng cho nó. Bất kỳ trang công khai nào; không có gì được giữ giữa các lệnh gọi, ngoại trừ đăng nhập do chính bạn thực hiện.\n\n%[1]s có thể:\n",
 		TheseSitesF:         "%[1]s có thể dùng các trang này, trong một trình duyệt planque chạy riêng cho nó: %[2]s. Không có trang nào khác; không có gì được giữ giữa các lệnh gọi, ngoại trừ đăng nhập do chính bạn thực hiện.\n\n%[1]s có thể:\n",
 		PageHostsF:          "\nCác trang của những trang web này cũng tải tệp từ: %s (hình ảnh, tập lệnh, kiểu, phông chữ, phương tiện và các lần đọc của chính trang). Từ đó chỉ lấy tệp: không mở trang nào ở đó, không gửi biểu mẫu nào, và không tải lên gì đến chúng.\n",
-		OpensPages:          "mở trang, không gửi biểu mẫu nào và không nhập gì",
+		OpensPages:          "mở trang; tự nó không điền và không gửi gì",
 		TitleOpen:           "Mở một trang",
 		TitleRead:           "Đọc một trang",
 		TitleCheckout:       "Đọc đơn hàng",

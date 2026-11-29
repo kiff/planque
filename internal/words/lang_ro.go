@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s poate folosi site-uri web, într-un browser pe care planque îl rulează doar pentru el. Orice site public; nu se păstrează nimic între apeluri, în afară de o conectare făcută de dvs. înșivă.\n\n%[1]s poate:\n",
 		TheseSitesF:         "%[1]s poate folosi aceste site-uri, într-un browser pe care planque îl rulează doar pentru el: %[2]s. Niciun alt site; nu se păstrează nimic între apeluri, în afară de o conectare făcută de dvs. înșivă.\n\n%[1]s poate:\n",
 		PageHostsF:          "\nPaginile acestor site-uri încarcă fișiere și de la: %s (imagini, scripturi, stiluri, fonturi, media și citirile proprii ale paginii). De acolo se preiau doar fișiere: acolo nu se deschide nicio pagină, nu se trimite niciun formular și nu li se încarcă nimic.\n",
-		OpensPages:          "deschide pagini, nu trimite niciun formular și nu tastează nimic",
+		OpensPages:          "deschide pagini; nu completează și nu trimite nimic el însuși",
 		TitleOpen:           "Deschide o pagină",
 		TitleRead:           "Citește o pagină",
 		TitleCheckout:       "Citește o comandă",

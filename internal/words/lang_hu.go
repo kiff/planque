@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s weboldalakat használhat, egy böngészőben, amelyet a planque csak neki futtat. Bármely nyilvános oldalt; hívások között semmi nem marad meg, kivéve a magad végzett bejelentkezést.\n\n%[1]s megteheti:\n",
 		TheseSitesF:         "%[1]s ezeket az oldalakat használhatja, egy böngészőben, amelyet a planque csak neki futtat: %[2]s. Más oldalt nem; hívások között semmi nem marad meg, kivéve a magad végzett bejelentkezést.\n\n%[1]s megteheti:\n",
 		PageHostsF:          "\nEzeknek a webhelyeknek az oldalai innen is töltenek be fájlokat: %s (képek, szkriptek, stílusok, betűtípusok, média és az oldal saját lekérései). Onnan csak fájlok jönnek: ott nem nyílik meg oldal, nem küldünk el űrlapot, és semmit nem töltünk fel hozzájuk.\n",
-		OpensPages:          "oldalakat nyit meg, nem küld űrlapot és nem gépel be semmit",
+		OpensPages:          "oldalakat nyit meg; maga semmit nem tölt ki és nem küld el",
 		TitleOpen:           "Oldal megnyitása",
 		TitleRead:           "Oldal olvasása",
 		TitleCheckout:       "Rendelés olvasása",

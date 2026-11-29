@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s smije koristiti web-stranice, u pregledniku koji planque pokreće samo za njega. Bilo koja javna stranica; među pozivima se ništa ne čuva osim prijave koju napravite sami.\n\n%[1]s smije:\n",
 		TheseSitesF:         "%[1]s smije koristiti ove stranice, u pregledniku koji planque pokreće samo za njega: %[2]s. Nijedna druga stranica; među pozivima se ništa ne čuva osim prijave koju napravite sami.\n\n%[1]s smije:\n",
 		PageHostsF:          "\nStranice ovih web-mjesta učitavaju datoteke i s: %s (slike, skripte, stilovi, fontovi, mediji i vlastita čitanja stranice). Odande se dohvaćaju samo datoteke: ondje se ne otvara nijedna stranica, ne šalje se nijedan obrazac i ništa se na njih ne prenosi.\n",
-		OpensPages:          "otvara stranice, ne šalje nijedan obrazac i ništa ne upisuje",
+		OpensPages:          "otvara stranice; sam ništa ne ispunjava niti šalje",
 		TitleOpen:           "Otvoriti stranicu",
 		TitleRead:           "Pročitati stranicu",
 		TitleCheckout:       "Pročitati narudžbu",

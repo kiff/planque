@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s, planque'ın yalnızca onun için çalıştırdığı bir tarayıcıda web sitelerini kullanabilir. Herhangi bir herkese açık site; çağrılar arasında sizin kendi açtığınız oturum dışında hiçbir şey tutulmaz.\n\n%[1]s şunları yapabilir:\n",
 		TheseSitesF:         "%[1]s, planque'ın yalnızca onun için çalıştırdığı bir tarayıcıda şu siteleri kullanabilir: %[2]s. Başka site yok; çağrılar arasında sizin kendi açtığınız oturum dışında hiçbir şey tutulmaz.\n\n%[1]s şunları yapabilir:\n",
 		PageHostsF:          "\nBu sitelerin sayfaları dosyaları şuradan da yükler: %s (görseller, betikler, stiller, yazı tipleri, medya ve sayfanın kendi okumaları). Oradan yalnızca dosyalar alınır: orada hiçbir sayfa açılmaz, hiçbir form gönderilmez ve onlara hiçbir şey yüklenmez.\n",
-		OpensPages:          "sayfaları açar, hiçbir form göndermez ve hiçbir şey yazmaz",
+		OpensPages:          "sayfaları açar; kendisi hiçbir şey doldurmaz ve göndermez",
 		TitleOpen:           "Bir sayfa aç",
 		TitleRead:           "Bir sayfayı oku",
 		TitleCheckout:       "Bir siparişi oku",

@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s boleh memakai situs web, di peramban yang dijalankan planque khusus untuknya. Situs publik mana pun; tidak ada yang disimpan di antara panggilan kecuali proses masuk yang Anda lakukan sendiri.\n\n%[1]s boleh:\n",
 		TheseSitesF:         "%[1]s boleh memakai situs ini, di peramban yang dijalankan planque khusus untuknya: %[2]s. Tidak ada situs lain; tidak ada yang disimpan di antara panggilan kecuali proses masuk yang Anda lakukan sendiri.\n\n%[1]s boleh:\n",
 		PageHostsF:          "\nHalaman situs ini juga memuat berkas dari: %s (gambar, skrip, gaya, fon, media, dan bacaan milik halaman itu sendiri). Hanya berkas yang diambil dari sana: tidak ada halaman yang dibuka di sana, tidak ada formulir yang dikirim, dan tidak ada yang diunggah ke sana.\n",
-		OpensPages:          "membuka halaman, tidak mengirim formulir, dan tidak mengetik apa pun",
+		OpensPages:          "membuka halaman; tidak mengisi atau mengirim apa pun sendiri",
 		TitleOpen:           "Buka halaman",
 		TitleRead:           "Baca halaman",
 		TitleCheckout:       "Baca pesanan",

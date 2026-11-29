@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s mund të përdorë faqe interneti, në një shfletues që planque e xhiron vetëm për të. Çdo faqe publike; asgjë nuk ruhet mes thirrjeve përveç një hyrjeje që e bëni vetë.\n\n%[1]s mund të:\n",
 		TheseSitesF:         "%[1]s mund të përdorë këto faqe, në një shfletues që planque e xhiron vetëm për të: %[2]s. Asnjë faqe tjetër; asgjë nuk ruhet mes thirrjeve përveç një hyrjeje që e bëni vetë.\n\n%[1]s mund të:\n",
 		PageHostsF:          "\nFaqet e këtyre sajteve ngarkojnë skedarë edhe nga: %s (imazhe, skripte, stile, shkronja, media dhe leximet e vetë faqes). Prej andej merren vetëm skedarë: atje nuk hapet asnjë faqe, nuk dërgohet asnjë formular dhe atyre nuk u ngarkohet asgjë.\n",
-		OpensPages:          "hapë faqe, pa dërguar asnjë formular dhe pa shkruar asgjë",
+		OpensPages:          "hapë faqe, pa plotësuar dhe pa dërguar asgjë vetë",
 		TitleOpen:           "Hap një faqe",
 		TitleRead:           "Lexo një faqe",
 		TitleCheckout:       "Lexo një porosi",

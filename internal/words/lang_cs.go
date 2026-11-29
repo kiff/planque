@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s smí používat weby, v prohlížeči, který planque spouští jen pro něj. Libovolný veřejný web; mezi voláními se nic neuchovává, kromě přihlášení, které uděláte sami.\n\n%[1]s smí:\n",
 		TheseSitesF:         "%[1]s smí používat tyto weby, v prohlížeči, který planque spouští jen pro něj: %[2]s. Žádný jiný web; mezi voláními se nic neuchovává, kromě přihlášení, které uděláte sami.\n\n%[1]s smí:\n",
 		PageHostsF:          "\nStránky těchto webů načítají soubory také z: %s (obrázky, skripty, styly, písma, média a vlastní načítání stránky). Odtud se berou jen soubory: žádná stránka se tam neotevírá, žádný formulář se neodesílá a nic se na ně nenahrává.\n",
-		OpensPages:          "otevírá stránky, neodesílá žádný formulář a nic nepíše",
+		OpensPages:          "otevírá stránky; sám nic nevyplňuje ani neodesílá",
 		TitleOpen:           "Otevřít stránku",
 		TitleRead:           "Přečíst stránku",
 		TitleCheckout:       "Přečíst objednávku",

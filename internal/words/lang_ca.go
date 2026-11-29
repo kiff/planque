@@ -94,7 +94,7 @@ func init() {
 		AnySiteF:            "%[1]s pot fer servir llocs web, en un navegador que planque executa només per a ell. Qualsevol lloc públic; no es conserva res entre crides tret d'un inici de sessió que facis tu mateix.\n\n%[1]s pot:\n",
 		TheseSitesF:         "%[1]s pot fer servir aquests llocs, en un navegador que planque executa només per a ell: %[2]s. Cap altre lloc; no es conserva res entre crides tret d'un inici de sessió que facis tu mateix.\n\n%[1]s pot:\n",
 		PageHostsF:          "\nLes pàgines d'aquests llocs també carreguen fitxers des de: %s (imatges, scripts, estils, tipus de lletra, multimèdia i les lectures pròpies de la pàgina). D'allà només s'obtenen fitxers: no s'hi obre cap pàgina, no s'hi envia cap formulari i no s'hi puja res.\n",
-		OpensPages:          "obrir pàgines, sense enviar cap formulari ni escriure res",
+		OpensPages:          "obrir pàgines, sense omplir ni enviar res pel seu compte",
 		TitleOpen:           "Obrir una pàgina",
 		TitleRead:           "Llegir una pàgina",
 		TitleCheckout:       "Llegir una comanda",
