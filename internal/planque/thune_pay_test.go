@@ -148,8 +148,11 @@ func TestECSRunnerSendsTheIDAlone(t *testing.T) {
 	if !strings.Contains(body, `"PAY_ASSIGNMENT"`) || !strings.Contains(body, id) || !strings.Contains(body, `"assignPublicIp":"DISABLED"`) {
 		t.Fatalf("the request: %s", body)
 	}
+	// The id is random hex, so it can hold "250" by chance: look for the
+	// payment's values in the rest of the request.
+	rest := strings.ReplaceAll(body, id, "")
 	for _, never := range []string{"pc_1", "ic_1", "shop.example", "250", "EUR", "sha256:abc", "exe_1"} {
-		if strings.Contains(body, never) {
+		if strings.Contains(rest, never) {
 			t.Errorf("RunTask carries %q: %s", never, body)
 		}
 	}
