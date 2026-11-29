@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -560,5 +561,82 @@ func TestNotStartedCancelsTheCasesCardFirst(t *testing.T) {
 		case !stripeUp && out["outcome"] != "submitted":
 			t.Errorf("a card that couldn't be canceled: %v", out)
 		}
+	}
+}
+
+// The claim's write lands after the pull has canceled the case's card and
+// before the pull closes the assignment: the pull's own write then fails, it
+// reads again, and it says submitted, never not_started, since a task holds
+// the assignment. That task pays with a canceled card, which Stripe declines,
+// so no money moves; the pull then answers the task's own report.
+func TestAClaimAfterTheCardIsCanceledIsAnsweredByItsReport(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
+	s := &Server{KV: &store.Memory{}, Now: clock}
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	task := "arn:aws:sts::1:assumed-role/r/x"
+
+	// The cancel waits for the claim's write: the claim lands between the
+	// pull's cancel and its Closed write.
+	reading, proceed, claimed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	f := &cardStripe{cards: map[string]map[string]any{"ic_9": {"id": "ic_9", "status": "active"}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/issuing/cards/") {
+			close(proceed)
+			<-claimed
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	cl, err := issuing.New("rk_test_cards", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Base, cl.HTTP = srv.URL, srv.Client()
+	s.Issuing = cl
+	a := testAssignment()
+	card := issuedCard{Card: "ic_9", Tenant: a.Lease.Tenant, Case: a.Lease.Case, Version: a.Lease.Version, Ends: now.Add(time.Hour)}
+	if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard(a.Lease.Tenant, a.Lease.Case, a.Lease.Version)}, card, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := s.mintAssignment(ctx, "g1", a)
+
+	// The claim reads just before the deadline, then waits.
+	advance(assignmentLife - time.Millisecond)
+	s.claimRead = func() {
+		close(reading)
+		<-proceed
+	}
+	var token string
+	var claimErr error
+	go func() {
+		defer close(claimed)
+		_, token, claimErr = s.claimAssignment(ctx, id, task)
+	}()
+	<-reading
+
+	// The pull, past the deadline: it reads the assignment unclaimed and
+	// cancels the card; the claim writes meanwhile; the pull's close fails.
+	advance(2 * time.Millisecond)
+	out, err := s.purchaseResult(ctx, g, id, a.Lease.Holder)
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case claimErr != nil:
+		t.Fatalf("the claim: %v", claimErr)
+	case f.status("ic_9") != "canceled":
+		t.Fatalf("the card is %s, not canceled", f.status("ic_9"))
+	case out["outcome"] != "submitted":
+		t.Fatalf("the pull said %v with a task holding the assignment; want submitted", out)
+	}
+	// The task's pay is declined on the canceled card: the pull answers its report.
+	if err := s.reportPay(ctx, id, task, token, payjob.PayResult{Outcome: "not_ordered"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := s.purchaseResult(ctx, g, id, a.Lease.Holder); out["outcome"] != "not_ordered" {
+		t.Errorf("after the task's report: %v", out)
 	}
 }
