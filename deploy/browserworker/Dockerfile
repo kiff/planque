@@ -24,7 +24,11 @@ FROM golang:1.26-trixie@sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa
 WORKDIR /src
 COPY go.mod ./
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/browserworker ./cmd/browserworker
+# The commit the image is built from, reported on the worker's /contract
+# (and planque's /healthz as browser_commit), so a read-back proves which
+# code runs.
+ARG COMMIT=unknown
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -X github.com/kiff/planque/internal/browser.WorkerCommit=${COMMIT}" -o /out/browserworker ./cmd/browserworker
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \

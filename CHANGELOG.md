@@ -5,6 +5,15 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's `/healthz` says which commit the hosted browser runs** (`browser_commit`), as the worker's image was built (`deploy/browserworker/Dockerfile`'s `COMMIT`, set by `aws.sh` from the checked-out commit) and its `/contract` now says. A read-back after a worker rebuild proves which code is live. A worker built before this leaves it out.
+
+- **The hosted browser's spacing holds between calls, not only within one.** planque starts a browser session for each call, so the last page opened on each host and each host's robots.txt are now kept by the worker, shared by every session, instead of by the session.
+  - A site's crawl-delay (up to 60 s) and the 1-second floor hold from one call to the next. A call that comes inside a site's pause gets `browser_busy` with the seconds left.
+  - robots.txt is read once an hour per host (a failed read is tried again after a minute), not on every call.
+  - A click onto a page that robots.txt or the site's pause holds back now says so as an open does (`browser_busy` with `retry_after` for a pause), instead of reading the browser's error page.
+  - The agent page says so again: "one page at a time on a site, at least a second apart", and robots.txt "including its Crawl-delay".
+  - The spacing is per worker task, so `deploy/browserworker/aws.sh` refuses `BROWSER_TASKS` above 1 until the spacing moves to a shared store. A site idle for over an hour is dropped from the worker's memory.
+
 - **The hosted browser's public page, and a crawl-delay kept up to a minute.**
   - `GET /agent` (the agent origin's `/`, through its CDN) says who runs the agent, how it behaves, how to recognise and block it, and whom to write to. It's served only while the agent is configured, and every claim on it is one the code keeps (a test checks them). It says nothing yet about spacing between calls: each call is its own browser session, and the spacing that holds across them comes in a later change.
   - A site's robots.txt crawl-delay is kept up to 60 seconds (it was capped at 10). A site that asks for more is treated as not open to the agent, never visited faster than it asks.

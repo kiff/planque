@@ -263,8 +263,7 @@ func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
 	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
 	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
 	u, _ := url.Parse("https://shop.example/a")
-	h := &hostRobots{rules: robotsRules{delay: 5 * time.Second}, last: time.Now()}
-	h.once.Do(func() {})
+	h := &hostRobots{sem: make(chan struct{}, 1), rules: robotsRules{delay: 5 * time.Second}, last: time.Now(), read: time.Now()}
 	s.robots = map[string]*hostRobots{"shop.example": h}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -285,8 +284,7 @@ func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
 	signer, _ := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, 32)))
 	s := &session{agent: &Agent{Signer: signer, Token: "KIFF-agent/1"}}
 	u, _ := url.Parse("https://shop.example/a")
-	h := &hostRobots{rules: robotsRules{delay: 45 * time.Second}, last: time.Now()}
-	h.once.Do(func() {})
+	h := &hostRobots{sem: make(chan struct{}, 1), rules: robotsRules{delay: 45 * time.Second}, last: time.Now(), read: time.Now()}
 	s.robots = map[string]*hostRobots{"shop.example": h}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -335,5 +333,183 @@ func TestAPauseTheCallCantWaitOutComesBackAtOnce(t *testing.T) {
 	}
 	if took := time.Since(began); took > 2*time.Second {
 		t.Fatalf("the pause was waited for %s before it was answered", took)
+	}
+}
+
+// planque starts a session per call, so the spacing and robots.txt are the
+// worker's, kept across sessions: a second session on a site with
+// Crawl-delay 5, right after a first, gets the pause's seconds back
+// (RetryAfter about 5) instead of opening; the 1 s floor holds across
+// sessions too; and robots.txt is read once for both.
+func TestTheSpacingHoldsAcrossSessions(t *testing.T) {
+	w, _ := agentWorker(t)
+	w.NavigateWait = 3 * time.Second
+	ctx := context.Background()
+	open := func(s *fakes.Shop, path string) error {
+		sess, err := w.Start(ctx, startFor(s.Server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sess.Close(ctx)
+		_, err = sess.Open(ctx, s.URL+path)
+		return err
+	}
+	slow := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 5\n")
+	if err := open(slow, "/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	var paced *browser.PacedError
+	if err := open(slow, "/cart"); !errors.As(err, &paced) || paced.RetryAfter < 3 || paced.RetryAfter > 5 {
+		t.Fatalf("a second session inside the crawl-delay: %v, want a pause of about 5 s", err)
+	}
+	if n := len(slow.Seen("/robots.txt")); n != 1 {
+		t.Fatalf("robots.txt read %d times across sessions", n)
+	}
+	// No crawl-delay: the agent's floor (1 s, as the worker runs) between
+	// two sessions' pages.
+	w.Agent.MinGap = time.Second
+	plain := agentShop(t, "User-agent: *\nAllow: /\n")
+	if err := open(plain, "/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	if err := open(plain, "/cart"); err != nil {
+		t.Fatal(err)
+	}
+	at := func(path string) time.Time {
+		seen := plain.Seen(path)
+		if len(seen) != 1 {
+			t.Fatalf("%s asked %d times", path, len(seen))
+		}
+		ts, err := time.Parse(time.RFC3339Nano, seen[0].Get(fakes.SeenAt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ts
+	}
+	if gap := at("/cart").Sub(at("/item/pen")); gap < 950*time.Millisecond {
+		t.Fatalf("two sessions' pages reached the site %v apart, inside the 1 s floor", gap)
+	}
+}
+
+// A click onto a page the site's spacing holds back says so as an open
+// does: a PacedError with its seconds, not the error page.
+func TestAClickOntoAPausedPageIsAPacedError(t *testing.T) {
+	w, _ := agentWorker(t)
+	w.NavigateWait = 3 * time.Second
+	s := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 5\n")
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	page, err := sess.Open(ctx, s.URL+"/item/pen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sess.Do(ctx, browser.Step{Click: mustLink(t, page, "Cart")})
+	var paced *browser.PacedError
+	if !errors.As(err, &paced) || paced.RetryAfter < 3 || paced.RetryAfter > 5 {
+		t.Fatalf("a click onto a paused page: %v, want a PacedError of about 5 s", err)
+	}
+}
+
+// A call that ends while a slow robots.txt is being read doesn't close the
+// site to the calls after it: robots.txt is read on its own time, so the
+// next session, with time to spare, finds it read and opens its page.
+func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
+	w, _ := agentWorker(t)
+	s := agentShop(t, "User-agent: *\nAllow: /\n")
+	s.RobotsDelay = 3 * time.Second
+	ctx := context.Background()
+	start := func() browser.Session {
+		sess, err := w.Start(ctx, startFor(s.Server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = sess.Close(ctx) })
+		return sess
+	}
+	// Long enough for the page's request to start the read, too short for
+	// the read to finish.
+	short, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	_, _ = start().Open(short, s.URL+"/item/pen")
+	if len(s.Seen("/robots.txt")) != 1 {
+		t.Fatal("the first call ended before robots.txt was asked for: nothing was read mid-call")
+	}
+	time.Sleep(2500 * time.Millisecond) // the read finishes on its own time
+	if _, err := start().Open(ctx, s.URL+"/cart"); err != nil {
+		t.Fatalf("the next session after a call ended mid-read: %v", err)
+	}
+	if n := len(s.Seen("/robots.txt")); n != 1 {
+		t.Fatalf("robots.txt read %d times", n)
+	}
+}
+
+// A call waiting behind another on the same site keeps its own deadline:
+// the first takes its slot and waits outside the host's lock, so a second
+// whose slot lies past its deadline is answered busy at once with its
+// seconds, not after the first's wait.
+func TestACallBehindAnotherKeepsItsOwnDeadline(t *testing.T) {
+	w, _ := agentWorker(t)
+	s := agentShop(t, "User-agent: KIFF-agent\nCrawl-delay: 3\n")
+	ctx := context.Background()
+	start := func() browser.Session {
+		sess, err := w.Start(ctx, startFor(s.Server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = sess.Close(ctx) })
+		return sess
+	}
+	if _, err := start().Open(ctx, s.URL+"/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan error, 1)
+	go func() { _, err := start().Open(ctx, s.URL+"/cart"); waiting <- err }() // takes the next slot, about 3 s on
+	time.Sleep(500 * time.Millisecond)
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	began := time.Now()
+	_, err := start().Open(short, s.URL+"/login")
+	var paced *browser.PacedError
+	if !errors.As(err, &paced) || paced.RetryAfter < 4 {
+		t.Fatalf("a call behind another, past its deadline: %v, want a PacedError of about 5 s", err)
+	}
+	if took := time.Since(began); took > 1500*time.Millisecond {
+		t.Fatalf("it answered after %s, held behind the other call", took)
+	}
+	if err := <-waiting; err != nil {
+		t.Fatalf("the waiting call: %v", err)
+	}
+}
+
+// The worker's map keeps only the sites visited lately: an entry idle past
+// robotsKept goes at the next sweep, one in use or visited lately stays.
+func TestTheWorkerForgetsSitesIdleForAnHour(t *testing.T) {
+	l := &Local{}
+	old := time.Now().Add(-2 * robotsKept)
+	l.pace = map[string]*hostRobots{
+		"idle.example":   {sem: make(chan struct{}, 1), read: old, last: old},
+		"recent.example": {sem: make(chan struct{}, 1), read: old, last: time.Now()},
+		"busy.example":   {sem: make(chan struct{}, 1), read: old, last: old},
+	}
+	l.pace["busy.example"].sem <- struct{}{} // in use
+	s := &session{owner: l}
+	_ = s.hostFor("new.example")
+	if _, ok := l.pace["idle.example"]; ok {
+		t.Error("an idle site was kept")
+	}
+	for _, h := range []string{"recent.example", "busy.example", "new.example"} {
+		if _, ok := l.pace[h]; !ok {
+			t.Errorf("%s was dropped", h)
+		}
+	}
+	// Swept at most every robotsKept: a second call doesn't sweep again.
+	l.pace["idle2.example"] = &hostRobots{sem: make(chan struct{}, 1), read: old, last: old}
+	_ = s.hostFor("new.example")
+	if _, ok := l.pace["idle2.example"]; !ok {
+		t.Error("swept again within robotsKept")
 	}
 }

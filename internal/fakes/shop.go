@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kiff/planque/internal/cardfill"
 )
@@ -38,12 +39,17 @@ type Shop struct {
 	// Robots is the shop's robots.txt (none when empty: 404), and
 	// RobotsStatus another answer for it (a 503, say). Seen records each
 	// request's headers by path, for the agent's signature.
-	Robots         string
-	RobotsStatus   int
+	Robots       string
+	RobotsStatus int
+	// RobotsDelay holds robots.txt's answer back this long (a slow site).
+	RobotsDelay    time.Duration
 	RobotsRedirect string // where /robots.txt redirects, when set
 	seenMu         sync.Mutex
 	seen           map[string][]http.Header
 }
+
+// SeenAt is the header Seen adds to each request it keeps: when it arrived.
+const SeenAt = "X-Fake-Seen-At"
 
 // Seen is the headers of each request to path, in order.
 func (s *Shop) Seen(path string) []http.Header {
@@ -58,7 +64,11 @@ func (s *Shop) record(r *http.Request) {
 	if s.seen == nil {
 		s.seen = map[string][]http.Header{}
 	}
-	s.seen[r.URL.Path] = append(s.seen[r.URL.Path], r.Header.Clone())
+	h := r.Header.Clone()
+	// When it arrived, for a test of the spacing between pages; never a
+	// header the browser sent.
+	h.Set(SeenAt, time.Now().UTC().Format(time.RFC3339Nano))
+	s.seen[r.URL.Path] = append(s.seen[r.URL.Path], h)
 }
 
 // NewShop serves the shop on loopback, plain http; NewTLSShop over TLS
@@ -118,6 +128,9 @@ var defaultShip = [3]string{"12 rue des Lilas", "69003", "Lyon"}
 func (s *Shop) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		if s.RobotsDelay > 0 {
+			time.Sleep(s.RobotsDelay)
+		}
 		switch {
 		case s.RobotsRedirect != "":
 			http.Redirect(w, r, s.RobotsRedirect, http.StatusFound)

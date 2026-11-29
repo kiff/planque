@@ -72,6 +72,12 @@ type Local struct {
 	// ua is the browser's own User-Agent, read once for an agent.
 	uaMu sync.Mutex
 	ua   string
+	// pace is each host's robots.txt and last page, kept across sessions
+	// (agent.go, hostFor): one worker task spaces its pages on a host
+	// whichever call they come from.
+	paceMu    sync.Mutex
+	pace      map[string]*hostRobots
+	paceSwept time.Time
 	// healthNoDocScript leaves out a health check's document script, for a
 	// test that proves the target and network layers hold by themselves.
 	healthNoDocScript bool
@@ -436,18 +442,13 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
 	}
 	if nav.ErrorText != "" {
-		if s.robotsRefused.Swap(false) {
-			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
-		}
-		if s.paceClosed.Swap(false) {
-			return browser.Page{}, errors.New("the page couldn't be opened: the site's robots.txt asks for more than " + strconv.Itoa(int(s.agentMost()/time.Second)) + " seconds between pages, so it isn't open to this agent")
-		}
-		if s.paceBusy.Swap(false) {
-			return browser.Page{}, &browser.PacedError{RetryAfter: int(max(s.paceWait.Swap(0), 1))}
+		if err := s.agentRefusal(); err != nil {
+			return browser.Page{}, err
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}
@@ -472,6 +473,31 @@ func navError(code string) string {
 
 // settle waits for the document to be complete, retrying while the frame
 // is navigating.
+// agentRefusal is why the agent held a page back since the flags were last
+// cleared, or nil: robots.txt refused it, the site asks for a longer pause
+// than the agent keeps, or the site's pause outlasted the call (a
+// PacedError with its seconds). Reading clears it.
+func (s *session) agentRefusal() error {
+	if s.robotsRefused.Swap(false) {
+		return errors.New("the page couldn't be opened: the site's robots.txt doesn't allow this agent there")
+	}
+	if s.paceClosed.Swap(false) {
+		return errors.New("the page couldn't be opened: the site's robots.txt asks for more than " + strconv.Itoa(int(s.agentMost()/time.Second)) + " seconds between pages, so it isn't open to this agent")
+	}
+	if s.paceBusy.Swap(false) {
+		return &browser.PacedError{RetryAfter: int(max(s.paceWait.Swap(0), 1))}
+	}
+	return nil
+}
+
+// clearAgentRefusal forgets a held-back page from before this call.
+func (s *session) clearAgentRefusal() {
+	s.robotsRefused.Store(false)
+	s.paceClosed.Store(false)
+	s.paceBusy.Store(false)
+	s.paceWait.Store(0)
+}
+
 // during records ctx's deadline as the running call's, until the returned
 // func is called.
 func (s *session) during(ctx context.Context) func() {
@@ -578,6 +604,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		} `json:"exceptionDetails"`
 	}
 	before := s.c.eventsSeen()
+	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "(" + strings.TrimSpace(stepJS) + ")(" + string(arg) + ")", "returnByValue": true, "awaitPromise": true}, &ev); err != nil {
 		return browser.Page{}, err
 	}
@@ -602,6 +629,11 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		cancelWait()
 	}
 	if err := s.settle(ctx); err != nil {
+		return browser.Page{}, err
+	}
+	// A page the step navigated to that robots.txt or the site's spacing
+	// held back is said as Open says it: a pause is a PacedError.
+	if err := s.agentRefusal(); err != nil {
 		return browser.Page{}, err
 	}
 	return s.page(ctx)
