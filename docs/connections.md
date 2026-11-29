@@ -605,7 +605,9 @@ under on.aws only a function's own full host, `<id>.lambda-url.<region>.on.aws`,
 nothing under amazonaws.com, whose names are AWS services holding everyone's hosts;
 nor a host shared by path, such as storage.googleapis.com, raw.githubusercontent.com,
 github.com, docs.google.com, firebasestorage.googleapis.com, a host under
-googleusercontent.com or blob.core.windows.net, where anyone's bucket, repository or document is
+googleusercontent.com or blob.core.windows.net, or a payment provider's own
+domain with its hosted checkouts (stripe.com, paypal.com, shopify.com and the
+like), where anyone's bucket, repository or document is
 `<host>/<owner>/…` and a pay site is matched by host alone, nor a parent of one; a
 list holding a name like that, or a malformed one, pays nowhere at all, said
 once in planque's log, and every other browsing goes on): test merchants, such as the fake shop. Any other

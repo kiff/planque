@@ -125,7 +125,11 @@ func TestAPaySiteIsNeverAHostSharedByPath(t *testing.T) {
 	}
 	for _, site := range []string{"storage.googleapis.com", "raw.githubusercontent.com", "gist.githubusercontent.com", "objects.githubusercontent.com",
 		"docs.google.com", "drive.google.com", "sites.google.com", "dl.dropboxusercontent.com", "lh3.googleusercontent.com",
-		"firebasestorage.googleapis.com", "acct.blob.core.windows.net"} {
+		"firebasestorage.googleapis.com", "acct.blob.core.windows.net",
+		// Payment providers' hosted checkouts and links: any merchant's checkout there.
+		"checkout.stripe.com", "buy.stripe.com", "stripe.com", "www.paypal.com", "paypal.com", "paypal.me",
+		"checkout.shopify.com", "pay.shopify.com", "shopify.com", "square.link", "pay.sumup.com", "pay.google.com",
+		"pay.klarna.com", "pay.mollie.com", "checkoutshopper-live.adyen.com", "checkout.square.site"} {
 		if _, err := BrowserPaySitesFrom(site); err == nil {
 			t.Errorf("%s was taken", site)
 		}

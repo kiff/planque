@@ -96,13 +96,19 @@ var sharedShopHosts = []string{"myshopify.com", "shopifypreview.com", "wixsite.c
 var sharedCloudHosts = []string{"on.aws", "googleusercontent.com", "cloudfunctions.net", "run.app", "azurecontainerapps.io", "azurestaticapps.net", "deno.dev", "supabase.co"}
 
 // pathSharedHosts are hosts many owners share by path, not by name: every
-// bucket, repository or document is <host>/<owner>/…, and a pay site is
-// matched by its host alone, so listing one would pay on a checkout anyone
-// puts there. Neither they nor their subdomains are one shop's name.
+// bucket, repository, document or payment provider's checkout is
+// <host>/<owner>/…, and a pay site is matched by its host alone, so listing
+// one would pay on a checkout anyone puts there. Neither they nor their
+// subdomains are one shop's name.
 var pathSharedHosts = []string{"storage.googleapis.com", "storage.cloud.google.com", "raw.githubusercontent.com", "gist.githubusercontent.com",
 	"objects.githubusercontent.com", "media.githubusercontent.com", "github.com", "gitlab.com", "bitbucket.org", "codeberg.org",
 	"docs.google.com", "drive.google.com", "sites.google.com", "dropbox.com", "dl.dropboxusercontent.com", "s3.amazonaws.com",
-	"firebasestorage.googleapis.com", "googleusercontent.com", "blob.core.windows.net"}
+	"firebasestorage.googleapis.com", "googleusercontent.com", "blob.core.windows.net",
+	// Payment providers' own hosted checkouts and payment links: every merchant's checkout on the provider is
+	// <host>/<merchant's session>, so listing one would pay on any merchant's. A shop is never a provider's own
+	// domain, so the provider's domain goes whole, its checkout hosts with it (checkout.stripe.com, buy.stripe.com).
+	"stripe.com", "paypal.com", "paypal.me", "shopify.com", "square.link", "sumup.com", "pay.google.com",
+	"klarna.com", "mollie.com", "adyen.com"}
 
 // pathShared says site is a path-shared host or under one.
 func pathShared(site string) bool {
