@@ -423,6 +423,10 @@ type browserStateRecord struct {
 // kept, with the record's version (0 for none): what a session started
 // from, so it seals only over that.
 func (s *Server) openBrowserState(ctx context.Context, g *Grant) ([]byte, int64, error) {
+	// Sign-ins a payment page should have removed go first, or nothing opens.
+	if err := s.forgetPending(ctx, g); err != nil {
+		return nil, 0, err
+	}
 	var rec browserStateRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserState(g.ID), &rec)
 	if errors.Is(err, errNotFound) {
@@ -495,6 +499,8 @@ func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
 	s.dropSignIn(ctx, g)
 	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
 		problems = append(problems, "the browser's sign-ins weren't deleted: "+err.Error())
+	} else {
+		_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID))
 	}
 	for _, prefix := range []string{"CHECKOUT#" + g.ID + "#", "HEALTH#" + g.ID + "#"} {
 		if items, err := s.KV.Query(ctx, tenantPK(g.Tenant), prefix); err == nil {

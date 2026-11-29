@@ -398,7 +398,9 @@ the owner taps through the shop's checkout with what the shop already holds
   takes a payment in the owner's view (seen on a frame, an input or Done)
   deletes the grant's sealed sign-ins and marks the view (a mark that can't
   be written ends the view at once, nothing kept; sign-ins that can't be
-  deleted end it too, and the words say they're still there), and the view's Done seals nothing,
+  deleted end it too, and the words say they're still there; the grant's
+next session then deletes them before it opens, or doesn't start while they
+can't be, so no run of the grant starts with them), and the view's Done seals nothing,
   so the grant's next session starts signed out and a saved card at the
   shop is never a buying power a later run starts with. A view that lapses
   or is replaced keeps nothing either; each session's browser profile

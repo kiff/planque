@@ -361,3 +361,49 @@ func TestAReplacedViewsMarkLeavesTheNewViewOpen(t *testing.T) {
 		t.Fatalf("the new view after the old one's mark: %d %s", st, raw)
 	}
 }
+
+// flakyStateDeleteKV refuses to delete a grant's sealed sign-ins the first
+// fails times, then deletes them.
+type flakyStateDeleteKV struct {
+	store.KV
+	fails *int
+}
+
+func (k flakyStateDeleteKV) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if strings.HasPrefix(sk, "BROWSER#") && *k.fails > 0 {
+		*k.fails--
+		return store.Item{}, false, errors.New("synthetic delete failure")
+	}
+	return k.KV.Delete(ctx, pk, sk)
+}
+
+// 10. Sign-ins a payment page couldn't delete never start a session: the
+// next one deletes them first, or doesn't start while they're still there.
+func TestSignInsAPaymentPageCouldntDeleteNeverStartASession(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	viewURL := e.signedInView(g)
+	fails := 4 // the three tries at the payment page, then the next session's first
+	e.s.KV = flakyStateDeleteKV{e.s.KV, &fails}
+	if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "go", "url": fakes.ShopCheckout}); st != 200 {
+		t.Fatalf("go: %d %s", st, raw)
+	}
+	if st, _, raw := e.view("POST", viewURL+"/frame", nil); st != 404 || !strings.Contains(string(raw), "won't start with that sign-in") {
+		t.Fatalf("the frame when the sign-in can't be deleted: %d %s", st, raw)
+	}
+	sessions := e.b.Sessions
+	// Still failing: the taf's call doesn't start a browser with the sign-in.
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != CodeRecordUnavailable || e.b.Sessions != sessions {
+		t.Fatalf("a call while the sign-in is still there: %s (sessions %d, was %d)", out, e.b.Sessions, sessions)
+	}
+	// Now the delete works: the next call deletes it first and starts signed out.
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("the next call: %v", sc)
+	}
+	if last := e.b.States[len(e.b.States)-1]; strings.Contains(string(last), "signed-in") {
+		t.Fatalf("the session started signed in: %s", last)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserForget(g.ID)); ok {
+		t.Fatal("the mark outlived the delete")
+	}
+}

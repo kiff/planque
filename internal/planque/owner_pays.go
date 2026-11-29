@@ -40,9 +40,9 @@ const (
 // says so, never that it was), and when the page couldn't be checked.
 const (
 	paidDoneWords      = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
-	paidNotForgotWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
+	paidNotForgotWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
 	uncheckedDoneWords = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
-	whyNotForgotEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
+	whyNotForgotEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
 )
 
 // livePage is the page a live view's session shows now, read without acting;
@@ -195,5 +195,38 @@ func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) bool 
 		}
 	}
 	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+	// The grant's next session doesn't start with them: it deletes them first,
+	// or doesn't start (openBrowserState). Best effort, as the store just failed.
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserForget(g.ID), Ver: 1}, map[string]string{"site": site}, store.Cond{}); err != nil {
+		s.log().WarnContext(ctx, "browser sign-ins to forget not recorded", slog.String("grant", g.ID), slog.String("err", err.Error()))
+	}
 	return false
+}
+
+// skBrowserForget marks a grant whose sealed sign-ins a payment page should
+// have deleted and couldn't: its next session deletes them first.
+func skBrowserForget(id string) string { return "BROWSER_FORGET#" + id }
+
+// errSignInsNotForgotten: the grant's sign-ins were to be forgotten after a
+// payment page and still can't be, so no session starts with them.
+var errSignInsNotForgotten = errors.New("the saved sign-in a payment page should have removed couldn't be deleted yet")
+
+// forgetPending deletes the grant's sealed sign-ins left after a payment page
+// whose delete failed, before any session opens them: nil when there were
+// none or they're gone now, errSignInsNotForgotten when they're still there.
+func (s *Server) forgetPending(ctx context.Context, g *Grant) error {
+	_, ok, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
+		s.log().WarnContext(ctx, "browser sign-ins still not forgotten: no session starts", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		return errSignInsNotForgotten
+	}
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID))
+	s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("at", "next session"))
+	return nil
 }
