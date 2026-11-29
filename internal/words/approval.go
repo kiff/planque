@@ -68,12 +68,22 @@ type Approval struct {
 	ReviewedFromF string // where its definitions are from
 
 	// A browser.
-	AnySiteF     string // the taf, opening a sentence
-	TheseSitesF  string // the taf, opening a sentence, then the sites
-	PageHostsF   string // the hosts the sites' pages load their assets from (a line of its own, after TheseSitesF)
-	BrowserFills string
-	BrowserPaysF string // the currency
-	BrowserTail  string
+	AnySiteF    string // the taf, opening a sentence
+	TheseSitesF string // the taf, opening a sentence, then the sites
+	PageHostsF  string // the hosts the sites' pages load their assets from (a line of its own, after TheseSitesF)
+	OpensPages  string // browse_open: it opens pages, so never "reads only"
+	// A browser tool's title, planque's own, in the owner's language: the
+	// request's title isn't used for these tools.
+	TitleOpen       string
+	TitleRead       string
+	TitleCheckout   string
+	TitleAct        string
+	TitlePay        string
+	TitleHand       string
+	TitleHandResult string
+	BrowserFills    string
+	BrowserPaysF    string // the currency
+	BrowserTail     string
 	// The owner's own Chrome, through the tafs extension.
 	ChromeSitesF string // the taf, opening a sentence, then the sites, then the Chrome's name
 	ChromeTail   string

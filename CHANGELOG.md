@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Opening a page is no longer called "reads only" in the owner's words.** A hosted-browser grant's text listed `browse_open`, `browse_read` and `browse_checkout` as "reads only", but each of them opens its page first, on either driver, and opening a page sends requests a site acts on. They now say "opens pages; it fills in and sends nothing itself", in every language. A grant approved before keeps its own text. The browser tools' titles are also in every language now (`TitleOpen` … `TitleHandResult`), ready for planque to word them itself.
+
 - **A purchase pays only with the card planque made for its case.** `browse_pay` with `purchase` took the card id the call named. Now the card must be the single-use card `issue_card` made for the lease's case version (its record by account, case and version), within its case's window; any other card, one for another case or version, or none, is refused before anything is armed or started.
 
 - **A file a click downloads is handed over with that click, even when the browser hears of it a moment later.** The browser's first event for a download comes after the click's step has answered, so asking for the files at once could find none, and the file waited for the next ask. Now, just after a step and knowing of no file, the worker waits up to 1.5 seconds to hear of one. A step that starts no download costs at most that, and only for the accounts that take files.
