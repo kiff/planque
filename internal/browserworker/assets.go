@@ -159,16 +159,22 @@ func (f *assetFetch) get(ctx context.Context, method, u string, headers map[stri
 	if f.spent.Load() >= assetBudget {
 		return 0, nil, nil, errAssetBound
 	}
-	if f.waiting.Add(1) > int64(assetQueue) {
-		f.waiting.Add(-1)
-		return 0, nil, nil, errAssetBound
-	}
+	// A free slot is taken at once; only a fetch that finds none waits, and
+	// is counted as waiting, so the queue bounds exactly those.
 	select {
 	case f.slots <- struct{}{}:
-		f.waiting.Add(-1)
-	case <-ctx.Done():
-		f.waiting.Add(-1)
-		return 0, nil, nil, ctx.Err()
+	default:
+		if f.waiting.Add(1) > int64(assetQueue) {
+			f.waiting.Add(-1)
+			return 0, nil, nil, errAssetBound
+		}
+		select {
+		case f.slots <- struct{}{}:
+			f.waiting.Add(-1)
+		case <-ctx.Done():
+			f.waiting.Add(-1)
+			return 0, nil, nil, ctx.Err()
+		}
 	}
 	defer func() { <-f.slots }()
 	req, err := http.NewRequestWithContext(ctx, method, u, nil)

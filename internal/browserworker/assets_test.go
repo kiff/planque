@@ -201,7 +201,13 @@ func TestOnlyAnAssetGoesToAPageHost(t *testing.T) {
 func TestAPageHostFetchCarriesNothingAndIsBounded(t *testing.T) {
 	var mu sync.Mutex
 	var seen []http.Header
-	release := make(chan struct{})
+	// /slow holds its request until release, and says on started when one
+	// is in; release is closed once, at the latest when the test ends, so a
+	// failure never leaves the server waiting.
+	release, started := make(chan struct{}), make(chan struct{}, 2)
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	defer letGo()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		seen = append(seen, r.Header.Clone())
@@ -210,6 +216,7 @@ func TestAPageHostFetchCarriesNothingAndIsBounded(t *testing.T) {
 		case "/big":
 			_, _ = w.Write(make([]byte, 2048))
 		case "/slow":
+			started <- struct{}{}
 			<-release
 			_, _ = w.Write([]byte("ok"))
 		default:
@@ -266,23 +273,43 @@ func TestAPageHostFetchCarriesNothingAndIsBounded(t *testing.T) {
 	// At most so many at once, with a bounded queue: the excess is failed, never sent.
 	wasSlots, wasQueue := assetSlots, assetQueue
 	assetSlots, assetQueue = 1, 1
+	defer func() { assetSlots, assetQueue = wasSlots, wasQueue }()
 	f = newFetch()
 	done := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		go func() { _, _, _, err := f.get(ctx, "GET", srv.URL+"/slow", nil); done <- err }()
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for f.waiting.Load() < 1 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	// Wait for the state under test: one fetch in at the page host, holding
+	// the slot, and the other queued for it. Waiting only for a queued one
+	// can see the first fetch on its way to the slot, and then the third
+	// below queues instead of being refused.
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no fetch reached the page host")
 	}
-	if _, _, _, err := f.get(ctx, "GET", srv.URL+"/pic.png", nil); !errors.Is(err, errAssetBound) {
+	deadline := time.Now().Add(5 * time.Second)
+	for (len(f.slots) != 1 || f.waiting.Load() != 1) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(f.slots) != 1 || f.waiting.Load() != 1 {
+		t.Fatalf("not one fetch in and one queued: %d in, %d queued", len(f.slots), f.waiting.Load())
+	}
+	// Bounded, so a regression that queues it fails here rather than hangs.
+	third, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, _, _, err := f.get(third, "GET", srv.URL+"/pic.png", nil); !errors.Is(err, errAssetBound) {
 		t.Errorf("a fetch past the slots and the queue: %v", err)
 	}
-	close(release)
+	letGo()
 	for i := 0; i < 2; i++ {
-		if err := <-done; err != nil {
-			t.Errorf("a fetch within the bounds: %v", err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("a fetch within the bounds: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a fetch within the bounds never ended")
 		}
 	}
-	assetSlots, assetQueue = wasSlots, wasQueue
 }
