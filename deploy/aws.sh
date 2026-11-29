@@ -93,8 +93,14 @@
 # the only redirect a client may register: it consents on its own.
 # FAKESHOP=1 deploys the test shop (internal/fakes, Shop), named
 # $PLANQUE_NAME-fakeshop: a test merchant on its own host, the one
-# PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. It charges nothing, and
-# its state is in memory, so it runs as one instance.
+# PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. Its state is in memory,
+# so it runs as one instance. It charges nothing unless
+# FAKESHOP_STRIPE_SECRET names its own secret (field "key": a restricted
+# Stripe test key, read on Issuing cards and test authorizations only) and
+# FAKESHOP_STRIPE_ACCOUNTS the connected test accounts its cards are on;
+# then "Place order" charges through Stripe's test helpers. The secret is
+# given by name or ARN, never its value, and the shop's role may read that
+# one secret alone. Set again on every deploy, or the charge goes off.
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
@@ -155,6 +161,18 @@ role() {
   local stmts="$logs"
   if [[ "$FAKE" == vendor ]]; then
     stmts="$logs,{\"Effect\":\"Allow\",\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:DeleteItem\",\"dynamodb:Query\"],\"Resource\":\"arn:aws:dynamodb:$REGION:$ACCOUNT:table/$TABLE\"}"
+  fi
+  if [[ "$FAKE" == shop ]] && [[ -n "${FAKESHOP_STRIPE_SECRET:-}" && -z "${FAKESHOP_STRIPE_ACCOUNTS:-}" || -z "${FAKESHOP_STRIPE_SECRET:-}" && -n "${FAKESHOP_STRIPE_ACCOUNTS:-}" ]]; then
+    # Refused before anything changes: half of the shop's charge settings.
+    echo "FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS go together: set both, or neither" >&2
+    return 1
+  fi
+  if [[ "$FAKE" == shop && -n "${FAKESHOP_STRIPE_SECRET:-}" ]]; then
+    # The shop's own test key: that one secret, read only, nothing else.
+    local shop_secret
+    shop_secret=$(aws secretsmanager describe-secret --secret-id "$FAKESHOP_STRIPE_SECRET" --query ARN)
+    [[ "$shop_secret" == arn:aws:secretsmanager:"$REGION":"$ACCOUNT":secret:* ]] || { echo "FAKESHOP_STRIPE_SECRET could not be resolved" >&2; return 1; }
+    stmts="$logs,{\"Effect\":\"Allow\",\"Action\":[\"secretsmanager:GetSecretValue\"],\"Resource\":\"$shop_secret\"}"
   fi
   if [[ -z "$FAKE" ]]; then
     local key; key=$(aws kms describe-key --key-id "$ALIAS" --query KeyMetadata.Arn)
@@ -429,8 +447,18 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
   elif [[ "$FAKE" == kiff ]]; then
     python3 -c 'import json,os,sys; print(json.dumps({"Variables": json.loads(os.environ["FAKEKIFF_ENV"]) | {"FAKEKIFF_ISSUER": sys.argv[1]}}))' "$1"
   elif [[ "$FAKE" == shop ]]; then
-    # The shop takes no setting.
-    echo '{"Variables":{}}'
+    # The shop's charge: its secret's ARN (never its value) and the test
+    # accounts, both or neither; neither, it charges nothing.
+    if [[ -n "${FAKESHOP_STRIPE_SECRET:-}" && -n "${FAKESHOP_STRIPE_ACCOUNTS:-}" ]]; then
+      local shop_secret
+      shop_secret=$(aws secretsmanager describe-secret --secret-id "$FAKESHOP_STRIPE_SECRET" --query ARN)
+      python3 -c 'import json,sys; print(json.dumps({"Variables": {"FAKESHOP_STRIPE_SECRET": sys.argv[1], "FAKESHOP_STRIPE_ACCOUNTS": sys.argv[2]}}))' "$shop_secret" "$FAKESHOP_STRIPE_ACCOUNTS"
+    elif [[ -n "${FAKESHOP_STRIPE_SECRET:-}${FAKESHOP_STRIPE_ACCOUNTS:-}" ]]; then
+      echo "FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS go together: set both, or neither" >&2
+      return 1
+    else
+      echo '{"Variables":{}}'
+    fi
   else
     # The browser worker's address and key are set by
     # deploy/browserworker/aws.sh and kept here as they are; so is which
