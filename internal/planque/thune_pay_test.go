@@ -226,9 +226,15 @@ func TestPurchasePay(t *testing.T) {
 	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
 	const u = "https://shop.example/pay"
 	g := &Grant{ID: "g1", Tenant: "t1"}
+	// The checkout planque read, and the case's card issue_card made: ic_1,
+	// for pc_1 version 1 of t1, until an hour from now.
 	keep := func(s *Server) checkoutRecord {
 		rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
 		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
 		return rec
@@ -284,6 +290,30 @@ func TestPurchasePay(t *testing.T) {
 			p := purchase()
 			p.Lease.Amount = 0
 			return approved, p, u
+		},
+		// The card must be the one planque made for this case version.
+		"a card planque didn't make": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.CardID = "ic_someone_elses"
+			return approved, p, u
+		},
+		"another version's card": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := purchase()
+			p.Lease.Version = 2
+			return approved, p, u
+		},
+		"no card made for the case": func(s *Server) (permit.Permit, *purchaseArg, string) {
+			if _, _, err := s.KV.Delete(ctx, pkIssuing, skCaseCard("t1", "pc_1", 1)); err != nil {
+				t.Fatal(err)
+			}
+			return approved, purchase(), u
+		},
+		"the card past its window": func(s *Server) (permit.Permit, *purchaseArg, string) {
+			card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(-time.Minute), Made: now.Add(-time.Hour)}
+			if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			return approved, purchase(), u
 		},
 	}
 	for name, setup := range refusals {

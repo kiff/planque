@@ -167,6 +167,27 @@ func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, 
 	return *rec.Result, nil
 }
 
+// caseCardRefusal says why pa's card isn't the single-use card planque made
+// for its lease's case version, or "": the record issue_card kept, by
+// tenant, case and version, naming exactly this card, for this account and
+// case, and not past its case's window. A card planque didn't make, or made
+// for another case or version, is refused, and nothing is armed or started.
+func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) string {
+	var card issuedCard
+	_, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(pa.Lease.Tenant, pa.Lease.Case, pa.Lease.Version), &card)
+	switch {
+	case errors.Is(err, errNotFound):
+		return "planque made no card for this case: nothing was paid"
+	case err != nil:
+		return "planque couldn't read the case's card: nothing was paid"
+	case subtle.ConstantTimeCompare([]byte(card.Card), []byte(pa.CardID)) != 1 || card.Tenant != pa.Lease.Tenant || card.Case != pa.Lease.Case || card.Version != pa.Lease.Version:
+		return "the purchase's card isn't the one planque made for this case: nothing was paid"
+	case !card.Ends.IsZero() && s.now().After(card.Ends):
+		return "the case's card is past its window: nothing was paid"
+	}
+	return ""
+}
+
 // cancelCaseCard cancels the single-use card planque made for lease's case
 // version, if it made one; false when one exists and couldn't be canceled.
 func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
@@ -454,6 +475,11 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it is not placed again: check the account for the order before a new call", false)
 	case !pa.Checkout.Same(rec.Checkout):
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout planque read isn't the case's approved checkout: read it again", false)
+	}
+	// The card is the one planque made for this case version (issue_card),
+	// never one the call names: a caller's card id reaches no task.
+	if why := s.caseCardRefusal(ctx, pa); why != "" {
+		return OpNotSent, browserRefusal(CodeBadArguments, why, false)
 	}
 	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
 		return OpNotSent, refusal
