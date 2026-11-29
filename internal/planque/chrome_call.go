@@ -102,6 +102,16 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if a.Offset > 0 && (tool.Tool != browseRead || a.Read == "") {
 		return OpNotSent, browserRefusal(CodeBadArguments, "offset pages browse_read's text, with the read its next_offset came from", false)
 	}
+	// One call at a time in the owner's Chrome (chrome_one_call.go), held
+	// from before the latest read is looked at, so this call sees the last
+	// one's page.
+	lease, left, err := s.chromeCallLease(ctx, g)
+	if errors.Is(err, errBrowserBusy) {
+		return OpNotSent, chromeBusyRefusal(left)
+	} else if err != nil {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not take this connection's turn in the owner's Chrome", false)
+	}
+	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	latest, err := s.latestChromeRead(ctx, g)
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this connection's latest read", false)
@@ -450,6 +460,7 @@ var chromeWhy = map[string]string{
 	"stopped":               "the owner stopped this run",
 	"page_unresponsive":     "the page didn't answer in time",
 	"browser_unavailable":   "the owner's Chrome couldn't run the step",
+	"step_expired":          "the step waited behind another of this connection's steps until planque had stopped waiting, so the Chrome never ran it: call again, one call at a time",
 	"page_too_large":        "the page's answer was too large to send",
 	"option_unknown":        "the list has no option by that name: choose one of the options the read gives, exactly",
 	"disabled":              "that control is turned off on the page",
