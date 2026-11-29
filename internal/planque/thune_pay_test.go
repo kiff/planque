@@ -355,6 +355,26 @@ func TestPurchaseResultOnTheRelay(t *testing.T) {
 			t.Fatalf("after the report: %v", out)
 		}
 	}
+	// Before a report, what planque knows: never claimed past its life is
+	// not_started (it can't be claimed now); claimed, then past the task's
+	// life with no report, is unknown.
+	outcome := func(a string) any {
+		return relayCall(t, h, "t1", "g1", "relay-cred", "planque/purchase_result", params(a, "exe_1"))["result"].(map[string]any)["outcome"]
+	}
+	idle, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	lost, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	_, _, _ = s.claimAssignment(ctx, lost, "arn:aws:sts::1:assumed-role/r/y")
+	now = now.Add(assignmentLife + time.Second)
+	if o := outcome(idle); o != "not_started" {
+		t.Errorf("never claimed: %v", o)
+	}
+	if o := outcome(lost); o != "submitted" {
+		t.Errorf("claimed, within the task's life: %v", o)
+	}
+	now = now.Add(payTaskLife)
+	if o := outcome(lost); o != "unknown" {
+		t.Errorf("claimed, past the task's life: %v", o)
+	}
 	tools := relayCall(t, h, "t1", "g1", "relay-cred", "tools/list", `{}`)
 	if b, _ := json.Marshal(tools); strings.Contains(string(b), "purchase_result") {
 		t.Errorf("tools/list names it: %s", b)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,11 +67,18 @@ func TestSitesBySource(t *testing.T) {
 	if !reflect.DeepEqual(pl.asked, []string{"as1/aa11", "as2/bb22"}) {
 		t.Errorf("planque asked %v", pl.asked)
 	}
-	// Kept for cacheFor, then asked again.
+	// Which task holds an address is kept taskFor; a new task at the same
+	// address is another key: the earlier task's shop isn't carried over.
 	calls := ecs.calls
 	_, _ = s.For(ctx, netip.MustParseAddr("10.0.1.5"))
 	if ecs.calls != calls {
-		t.Error("asked ECS again within cacheFor")
+		t.Error("asked ECS again within taskFor")
+	}
+	now = now.Add(taskFor)
+	ecs.tasks = strings.Replace(strings.Replace(twoTasks, "task/pay/aa11", "task/pay/cc33", 1), `"as1"`, `"as3"`, 1)
+	got, err = s.For(ctx, netip.MustParseAddr("10.0.1.5"))
+	if err != nil || !reflect.DeepEqual(got, []string{"planque.example", "api.stripe.com"}) {
+		t.Errorf("a new task at a reused address: %v %v", got, err)
 	}
 	now = now.Add(cacheFor)
 	ecs.tasks = `{"tasks":[]}`

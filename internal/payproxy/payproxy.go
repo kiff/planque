@@ -26,9 +26,15 @@ type Planque interface {
 	Sites(ctx context.Context, assignment, task string) ([]string, error)
 }
 
-// cacheFor is how long a source's answer is kept: ECS and planque are asked
-// at most this often per pay task.
-const cacheFor = 20 * time.Second
+// Which task holds an address is kept taskFor; the sites planque gives a
+// task, keyed by address and task, cacheFor. An address a stopped task
+// freed can't carry its case's shop to the next task: the next task is
+// another key, and the address is looked up again after taskFor, shorter
+// than Fargate takes to free and reuse an address.
+const (
+	taskFor  = 5 * time.Second
+	cacheFor = 20 * time.Second
+)
 
 // Sites answers SitesFor for the pay proxy.
 type Sites struct {
@@ -40,10 +46,18 @@ type Sites struct {
 	Now    func() time.Time
 
 	mu    sync.Mutex
-	known map[netip.Addr]cached
+	tasks map[netip.Addr]heldBy
+	known map[heldBy][]cachedSites
 }
 
-type cached struct {
+// heldBy is the task at an address, when ECS said so.
+type heldBy struct {
+	addr             netip.Addr
+	task, assignment string
+	at               time.Time
+}
+
+type cachedSites struct {
 	sites []string
 	at    time.Time
 }
@@ -60,36 +74,55 @@ func (s *Sites) now() time.Time {
 
 // For is the sites from may reach.
 func (s *Sites) For(ctx context.Context, from netip.Addr) ([]string, error) {
+	now := s.now()
 	s.mu.Lock()
-	if c, ok := s.known[from]; ok && s.now().Sub(c.at) < cacheFor {
+	h, ok := s.tasks[from]
+	s.mu.Unlock()
+	if !ok || now.Sub(h.at) >= taskFor {
+		task, assignment, err := s.taskAt(ctx, from)
+		if err != nil {
+			return nil, err
+		}
+		h = heldBy{addr: from, task: task, assignment: assignment, at: now}
+		s.mu.Lock()
+		if s.tasks == nil {
+			s.tasks = map[netip.Addr]heldBy{}
+		}
+		s.tasks[from] = h
 		s.mu.Unlock()
-		return c.sites, nil
+	}
+	key := heldBy{addr: from, task: h.task, assignment: h.assignment}
+	s.mu.Lock()
+	if c, ok := s.known[key]; ok && len(c) == 1 && now.Sub(c[0].at) < cacheFor {
+		s.mu.Unlock()
+		return c[0].sites, nil
 	}
 	s.mu.Unlock()
-	task, assignment, err := s.taskAt(ctx, from)
-	if err != nil {
-		return nil, err
-	}
 	sites := append([]string(nil), s.Always...)
-	hosts, err := s.Planque.Sites(ctx, assignment, task)
+	hosts, err := s.Planque.Sites(ctx, h.assignment, h.task)
 	if err != nil {
 		return nil, err
 	}
-	for _, h := range hosts {
-		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
-			sites = append(sites, h)
+	for _, x := range hosts {
+		if x = strings.ToLower(strings.TrimSpace(x)); x != "" {
+			sites = append(sites, x)
 		}
 	}
 	s.mu.Lock()
 	if s.known == nil {
-		s.known = map[netip.Addr]cached{}
+		s.known = map[heldBy][]cachedSites{}
 	}
-	for a, c := range s.known {
-		if s.now().Sub(c.at) >= cacheFor {
-			delete(s.known, a)
+	for k, c := range s.known {
+		if now.Sub(c[0].at) >= cacheFor {
+			delete(s.known, k)
 		}
 	}
-	s.known[from] = cached{sites: sites, at: s.now()}
+	for a, t := range s.tasks {
+		if now.Sub(t.at) >= cacheFor {
+			delete(s.tasks, a)
+		}
+	}
+	s.known[key] = []cachedSites{{sites: sites, at: now}}
 	s.mu.Unlock()
 	return sites, nil
 }

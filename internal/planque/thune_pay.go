@@ -450,8 +450,11 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 var errOutcomeNotFound = errors.New("no such purchase for this lease")
 
 // purchaseResult is the relay's planque/purchase_result (KIFF's pull): the
-// outcome of g's assignment for the lease holder, as the task reported it, or
-// submitted until it does. Only the outcome, last four and order reference:
+// outcome of g's assignment for the lease holder, as the task reported it;
+// before a report, what planque knows: not_started when no task claimed it
+// within assignmentLife (it can't be claimed after, so nothing was paid),
+// unknown when the task that claimed it ran past payTaskLife without a
+// report, submitted otherwise. Only the outcome, last four and order reference:
 // never a card id, key, number or page text. It reads, and starts nothing.
 func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holder string) (map[string]string, error) {
 	if assignment == "" || holder == "" {
@@ -467,6 +470,13 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 		return nil, errOutcomeNotFound
 	}
 	if rec.Result == nil {
+		now := s.now().UTC()
+		switch {
+		case rec.ClaimedBy == "" && now.After(rec.Made.Add(assignmentLife)):
+			return map[string]string{"outcome": "not_started"}, nil
+		case rec.ClaimedBy != "" && now.After(rec.ClaimedAt.Add(payTaskLife)):
+			return map[string]string{"outcome": "unknown"}, nil
+		}
 		return map[string]string{"outcome": "submitted"}, nil
 	}
 	out := map[string]string{"outcome": rec.Result.Outcome}
