@@ -1,0 +1,199 @@
+package planque
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/store"
+)
+
+// The owner pays in their own live view. The owner's own sign-in view is
+// opened by the phone's signed ask, never by a taf, and it may reach a page
+// that takes a payment: the owner taps through the shop's checkout with what
+// the shop already holds (a saved card, its own wallet). Two things hold
+// there, whatever the owner does:
+//
+//   - A card is never typed through planque (the PCI line, 19 and 20 Nov:
+//     a live view that typed a card would put planque in scope). Typed text
+//     is refused on a page that takes a payment, and on any page when it
+//     holds a card number; taps, Enter, Backspace and scroll still go.
+//   - The shop's session never outlives the order. The first page that
+//     takes a payment deletes the grant's sealed sign-ins, and Done seals
+//     nothing from that view, so a saved card at the shop is never a buying
+//     power a later run of the grant starts with. A view that lapses or is
+//     replaced keeps nothing either.
+//
+// A taf's hand-over (hosted_hand.go) is unchanged: it ends on such a page.
+
+// Why typed text isn't sent in a live view: the owner's words, in the view.
+const (
+	whyCardTyped    = "That looks like a card number, so it wasn't typed: planque's view never types card details. Pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
+	whyPaymentTyped = "This page takes a payment, so nothing typed is sent to it: planque's view never types card details. Tap to pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
+	whyPageUnread   = "The page couldn't be checked, so nothing was sent to it; try again in a moment."
+)
+
+// Done's words on the owner's own view that kept nothing: after a page that
+// takes a payment, the same when the saved sign-in couldn't be deleted (it
+// says so, never that it was), and when the page couldn't be checked.
+const (
+	paidDoneWords      = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
+	paidNotForgotWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
+	uncheckedDoneWords = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
+	whyNotForgotEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
+)
+
+// livePage is the page a live view's session shows now, read without acting;
+// ok is false when the session can't say.
+func livePage(ctx context.Context, sess browser.Session) (browser.Page, bool) {
+	l, ok := sess.(browser.Looker)
+	if !ok {
+		return browser.Page{}, false
+	}
+	p, err := l.Look(ctx)
+	if err != nil {
+		return browser.Page{}, false
+	}
+	return p, true
+}
+
+// cardInURL says a URL holds a card number, as written or as a site would
+// decode it: "+" is a space, each valid %XX its byte, and anything else
+// (a stray "%") left as written, so one bad escape never skips the check.
+func cardInURL(raw string) bool {
+	if browser.MaskText(raw) != raw {
+		return true
+	}
+	d := lenientUnescape(raw)
+	return browser.MaskText(d) != d
+}
+
+// lenientUnescape decodes a URL as a query would be read, never failing:
+// "+" becomes a space, a valid %XX its byte, anything invalid stays as it is.
+func lenientUnescape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '+':
+			b.WriteByte(' ')
+		case c == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
+			b.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))
+			i += 2
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhex(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	}
+	return c - 'A' + 10
+}
+
+// typedRefusal is why text the person typed in a live view isn't sent, or
+// "": a card number never, and nothing on a page that takes a payment or
+// that couldn't be read.
+func typedRefusal(page browser.Page, read bool, text string) string {
+	if browser.MaskText(text) != text {
+		return whyCardTyped
+	}
+	if !read {
+		return whyPageUnread
+	}
+	if browser.Payment(page) {
+		return whyPaymentTyped
+	}
+	return ""
+}
+
+// ownerViewPays marks the owner's own view as having reached a page that
+// takes a payment, the first time it does: the record says so (Done then
+// seals nothing), and the grant's sealed sign-ins are deleted now, so
+// nothing of the shop's session survives the view however it ends. A mark
+// that can't be written ends the view at once with nothing kept, rather
+// than leave a Done that would seal the shop's session; ended says so.
+func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord, site string) (ended bool) {
+	if rec.Hand != "" || rec.Paid {
+		return false
+	}
+	if !s.forgetSignIns(ctx, g, site) {
+		s.dropSignIn(ctx, g)
+		g.event(s.now(), "the owner's view at "+site+" ended at a page that takes a payment: the connection's saved sign-in couldn't be deleted, and nothing from the view was kept")
+		_ = s.saveGrant(ctx, g)
+		return true
+	}
+	marked, first, gone := false, false, false
+	for attempt := 0; attempt < 3 && !marked; attempt++ {
+		var cur signInRecord
+		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur)
+		if errors.Is(err, errNotFound) || (err == nil && cur.Session != rec.Session) {
+			// This view is gone or another replaced it: nothing of this one
+			// is sealed, and the other is left as it is.
+			gone = true
+			break
+		}
+		if err != nil {
+			continue
+		}
+		if cur.Paid {
+			marked = true
+			break
+		}
+		cur.Paid = true
+		if putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, cur, store.Cond{Ver: &it.Ver}) == nil {
+			marked, first = true, true
+		}
+	}
+	rec.Paid = true
+	if gone {
+		return true
+	}
+	if !marked {
+		s.dropSignIn(ctx, g)
+		s.log().WarnContext(ctx, "the owner's view ended: a payment page couldn't be marked", slog.String("grant", g.ID), slog.String("site", site))
+		g.event(s.now(), "the owner's view at "+site+" ended at a page that takes a payment, since planque couldn't record it; nothing from it was kept")
+		_ = s.saveGrant(ctx, g)
+		return true
+	}
+	if first {
+		g.event(s.now(), "the owner's view reached a page that takes a payment at "+site+": the connection's saved sign-ins were deleted, and nothing from this view will be kept")
+		_ = s.saveGrant(ctx, g)
+	}
+	return false
+}
+
+// whyViewEnded answers a view ended by ownerViewPays: the words say what
+// was and wasn't done.
+func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
+	if _, ok, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil || ok {
+		return whyNotForgotEnded
+	}
+	return "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
+}
+
+// forgetSignIns deletes the grant's sealed sign-ins after a page that takes
+// a payment, tried three times, and says so in the log: the read-back that
+// the shop's session is gone. False when it couldn't, which callers say.
+func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) bool {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if _, _, err = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err == nil {
+			s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
+			return true
+		}
+	}
+	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+	return false
+}
