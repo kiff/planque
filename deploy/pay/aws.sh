@@ -40,8 +40,11 @@
 #     pay URL; the image kills it at 300 s, its deadline is 4 minutes;
 #   - planque's pay URL: an alias ("pay") of planque's function with an
 #     AWS_IAM function URL; only the pay task's and the proxy's roles may
-#     call it (their own policies), and planque's handlers check which role
-#     called (pay routes 404 without an IAM caller, 403 for another role);
+#     call it (their own policies), and only through the URL: their
+#     lambda:InvokeFunction holds only when invoked via the function URL, so
+#     neither can hand planque an event of its own making; planque's
+#     handlers check which role called (pay routes 404 without an IAM
+#     caller, 403 for another role);
 #   - planque gets the PLANQUE_PAY_* settings and may RunTask the pay task
 #     definition, passing its two roles to ECS and nothing else.
 #
@@ -294,9 +297,9 @@ roles() {
     aws iam attach-role-policy --role-name "$EXEC_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
   fi
   role "$TASK_ROLE" "read its own Stripe test key, call planque's pay URL" \
-    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$secret_arn\"},{\"Effect\":\"Allow\",\"Action\":[\"lambda:InvokeFunctionUrl\",\"lambda:InvokeFunction\"],\"Resource\":\"$alias_arn\"}]}"
+    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$secret_arn\"},{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunctionUrl\",\"Resource\":\"$alias_arn\",\"Condition\":{\"StringEquals\":{\"lambda:FunctionUrlAuthType\":\"AWS_IAM\"}}},{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$alias_arn\",\"Condition\":{\"Bool\":{\"lambda:InvokedViaFunctionUrl\":\"true\"}}}]}"
   role "$PROXY_ROLE" "list and describe the pay cluster's tasks, call planque's pay URL" \
-    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"ecs:ListTasks\",\"Resource\":\"*\",\"Condition\":{\"ArnEquals\":{\"ecs:cluster\":\"$cluster_arn\"}}},{\"Effect\":\"Allow\",\"Action\":\"ecs:DescribeTasks\",\"Resource\":\"arn:aws:ecs:$REGION:$ACCOUNT:task/$P/*\"},{\"Effect\":\"Allow\",\"Action\":[\"lambda:InvokeFunctionUrl\",\"lambda:InvokeFunction\"],\"Resource\":\"$alias_arn\"}]}"
+    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"ecs:ListTasks\",\"Resource\":\"*\",\"Condition\":{\"ArnEquals\":{\"ecs:cluster\":\"$cluster_arn\"}}},{\"Effect\":\"Allow\",\"Action\":\"ecs:DescribeTasks\",\"Resource\":\"arn:aws:ecs:$REGION:$ACCOUNT:task/$P/*\"},{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunctionUrl\",\"Resource\":\"$alias_arn\",\"Condition\":{\"StringEquals\":{\"lambda:FunctionUrlAuthType\":\"AWS_IAM\"}}},{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$alias_arn\",\"Condition\":{\"Bool\":{\"lambda:InvokedViaFunctionUrl\":\"true\"}}}]}"
   if step "let planque run the pay task (RunTask on $P's task definition in $P only) and pass its two roles to ECS"; then
     aws iam put-role-policy --role-name "$LAMBDA_ROLE" --policy-name "$P-run" --policy-document \
       "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"ecs:RunTask\",\"Resource\":\"arn:aws:ecs:$REGION:$ACCOUNT:task-definition/$P:*\",\"Condition\":{\"ArnEquals\":{\"ecs:cluster\":\"$cluster_arn\"}}},{\"Effect\":\"Allow\",\"Action\":\"iam:PassRole\",\"Resource\":[\"arn:aws:iam::$ACCOUNT:role/$EXEC_ROLE\",\"arn:aws:iam::$ACCOUNT:role/$TASK_ROLE\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"ecs-tasks.amazonaws.com\"}}}]}"

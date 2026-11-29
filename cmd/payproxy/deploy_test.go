@@ -55,6 +55,12 @@ func TestPayDeployKeepsItsBounds(t *testing.T) {
 	if !strings.Contains(fn("task"), `"PAY_PROXY":proxy,"HTTPS_PROXY":"http://"+proxy`) {
 		t.Error("the pay task isn't sent through the proxy")
 	}
+	// A role that may Invoke planque directly could hand it any event,
+	// any caller in it: Invoke holds only through the function URL.
+	roles := fn("roles")
+	if n := strings.Count(roles, `lambda:InvokeFunction\"`); n != 2 || strings.Count(roles, `lambda:InvokedViaFunctionUrl\":\"true\"`) != n {
+		t.Errorf("Invoke without the function URL condition (%d grants)", n)
+	}
 	img, err := os.ReadFile("../../deploy/pay/Dockerfile.task")
 	if err != nil || !strings.Contains(string(img), `"/usr/bin/timeout", "-s", "KILL", "300"`) {
 		t.Errorf("the task image's hard lifetime: %v", err)
