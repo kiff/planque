@@ -164,6 +164,12 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it isn't described again", false)
 	}
 	co := rec.Checkout
+	// A page holding a delivery address its read doesn't show (a hidden
+	// ship_line1, or two address sets) is never described: KIFF would
+	// otherwise open a purchase that ships somewhere the owner never saw.
+	if co.DeliveryConflict {
+		return OpNotSent, browserRefusal(browser.CodeDeliveryConflict, "this checkout holds a delivery address its page doesn't show (a hidden field, or two addresses): nothing was paid", false)
+	}
 	scale, ok := isoExponent(co.Currency)
 	if !ok {
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout's currency "+co.Currency+" has no ISO 4217 minor unit", false)
