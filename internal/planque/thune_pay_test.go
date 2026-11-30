@@ -592,7 +592,7 @@ func TestAClaimAfterTheCardIsCanceledIsAnsweredByItsReport(t *testing.T) {
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	advance := func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
-	s := &Server{KV: &store.Memory{}, Now: clock}
+	s := &Server{KV: &store.Memory{Now: clock}, Now: clock}
 	g := &Grant{ID: "g1", Tenant: "t1"}
 	task := "arn:aws:sts::1:assumed-role/r/x"
 
