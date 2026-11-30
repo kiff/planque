@@ -451,6 +451,10 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": refused})
 		return
 	}
+	if msg := checkUnit(c); msg != "" {
+		writeJSON(w, 400, map[string]string{"error": msg})
+		return
+	}
 	tools, err := k.listTools(r.Context(), c.URL, c.Credential)
 	if err != nil {
 		writeJSON(w, 502, map[string]string{"error": "KIFF could not list the tools at that URL: " + err.Error()})
@@ -930,6 +934,28 @@ func setupReadsApproval(req kiff.SetupReads) string {
 	}
 	if !strings.HasPrefix(message, "planque.request.") {
 		return "the approval isn't a request planque had the owner sign"
+	}
+	return ""
+}
+
+// checkUnit is KIFF's rule on a tool's declared unit and scale, word for
+// word: they describe the tool's amount argument (or the one its amount
+// path ends at), so a tool that names neither declares no unit or scale.
+func checkUnit(c kiff.Connection) string {
+	amount := c.AmountArg
+	if amount == "" && c.AmountPath != "" {
+		segs := strings.Split(c.AmountPath, ".")
+		amount = segs[len(segs)-1]
+	}
+	unit := strings.TrimSpace(c.AmountUnit)
+	if unit == "" && c.AmountScale == nil {
+		return ""
+	}
+	if amount == "" {
+		return "amount_unit and amount_scale need an amount_argument"
+	}
+	if unit == "" {
+		return "amount_scale needs an amount_unit"
 	}
 	return ""
 }
