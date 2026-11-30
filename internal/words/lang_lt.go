@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Pašalinti prieigą",
 		RemoveUnfinished: "Pašalinti nebaigtą ryšį",
 		UseAnotherChrome: "Naudoti kitą „Chrome“",
+		Ending:           "Prieiga sustabdyta. Pašalinimas nebaigtas.", KIFFKeptF: "Prieiga sustabdyta, bet KIFF dar negalėjo pašalinti: %[1]s. Norėdami užbaigti, dar kartą bakstelėkite „%[2]s“.", ListSep: ", ",
 		StopsF:           "%s nebenaudos %s.",
 		NothingStops:     "Joks taf jos nenaudoja, todėl niekas nesustoja.",
 		WorkingLastF:     "Veikia · paskutinį kartą naudota %s",

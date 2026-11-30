@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Hiq qasjen",
 		RemoveUnfinished: "Hiq lidhjen e papërfunduar",
 		UseAnotherChrome: "Përdorni një tjetër Chrome",
+		Ending:           "Qasja u ndal. Heqja nuk përfundoi.", KIFFKeptF: "Qasja është ndalur, por KIFF ende nuk mundi të heqë %[1]s. Prekni sërish «%[2]s» për ta përfunduar.", ListSep: ", ",
 		StopsF:           "%s do të pushojë së përdoruri %s.",
 		NothingStops:     "Asnjë taf nuk e përdor, ndaj nuk ndalet asgjë.",
 		WorkingLastF:     "Funksionon · përdorur së fundi %s",

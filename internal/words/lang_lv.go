@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Noņemt piekļuvi",
 		RemoveUnfinished: "Noņemt nepabeigto savienojumu",
 		UseAnotherChrome: "Izmantot citu Chrome",
+		Ending:           "Piekļuve apturēta. Noņemšana nav pabeigta.", KIFFKeptF: "Piekļuve ir apturēta, bet KIFF vēl nevarēja noņemt: %[1]s. Lai pabeigtu, vēlreiz pieskaries “%[2]s”.", ListSep: ", ",
 		StopsF:           "%s vairs neizmantos %s.",
 		NothingStops:     "Neviens taf to neizmanto, tāpēc nekas neapstājas.",
 		WorkingLastF:     "Darbojas · pēdējoreiz izmantots %s",

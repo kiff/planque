@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Hozzáférés eltávolítása",
 		RemoveUnfinished: "Befejezetlen kapcsolat eltávolítása",
 		UseAnotherChrome: "Másik Chrome használata",
+		Ending:           "Hozzáférés leállítva. Az eltávolítás nem fejeződött be.", KIFFKeptF: "A hozzáférés le van állítva, de a KIFF még nem tudta eltávolítani: %[1]s. A befejezéshez koppints újra a(z) „%[2]s” gombra.", ListSep: ", ",
 		StopsF:           "%s nem fogja többé használni: %s.",
 		NothingStops:     "Egyetlen taf sem használja, így semmi nem áll le.",
 		WorkingLastF:     "Működik · utoljára használva: %s",

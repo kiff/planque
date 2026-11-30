@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Eliminați accesul",
 		RemoveUnfinished: "Eliminați conexiunea neterminată",
 		UseAnotherChrome: "Folosiți alt Chrome",
+		Ending:           "Acces oprit. Eliminare nefinalizată.", KIFFKeptF: "Accesul este oprit, dar KIFF nu a putut elimina încă %[1]s. Atingeți din nou „%[2]s” pentru a finaliza.", ListSep: ", ",
 		StopsF:           "%s nu va mai folosi %s.",
 		NothingStops:     "Niciun taf nu o folosește, deci nu se oprește nimic.",
 		WorkingLastF:     "Funcționează · folosită ultima oară %s",

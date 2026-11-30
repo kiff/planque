@@ -134,6 +134,7 @@ func init() {
 		Remove:           "移除存取權限",
 		RemoveUnfinished: "移除未完成的連線",
 		UseAnotherChrome: "使用另一個 Chrome",
+		Ending:           "已停止存取。移除尚未完成。", KIFFKeptF: "存取已停止，但 KIFF 尚未能移除 %[1]s。請再點一次「%[2]s」以完成。", ListSep: "、",
 		StopsF:           "%s 將停止使用 %s。",
 		NothingStops:     "沒有 taf 使用它，所以不會有任何東西停止。",
 		WorkingLastF:     "運作中 · 上次使用 %s",

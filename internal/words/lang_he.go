@@ -134,6 +134,7 @@ func init() {
 		Remove:           "הסרת גישה",
 		RemoveUnfinished: "הסרת חיבור שלא הושלם",
 		UseAnotherChrome: "להשתמש ב-Chrome אחר",
+		Ending:           "הגישה הופסקה. ההסרה לא הסתיימה.", KIFFKeptF: "הגישה הופסקה, אבל KIFF עדיין לא הצליח להסיר את %[1]s. הקש שוב על „%[2]s” כדי לסיים.", ListSep: ", ",
 		StopsF:           "%s יפסיק להשתמש ב-%s.",
 		NothingStops:     "אף taf לא משתמש בו, ולכן שום דבר לא נעצר.",
 		WorkingLastF:     "פועל · שימוש אחרון %s",

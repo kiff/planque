@@ -62,6 +62,7 @@ var connections = map[string]Connections{
 	},
 	"de": {
 		SignInAgain: "Erneut anmelden", Remove: "Zugriff entfernen", RemoveUnfinished: "Unvollständige Verbindung entfernen", UseAnotherChrome: "Anderes Chrome verwenden",
+		Ending: "Zugriff gestoppt. Entfernen nicht abgeschlossen.", KIFFKeptF: "Der Zugriff ist gestoppt, aber KIFF konnte %[1]s noch nicht entfernen. Tippe noch einmal auf „%[2]s“, um es abzuschließen.", ListSep: ", ",
 		StopsF: "%s nutzt %s dann nicht mehr.", NothingStops: "Kein taf nutzt sie, also hört nichts auf.",
 		WorkingLastF: "Funktioniert · zuletzt genutzt %s", WorkingNotYet: "Funktioniert · noch nicht genutzt", Working: "Funktioniert",
 		ExpiredOnF: "Die Anmeldung bei %s ist am %s abgelaufen", ExpiredF: "Die Anmeldung bei %s ist abgelaufen",
@@ -75,6 +76,7 @@ var connections = map[string]Connections{
 	},
 	"fr": {
 		SignInAgain: "Se reconnecter", Remove: "Retirer l'accès", RemoveUnfinished: "Retirer la connexion inachevée", UseAnotherChrome: "Utiliser un autre Chrome",
+		Ending: "Accès arrêté. Retrait non terminé.", KIFFKeptF: "L'accès est arrêté, mais KIFF n'a pas encore pu retirer %[1]s. Touchez à nouveau « %[2]s » pour terminer.", ListSep: ", ",
 		StopsF: "%s n'utilisera plus %s.", NothingStops: "Aucun taf ne l'utilise, donc rien ne s'arrête.",
 		WorkingLastF: "Fonctionne · dernière utilisation : %s", WorkingNotYet: "Fonctionne · pas encore utilisée", Working: "Fonctionne",
 		ExpiredOnF: "La connexion à %s a expiré le %s", ExpiredF: "La connexion à %s a expiré",
@@ -88,6 +90,7 @@ var connections = map[string]Connections{
 	},
 	"es": {
 		SignInAgain: "Volver a iniciar sesión", Remove: "Quitar el acceso", RemoveUnfinished: "Quitar la conexión sin terminar", UseAnotherChrome: "Usar otro Chrome",
+		Ending: "Acceso detenido. Retirada sin terminar.", KIFFKeptF: "El acceso está detenido, pero KIFF aún no pudo quitar %[1]s. Toca «%[2]s» otra vez para terminar.", ListSep: ", ",
 		StopsF: "%s dejará de usar %s.", NothingStops: "Ningún taf la usa, así que nada se detiene.",
 		WorkingLastF: "Funciona · último uso: %s", WorkingNotYet: "Funciona · aún sin usar", Working: "Funciona",
 		ExpiredOnF: "La sesión de %s caducó el %s", ExpiredF: "La sesión de %s ha caducado",
@@ -101,6 +104,7 @@ var connections = map[string]Connections{
 	},
 	"it": {
 		SignInAgain: "Accedi di nuovo", Remove: "Rimuovi l'accesso", RemoveUnfinished: "Rimuovi la connessione incompleta", UseAnotherChrome: "Usa un altro Chrome",
+		Ending: "Accesso fermato. Rimozione non completata.", KIFFKeptF: "L'accesso è fermato, ma KIFF non è ancora riuscito a rimuovere %[1]s. Tocca di nuovo «%[2]s» per completare.", ListSep: ", ",
 		StopsF: "%s smetterà di usare %s.", NothingStops: "Nessun taf la usa, quindi non si ferma nulla.",
 		WorkingLastF: "Funziona · ultimo uso: %s", WorkingNotYet: "Funziona · non ancora usata", Working: "Funziona",
 		ExpiredOnF: "L'accesso a %s è scaduto il %s", ExpiredF: "L'accesso a %s è scaduto",
@@ -114,6 +118,7 @@ var connections = map[string]Connections{
 	},
 	"pt": {
 		SignInAgain: "Iniciar sessão novamente", Remove: "Remover o acesso", RemoveUnfinished: "Remover a ligação por concluir", UseAnotherChrome: "Usar outro Chrome",
+		Ending: "Acesso parado. Remoção por concluir.", KIFFKeptF: "O acesso está parado, mas o KIFF ainda não conseguiu remover %[1]s. Toque novamente em «%[2]s» para concluir.", ListSep: ", ",
 		StopsF: "%s deixará de usar %s.", NothingStops: "Nenhum taf a usa, por isso nada para.",
 		WorkingLastF: "A funcionar · última utilização: %s", WorkingNotYet: "A funcionar · ainda não utilizada", Working: "A funcionar",
 		ExpiredOnF: "A sessão em %s expirou a %s", ExpiredF: "A sessão em %s expirou",
@@ -127,6 +132,7 @@ var connections = map[string]Connections{
 	},
 	"nl": {
 		SignInAgain: "Opnieuw inloggen", Remove: "Toegang intrekken", RemoveUnfinished: "Onvoltooide koppeling verwijderen", UseAnotherChrome: "Een andere Chrome gebruiken",
+		Ending: "Toegang gestopt. Verwijderen niet voltooid.", KIFFKeptF: "De toegang is gestopt, maar KIFF kon %[1]s nog niet verwijderen. Tik nogmaals op ‘%[2]s’ om af te ronden.", ListSep: ", ",
 		StopsF: "%s gebruikt %s dan niet meer.", NothingStops: "Geen taf gebruikt deze koppeling, dus er stopt niets.",
 		WorkingLastF: "Werkt · laatst gebruikt %s", WorkingNotYet: "Werkt · nog niet gebruikt", Working: "Werkt",
 		ExpiredOnF: "De inlog bij %s is verlopen op %s", ExpiredF: "De inlog bij %s is verlopen",
@@ -140,6 +146,7 @@ var connections = map[string]Connections{
 	},
 	"pl": {
 		SignInAgain: "Zaloguj się ponownie", Remove: "Usuń dostęp", RemoveUnfinished: "Usuń niedokończone połączenie", UseAnotherChrome: "Użyj innej przeglądarki Chrome",
+		Ending: "Dostęp zatrzymany. Usuwanie niezakończone.", KIFFKeptF: "Dostęp jest zatrzymany, ale KIFF nie mógł jeszcze usunąć: %[1]s. Dotknij ponownie „%[2]s”, aby dokończyć.", ListSep: ", ",
 		StopsF: "%s przestanie korzystać z: %s.", NothingStops: "Żaden taf go nie używa, więc nic się nie zatrzyma.",
 		WorkingLastF: "Działa · ostatnio użyte: %s", WorkingNotYet: "Działa · jeszcze nieużyte", Working: "Działa",
 		ExpiredOnF: "Logowanie w %s wygasło %s", ExpiredF: "Logowanie w %s wygasło",

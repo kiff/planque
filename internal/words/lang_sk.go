@@ -134,6 +134,7 @@ func init() {
 		Remove:           "Odobrať prístup",
 		RemoveUnfinished: "Odobrať nedokončené pripojenie",
 		UseAnotherChrome: "Použiť iný Chrome",
+		Ending:           "Prístup zastavený. Odobratie nedokončené.", KIFFKeptF: "Prístup je zastavený, ale KIFF zatiaľ nemohol odobrať %[1]s. Dokončite to ďalším klepnutím na „%[2]s“.", ListSep: ", ",
 		StopsF:           "%s prestane používať %s.",
 		NothingStops:     "Žiadny taf ho nepoužíva, takže sa nič nezastaví.",
 		WorkingLastF:     "Funguje · naposledy použité %s",

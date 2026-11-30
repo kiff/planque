@@ -134,6 +134,7 @@ func init() {
 		Remove:           "إزالة الوصول",
 		RemoveUnfinished: "إزالة الاتصال غير المكتمل",
 		UseAnotherChrome: "استخدام Chrome آخر",
+		Ending:           "توقف الوصول. لم تكتمل الإزالة.", KIFFKeptF: "توقف الوصول، لكن KIFF لم يتمكن بعد من إزالة %[1]s. انقر على «%[2]s» مرة أخرى لإكمال الإزالة.", ListSep: "، ",
 		StopsF:           "سيتوقف %s عن استخدام %s.",
 		NothingStops:     "لا يستخدمه أي taf، لذا لا يتوقف شيء.",
 		WorkingLastF:     "يعمل · آخر استخدام %s",
