@@ -1199,6 +1199,17 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 	return OpDone, browserAnswer(answer)
 }
 
+// describedFor says the read rec was described for a pay of minor units,
+// for any operation: a new read replaces the record and its describes.
+func describedFor(rec checkoutRecord, minor int64) bool {
+	for _, d := range rec.Described {
+		if d.TotalMinor == minor {
+			return true
+		}
+	}
+	return false
+}
+
 // chromeSess says sess is the owner's Chrome's, which keeps its own files.
 func chromeSess(sess browser.Session) bool {
 	_, ok := sess.(*chromeSession)
@@ -1229,11 +1240,19 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// replaced) clicks nothing. A checkout marked unknown is never described,
 	// and is refused as unknown below. The amount it clicks on is the one KIFF's
 	// permit pins as approved (approvedTotal).
+	//
+	// A case's pay is KIFF's own call, made from the case once the owner
+	// approved it, under the case's operation ("<holder>:pay"), never the call
+	// the gateway described: it's held to a describe of this same read for the
+	// case's amount, and purchasePay to the case's approved checkout.
+	if a.Purchase != nil {
+		if !describedFor(rec, a.Purchase.Lease.Amount) && rec.UnknownAt.IsZero() {
+			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this purchase wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
+		}
+		return s.purchasePay(ctx, g, p, a, rec, ver)
+	}
 	if _, ok := rec.Described[p.Op]; !ok && rec.UnknownAt.IsZero() {
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
-	}
-	if a.Purchase != nil {
-		return s.purchasePay(ctx, g, p, a, rec, ver)
 	}
 	// A pay runs only on its owner's approval, whatever a Card's room: KIFF
 	// holds every browse_pay call (its profile's ask_each_call), and a

@@ -688,3 +688,48 @@ func TestAPurchasesCardAccountComesFromPlanquesRecord(t *testing.T) {
 		t.Fatalf("the assignment: %+v, %v", a, err)
 	}
 }
+
+// A case's pay reaches planque as KIFF's own call, under the case's operation
+// ("<holder>:pay"), not the call the gateway described: browsePay holds it to
+// a describe of the same read for the case's amount, then to purchasePay. A
+// read described for another amount, or not described, starts nothing.
+func TestACasePayIsHeldToItsReadsDescribe(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	purchase := &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"},
+		Checkout: co, CardID: "ic_1"}
+	// KIFF mints the case's pay permit for the case's own op, after the owner's approval.
+	approved := permit.Permit{Op: "exe_1:pay", Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	run := func(described map[string]describedPay) (string, *countRunner, any) {
+		s := payServer(&now)
+		runner := &countRunner{}
+		s.Pay = runner
+		rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now.Add(-5 * time.Minute), Described: described}
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		op, out := s.browsePay(ctx, g, approved, browserArgs{URL: u, Ref: "e1", Purchase: purchase}, rec, 1)
+		return op, runner, out
+	}
+	// Described for the held call (the gateway's invocation key), as in production: the case's pay runs.
+	if op, r, out := run(map[string]describedPay{"tc-4a1a76de": {TotalMinor: 250, Nonce: "n", Expires: now.Add(10 * time.Minute)}}); op != OpUnknown || len(r.ids) != 1 {
+		t.Fatalf("the case's pay: op %s, started %v, %v", op, r.ids, out)
+	}
+	for name, described := range map[string]map[string]describedPay{
+		"not described":           nil,
+		"described for 2.49":      {"tc-4a1a76de": {TotalMinor: 249, Nonce: "n", Expires: now.Add(10 * time.Minute)}},
+		"described for no amount": {"tc-4a1a76de": {Nonce: "n", Expires: now.Add(10 * time.Minute)}},
+	} {
+		op, r, out := run(described)
+		if _, sc := textOf(out); op != OpNotSent || len(r.ids) != 0 || code(sc) != browser.CodeCheckoutChanged {
+			t.Errorf("%s: op %s, started %v, %v", name, op, r.ids, out)
+		}
+	}
+}
