@@ -4292,6 +4292,13 @@ func signInEnded(g *Grant, held bool) string {
 // vendorName is the vendor as the owner reads it: its own name, else the
 // host of its server.
 func vendorName(g *Grant) string {
+	// A browser grant is called by its sites ("Websites" with none), never its
+	// worker's host: an address of planque's own infrastructure means nothing
+	// to the owner. Read here, so a grant whose stored name a listing
+	// overwrote (with the worker server's empty name) reads right too.
+	if g.Request.Browser != nil {
+		return browserVendorName(g.Request.Browser)
+	}
 	// A vendor's own reviewed server is called by its app's name, a grant
 	// stored with its server's own name ("stripe-mcp") too.
 	// Its entry may be the one recorded beside an older request (Grant.Entry),
