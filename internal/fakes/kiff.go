@@ -430,10 +430,6 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad body"})
 		return
 	}
-	if c.Mode != "relay" || c.Audience == "" || c.IdempotencyArg == "" || c.Credential == "" {
-		writeJSON(w, 400, map[string]string{"error": "a relay connection needs an audience, an idempotency argument and a credential"})
-		return
-	}
 	k.mu.Lock()
 	refused, isRefused := k.RefuseConnect[c.Name]
 	if k.RefuseConnectAfter > 0 && len(k.conns) >= k.RefuseConnectAfter {

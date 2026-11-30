@@ -23,7 +23,7 @@ func governing(t *testing.T, raw []byte) map[string]any {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"name", "tool", "url", "audience", "credential", "title", "description", "app", "destructive_hint", "vendor_pins"} {
+	for _, k := range []string{"name", "tool", "url", "audience", "credential", "title", "description", "app"} {
 		delete(m, k)
 	}
 	return m
