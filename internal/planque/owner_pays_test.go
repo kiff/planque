@@ -47,7 +47,9 @@ func (e *browserEnv) signedInView(g *Grant) string {
 func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	e := newBrowserEnv(t)
 	var logs bytes.Buffer
-	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	// No timestamps: a nanosecond reading holds "4242" now and then
+	// (13:50:19.842426562), and the log is searched for any "4242" below.
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime}))
 	g := e.connect()
 	viewURL := e.signedInView(g)
 
@@ -117,12 +119,9 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	if !strings.Contains(events, "reached a page that takes a payment at shop.example") || !strings.Contains(events, "nothing the site kept was sealed") || strings.Count(events, "reached a page that takes a payment") != 1 {
 		t.Errorf("the grant's record: %s", events)
 	}
-	// The card the owner typed is never in the log, whole or in groups. Not its
-	// four digits alone: a log line's nanosecond timestamp holds "4242" now and
-	// then (13:50:19.842426562), which isn't the card.
-	// Forgotten once, at the payment page: Done doesn't delete them again.
-	if l := logs.String(); strings.Count(l, "browser sign-ins forgotten after a payment page") != 1 ||
-		strings.Contains(l, "4242424242424242") || strings.Contains(l, "4242 4242") {
+	// Forgotten once, at the payment page (Done doesn't delete them again), and
+	// no part of the card the owner typed is in the log.
+	if l := logs.String(); strings.Count(l, "browser sign-ins forgotten after a payment page") != 1 || strings.Contains(l, "4242") {
 		t.Errorf("the read-back in the log:\n%s", l)
 	}
 }
@@ -133,7 +132,7 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 func TestAPaymentPageFirstSeenAtDoneForgetsTheSignInsThere(t *testing.T) {
 	e := newBrowserEnv(t)
 	var logs bytes.Buffer
-	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime}))
 	g := e.connect()
 	checkout := e.b.PageOf(fakes.ShopCheckout)
 	checkout.URL = fakes.ShopCart
@@ -499,4 +498,13 @@ func TestAMarkToForgetIsHeldAndDisconnectDeletesIt(t *testing.T) {
 	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserForget(g.ID)); ok {
 		t.Fatal("the mark outlived the disconnect")
 	}
+}
+
+// dropTime leaves a test log's lines without their time, so searching them
+// for digits never matches a timestamp.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
 }
