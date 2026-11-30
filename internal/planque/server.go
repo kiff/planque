@@ -359,6 +359,7 @@ func (s *Server) Handler() http.Handler {
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).
 	mux.HandleFunc("POST /v1/sweep/answers", s.sweepAnswersOnce)
+	mux.HandleFunc("POST /v1/sweep/cards", s.sweepCardsSoon)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/enrolment", s.enrol)
 	// The owner's own Chrome (chrome.go): paired by the phone, the extension's
 	// own routes unauthenticated, each step of pairing proving itself.

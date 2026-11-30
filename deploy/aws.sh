@@ -639,7 +639,8 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE" "$ALIAS"
 # schedule runs the sweep every hour (EventBridge Scheduler): a sign-in
 # nobody confirmed, or whose tools nobody approved, is revoked on time even if
 # nobody reads it again. The event is a function URL request, so the handler
-# needs nothing new.
+# needs nothing new. The purchase cards' own sweep (/v1/sweep/cards) runs
+# every 5 minutes, so a case's unused card ends within minutes of its window.
 schedule() {
   local srole=$NAME-scheduler
   if ! aws iam get-role --role-name "$srole" --query Role.RoleName >/dev/null 2>&1; then
@@ -650,15 +651,21 @@ schedule() {
   local fn_arn; fn_arn=$(target_arn)
   aws iam put-role-policy --role-name "$srole" --policy-name "$srole" --policy-document \
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$fn_arn\"}]}"
-  local target; target=$(python3 -c 'import json,sys; print(json.dumps({"Arn": sys.argv[1], "RoleArn": sys.argv[2], "Input": json.dumps({"rawPath": "/v1/sweep", "headers": {}, "body": "", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}))' \
-    "$fn_arn" "$(aws iam get-role --role-name "$srole" --query Role.Arn)")
-  if aws scheduler get-schedule --name "$NAME-sweep" --query Name >/dev/null 2>&1; then
-    aws scheduler update-schedule --name "$NAME-sweep" --schedule-expression "rate(1 hour)" \
-      --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
-  else
-    aws scheduler create-schedule --name "$NAME-sweep" --schedule-expression "rate(1 hour)" \
-      --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
-  fi
+  local role_arn; role_arn=$(aws iam get-role --role-name "$srole" --query Role.Arn)
+  local name path rate target
+  for spec in "sweep /v1/sweep rate(1 hour)" "sweep-cards /v1/sweep/cards rate(5 minutes)"; do
+    read -r name path rate rest <<<"$spec"
+    rate="$rate $rest"
+    target=$(python3 -c 'import json,sys; print(json.dumps({"Arn": sys.argv[1], "RoleArn": sys.argv[2], "Input": json.dumps({"rawPath": sys.argv[3], "headers": {}, "body": "", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}))' \
+      "$fn_arn" "$role_arn" "$path")
+    if aws scheduler get-schedule --name "$NAME-$name" --query Name >/dev/null 2>&1; then
+      aws scheduler update-schedule --name "$NAME-$name" --schedule-expression "$rate" \
+        --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
+    else
+      aws scheduler create-schedule --name "$NAME-$name" --schedule-expression "$rate" \
+        --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
+    fi
+  done
 }
 
 # A rerun keeps planque's settings as the function has them. Each named here
@@ -758,6 +765,7 @@ up() {
 down() {
   if [[ -z "$FAKE" ]]; then
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
+    aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true
     aws iam delete-role --role-name "$NAME-scheduler" 2>/dev/null || true
   fi
