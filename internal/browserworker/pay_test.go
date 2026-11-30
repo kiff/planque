@@ -368,7 +368,14 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 <input autocomplete="address-line1" value="12 rue des Lilas"><input autocomplete="postal-code" value="69003"><input autocomplete="address-level2" value="Lyon">
 <input autocomplete="address-line1" value="1 avenue Foch"><input autocomplete="postal-code" value="75116"><input autocomplete="address-level2" value="Paris">`,
 		"microdata": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Delivery</td><td>3.90 EUR</td></tr><tr><td>Total</td><td>7.90 EUR</td></tr></table>
-<div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div>`,
+<section><h2>Delivery address</h2><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
+		"footer": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<footer><h3>Visit us</h3><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">5 quai du Shop</span> <span itemprop="postalCode">69002</span> <span itemprop="addressLocality">Lyon</span></div></footer>`,
+		"named": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">
+<input autocomplete="shipping country-name" value="France">
+<input type=radio name="shipping_method" value="express" checked><input type=hidden name="delivery_date" value="2026-12-02">
+<input type=hidden name="ship_city" value="LYON"><input name="billing_address_1" value="9 Billing St">`,
 		"text":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total incl. VAT</td><td>4.00 EUR</td></tr></table><p>Deliver to 12 rue des Lilas, 69003 Lyon</p>`,
 		"ontop": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>+ VAT (20%)</td><td>0.80 EUR</td></tr><tr><td>Total</td><td>4.80 EUR</td></tr></table>`,
 		"ht":    `<table><tr class=line><td>Stylo × 1</td><td>4,00 EUR</td></tr><tr><td>Montant HT</td><td>4,00 EUR</td></tr><tr><td>TVA</td><td>0,80 EUR</td></tr><tr><td>Total</td><td>4,80 EUR</td></tr></table>`,
@@ -414,8 +421,46 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 	if co := read(srv.URL + "/two"); co.Delivery != nil {
 		t.Errorf("two addresses that differ: %+v", co.Delivery)
 	}
-	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.Shipping != "3.90" || co.Total != "7.90" {
-		t.Errorf("microdata: %+v %+v", co, co.Delivery)
+	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "microdata" || co.Shipping != "3.90" || co.Total != "7.90" {
+		t.Errorf("microdata in the delivery part: %+v %+v", co, co.Delivery)
+	}
+	// A shop's own address (its footer) is never the delivery.
+	if co := read(srv.URL + "/footer"); co.Delivery != nil || co.DeliveryConflict {
+		t.Errorf("the shop's footer address: %+v", co.Delivery)
+	}
+	// Inputs that name no part of the address (a shipping method, a date) and
+	// billing ones aren't compared; a hidden part equal to the read one, in
+	// other capitals, agrees; a country's name reads as its code.
+	if co := read(srv.URL + "/named"); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "fields" || co.DeliveryConflict {
+		t.Errorf("named inputs that agree: %+v %+v", co, co.Delivery)
+	}
+	if co := read(srv.URL + "/two"); !co.DeliveryConflict {
+		t.Errorf("two addresses that differ aren't a conflict: %+v", co)
+	}
+	// The test shop's delivery variants, one fixed page each.
+	for q, check := range map[string]func(browser.Checkout) bool{
+		"": func(c browser.Checkout) bool {
+			return c.Delivery != nil && *c.Delivery == want && c.DeliveryFrom == "fields" && !c.DeliveryConflict
+		},
+		"?ship=other": func(c browser.Checkout) bool {
+			return c.Delivery != nil && c.Delivery.Line1 == "1 avenue Foch" && c.Delivery.City == "Paris"
+		},
+		"?ship=format": func(c browser.Checkout) bool {
+			return c.Delivery != nil && c.Delivery.Line1 == "12 Rue des Lilas" && c.Delivery.PostalCode == "69 003" && c.Delivery.Country == "FR"
+		},
+		"?ship=other-country": func(c browser.Checkout) bool { return c.Delivery != nil && c.Delivery.Country == "DE" },
+		"?hidden=1":           func(c browser.Checkout) bool { return c.Delivery == nil && c.DeliveryConflict },
+		"?line2=b":            func(c browser.Checkout) bool { return c.Delivery != nil && c.Delivery.Line2 == "Bât. B" },
+		"?text=1":             func(c browser.Checkout) bool { return c.Delivery == nil && !c.DeliveryConflict },
+	} {
+		if co := read(shop.URL + "/pay" + q); !check(co) {
+			t.Errorf("/pay%s: %+v delivery %+v", q, co, co.Delivery)
+		}
+	}
+	// ?switch=1: the shop's address at the first view, another after.
+	first, second := read(shop.URL+"/pay?switch=1"), read(shop.URL+"/pay?switch=1")
+	if first.Delivery == nil || *first.Delivery != want || second.Delivery == nil || second.Delivery.City != "Paris" || first.Same(second) {
+		t.Errorf("switch: %+v then %+v", first.Delivery, second.Delivery)
 	}
 	if co := read(srv.URL + "/text"); co.Delivery != nil || co.Tax != "" || co.Merchant != nil || co.TaxIncluded == nil || !*co.TaxIncluded {
 		t.Errorf("text only, and a total that names VAT: %+v %+v", co, co.Delivery)

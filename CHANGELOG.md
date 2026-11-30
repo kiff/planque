@@ -5,6 +5,12 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A checkout's delivery address is read only where the order will be shipped, and never guessed.**
+  - The read takes the page's shipping address fields (by `autocomplete`, billing and card fields left out), else a structured address (`PostalAddress` microdata) **inside the page's shipping or delivery part only**: a shop's own address in its footer is never the delivery. Text is never read as an address. The read says which it used (`delivery_from`: `fields` or `microdata`).
+  - **A conflict reads as no address, and is never paid:** two address sets that differ, or an input named for a part of the address with no `autocomplete` token (a hidden `ship_line1`) whose value isn't the read one. The checkout read says `delivery_conflict`, and planque refuses to describe its pay (`delivery_conflict`), so no purchase opens on it. An input that names no part of the address (`shipping_method`, `delivery_date`) isn't compared.
+  - A country given by name reads as its ISO code ("France" is `FR`), and a postal code in capitals with single spaces.
+  - Both new fields are part of the read's compare, so a page whose address changes between the read and the pay answers `checkout_changed`.
+  - The test shop's pay page has fixed variants for the delivery proofs: `?ship=other`, `?ship=format`, `?ship=other-country`, `?hidden=1` (a hidden `ship_line1`), `?switch=1` (another address after the first view), and `?line2=b` / `?line2=c`.
 - **Qonto is the owner's only, at launch.** Until counsel clears reading a customer's bank account, Qonto is available only to the accounts `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other account:
   - the catalog doesn't offer Qonto;
   - a grant asked for on Qonto's domain (`qonto.com` and its subdomains: Qonto's entry, its MCP server or sign-in, or its API by key on `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not available yet") before planque reaches Qonto, so no sign-in starts and no token or key is kept;

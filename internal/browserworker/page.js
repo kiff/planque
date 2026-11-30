@@ -239,41 +239,101 @@
   }
   const merchant = merchantName || merchantCountry ? {name: merchantName, country: merchantCountry} : null;
 
-  // The delivery address: the page's address fields by autocomplete token,
-  // billing ones left out, else its structured address (microdata). A key
-  // with two different values (a second form) reads as none.
+  // The delivery address: the page's shipping address fields by autocomplete
+  // token (billing and card fields left out), else a structured address
+  // (microdata) inside the page's shipping part only: a shop's own address
+  // in its footer is never a delivery. Text is never read as an address.
+  // Two values for one part (a second form), or an input named for a part
+  // of the address (a hidden ship_line1 with no autocomplete token) whose
+  // value isn't the read one, is a conflict: no delivery, and
+  // delivery_conflict, so the order is refused rather than shipped
+  // somewhere the read didn't see. The country is its ISO code when the
+  // page gives a name, the postal code in capitals with single spaces.
   const addrKey = {'name': 'name', 'address-line1': 'line1', 'street-address': 'line1', 'address-line2': 'line2', 'postal-code': 'postal_code',
     'address-level2': 'city', 'address-level1': 'region', 'country': 'country', 'country-name': 'country'};
+  const countryCode = {'france': 'FR', 'germany': 'DE', 'deutschland': 'DE', 'allemagne': 'DE', 'spain': 'ES', 'españa': 'ES', 'espagne': 'ES',
+    'italy': 'IT', 'italia': 'IT', 'italie': 'IT', 'netherlands': 'NL', 'nederland': 'NL', 'pays-bas': 'NL', 'belgium': 'BE', 'belgique': 'BE',
+    'belgië': 'BE', 'luxembourg': 'LU', 'austria': 'AT', 'österreich': 'AT', 'autriche': 'AT', 'portugal': 'PT', 'ireland': 'IE', 'irlande': 'IE',
+    'united kingdom': 'GB', 'royaume-uni': 'GB', 'switzerland': 'CH', 'schweiz': 'CH', 'suisse': 'CH', 'svizzera': 'CH'};
+  const norm = {
+    country: v => /^[A-Za-z]{2}$/.test(v) ? v.toUpperCase() : (countryCode[v.toLowerCase()] || v),
+    postal_code: v => v.toUpperCase().replace(/\s+/g, ' '),
+  };
+  const same = (k, a, b) => {
+    const n = v => clean(String(v || '')).toLowerCase().replace(k === 'postal_code' ? /\s+/g : /$^/, '');
+    return n(k === 'country' ? norm.country(clean(String(a || ''))) : a) === n(k === 'country' ? norm.country(clean(String(b || ''))) : b);
+  };
   const addr = {};
-  let mixed = false;
+  let conflict = false;
+  let from = '';
   const put = (k, v) => {
     v = clean(String(v || '')).slice(0, 120);
     if (!v) return;
-    if (addr[k] !== undefined && addr[k] !== v) mixed = true;
+    if (norm[k]) v = norm[k](v);
+    if (addr[k] !== undefined && !same(k, addr[k], v)) conflict = true;
     addr[k] = v;
   };
-  for (const el of document.querySelectorAll('input, select, textarea')) {
+  const valueOf = el => el.tagName === 'SELECT' ? (el.selectedOptions[0] ? el.selectedOptions[0].value : '') : el.value;
+  const isBilling = el => {
     const toks = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-    if (toks.includes('billing') || toks.some(t => t.startsWith('cc-'))) continue;
+    return toks.includes('billing') || toks.some(t => t.startsWith('cc-')) || /bill|card|\bcc|cvc|cvv/i.test((el.name || '') + ' ' + (el.id || ''));
+  };
+  const read = new Set();
+  for (const el of document.querySelectorAll('input, select, textarea')) {
+    if (isBilling(el)) continue;
+    const toks = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
     for (const t of toks) {
       if (!addrKey[t]) continue;
       if (t === 'name' && !toks.includes('shipping')) continue; // a name alone is anyone's
-      put(addrKey[t], el.tagName === 'SELECT' ? (el.selectedOptions[0] ? el.selectedOptions[0].value : '') : el.value);
+      put(addrKey[t], valueOf(el));
+      read.add(el);
+      from = 'fields';
     }
   }
   if (!addr.line1) {
+    const shipPart = /\b(shipping|delivery|deliver to|ship to|livraison|adresse de livraison|lieferadresse|lieferung|versand|envío|envio|dirección de entrega|spedizione|consegna|bezorg\w*|verzend\w*)\b/i;
+    const inShipping = el => {
+      for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
+        for (const h of n.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > legend, :scope > caption, :scope > label')) {
+          if (shipPart.test(clean(h.textContent).slice(0, 80))) return true;
+        }
+        if (shipPart.test(n.getAttribute('aria-label') || '')) return true;
+      }
+      return false;
+    };
     for (const el of document.querySelectorAll('[itemtype*="PostalAddress"]')) {
+      if (!inShipping(el)) continue;
       const prop = n => { const p = el.querySelector('[itemprop="' + n + '"]'); return p ? (p.getAttribute('content') || p.textContent) : ''; };
       put('line1', prop('streetAddress')); put('postal_code', prop('postalCode')); put('city', prop('addressLocality'));
       put('region', prop('addressRegion')); put('country', prop('addressCountry'));
+      from = 'microdata';
     }
   }
-  const delivery = !mixed && addr.line1 && addr.postal_code && addr.city
+  // An input named for a part of the address, not read by its token: its
+  // value must be the read one. Only a part word counts: shipping_method or
+  // delivery_date names no part, and isn't compared.
+  const partOf = [[/line2|address2|addr2/i, 'line2'], [/postal|zip|postcode/i, 'postal_code'], [/city|town|locality/i, 'city'],
+    [/country/i, 'country'], [/line1|address1|addr1|street|address/i, 'line1']];
+  if (addr.line1) {
+    for (const el of document.querySelectorAll('input, select, textarea')) {
+      if (read.has(el) || isBilling(el)) continue;
+      const key = (el.name || '') + ' ' + (el.id || '');
+      if (/email|mail|phone|tel|coupon|promo|search|newsletter/i.test(key)) continue;
+      const part = partOf.find(([re]) => re.test(key));
+      if (!part) continue;
+      const v = clean(String(valueOf(el) || ''));
+      if (!v) continue;
+      if (!same(part[1], addr[part[1]] || '', v)) conflict = true;
+    }
+  }
+  const delivery = !conflict && addr.line1 && addr.postal_code && addr.city
     ? {name: addr.name || '', line1: addr.line1, line2: addr.line2 || '', postal_code: addr.postal_code, city: addr.city, region: addr.region || '', country: addr.country || ''}
     : null;
 
   const checkout = total ? {lines, total: total.amount, currency: total.currency, shipping, tax, merchant, delivery} : null;
   if (checkout && taxIncluded !== null) checkout.tax_included = taxIncluded;
+  if (checkout && delivery) checkout.delivery_from = from;
+  if (checkout && conflict) checkout.delivery_conflict = true;
   return JSON.stringify({
     url: location.href, title: clean(document.title),
     text: (document.body ? document.body.innerText : '').slice(0, MAX_TEXT),
