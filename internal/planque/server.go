@@ -230,6 +230,12 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// KIFFSwitches makes planque follow KIFF's operator switches
+	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
+	// while KIFF's hosted_browser switch reads on. Off (the default), they
+	// aren't read: turned on once the KIFF it calls serves them.
+	KIFFSwitches bool
+	switches     switchRead
 	// QontoTenants are the only accounts Qonto is available to, the owner's:
 	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
 	// connect it, and no call is sent on a Qonto connection it already has

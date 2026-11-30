@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **KIFF's operators can pause the hosted browser without a deploy.** With `PLANQUE_KIFF_SWITCHES=on`, planque reads KIFF's operator switches (`GET /v1/switches`, with the account's connector key, at most every 10 s). While KIFF's `hosted_browser` switch reads off, or the switches can't be read, a hosted-browser call is refused before anything opens (`browser_paused`). It runs again once the switch reads on. planque never writes a switch. The owner's Chrome isn't the hosted browser and isn't paused by it. Unset, the switches aren't read: it's turned on once the KIFF it calls serves them.
 - **Qonto is the owner's only, at launch.** Until counsel clears reading a customer's bank account, Qonto is available only to the accounts `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other account:
   - the catalog doesn't offer Qonto;
   - a grant asked for on Qonto's domain (`qonto.com` and its subdomains: Qonto's entry, its MCP server or sign-in, or its API by key on `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not available yet") before planque reaches Qonto, so no sign-in starts and no token or key is kept;

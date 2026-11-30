@@ -1,0 +1,47 @@
+package planque
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+// KIFF's operator switches (GET /v1/switches): an operator turns one off in
+// KIFF, audited, and planque stops what it names within switchEvery, with no
+// deploy. planque reads them with the account's connector key, at most once
+// every switchEvery, and counts a switch off when it can't read them: never
+// "last known on". It never writes one.
+
+// SwitchHostedBrowser is KIFF's switch for planque's hosted browser.
+const SwitchHostedBrowser = "hosted_browser"
+
+// switchEvery is how long a read of the switches stands.
+var switchEvery = 10 * time.Second
+
+type switchRead struct {
+	mu   sync.Mutex
+	at   time.Time
+	on   map[string]bool
+	read bool
+}
+
+// switchOn says whether KIFF's switch name is on, reading the switches again
+// when the last read is older than switchEvery. Off when they can't be read,
+// or KIFF doesn't name it.
+func (s *Server) switchOn(ctx context.Context, tenant, name string) bool {
+	s.switches.mu.Lock()
+	defer s.switches.mu.Unlock()
+	if s.now().Sub(s.switches.at) >= switchEvery || s.switches.at.IsZero() {
+		s.switches.at = s.now()
+		s.switches.on, s.switches.read = nil, false
+		if key, err := s.connectorKey(ctx, tenant); err != nil {
+			s.log().WarnContext(ctx, "KIFF's switches unread: the connector key couldn't be read; counting them off", slog.String("tenant", tenant), slog.String("err", err.Error()))
+		} else if on, err := s.KIFF.Switches(ctx, key); err != nil {
+			s.log().WarnContext(ctx, "KIFF's switches unread; counting them off", slog.String("err", err.Error()))
+		} else {
+			s.switches.on, s.switches.read = on, true
+		}
+	}
+	return s.switches.read && s.switches.on[name]
+}
