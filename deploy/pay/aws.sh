@@ -21,6 +21,9 @@
 #     TCP 443 to the VPC endpoints' group, nothing else, and takes nothing;
 #   - the proxy's group takes 3128 from the pay tasks' group only and sends
 #     TCP 443 only; the proxy has a public address (no NAT gateway);
+#   - the endpoints' group takes 443 from both groups: private DNS sends the
+#     whole VPC's ECR and Logs calls to the endpoints, so the proxy pulls its
+#     own image and writes its logs through them too;
 #   - VPC endpoints for what Fargate itself needs on the task's network:
 #     ECR (api, dkr), CloudWatch Logs, Secrets Manager, and S3 for ECR's
 #     image layers (gateway; its policy reads ECR's layer bucket only). The
@@ -182,7 +185,7 @@ group() {
 groups() {
   SG_T=$(tagged security-group "$P-task") SG_X=$(tagged security-group "$P-proxy") SG_E=$(tagged security-group "$P-endpoints")
   if [[ -n "$SG_T" && -n "$SG_X" && -n "$SG_E" ]]; then have "security groups (rules reset to the listed ones)"; fi
-  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks"; then return 0; fi
+  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks and the proxy"; then return 0; fi
   group SG_T "$P-task" "planque-pay task"
   group SG_X "$P-proxy" "planque-pay proxy"
   group SG_E "$P-endpoints" "planque-pay VPC endpoints"
@@ -195,7 +198,7 @@ groups() {
   aws ec2 authorize-security-group-egress --group-id "$SG_X" \
     --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]" >/dev/null
   aws ec2 authorize-security-group-ingress --group-id "$SG_E" \
-    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T}]" >/dev/null
+    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T},{GroupId=$SG_X}]" >/dev/null
 }
 
 ENDPOINTS=(ecr.api ecr.dkr logs secretsmanager)
