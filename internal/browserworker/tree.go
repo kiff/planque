@@ -46,8 +46,10 @@ type treeState struct {
 	viewing atomic.Bool
 	sent    atomic.Bool
 	offSite atomic.Bool
-	// sockets watches the session's new WebSockets, once per session.
+	// sockets watches the session's new WebSockets, once per session;
+	// workers are the session's dedicated workers' sessions, watched too.
 	sockets sync.Once
+	workers sync.Map
 }
 
 // treeContext is the isolated world for the main frame's current document,
@@ -178,6 +180,12 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	// don't stop its handshake: a new one while the act runs fails the act
 	// as a send (sent_data), whatever it carries.
 	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
+	// And while the act runs, the session's proxy opens no new connection,
+	// so no socket's handshake reaches a site, the page's or a worker's.
+	if s.proxy != nil {
+		s.proxy.Hold(true)
+		defer s.proxy.Hold(false)
+	}
 	defer s.tree.viewing.Store(false)
 	s.clearAgentRefusal()
 	opts := map[string]any{"sites": s.sites, "kind": v.Kind}
@@ -331,7 +339,10 @@ func cmpOr(a, b string) string {
 // watchSockets marks the view act running on this session as a send when
 // its page opens a WebSocket meanwhile.
 func (s *session) watchSockets(m cdpMessage) {
-	if m.Method == "Network.webSocketCreated" && m.SessionID == s.sid && s.tree.viewing.Load() {
+	if m.Method != "Network.webSocketCreated" || !s.tree.viewing.Load() {
+		return
+	}
+	if _, worker := s.tree.workers.Load(m.SessionID); m.SessionID == s.sid || worker {
 		s.tree.sent.Store(true)
 	}
 }

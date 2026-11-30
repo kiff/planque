@@ -190,6 +190,13 @@ func (s *session) agentOnly(m cdpMessage) {
 // pause; one that can't be is closed. A worker has no Fetch domain: its
 // requests go unsigned, never signed falsely.
 func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
+	if p.TargetInfo.Type == "worker" {
+		// A dedicated worker's new WebSockets are watched as the page's are
+		// during a view act (tree.go).
+		s.tree.workers.Store(p.SessionID, true)
+		_ = s.c.call(ctx, p.SessionID, "Network.enable", nil, nil)
+		return true
+	}
 	if p.TargetInfo.Type != "iframe" && p.TargetInfo.Type != "page" {
 		return true
 	}

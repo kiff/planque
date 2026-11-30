@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiff/planque/internal/egress"
@@ -31,6 +32,10 @@ import (
 type Proxy struct {
 	// Sites are the only hosts (and subdomains) reached; nil, any public site.
 	Sites []string
+	// hold: a view act runs on the session, and no new connection opens
+	// (Hold). A WebSocket's handshake always takes a connection of its own,
+	// so none reaches a site meanwhile, from the page or any worker.
+	hold atomic.Bool
 	// Resolve looks a host up; nil, the system resolver. Tests give one.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// AllowLocal lets tests reach a shop on loopback, over plain http too.
@@ -130,6 +135,11 @@ func (p *Proxy) serve(c net.Conn) {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
+	if p.hold.Load() {
+		p.log().Info("egress held", slog.String("host", req.Host), slog.String("why", "a view act runs"))
+		p.refuse(c, http.StatusForbidden, "no new connection while a view act runs")
+		return
+	}
 	sites := p.Sites
 	if p.SitesFor != nil {
 		from, err := netip.ParseAddrPort(c.RemoteAddr().String())
@@ -344,3 +354,7 @@ func (p *Proxy) plainLocal(c net.Conn, req *http.Request) {
 	defer res.Body.Close()
 	_ = res.Write(c)
 }
+
+// Hold stops (on) or lets again (off) new connections through the proxy,
+// while a view act runs.
+func (p *Proxy) Hold(on bool) { p.hold.Store(on) }

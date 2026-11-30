@@ -210,27 +210,73 @@ func TestAHostedPageRegistersNoServiceWorker(t *testing.T) {
 	}
 }
 
-// A page whose handler opens a WebSocket during a view act fails the act
-// as a send (sent_data): a WebSocket isn't a request the session's pause
-// sees, and Chrome's blocked URLs don't stop its handshake, so the worker
-// watches for one. A socket opened outside an act is no view act's.
-func TestAViewActThatOpensAWebSocketIsASend(t *testing.T) {
+// No WebSocket opened during a view act reaches the shop, from the page, a
+// dedicated worker or a frame: the session's proxy opens no new connection
+// while the act runs, and a WebSocket's handshake always takes one. The act
+// answers sent_data for a socket it saw. A socket opened outside an act
+// does reach the shop, so the test sees the hold, not a page that can't
+// connect.
+func TestNoWebSocketOpenedDuringAViewActReachesTheShop(t *testing.T) {
 	r := newViewRig(t)
-	html := `<ul><li><span>Pens</span></li></ul>` +
-		`<button id="t" type="button" onclick="window.__ws = new WebSocket('wss://shop.example/ws'); document.body.dataset.ws = 'opened'">Show more</button>`
-	out := r.act(t, html, "#t", "")
-	if out["error"] != browser.CodeSentData {
-		t.Fatalf("a view act that opened a WebSocket answered %v, want %s", out, browser.CodeSentData)
-	}
 	ctx := context.Background()
-	id, _ := r.sess.treeContext(ctx)
-	opened, _ := r.sess.treeEval(ctx, id, `document.body.dataset.ws || ""`)
-	if string(opened) != `"opened"` {
-		t.Fatalf("the handler didn't run: %s", opened)
+	for _, c := range []struct{ about, handler string }{
+		{"the page", `window.__ws = new WebSocket('wss://shop.example/ws')`},
+		{"a dedicated worker", `startWorker()`},
+		{"a socket a little after the click", `setTimeout(() => { window.__ws = new WebSocket('wss://shop.example/ws') }, 150)`},
+	} {
+		t.Run(c.about, func(t *testing.T) {
+			before := r.wsTries.Load()
+			html := `<script>function startWorker() { const src = "new WebSocket('wss://shop.example/ws'); setTimeout(() => new WebSocket('wss://shop.example/ws2'), 100);"; window.__w = new Worker(URL.createObjectURL(new Blob([src], {type: "text/javascript"}))); }</script>` +
+				`<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="` + c.handler + `; document.body.dataset.ran = '1'">Show more</button>`
+			out := r.act(t, html, "#t", "")
+			if n := r.wsTries.Load() - before; n != 0 {
+				t.Fatalf("%d WebSocket handshakes reached the shop during the act (answer %v)", n, out)
+			}
+			id, _ := r.sess.treeContext(ctx)
+			ran, _ := r.sess.treeEval(ctx, id, `document.body.dataset.ran || ""`)
+			if string(ran) != `"1"` {
+				t.Fatalf("the handler didn't run: %s", ran)
+			}
+			if c.about == "the page" && out["error"] != browser.CodeSentData {
+				t.Fatalf("a page's socket answered %v, want %s", out, browser.CodeSentData)
+			}
+		})
 	}
-	// The same button, with a handler that opens nothing, runs.
-	out = r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="document.body.dataset.more = '1'">Show more</button>`, "#t", "")
-	if out["error"] != nil {
+	// The same button, opening nothing, runs.
+	if out := r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="document.body.dataset.more = '1'">Show more</button>`, "#t", ""); out["error"] != nil {
 		t.Fatalf("a view act with no socket: %v", out)
+	}
+	// Outside an act, the page's socket does try the shop.
+	before := r.wsTries.Load()
+	var ev struct{}
+	if err := r.sess.c.call(ctx, r.sess.sid, "Runtime.evaluate", map[string]any{"expression": `new Promise((ok) => { const w = new WebSocket('wss://shop.example/ws'); w.onerror = w.onclose = () => ok(1); setTimeout(() => ok(0), 3000); })`, "awaitPromise": true, "returnByValue": true}, &ev); err != nil {
+		t.Fatal(err)
+	}
+	if r.wsTries.Load() == before {
+		t.Fatal("a socket outside an act never reached the shop, so the test can't tell the hold from a page that can't connect")
+	}
+}
+
+// A hosted page has no SharedWorker: a shared worker isn't attached to its
+// page, so its requests (a POST, a socket) would go around the session's
+// pause and a view act's fence. The page's own world and a frame's alike.
+func TestAHostedPageHasNoSharedWorker(t *testing.T) {
+	r := newViewRig(t)
+	r.page.Store(`<iframe id="f" src="https://shop.example/frame"></iframe>`)
+	ctx := context.Background()
+	if _, err := r.sess.Open(ctx, "https://shop.example/tv"); err != nil {
+		t.Fatal(err)
+	}
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	expr := `typeof SharedWorker + "/" + (document.getElementById("f").contentWindow ? typeof document.getElementById("f").contentWindow.SharedWorker : "none")`
+	if err := r.sess.c.call(ctx, r.sess.sid, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &ev); err != nil {
+		t.Fatal(err)
+	}
+	if ev.Result.Value != "undefined/undefined" {
+		t.Fatalf("SharedWorker in the page / its frame: %s", ev.Result.Value)
 	}
 }
