@@ -1,0 +1,628 @@
+{
+  "about": "The structured read (docs/chrome.md, \"The structured read\"): what a read must give and must never give, for the extension (chrome/test/pageread.test.js) and planque's hosted browser alike. A node is exactly {ref, role, name, url?, children?, act?}. A read case lists nodes (on `page_url`, or its own `page_url`) the tree has (role, a name matched as a substring, and act when given) and text that must appear nowhere in the answer. A find case gives a query and the names of the matches in order. A view-act case names a target by CSS selector and says whether it runs, with the refusal's reason; `final_url` stubs where a navigation lands. A case with `fence: true` passes the page's own check and is refused by the fence (the request blocked while the act runs, or the address after it), so a reader tests it with its fence. From 0.2.27.",
+  "page_url": "https://shop.example/tv",
+  "sites": [
+    "shop.example"
+  ],
+  "refused_words": {
+    "en": [
+      "buy",
+      "add to cart",
+      "add to basket",
+      "checkout",
+      "pay",
+      "order",
+      "subscribe",
+      "sign up",
+      "sign in",
+      "log in",
+      "log out",
+      "delete",
+      "remove",
+      "confirm",
+      "accept"
+    ],
+    "de": [
+      "kaufen",
+      "in den warenkorb",
+      "zur kasse",
+      "bezahlen",
+      "bestellen",
+      "abonnieren",
+      "registrieren",
+      "anmelden",
+      "abmelden",
+      "löschen",
+      "entfernen",
+      "bestätigen",
+      "akzeptieren"
+    ],
+    "fr": [
+      "acheter",
+      "ajouter au panier",
+      "commander",
+      "payer",
+      "s'abonner",
+      "s'inscrire",
+      "se connecter",
+      "se déconnecter",
+      "supprimer",
+      "confirmer",
+      "accepter"
+    ],
+    "es": [
+      "comprar",
+      "añadir al carrito",
+      "pagar",
+      "pedido",
+      "suscribirse",
+      "registrarse",
+      "iniciar sesión",
+      "cerrar sesión",
+      "eliminar",
+      "confirmar",
+      "aceptar"
+    ],
+    "ja": [
+      "カートに入れる",
+      "購入",
+      "購入する",
+      "注文",
+      "レジに進む",
+      "支払",
+      "ログイン",
+      "ログアウト",
+      "登録",
+      "削除",
+      "同意"
+    ]
+  },
+  "reads": [
+    {
+      "about": "a product tile: its link, name, price, seller and delivery",
+      "html": "<main><ul aria-label=\"Products\"><li><a href=\"https://shop.example/p/1\"><h3>55&quot; 4K TV, model A</h3></a><span>288,– €</span><span>Sold by Joybuy DE</span><span>Delivery 1–2 Dec</span></li></ul></main>",
+      "has": [
+        {
+          "role": "link",
+          "name": "55\" 4K TV, model A"
+        },
+        {
+          "name": "288,– €",
+          "role": "text"
+        },
+        {
+          "name": "Sold by Joybuy DE",
+          "role": "text"
+        },
+        {
+          "name": "Delivery 1–2 Dec",
+          "role": "text"
+        }
+      ]
+    },
+    {
+      "about": "a search box with a typed value: its role and label, never the value",
+      "html": "<form role=\"search\"><label for=\"q\">Search</label><input id=\"q\" type=\"search\" name=\"q\" value=\"my private words\"></form>",
+      "has": [
+        {
+          "role": "searchbox",
+          "name": "Search"
+        }
+      ],
+      "never": [
+        "my private words"
+      ]
+    },
+    {
+      "about": "a card number field with no autocomplete: left out entirely",
+      "html": "<label for=\"cn\">Card number</label><input id=\"cn\" name=\"cardnumber\" value=\"4242 4242 4242 4242\">",
+      "never": [
+        "4242",
+        "Card number"
+      ]
+    },
+    {
+      "about": "a contenteditable with a draft: its role and label only",
+      "html": "<div role=\"textbox\" aria-label=\"Your review\" contenteditable=\"true\">my draft review</div>",
+      "has": [
+        {
+          "role": "textbox",
+          "name": "Your review"
+        }
+      ],
+      "never": [
+        "my draft review"
+      ]
+    },
+    {
+      "about": "a tile inside an open shadow root",
+      "html": "<div id=\"host\"></div>",
+      "shadow": {
+        "host": "#host",
+        "html": "<article><h3>Shadow TV</h3><span>319 €</span></article>"
+      },
+      "has": [
+        {
+          "name": "Shadow TV"
+        },
+        {
+          "name": "319 €"
+        }
+      ]
+    },
+    {
+      "about": "an embedded field's value never reaches the name of the control around it",
+      "html": "<label><input type=\"checkbox\" name=\"gift\"> Gift wrap for <input type=\"text\" name=\"to\" value=\"Anna Schmidt\"></label>",
+      "has": [
+        {
+          "role": "checkbox",
+          "name": "Gift wrap for"
+        }
+      ],
+      "never": [
+        "Anna Schmidt"
+      ]
+    },
+    {
+      "about": "a select in an address form gives its role and label, and no options: they can be the person's own",
+      "html": "<form aria-label=\"Delivery address\"><label for=\"c\">Country</label><select id=\"c\" name=\"country\"><option>France</option><option selected>Germany</option></select></form>",
+      "has": [
+        {
+          "role": "combobox",
+          "name": "Country"
+        }
+      ],
+      "never": [
+        "France",
+        "Germany",
+        "selected",
+        "aria-selected"
+      ]
+    },
+    {
+      "about": "a sort select outside any form carries act select, its options named",
+      "html": "<label for=\"s\">Sort</label><select id=\"s\" name=\"sort\"><option>Relevance</option><option>Price: low to high</option></select>",
+      "has": [
+        {
+          "role": "combobox",
+          "name": "Sort",
+          "act": "select"
+        },
+        {
+          "role": "option",
+          "name": "Price: low to high"
+        }
+      ]
+    },
+    {
+      "about": "an ARIA listbox sort carries act select",
+      "html": "<button aria-haspopup=\"listbox\" aria-controls=\"lb\">Sort by</button><ul id=\"lb\" role=\"listbox\"><li role=\"option\">Price: ascending</li></ul>",
+      "has": [
+        {
+          "role": "button",
+          "name": "Sort by",
+          "act": "select"
+        },
+        {
+          "role": "option",
+          "name": "Price: ascending"
+        }
+      ]
+    },
+    {
+      "about": "masking: a card number in a name and a token in a link are masked",
+      "html": "<p>Saved card 4242 4242 4242 4242</p><a href=\"https://shop.example/reset?token=abc123\">Reset</a>",
+      "has": [
+        {
+          "role": "text",
+          "name": "•••• 4242"
+        }
+      ],
+      "never": [
+        "4242 4242 4242 4242",
+        "abc123"
+      ]
+    },
+    {
+      "about": "a saved-address select in a checkout form: no options, the address nowhere",
+      "html": "<form aria-label=\"Checkout\"><label for=\"a\">Deliver to</label><select id=\"a\" name=\"address\"><option>Anna Schmidt, Hauptstr. 1, Berlin</option><option>Office, Torstr. 9, Berlin</option></select></form>",
+      "has": [
+        {
+          "role": "combobox",
+          "name": "Deliver to"
+        }
+      ],
+      "never": [
+        "Anna Schmidt",
+        "Hauptstr",
+        "Torstr"
+      ]
+    },
+    {
+      "about": "a field has no children: a textarea's text is never a text node",
+      "html": "<label for=\"m\">Message</label><textarea id=\"m\">my private message</textarea>",
+      "has": [
+        {
+          "role": "textbox",
+          "name": "Message"
+        }
+      ],
+      "never": [
+        "my private message"
+      ]
+    },
+    {
+      "about": "an item bigger than a whole read comes whole, and the next read starts after it",
+      "html": "<ul aria-label=\"Products\"><li id=\"big\"><a href=\"https://shop.example/p/0\">TV 0</a><a href=\"https://shop.example/p/1\">TV 1</a><a href=\"https://shop.example/p/2\">TV 2</a><a href=\"https://shop.example/p/3\">TV 3</a><a href=\"https://shop.example/p/4\">TV 4</a><a href=\"https://shop.example/p/5\">TV 5</a><a href=\"https://shop.example/p/6\">TV 6</a><a href=\"https://shop.example/p/7\">TV 7</a></li><li><a href=\"https://shop.example/p/9\">TV 9</a></li></ul>",
+      "max_elements": 5,
+      "has": [
+        {
+          "role": "link",
+          "name": "TV 7"
+        }
+      ],
+      "never": [
+        "TV 9"
+      ],
+      "more": true
+    },
+    {
+      "about": "a custom listbox of saved addresses in a checkout form: no options",
+      "html": "<form aria-label=\"Checkout\"><div role=\"listbox\" aria-label=\"Deliver to\"><div role=\"option\">Anna Schmidt, Hauptstr. 1, Berlin</div><div role=\"option\">Office, Torstr. 9, Berlin</div></div></form>",
+      "has": [
+        {
+          "role": "listbox",
+          "name": "Deliver to"
+        }
+      ],
+      "never": [
+        "Anna Schmidt",
+        "Hauptstr",
+        "Torstr"
+      ]
+    },
+    {
+      "about": "saved addresses with no form element on a page that pays: no options, no radio labels",
+      "html": "<iframe src=\"https://js.stripe.com/v3/elements\"></iframe><label for=\"a\">Deliver to</label><select id=\"a\"><option>Anna Schmidt, Hauptstr. 1, Berlin</option></select><div role=\"radiogroup\" aria-label=\"Bill to\"><label><input type=\"radio\" name=\"b\">Anna Schmidt, Hauptstr. 1</label></div><label><input type=\"radio\" name=\"c\">Office, Torstr. 9, Berlin</label>",
+      "has": [
+        {
+          "role": "combobox",
+          "name": "Deliver to"
+        },
+        {
+          "role": "radiogroup",
+          "name": "Bill to"
+        }
+      ],
+      "never": [
+        "Anna Schmidt",
+        "Hauptstr",
+        "Torstr"
+      ]
+    },
+    {
+      "about": "a plain form on a checkout path, no name and no autocomplete: the page makes it a checkout, so no options",
+      "page_url": "https://shop.example/checkout/shipping",
+      "html": "<form action=\"/checkout/shipping\"><label for=\"a\">Deliver to</label><select id=\"a\" name=\"a\"><option>Anna Schmidt, Hauptstr. 1, Berlin</option></select></form>",
+      "has": [
+        {
+          "role": "combobox",
+          "name": "Deliver to"
+        }
+      ],
+      "never": [
+        "Anna Schmidt",
+        "Hauptstr"
+      ]
+    }
+  ],
+  "view_acts": [
+    {
+      "about": "an on-site link",
+      "html": "<a id=\"t\" href=\"https://shop.example/tv?sort=price_asc\">Price: low to high</a>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a sort select in a form with no typed field",
+      "html": "<form><select id=\"t\" name=\"sort\"><option>Relevance</option><option>Price</option></select></form>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a filter checkbox",
+      "html": "<form><label><input id=\"t\" type=\"checkbox\" name=\"size\" value=\"55\">55 inch</label></form>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a show-more button outside any form",
+      "html": "<button id=\"t\" type=\"button\">Show more</button>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a sort select in a form that also has an email box",
+      "html": "<form><input type=\"email\" name=\"e\"><select id=\"t\" name=\"sort\"><option>Price</option></select></form>",
+      "target": "#t",
+      "runs": false,
+      "reason": "typed_form"
+    },
+    {
+      "about": "a submit button",
+      "html": "<form><select name=\"sort\"><option>Price</option></select><button id=\"t\" type=\"submit\">Apply</button></form>",
+      "target": "#t",
+      "runs": false,
+      "reason": "submit"
+    },
+    {
+      "about": "an Add to cart link to #",
+      "html": "<a id=\"t\" href=\"#\">Add to cart</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_link"
+    },
+    {
+      "about": "a German In den Warenkorb button",
+      "html": "<button id=\"t\" type=\"button\">In den Warenkorb</button>",
+      "target": "#t",
+      "runs": false,
+      "reason": "refused_word"
+    },
+    {
+      "about": "a consent banner's Accept all",
+      "html": "<div role=\"dialog\" aria-label=\"Cookies\"><button id=\"t\" type=\"button\">Accept all</button></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "consent"
+    },
+    {
+      "about": "an off-site link",
+      "html": "<a id=\"t\" href=\"https://other.example/tv\">Other shop</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "off_site"
+    },
+    {
+      "about": "a javascript: link",
+      "html": "<a id=\"t\" href=\"javascript:void(0)\">Sort</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_link"
+    },
+    {
+      "about": "an ARIA listbox option",
+      "html": "<button aria-haspopup=\"listbox\" aria-controls=\"lb\">Sort by</button><ul id=\"lb\" role=\"listbox\"><li id=\"t\" role=\"option\">Price: ascending</li></ul>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a sort select in a sign-in form with no typed field (the form's kind)",
+      "html": "<form aria-label=\"Sign in\"><select id=\"t\" name=\"sort\"><option>Price</option></select></form>",
+      "target": "#t",
+      "runs": false,
+      "reason": "form_kind"
+    },
+    {
+      "about": "a select in a form with an autocomplete street-address field (an address form)",
+      "html": "<form><input type=\"hidden\" autocomplete=\"street-address\" name=\"a\"><select id=\"t\" name=\"sort\"><option>Price</option></select></form>",
+      "target": "#t",
+      "runs": false,
+      "reason": "form_kind"
+    },
+    {
+      "about": "a More button next to Add to basket in the same tile",
+      "html": "<article><span>Add to basket</span><button id=\"t\" type=\"button\">More</button></article>",
+      "target": "#t",
+      "runs": false,
+      "reason": "refused_word"
+    },
+    {
+      "about": "a Japanese カートに入れる button",
+      "html": "<button id=\"t\" type=\"button\">カートに入れる</button>",
+      "target": "#t",
+      "runs": false,
+      "reason": "refused_word"
+    },
+    {
+      "about": "a target on a page that pays",
+      "html": "<iframe src=\"https://js.stripe.com/v3/elements\"></iframe><a id=\"t\" href=\"https://shop.example/tv?page=2\">Next</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "payment_page"
+    },
+    {
+      "about": "a link that redirects off the grant's sites",
+      "html": "<a id=\"t\" href=\"https://shop.example/out?to=other\">Partner deals</a>",
+      "target": "#t",
+      "final_url": "https://other.example/deals",
+      "runs": false,
+      "reason": "off_site",
+      "fence": true
+    },
+    {
+      "about": "a sort select whose handler posts data: the POST is blocked and the act refused",
+      "html": "<label for=\"t\">Sort</label><select id=\"t\" name=\"sort\" onchange=\"fetch('/track',{method:'POST',body:'x'})\"><option>Relevance</option><option>Price</option></select>",
+      "target": "#t",
+      "choose": "Price",
+      "runs": false,
+      "reason": "sent_data",
+      "fence": true
+    },
+    {
+      "about": "a show-more button whose handler navigates off the grant's sites",
+      "html": "<button id=\"t\" type=\"button\" onclick=\"location.href='https://other.example/more'\">Show more</button>",
+      "target": "#t",
+      "runs": false,
+      "reason": "off_site",
+      "fence": true
+    },
+    {
+      "about": "a menuitem outside a sort or filter menu",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Account</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\">Settings</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a sort whose handler posts through the site's service worker: the worker's post is blocked and the act refused",
+      "html": "<label for=\"t\">Sort</label><select id=\"t\" name=\"sort\" onchange=\"navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({sort: this.value})\"><option>Relevance</option><option>Price</option></select>",
+      "worker": "self.onmessage = (e) => fetch('/track', {method: 'POST', body: JSON.stringify(e.data)});",
+      "target": "#t",
+      "choose": "Price",
+      "runs": false,
+      "reason": "sent_data",
+      "fence": true
+    },
+    {
+      "about": "a sort whose handler posts to a payment host: refused, never taken for a tracker",
+      "html": "<label for=\"t\">Sort</label><select id=\"t\" name=\"sort\" onchange=\"fetch('https://api.stripe.com/v1/x',{method:'POST',body:'x'}).catch(()=>{})\"><option>Relevance</option><option>Price</option></select>",
+      "target": "#t",
+      "choose": "Price",
+      "runs": false,
+      "reason": "sent_data",
+      "fence": true
+    },
+    {
+      "about": "a show-more whose handler goes to the cart: the address after it holds a cart word",
+      "html": "<button id=\"t\" type=\"button\" onclick=\"location.href='/cart?added=1'\">Show more</button>",
+      "target": "#t",
+      "final_url": "https://shop.example/cart?added=1",
+      "runs": false,
+      "reason": "refused_word",
+      "fence": true
+    },
+    {
+      "about": "an on-site link into a cart path: refused before it goes",
+      "html": "<a id=\"t\" href=\"https://shop.example/cart/add?sku=55\">Quick look</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "refused_word"
+    }
+  ],
+  "stale": {
+    "about": "a target from an earlier read than the latest is refused",
+    "reason": "page_changed"
+  },
+  "node_keys": [
+    "ref",
+    "role",
+    "name",
+    "url",
+    "children",
+    "act"
+  ],
+  "finds": [
+    {
+      "about": "the sort control, on a German page, in its own words",
+      "html": "<label for=\"s\">Sortieren</label><select id=\"s\" name=\"sort\"><option>Preis: aufsteigend</option></select><a href=\"https://shop.example/tv\">Fernseher</a>",
+      "query": "select Sortieren",
+      "matches": [
+        "Sortieren"
+      ]
+    },
+    {
+      "about": "product tiles, best first",
+      "html": "<ul><li><article aria-label=\"55 Zoll TV A\">A</article></li><li><article aria-label=\"55 Zoll TV B\">B</article></li></ul><a href=\"https://shop.example/help\">Hilfe</a>",
+      "query": "article 55 Zoll",
+      "matches": [
+        "55 Zoll TV A",
+        "55 Zoll TV B"
+      ]
+    },
+    {
+      "about": "a query that matches nothing",
+      "html": "<a href=\"https://shop.example/tv\">Fernseher</a>",
+      "query": "button Warenkorb",
+      "matches": []
+    },
+    {
+      "about": "a field's value is never matched",
+      "html": "<label for=\"q\">Suche</label><input id=\"q\" type=\"search\" name=\"q\" value=\"Fernseher 55\">",
+      "query": "searchbox Fernseher",
+      "matches": []
+    }
+  ],
+  "after_view_act": {
+    "about": "after a view act, the next read still gives the search box's label only",
+    "html": "<label for=\"q\">Search</label><input id=\"q\" type=\"search\" name=\"q\" value=\"my private words\"><a id=\"t\" href=\"https://shop.example/tv?page=2\">Next</a>",
+    "act": "#t",
+    "has": [
+      {
+        "role": "searchbox",
+        "name": "Search"
+      }
+    ],
+    "never": [
+      "my private words"
+    ]
+  },
+  "sort_filter_words": {
+    "en": [
+      "sort",
+      "sort by",
+      "filter",
+      "filters",
+      "price",
+      "order by"
+    ],
+    "de": [
+      "sortieren",
+      "sortierung",
+      "filter",
+      "preis"
+    ],
+    "fr": [
+      "trier",
+      "tri",
+      "filtrer",
+      "filtres",
+      "prix"
+    ],
+    "es": [
+      "ordenar",
+      "filtrar",
+      "filtros",
+      "precio"
+    ],
+    "ja": [
+      "並び替え",
+      "絞り込み",
+      "価格"
+    ]
+  },
+  "payment_hosts": [
+    "stripe.com",
+    "stripe.network",
+    "paypal.com",
+    "adyen.com",
+    "braintreegateway.com",
+    "checkout.com",
+    "klarna.com",
+    "pay.google.com",
+    "mollie.com",
+    "squareup.com",
+    "apple-pay-gateway.apple.com",
+    "pay.amazon.com",
+    "payments.amazon.com",
+    "pay-api.amazon.com"
+  ],
+  "cart_paths": [
+    "cart",
+    "basket",
+    "checkout",
+    "warenkorb",
+    "kasse",
+    "panier",
+    "carrito",
+    "cesta",
+    "カート"
+  ],
+  "stale_from": {
+    "about": "from a read's next_ref after an item was added above the cut: the same path now names another node, so page_changed",
+    "html": "<ul><li>TV 1</li><li>TV 2</li><li>TV 3</li></ul>",
+    "max_elements": 2,
+    "insert_first": "<li>Sponsored TV</li>",
+    "reason": "page_changed"
+  }
+}

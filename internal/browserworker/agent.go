@@ -107,6 +107,12 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	// A view act's fence (tree.go): no send goes on while it runs.
+	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType) {
+		s.blocked.Add(1)
+		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		return
+	}
 	cont := map[string]any{"requestId": p.RequestID}
 	if s.agent == nil {
 		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
@@ -184,10 +190,20 @@ func (s *session) agentOnly(m cdpMessage) {
 // pause; one that can't be is closed. A worker has no Fetch domain: its
 // requests go unsigned, never signed falsely.
 func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
+	if p.TargetInfo.Type == "worker" {
+		// A dedicated worker's new WebSockets are watched as the page's are
+		// during a view act (tree.go).
+		s.tree.workers.Store(p.SessionID, true)
+		_ = s.c.call(ctx, p.SessionID, "Network.enable", nil, nil)
+		return true
+	}
 	if p.TargetInfo.Type != "iframe" && p.TargetInfo.Type != "page" {
 		return true
 	}
 	err := s.c.call(ctx, p.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
+	if err == nil {
+		err = s.c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorkerHere}, nil)
+	}
 	if err == nil {
 		return true
 	}
@@ -411,6 +427,11 @@ func (s *session) robotsClient() *http.Client {
 	if s.robotsHTTP == nil {
 		via, _ := url.Parse("http://" + s.proxyAddr)
 		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: s.robotsWaitFor()}
+		// The worker's own read: a view act's hold on new connections lets it
+		// through, so a robots.txt read during an act isn't a failed one.
+		if s.proxy != nil {
+			tr.ProxyConnectHeader = s.proxy.Own()
+		}
 		if s.owner != nil && s.owner.AllowLocal {
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests' TLS servers only
 		}

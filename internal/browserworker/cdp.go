@@ -177,6 +177,9 @@ func launchArgs(path, dir, proxy string) []string {
 		// the boundary the per-target script relies on, and the stronger
 		// isolation anyway.
 		"--site-per-process",
+		// No shared workers: one isn't attached to its page, so its requests
+		// would go around the session's pause (and a view act's fence).
+		"--disable-blink-features=SharedWorker",
 		"about:blank",
 	}
 }

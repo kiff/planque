@@ -301,7 +301,9 @@ the taf's Card like any relayed call. Nothing is site-specific.
 ```
 
 `tools` names which of the browser's tools the taf gets (`[]` is all of
-them): `browse_open` and `browse_read` read a page, `browse_act` fills in
+them): `browse_open` and `browse_read` read a page, `browse_find` finds
+elements on it, `browse_view` sorts, filters or pages a list or follows a
+link on the sites (it sends nothing typed), `browse_act` fills in
 and clicks (a write counted per call), `browse_checkout` reads a checkout
 (the site, its lines, the total and the currency), and `browse_pay`
 completes one. `sites` are the only hosts (and subdomains) the browser

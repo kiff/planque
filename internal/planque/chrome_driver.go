@@ -143,6 +143,14 @@ type chromePage struct {
 	// More and NextOffset page a long read's text (op "read" with offset).
 	More       bool `json:"more,omitempty"`
 	NextOffset int  `json:"next_offset,omitempty"`
+	// The structured read's (op "read_page", "find" or "view";
+	// chrome_tree.go): the tree, decoded strictly, where the next read goes
+	// on from, find's matches, and whether a view act changed the address.
+	Tree      []browser.Node `json:"-"`
+	NextRef   string         `json:"-"`
+	NextPrint string         `json:"-"`
+	Matches   []browser.Node `json:"-"`
+	InAddress *bool          `json:"-"`
 }
 
 // chromeSession is a call's run in the owner's Chrome: its own tab group,
@@ -164,7 +172,15 @@ type chromeSession struct {
 	deadline time.Time
 	n        int
 	readID   string
-	sent     bool
+	// treeRead and tree are the latest structured read's id and tree, which
+	// a view act is checked against (chrome_tree.go); empty after anything
+	// else.
+	treeRead string
+	tree     []browser.Node
+	// version is the paired Chrome's extension version, as it paired:
+	// the structured read is asked of one that has it (treeVersion).
+	version string
+	sent    bool
 	// kept: a hand-over left the run open for the person, so the call's end
 	// doesn't close it (chrome_hand.go).
 	kept bool
@@ -202,7 +218,7 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	if g.ChromeSitesSig == "" && !carried {
 		return nil, CodeSitesUnsigned, "the owner's phone hasn't signed this connection's sites, so the Chrome would run nothing"
 	}
-	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent,
+	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: c.Version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent,
 		signed: chromeSitesSigned{Sites: b.Sites, Sig: g.ChromeSitesSig, Carried: carried}, deadline: time.Now().Add(chromeCallBudget)}, "", ""
 }
 
@@ -376,6 +392,11 @@ func (c *chromeSession) result(ctx context.Context, id, op string) (chromePage, 
 	}
 	if op == "hand" {
 		return chromePage{}, true, readHandedResult(body)
+	}
+	if treeOps[op] {
+		p, err := readChromeTree(body, op)
+		c.afterTree(p, err)
+		return p, true, err
 	}
 	p, err := readChromeResult(body)
 	switch {
