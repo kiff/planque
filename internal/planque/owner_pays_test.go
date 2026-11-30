@@ -120,9 +120,37 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	// The card the owner typed is never in the log, whole or in groups. Not its
 	// four digits alone: a log line's nanosecond timestamp holds "4242" now and
 	// then (13:50:19.842426562), which isn't the card.
-	if l := logs.String(); !strings.Contains(l, "browser sign-ins forgotten after a payment page") ||
+	// Forgotten once, at the payment page: Done doesn't delete them again.
+	if l := logs.String(); strings.Count(l, "browser sign-ins forgotten after a payment page") != 1 ||
 		strings.Contains(l, "4242424242424242") || strings.Contains(l, "4242 4242") {
 		t.Errorf("the read-back in the log:\n%s", l)
+	}
+}
+
+// 1b. A payment page Done is the first to see (the site went there on its
+// own, with no tap or frame of the view on it) still forgets the grant's
+// sealed sign-ins, there and once: the view's start doesn't check its page.
+func TestAPaymentPageFirstSeenAtDoneForgetsTheSignInsThere(t *testing.T) {
+	e := newBrowserEnv(t)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	g := e.connect()
+	checkout := e.b.PageOf(fakes.ShopCheckout)
+	checkout.URL = fakes.ShopCart
+	e.b.Pages = map[string]browser.Page{fakes.ShopCart: checkout}
+	viewURL := e.signedInView(g)
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); !ok {
+		t.Fatal("the first view's sign-in wasn't sealed")
+	}
+	st, _, raw := e.view("POST", viewURL+"/done", nil)
+	if st != 200 || !strings.Contains(string(raw), "forgot the site's sign-in") {
+		t.Fatalf("done: %d %s", st, raw)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+		t.Fatal("Done kept the sealed sign-in after a payment page it was the first to see")
+	}
+	if n := strings.Count(logs.String(), "browser sign-ins forgotten after a payment page"); n != 1 {
+		t.Fatalf("forgotten %d times:\n%s", n, logs.String())
 	}
 }
 
