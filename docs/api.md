@@ -77,7 +77,10 @@ and, against an API's operations, `no_operation`, `not_a_read`,
 `pin_unknown` (`want` lists the operation's arguments),
 `argument_unknown`, and `required_argument` (`field` is the argument the
 operation requires: pin it in `fixed_arguments`, or name it in
-`arguments`); `tool_not_served`, a managed app's tool planque never serves,
+`arguments`); `qonto_unavailable` (403), Qonto asked for by an account it
+isn't available to (the owner's only, unless `PLANQUE_QONTO_ALL_ACCOUNTS`):
+by its catalog entry, its server or its sign-in, or approved;
+`tool_not_served`, a managed app's tool planque never serves,
 or a vendor's broad write narrowed to an operation it never sends
 (`docs/managed-connectors.md`). A code is never renamed or reused.
 

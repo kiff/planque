@@ -52,6 +52,8 @@ func newInProcessEnv(t *testing.T) *env {
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json", HTTP: e.client}},
 		OAuth:   &oauth.Client{}, MCP: &mcp.Client{}, REST: &rest.Client{},
 		ManagedTestTenants: map[string]bool{tenant: true},
+		// The test account is the owner's here: Qonto is available to it.
+		QontoTenants: map[string]bool{tenant: true},
 		// The hosted browser is offered to the test account only; the offer
 		// gate's own tests use other accounts (browser_offer_test.go).
 		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}}}
