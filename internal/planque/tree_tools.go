@@ -44,7 +44,7 @@ func (s *Server) keepTree(ctx context.Context, g *Grant, p chromePage) {
 }
 
 // dropTree forgets the grant's latest structured read: after an open with
-// no tree or an act, the page may not be that read any more, so a view act
+// no tree, an act or a hand-over, the page may not be that read any more, so a view act
 // is planned from a new one.
 func (s *Server) dropTree(ctx context.Context, g *Grant) {
 	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skTree(g)); err != nil {

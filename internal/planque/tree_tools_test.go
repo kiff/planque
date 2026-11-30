@@ -240,3 +240,19 @@ func TestAnActOrAnOpenWithNoTreeForgetsTheLatestRead(t *testing.T) {
 		t.Fatalf("an act kept the read: %+v", k.ReadID)
 	}
 }
+
+// A hand-over can move the page too: it forgets the latest tree read.
+func TestAHandOverForgetsTheLatestRead(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.b.Tree = json.RawMessage(shopTree)
+	if out, sc := e.call(g, browseRead, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("read: %s", out)
+	}
+	if k, err := e.s.latestTree(context.Background(), g); err != nil || k == nil {
+		t.Fatalf("no kept read: %v", err)
+	}
+	e.call(g, browseHand, map[string]any{"url": fakes.ShopItem, "words": "Sign in, please"})
+	if k, _ := e.s.latestTree(context.Background(), g); k != nil {
+		t.Fatalf("a hand-over kept the read: %+v", k.ReadID)
+	}
+}

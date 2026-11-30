@@ -785,6 +785,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(CodeBadArguments, "offset pages a read in the owner's Chrome only", false)
 	}
 	if tool.Tool == browseHand {
+		// A hand-over can move the page: a view act asks for a new read.
+		s.dropTree(ctx, g)
 		return s.hostedHand(ctx, g, p, a, sites)
 	}
 	// The gateway's describe of a pay (checkout_describe.go): answered from
