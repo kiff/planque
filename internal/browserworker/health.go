@@ -92,7 +92,7 @@ func (s *session) readOnly(m cdpMessage) {
 	}
 	// Room for robots.txt's fetch and the site's longest spacing, so a health
 	// check's page is never refused for want of time.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second+robotsWait+MaxCrawlDelay)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second+s.robotsWaitFor()+MaxCrawlDelay)
 	defer cancel()
 	if readOnlyMethod(p.Request.Method) {
 		s.goOn(ctx, m.SessionID, p)

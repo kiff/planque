@@ -421,9 +421,7 @@ func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
 	w, _ := agentWorker(t)
 	s := agentShop(t, "User-agent: *\nAllow: /\n")
 	s.RobotsDelay = 8 * time.Second
-	old := robotsWait
-	robotsWait = 20 * time.Second // the read outlasts the call, never its own bound
-	t.Cleanup(func() { robotsWait = old })
+	w.RobotsWait = 20 * time.Second // the read outlasts the call, never its own bound
 	ctx := context.Background()
 	start := func() browser.Session {
 		sess, err := w.Start(ctx, startFor(s.Server))

@@ -8,6 +8,7 @@ version headings refer to releases, not merely to merged pull requests.
 - **The hosted browser asks for no system keychain and saves no passwords.** Chromium runs with `--use-mock-keychain` and `--password-store=basic`: on a Mac its own store would otherwise ask the login keychain, which shows a password prompt to whoever is at it. A browse session's profile starts with the password manager off.
   - A call that found a site's spacing entry just before the hourly sweep dropped it now takes the site's current entry, so two pages on one site are never spaced on two entries.
   - `deploy/browserworker/aws.sh` builds the worker image from a clean tree only: the image names its commit, so a change not committed, or an untracked file, stops the build before anything is pushed.
+  - How long a robots.txt read may take is the worker's option (`RobotsWait`, 5 s by default), not a variable a test writes.
 - **A download the hosted browser handed over never comes back under the next step.** A canceled file's last progress event could arrive after the file was handed over, and it made the file again: the next step's downloads then listed a nameless "didn't finish arriving" entry. Late events for a handed-over download are now dropped. A test of a call ending while robots.txt is still being read no longer depends on how fast the browser starts.
 
 - **The owner's phone reads the Chrome behind a QR code before it claims it:** `GET /v1/accounts/{tenant}/chromes/pairings/{lookup}/chrome`, signed by the phone.

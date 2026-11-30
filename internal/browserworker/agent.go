@@ -198,8 +198,18 @@ func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
 	return false
 }
 
-// robotsWait bounds a robots.txt fetch (a variable for a test's slow site).
-var robotsWait = 5 * time.Second
+// robotsWait bounds a robots.txt fetch, unless the worker's RobotsWait
+// says otherwise.
+const robotsWait = 5 * time.Second
+
+// robotsWaitFor is the session's bound on a robots.txt fetch: its worker's
+// RobotsWait, else robotsWait.
+func (s *session) robotsWaitFor() time.Duration {
+	if s.owner != nil && s.owner.RobotsWait > 0 {
+		return s.owner.RobotsWait
+	}
+	return robotsWait
+}
 
 // hostRobots is one host's robots.txt and when a page was last opened on
 // it, kept by the worker for every session (planque starts a session per
@@ -359,7 +369,7 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 // answer, means none could be read, and nothing is allowed (RFC 9309
 // 2.3.1.3 and 2.3.1.4). Either is logged.
 func (s *session) fetchRobots(ctx context.Context, u *url.URL) (robotsRules, bool) {
-	ctx, cancel := context.WithTimeout(ctx, robotsWait)
+	ctx, cancel := context.WithTimeout(ctx, s.robotsWaitFor())
 	defer cancel()
 	ru := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/robots.txt"}
 	req, err := http.NewRequestWithContext(ctx, "GET", ru.String(), nil)
@@ -400,11 +410,11 @@ func (s *session) robotsClient() *http.Client {
 	defer s.robotsMu.Unlock()
 	if s.robotsHTTP == nil {
 		via, _ := url.Parse("http://" + s.proxyAddr)
-		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: robotsWait}
+		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: s.robotsWaitFor()}
 		if s.owner != nil && s.owner.AllowLocal {
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests' TLS servers only
 		}
-		s.robotsHTTP = &http.Client{Transport: tr, Timeout: robotsWait, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		s.robotsHTTP = &http.Client{Transport: tr, Timeout: s.robotsWaitFor(), CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("robots.txt redirected too often")
 			}
@@ -436,7 +446,7 @@ func (s *session) agentMost() time.Duration {
 // waited past the call; with no call running (a page's own late request),
 // robots.txt's read plus the longest honoured spacing.
 func (s *session) pauseDeadline() time.Time {
-	d := time.Now().Add(robotsWait + s.agentMost() + 5*time.Second)
+	d := time.Now().Add(s.robotsWaitFor() + s.agentMost() + 5*time.Second)
 	if until := s.callUntil.Load(); until > 0 && time.Unix(0, until).Before(d) {
 		d = time.Unix(0, until)
 	}
