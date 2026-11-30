@@ -179,7 +179,7 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 	case errors.Is(err, errNotFound):
 		return card, "planque made no card for this case: nothing was paid"
 	case err != nil:
-		return card, "planque couldn't read the case's card: nothing was paid"
+		return card, cardUnread
 	case subtle.ConstantTimeCompare([]byte(card.Card), []byte(pa.CardID)) != 1 || card.Tenant != pa.Lease.Tenant || card.Case != pa.Lease.Case || card.Version != pa.Lease.Version:
 		return card, "the purchase's card isn't the one planque made for this case: nothing was paid"
 	// A record with no window never passes: issuing always writes the case's
@@ -191,6 +191,27 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 		return card, "the case's card is past its window: nothing was paid"
 	}
 	return card, ""
+}
+
+// cardUnread is caseCardRefusal's answer when the card's record couldn't be
+// read: a retry may get past it, so it isn't a refusal for good.
+const cardUnread = "planque couldn't read the case's card: nothing was paid"
+
+// markCardPaying writes on both of the case card's records that a pay of it
+// was handed toward planque-pay (issuedCard.PayingAt), once; false when it
+// couldn't be written.
+func (s *Server) markCardPaying(ctx context.Context, card issuedCard) bool {
+	if !card.PayingAt.IsZero() {
+		return true
+	}
+	card.PayingAt = s.now().UTC()
+	ttl := card.Ends.Add(cardKept).Unix()
+	for _, sk := range []string{skCaseCard(card.Tenant, card.Case, card.Version), skIssuedCard(card.Card)} {
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk, TTL: ttl}, card, store.Cond{}); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // cancelCaseCard cancels the single-use card planque made for lease's case
@@ -217,6 +238,12 @@ func (s *Server) endCaseCard(ctx context.Context, tenant, caseID string, version
 		return false
 	}
 	if !card.EndedAt.IsZero() {
+		return true
+	}
+	// A pay of this card is under way (or was handed over): a later call's
+	// refusal never ends it. Its own end is the task's report, the not-started
+	// check, or the window.
+	if why == cardEndedRefused && !card.PayingAt.IsZero() {
 		return true
 	}
 	if s.Issuing == nil {
@@ -558,8 +585,18 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	// The card is the one planque made for this case version (issue_card),
 	// never one the call names: a caller's card id reaches no task.
 	card, why := s.caseCardRefusal(ctx, pa)
+	if why == cardUnread {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, why, false)
+	}
 	if why != "" {
 		return OpNotSent, browserRefusal(CodeBadArguments, why, false)
+	}
+	// The case's card is marked as paying before the pay is armed: a later
+	// call of the same case refused for good (a re-read since, say, as a page
+	// often changes once a pay is placed) then never cancels the card under
+	// this pay (endCaseCard). Not marked, nothing starts, and a retry may.
+	if !s.markCardPaying(ctx, card) {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
 	}
 	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
 		return OpNotSent, refusal

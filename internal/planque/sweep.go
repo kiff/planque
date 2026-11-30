@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -281,10 +282,20 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 // sweepCardsSoon is the purchase cards' own sweep, on a schedule of its own
 // (every 5 minutes, deploy/aws.sh): a case's unused card is canceled within
 // minutes of its window, not at the next hourly sweep (30 Nov, a test
-// purchase: an unused card stayed active past its window). Anyone may call
-// it: like the hourly sweep, it only cancels what is past its case or has no
-// record, and revokes tokens past theirs.
+// purchase: an unused card stayed active past its window). It lists every
+// active card at Stripe, on the platform and each account, so only the
+// schedule's own event runs it (lambda.Scheduled): anyone else gets a 404
+// with nothing sent, and runs come at least cardsSweepFloor apart, so it
+// never takes Stripe's rate a purchase's card needs.
 func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
+	if !lambda.Scheduled(r.Context()) {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.cardsSweepDue(r.Context()) {
+		writeJSON(w, http.StatusOK, map[string]any{"skipped": true})
+		return
+	}
 	canceled, err := s.sweepCards(r.Context())
 	if err != nil {
 		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
@@ -298,6 +309,35 @@ func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"canceled": canceled, "revoked": revoked})
 }
+
+// cardsSweepFloor is the least time between two runs of the cards' sweep.
+const cardsSweepFloor = 60 * time.Second
+
+// cardsSweepRun is when the cards' sweep last ran.
+type cardsSweepRun struct {
+	At time.Time `json:"at"`
+}
+
+// cardsSweepDue says the cards' sweep may run now, and takes the run: the
+// last one was at least cardsSweepFloor ago, and this one is written first,
+// on the version read, so two at once run once. A record unread runs none.
+func (s *Server) cardsSweepDue(ctx context.Context) bool {
+	var last cardsSweepRun
+	it, err := getDoc(ctx, s.KV, pkIssuing, skCardsSweep, &last)
+	cond := store.Cond{NotExists: true}
+	switch {
+	case errors.Is(err, errNotFound):
+	case err != nil:
+		return false
+	case s.now().Sub(last.At) < cardsSweepFloor:
+		return false
+	default:
+		cond = store.Cond{Ver: &it.Ver}
+	}
+	return putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCardsSweep, Ver: it.Ver + 1}, cardsSweepRun{At: s.now().UTC()}, cond) == nil
+}
+
+const skCardsSweep = "CARDSSWEEP"
 
 // sweepAnswersOnce runs only the one-time clean-up of the answers kept
 // before answerTTL (CleanStoredAnswers), at its own pace and budget: a

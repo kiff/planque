@@ -66,6 +66,10 @@ type issuedCard struct {
 	// zero while it's active, or ended by Stripe on its own (used once).
 	EndedAt time.Time `json:"ended_at,omitzero"`
 	Ended   string    `json:"ended,omitempty"`
+	// PayingAt is when a pay of it was first handed toward planque-pay
+	// (purchasePay, before the checkout is armed): from then, a later call's
+	// refusal doesn't cancel it.
+	PayingAt time.Time `json:"paying_at,omitzero"`
 }
 
 // cardsFor is the Issuing client tenant's cards are made with: on its own
