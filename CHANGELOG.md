@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A browser grant is called by its sites, never its worker's address.** A listing overwrote a browser grant's name with its worker server's empty name, so the grant read as the worker's function address on the owner's approval. It's now called by its sites ("Websites" with none) wherever it's named, existing grants included.
 - **The hosted browser asks for no system keychain and saves no passwords.** Chromium runs with `--use-mock-keychain` and `--password-store=basic`: on a Mac its own store would otherwise ask the login keychain, which shows a password prompt to whoever is at it. A browse session's profile starts with the password manager off.
   - A call that found a site's spacing entry just before the hourly sweep dropped it now takes the site's current entry, so two pages on one site are never spaced on two entries.
   - `deploy/browserworker/aws.sh` builds the worker image from a clean tree only: the image names its commit, so a change not committed, or an untracked file, stops the build before anything is pushed.
