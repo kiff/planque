@@ -156,11 +156,15 @@ type Line struct {
 }
 
 // Same says two checkouts show the same lines, total and currency, and
-// the same shipping, tax, merchant and delivery address.
+// the same shipping, tax, merchant and delivery address, and that neither
+// holds a delivery conflict the other doesn't. Where the address was read
+// (DeliveryFrom) isn't compared: it isn't what's paid, and KIFF's case keeps
+// the checkout without it (purchase.CheckoutOf), so a case's checkout is Same
+// as the read it came from.
 func (c Checkout) Same(o Checkout) bool {
 	if c.Total != o.Total || c.Currency != o.Currency || len(c.Lines) != len(o.Lines) ||
 		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) ||
-		c.DeliveryFrom != o.DeliveryFrom || c.DeliveryConflict != o.DeliveryConflict ||
+		c.DeliveryConflict != o.DeliveryConflict ||
 		(c.TaxIncluded == nil) != (o.TaxIncluded == nil) || c.TaxIncluded != nil && *c.TaxIncluded != *o.TaxIncluded {
 		return false
 	}
