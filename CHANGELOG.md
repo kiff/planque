@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **An approved purchase's pay finds its describe.** A held purchase that the owner approved ran its pay under KIFF's op for the case (`<lease holder>:pay`), and planque looked up the pay's describe under that op. The describe was kept under the invocation the gateway described it for, which is the lease holder. So every held then approved purchase was refused `checkout_changed` before planque-pay, and nothing was paid. A case's pay now needs the describe kept under its lease holder, for exactly that permit's op (`<holder>:pay`), unexpired, of exactly the case's total. A plain pay keeps its own op, as before.
 - **planque is built against KIFF's connection contract.** `go.mod` requires `github.com/kiff/cloud/contract` at KIFF's live commit, so KIFF's registration rules come from KIFF's own module, never a copy.
   - **The fake KIFF keeps no rules of its own:** its registration reads the request as KIFF does (an unknown field refused) and runs the module's `contract.Check` against the tool the relay lists. So every planque test that connects anything meets KIFF's real rules: the hosted `browse_pay` declared with a unit and no amount argument (fixed earlier today) is now refused in planque's own tests, as KIFF refused it in production. Its copied unit rule is gone.
   - **The fake answers as the contract:** every registration case in KIFF's module, sent to the fake over HTTP, gets exactly `contract.Check`'s answer (its relay-only pre-check is gone too).
