@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -382,6 +383,15 @@ type Looker interface {
 	Look(ctx context.Context) (Page, error)
 }
 
+// TreeReader is a session that reads the page as a tree and takes view
+// acts (the structured read, tree.go): the hosted worker's from contract 4.
+// Each answers the reader's own JSON, which planque decodes strictly
+// (DecodeTree) whoever sent it.
+type TreeReader interface {
+	ReadPage(ctx context.Context, r TreeRequest) (json.RawMessage, error)
+	View(ctx context.Context, v ViewRequest) (json.RawMessage, error)
+}
+
 // Resumer is a worker whose sessions outlive one planque request: the
 // sign-in view finds its session again by id on each frame and input.
 type Resumer interface {
@@ -458,6 +468,7 @@ const (
 	CodeBrowserBusy     = "browser_busy"        // the account's browser runs its sessions already: try again after retry_after
 	CodeLabelMismatch   = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
 	CodePayNotApproved  = "pay_not_approved"    // a pay's permit names no approval by its owner
+	CodeBadStep         = "bad_step"            // a step's own fields aren't of their shape
 )
 
 // Read is a page read's fingerprint: its address and title, and every
