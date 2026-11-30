@@ -291,7 +291,7 @@ func (s *Shop) handler() http.Handler {
 <h1>Checkout</h1><table class=order>
 <tr class=line><td>Blue pen × 2</td><td>2.50 EUR</td></tr>
 <tr><td>Shipping</td><td>0.00 EUR</td></tr>
-<tr><td>VAT</td><td>0.42 EUR</td></tr>
+<tr><td>VAT included</td><td>0.42 EUR</td></tr>
 <tr><td>Total</td><td>`+total+` `+s.Currency+`</td></tr></table>`+injected+ship+`
 <form method=post action=`+action+`>
 `+card+`
