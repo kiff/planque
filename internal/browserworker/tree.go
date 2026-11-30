@@ -1,0 +1,326 @@
+package browserworker
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// The structured read in the hosted browser (0.2.27): tree.js, the same
+// reader as the tafs extension's, run in an isolated world of the page's
+// main frame (its DOM, none of the page's script: the page can't see,
+// replace or call it), one per document.
+
+//go:embed tree.js
+var treeJS string
+
+// treeWorld is the isolated world's name.
+const treeWorld = "planque-tree"
+
+// paymentHosts are the hosts a view act's blocked send fails it for, beyond
+// the session's sites: the shared vector's list.
+var paymentHosts = []string{"stripe.com", "stripe.network", "paypal.com", "adyen.com", "braintreegateway.com", "checkout.com",
+	"klarna.com", "pay.google.com", "mollie.com", "squareup.com", "apple-pay-gateway.apple.com", "pay.amazon.com", "payments.amazon.com", "pay-api.amazon.com"}
+
+// cartPaths are the path words a select or page act's new address is
+// refused for: it went to the cart or checkout.
+var cartPaths = []string{"cart", "basket", "checkout", "warenkorb", "kasse", "panier", "carrito", "cesta", "カート"}
+
+// treeState is the session's tree reader: the isolated world's context and
+// the document it was made for.
+type treeState struct {
+	ctx    int64
+	loader string
+	// viewing: a view act runs, and the session's sends are fenced; sent:
+	// one to the sites or a payment host was blocked meanwhile; offSite: a
+	// page off the sites was asked for meanwhile (a redirect, or a handler's
+	// navigation), and refused.
+	viewing atomic.Bool
+	sent    atomic.Bool
+	offSite atomic.Bool
+}
+
+// treeContext is the isolated world for the main frame's current document,
+// made (and tree.js loaded in it) when the document is new.
+func (s *session) treeContext(ctx context.Context) (int64, error) {
+	var ft struct {
+		FrameTree struct {
+			Frame struct {
+				ID       string `json:"id"`
+				LoaderID string `json:"loaderId"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if err := s.c.call(ctx, s.sid, "Page.getFrameTree", nil, &ft); err != nil {
+		return 0, err
+	}
+	f := ft.FrameTree.Frame
+	if s.tree.ctx != 0 && s.tree.loader == f.LoaderID {
+		return s.tree.ctx, nil
+	}
+	var w struct {
+		ExecutionContextID int64 `json:"executionContextId"`
+	}
+	if err := s.c.call(ctx, s.sid, "Page.createIsolatedWorld", map[string]any{"frameId": f.ID, "worldName": treeWorld, "grantUniveralAccess": false}, &w); err != nil {
+		return 0, err
+	}
+	if _, err := s.treeEval(ctx, w.ExecutionContextID, treeJS); err != nil {
+		return 0, err
+	}
+	s.tree.ctx, s.tree.loader = w.ExecutionContextID, f.LoaderID
+	return w.ExecutionContextID, nil
+}
+
+// treeEval evaluates expr in the isolated world id and returns its value.
+func (s *session) treeEval(ctx context.Context, id int64, expr string) (json.RawMessage, error) {
+	var ev struct {
+		Result struct {
+			Value json.RawMessage `json:"value"`
+		} `json:"result"`
+		Exception *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": expr, "contextId": id, "returnByValue": true}, &ev); err != nil {
+		return nil, err
+	}
+	if ev.Exception != nil {
+		return nil, errors.New("the page couldn't be read: " + ev.Exception.Text)
+	}
+	return ev.Result.Value, nil
+}
+
+// treeCall runs one of tree.js's functions with args, in the current
+// document's isolated world, and returns its answer as JSON.
+func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.RawMessage, error) {
+	var last error
+	for attempt := 0; attempt < 2; attempt++ {
+		id, err := s.treeContext(ctx)
+		if err != nil {
+			last = err
+		} else {
+			b, _ := json.Marshal(args)
+			raw, err := s.treeEval(ctx, id, "JSON.stringify(globalThis.__planqueTree."+fn+"(..."+string(b)+"))")
+			if err == nil {
+				var out string
+				if json.Unmarshal(raw, &out) == nil {
+					return json.RawMessage(out), nil
+				}
+				return nil, errors.New("the page couldn't be read")
+			}
+			last = err
+		}
+		// The document moved on under the call: a new world for the new one.
+		s.tree.ctx = 0
+		if err := s.settle(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return nil, last
+}
+
+// ReadPage reads the open page as a tree (browser.TreeRead).
+func (s *session) ReadPage(ctx context.Context, r browser.TreeRequest) (json.RawMessage, error) {
+	if s.closed {
+		return nil, errors.New("the session is closed")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.wait)
+	defer cancel()
+	opts := map[string]any{"sites": s.sites}
+	if r.Ref != "" {
+		opts["ref"] = r.Ref
+	}
+	if r.From != "" {
+		opts["from"], opts["fromPrint"] = r.From, r.FromPrint
+	}
+	if r.MaxElements > 0 {
+		opts["max"] = r.MaxElements
+	}
+	if r.Query != "" {
+		return s.treeCall(ctx, "find", r.Query, map[string]any{"sites": s.sites})
+	}
+	return s.treeCall(ctx, "readPage", opts)
+}
+
+// View runs a view act on the open page, fenced: while it runs, every send
+// (a request that isn't a GET or HEAD) is failed, and one to the session's
+// sites or a payment host fails the act (sent_data); a new WebSocket is
+// refused. It answers with the read after it, saying whether the address
+// changed (in_address).
+func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMessage, error) {
+	if s.closed {
+		return nil, errors.New("the session is closed")
+	}
+	if !s.fenced() {
+		return treeError(browser.CodeBrowserDown), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.wait)
+	defer cancel()
+	defer s.during(ctx)()
+	before, err := s.address(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.tree.sent.Store(false)
+	s.tree.offSite.Store(false)
+	s.tree.viewing.Store(true)
+	_ = s.c.call(ctx, s.sid, "Network.setBlockedURLs", map[string]any{"urls": []string{"ws://*", "wss://*"}}, nil)
+	defer func() {
+		_ = s.c.call(context.WithoutCancel(ctx), s.sid, "Network.setBlockedURLs", map[string]any{"urls": []string{}}, nil)
+		s.tree.viewing.Store(false)
+	}()
+	s.clearAgentRefusal()
+	opts := map[string]any{"sites": s.sites, "kind": v.Kind}
+	if v.Choose != "" {
+		opts["choose"] = v.Choose
+	}
+	raw, err := s.treeCall(ctx, "viewAct", v.Ref, v.ReadID, opts)
+	if err != nil {
+		return nil, err
+	}
+	var done struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(raw, &done) != nil || !done.OK {
+		return treeError(cmpOr(done.Error, "page_unresponsive")), nil
+	}
+	// The page's handlers, or the navigation, run their course.
+	time.Sleep(300 * time.Millisecond)
+	if err := s.settle(ctx); err != nil {
+		return nil, err
+	}
+	if s.tree.sent.Load() {
+		return treeError(browser.CodeSentData), nil
+	}
+	if s.tree.offSite.Load() {
+		s.clearAgentRefusal()
+		return treeError(browser.CodeOffSite), nil
+	}
+	if err := s.agentRefusal(); err != nil {
+		return nil, err
+	}
+	after, err := s.address(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, _ := url.Parse(after)
+	if u == nil || u.Scheme != "https" || !listed(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), s.sites) {
+		return treeError(browser.CodeOffSite), nil
+	}
+	moved := after != before
+	if moved && v.Kind != browser.ViewLink && cartPath(u) {
+		return treeError(browser.CodeRefusedWrd), nil
+	}
+	read, err := s.treeCall(ctx, "readPage", map[string]any{"sites": s.sites})
+	if err != nil {
+		return nil, err
+	}
+	if s.tree.sent.Load() {
+		return treeError(browser.CodeSentData), nil
+	}
+	var page map[string]json.RawMessage
+	if json.Unmarshal(read, &page) != nil {
+		return nil, errors.New("the page couldn't be read")
+	}
+	if _, bad := page["error"]; bad {
+		return read, nil
+	}
+	page["in_address"], _ = json.Marshal(moved)
+	return json.Marshal(page)
+}
+
+// fenced says the session's requests pass the worker (its Fetch pause), so
+// a view act's sends can be stopped and seen; a session whose requests
+// don't takes no view act.
+func (s *session) fenced() bool {
+	return s.agent != nil || len(s.assets) > 0 || s.health
+}
+
+// viewBlocks is the fence on a request while a view act runs: true when
+// it's a send, or a page or frame off the session's sites, which is then
+// failed. A send to the sites or a payment host marks the act as having
+// sent data; a page off the sites, as having left them.
+func (s *session) viewBlocks(method, raw, kind string) bool {
+	if !s.tree.viewing.Load() {
+		return false
+	}
+	host := ""
+	if u, err := url.Parse(raw); err == nil {
+		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	}
+	if kind == "Document" && !listed(host, s.sites) {
+		s.tree.offSite.Store(true)
+		return true
+	}
+	if method == "GET" || method == "HEAD" {
+		return false
+	}
+	if listed(host, s.sites) || listed(host, paymentHosts) {
+		s.tree.sent.Store(true)
+	}
+	return true
+}
+
+// address is the page's address now.
+func (s *session) address(ctx context.Context) (string, error) {
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "location.href", "returnByValue": true}, &ev); err != nil {
+		return "", err
+	}
+	return ev.Result.Value, nil
+}
+
+// cartPath says an address's path holds a cart or checkout word.
+func cartPath(u *url.URL) bool {
+	path := strings.ToLower(u.Path)
+	for _, w := range cartPaths {
+		ascii := strings.Trim(w, "abcdefghijklmnopqrstuvwxyz") == ""
+		if !ascii {
+			if strings.Contains(path, w) {
+				return true
+			}
+			continue
+		}
+		for i := 0; ; {
+			j := strings.Index(path[i:], w)
+			if j < 0 {
+				break
+			}
+			j += i
+			before := j == 0 || !isLetter(path[j-1])
+			after := j+len(w) == len(path) || !isLetter(path[j+len(w)])
+			if before && after {
+				return true
+			}
+			i = j + 1
+		}
+	}
+	return false
+}
+
+func isLetter(b byte) bool { return b >= 'a' && b <= 'z' }
+
+// treeError is a structured step's refusal, as tree.js answers one.
+func treeError(code string) json.RawMessage {
+	b, _ := json.Marshal(map[string]string{"error": code})
+	return b
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

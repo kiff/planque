@@ -107,6 +107,12 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	// A view act's fence (tree.go): no send goes on while it runs.
+	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType) {
+		s.blocked.Add(1)
+		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		return
+	}
 	cont := map[string]any{"requestId": p.RequestID}
 	if s.agent == nil {
 		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
@@ -188,6 +194,9 @@ func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
 		return true
 	}
 	err := s.c.call(ctx, p.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
+	if err == nil {
+		err = s.c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorkerHere}, nil)
+	}
 	if err == nil {
 		return true
 	}

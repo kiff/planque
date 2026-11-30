@@ -1,0 +1,393 @@
+package browser
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/url"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// The structured read (0.2.27): a page as a tree of what a screen reader
+// finds, each node its role and accessible name, the same in the owner's
+// Chrome and the hosted browser (tafs docs/chrome.md, "The structured
+// read"; the shared vector testdata/browser-read.json).
+
+// Node is one element of a structured read, exactly these keys: a node
+// with any other is dropped whole when the read is decoded (DecodeTree), so
+// a value can never arrive under a new name.
+type Node struct {
+	Ref      string `json:"ref"`
+	Role     string `json:"role"`
+	Name     string `json:"name"`
+	URL      string `json:"url,omitempty"`
+	Children []Node `json:"children,omitempty"`
+	// Act is set only on a node a view act may target: one of the ViewKinds.
+	Act string `json:"act,omitempty"`
+}
+
+// The view act kinds, as a node's act and a view step's kind.
+const (
+	ViewLink   = "link"
+	ViewSelect = "select"
+	ViewCheck  = "check"
+	ViewPage   = "page"
+)
+
+// The view acts' refusals, as both readers name them.
+const (
+	CodeNotAView   = "not_a_view"
+	CodeRefusedWrd = "refused_word"
+	CodeOffSite    = "off_site"
+	CodeSentData   = "sent_data"
+	CodeFormKind   = "form_kind"
+)
+
+// Limits a decoded read holds whatever a reader sent: the deepest nesting
+// and the most nodes kept (a subtree read gives up to 1,000 elements, and
+// text runs are nodes too), and the longest name and address.
+const (
+	treeMaxDepth = 64
+	treeMaxNodes = 4000
+	nameMax      = 300
+	urlMax       = 2048
+)
+
+// fieldRoles are the roles that give a label and never a value: no
+// children, whatever a reader sent.
+var fieldRoles = map[string]bool{"textbox": true, "searchbox": true, "combobox": true, "spinbutton": true, "slider": true}
+
+// DecodeTree reads a structured read's tree strictly: a node with any key
+// but Node's, or a key of the wrong type, is dropped with what's under it;
+// an act that isn't a view kind, or on a text node, is dropped; a field's
+// children are dropped (a combobox keeps its option children, nothing
+// else); a URL that isn't https is dropped. Every name and URL is masked
+// again (MaskText, MaskURL), whatever the reader did. It refuses only what
+// isn't a JSON array.
+func DecodeTree(raw json.RawMessage) ([]Node, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	n := 0
+	return decodeNodes(items, 0, &n), nil
+}
+
+func decodeNodes(items []json.RawMessage, depth int, count *int) []Node {
+	if depth >= treeMaxDepth {
+		return nil
+	}
+	var out []Node
+	for _, item := range items {
+		if *count >= treeMaxNodes {
+			break
+		}
+		node, ok := decodeNode(item, depth, count)
+		if ok {
+			out = append(out, node)
+		}
+	}
+	return out
+}
+
+func decodeNode(raw json.RawMessage, depth int, count *int) (Node, bool) {
+	var node struct {
+		Ref      string            `json:"ref"`
+		Role     string            `json:"role"`
+		Name     string            `json:"name"`
+		URL      string            `json:"url"`
+		Children []json.RawMessage `json:"children"`
+		Act      string            `json:"act"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&node); err != nil || d.More() {
+		return Node{}, false
+	}
+	if node.Ref == "" || node.Role == "" || len(node.Ref) > 200 || len(node.Role) > 40 {
+		return Node{}, false
+	}
+	*count++
+	out := Node{Ref: node.Ref, Role: node.Role, Name: MaskText(cut(node.Name, nameMax))}
+	if node.URL != "" && len(node.URL) <= urlMax {
+		out.URL = MaskURL(node.URL)
+	}
+	switch node.Act {
+	case ViewLink, ViewSelect, ViewCheck, ViewPage:
+		if node.Role != "text" {
+			out.Act = node.Act
+		}
+	}
+	children := decodeNodes(node.Children, depth+1, count)
+	switch {
+	case node.Role == "combobox" || node.Role == "listbox":
+		// A select's options, and nothing else: names only.
+		for _, c := range children {
+			if c.Role == "option" {
+				out.Children = append(out.Children, Node{Ref: c.Ref, Role: "option", Name: c.Name})
+			}
+		}
+	case fieldRoles[node.Role]:
+		// A field has no children: no text of a textarea or an editable.
+	default:
+		out.Children = children
+	}
+	return out, true
+}
+
+// cut is s at most n characters, on a character's edge.
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n])
+}
+
+// maskedValue stands for a masked URL parameter's value, as the extension
+// writes it.
+const maskedValue = "[masked]"
+
+// credentialParams are the URL parameters whose values MaskURL removes: the
+// extension's list (chrome/src/mask.js).
+var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+
+// credentialFragment is a fragment that carries a token.
+var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
+
+// MaskURL is a link's address with any user info removed, each credential
+// parameter's value masked, and a fragment carrying a token dropped; "" when
+// it isn't https.
+func MaskURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return ""
+	}
+	u.User = nil
+	if u.RawQuery != "" {
+		q := u.Query()
+		changed := false
+		for name := range q {
+			if credentialParams.MatchString(name) {
+				for i := range q[name] {
+					q[name][i] = maskedValue
+				}
+				changed = true
+			}
+		}
+		if changed {
+			u.RawQuery = q.Encode()
+		}
+	}
+	if u.Fragment != "" && credentialFragment.MatchString(u.Fragment) {
+		u.Fragment, u.RawFragment = "", ""
+	}
+	return u.String()
+}
+
+// refusedWords are the words that make a target no view act's, in the
+// languages of the shared vector; sortFilterWords tell a sort or filter
+// control. Both are the extension's lists, word for word
+// (testdata/browser-read.json; a test keeps them the same).
+var (
+	refusedWords = map[string][]string{
+		"en": {"buy", "add to cart", "add to basket", "checkout", "pay", "order", "subscribe", "sign up", "sign in", "log in", "log out", "delete", "remove", "confirm", "accept"},
+		"de": {"kaufen", "in den warenkorb", "zur kasse", "bezahlen", "bestellen", "abonnieren", "registrieren", "anmelden", "abmelden", "löschen", "entfernen", "bestätigen", "akzeptieren"},
+		"fr": {"acheter", "ajouter au panier", "commander", "payer", "s'abonner", "s'inscrire", "se connecter", "se déconnecter", "supprimer", "confirmer", "accepter"},
+		"es": {"comprar", "añadir al carrito", "pagar", "pedido", "suscribirse", "registrarse", "iniciar sesión", "cerrar sesión", "eliminar", "confirmar", "aceptar"},
+		"ja": {"カートに入れる", "購入", "購入する", "注文", "レジに進む", "支払", "ログイン", "ログアウト", "登録", "削除", "同意"},
+	}
+	sortFilterWords = map[string][]string{
+		"en": {"sort", "sort by", "filter", "filters", "price", "order by"},
+		"de": {"sortieren", "sortierung", "filter", "preis"},
+		"fr": {"trier", "tri", "filtrer", "filtres", "prix"},
+		"es": {"ordenar", "filtrar", "filtros", "precio"},
+		"ja": {"並び替え", "絞り込み", "価格"},
+	}
+	refusedTest = wordTest(refusedWords)
+	sortTest    = wordTest(sortFilterWords)
+	sortPhrases = phrases(sortFilterWords)
+)
+
+// wordTest is one test for a word list, as the extension's: a whole word
+// in scripts written with spaces (a Latin word: letters, spaces,
+// apostrophes and hyphens), anywhere in text for the others.
+func wordTest(lists map[string][]string) func(string) bool {
+	var spaced, unspaced []string
+	for _, l := range []string{"en", "de", "fr", "es", "ja"} {
+		for _, w := range lists[l] {
+			if spacedWord.MatchString(w) && latin.MatchString(w) {
+				spaced = append(spaced, regexp.QuoteMeta(w))
+			} else {
+				unspaced = append(unspaced, w)
+			}
+		}
+	}
+	re := regexp.MustCompile(`(^|[^\pL])(` + strings.Join(spaced, "|") + `)($|[^\pL])`)
+	return func(t string) bool {
+		if re.MatchString(t) {
+			return true
+		}
+		for _, w := range unspaced {
+			if strings.Contains(t, w) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+var (
+	spacedWord = regexp.MustCompile(`^[\pL\s'’-]+$`)
+	latin      = regexp.MustCompile(`\p{Latin}`)
+)
+
+// phrases is a list's words with a space in them, as one pattern.
+func phrases(lists map[string][]string) *regexp.Regexp {
+	var ps []string
+	for _, l := range []string{"en", "de", "fr", "es", "ja"} {
+		for _, w := range lists[l] {
+			if strings.Contains(w, " ") {
+				ps = append(ps, regexp.QuoteMeta(w))
+			}
+		}
+	}
+	return regexp.MustCompile(`(` + strings.Join(ps, "|") + `)`)
+}
+
+// RefusedIn says text holds a refused word, in any of the lists' languages:
+// a sort phrase ("order by") isn't one.
+func RefusedIn(text string) bool {
+	t := strings.ReplaceAll(strings.ToLower(text), "’", "'")
+	return refusedTest(sortPhrases.ReplaceAllString(t, " "))
+}
+
+// SortOrFilter says text holds a sort or filter word.
+func SortOrFilter(text string) bool {
+	return sortTest(strings.ReplaceAll(strings.ToLower(text), "’", "'"))
+}
+
+// CheckView is planque's guard on a view step, before it goes out: the
+// target ref is in latest (the latest structured read; else page_changed),
+// carries the step's kind as its act (else not_a_view), a link's address
+// is https on one of sites (else off_site), and neither its name nor the
+// text of the item around it (its list item, tile or article) holds a
+// refused word (else refused_word). An option chosen must be one of the
+// target's own. The reader checks again on the page itself.
+func CheckView(latest []Node, ref, kind, choose string, sites []string) (code, why string) {
+	path := findRef(latest, ref)
+	if path == nil {
+		return CodePageChanged, "the ref isn't in the latest read: read the page again"
+	}
+	n := path[len(path)-1]
+	if n.Act == "" || n.Act != kind {
+		return CodeNotAView, "that control isn't one a view act may use as " + kind
+	}
+	if kind == ViewLink || (kind == ViewPage && n.URL != "") {
+		if c, _ := Allowed(n.URL, sites); c != "" || len(sites) == 0 {
+			return CodeOffSite, "the link goes off the grant's sites"
+		}
+	}
+	if RefusedIn(n.Name) {
+		return CodeRefusedWrd, "the control's words are a send, a sign-in or a purchase"
+	}
+	for i := len(path) - 2; i >= 0; i-- {
+		if itemRoles[path[i].Role] {
+			if RefusedIn(textOf(path[i])) {
+				return CodeRefusedWrd, "the item around the control has a send, sign-in or purchase word"
+			}
+			break
+		}
+	}
+	if kind == ViewSelect {
+		if choose == "" {
+			return CodeNotAView, "a sort or filter view act names the option to choose"
+		}
+		found := false
+		for _, c := range n.Children {
+			if c.Role == "option" && c.Name == choose {
+				found = true
+			}
+		}
+		if !found {
+			return CodeNotAView, "the option isn't one of that control's"
+		}
+		if RefusedIn(choose) {
+			return CodeRefusedWrd, "the option's words are a send, a sign-in or a purchase"
+		}
+	} else if choose != "" {
+		return CodeNotAView, "only a sort or filter view act names an option"
+	}
+	return "", ""
+}
+
+// itemRoles are the roles of an item a target sits in, for its nearby text.
+var itemRoles = map[string]bool{"listitem": true, "article": true}
+
+// findRef is the path from the tree's top to the node ref, or nil.
+func findRef(nodes []Node, ref string) []Node {
+	for _, n := range nodes {
+		if n.Ref == ref {
+			return []Node{n}
+		}
+		if p := findRef(n.Children, ref); p != nil {
+			return append([]Node{n}, p...)
+		}
+	}
+	return nil
+}
+
+// textOf is n's name and its descendants', in document order.
+func textOf(n Node) string {
+	var b strings.Builder
+	var walk func(Node)
+	walk = func(n Node) {
+		if n.Name != "" {
+			b.WriteString(n.Name)
+			b.WriteByte(' ')
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(n)
+	return b.String()
+}
+
+// TreeRequest is a structured read asked of the hosted worker: read_page's
+// subtree or next part and most elements, or find's query.
+type TreeRequest struct {
+	Ref         string `json:"ref,omitempty"`
+	From        string `json:"from,omitempty"`
+	FromPrint   string `json:"from_print,omitempty"`
+	MaxElements int    `json:"max_elements,omitempty"`
+	Query       string `json:"query,omitempty"`
+}
+
+// ViewRequest is a view act asked of the hosted worker: a node of the
+// latest read (ReadID), its kind, and a sort or filter's option.
+type ViewRequest struct {
+	ReadID string `json:"read_id"`
+	Ref    string `json:"ref"`
+	Kind   string `json:"kind"`
+	Choose string `json:"choose,omitempty"`
+}
+
+// NodeAt is the node ref names in a tree, or nil.
+func NodeAt(tree []Node, ref string) *Node {
+	p := findRef(tree, ref)
+	if p == nil {
+		return nil
+	}
+	n := p[len(p)-1]
+	return &n
+}
+
+// PathTo is the path from the tree's top to the node ref names, the node
+// last, or nil.
+func PathTo(tree []Node, ref string) []Node { return findRef(tree, ref) }
+
+// ItemRole says role is an item's (a list item, a tile, an article): the
+// one a node sits in, whose text is the node's nearby text.
+func ItemRole(role string) bool { return itemRoles[role] }

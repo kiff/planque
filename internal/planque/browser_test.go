@@ -212,7 +212,7 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 	}
 	var p profile.Profile
 	raw, _ := json.Marshal(req["profile"])
-	if err := json.Unmarshal(raw, &p); err != nil || len(p.Operations) != 5 || p.Source != "catalog" || p.CatalogEntry != "browser@1" {
+	if err := json.Unmarshal(raw, &p); err != nil || len(p.Operations) != 7 || p.Source != "catalog" || p.CatalogEntry != "browser@1" {
 		t.Fatalf("profile: %v %+v", err, p)
 	}
 	for _, op := range p.Operations {
@@ -279,7 +279,7 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 func TestBrowserGrantConnectsOnApprovalWithTheProfileInKIFF(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
-	if len(g.Tools) != 5 || g.Transport == "" || g.ProfileRevision == nil {
+	if len(g.Tools) != 7 || g.Transport == "" || g.ProfileRevision == nil {
 		t.Fatalf("connected grant: %+v", g)
 	}
 	pay, ok := e.kiff.Connection(tenant, "browse_pay")
@@ -762,7 +762,7 @@ func TestBrowserToolsAreListedAtTheRelay(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
 	tools := (&Server{}).relayTools(g)
-	if len(tools) != 5 {
+	if len(tools) != 7 {
 		t.Fatalf("listed: %d", len(tools))
 	}
 	for _, tl := range tools {

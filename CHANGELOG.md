@@ -5,6 +5,14 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
+  - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
+  - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.
+  - `browse_find {query}` answers up to 20 elements, best first, by a role word and the page's own words.
+  - `browse_view {read, ref, kind, choose?}` follows a link on the sites, chooses a sort or filter option, ticks a filter, or pages a list. It acts only on a node of the grant's latest tree read (kept per grant for as long as the latest read is), checked against that read before any browser opens (the node's act, refused words in the node or its item, a link off the sites), and against the page in the same call: the item around the target is read again, and the target must be the same node. It answers the read after it, with `in_address: false` when the address didn't change.
+  - The owner's Card names the two new tools in every language: "Find on a page", and "Sort, filter and page lists: sorts, filters and pages lists on these sites; never signs in, buys or sends what you typed".
+  - A hosted worker before contract 4 and a Chrome extension before 0.2.27 still open and read text: the open has no tree, a plain read is the text, and a subtree, a find or a view act answers `browser_unavailable`. The hosted half needs a worker roll.
+
 - **The hosted browser asks for no system keychain and saves no passwords.** Chromium runs with `--use-mock-keychain` and `--password-store=basic`: on a Mac its own store would otherwise ask the login keychain, which shows a password prompt to whoever is at it. A browse session's profile starts with the password manager off.
   - A call that found a site's spacing entry just before the hourly sweep dropped it now takes the site's current entry, so two pages on one site are never spaced on two entries.
   - `deploy/browserworker/aws.sh` builds the worker image from a clean tree only: the image names its commit, so a change not committed, or an untracked file, stops the build before anything is pushed.

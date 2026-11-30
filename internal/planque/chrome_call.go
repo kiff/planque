@@ -88,7 +88,7 @@ func chromeGrant(g *Grant) bool {
 
 // callChrome is callBrowser for a grant whose browser is the owner's Chrome,
 // once the arguments, the URL against the sites, and the steps are checked.
-func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p permit.Permit, a browserArgs) (state string, res any) {
+func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p permit.Permit, a browserArgs, view viewCall) (state string, res any) {
 	// A refusal that says the run is paused names it, for the taf's runtime to wait on (chrome_run_state.go).
 	var run *chromeSession
 	defer func() {
@@ -212,8 +212,58 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	tag := fenceTag()
 	switch tool.Tool {
 	case browseOpen:
-		return OpDone, withLine(fencedAnswer(map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}, tag), s.signInLine(ctx, g, page))
+		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
+		// The tree beside the page, when the extension reads one (0.2.27):
+		// an open answers all the same when it doesn't.
+		if sess.readsTrees() {
+			if tp, err := sess.readPage(ctx, "", "", "", 0); err == nil {
+				s.keepTree(ctx, g, tp)
+				v["tree"] = treeTail(tp)
+			}
+		}
+		return OpDone, withLine(fencedAnswer(v, tag), s.signInLine(ctx, g, page))
+	case browseFind:
+		if !sess.readsTrees() {
+			return OpNotSent, treeFailed(errNoTree, true)
+		}
+		tp, err := sess.find(ctx, a.Query)
+		if err != nil {
+			return OpNotSent, treeFailed(err, true)
+		}
+		return OpDone, fencedAnswer(treeResult(site, tp), tag)
+	case browseView:
+		if !sess.readsTrees() {
+			return OpNotSent, treeFailed(errNoTree, true)
+		}
+		read, err := sess.readPage(ctx, view.anchor, "", "", treeSubtreeMax)
+		if err != nil {
+			return OpNotSent, treeFailed(err, true)
+		}
+		if !sameTarget(read, view.target) {
+			return OpNotSent, browserRefusal(browser.CodePageChanged, "the page no longer holds that node as it was read: read the page again", false)
+		}
+		after, err := sess.view(ctx, a.Ref, a.Kind, a.Choose)
+		if err != nil {
+			return OpNotSent, treeFailed(err, true)
+		}
+		s.keepTree(ctx, g, after)
+		return OpDone, fencedAnswer(treeResult(browser.Site(after.URL), after), tag)
 	case browseRead:
+		if treeRead(tool.Tool, a) && !sess.readsTrees() && (a.Ref != "" || a.From != "") {
+			return OpNotSent, treeFailed(errNoTree, true)
+		}
+		if treeRead(tool.Tool, a) && sess.readsTrees() {
+			tp, err := sess.readPage(ctx, a.Ref, a.From, a.FromPrint, a.MaxElements)
+			if err == nil {
+				s.keepTree(ctx, g, tp)
+				return OpDone, fencedAnswer(treeResult(site, tp), tag)
+			}
+			// An extension before 0.2.27 still reads the page's text; a read
+			// of a part of a tree is refused.
+			if a.Ref != "" || a.From != "" || !treeUnread(err) {
+				return OpNotSent, treeFailed(err, true)
+			}
+		}
 		v := map[string]any{"site": site, "url": page.URL, "title": page.Title, "read": browser.Read(page), "text": browser.Mask(page, maxReadText).Text}
 		if more {
 			v["more"], v["next_offset"] = true, next

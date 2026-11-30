@@ -200,6 +200,7 @@ func TestTheWorkerOverridesNoBrowserValue(t *testing.T) {
 		for _, allowed := range []string{
 			`Object.defineProperty(navigator, 'mediaDevices', {value: undefined,`,
 			`Object.defineProperty(navigator.serviceWorker, "register", {value: () => Promise.reject(`,
+			`Object.defineProperty(navigator.serviceWorker, "register", no)`,
 		} {
 			rest = strings.ReplaceAll(rest, allowed, "")
 		}
