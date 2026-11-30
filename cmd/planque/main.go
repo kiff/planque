@@ -42,6 +42,11 @@
 //	                   none: with PLANQUE_BROWSER_PAY on it still pays nowhere;
 //	                   a refused entry (a suffix, a platform, not a host) means
 //	                   none at all, said in the log, and planque runs on
+//	PLANQUE_GOOGLE_PICKER_KEY a browser API key restricted to Google's Picker
+//	                   API and planque's origin, and PLANQUE_GOOGLE_PROJECT_NUMBER
+//	                   the project of the app's client: the picker where the
+//	                   owner picks the files an app that reaches only picked
+//	                   files may use. Unset, such an app's sign-in is refused
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -448,6 +453,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
 		// Paying in the hosted browser: on only when set to on.
 		BrowserPay: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		Picker: planque.PickerConfig{APIKey: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PICKER_KEY")),
+			AppID: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PROJECT_NUMBER"))},
 		// The only shops it pays at: test merchants until a real one is listed.
 		BrowserPaySites: paySites,
 		// Sessions per account in the hosted browser: 1 to 3, 1 unset.

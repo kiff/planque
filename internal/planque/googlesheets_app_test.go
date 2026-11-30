@@ -11,17 +11,30 @@ import (
 	"github.com/kiff/planque/internal/profile"
 )
 
-// The shipped Google Sheets app asks for the one scope its two tools need: a
-// change to the scope or to the operations is a change to what an owner
-// approves, so it fails here until it is reviewed.
-func TestTheShippedGoogleSheetsAppAsksForOnlyWhatItsToolsNeed(t *testing.T) {
+// The shipped Google Sheets app reaches only the spreadsheets the owner
+// picks: its sign-in asks for drive.file alone (no file but those picked or
+// made through the app), and its calls are held to the picked ids by
+// spreadsheetId. A change to the scope, to what's picked or to the
+// operations is a change to what an owner approves, so it fails here until it
+// is reviewed.
+func TestTheShippedGoogleSheetsAppReachesOnlyThePickedSheets(t *testing.T) {
 	apps := shippedApps(t)
 	app, ok := apps["googlesheets"]
 	if !ok {
 		t.Fatal("deploy/apps.json has no googlesheets app")
 	}
-	if want := []string{"https://www.googleapis.com/auth/spreadsheets"}; !slices.Equal(app.OAuth.Scopes, want) {
+	if want := []string{"https://www.googleapis.com/auth/drive.file"}; !slices.Equal(app.OAuth.Scopes, want) {
 		t.Fatalf("scopes %v, want %v", app.OAuth.Scopes, want)
+	}
+	if p := app.Picked; p == nil || p.Argument != "spreadsheetId" || !slices.Equal(p.MimeTypes, []string{"application/vnd.google-apps.spreadsheet"}) || p.Max != 20 {
+		t.Fatalf("picked: %+v", app.Picked)
+	}
+	// Only the app that holds its calls to the picked files asks for a scope
+	// that reaches only them.
+	for id, a := range apps {
+		if id != "googlesheets" && (a.Picked != nil || slices.ContainsFunc(a.OAuth.Scopes, func(s string) bool { return slices.Contains(appconfig.PickedScopes, s) })) {
+			t.Fatalf("%s reaches picked files: only Google Sheets is reviewed for it", id)
+		}
 	}
 	reads, writes := map[string]bool{}, map[string]bool{}
 	for _, op := range app.Snapshot.Operations {
@@ -38,7 +51,7 @@ func TestTheShippedGoogleSheetsAppAsksForOnlyWhatItsToolsNeed(t *testing.T) {
 
 // The shipped catalog offers Google Sheets through our own registered client:
 // a grant asked from googlesheets@1 records that client (never the managed
-// connection provider's), the one scope its two tools need, a read and a held
+// connection provider's), drive.file and the picked spreadsheets alone, a read and a held
 // write, and nothing an owner didn't see. Without the entry, nobody could reach
 // our client at all: the managed route is refused to ordinary accounts.
 func TestAGrantFromTheShippedGoogleSheetsEntryRecordsOurOwnClient(t *testing.T) {
@@ -78,8 +91,11 @@ func TestAGrantFromTheShippedGoogleSheetsEntryRecordsOurOwnClient(t *testing.T) 
 	if r.Application == nil || r.Application.ID != "googlesheets" || r.Application.ClientID != "demo-client" || r.Application.Definition.Server != "https://sheets.googleapis.com" {
 		t.Fatalf("the registered client wasn't recorded: %+v", r.Application)
 	}
-	if want := []string{"https://www.googleapis.com/auth/spreadsheets"}; !slices.Equal(r.Application.Definition.OAuth.Scopes, want) {
+	if want := []string{"https://www.googleapis.com/auth/drive.file"}; !slices.Equal(r.Application.Definition.OAuth.Scopes, want) {
 		t.Fatalf("scopes %v, want %v", r.Application.Definition.OAuth.Scopes, want)
+	}
+	if p := r.Application.Definition.Picked; p == nil || p.Argument != "spreadsheetId" {
+		t.Fatalf("the approval doesn't freeze what's picked: %+v", p)
 	}
 	if len(r.Tools) != 2 || r.Tools[0].Tool != "sheets_get_values" || r.Tools[0].Name != "google_sheets_read_range" ||
 		r.Tools[1].Tool != "sheets_append_values" || r.Tools[1].Name != "google_sheets_add_row" ||

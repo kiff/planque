@@ -230,6 +230,13 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// Picker is Google's picker on the page where the owner picks the files
+	// an app that reaches only picked files may use (appconfig.Picked):
+	// PLANQUE_GOOGLE_PICKER_KEY, a browser key restricted to the Picker API
+	// and planque's origin, and PLANQUE_GOOGLE_PROJECT_NUMBER, the project
+	// the app's client is in. Unset, such an app's sign-in is refused, its
+	// token revoked: nothing is kept that no pick could narrow.
+	Picker PickerConfig
 	// BrowserPaySites are the only shops the hosted browser pays at
 	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
 	// each a host with its subdomains. Empty, it pays nowhere, even with
@@ -438,6 +445,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/account-deletions/finish", s.finishDeletion)
 	mux.HandleFunc("POST /v1/account-deletions/status", s.deletionStatus)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
+	mux.HandleFunc("GET /oauth/pick", s.pickPage)
+	mux.HandleFunc("POST /oauth/pick/config", s.pickConfig)
+	mux.HandleFunc("POST /oauth/pick", s.pickPost)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picking", s.signed(s.askPicking))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picked", s.signed(s.setPicked))
 	mux.HandleFunc("GET /connectors/callback", s.connectorCallback)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/channels", s.signedSafe(s.listChannels))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/triggers/types", s.triggerType)

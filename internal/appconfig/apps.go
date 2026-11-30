@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kiff/planque/internal/oauth"
@@ -40,9 +41,44 @@ type Application struct {
 	SecretHeader string `json:"secret_header,omitempty"`
 	// TestOnly keeps the application (a sandbox's test data) from every account but the test accounts
 	// (PLANQUE_MANAGED_TEST_TENANTS): its entries are not listed or found, and a request for it is refused.
-	TestOnly bool              `json:"test_only,omitempty"`
+	TestOnly bool `json:"test_only,omitempty"`
+	// Picked makes the app reach only the files the owner picks: its sign-in
+	// asks for a scope that covers nothing else (PickedScopes), the owner picks
+	// the files in the vendor's own picker after it, and every call's Argument
+	// must name one of them. A REST application only.
+	Picked   *Picked           `json:"picked,omitempty"`
 	Snapshot *openapi.Snapshot `json:"operations,omitempty"`
 }
+
+// Picked is how an app reaches only the files the owner picked.
+type Picked struct {
+	// Argument is the path parameter every operation names the file by.
+	Argument string `json:"argument"`
+	// MimeTypes are the only kinds of file the picker offers.
+	MimeTypes []string `json:"mime_types"`
+	// Max is how many files a grant may hold, at most MaxPicked.
+	Max int `json:"max"`
+	// TitleRead is the GET, on the app's server, that reads a picked file's
+	// title, with the file at {Argument}; TitleField is where its answer
+	// holds the title (dotted). planque reads each picked file with it, with
+	// the grant's own token: a file the token can't open isn't kept, and the
+	// title shown and signed is the vendor's, never the picker page's.
+	TitleRead  string `json:"title_read"`
+	TitleField string `json:"title_field"`
+}
+
+var titleField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}(\.[A-Za-z][A-Za-z0-9_]{0,63}){0,4}$`)
+
+// MaxPicked is the most files any grant may pick.
+const MaxPicked = 50
+
+// PickedScopes are the reviewed scopes that reach only the files a user
+// picks or creates through the app: Google's drive.file. An app asks for one
+// only with Picked, so its calls are held to the picked ids, never to the
+// scope alone; and an app with Picked asks for nothing wider.
+var PickedScopes = []string{"https://www.googleapis.com/auth/drive.file"}
+
+var mimeType = regexp.MustCompile(`^[a-z]+/[a-z0-9.+-]{1,120}$`)
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
@@ -128,6 +164,9 @@ func (a Application) Validate() error {
 			return errors.New("the secret header name is not allowed")
 		}
 	}
+	if err := a.validatePicked(); err != nil {
+		return err
+	}
 	if a.Kind == REST {
 		if a.Snapshot == nil || len(a.Snapshot.Operations) == 0 || len(a.Snapshot.Operations) > openapi.MaxOperations {
 			return errors.New("a REST application needs reviewed operations")
@@ -150,6 +189,51 @@ func (a Application) Validate() error {
 			if operation.ReadOnly != read {
 				return errors.New("reviewed operation read-only state must match its method")
 			}
+		}
+	}
+	return nil
+}
+
+// validatePicked: a picked scope only with Picked, and Picked only with
+// picked scopes alone, on a REST app whose every operation names the file by
+// the same required path parameter.
+func (a Application) validatePicked() error {
+	picked := 0
+	for _, scope := range a.OAuth.Scopes {
+		if slices.Contains(PickedScopes, scope) {
+			picked++
+		}
+	}
+	if a.Picked == nil {
+		if picked > 0 {
+			return errors.New("a scope that reaches only picked files needs the files picked (picked)")
+		}
+		return nil
+	}
+	if a.Kind != REST || picked == 0 || picked != len(a.OAuth.Scopes) {
+		return errors.New("an app reaching only picked files is a REST app asking for picked scopes alone")
+	}
+	p := a.Picked
+	if p.Max < 1 || p.Max > MaxPicked || len(p.MimeTypes) == 0 || len(p.MimeTypes) > 10 {
+		return errors.New("picked files need one to 10 file types and a maximum of 1 to 50")
+	}
+	for _, m := range p.MimeTypes {
+		if !mimeType.MatchString(m) {
+			return errors.New("invalid picked file type")
+		}
+	}
+	path, _, _ := strings.Cut(p.TitleRead, "?")
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Count(path, "{"+p.Argument+"}") != 1 ||
+		strings.Count(p.TitleRead, "{") != 1 || strings.ContainsAny(p.TitleRead, "#\r\n\x00 ") || strings.Contains(p.TitleRead, "://") || !titleField.MatchString(p.TitleField) {
+		return errors.New("picked files need a GET on the app's server that reads a file's title, and where the title is")
+	}
+	if a.Snapshot == nil {
+		return errors.New("an app reaching only picked files needs reviewed operations")
+	}
+	for _, op := range a.Snapshot.Operations {
+		named := slices.ContainsFunc(op.Params, func(q openapi.Param) bool { return q.Name == p.Argument && q.In == "path" && q.Required })
+		if p.Argument == "" || !named || !strings.Contains(op.Path, "{"+p.Argument+"}") {
+			return errors.New("every operation of an app reaching only picked files names the file by its picked argument")
 		}
 	}
 	return nil
