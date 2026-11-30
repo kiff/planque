@@ -351,6 +351,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/chromes/pairings/{pairing}/confirm", s.signed(s.confirmChromePairing))
 	// Pairing by QR (chrome_qr.go): the phone claims the code Chrome started,
 	// or ends a pairing before its confirm.
+	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/pairings/{lookup}/chrome", s.signedSafe(s.readStartedChromePairing))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/chromes/pairings/{lookup}/claim", s.signed(s.claimChromePairing))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/chromes/pairings/{pairing}", s.signedSafe(s.cancelChromePairing))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes", s.signedSafe(s.listChromes))

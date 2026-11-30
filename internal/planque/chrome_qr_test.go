@@ -377,3 +377,109 @@ func TestAClaimedLookupIsNeverClaimedAgain(t *testing.T) {
 		t.Fatalf("the first claim's phone key was replaced: %v %v", p.PhoneKey == other, err)
 	}
 }
+
+// Before it claims, the owner's phone reads the Chrome behind the code it
+// scanned: its key, its proof, its browser and system, and its KIFF offer,
+// exactly those, so it can check Chrome's proof with the code's secret and
+// then make its own, which binds Chrome's key. The read claims nothing (the
+// claim after it works), says nothing of the account or the pairing's state,
+// answers the same 404 for a code that's unknown, past its two minutes,
+// claimed, contested, ended or of another shape, is limited as claims are, and is the phone's
+// signed route.
+func TestThePhoneReadsTheStartedChromeBeforeItClaims(t *testing.T) {
+	e := chromeEnv(t)
+	acct := "/v1/accounts/" + tenant
+	// Each read is its own signed request (the query keeps two in one second
+	// apart: a signature is taken once).
+	n := 0
+	read := func(lookup string) (int, map[string]any) {
+		n++
+		return e.do("GET", acct+"/chromes/pairings/"+lookup+"/chrome?try="+fmt.Sprint(n), nil, e.phone, "")
+	}
+	key, _ := p256Key(t)
+	st, out := e.do("POST", "/v1/extension/pairings", map[string]any{"lookup": qrLookup, "key": key, "version": "1.0.0", "manifest_hash": releasedManifest,
+		"browser": "Chrome 150", "os": "macOS 15", "proof": qrExtProof, "kiff_offer": "kiff-offer-text"}, nil, "")
+	if st != 201 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	st, out = read(qrLookup)
+	want := map[string]any{"key": key, "proof": qrExtProof, "browser": "Chrome 150", "os": "macOS 15", "kiff_offer": "kiff-offer-text"}
+	if st != 200 || len(out) != len(want) {
+		t.Fatalf("the read: %d %v", st, out)
+	}
+	for k, v := range want {
+		if out[k] != v {
+			t.Fatalf("the read's %s: %v, want %v (%v)", k, out[k], v, out)
+		}
+	}
+	// The read claimed nothing: the claim after it takes the code.
+	phoneKey, _ := p256Key(t)
+	if st, out := e.do("POST", acct+"/chromes/pairings/"+qrLookup+"/claim", map[string]any{"phone_key": phoneKey, "phone_proof": qrPhoneProof}, e.phone, ""); st != 200 || out["key"] != key {
+		t.Fatalf("the claim after the read: %d %v", st, out)
+	}
+	// Claimed, unknown, past its two minutes, another shape: one answer.
+	var gone []string
+	st, out = read(qrLookup)
+	gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+	st, out = read("ZZZZZZZZZZZZZ")
+	gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+	if st, out := extensionStarts(e, typedLookup, key, qrExtProof); st != 201 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	e.s.Now = func() time.Time { return time.Now().Add(chromeUnclaimedTTL + time.Second) }
+	st, out = read(typedLookup)
+	gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+	e.s.Now = nil
+	st, out = read("not-a-lookup")
+	gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+	// Contested, or ended, while live and unclaimed: the same 404; the same
+	// pairing with neither reads again, so the flag is what refused it.
+	ctx := context.Background()
+	var ref chromeLookupRef
+	if _, err := getDoc(ctx, e.s.KV, pkChromeLookup(typedLookup), "-", &ref); err != nil {
+		t.Fatal(err)
+	}
+	set := func(change func(*ChromePairing)) {
+		t.Helper()
+		var p ChromePairing
+		it, err := getDoc(ctx, e.s.KV, pkChromeStarted(ref.Pairing), "-", &p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&p)
+		if err := putDoc(ctx, e.s.KV, it, &p, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []func(*ChromePairing, bool){
+		func(p *ChromePairing, on bool) { p.Contested = on },
+		func(p *ChromePairing, on bool) { p.Ended = on },
+	} {
+		set(func(p *ChromePairing) { flag(p, true) })
+		st, out = read(typedLookup)
+		gone = append(gone, fmt.Sprint(st, mustJSONString(out)))
+		set(func(p *ChromePairing) { flag(p, false) })
+		if st, out := read(typedLookup); st != 200 {
+			t.Fatalf("the live pairing with the flag off: %d %v", st, out)
+		}
+	}
+	for i, g := range gone {
+		if !strings.HasPrefix(g, "404") || g != gone[0] {
+			t.Fatalf("answer %d isn't the one 404: %q (first: %q)", i, g, gone[0])
+		}
+	}
+	// Unsigned, it's refused like the phone's other routes.
+	if st, _ := e.do("GET", acct+"/chromes/pairings/"+typedLookup+"/chrome", nil, nil, ""); st != 401 {
+		t.Errorf("an unsigned read: %d", st)
+	}
+	// Limited as claims are, per account.
+	e2 := chromeEnv(t)
+	for i := range chromeClaimsPerAccount {
+		if st, _ := e2.do("GET", acct+"/chromes/pairings/"+qrLookup+"/chrome?try="+fmt.Sprint(i), nil, e2.phone, ""); st != 404 {
+			t.Fatalf("read %d under the limit: %d", i, st)
+		}
+	}
+	if st, _ := e2.do("GET", acct+"/chromes/pairings/"+qrLookup+"/chrome?try=over", nil, e2.phone, ""); st != 429 {
+		t.Fatalf("a read over the account's limit: %d", st)
+	}
+}

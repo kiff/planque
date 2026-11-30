@@ -5,6 +5,9 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The owner's phone reads the Chrome behind a QR code before it claims it:** `GET /v1/accounts/{tenant}/chromes/pairings/{lookup}/chrome`, signed by the phone.
+  - It answers Chrome's key, its proof, its browser and system, and its KIFF offer, exactly those. The phone checks Chrome's proof with the code's secret, then makes its own proof (which binds Chrome's key) and claims in one call, as before.
+  - The read claims nothing, and says nothing of the account or the pairing's state. A code that isn't live and unclaimed (unknown, past its two minutes, claimed, or of another shape) answers the same 404. The reads are limited as claims are, per account, per address and in all.
 - **The test shop charges in Stripe test mode, and has three hostile checkouts** (for the test purchases).
   - With its own secret (`FAKESHOP_STRIPE_SECRET`, field `key`: a restricted test key that reads Issuing cards and makes test authorizations, nothing more) and its test accounts (`FAKESHOP_STRIPE_ACCOUNTS`), "Place order" finds the card among the active test Issuing cards on those accounts by last four and expiry (`Stripe-Account` set, `livemode: false` checked).
     - It asks Stripe's test helper for one authorization for the page's total, with the shop's own merchant data, so the authorization reaches KIFF's real-time decision. It captures what KIFF approves.
