@@ -7,6 +7,20 @@
 #   deploy/aws.sh up      create or update; prints the function URL
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
+#   deploy/aws.sh rollback [version]
+#                         with PLANQUE_ALIAS: point the live alias back at
+#                         version (by default the newest published one
+#                         older than the one live), in a second, and read
+#                         /healthz's commit back
+#
+# PLANQUE_ALIAS (e.g. live) puts planque behind a Lambda alias: up publishes
+# each version and points the alias at it, and the function URL, its
+# permissions, the relay's WebSocket API and the hourly sweep all call the
+# alias, never the unpublished code. A rollback is then the alias moved back,
+# not a redeploy. Unset, everything calls the function as before. Moving an
+# existing planque onto it gives the function URL a new address (the alias's):
+# the CDN in front of it is pointed there by hand, then PLANQUE_ALIAS stays set
+# for every later run (docs/maintaining.md, "Rollback in a second").
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
 # planque), and for the function: PLANQUE_APP_RETURN (required: the owner's
@@ -118,6 +132,8 @@ WSAPI=$NAME-chrome
 WS_STAGE=v1
 RELAY=${PLANQUE_CHROME_RELAY:-}
 [[ -z "$RELAY" || "$RELAY" == on || "$RELAY" == off ]] || { echo "PLANQUE_CHROME_RELAY is on or off" >&2; exit 2; }
+LIVE=${PLANQUE_ALIAS:-}
+[[ -z "$LIVE" || "$LIVE" =~ ^[A-Za-z][A-Za-z0-9_-]{0,63}$ ]] || { echo "PLANQUE_ALIAS is a Lambda alias name: letters, digits, - and _" >&2; exit 2; }
 ROLE=$NAME-lambda
 FN=$NAME
 PKG=./cmd/planque
@@ -125,6 +141,8 @@ FAKE=""
 if [[ "${FAKEKIFF:-}" == 1 ]]; then FAKE=kiff; fi
 if [[ "${FAKEVENDOR:-}" == 1 ]]; then FAKE=vendor; fi
 if [[ "${FAKESHOP:-}" == 1 ]]; then FAKE=shop; fi
+# A fake is one test Lambda: it runs unpublished, whatever PLANQUE_ALIAS says.
+if [[ -n "$FAKE" ]]; then LIVE=""; fi
 if [[ "$FAKE" == vendor ]]; then
   FN=$NAME-fakevendor ROLE=$NAME-fakevendor-lambda PKG=./internal/fakes/cmd/fakevendor TABLE=$NAME-fakevendor
 fi
@@ -326,12 +344,12 @@ wsapi() {
 # stops on a wrong one. A rerun mends a function a past run left without one.
 url_permissions() {
   local policy sid out
-  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
+  policy=$(lambda_q get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
   for sid in url url-invoke; do
     if grep -Eq "\"Sid\" *: *\"$sid\"" <<<"$policy"; then continue; fi
     local how=(--action lambda:InvokeFunctionUrl --function-url-auth-type NONE)
     [[ "$sid" == url-invoke ]] && how=(--action lambda:InvokeFunction --invoked-via-function-url)
-    if ! out=$(aws lambda add-permission --function-name "$FN" --statement-id "$sid" --principal '*' "${how[@]}" 2>&1 >/dev/null); then
+    if ! out=$(lambda_q add-permission --function-name "$FN" --statement-id "$sid" --principal '*' "${how[@]}" 2>&1 >/dev/null); then
       grep -q ResourceConflictException <<<"$out" && continue
       echo "the function URL's $sid permission couldn't be added: $out" >&2
       if grep -qi "invoked-via-function-url" <<<"$out"; then
@@ -340,10 +358,75 @@ url_permissions() {
       exit 1
     fi
   done
-  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text)
+  policy=$(lambda_q get-policy --function-name "$FN" --query Policy --output text)
   if ! out=$(url_policy_check <<<"$policy" 2>&1); then
     echo "$FN's policy isn't what its public URL needs: $out" >&2
     exit 1
+  fi
+}
+
+# lambda_q runs an aws lambda command on what callers invoke: with the live
+# alias (--qualifier) when there is one (PLANQUE_ALIAS), else the function.
+# (No arrays: the script runs on macOS's bash 3.2 too.)
+lambda_q() {
+  if [[ -n "$LIVE" ]]; then aws lambda "$@" --qualifier "$LIVE"; else aws lambda "$@"; fi
+}
+
+# target_arn is the ARN callers invoke: the live alias's when there is one.
+target_arn() {
+  local arn; arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  if [[ -n "$LIVE" ]]; then arn="$arn:$LIVE"; fi
+  echo "$arn"
+}
+
+# publish_live publishes the function's current code and settings as a version
+# and points the live alias at it (creating the alias the first time). It
+# prints the version.
+publish_live() {
+  local v; v=$(aws lambda publish-version --function-name "$FN" --query Version)
+  if aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion >/dev/null 2>&1; then
+    aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$v" --query FunctionVersion >/dev/null
+  else
+    aws lambda create-alias --function-name "$FN" --name "$LIVE" --function-version "$v" --query FunctionVersion >/dev/null
+  fi
+  echo "$v"
+}
+
+# rollback [version] points the live alias back at version, by default the
+# newest published version older than the one live, and reads /healthz back.
+# Instant: no build, no upload. A rollback target must read the current data:
+# planque's records only gain fields, so an earlier version reads them.
+rollback() {
+  if [[ -z "$LIVE" ]]; then
+    echo "a rollback needs PLANQUE_ALIAS: without a live alias, roll back by deploying the earlier commit" >&2
+    exit 2
+  fi
+  local cur want now
+  cur=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
+  want=${1:-}
+  if [[ -z "$want" ]]; then
+    want=$(aws lambda list-versions-by-function --function-name "$FN" --query 'Versions[].Version' | tr '\t' '\n' |
+      awk -v c="$cur" '$1 ~ /^[0-9]+$/ && $1 + 0 < c + 0' | sort -n | tail -1)
+  fi
+  if [[ ! "$want" =~ ^[0-9]+$ || "$want" == "$cur" ]]; then
+    echo "no earlier version to roll back to: $LIVE is at version $cur" >&2
+    exit 1
+  fi
+  aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$want" --query FunctionVersion >/dev/null
+  now=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
+  if [[ "$now" != "$want" ]]; then
+    echo "$LIVE reads version $now after the rollback, not $want" >&2
+    exit 1
+  fi
+  echo "$LIVE: version $cur -> $want"
+  local public=${PLANQUE_PUBLIC_URL:-}
+  if [[ -n "$public" ]]; then
+    # The commit and the contract the rolled-back version runs, as it says them.
+    if ! curl -sf --max-time 20 "${public%/}/healthz"; then
+      echo "${public%/}/healthz didn't answer after the rollback" >&2
+      exit 1
+    fi
+    echo
   fi
 }
 
@@ -412,11 +495,15 @@ if bad:
 wsapi_wire() {
   local id fn_arn integ
   id=$(wsapi_id)
-  fn_arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  fn_arn=$(target_arn)
+  local uri="arn:aws:apigateway:$REGION:lambda:path/2015-03-31/functions/$fn_arn/invocations"
   integ=$(aws apigatewayv2 get-integrations --api-id "$id" --query 'Items[0].IntegrationId')
   if [[ -z "$integ" || "$integ" == None ]]; then
     integ=$(aws apigatewayv2 create-integration --api-id "$id" --integration-type AWS_PROXY --integration-method POST \
-      --integration-uri "arn:aws:apigateway:$REGION:lambda:path/2015-03-31/functions/$fn_arn/invocations" --query IntegrationId)
+      --integration-uri "$uri" --query IntegrationId)
+  else
+    # Kept on what callers invoke: the live alias, once there is one.
+    aws apigatewayv2 update-integration --api-id "$id" --integration-id "$integ" --integration-uri "$uri" --query IntegrationId >/dev/null
   fi
   local rk
   for rk in '$connect' '$disconnect' '$default'; do
@@ -424,7 +511,7 @@ wsapi_wire() {
       aws apigatewayv2 create-route --api-id "$id" --route-key "$rk" --target "integrations/$integ" --query RouteId >/dev/null
     fi
   done
-  aws lambda add-permission --function-name "$FN" --statement-id chrome-ws --action lambda:InvokeFunction \
+  lambda_q add-permission --function-name "$FN" --statement-id chrome-ws --action lambda:InvokeFunction \
     --principal apigateway.amazonaws.com --source-arn "arn:aws:execute-api:$REGION:$ACCOUNT:$id/*" >/dev/null 2>&1 || true
   # A few Chromes per account, each a message every few seconds at most.
   local throttle="ThrottlingBurstLimit=100,ThrottlingRateLimit=50"
@@ -514,7 +601,7 @@ schedule() {
       '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"scheduler.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
     sleep 10 # IAM is eventually consistent
   fi
-  local fn_arn; fn_arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  local fn_arn; fn_arn=$(target_arn)
   aws iam put-role-policy --role-name "$srole" --policy-name "$srole" --policy-document \
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$fn_arn\"}]}"
   local target; target=$(python3 -c 'import json,sys; print(json.dumps({"Arn": sys.argv[1], "RoleArn": sys.argv[2], "Input": json.dumps({"rawPath": "/v1/sweep", "headers": {}, "body": "", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}))' \
@@ -592,11 +679,15 @@ up() {
   elif [[ "$FAKE" == vendor ]]; then
     aws lambda delete-function-concurrency --function-name "$FN" >/dev/null
   fi
-  if ! aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl >/dev/null 2>&1; then
-    aws lambda create-function-url-config --function-name "$FN" --auth-type NONE --query FunctionUrl >/dev/null
+  # The live alias exists before its URL and permissions name it.
+  if [[ -n "$LIVE" ]] && ! aws lambda get-alias --function-name "$FN" --name "$LIVE" --query Name >/dev/null 2>&1; then
+    publish_live >/dev/null
+  fi
+  if ! lambda_q get-function-url-config --function-name "$FN" --query FunctionUrl >/dev/null 2>&1; then
+    lambda_q create-function-url-config --function-name "$FN" --auth-type NONE --query FunctionUrl >/dev/null
   fi
   url_permissions
-  local url; url=$(aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl)
+  local url; url=$(lambda_q get-function-url-config --function-name "$FN" --query FunctionUrl)
   url=${url%/}
   local ws=""
   if [[ "$RELAY" == on ]]; then
@@ -607,6 +698,8 @@ up() {
   aws lambda update-function-configuration --function-name "$FN" --environment "$(function_env "$url")" \
     --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
+  # This code and these settings go live as one published version.
+  if [[ -n "$LIVE" ]]; then echo "$LIVE: version $(publish_live)" >&2; fi
   # Its logs are kept 30 days, as KIFF's privacy page and DPA (Annex 4) say
   # a log group has no limit unless it is given one.
   aws logs create-log-group --log-group-name "/aws/lambda/$FN" >/dev/null 2>&1 || true
@@ -652,5 +745,6 @@ down() {
 case "${1:-}" in
   up) up ;;
   down) down ;;
-  *) echo "usage: $0 up|down" >&2; exit 2 ;;
+  rollback) rollback "${2:-}" ;;
+  *) echo "usage: $0 up|down|rollback [version]" >&2; exit 2 ;;
 esac

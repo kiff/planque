@@ -323,6 +323,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The commit live (build_commit.go): a deploy and a rollback are read back by it.
+		if c := buildCommit(); c != "" {
+			out["commit"] = c
+		}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
 			// Which code the worker runs, as its build says: a read-back after

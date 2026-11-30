@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque can be rolled back in a second, behind a live alias.** With `PLANQUE_ALIAS` (e.g. `live`), `deploy/aws.sh up` publishes each version and points the alias at it, and the function URL, its permissions, the relay's WebSocket API and the hourly sweep all call the alias. CI's deploy publishes the new code as a version and moves the alias. If `/healthz` doesn't answer with this commit (and the catalog with 401), it moves the alias back, with no upload. `deploy/aws.sh rollback [version]` does the same by hand and reads `/healthz` back. Unset, everything is as before. Moving the live planque onto it is an AWS change, step by step in docs/maintaining.md.
+  - `/healthz` says `commit`: the git commit the binary was built from, which a deploy and a rollback read back.
 - **Qonto is the owner's only, at launch.** Until counsel clears reading a customer's bank account, Qonto is available only to the accounts `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other account:
   - the catalog doesn't offer Qonto;
   - a grant asked for on Qonto's domain (`qonto.com` and its subdomains: Qonto's entry, its MCP server or sign-in, or its API by key on `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not available yet") before planque reaches Qonto, so no sign-in starts and no token or key is kept;
