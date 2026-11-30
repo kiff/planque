@@ -548,6 +548,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "api is required for an api_key grant: {url, auth, base}")
 			return
 		}
+		// Qonto by key (thirdparty.qonto.com), refused before its description is read.
+		if (onQonto(req.API.Base) || onQonto(req.API.URL)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		var msg string
 		expected := ""
 		if entry != nil {
@@ -572,7 +577,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, stripeOnlyByTestKey)
 			return
 		}
-		if onHost(server, qontoHost) && s.qontoUnavailable(tenant) {
+		if onQonto(server) && s.qontoUnavailable(tenant) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -582,7 +587,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		// A server whose sign-in is Qonto's (its resource on Qonto's host), whatever its own address.
-		if onHost(meta.Resource, qontoHost) && s.qontoUnavailable(tenant) {
+		if onQonto(meta.Resource) && s.qontoUnavailable(tenant) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -598,6 +603,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if !s.fullScopesFor(tenant) {
 			reviewScopes(server, &meta)
 		}
+	}
+	// Whatever kind of request it is (a sign-in, a key, an application), a
+	// server or base on Qonto's domain is Qonto.
+	if (onQonto(server) || onQonto(meta.Resource)) && s.qontoUnavailable(tenant) {
+		writeQontoUnavailable(w)
+		return
 	}
 	asked := me.AgentID
 	header := ""

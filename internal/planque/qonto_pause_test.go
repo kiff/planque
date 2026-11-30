@@ -87,3 +87,50 @@ func TestAQontoConnectionOnAnotherAccountSendsNothing(t *testing.T) {
 		t.Fatalf("the owner's call was held: %s", res.Result)
 	}
 }
+
+// Qonto by key (its API on thirdparty.qonto.com) is Qonto too: another account
+// asking for it is refused before its description is read, and a key
+// connection it already has sends nothing. Qonto's sandbox (staging.qonto.co)
+// is another domain.
+func TestQontoByKeyIsTheOwnersOnlyToo(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.QontoTenants = map[string]bool{"tnt_owner": true}
+	body := map[string]any{"kind": "api_key", "agent": "agt_taf", "tools": []any{},
+		"api": map[string]any{"url": "https://thirdparty.qonto.com/openapi.json", "base": "https://thirdparty.qonto.com/v2", "auth": map[string]any{"in": "header", "name": "Authorization"}}}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", body, nil, "k_setup"); st != 403 || out["code"] != CodeQontoUnavailable {
+		t.Fatalf("Qonto by key asked for: %d %v", st, out)
+	}
+	for raw, want := range map[string]bool{
+		"https://thirdparty.qonto.com/v2": true, "https://mcp.qonto.com/mcp": true, "https://QONTO.com": true,
+		"https://thirdparty-sandbox.staging.qonto.co": false, "https://notqonto.com": false, "https://qonto.com.example": false, "": false,
+	} {
+		if onQonto(raw) != want {
+			t.Errorf("onQonto(%q) = %v", raw, !want)
+		}
+	}
+	g := &Grant{Request: Request{API: &APIRequest{Base: "https://thirdparty.qonto.com/v2"}}}
+	if !isQontoGrant(g) {
+		t.Fatal("a key grant on Qonto's API isn't Qonto")
+	}
+}
+
+// A key connection to Qonto on another account sends nothing.
+func TestAQontoKeyConnectionOnAnotherAccountSendsNothing(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	g, _ = e.s.loadGrant(ctx, tenant, g.ID)
+	g.Request.API = &APIRequest{Base: "https://thirdparty.qonto.com/v2"}
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	e.s.QontoTenants = map[string]bool{"tnt_owner": true}
+	res, err := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(res.Result); !strings.Contains(got, CodeQontoUnavailable) || e.vendor.CallCount() != 0 {
+		t.Fatalf("a Qonto key call for another account: %s, vendor calls %d", got, e.vendor.CallCount())
+	}
+}

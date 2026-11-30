@@ -66,9 +66,11 @@ way to be paid, until its flow is mapped and cleared.
 `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other
 account:
 - the catalog doesn't offer it;
-- a grant asked for by its entry, its server or a sign-in on its host is
-  refused with 403 `qonto_unavailable` ("not available yet") before planque
-  reaches Qonto, so no sign-in starts and no token is kept;
+- a grant asked for on Qonto's domain (`qonto.com` and its subdomains: its
+  catalog entry, its MCP server or sign-in, or its API by key on
+  `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not
+  available yet") before planque reaches Qonto, so no sign-in starts and no
+  token or key is kept;
 - a Qonto grant asked for before can't be approved;
 - a call on a Qonto connection the account already has is refused with
   `qonto_unavailable`, with nothing sent. KIFF's permit doesn't say whether

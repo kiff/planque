@@ -145,9 +145,21 @@ func (s *Server) qontoUnavailable(tenant string) bool {
 	return !s.QontoAllAccounts && !s.QontoTenants[tenant]
 }
 
-// isQontoGrant: a grant whose server or sign-in is Qonto's.
+// isQontoGrant: a grant whose server, sign-in or API base is on Qonto's
+// domain: by sign-in (mcp.qonto.com) or by key (thirdparty.qonto.com).
 func isQontoGrant(g *Grant) bool {
-	return onHost(g.Request.Server, qontoHost) || onHost(g.Vendor.Resource, qontoHost)
+	return onQonto(g.Request.Server) || onQonto(g.Vendor.Resource) || g.Request.API != nil && onQonto(g.Request.API.Base)
+}
+
+// onQonto: raw is a URL on qonto.com or one of its subdomains. Qonto's
+// sandbox (staging.qonto.co) is another domain, and the test accounts' app.
+func onQonto(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return h == "qonto.com" || strings.HasSuffix(h, ".qonto.com")
 }
 
 func writeQontoUnavailable(w http.ResponseWriter) {
