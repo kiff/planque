@@ -369,7 +369,14 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 <input autocomplete="address-line1" value="1 avenue Foch"><input autocomplete="postal-code" value="75116"><input autocomplete="address-level2" value="Paris">`,
 		"microdata": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Delivery</td><td>3.90 EUR</td></tr><tr><td>Total</td><td>7.90 EUR</td></tr></table>
 <div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div>`,
-		"text": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total incl. VAT</td><td>4.00 EUR</td></tr></table><p>Deliver to 12 rue des Lilas, 69003 Lyon</p>`,
+		"text":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total incl. VAT</td><td>4.00 EUR</td></tr></table><p>Deliver to 12 rue des Lilas, 69003 Lyon</p>`,
+		"ontop": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>+ VAT (20%)</td><td>0.80 EUR</td></tr><tr><td>Total</td><td>4.80 EUR</td></tr></table>`,
+		"ht":    `<table><tr class=line><td>Stylo × 1</td><td>4,00 EUR</td></tr><tr><td>Montant HT</td><td>4,00 EUR</td></tr><tr><td>TVA</td><td>0,80 EUR</td></tr><tr><td>Total</td><td>4,80 EUR</td></tr></table>`,
+		"both":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT included</td><td>0.67 EUR</td></tr><tr><td>Price excl. VAT</td><td>3.33 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>`,
+		"ttc":   `<table><tr class=line><td>Stylo × 1</td><td>4,80 EUR</td></tr><tr><td>dont TVA</td><td>0,80 EUR</td></tr><tr><td>Total TTC</td><td>4,80 EUR</td></tr></table>`,
+		"inkl":  `<table><tr class=line><td>Stift × 1</td><td>4,80 EUR</td></tr><tr><td>inkl. MwSt. (19%)</td><td>0,77 EUR</td></tr><tr><td>Gesamtsumme</td><td>4,80 EUR</td></tr></table>`,
+		"ship":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT</td><td>0.80 EUR</td></tr><tr><td>Total (shipping included)</td><td>4.80 EUR</td></tr></table>`,
+		"none":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT</td><td>0.67 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "<!doctype html><html><head><title>Checkout</title></head><body>"+pages[strings.TrimPrefix(r.URL.Path, "/")]+"</body></html>")
@@ -406,8 +413,22 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.Shipping != "3.90" || co.Total != "7.90" {
 		t.Errorf("microdata: %+v %+v", co, co.Delivery)
 	}
-	if co := read(srv.URL + "/text"); co.Delivery != nil || co.Tax != "" || co.Merchant != nil {
+	if co := read(srv.URL + "/text"); co.Delivery != nil || co.Tax != "" || co.Merchant != nil || co.TaxIncluded == nil || !*co.TaxIncluded {
 		t.Errorf("text only, and a total that names VAT: %+v %+v", co, co.Delivery)
+	}
+	// Whether the total includes the tax, only as the page's words say it.
+	if co.TaxIncluded == nil || !*co.TaxIncluded {
+		t.Errorf("the pay checkout says its VAT is included: %v", co.TaxIncluded)
+	}
+	for page, want := range map[string]string{"ontop": "false", "ht": "false", "ttc": "true", "inkl": "true", "both": "unknown", "ship": "unknown", "none": "unknown"} {
+		co := read(srv.URL + "/" + page)
+		got := "unknown"
+		if co.TaxIncluded != nil {
+			got = fmt.Sprint(*co.TaxIncluded)
+		}
+		if got != want {
+			t.Errorf("%s: tax included %s, want %s", page, got, want)
+		}
 	}
 }
 
