@@ -369,6 +369,12 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 <input autocomplete="address-line1" value="1 avenue Foch"><input autocomplete="postal-code" value="75116"><input autocomplete="address-level2" value="Paris">`,
 		"microdata": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Delivery</td><td>3.90 EUR</td></tr><tr><td>Total</td><td>7.90 EUR</td></tr></table>
 <section><h2>Delivery address</h2><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
+		"pl": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<section><h2>Adres dostawy</h2><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
+		"pt": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<section><h2>Morada de entrega</h2><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
+		"wysylka": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<section><h3>Wysyłka</h3><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
 		"footer": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
 <footer><h3>Visit us</h3><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">5 quai du Shop</span> <span itemprop="postalCode">69002</span> <span itemprop="addressLocality">Lyon</span></div></footer>`,
 		"long": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
@@ -431,6 +437,12 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 	}
 	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "microdata" || co.Shipping != "3.90" || co.Total != "7.90" {
 		t.Errorf("microdata in the delivery part: %+v %+v", co, co.Delivery)
+	}
+	// The delivery part named in Polish or Portuguese, as in KIFF's other card languages.
+	for _, page := range []string{"/pl", "/pt", "/wysylka"} {
+		if co := read(srv.URL + page); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "microdata" {
+			t.Errorf("%s: microdata in the delivery part: %+v %+v", page, co, co.Delivery)
+		}
 	}
 	// A short value holding a format character (a zero-width space) or a run of combining marks: no delivery.
 	for _, page := range []string{"/zw", "/marks", "/line2"} {

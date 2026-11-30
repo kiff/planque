@@ -301,7 +301,7 @@
     }
   }
   if (!addr.line1) {
-    const shipPart = /\b(shipping|delivery|deliver to|ship to|livraison|adresse de livraison|lieferadresse|lieferung|versand|envío|envio|dirección de entrega|spedizione|consegna|bezorg\w*|verzend\w*)\b/i;
+    const shipPart = /\b(shipping|delivery|deliver to|ship to|livraison|adresse de livraison|lieferadresse|lieferung|versand|envío|envio|dirección de entrega|spedizione|consegna|bezorg\w*|verzend\w*|entrega|morada de entrega|endereço de entrega|dostaw\w*|adres dostawy|wysyłk\w*)\b/i;
     const inShipping = el => {
       for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
         for (const h of n.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > legend, :scope > caption, :scope > label')) {
