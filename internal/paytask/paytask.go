@@ -112,16 +112,23 @@ type spendingLimit struct {
 
 // capOf is the amount a case's card is limited to: planque issues it with two
 // limits of the case's amount, per_authorization and all_time
-// (internal/issuing), so the cap is the amount every limit names. Limits that
-// disagree, any other interval, or none give 0, which FillableCase refuses:
-// a card is never read as allowing more than its every limit does.
+// (issuing.Client.CardParams), so the cap is the per_authorization amount,
+// and only when every limit on the card names that same amount for one of
+// those two intervals. No per_authorization limit, limits that disagree, any
+// other interval, or a zero give 0, which FillableCase refuses: a card is
+// never read as allowing more than its every limit does.
 func capOf(limits []spendingLimit) int64 {
 	var amount int64
+	perAuthorization := false
 	for _, l := range limits {
 		if l.Interval != "per_authorization" && l.Interval != "all_time" || l.Amount <= 0 || amount != 0 && l.Amount != amount {
 			return 0
 		}
 		amount = l.Amount
+		perAuthorization = perAuthorization || l.Interval == "per_authorization"
+	}
+	if !perAuthorization {
+		return 0
 	}
 	return amount
 }

@@ -2,11 +2,16 @@ package paytask
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/cardfill"
+	"github.com/kiff/planque/internal/issuing"
 )
 
 const testNumber = "4000009990001234"
@@ -121,7 +126,7 @@ func TestTheCardsCapIsWhatEveryLimitSays(t *testing.T) {
 		{"planque's two limits", []spendingLimit{per(250), all(250)}, 250},
 		{"the other order", []spendingLimit{all(250), per(250)}, 250},
 		{"per authorization alone", []spendingLimit{per(250)}, 250},
-		{"all time alone", []spendingLimit{all(250)}, 250},
+		{"all time alone: no per authorization", []spendingLimit{all(250)}, 0},
 		{"limits that disagree", []spendingLimit{per(250), all(500)}, 0},
 		{"a lower all time", []spendingLimit{per(500), all(250)}, 0},
 		{"a daily limit", []spendingLimit{per(250), {Amount: 250, Interval: "daily"}}, 0},
@@ -132,6 +137,56 @@ func TestTheCardsCapIsWhatEveryLimitSays(t *testing.T) {
 	} {
 		if got := capOf(c.limits); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// The card the pay reads is the card planque issues: Stripe's answer is built
+// from issuing's own create request, so the reader's fake can't drift from
+// the issuer again. That card reads as capped at the case's amount, and
+// FillableCase lets it fill that case; another amount, another currency or
+// another case refuse.
+func TestTheIssuedCardReadsAsIssued(t *testing.T) {
+	cl, err := issuing.New("rk_test_abc", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := cl.CardParams(issuing.Case{ID: "pc_1", Version: 1, State: "approved", MaxAmount: 250, Currency: "eur"}, "jti_1")
+	var limits []map[string]any
+	for i := 0; ; i++ {
+		amount := params.Get(fmt.Sprintf("spending_controls[spending_limits][%d][amount]", i))
+		if amount == "" {
+			break
+		}
+		limits = append(limits, map[string]any{"amount": json.Number(amount), "interval": params.Get(fmt.Sprintf("spending_controls[spending_limits][%d][interval]", i))})
+	}
+	if len(limits) < 2 {
+		t.Fatalf("issuing's request names %d limits", len(limits))
+	}
+	answer, _ := json.Marshal(map[string]any{"id": "ic_1", "number": testNumber, "cvc": "123", "exp_month": 12, "exp_year": 2030, "livemode": false,
+		"currency": params.Get("currency"), "metadata": map[string]string{"case": "pc_1"}, "spending_controls": map[string]any{"spending_limits": limits}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(answer) }))
+	t.Cleanup(srv.Close)
+	r, _ := NewReveal("rk_test_abc")
+	r.Base = srv.URL
+	card, err := r.Card(context.Background(), "ic_1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Issued == nil || card.Issued.Cap != 250 {
+		t.Fatalf("the issued card reads as capped at %+v", card.Issued)
+	}
+	listed := func(string) bool { return true }
+	if err := cardfill.FillableCase(cardfill.Test, card, cardfill.Case{ID: "pc_1", Amount: 250, Currency: "EUR", Host: "shop.example"}, listed); err != nil {
+		t.Fatalf("the issued card doesn't fill its case: %v", err)
+	}
+	for name, c := range map[string]cardfill.Case{
+		"another amount":   {ID: "pc_1", Amount: 249, Currency: "EUR", Host: "shop.example"},
+		"another currency": {ID: "pc_1", Amount: 250, Currency: "USD", Host: "shop.example"},
+		"another case":     {ID: "pc_2", Amount: 250, Currency: "EUR", Host: "shop.example"},
+	} {
+		if err := cardfill.FillableCase(cardfill.Test, card, c, listed); err == nil {
+			t.Errorf("%s: filled", name)
 		}
 	}
 }
