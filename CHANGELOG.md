@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Removing a connection is never answered as done while KIFF still holds one of its tools.** When KIFF answers a tool's removal with an error, planque still stops access at once, but it now keeps the tools KIFF held on the grant and answers `502 kiff_kept`, naming them in the person's words ("Access is stopped, but KIFF couldn't remove Read rows yet. Remove access again to finish."), never 200. The connection then reads **"Access stopped. Removal not finished."** (`ending`) with **Remove access** offered. Only a signed retry, or the Chrome's unpairing, finishes it; a removal KIFF finishes is answered as before. The words are in every language.
 - **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
   - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
   - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.
