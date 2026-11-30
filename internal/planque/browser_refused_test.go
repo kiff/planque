@@ -4,9 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/stepkey"
 )
 
 // A site that refuses the hosted browser (a captcha, a bot check, a denied or
@@ -124,5 +126,44 @@ func TestARefusalStopsOnlyItsOwnSite(t *testing.T) {
 	g.BrowserRefused = []RefusedSite{{Site: "www.other.example"}}
 	if !yes(g, "https://www.other.example/a") || !yes(g, "https://other.example/") || yes(g, "https://shop.example/") {
 		t.Error("an older host record")
+	}
+}
+
+// refuse records on the grant that shop.example refused the hosted browser.
+func (e *browserEnv) refuse(g *Grant) {
+	e.t.Helper()
+	now, err := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	now.BrowserRefused = []RefusedSite{{Site: "shop.example", At: time.Now().UTC(), Why: browser.RefusedCaptcha}}
+	if err := e.s.saveGrant(context.Background(), now); err != nil {
+		e.t.Fatal(err)
+	}
+	*g = *now
+}
+
+// No tool opens a refused site in the hosted browser again: a pay (read
+// before the refusal), its describe, and a hand-over are refused before any
+// session starts, and nothing is ordered.
+func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.s.ChromeSigner = stepkey.Local{Key: mustKey(t)}
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("read: %v", sc)
+	}
+	e.refuse(g)
+	sessions := e.b.Sessions
+	if out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused {
+		t.Errorf("a pay at a refused site: %s", out)
+	}
+	if _, sc := e.describePay(g, "op_r", "op_r:describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused || sc["browser_block"] != nil {
+		t.Errorf("a describe at a refused site: %v", sc)
+	}
+	if out, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"}); code(sc) != browser.CodeSiteRefused {
+		t.Errorf("a hand-over at a refused site: %s", out)
+	}
+	if e.b.Sessions != sessions || len(e.b.Orders) != 0 {
+		t.Errorf("sessions %d → %d, orders %v", sessions, e.b.Sessions, e.b.Orders)
 	}
 }

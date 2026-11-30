@@ -784,6 +784,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if a.Offset != 0 {
 		return OpNotSent, browserRefusal(CodeBadArguments, "offset pages a read in the owner's Chrome only", false)
 	}
+	// A site that refused the hosted browser isn't opened in it again, by any
+	// tool: not an open, a step, a hand-over, a pay or a pay's describe.
+	if r := refusedSite(g, a.URL); r != nil {
+		return OpNotSent, refusedBySite(*r, false)
+	}
 	if tool.Tool == browseHand {
 		// A hand-over can move the page: a view act asks for a new read.
 		s.dropTree(ctx, g)
@@ -811,9 +816,6 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	if s.Browser == nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
-	}
-	if r := refusedSite(g, a.URL); r != nil {
-		return OpNotSent, refusedBySite(*r, false)
 	}
 	stateBefore, from, err := s.openBrowserState(ctx, g)
 	if err != nil {
