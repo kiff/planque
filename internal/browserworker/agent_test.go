@@ -420,7 +420,10 @@ func TestAClickOntoAPausedPageIsAPacedError(t *testing.T) {
 func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
 	w, _ := agentWorker(t)
 	s := agentShop(t, "User-agent: *\nAllow: /\n")
-	s.RobotsDelay = 3 * time.Second
+	s.RobotsDelay = 8 * time.Second
+	old := robotsWait
+	robotsWait = 20 * time.Second // the read outlasts the call, never its own bound
+	t.Cleanup(func() { robotsWait = old })
 	ctx := context.Background()
 	start := func() browser.Session {
 		sess, err := w.Start(ctx, startFor(s.Server))
@@ -430,15 +433,24 @@ func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
 		t.Cleanup(func() { _, _ = sess.Close(ctx) })
 		return sess
 	}
-	// Long enough for the page's request to start the read, too short for
-	// the read to finish.
-	short, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	// The first call's deadline falls mid-read: robots.txt is asked for
+	// within its first seconds (however slow the browser is to start) and
+	// answers 8 s after that. The window is wide on both sides, so a slow
+	// machine still ends the call while the read is running.
+	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	began := time.Now()
 	_, _ = start().Open(short, s.URL+"/item/pen")
-	if len(s.Seen("/robots.txt")) != 1 {
-		t.Fatal("the first call ended before robots.txt was asked for: nothing was read mid-call")
+	seen := s.Seen("/robots.txt")
+	if len(seen) != 1 {
+		t.Fatalf("robots.txt asked for %d times in the first call", len(seen))
 	}
-	time.Sleep(2500 * time.Millisecond) // the read finishes on its own time
+	at, err := time.Parse(time.RFC3339Nano, seen[0].Get(fakes.SeenAt))
+	if err != nil || at.Sub(began) > 4*time.Second {
+		t.Skipf("robots.txt was asked for too late (%v) to end the call mid-read", at.Sub(began))
+	}
+	// The read finishes on its own time: its delay from when it was asked.
+	time.Sleep(time.Until(at.Add(s.RobotsDelay + time.Second)))
 	if _, err := start().Open(ctx, s.URL+"/cart"); err != nil {
 		t.Fatalf("the next session after a call ended mid-read: %v", err)
 	}

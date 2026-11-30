@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A download the hosted browser handed over never comes back under the next step.** A canceled file's last progress event could arrive after the file was handed over, and it made the file again: the next step's downloads then listed a nameless "didn't finish arriving" entry. Late events for a handed-over download are now dropped. A test of a call ending while robots.txt is still being read no longer depends on how fast the browser starts.
+
 - **The owner's phone reads the Chrome behind a QR code before it claims it:** `GET /v1/accounts/{tenant}/chromes/pairings/{lookup}/chrome`, signed by the phone.
   - It answers Chrome's key, its proof, its browser and system, and its KIFF offer, exactly those. The phone checks Chrome's proof with the code's secret, then makes its own proof (which binds Chrome's key) and claims in one call, as before.
   - The read claims nothing, and says nothing of the account or the pairing's state. A code that isn't live and unclaimed (unknown, past its two minutes, claimed, or of another shape) answers the same 404. The reads are limited as claims are, per account, per address and in all.

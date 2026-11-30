@@ -3,6 +3,7 @@ package browserworker
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -262,5 +263,30 @@ func TestADownloadHeardOfJustAfterItsStepIsHandedOver(t *testing.T) {
 	start = time.Now()
 	if list, _ := s.Downloads(ctx); len(list) != 0 || time.Since(start) > downloadStartGrace+500*time.Millisecond {
 		t.Fatalf("a step with no download: %v after %v", list, time.Since(start))
+	}
+}
+
+// A late event for a download already handed over (a canceled file's last
+// progress, after the ask that handed it over) never makes it again: the
+// next ask, after the next step, doesn't hand it over a second time.
+func TestALateEventForAHandedDownloadIsDropped(t *testing.T) {
+	old := downloadStartGrace
+	downloadStartGrace = 0
+	t.Cleanup(func() { downloadStartGrace = old })
+	s := &session{dl: &downloads{dir: t.TempDir(), items: map[string]*download{}}}
+	event := func(method string, params map[string]any) {
+		b, _ := json.Marshal(params)
+		s.followDownload(cdpMessage{Method: method, Params: b})
+	}
+	event("Browser.downloadWillBegin", map[string]any{"guid": "g-1", "suggestedFilename": "big.pdf"})
+	event("Browser.downloadProgress", map[string]any{"guid": "g-1", "receivedBytes": 10, "totalBytes": 10, "state": "canceled"})
+	first, err := s.Downloads(context.Background())
+	if err != nil || len(first) != 1 {
+		t.Fatalf("the first ask: %+v %v", first, err)
+	}
+	event("Browser.downloadProgress", map[string]any{"guid": "g-1", "receivedBytes": 10, "totalBytes": 10, "state": "canceled"})
+	event("Browser.downloadWillBegin", map[string]any{"guid": "g-1", "suggestedFilename": "big.pdf"})
+	if next, err := s.Downloads(context.Background()); err != nil || len(next) != 0 {
+		t.Fatalf("a handed-over download came back: %+v %v", next, err)
 	}
 }
