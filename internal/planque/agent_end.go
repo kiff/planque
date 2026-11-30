@@ -42,6 +42,10 @@ type keptSignIn struct {
 // name the vendor or the managed app gave, else its server's host, else its
 // API's.
 func (s *Server) appName(g *Grant) string {
+	// A browser grant is its sites, never its worker's host (vendorName).
+	if g.Request.Browser != nil {
+		return browserVendorName(g.Request.Browser)
+	}
 	entry := s.appEntry(g)
 	if n := grantVendor(g, entry); n != "" {
 		return n
