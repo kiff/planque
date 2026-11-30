@@ -23,6 +23,11 @@ func TestABrowserGrantIsCalledByItsSites(t *testing.T) {
 	if got := (&Server{}).serverVendorName(g, mcp.Server{Name: "planque-browser"}); got != "shop.example" {
 		t.Errorf("after a listing: %q", got)
 	}
+	// The app's name, as the ended connections, the sign-in routes and the spent link draw it.
+	g.VendorName = ""
+	if got := (&Server{}).appName(g); got != "shop.example" {
+		t.Errorf("its app's name: %q", got)
+	}
 	g.Request.Browser.Sites = nil
 	if got := vendorName(g); got != browserVendor {
 		t.Errorf("with no sites: %q", got)
