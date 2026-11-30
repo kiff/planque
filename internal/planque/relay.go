@@ -435,9 +435,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case err == nil:
 		return s.completed(ctx, g, name, claim, op, OpDone, res)
 	case errors.As(err, &rpc):
-		return s.finish(ctx, claim, op, OpDone, toolResult(hostOf(g.Request.Server)+" returned an error: "+rpc.Message, true))
+		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: "+hostOf(g.Request.Server)+" could not be reached or refused planque's token.", true))
+		return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: "+serverOf(g)+" could not be reached or refused planque's token.", true))
 	default:
 		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", err.Error()))
 		return s.finish(ctx, claim, op, OpUnknown, unknownResult(g))
@@ -454,7 +454,7 @@ func sentTo(g *Grant) string {
 }
 
 func unknownResult(g *Grant) map[string]any {
-	return toolResult("Sent to "+hostOf(g.Request.Server)+", but its answer was lost. planque will not send it again; check the account before making a new call.", true)
+	return toolResult("Sent to "+serverOf(g)+", but its answer was lost. planque will not send it again; check the account before making a new call.", true)
 }
 
 // maxKeptResult is the largest answer kept in an operation's record, well
