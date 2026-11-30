@@ -182,6 +182,48 @@ func NotOrderedClass(err error) string {
 	return ""
 }
 
+// stepSentences say each step in a fixed sentence, which is all a log may
+// carry of why a payment ended: a step's own error can hold Chrome's command
+// line and output, the merchant's URL with its query, or the card issuer's
+// message, none of which a log may keep, and the card canary only finds card
+// numbers.
+var stepSentences = map[string]string{
+	"busy":                "another payment was running",
+	"case_not_fillable":   "the card isn't one this case may fill (its mode, its case, its cap or its number)",
+	"no_pay_guard":        "the payment had no pay-once guard",
+	"not_approved":        "the payment had no approved checkout",
+	"egress":              "the merchant's site isn't a host the payment may reach",
+	"off_site":            "the checkout isn't on the merchant's site",
+	"chrome_missing":      "no browser was found",
+	"profile_dir":         "the payment's profile folder couldn't be made",
+	"profile_sweep":       "an earlier payment's profile couldn't be deleted",
+	"proxy":               "the payment's network guard didn't start",
+	"core_dumps":          "core dumps couldn't be turned off",
+	"chrome_start":        "the browser didn't start",
+	"attach":              "the browser couldn't be reached once started",
+	"open":                "the checkout didn't open",
+	"redirected":          "the checkout redirected off the merchant's site",
+	"checkout_differs":    "the checkout isn't the one approved",
+	"address":             "the delivery address shown isn't the case's",
+	"pay_control":         "no single control that pays was found",
+	"payment_frame":       "the card fields are in the payment provider's frame",
+	"fill":                "the card couldn't be filled",
+	"read_again":          "the checkout couldn't be read again after the fill",
+	"checkout_changed":    "the checkout changed while the card was filled",
+	"address_after_fill":  "the delivery address changed while the card was filled",
+	"pay_control_changed": "the control that pays changed while the card was filled",
+	"arm":                 "the payment couldn't be armed",
+}
+
+// NotOrderedSentence is the fixed sentence for the step err names, or a
+// fixed sentence saying no step was named: never err's own words.
+func NotOrderedSentence(err error) string {
+	if s, ok := stepSentences[NotOrderedClass(err)]; ok {
+		return s
+	}
+	return "the payment ended without naming its step"
+}
+
 func unknown(err error) (cardfill.Result, error) {
 	return cardfill.Result{Outcome: "unknown"}, err
 }

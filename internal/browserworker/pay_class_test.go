@@ -2,8 +2,10 @@ package browserworker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -55,6 +57,9 @@ func TestEachEarlyEndNamesItsStep(t *testing.T) {
 		if res.Outcome != "not_ordered" || NotOrderedClass(err) != c.step {
 			t.Errorf("%s: %+v, step %q, %v", c.step, res, NotOrderedClass(err), err)
 		}
+		if got := NotOrderedSentence(err); got != stepSentences[c.step] || got == "" {
+			t.Errorf("%s: sentence %q, want the table's %q", c.step, got, stepSentences[c.step])
+		}
 		if strings.Contains(errString(err), "4000") || strings.Contains(errString(err), "4242") {
 			t.Errorf("%s: the error carries the number: %v", c.step, err)
 		}
@@ -75,5 +80,32 @@ func TestEachEarlyEndNamesItsStep(t *testing.T) {
 	// An error that names no step reads as none.
 	if NotOrderedClass(os.ErrNotExist) != "" || NotOrderedClass(nil) != "" {
 		t.Error("an error with no step named one")
+	}
+}
+
+// Every step Pay can end at has its fixed sentence, and the table has no
+// sentence for a step Pay doesn't name: the log line is always the table's.
+func TestEveryStepHasItsSentence(t *testing.T) {
+	src, err := os.ReadFile("pay.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]bool{}
+	for _, m := range regexp.MustCompile(`notOrderedAs\("([a-z_]+)"`).FindAllStringSubmatch(string(src), -1) {
+		named[m[1]] = true
+		if strings.TrimSpace(stepSentences[m[1]]) == "" {
+			t.Errorf("step %q has no sentence", m[1])
+		}
+	}
+	if len(named) != 25 {
+		t.Errorf("%d steps named, want 25", len(named))
+	}
+	for step := range stepSentences {
+		if !named[step] {
+			t.Errorf("a sentence for %q, which Pay never names", step)
+		}
+	}
+	if NotOrderedSentence(errors.New("https://shop.example/pay?token=abc")) == "" || strings.Contains(NotOrderedSentence(errors.New("token=abc")), "token") {
+		t.Error("an error naming no step: its words reached the sentence")
 	}
 }

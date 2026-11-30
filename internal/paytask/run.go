@@ -25,13 +25,18 @@ type Steps struct {
 	// Arm is planque's pay-once mark, set before the click.
 	Arm func(ctx context.Context) error
 	// Log, when set, hears why a payment ended without an order: the step
-	// (browserworker.NotOrderedClass) and the step's words, which the card
-	// canary has read first and withholds if it finds a card number in them.
+	// (browserworker.NotOrderedClass) and its fixed sentence
+	// (browserworker.NotOrderedSentence), never the step's error: that can
+	// hold Chrome's command line, the merchant's URL with its query, or the
+	// card issuer's message. The card canary reads the line too, as a backstop.
 	Log func(outcome, class, reason string)
 }
 
 // ReasonWithheld stands for a reason the card canary found a card number in.
 const ReasonWithheld = "withheld: the card canary found a card number in it"
+
+// unknownSentence is why an unknown outcome is logged: the order may exist.
+const unknownSentence = "the order may have been placed: reconciliation settles it"
 
 // ErrNoAssignment: the task got no assignment, so it pays nothing and
 // reports nothing.
@@ -75,8 +80,11 @@ func Run(ctx context.Context, s Steps) (payjob.PayResult, error) {
 			out.Ended = class
 		}
 		if s.Log != nil {
-			reason := payErr.Error()
-			if len(cardfill.Canary("pay error", reason, card.Number)) > 0 {
+			reason := browserworker.NotOrderedSentence(payErr)
+			if res.Outcome != "not_ordered" {
+				reason = unknownSentence
+			}
+			if len(cardfill.Canary("pay error", class+" "+reason, card.Number)) > 0 {
 				reason = ReasonWithheld
 			}
 			s.Log(res.Outcome, class, reason)
