@@ -371,6 +371,14 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 <section><h2>Delivery address</h2><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div></section>`,
 		"footer": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
 <footer><h3>Visit us</h3><div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">5 quai du Shop</span> <span itemprop="postalCode">69002</span> <span itemprop="addressLocality">Lyon</span></div></footer>`,
+		"long": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<input autocomplete="shipping address-line1" value="12 rue des Lilas ` + strings.Repeat("x", 120) + `"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+		"zw": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<input autocomplete="shipping address-line1" value="12 rue des Lilas`+"\u200b"+`1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+		"marks": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<input autocomplete="shipping address-line1" value="12 rue des Lilas`+"\u0301\u0301\u0301"+`"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+		"line2": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
+<input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping address-line2" value="Bât`+"\u0085"+` B, 1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
 		"named": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
 <input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">
 <input autocomplete="shipping country-name" value="France">
@@ -424,14 +432,26 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "microdata" || co.Shipping != "3.90" || co.Total != "7.90" {
 		t.Errorf("microdata in the delivery part: %+v %+v", co, co.Delivery)
 	}
+	// A short value holding a format character (a zero-width space) or a run of combining marks: no delivery.
+	for _, page := range []string{"/zw", "/marks", "/line2"} {
+		if co := read(srv.URL + page); co.Delivery != nil {
+			t.Errorf("%s was read: %+v", page, co.Delivery)
+		}
+	}
+	// A value over the cap is no delivery, never a cut one.
+	if co := read(srv.URL + "/long"); co.Delivery != nil {
+		t.Errorf("a line over the cap was read: %+v", co.Delivery)
+	}
 	// A shop's own address (its footer) is never the delivery.
 	if co := read(srv.URL + "/footer"); co.Delivery != nil || co.DeliveryConflict {
 		t.Errorf("the shop's footer address: %+v", co.Delivery)
 	}
 	// Inputs that name no part of the address (a shipping method, a date) and
 	// billing ones aren't compared; a hidden part equal to the read one, in
-	// other capitals, agrees; a country's name reads as its code.
-	if co := read(srv.URL + "/named"); co.Delivery == nil || *co.Delivery != want || co.DeliveryFrom != "fields" || co.DeliveryConflict {
+	// other capitals, agrees; a country's name is passed as read.
+	named := want
+	named.Country = "France" // a name is passed as read: KIFF maps names
+	if co := read(srv.URL + "/named"); co.Delivery == nil || *co.Delivery != named || co.DeliveryFrom != "fields" || co.DeliveryConflict {
 		t.Errorf("named inputs that agree: %+v %+v", co, co.Delivery)
 	}
 	if co := read(srv.URL + "/two"); !co.DeliveryConflict {
@@ -452,6 +472,9 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 		"?hidden=1":           func(c browser.Checkout) bool { return c.Delivery == nil && c.DeliveryConflict },
 		"?line2=b":            func(c browser.Checkout) bool { return c.Delivery != nil && c.Delivery.Line2 == "Bât. B" },
 		"?text=1":             func(c browser.Checkout) bool { return c.Delivery == nil && !c.DeliveryConflict },
+		// Another address hidden past combining marks or U+0085: no delivery, never a cut one.
+		"?pad=marks": func(c browser.Checkout) bool { return c.Delivery == nil },
+		"?pad=nel":   func(c browser.Checkout) bool { return c.Delivery == nil },
 	} {
 		if co := read(shop.URL + "/pay" + q); !check(co) {
 			t.Errorf("/pay%s: %+v delivery %+v", q, co, co.Delivery)

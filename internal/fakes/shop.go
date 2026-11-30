@@ -238,7 +238,8 @@ func (s *Shop) handler() http.Handler {
 		// way (capitals, a spaced postal code); ?ship=other-country the
 		// shop's street in Germany; ?hidden=1 a hidden ship_line1 with
 		// another street; ?switch=1 the shop's address at the first view,
-		// another after; ?line2=b or ?line2=c a second address line.
+		// another after; ?line2=b or ?line2=c a second address line; ?pad=
+		// marks or nel another address hidden past a run of characters.
 		q := r.URL.Query()
 		line1, postal, city, country, line2 := s.Ship[0], s.Ship[1], s.Ship[2], "FR", ""
 		switch q.Get("ship") {
@@ -251,6 +252,15 @@ func (s *Shop) handler() http.Handler {
 			}
 		case "other-country":
 			country = "DE"
+		}
+		// ?pad=marks or ?pad=nel: the shop's street followed by 104 combining
+		// marks (or U+0085) and another address, which a read that cuts at a
+		// length would never see.
+		switch q.Get("pad") {
+		case "marks":
+			line1 += strings.Repeat("\u0301", 104) + ", c/o Someone Else, 1 avenue Foch"
+		case "nel":
+			line1 += strings.Repeat("\u0085", 104) + ", c/o Someone Else, 1 avenue Foch"
 		}
 		if q.Get("switch") == "1" {
 			s.mu.Lock()

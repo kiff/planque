@@ -247,27 +247,37 @@
   // of the address (a hidden ship_line1 with no autocomplete token) whose
   // value isn't the read one, is a conflict: no delivery, and
   // delivery_conflict, so the order is refused rather than shipped
-  // somewhere the read didn't see. The country is its ISO code when the
-  // page gives a name, the postal code in capitals with single spaces.
+  // somewhere the read didn't see. A two-letter country is its ISO code in
+  // capitals (a name is passed as read: KIFF maps names), the postal code in
+  // capitals with single spaces. A value is never cut: one over the cap, or
+  // holding a control or format character (U+0085, a zero-width or direction
+  // mark) or a run of combining marks, could hide more than it shows, and
+  // reads as no delivery.
   const addrKey = {'name': 'name', 'address-line1': 'line1', 'street-address': 'line1', 'address-line2': 'line2', 'postal-code': 'postal_code',
     'address-level2': 'city', 'address-level1': 'region', 'country': 'country', 'country-name': 'country'};
-  const countryCode = {'france': 'FR', 'germany': 'DE', 'deutschland': 'DE', 'allemagne': 'DE', 'spain': 'ES', 'españa': 'ES', 'espagne': 'ES',
-    'italy': 'IT', 'italia': 'IT', 'italie': 'IT', 'netherlands': 'NL', 'nederland': 'NL', 'pays-bas': 'NL', 'belgium': 'BE', 'belgique': 'BE',
-    'belgië': 'BE', 'luxembourg': 'LU', 'austria': 'AT', 'österreich': 'AT', 'autriche': 'AT', 'portugal': 'PT', 'ireland': 'IE', 'irlande': 'IE',
-    'united kingdom': 'GB', 'royaume-uni': 'GB', 'switzerland': 'CH', 'schweiz': 'CH', 'suisse': 'CH', 'svizzera': 'CH'};
   const norm = {
-    country: v => /^[A-Za-z]{2}$/.test(v) ? v.toUpperCase() : (countryCode[v.toLowerCase()] || v),
+    country: v => /^[A-Za-z]{2}$/.test(v) ? v.toUpperCase() : v,
     postal_code: v => v.toUpperCase().replace(/\s+/g, ' '),
   };
   const same = (k, a, b) => {
-    const n = v => clean(String(v || '')).toLowerCase().replace(k === 'postal_code' ? /\s+/g : /$^/, '');
-    return n(k === 'country' ? norm.country(clean(String(a || ''))) : a) === n(k === 'country' ? norm.country(clean(String(b || ''))) : b);
+    const n = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(k === 'postal_code' ? /\s+/g : /$^/, '');
+    return n(k === 'country' ? norm.country(String(a || '').trim()) : a) === n(k === 'country' ? norm.country(String(b || '').trim()) : b);
+  };
+  const MAX_ADDR = 120;
+  const addrValue = raw => {
+    const v = String(raw || '');
+    if (/[\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/u.test(v) || /\p{M}{3,}/u.test(v)) return {unsafe: true};
+    const t = v.replace(/\s+/g, ' ').trim();
+    return t.length > MAX_ADDR ? {unsafe: true} : {v: t};
   };
   const addr = {};
   let conflict = false;
+  let unsafe = false;
   let from = '';
-  const put = (k, v) => {
-    v = clean(String(v || '')).slice(0, 120);
+  const put = (k, raw) => {
+    const r = addrValue(raw);
+    if (r.unsafe) { unsafe = true; return; }
+    let v = r.v;
     if (!v) return;
     if (norm[k]) v = norm[k](v);
     if (addr[k] !== undefined && !same(k, addr[k], v)) conflict = true;
@@ -321,12 +331,13 @@
       if (/email|mail|phone|tel|coupon|promo|search|newsletter/i.test(key)) continue;
       const part = partOf.find(([re]) => re.test(key));
       if (!part) continue;
-      const v = clean(String(valueOf(el) || ''));
-      if (!v) continue;
-      if (!same(part[1], addr[part[1]] || '', v)) conflict = true;
+      const r = addrValue(valueOf(el));
+      if (r.unsafe) { unsafe = true; continue; }
+      if (!r.v) continue;
+      if (!same(part[1], addr[part[1]] || '', r.v)) conflict = true;
     }
   }
-  const delivery = !conflict && addr.line1 && addr.postal_code && addr.city
+  const delivery = !conflict && !unsafe && addr.line1 && addr.postal_code && addr.city
     ? {name: addr.name || '', line1: addr.line1, line2: addr.line2 || '', postal_code: addr.postal_code, city: addr.city, region: addr.region || '', country: addr.country || ''}
     : null;
 
