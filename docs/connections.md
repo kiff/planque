@@ -499,7 +499,10 @@ checkout it read and kept at `browse_checkout`. The block is
 the URL, `ref` (the control that pays), the lines, `total` (as the page
 shows it, for people) and `currency`, `total_minor` and `scale` (the total
 in minor units at the currency's ISO 4217 exponent: 12.00 EUR is 1200 at 2;
-a total that doesn't count exactly gets no block), shipping, tax, merchant,
+a total that doesn't count exactly gets no block), shipping, tax,
+`tax_included` (a boolean, as the page's own words say it: `true` for "incl.
+VAT" or "TTC", `false` for "excl. VAT", "HT" or "+ VAT"; left out when the
+page says nothing, or both), merchant,
 delivery address, `stripe_profile` and `stripe_profile_from`, `site_domain`
 (the URL host's registrable domain, by the Public Suffix List), `read_at`,
 `expires` (15 minutes after `read_at`) and `nonce` (16 random bytes,
@@ -827,6 +830,9 @@ discount, in those languages: the item's words, the quantity from "× 2",
 "x 2" or "qty 2" (else 1), and the price. A page that shows them
 otherwise gives a total with no lines, which the owner's approval shows as
 such.
+Whether the total includes the tax is read only from a short element naming
+the tax or the total ("incl. VAT", "TTC", "inkl. MwSt." / "excl. VAT", "HT",
+"zzgl. MwSt.", "+ VAT"), never from the figures.
 
 The limit of reading from outside: a one-click button wired only through
 script, with no words, no form and no telling attribute, on a page that

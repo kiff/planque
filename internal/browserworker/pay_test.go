@@ -204,13 +204,13 @@ func errString(err error) string {
 // the page has them; another address and nothing is filled or armed.
 func TestPayChecksTheDeliveryAddress(t *testing.T) {
 	r := newPayRig(t)
-	if res, err := r.w.Pay(context.Background(), r.job(t, "/pay?fields=1")); err != nil || res.Outcome != "ordered" {
+	if res, err := r.w.Pay(context.Background(), r.job(t, "/pay")); err != nil || res.Outcome != "ordered" {
 		t.Fatalf("the address fields: %+v, %v", res, err)
 	}
 	// Another address after the approval: as text, the address check
 	// refuses it; as fields, the checkout read carries the address, so the
 	// approved checkout differs first. Either way nothing is filled.
-	text, fields := r.job(t, "/pay"), r.job(t, "/pay?fields=1")
+	text, fields := r.job(t, "/pay?text=1"), r.job(t, "/pay")
 	if fields.Approved.Delivery == nil || fields.Approved.Delivery.Line1 != "12 rue des Lilas" {
 		t.Fatalf("the read's delivery: %+v", fields.Approved.Delivery)
 	}
@@ -223,7 +223,7 @@ func TestPayChecksTheDeliveryAddress(t *testing.T) {
 	}
 	// The approval itself names another address than the case's: refused.
 	r.shop.Ship = [3]string{"1 avenue Foch", "75116", "Paris"}
-	wrong := r.job(t, "/pay?fields=1")
+	wrong := r.job(t, "/pay")
 	if res, err := r.w.Pay(context.Background(), wrong); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" {
 		t.Errorf("the case's address isn't the page's: %+v, %v", res, err)
 	}
@@ -369,7 +369,14 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 <input autocomplete="address-line1" value="1 avenue Foch"><input autocomplete="postal-code" value="75116"><input autocomplete="address-level2" value="Paris">`,
 		"microdata": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Delivery</td><td>3.90 EUR</td></tr><tr><td>Total</td><td>7.90 EUR</td></tr></table>
 <div itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">12 rue des Lilas</span> <span itemprop="postalCode">69003</span> <span itemprop="addressLocality">Lyon</span> <meta itemprop="addressCountry" content="FR"></div>`,
-		"text": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total incl. VAT</td><td>4.00 EUR</td></tr></table><p>Deliver to 12 rue des Lilas, 69003 Lyon</p>`,
+		"text":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total incl. VAT</td><td>4.00 EUR</td></tr></table><p>Deliver to 12 rue des Lilas, 69003 Lyon</p>`,
+		"ontop": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>+ VAT (20%)</td><td>0.80 EUR</td></tr><tr><td>Total</td><td>4.80 EUR</td></tr></table>`,
+		"ht":    `<table><tr class=line><td>Stylo × 1</td><td>4,00 EUR</td></tr><tr><td>Montant HT</td><td>4,00 EUR</td></tr><tr><td>TVA</td><td>0,80 EUR</td></tr><tr><td>Total</td><td>4,80 EUR</td></tr></table>`,
+		"both":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT included</td><td>0.67 EUR</td></tr><tr><td>Price excl. VAT</td><td>3.33 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>`,
+		"ttc":   `<table><tr class=line><td>Stylo × 1</td><td>4,80 EUR</td></tr><tr><td>dont TVA</td><td>0,80 EUR</td></tr><tr><td>Total TTC</td><td>4,80 EUR</td></tr></table>`,
+		"inkl":  `<table><tr class=line><td>Stift × 1</td><td>4,80 EUR</td></tr><tr><td>inkl. MwSt. (19%)</td><td>0,77 EUR</td></tr><tr><td>Gesamtsumme</td><td>4,80 EUR</td></tr></table>`,
+		"ship":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT</td><td>0.80 EUR</td></tr><tr><td>Total (shipping included)</td><td>4.80 EUR</td></tr></table>`,
+		"none":  `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>VAT</td><td>0.67 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "<!doctype html><html><head><title>Checkout</title></head><body>"+pages[strings.TrimPrefix(r.URL.Path, "/")]+"</body></html>")
@@ -391,11 +398,15 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 		return *p.Checkout
 	}
 
-	co := read(shop.URL + "/pay?fields=1")
+	co := read(shop.URL + "/pay")
 	want := browser.Address{Line1: "12 rue des Lilas", PostalCode: "69003", City: "Lyon", Country: "FR"}
 	if co.Shipping != "0.00" || co.Tax != "0.42" || co.Merchant == nil || *co.Merchant != (browser.Merchant{Name: "Test Pens", Country: "FR"}) ||
 		co.Delivery == nil || *co.Delivery != want || co.Total != "2.50" || len(co.Lines) != 1 {
 		t.Errorf("the pay checkout: %+v merchant %+v delivery %+v", co, co.Merchant, co.Delivery)
+	}
+	// The same page with its address as text only: no delivery is read.
+	if co := read(shop.URL + "/pay?text=1"); co.Delivery != nil || co.Total != "2.50" {
+		t.Errorf("an address as text only: %+v %+v", co, co.Delivery)
 	}
 	if co := read(srv.URL + "/billing"); co.Delivery == nil || co.Delivery.Line1 != "12 rue des Lilas" || co.Merchant == nil || co.Merchant.Name != "Pen Shop" || co.Merchant.Country != "" {
 		t.Errorf("billing left out, the site name: %+v %+v", co.Delivery, co.Merchant)
@@ -406,8 +417,22 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 	if co := read(srv.URL + "/microdata"); co.Delivery == nil || *co.Delivery != want || co.Shipping != "3.90" || co.Total != "7.90" {
 		t.Errorf("microdata: %+v %+v", co, co.Delivery)
 	}
-	if co := read(srv.URL + "/text"); co.Delivery != nil || co.Tax != "" || co.Merchant != nil {
+	if co := read(srv.URL + "/text"); co.Delivery != nil || co.Tax != "" || co.Merchant != nil || co.TaxIncluded == nil || !*co.TaxIncluded {
 		t.Errorf("text only, and a total that names VAT: %+v %+v", co, co.Delivery)
+	}
+	// Whether the total includes the tax, only as the page's words say it.
+	if co.TaxIncluded == nil || !*co.TaxIncluded {
+		t.Errorf("the pay checkout says its VAT is included: %v", co.TaxIncluded)
+	}
+	for page, want := range map[string]string{"ontop": "false", "ht": "false", "ttc": "true", "inkl": "true", "both": "unknown", "ship": "unknown", "none": "unknown"} {
+		co := read(srv.URL + "/" + page)
+		got := "unknown"
+		if co.TaxIncluded != nil {
+			got = fmt.Sprint(*co.TaxIncluded)
+		}
+		if got != want {
+			t.Errorf("%s: tax included %s, want %s", page, got, want)
+		}
 	}
 }
 

@@ -91,6 +91,11 @@ type Checkout struct {
 	// each that names them; empty when there's none, or more than one.
 	Shipping string `json:"shipping,omitempty"`
 	Tax      string `json:"tax,omitempty"`
+	// TaxIncluded is whether the total includes the tax, as the page's own
+	// words say it ("incl. VAT", "TTC", "inkl. MwSt." / "excl. VAT", "HT",
+	// "zzgl."): nil when they don't say, or say both. A page's word only:
+	// KIFF holds it to the figures.
+	TaxIncluded *bool `json:"tax_included,omitempty"`
 	// Merchant is the shop as the page names itself (its structured
 	// data, or its site name).
 	Merchant *Merchant `json:"merchant,omitempty"`
@@ -147,7 +152,8 @@ type Line struct {
 // the same shipping, tax, merchant and delivery address.
 func (c Checkout) Same(o Checkout) bool {
 	if c.Total != o.Total || c.Currency != o.Currency || len(c.Lines) != len(o.Lines) ||
-		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) {
+		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) ||
+		(c.TaxIncluded == nil) != (o.TaxIncluded == nil) || c.TaxIncluded != nil && *c.TaxIncluded != *o.TaxIncluded {
 		return false
 	}
 	for i := range c.Lines {

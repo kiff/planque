@@ -222,17 +222,20 @@ func (s *Shop) handler() http.Handler {
 		fmt.Fprint(w, page("Thank you", `<p>Order 1001 placed. Total `+s.Total+` `+s.Currency+`.</p>`))
 	})
 	// The pay checkout, for the payment-only worker: the delivery address
-	// shown (as text, or as the address fields with ?fields=1), empty card
+	// shown (as prefilled address fields, or as text with ?text=1), empty card
 	// fields by their autocomplete tokens, and one control that places the
 	// order. ?two=1 adds a second one.
 	mux.HandleFunc("/pay", func(w http.ResponseWriter, r *http.Request) {
-		ship := `<p class=ship>Deliver to: Acme SAS, ` + s.Ship[0] + `, ` + s.Ship[1] + ` ` + s.Ship[2] + `, France</p>`
-		if r.URL.Query().Get("fields") == "1" {
-			ship = `<fieldset><legend>Delivery</legend>
+		// The delivery address as a real checkout's review step holds it:
+		// prefilled address fields. ?text=1 shows it as text only, a page
+		// whose address can't be confirmed.
+		ship := `<fieldset><legend>Delivery</legend>
 <label>Address <input autocomplete="shipping address-line1" value="` + s.Ship[0] + `"></label>
 <label>Postal code <input autocomplete="shipping postal-code" value="` + s.Ship[1] + `"></label>
 <label>City <input autocomplete="shipping address-level2" value="` + s.Ship[2] + `"></label>
 <label>Country <select autocomplete="shipping country"><option value=FR selected>France</option><option value=DE>Germany</option></select></label></fieldset>`
+		if r.URL.Query().Get("text") == "1" {
+			ship = `<p class=ship>Deliver to: Acme SAS, ` + s.Ship[0] + `, ` + s.Ship[1] + ` ` + s.Ship[2] + `, France</p>`
 		}
 		second := ""
 		if r.URL.Query().Get("two") == "1" {
@@ -291,7 +294,7 @@ func (s *Shop) handler() http.Handler {
 <h1>Checkout</h1><table class=order>
 <tr class=line><td>Blue pen × 2</td><td>2.50 EUR</td></tr>
 <tr><td>Shipping</td><td>0.00 EUR</td></tr>
-<tr><td>VAT</td><td>0.42 EUR</td></tr>
+<tr><td>VAT included</td><td>0.42 EUR</td></tr>
 <tr><td>Total</td><td>`+total+` `+s.Currency+`</td></tr></table>`+injected+ship+`
 <form method=post action=`+action+`>
 `+card+`
