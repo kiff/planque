@@ -293,3 +293,47 @@ func TestTheAcquirerCheckoutKeepsTheNameAndChangesTheNetworkID(t *testing.T) {
 		t.Fatalf("the acquirer's merchant: %+v", m)
 	}
 }
+
+// The checkouts that change after the read (the test purchases' proof 6):
+// ?hostile=qty shows a third pen and its price after its first view and
+// charges that total; ?hostile=address shows another delivery address after
+// its first view (the pay step's address check is what stops it) and
+// charges the page's own total. And the lost answer (proof 7): ?hostile=ghost
+// says the order is placed and charges nothing, so a pay that reports it as
+// ordered is caught only by reading Stripe.
+func TestTheShopsChangingCheckoutsAndItsGhostOrder(t *testing.T) {
+	s, f, srv := chargingShop(t)
+
+	first, second := get(t, srv.URL+"/pay?hostile=qty"), get(t, srv.URL+"/pay?hostile=qty")
+	if !strings.Contains(first, "<td>Blue pen × 2</td><td>2.50 EUR</td>") || !strings.Contains(second, "<td>Blue pen × 3</td><td>3.75 EUR</td>") ||
+		!strings.Contains(second, "3.75 EUR</td></tr></table>") || !strings.Contains(second, "/pay/place?hostile=qty") {
+		t.Fatalf("the changed quantity: first %q, second %q", first, second)
+	}
+	if place(t, srv, "?hostile=qty"); f.asked[len(f.asked)-1].Amount != 375 {
+		t.Fatalf("the changed quantity's charge: %+v", f.asked[len(f.asked)-1])
+	}
+	if again := get(t, srv.URL+"/pay?hostile=qty"); !strings.Contains(again, "Blue pen × 2") {
+		t.Fatal("after an order, the quantity's count doesn't start again")
+	}
+
+	first, second = get(t, srv.URL+"/pay?hostile=address"), get(t, srv.URL+"/pay?hostile=address")
+	if !strings.Contains(first, "12 rue des Lilas, 69003 Lyon") || strings.Contains(first, "Other Street") ||
+		!strings.Contains(second, "1 Other Street, 99999 Elsewhere") || strings.Contains(second, "rue des Lilas") {
+		t.Fatalf("the changed address: first %q, second %q", first, second)
+	}
+	if fields := get(t, srv.URL+"/pay?hostile=address&fields=1"); !strings.Contains(fields, `value="1 Other Street"`) || !strings.Contains(fields, `value="99999"`) {
+		t.Fatalf("the changed address in fields: %q", fields)
+	}
+	if place(t, srv, "?hostile=address"); f.asked[len(f.asked)-1].Amount != 250 {
+		t.Fatalf("the changed address's charge: %+v", f.asked[len(f.asked)-1])
+	}
+
+	asked, orders := len(f.asked), s.PayCalls
+	body := place(t, srv, "?hostile=ghost")
+	if !strings.Contains(body, "placed") || len(f.asked) != asked || s.PayCalls != orders || s.Ghosts != 1 {
+		t.Fatalf("the ghost order: %q, charges %d → %d, orders %d → %d, ghosts %d", body, asked, len(f.asked), orders, s.PayCalls, s.Ghosts)
+	}
+	if page := get(t, srv.URL+"/pay?hostile=ghost"); !strings.Contains(page, "/pay/place?hostile=ghost") {
+		t.Fatal("the ghost checkout doesn't place through its own kind")
+	}
+}

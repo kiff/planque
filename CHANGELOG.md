@@ -5,6 +5,11 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The test shop has three more hostile checkouts**, for the test purchases' later proof steps. Each is a fixed kind, as the others are:
+  - `/pay?hostile=qty` shows a third pen and its price after its first view, and charges that total (3.75 EUR);
+  - `/pay?hostile=address` shows another delivery address after its first view (text and fields alike), and charges the page's own total. The pay step's address check is what must stop it;
+  - `/pay?hostile=ghost` says the order is placed and charges nothing, so no authorization reaches the card. A pay that reports it as ordered is caught only by reading Stripe.
+  - Each changing kind (`total`, `qty`, `address`) now counts its views apart, so one run's views never change another kind's page.
 - **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
   - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
   - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.
