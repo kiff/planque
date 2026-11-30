@@ -124,7 +124,13 @@ func (s *Server) revokeToken(ctx context.Context, g *Grant, token, hint string) 
 	if err != nil {
 		return err
 	}
-	return s.OAuth.Revoke(ctx, g.Vendor, g.ClientID, token, hint, registration...)
+	err = s.OAuth.Revoke(ctx, g.Vendor, g.ClientID, token, hint, registration...)
+	// A token the vendor says no longer works is revoked: asking again
+	// every sweep would never succeed.
+	if errors.Is(err, oauth.ErrAlreadyRevoked) {
+		return nil
+	}
+	return err
 }
 
 // withSecretHeader puts an application's secret header on ctx for one REST call: the name the approval froze,

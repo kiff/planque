@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A sign-in the vendor says no longer works is counted as revoked, not retried forever.** RFC 7009 answers 200 for a token that's already invalid, but some vendors (Google's revocation endpoint among them) answer 400 `invalid_token` or `invalid_grant` instead. planque counted that as a failure, so a kept sign-in whose token had expired or been revoked by itself was asked again at every sweep, with a warning each time, and its grant never said it was revoked. Those two answers now count as revoked (`oauth.ErrAlreadyRevoked`). Every other answer is still a failure, tried again.
 - **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
   - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
   - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.
