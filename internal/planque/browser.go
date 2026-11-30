@@ -1374,15 +1374,38 @@ func sameAddress(a, b string) bool {
 }
 
 // refusedSite is the grant's record of url's site refusing the hosted
-// browser, or nil: a call to a refused site isn't opened again.
+// browser, or nil: a call to a refused site isn't opened again. A record
+// covers the listed site and every host under it, so a refusal on
+// www.shop.example also stops shop.example and checkout.shop.example.
 func refusedSite(g *Grant, raw string) *RefusedSite {
-	site := browser.Site(raw)
+	host, listed := strings.TrimSuffix(browser.Site(raw), "."), listedSite(g, raw)
 	for i := range g.BrowserRefused {
-		if strings.EqualFold(g.BrowserRefused[i].Site, site) {
+		r := strings.ToLower(g.BrowserRefused[i].Site)
+		if r != "" && (host == r || strings.HasSuffix(host, "."+r) || strings.HasSuffix(r, "."+listed)) {
 			return &g.BrowserRefused[i]
 		}
 	}
 	return nil
+}
+
+// listedSite is the site the grant lists that url's host belongs to (the
+// site itself or a host under it, the broadest when several are listed),
+// else the host: a refusal is recorded as the site the grant names.
+func listedSite(g *Grant, raw string) string {
+	host := strings.TrimSuffix(browser.Site(raw), ".")
+	best := ""
+	if g.Request.Browser != nil {
+		for _, s := range g.Request.Browser.Sites {
+			s = strings.ToLower(s)
+			if (host == s || strings.HasSuffix(host, "."+s)) && (best == "" || len(s) < len(best)) {
+				best = s
+			}
+		}
+	}
+	if best == "" {
+		return host
+	}
+	return best
 }
 
 // recordRefused keeps on the grant that page's site refused the hosted
@@ -1391,7 +1414,7 @@ func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page)
 	if r := refusedSite(g, page.URL); r != nil {
 		return *r
 	}
-	r := RefusedSite{Site: browser.Site(page.URL), At: s.now().UTC(), Why: page.Refused}
+	r := RefusedSite{Site: listedSite(g, page.URL), At: s.now().UTC(), Why: page.Refused}
 	g.BrowserRefused = append(g.BrowserRefused, r)
 	g.event(s.now(), r.Site+" refused the hosted browser ("+r.Why+"): the taf stops there, and it isn't opened again in the hosted browser")
 	if err := s.saveGrant(ctx, g); err != nil {

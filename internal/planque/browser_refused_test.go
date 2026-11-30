@@ -67,3 +67,62 @@ func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
 		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
 	}
 }
+
+// A refusal is recorded as the site the grant lists, not the host the page
+// ended on: a captcha on www.shop.example, for a grant listing shop.example,
+// is shop.example's, and stops shop.example and every host under it.
+func TestARefusalIsTheListedSites(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	www := "https://www.shop.example/item/pen"
+	item := e.b.PageOf(fakes.ShopItem)
+	item.URL, item.Refused = www, browser.RefusedCaptcha
+	e.b.Pages = map[string]browser.Page{www: item}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": www}); code(sc) != browser.CodeSiteRefused || sc["site"] != "shop.example" {
+		t.Fatalf("a refusal on www.: %s", out)
+	}
+	now, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != "shop.example" {
+		t.Fatalf("recorded as %+v, want the listed shop.example", now.BrowserRefused)
+	}
+	e.b.Pages = nil
+	opened := e.b.Sent()
+	for _, u := range []string{fakes.ShopCart, "https://checkout.shop.example/pay", "https://WWW.Shop.Example./item/pen"} {
+		if out, sc := e.call(g, browseOpen, map[string]any{"url": u}); code(sc) != browser.CodeSiteRefused {
+			t.Errorf("%s opened after the refusal: %s", u, out)
+		}
+	}
+	if e.b.Sent() != opened {
+		t.Error("the browser ran for a refused site")
+	}
+}
+
+// A refusal on one listed site doesn't stop another the grant lists, nor a
+// site whose name only ends the same way.
+func TestARefusalStopsOnlyItsOwnSite(t *testing.T) {
+	yes := func(g *Grant, raw string) bool { return refusedSite(g, raw) != nil }
+	g := &Grant{Request: Request{Browser: &BrowserRequest{Sites: []string{"shop.example", "pay.shop.example", "other.example"}}}}
+	if got := listedSite(g, "https://a.pay.shop.example/x"); got != "shop.example" {
+		t.Errorf("listed site of a.pay.shop.example: %s, want the broadest, shop.example", got)
+	}
+	if got := listedSite(g, "https://WWW.Shop.Example./x"); got != "shop.example" {
+		t.Errorf("listed site of WWW.Shop.Example.: %s", got)
+	}
+	g.BrowserRefused = []RefusedSite{{Site: listedSite(g, "https://www.shop.example/")}}
+	for raw, want := range map[string]bool{
+		"https://shop.example/":         true,
+		"https://pay.shop.example/":     true,
+		"https://other.example/":        false,
+		"https://notshop.example/":      false,
+		"https://shop.example.evil.io/": false,
+	} {
+		if yes(g, raw) != want {
+			t.Errorf("%s refused: %v, want %v", raw, !want, want)
+		}
+	}
+	// A record from before (a raw host) still stops that host and its own.
+	g.BrowserRefused = []RefusedSite{{Site: "www.other.example"}}
+	if !yes(g, "https://www.other.example/a") || !yes(g, "https://other.example/") || yes(g, "https://shop.example/") {
+		t.Error("an older host record")
+	}
+}
