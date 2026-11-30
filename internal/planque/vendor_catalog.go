@@ -56,6 +56,11 @@ func (s *Server) entryOffered(tenant string, e CatalogEntry) bool {
 	if e.Withdrawn {
 		return false
 	}
+	// A published entry on Qonto's domain (by key, by its server, or a
+	// registered app's) is Qonto: offered only where Qonto is available.
+	if s.entryIsQonto(e) && s.qontoUnavailable(tenant) {
+		return false
+	}
 	return !(e.TestOnly || s.Applications[e.Application].TestOnly) || s.ManagedTestTenants[tenant]
 }
 
@@ -489,6 +494,10 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry, ok := s.catalogEntries()[id]
+	if ok && s.entryIsQonto(entry) && s.qontoUnavailable(r.PathValue("tenant")) {
+		writeQontoUnavailable(w)
+		return
+	}
 	if ok && !s.entryOffered(r.PathValue("tenant"), entry) {
 		ok = false
 	}

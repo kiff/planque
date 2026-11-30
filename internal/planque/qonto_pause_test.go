@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/appconfig"
 )
 
 // Qonto is the owner's only. For any other account the catalog doesn't offer
@@ -132,5 +134,40 @@ func TestAQontoKeyConnectionOnAnotherAccountSendsNothing(t *testing.T) {
 	}
 	if got := string(res.Result); !strings.Contains(got, CodeQontoUnavailable) || e.vendor.CallCount() != 0 {
 		t.Fatalf("a Qonto key call for another account: %s, vendor calls %d", got, e.vendor.CallCount())
+	}
+}
+
+// A published entry on Qonto's domain (Qonto by key) and a registered app on
+// Qonto's host are Qonto too: another account isn't offered the entry, and
+// asking for either gets 403 qonto_unavailable. The owner's account is
+// offered the entry.
+func TestQontoEntriesAndAppsByKeyAreTheOwnersOnly(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.QontoTenants = map[string]bool{"tnt_owner": true}
+	e.s.CatalogEntries = map[string]CatalogEntry{"qonto-key@1": {ID: "qonto-key@1", Vendor: "Qonto", Title: "Qonto by key",
+		API: &apiAsk{URL: "https://thirdparty.qonto.com/openapi.json", Base: "https://thirdparty.qonto.com/v2"}}}
+	e.s.Applications = map[string]appconfig.Application{"qontoapp": {Name: "Qonto app", Kind: appconfig.REST, Server: "https://thirdparty.qonto.com/v2"}}
+	base := "/v1/accounts/" + tenant + "/catalog"
+	_, out := e.do("GET", base+"?q=qonto", nil, nil, "k_setup")
+	for _, x := range out["entries"].([]any) {
+		if x.(map[string]any)["entry"] == "qonto-key@1" {
+			t.Fatal("Qonto by key offered to another account")
+		}
+	}
+	if st, out := e.do("POST", base+"/qonto-key@1/grants", map[string]string{"agent": "agt_taf"}, nil, "k_setup"); st != 403 || out["code"] != CodeQontoUnavailable {
+		t.Fatalf("Qonto by key's entry asked for: %d %v", st, out)
+	}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"agent": "agt_taf", "application": "qontoapp", "tools": []any{}}, nil, "k_setup"); st != 403 || out["code"] != CodeQontoUnavailable {
+		t.Fatalf("a registered app on Qonto's host asked for: %d %v", st, out)
+	}
+	e.s.QontoTenants = map[string]bool{tenant: true}
+	found := false
+	_, out = e.do("GET", base+"?q=qonto", nil, nil, "k_setup")
+	for _, x := range out["entries"].([]any) {
+		found = found || x.(map[string]any)["entry"] == "qonto-key@1"
+	}
+	if !found {
+		t.Fatal("Qonto by key not offered to the owner's account")
 	}
 }

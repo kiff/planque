@@ -536,6 +536,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "the request does not match a configured vendor application")
 			return
 		}
+		if (onQonto(definition.Server) || onQonto(definition.OAuth.Resource)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		application, api, err = s.applicationRequest(r.Context(), tenant, id, req.Application, *req.Tools)
 		if err != nil {
 			s.fail(w, r, err)

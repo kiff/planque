@@ -165,3 +165,22 @@ func onQonto(raw string) bool {
 func writeQontoUnavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusForbidden, map[string]string{"code": CodeQontoUnavailable, "error": "Qonto isn't available for this account yet"})
 }
+
+// entryIsQonto: a catalog entry on Qonto's domain: its server, its API base
+// or any of its bases, or its registered application's server.
+func (s *Server) entryIsQonto(e CatalogEntry) bool {
+	if onQonto(e.Server) || onQonto(s.Applications[e.Application].Server) {
+		return true
+	}
+	if e.API != nil {
+		if onQonto(e.API.Base) || onQonto(e.API.URL) {
+			return true
+		}
+		for _, b := range e.API.Bases {
+			if onQonto(b) {
+				return true
+			}
+		}
+	}
+	return false
+}
