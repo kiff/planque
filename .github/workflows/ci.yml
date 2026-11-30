@@ -137,9 +137,9 @@ jobs:
             *) echo "::error::planque's browser worker is $state: redeploy it from this commit (bash deploy/browserworker/aws.sh up)"; exit 1 ;;
           esac
       - name: Every part this push changed is live
-        # CI deploys planque's code only. The browser worker, the pay task and proxy, the test shop and
-        # planque's configuration are deployed by hand (deploy/browserworker/aws.sh, deploy/pay/aws.sh,
-        # FAKESHOP=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
+        # CI deploys planque's code only. The browser worker, the pay task and proxy, the test shop, the
+        # fake vendor and planque's configuration are deployed by hand (deploy/browserworker/aws.sh,
+        # deploy/pay/aws.sh, FAKESHOP=1 / FAKEVENDOR=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
         # The worker reports its commit, so it must contain the worker's last change; the others don't,
         # so a push that changes them fails here, naming each deploy to run from this commit. Each is
         # read back after.
@@ -156,8 +156,17 @@ jobs:
           live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '.browser_commit // ""')
           mapfile -t wpaths < <(bash tools/parts.sh --paths worker)
           last=$(git log -1 --format=%H HEAD -- "${wpaths[@]}" ':(exclude)*_test.go' ':(exclude)**/testdata/**')
+          if [[ -n "$live" && ! "$live" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::planque's browser worker reports a commit that isn't one"
+            exit 1
+          fi
           if [[ -z "$live" ]]; then
-            echo "browser worker: no commit reported"
+            # A worker that reports no commit can't be checked: red when this push changed it.
+            if grep -q '^worker ' <<<"$parts"; then
+              left+=("worker: reports no commit, so this push's change can't be confirmed live: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
+            else
+              echo "browser worker: no commit reported (this push doesn't change it)"
+            fi
           elif ! git cat-file -e "$live^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$last" "$live"; then
             left+=("worker: live at ${live:0:12}, its last change is ${last:0:12}: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
           else
@@ -167,6 +176,7 @@ jobs:
             case "$part" in
               pay) left+=("pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check") ;;
               fakeshop) left+=("fakeshop: FAKESHOP=1 bash deploy/aws.sh up, with its FAKESHOP_STRIPE_* kept") ;;
+              fakevendor) left+=("fakevendor: FAKEVENDOR=1 bash deploy/aws.sh up, with its FAKEVENDOR_* kept") ;;
               config) left+=("config: bash deploy/aws.sh up (planque's configuration)") ;;
             esac
           done <<<"$parts"

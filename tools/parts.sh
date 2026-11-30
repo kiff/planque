@@ -6,7 +6,13 @@
 #   config     deploy/aws.sh, which sets planque's configuration. Run by hand.
 #   worker     the hosted browser worker (cmd/browserworker, its imports, deploy/browserworker/).
 #   pay        the pay task and its proxy (cmd/paytask, cmd/payproxy, their imports, deploy/pay/).
-#   fakeshop   the test shop (internal/fakes/cmd/fakeshop and its imports).
+#   fakeshop   the test shop (internal/fakes/cmd/fakeshop, its imports, and deploy/aws.sh, which
+#              builds and deploys it with FAKESHOP=1: its role, policy and settings).
+#   fakevendor the fake vendor (internal/fakes/cmd/fakevendor, its imports, and deploy/aws.sh with
+#              FAKEVENDOR=1).
+#
+# internal/fakes/cmd/fakekiff isn't a part: FAKEKIFF=1 can deploy it, but no stand-in KIFF runs from
+# main (the live check uses KIFF itself). Add it here the day one is deployed.
 #
 # A Go part is changed when a file in one of its packages' own directories changes (embedded files
 # included), or go.mod or go.sum. Tests (*_test.go, testdata/) never ship, so they change no part.
@@ -28,12 +34,13 @@ paths() {
 	config) printf '%s\n' deploy/aws.sh ;;
 	worker) pkgdirs ./cmd/browserworker; printf '%s\n' go.mod go.sum deploy/browserworker ;;
 	pay) pkgdirs ./cmd/paytask ./cmd/payproxy; printf '%s\n' go.mod go.sum deploy/pay ;;
-	fakeshop) pkgdirs ./internal/fakes/cmd/fakeshop; printf '%s\n' go.mod go.sum ;;
+	fakeshop) pkgdirs ./internal/fakes/cmd/fakeshop; printf '%s\n' go.mod go.sum deploy/aws.sh ;;
+	fakevendor) pkgdirs ./internal/fakes/cmd/fakevendor; printf '%s\n' go.mod go.sum deploy/aws.sh ;;
 	*) echo "parts.sh: no part $1" >&2; return 2 ;;
 	esac
 }
 
-PARTS=(lambda config worker pay fakeshop)
+PARTS=(lambda config worker pay fakeshop fakevendor)
 
 if [[ "${1:-}" == --paths ]]; then
 	paths "${2:?parts.sh --paths <part>}"
