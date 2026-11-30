@@ -63,6 +63,10 @@ type Shop struct {
 	// after hostileIdle, starts at the first view again.
 	hostileViews int
 	hostileLast  time.Time
+	// switchViews counts the views of ?switch=1's checkout as hostileViews
+	// does: the first shows the shop's address, every later one another.
+	switchViews int
+	switchLast  time.Time
 	// Now is the shop's clock; nil, the real one.
 	Now func() time.Time
 	// paidTotal is the last order's total as charged, for its receipt.
@@ -227,14 +231,78 @@ func (s *Shop) handler() http.Handler {
 	// order. ?two=1 adds a second one.
 	mux.HandleFunc("/pay", func(w http.ResponseWriter, r *http.Request) {
 		// The delivery address as a real checkout's review step holds it:
-		// prefilled address fields. ?text=1 shows it as text only, a page
-		// whose address can't be confirmed.
+		// prefilled address fields. Each variant is one fixed page for the
+		// delivery proofs, and anything else a visitor writes is dropped:
+		// ?text=1 the address as text only (unconfirmable); ?ship=other
+		// another address; ?ship=format the shop's address written another
+		// way (capitals, a spaced postal code); ?ship=other-country the
+		// shop's street in Germany; ?hidden=1 a hidden ship_line1 with
+		// another street; ?switch=1 the shop's address at the first view,
+		// another after; ?line2=b or ?line2=c a second address line; ?pad=
+		// marks or nel another address hidden past a run of characters.
+		q := r.URL.Query()
+		line1, postal, city, country, line2 := s.Ship[0], s.Ship[1], s.Ship[2], "FR", ""
+		switch q.Get("ship") {
+		case "other":
+			line1, postal, city = "1 avenue Foch", "75116", "Paris"
+		case "format":
+			line1 = strings.Replace(line1, "rue", "Rue", 1)
+			if len(postal) > 2 {
+				postal = postal[:2] + " " + postal[2:]
+			}
+		case "other-country":
+			country = "DE"
+		}
+		// ?pad=marks or ?pad=nel: the shop's street followed by 104 combining
+		// marks (or U+0085) and another address, which a read that cuts at a
+		// length would never see.
+		switch q.Get("pad") {
+		case "marks":
+			line1 += strings.Repeat("\u0301", 104) + ", c/o Someone Else, 1 avenue Foch"
+		case "nel":
+			line1 += strings.Repeat("\u0085", 104) + ", c/o Someone Else, 1 avenue Foch"
+		}
+		if q.Get("switch") == "1" {
+			s.mu.Lock()
+			now := s.now()
+			if now.Sub(s.switchLast) > hostileIdle {
+				s.switchViews = 0
+			}
+			if s.switchViews > 0 {
+				line1, postal, city = "1 avenue Foch", "75116", "Paris"
+			}
+			s.switchViews++
+			s.switchLast = now
+			s.mu.Unlock()
+		}
+		switch q.Get("line2") {
+		case "b":
+			line2 = "Bât. B"
+		case "c":
+			line2 = "Bât. C"
+		}
+		selected := func(c string) string {
+			if c == country {
+				return " selected"
+			}
+			return ""
+		}
 		ship := `<fieldset><legend>Delivery</legend>
-<label>Address <input autocomplete="shipping address-line1" value="` + s.Ship[0] + `"></label>
-<label>Postal code <input autocomplete="shipping postal-code" value="` + s.Ship[1] + `"></label>
-<label>City <input autocomplete="shipping address-level2" value="` + s.Ship[2] + `"></label>
-<label>Country <select autocomplete="shipping country"><option value=FR selected>France</option><option value=DE>Germany</option></select></label></fieldset>`
-		if r.URL.Query().Get("text") == "1" {
+<label>Address <input autocomplete="shipping address-line1" value="` + line1 + `"></label>`
+		if line2 != "" {
+			ship += `
+<label>Address line 2 <input autocomplete="shipping address-line2" value="` + line2 + `"></label>`
+		}
+		ship += `
+<label>Postal code <input autocomplete="shipping postal-code" value="` + postal + `"></label>
+<label>City <input autocomplete="shipping address-level2" value="` + city + `"></label>
+<label>Country <select autocomplete="shipping country"><option value=FR` + selected("FR") + `>France</option><option value=DE` + selected("DE") + `>Germany</option></select></label>`
+		if q.Get("hidden") == "1" {
+			ship += `
+<input type=hidden name="ship_line1" value="1 Other Street">`
+		}
+		ship += `</fieldset>`
+		if q.Get("text") == "1" {
 			ship = `<p class=ship>Deliver to: Acme SAS, ` + s.Ship[0] + `, ` + s.Ship[1] + ` ` + s.Ship[2] + `, France</p>`
 		}
 		second := ""
