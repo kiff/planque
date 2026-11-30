@@ -75,10 +75,15 @@ func chromePath(configured string) (string, error) {
 }
 
 // launch starts a Chromium that goes out only through proxy, with a fresh
-// profile directory it deletes on exit.
-func launch(ctx context.Context, path, proxy string, testCerts bool) (*chrome, error) {
-	return launchIn(ctx, path, proxy, testCerts, "", "planque-browser-", nil)
+// profile directory it deletes on exit, its password manager off.
+func launch(ctx context.Context, path, proxy string, testCerts bool, extra ...string) (*chrome, error) {
+	return launchIn(ctx, path, proxy, testCerts, "", "planque-browser-", browsePrefs, extra...)
 }
+
+// browsePrefs are a browse session's preferences: no saved passwords, so
+// the browser never offers to keep what a page's sign-in form was given.
+// (A payment's are payPrefs, stricter.)
+var browsePrefs = []byte(`{"credentials_enable_service":false,"profile":{"password_manager_enabled":false}}`)
 
 // launchIn is launch with the profile under root (empty, the system's
 // temporary directory), its directory named prefix and something random,
@@ -157,6 +162,11 @@ func launchArgs(path, dir, proxy string) []string {
 		"--disable-background-networking", "--disable-component-update", "--disable-default-apps",
 		"--disable-translate", "--metrics-recording-only", "--mute-audio", "--hide-scrollbars",
 		"--window-size=1280,900", "--lang=en-US",
+		// No system keychain or keyring: on a Mac (a local run) the
+		// browser's own store would otherwise ask the login keychain, which
+		// shows its owner a password prompt; on Linux, a desktop keyring.
+		// The profile is thrown away with the session, so nothing needs one.
+		"--use-mock-keychain", "--password-store=basic",
 		"--remote-debugging-pipe",
 		"--user-data-dir=" + dir,
 		"--proxy-server=http://" + proxy,

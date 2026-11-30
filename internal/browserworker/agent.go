@@ -198,8 +198,18 @@ func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
 	return false
 }
 
-// robotsWait bounds a robots.txt fetch (a variable for a test's slow site).
-var robotsWait = 5 * time.Second
+// robotsWait bounds a robots.txt fetch, unless the worker's RobotsWait
+// says otherwise.
+const robotsWait = 5 * time.Second
+
+// robotsWaitFor is the session's bound on a robots.txt fetch: its worker's
+// RobotsWait, else robotsWait.
+func (s *session) robotsWaitFor() time.Duration {
+	if s.owner != nil && s.owner.RobotsWait > 0 {
+		return s.owner.RobotsWait
+	}
+	return robotsWait
+}
 
 // hostRobots is one host's robots.txt and when a page was last opened on
 // it, kept by the worker for every session (planque starts a session per
@@ -219,6 +229,11 @@ type hostRobots struct {
 	// read is when robots.txt was read; zero, not yet.
 	read time.Time
 	last time.Time
+	// gone: the sweep dropped this entry from the worker's map (set with
+	// sem held). A caller that took sem after the sweep goes back to the
+	// map for the host's current entry, so two pages are never spaced on
+	// two entries for one host.
+	gone bool
 }
 
 // robotsKept is how long a host's robots.txt is kept before it's read
@@ -251,6 +266,24 @@ func (s *session) hostFor(host string) *hostRobots {
 	return h
 }
 
+// lockHost takes host's entry's sem, within ctx: false when ctx ran out
+// first. An entry the sweep dropped between hostFor and the lock is let go,
+// and the host's current one taken instead.
+func (s *session) lockHost(ctx context.Context, host string) (*hostRobots, bool) {
+	for {
+		h := s.hostFor(host)
+		select {
+		case h.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, false
+		}
+		if !h.gone {
+			return h, true
+		}
+		<-h.sem
+	}
+}
+
 // What robotsAllow answers: the page may go on, robots.txt refuses it, or
 // the host's spacing didn't come round before the call's time ran out.
 type robotsAnswer int
@@ -268,10 +301,8 @@ const (
 // host's spacing (its crawl-delay, at least the agent's MinGap) has passed
 // since the last page opened there by any session of this worker.
 func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
-	h := s.hostFor(webbotauth.Authority(u.Scheme, u.Host))
-	select {
-	case h.sem <- struct{}{}:
-	case <-ctx.Done():
+	h, ok := s.lockHost(ctx, webbotauth.Authority(u.Scheme, u.Host))
+	if !ok {
 		s.paceWait.Store(1)
 		return robotsBusy
 	}
@@ -338,7 +369,7 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 // answer, means none could be read, and nothing is allowed (RFC 9309
 // 2.3.1.3 and 2.3.1.4). Either is logged.
 func (s *session) fetchRobots(ctx context.Context, u *url.URL) (robotsRules, bool) {
-	ctx, cancel := context.WithTimeout(ctx, robotsWait)
+	ctx, cancel := context.WithTimeout(ctx, s.robotsWaitFor())
 	defer cancel()
 	ru := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/robots.txt"}
 	req, err := http.NewRequestWithContext(ctx, "GET", ru.String(), nil)
@@ -379,11 +410,11 @@ func (s *session) robotsClient() *http.Client {
 	defer s.robotsMu.Unlock()
 	if s.robotsHTTP == nil {
 		via, _ := url.Parse("http://" + s.proxyAddr)
-		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: robotsWait}
+		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: s.robotsWaitFor()}
 		if s.owner != nil && s.owner.AllowLocal {
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests' TLS servers only
 		}
-		s.robotsHTTP = &http.Client{Transport: tr, Timeout: robotsWait, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		s.robotsHTTP = &http.Client{Transport: tr, Timeout: s.robotsWaitFor(), CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("robots.txt redirected too often")
 			}
@@ -415,7 +446,7 @@ func (s *session) agentMost() time.Duration {
 // waited past the call; with no call running (a page's own late request),
 // robots.txt's read plus the longest honoured spacing.
 func (s *session) pauseDeadline() time.Time {
-	d := time.Now().Add(robotsWait + s.agentMost() + 5*time.Second)
+	d := time.Now().Add(s.robotsWaitFor() + s.agentMost() + 5*time.Second)
 	if until := s.callUntil.Load(); until > 0 && time.Unix(0, until).Before(d) {
 		d = time.Unix(0, until)
 	}
@@ -440,6 +471,7 @@ func (l *Local) sweepPace(m map[string]*hostRobots) {
 		}
 		if now.Sub(h.read) > robotsKept && now.Sub(h.last) > robotsKept {
 			delete(m, host)
+			h.gone = true
 		}
 		<-h.sem
 	}

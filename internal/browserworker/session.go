@@ -53,6 +53,9 @@ type Options struct {
 	// Agent, when set, signs each session's requests and says who the
 	// browser is (agent.go); nil, nothing is signed.
 	Agent *Agent
+	// RobotsWait bounds a robots.txt fetch; zero, 5 seconds (robotsWait).
+	// A test of a slow site widens it.
+	RobotsWait time.Duration
 }
 
 // Local is the worker in-process: planque's browser.Worker for tests, and
@@ -171,7 +174,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		ua = l.Agent.userAgent(own)
 		extra = append(extra, "--user-agent="+ua)
 	}
-	c, err := launchIn(context.Background(), path, addr, l.AllowLocal, "", "planque-browser-", nil, extra...)
+	c, err := launch(context.Background(), path, addr, l.AllowLocal, extra...)
 	if err != nil {
 		p.Close()
 		l.forget(id)
