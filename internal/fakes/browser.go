@@ -127,6 +127,13 @@ func (b *Browser) ReadOf(u string) string {
 	return browser.Read(p)
 }
 
+// PageOf is the page the shop serves at u, as a session opens it: a test
+// re-renders another address with it (Pages).
+func (b *Browser) PageOf(u string) browser.Page {
+	p, _ := b.page(u)
+	return p
+}
+
 func (b *Browser) page(u string) (browser.Page, bool) {
 	if p, ok := b.Pages[u]; ok {
 		return p, true
