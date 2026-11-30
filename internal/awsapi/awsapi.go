@@ -32,7 +32,7 @@ type Credentials struct {
 func FromEnv() (Credentials, error) {
 	c := Credentials{os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), os.Getenv("AWS_SESSION_TOKEN")}
 	if c.AccessKey == "" || c.SecretKey == "" {
-		return c, errors.New("awsapi: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set")
+		return c, errors.New("awsapi: no AWS credentials in the environment (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set)")
 	}
 	return c, nil
 }

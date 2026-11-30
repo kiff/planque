@@ -198,8 +198,8 @@ func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
 	return false
 }
 
-// robotsWait bounds a robots.txt fetch.
-const robotsWait = 5 * time.Second
+// robotsWait bounds a robots.txt fetch (a variable for a test's slow site).
+var robotsWait = 5 * time.Second
 
 // hostRobots is one host's robots.txt and when a page was last opened on
 // it, kept by the worker for every session (planque starts a session per

@@ -24,6 +24,10 @@ type downloads struct {
 	dir   string
 	items map[string]*download
 	order []string
+	// handed are the downloads already handed over: a late event for one
+	// (a canceled file's last progress) never makes it again, where the
+	// next ask would hand it over a second time, under the next step.
+	handed map[string]bool
 	// stepAt is when the session's last step ran, zero once Downloads has
 	// answered after it: a download a step started may not have been heard
 	// of yet.
@@ -47,8 +51,12 @@ type download struct {
 	tooLarge bool
 }
 
-// item is the download guid, made when first heard of. Under mu.
+// item is the download guid, made when first heard of, or nil when it was
+// handed over already. Under mu.
 func (d *downloads) item(guid string) *download {
+	if d.handed[guid] {
+		return nil
+	}
 	it := d.items[guid]
 	if it == nil {
 		it = &download{state: "inProgress"}
@@ -57,6 +65,9 @@ func (d *downloads) item(guid string) *download {
 	}
 	return it
 }
+
+// maxHanded bounds the handed-over guids kept (a full set starts again).
+const maxHanded = 1024
 
 // downloadWait bounds how long Downloads waits for a file still arriving.
 var downloadWait = 5 * time.Second
@@ -96,7 +107,9 @@ func (s *session) followDownload(m cdpMessage) {
 			return
 		}
 		s.dl.mu.Lock()
-		s.dl.item(p.GUID).name = p.SuggestedFilename
+		if d := s.dl.item(p.GUID); d != nil {
+			d.name = p.SuggestedFilename
+		}
 		s.dl.mu.Unlock()
 	case "Browser.downloadProgress":
 		var p struct {
@@ -113,6 +126,10 @@ func (s *session) followDownload(m cdpMessage) {
 		// come in any order: an item is made by whichever comes first, and
 		// an ended one never goes back to arriving.
 		d := s.dl.item(p.GUID)
+		if d == nil {
+			s.dl.mu.Unlock()
+			return
+		}
 		if d.state == "inProgress" {
 			d.state = p.State
 		}
@@ -169,6 +186,10 @@ func (s *session) Downloads(ctx context.Context) ([]browser.Download, error) {
 		out = append(out, takeDownload(d, path))
 		_ = os.Remove(path)
 		delete(s.dl.items, guid)
+		if s.dl.handed == nil || len(s.dl.handed) >= maxHanded {
+			s.dl.handed = map[string]bool{}
+		}
+		s.dl.handed[guid] = true
 	}
 	s.dl.order = nil
 	return out, nil
