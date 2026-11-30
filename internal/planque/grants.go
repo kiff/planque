@@ -4289,8 +4289,6 @@ func signInEnded(g *Grant, held bool) string {
 	return ""
 }
 
-// vendorName is the vendor as the owner reads it: its own name, else the
-// host of its server.
 // serverOf names where a grant's tools are, in words people and agents read (record lines, refusals, results): a
 // browser grant's sites ("Websites" with none), never its worker's host, an address of planque's own infrastructure;
 // any other grant's server host.
@@ -4301,6 +4299,8 @@ func serverOf(g *Grant) string {
 	return hostOf(g.Request.Server)
 }
 
+// vendorName is the vendor as the owner reads it: its own name, else the
+// host of its server.
 func vendorName(g *Grant) string {
 	// A browser grant is called by its sites ("Websites" with none), never its
 	// worker's host: an address of planque's own infrastructure means nothing
