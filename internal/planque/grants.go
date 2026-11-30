@@ -572,9 +572,18 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, stripeOnlyByTestKey)
 			return
 		}
+		if onHost(server, qontoHost) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		meta, err = s.OAuth.Discover(r.Context(), server)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
+			return
+		}
+		// A server whose sign-in is Qonto's (its resource on Qonto's host), whatever its own address.
+		if onHost(meta.Resource, qontoHost) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
 			return
 		}
 		if sameServer(server, stripeServer) {
@@ -2357,6 +2366,11 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
+	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
+		writeQontoUnavailable(w)
 		return
 	}
 	lang, text, ok := g.signed(req.Digest)

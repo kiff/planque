@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -133,4 +134,22 @@ func (s *Server) revokeTokenPair(ctx context.Context, g *Grant, tok oauth.Token)
 			_ = s.revokeToken(ctx, g, t.tok, t.hint)
 		}
 	}
+}
+
+// qontoUnavailable: Qonto isn't available to this account. At launch it's the
+// owner's only (QontoTenants): any other account neither connects it (no
+// catalog entry, no grant asked by its server or sign-in, no approval, so no
+// sign-in starts and no token is kept) nor has a call sent on a Qonto
+// connection it already has, whatever it reads and whoever started it.
+func (s *Server) qontoUnavailable(tenant string) bool {
+	return !s.QontoAllAccounts && !s.QontoTenants[tenant]
+}
+
+// isQontoGrant: a grant whose server or sign-in is Qonto's.
+func isQontoGrant(g *Grant) bool {
+	return onHost(g.Request.Server, qontoHost) || onHost(g.Vendor.Resource, qontoHost)
+}
+
+func writeQontoUnavailable(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]string{"code": CodeQontoUnavailable, "error": "Qonto isn't available for this account yet"})
 }

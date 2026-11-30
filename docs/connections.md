@@ -59,7 +59,23 @@ that approve or decline a request at the bank (`approve_request`,
 `decline_request`) are never served, on any account, the whole live list
 included: approving at the bank is the account holder's own act, under the
 bank's own authentication. tafs prepares a transfer or card request, and
-Qonto's own approval finishes it.
+Qonto's own approval finishes it. Nor is Qonto's `create_payment_link`, a
+way to be paid, until its flow is mapped and cleared.
+
+**The owner's only, at launch.** Qonto is available only to the accounts
+`PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other
+account:
+- the catalog doesn't offer it;
+- a grant asked for by its entry, its server or a sign-in on its host is
+  refused with 403 `qonto_unavailable` ("not available yet") before planque
+  reaches Qonto, so no sign-in starts and no token is kept;
+- a Qonto grant asked for before can't be approved;
+- a call on a Qonto connection the account already has is refused with
+  `qonto_unavailable`, with nothing sent. KIFF's permit doesn't say whether
+  a run was scheduled, so every call is held the same.
+
+Connections and their tokens are kept. `PLANQUE_QONTO_ALL_ACCOUNTS=on`
+opens Qonto to every account, and is set only on the owner's yes.
 
 **What was granted.** A vendor's token answer may name the scope it granted.
 planque keeps those names (never the token) on the grant, as

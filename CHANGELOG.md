@@ -5,6 +5,14 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Qonto is the owner's only, at launch.** Until counsel clears reading a customer's bank account, Qonto is available only to the accounts `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other account:
+  - the catalog doesn't offer Qonto;
+  - a grant asked for by Qonto's entry, its server or a sign-in on Qonto's host is refused with 403 `qonto_unavailable` ("not available yet") before planque reaches Qonto, so no sign-in starts and no token is kept;
+  - a Qonto grant asked for before can't be approved (403 `qonto_unavailable`);
+  - every call on a Qonto connection the account already has is refused with `qonto_unavailable`, and nothing is sent, read or write. KIFF's permit doesn't say whether a run was scheduled, so every call is held the same.
+  - **Qonto's `create_payment_link` is never served, on any account** (the whole live list included), beside the bank's own approvals, until its flow is mapped and cleared. A transfer or card *request* stays a request, which an authorised member approves in Qonto.
+  - **Compatibility:** the owner's account is unaffected. `PLANQUE_QONTO_ALL_ACCOUNTS=on` opens Qonto to every account, set only on the owner's yes. The connections stay as they are, with their tokens: nothing is revoked, so opening it brings them back.
+
 - **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
   - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
   - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.
