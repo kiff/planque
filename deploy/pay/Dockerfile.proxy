@@ -10,9 +10,9 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
- && useradd --uid 10001 proxy
+ && useradd --uid 10001 payproxy
 COPY --from=build /out/payproxy /usr/local/bin/payproxy
-USER proxy
+USER payproxy
 ENV PAYPROXY_LISTEN=:3128
 EXPOSE 3128
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/payproxy"]
