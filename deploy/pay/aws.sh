@@ -295,7 +295,7 @@ firewall() {
   group=$(aws route53resolver list-firewall-rule-groups --query "FirewallRuleGroups[?Name=='$P'].Id|[0]" 2>/dev/null || true)
   [[ "$allow" == None ]] && allow=""; [[ "$block" == None ]] && block=""; [[ "$group" == None ]] && group=""
   if [[ -n "$group" ]]; then have "DNS Firewall rule group $P (its allow list replaced with: $names)"; fi
-  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names; NXDOMAIN for everything else"; then return 0; fi
+  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names (and the names they redirect to); NXDOMAIN for everything else"; then return 0; fi
   [[ -n "$allow" ]] || allow=$(aws route53resolver create-firewall-domain-list --name "$P-allow" --creator-request-id "$P-allow-$(date +%s)" --query FirewallDomainList.Id)
   # shellcheck disable=SC2086
   aws route53resolver update-firewall-domains --firewall-domain-list-id "$allow" --operation REPLACE --domains $names >/dev/null
@@ -306,10 +306,16 @@ firewall() {
   if [[ -z "$group" ]]; then
     group=$(aws route53resolver create-firewall-rule-group --name "$P" --creator-request-id "$P-$(date +%s)" --query FirewallRuleGroup.Id)
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
-      --priority 100 --action ALLOW --name allow --creator-request-id "$P-r1-$(date +%s)" >/dev/null
+      --priority 100 --action ALLOW --name allow --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN \
+      --creator-request-id "$P-r1-$(date +%s)" >/dev/null
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$block" \
       --priority 200 --action BLOCK --block-response NXDOMAIN --name everything-else --creator-request-id "$P-r2-$(date +%s)" >/dev/null
   fi
+  # An allowed name's CNAME chain (the layer bucket's s3-r-w, Stripe's and the
+  # sites' CDNs) is resolved under that name's allow; anything not reached
+  # through an allowed name still hits the block rule.
+  aws route53resolver update-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
+    --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN >/dev/null
   local assoc; assoc=$(aws route53resolver list-firewall-rule-group-associations --vpc-id "$VPC" --firewall-rule-group-id "$group" \
     --query 'FirewallRuleGroupAssociations[0].Id' 2>/dev/null || true)
   if [[ -z "$assoc" || "$assoc" == None ]]; then
