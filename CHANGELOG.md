@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The test shop's address opens on a home page.** Its root answered 404, so a visitor given only the shop's address (as a browser taf is) found no way to the checkout. `/` now shows the shop's name, what it sells and one link, to the plain pay checkout (`/pay`). The hostile checkouts stay unlinked, reached only by their own address. Every other path the deployed shop doesn't serve still answers 404.
 - **A browser grant is called by its sites, never its worker's address.** A listing overwrote a browser grant's name with its worker server's empty name, so the grant read as the worker's function address on the owner's approval. It's now called by its sites ("Websites" with none) wherever it's named, existing grants included.
 - **The hosted browser asks for no system keychain and saves no passwords.** Chromium runs with `--use-mock-keychain` and `--password-store=basic`: on a Mac its own store would otherwise ask the login keychain, which shows a password prompt to whoever is at it. A browse session's profile starts with the password manager off.
   - A call that found a site's spacing entry just before the hourly sweep dropped it now takes the site's current entry, so two pages on one site are never spaced on two entries.

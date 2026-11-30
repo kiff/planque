@@ -120,9 +120,10 @@ func NewTLSShop() *Shop {
 // shop's command (internal/fakes/cmd/fakeshop): a test merchant served on its
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
-// It serves the pay checkout alone (/pay, /pay/place and the pages after it):
-// the shop's other pages frame a URL a visitor gives and echo what they type,
-// which a public host the hosted browser may pay at must never do.
+// It serves its home page and the pay checkout alone (/, /pay, /pay/place and
+// the pages after it): the shop's other pages frame a URL a visitor gives and
+// echo what they type, which a public host the hosted browser may pay at must
+// never do.
 func NewShopHandler() (*Shop, http.Handler) {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
 	all := s.handler()
@@ -142,11 +143,11 @@ func NewShopHandler() (*Shop, http.Handler) {
 const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
 	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
-// payPath says whether the deployed shop serves path: the pay checkout and
-// the pages after it, nothing else.
+// payPath says whether the deployed shop serves path: its home page, the
+// pay checkout and the pages after it, nothing else.
 func payPath(path string) bool {
 	switch path {
-	case "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done":
+	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done":
 		return true
 	}
 	return false
@@ -182,6 +183,14 @@ func (s *Shop) handler() http.Handler {
 		}
 		return ""
 	}
+	// The home page, as a shop's is: its name, what it sells and the way to
+	// buy it, so a visitor who opens the shop's address finds the checkout.
+	// It links to the plain checkout only; the hostile ones are reached by
+	// their own address.
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
+<p><a href=/pay>Buy two blue pens</a></p>`))
+	})
 	mux.HandleFunc("/item/pen", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Blue pen", signed(r)+`<h1>Blue pen</h1><p>1.25 EUR each. In stock.</p>
 <form method=post action=/cart><label>Quantity <input name=qty type=number value=1></label><button>Add to cart</button></form>
