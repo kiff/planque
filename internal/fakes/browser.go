@@ -58,6 +58,12 @@ type Browser struct {
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
 	Inputs []browser.Input
+	// Tree, when set, makes the worker one with the structured read
+	// (browser.TreeContract): a read answers Tree, a find Matches, and a
+	// view act ViewAnswer. TreeAsked and Views keep what was asked, in order.
+	Tree, Matches, ViewAnswer json.RawMessage
+	TreeAsked                 []browser.TreeRequest
+	Views                     []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
 	// handed back: a test interleaves another act there (the owner's Done
 	// while a call is still running).
@@ -184,6 +190,8 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
+	case b.Tree != nil:
+		return browser.TreeContract, nil
 	}
 	return browser.Contract, nil
 }
@@ -466,4 +474,30 @@ func (b *Browser) Health(_ context.Context, check browser.HealthCheck) (browser.
 		rotated = string(check.State)
 	}
 	return browser.HealthResult{Verdict: browser.HealthSignedIn, State: []byte(rotated)}, nil
+}
+
+// ReadPage answers the structured read the fake was given (Browser.Tree,
+// or Matches for a find), and keeps what was asked.
+func (s *browserSession) ReadPage(_ context.Context, r browser.TreeRequest) (json.RawMessage, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if !s.opened {
+		return nil, errors.New("no page is open")
+	}
+	s.b.TreeAsked = append(s.b.TreeAsked, r)
+	if r.Query != "" {
+		return s.b.Matches, nil
+	}
+	return s.b.Tree, nil
+}
+
+// View takes a view act: it keeps it and answers Browser.ViewAnswer.
+func (s *browserSession) View(_ context.Context, v browser.ViewRequest) (json.RawMessage, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if !s.opened {
+		return nil, errors.New("no page is open")
+	}
+	s.b.Views = append(s.b.Views, v)
+	return s.b.ViewAnswer, nil
 }

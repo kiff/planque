@@ -8,6 +8,8 @@ package browserworker
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiff/planque/internal/egress"
@@ -31,6 +34,16 @@ import (
 type Proxy struct {
 	// Sites are the only hosts (and subdomains) reached; nil, any public site.
 	Sites []string
+	// hold: a view act runs on the session, and no new connection opens
+	// (Hold). A WebSocket's handshake always takes a connection of its own,
+	// so none reaches a site meanwhile, from the page or any worker.
+	hold atomic.Bool
+	// held counts the connections refused since the hold began.
+	held atomic.Int32
+	// own is the worker's own mark on a CONNECT (its robots.txt reads), which
+	// the hold lets through: a random value per proxy, set at Start, that the
+	// browser can't send (it writes no CONNECT headers of its own).
+	own string
 	// Resolve looks a host up; nil, the system resolver. Tests give one.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// AllowLocal lets tests reach a shop on loopback, over plain http too.
@@ -85,6 +98,12 @@ func (p *Proxy) Start() (addr string, err error) {
 	if err != nil {
 		return "", err
 	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		p.ln.Close()
+		return "", err
+	}
+	p.own = hex.EncodeToString(b[:])
 	go func() {
 		for {
 			c, err := p.ln.Accept()
@@ -130,6 +149,12 @@ func (p *Proxy) serve(c net.Conn) {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
+	if p.hold.Load() && (p.own == "" || req.Header.Get(ownHeader) != p.own) {
+		p.held.Add(1)
+		p.log().Info("egress held", slog.String("host", req.Host), slog.String("why", "a view act runs"))
+		p.refuse(c, http.StatusForbidden, "no new connection while a view act runs")
+		return
+	}
 	sites := p.Sites
 	if p.SitesFor != nil {
 		from, err := netip.ParseAddrPort(c.RemoteAddr().String())
@@ -344,3 +369,22 @@ func (p *Proxy) plainLocal(c net.Conn, req *http.Request) {
 	defer res.Body.Close()
 	_ = res.Write(c)
 }
+
+// Hold stops (on) or lets again (off) new connections through the proxy,
+// while a view act runs.
+func (p *Proxy) Hold(on bool) {
+	if on {
+		p.held.Store(0)
+	}
+	p.hold.Store(on)
+}
+
+// Held is how many new connections were refused since the hold began.
+func (p *Proxy) Held() int32 { return p.held.Load() }
+
+// ownHeader carries the worker's own mark on a CONNECT (Own).
+const ownHeader = "X-Worker-Own"
+
+// Own is the header the worker's own requests through this proxy carry on
+// their CONNECT, so a view act's hold doesn't refuse them.
+func (p *Proxy) Own() http.Header { return http.Header{ownHeader: {p.own}} }
