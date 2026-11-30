@@ -766,3 +766,87 @@ func TestAnApprovedCasesPayRunsOnItsInvocationsDescribe(t *testing.T) {
 		t.Fatalf("the approved case's pay: op %s, started %v, %v", op, runner.ids, out)
 	}
 }
+
+// A case's pay refused for good before planque-pay started leaves its
+// single-use card unused: planque cancels it at once and its records say why
+// (30 Nov, a test purchase: an approved case's pay was refused, and its card
+// stayed active past its window until canceled by hand). Canceled once only.
+// A refusal of another account's lease never reaches that account's card.
+func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	s := payServer(&now)
+	s.Pay = &countRunner{}
+	f := &cardStripe{cards: map[string]map[string]any{}, on: map[string]string{}}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	cl, err := issuing.New("rk_test_cards", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Base, cl.HTTP = srv.URL, srv.Client()
+	s.Issuing = cl
+	keepCard := func(id, tenant, caseID string) {
+		f.mu.Lock()
+		f.cards[id] = map[string]any{"id": id, "status": "active", "last4": "0005", "metadata": map[string]string{}}
+		f.on[id] = ""
+		f.mu.Unlock()
+		card := issuedCard{Card: id, Tenant: tenant, Case: caseID, Version: 1, Ends: now.Add(15 * time.Minute), Made: now}
+		for _, sk := range []string{skIssuedCard(id), skCaseCard(tenant, caseID, 1)} {
+			if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	keepCard("ic_1", "t1", "pc_1")
+	keepCard("ic_2", "t2", "pc_2")
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	lease := payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example"}
+	args := func(l payjob.Lease) browserArgs {
+		return browserArgs{URL: u, Purchase: &purchaseArg{Lease: l, Checkout: co, CardID: "ic_1"}}
+	}
+	approved := permit.Permit{Op: "tc-1:pay", Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	undescribed := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+
+	// Another account's lease on this grant: refused, and t2's card stays.
+	other := lease
+	other.Tenant, other.Case = "t2", "pc_2"
+	if op, _ := s.browsePay(ctx, g, approved, args(other), undescribed, 1); op != OpNotSent || f.status("ic_2") != "active" {
+		t.Fatalf("another account's lease: op %s, t2's card %s", op, f.status("ic_2"))
+	}
+	// The case's pay, never described for this read: refused, and its card canceled with why.
+	if op, _ := s.browsePay(ctx, g, approved, args(lease), undescribed, 1); op != OpNotSent || f.status("ic_1") != "canceled" {
+		t.Fatalf("an undescribed case pay: op %s, card %s", op, f.status("ic_1"))
+	}
+	for _, sk := range []string{skIssuedCard("ic_1"), skCaseCard("t1", "pc_1", 1)} {
+		var rec issuedCard
+		if _, err := getDoc(ctx, s.KV, pkIssuing, sk, &rec); err != nil || rec.Ended != cardEndedRefused || !rec.EndedAt.Equal(now) {
+			t.Fatalf("%s: %+v, %v", sk, rec, err)
+		}
+	}
+	// Sent again: nothing more goes to Stripe for that card.
+	f.mu.Lock()
+	calls := len(f.calls)
+	f.mu.Unlock()
+	if op, _ := s.browsePay(ctx, g, approved, args(lease), undescribed, 1); op != OpNotSent || len(f.calls) != calls {
+		t.Fatalf("again: op %s, Stripe calls %d → %d", op, calls, len(f.calls))
+	}
+}
+
+// Only a refusal no retry of the same call gets past ends the case's card: a
+// busy or down browser, a record unread, an answer with no code, keep it.
+func TestOnlyAFinalRefusalEndsACasesCard(t *testing.T) {
+	for code, want := range map[string]bool{
+		browser.CodeCheckoutChanged: true, browser.CodePayNotApproved: true, CodePayOff: true, CodeBadArguments: true,
+		browser.CodeBrowserBusy: false, browser.CodeBrowserDown: false, CodeRecordUnavailable: false, browser.CodeOutcomeUnknown: false, "": false,
+	} {
+		if got := finalCaseRefusal(browserRefusal(code, "x", false)); got != want {
+			t.Errorf("%q: %v, want %v", code, got, want)
+		}
+	}
+	if finalCaseRefusal(toolResult("Not sent: the permit expired before the call could be sent.", true)) {
+		t.Error("an expired permit's answer ended the card")
+	}
+}

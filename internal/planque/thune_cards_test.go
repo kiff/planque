@@ -212,10 +212,18 @@ func TestTheSweepCancelsCardsPastTheirCaseAndCardsWithNoRecord(t *testing.T) {
 	if f.status("ic_stray") != "canceled" || f.status(running.ID) != "active" {
 		t.Fatalf("stray %s, running %s", f.status("ic_stray"), f.status(running.ID))
 	}
-	// After its case ends, the running card goes too.
+	// After its case ends, the running card goes too, on the cards' own
+	// sweep (every 5 minutes), and its records say why.
 	e.s.Now = func() time.Time { return time.Now().Add(11 * time.Minute) }
-	if n, err := e.s.sweepCards(ctx); err != nil || n != 1 || f.status(running.ID) != "canceled" {
-		t.Fatalf("after the case: swept %d, %v, status %s", n, err, f.status(running.ID))
+	if st, out := e.do("POST", "/v1/sweep/cards", nil, nil, ""); st != 200 || out["canceled"] != float64(1) || f.status(running.ID) != "canceled" {
+		t.Fatalf("after the case: %d %v, status %s", st, out, f.status(running.ID))
+	}
+	var rec issuedCard
+	if _, err := getDoc(ctx, e.kv, pkIssuing, skIssuedCard(running.ID), &rec); err != nil || rec.Ended != cardEndedWindow || rec.EndedAt.IsZero() {
+		t.Fatalf("its record: %+v, %v", rec, err)
+	}
+	if n, err := e.s.sweepCards(ctx); err != nil || n != 0 {
+		t.Fatalf("swept again: %d, %v", n, err)
 	}
 }
 

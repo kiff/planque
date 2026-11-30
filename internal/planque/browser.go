@@ -1255,11 +1255,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// replaced) clicks nothing. A checkout marked unknown is never described,
 	// and is refused as unknown below. The amount it clicks on is the one KIFF's
 	// permit pins as approved (approvedTotal).
+	if a.Purchase != nil {
+		return s.casePay(ctx, g, p, a, rec, ver)
+	}
 	if !s.payDescribed(rec, p, a) && rec.UnknownAt.IsZero() {
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
-	}
-	if a.Purchase != nil {
-		return s.purchasePay(ctx, g, p, a, rec, ver)
 	}
 	// A pay runs only on its owner's approval, whatever a Card's room: KIFF
 	// holds every browse_pay call (its profile's ask_each_call), and a

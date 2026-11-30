@@ -5,6 +5,11 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A purchase's unused card ends with its case.** A case's single-use card used to stay active after its window until the hourly sweep, or until someone canceled it by hand. Now:
+  - **When a case's pay is refused for good** before planque-pay starts (the checkout changed or was never described, no approval, planque-pay off, a call that isn't the case's, a card past its window), its card is canceled at once. A refusal a retry of the same call can get past (the browser busy or down, a record unread, an expired permit) keeps the card for the case's window.
+  - **At the window's end,** the purchase cards' own sweep (`POST /v1/sweep/cards`, every 5 minutes, `deploy/aws.sh`) cancels the card within minutes. It also revokes tokens past their case.
+  - **The card's records keep when and why it was canceled** (`ended_at`, `ended`: `pay_refused`, `window_passed`, `pay_not_started`). A card is canceled once only.
+  - The new schedule takes effect at the next `deploy/aws.sh up`.
 - **An approved purchase's pay finds its describe.** A held purchase that the owner approved ran its pay under KIFF's op for the case (`<lease holder>:pay`), and planque looked up the pay's describe under that op. The describe was kept under the invocation the gateway described it for, which is the lease holder. So every held then approved purchase was refused `checkout_changed` before planque-pay, and nothing was paid. A case's pay now needs the describe kept under its lease holder, for exactly that permit's op (`<holder>:pay`), unexpired, of exactly the case's total. A plain pay keeps its own op, as before.
 - **planque is built against KIFF's connection contract.** `go.mod` requires `github.com/kiff/cloud/contract` at KIFF's live commit, so KIFF's registration rules come from KIFF's own module, never a copy.
   - **The fake KIFF keeps no rules of its own:** its registration reads the request as KIFF does (an unknown field refused) and runs the module's `contract.Check` against the tool the relay lists. So every planque test that connects anything meets KIFF's real rules: the hosted `browse_pay` declared with a unit and no amount argument (fixed earlier today) is now refused in planque's own tests, as KIFF refused it in production. Its copied unit rule is gone.

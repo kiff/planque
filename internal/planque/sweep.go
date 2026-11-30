@@ -278,6 +278,27 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"ended": n})
 }
 
+// sweepCardsSoon is the purchase cards' own sweep, on a schedule of its own
+// (every 5 minutes, deploy/aws.sh): a case's unused card is canceled within
+// minutes of its window, not at the next hourly sweep (30 Nov, a test
+// purchase: an unused card stayed active past its window). Anyone may call
+// it: like the hourly sweep, it only cancels what is past its case or has no
+// record, and revokes tokens past theirs.
+func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
+	canceled, err := s.sweepCards(r.Context())
+	if err != nil {
+		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
+	}
+	revoked, terr := s.sweepTokens(r.Context())
+	if terr != nil {
+		s.log().WarnContext(r.Context(), "sweep: purchase tokens not all revoked", slog.String("err", terr.Error()))
+	}
+	if canceled > 0 || revoked > 0 {
+		s.log().InfoContext(r.Context(), "sweep: purchase cards and tokens ended", slog.Int("canceled", canceled), slog.Int("revoked", revoked))
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"canceled": canceled, "revoked": revoked})
+}
+
 // sweepAnswersOnce runs only the one-time clean-up of the answers kept
 // before answerTTL (CleanStoredAnswers), at its own pace and budget: a
 // schedule can call it more often than the hourly sweep until it logs
