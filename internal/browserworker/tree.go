@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -45,6 +46,8 @@ type treeState struct {
 	viewing atomic.Bool
 	sent    atomic.Bool
 	offSite atomic.Bool
+	// sockets watches the session's new WebSockets, once per session.
+	sockets sync.Once
 }
 
 // treeContext is the isolated world for the main frame's current document,
@@ -151,8 +154,8 @@ func (s *session) ReadPage(ctx context.Context, r browser.TreeRequest) (json.Raw
 
 // View runs a view act on the open page, fenced: while it runs, every send
 // (a request that isn't a GET or HEAD) is failed, and one to the session's
-// sites or a payment host fails the act (sent_data); a new WebSocket is
-// refused. It answers with the read after it, saying whether the address
+// sites or a payment host fails the act (sent_data), and so does a new
+// WebSocket, which no pause sees. It answers with the read after it, saying whether the address
 // changed (in_address).
 func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMessage, error) {
 	if s.closed {
@@ -171,11 +174,11 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	s.tree.sent.Store(false)
 	s.tree.offSite.Store(false)
 	s.tree.viewing.Store(true)
-	_ = s.c.call(ctx, s.sid, "Network.setBlockedURLs", map[string]any{"urls": []string{"ws://*", "wss://*"}}, nil)
-	defer func() {
-		_ = s.c.call(context.WithoutCancel(ctx), s.sid, "Network.setBlockedURLs", map[string]any{"urls": []string{}}, nil)
-		s.tree.viewing.Store(false)
-	}()
+	// A WebSocket isn't a request the pause sees, and Chrome's blocked URLs
+	// don't stop its handshake: a new one while the act runs fails the act
+	// as a send (sent_data), whatever it carries.
+	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
+	defer s.tree.viewing.Store(false)
 	s.clearAgentRefusal()
 	opts := map[string]any{"sites": s.sites, "kind": v.Kind}
 	if v.Choose != "" {
@@ -323,4 +326,12 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// watchSockets marks the view act running on this session as a send when
+// its page opens a WebSocket meanwhile.
+func (s *session) watchSockets(m cdpMessage) {
+	if m.Method == "Network.webSocketCreated" && m.SessionID == s.sid && s.tree.viewing.Load() {
+		s.tree.sent.Store(true)
+	}
 }

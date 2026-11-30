@@ -23,6 +23,7 @@ type viewRig struct {
 	worker      atomic.Value // the case's service worker script, at /sw.js
 	shopSends   atomic.Int32
 	otherVisits atomic.Int32
+	wsTries     atomic.Int32 // WebSocket handshakes that reached the shop
 }
 
 func newViewRig(t *testing.T) *viewRig {
@@ -34,6 +35,11 @@ func newViewRig(t *testing.T) *viewRig {
 	shop := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, q *http.Request) {
 		if q.Method != http.MethodGet && q.Method != http.MethodHead {
 			r.shopSends.Add(1)
+		}
+		if strings.EqualFold(q.Header.Get("Upgrade"), "websocket") {
+			r.wsTries.Add(1)
+			http.Error(rw, "no", http.StatusForbidden)
+			return
 		}
 		switch q.URL.Path {
 		case "/tv":
@@ -201,5 +207,30 @@ func TestAHostedPageRegistersNoServiceWorker(t *testing.T) {
 		if !strings.HasPrefix(ev.Result.Value, "refused") {
 			t.Errorf("%s: %q", expr, ev.Result.Value)
 		}
+	}
+}
+
+// A page whose handler opens a WebSocket during a view act fails the act
+// as a send (sent_data): a WebSocket isn't a request the session's pause
+// sees, and Chrome's blocked URLs don't stop its handshake, so the worker
+// watches for one. A socket opened outside an act is no view act's.
+func TestAViewActThatOpensAWebSocketIsASend(t *testing.T) {
+	r := newViewRig(t)
+	html := `<ul><li><span>Pens</span></li></ul>` +
+		`<button id="t" type="button" onclick="window.__ws = new WebSocket('wss://shop.example/ws'); document.body.dataset.ws = 'opened'">Show more</button>`
+	out := r.act(t, html, "#t", "")
+	if out["error"] != browser.CodeSentData {
+		t.Fatalf("a view act that opened a WebSocket answered %v, want %s", out, browser.CodeSentData)
+	}
+	ctx := context.Background()
+	id, _ := r.sess.treeContext(ctx)
+	opened, _ := r.sess.treeEval(ctx, id, `document.body.dataset.ws || ""`)
+	if string(opened) != `"opened"` {
+		t.Fatalf("the handler didn't run: %s", opened)
+	}
+	// The same button, with a handler that opens nothing, runs.
+	out = r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="document.body.dataset.more = '1'">Show more</button>`, "#t", "")
+	if out["error"] != nil {
+		t.Fatalf("a view act with no socket: %v", out)
 	}
 }
