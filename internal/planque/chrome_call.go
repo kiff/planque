@@ -215,6 +215,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the extension reads one (0.2.27):
 		// an open answers all the same when it doesn't.
+		s.dropTree(ctx, g)
 		if sess.readsTrees() {
 			if tp, err := sess.readPage(ctx, "", "", "", 0); err == nil {
 				s.keepTree(ctx, g, tp)
@@ -279,6 +280,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		state, res := s.browseHand(ctx, g, sess, a, page, latest)
 		return state, fenceResult(res, tag)
 	case browseAct:
+		s.dropTree(ctx, g)
 		state, res := s.browseAct(ctx, g, p, sess, a, page)
 		after, ok := answerPage(res)
 		if ok {

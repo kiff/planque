@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -207,5 +208,35 @@ func TestTheOwnersWordsNameFindAndViewActs(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the owner's text lacks %q:\n%s", want, text)
 		}
+	}
+}
+
+// An act, or an open with no tree, forgets the latest tree read: a view act
+// after either is planned from a new read (page_changed before anything
+// opens).
+func TestAnActOrAnOpenWithNoTreeForgetsTheLatestRead(t *testing.T) {
+	e, g := treeEnv(t)
+	if out, sc := e.call(g, browseRead, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("read: %s", out)
+	}
+	tree := e.b.Tree
+	e.b.Tree = json.RawMessage(`{"error":"page_unresponsive"}`)
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" || strings.Contains(out, `"tree"`) {
+		t.Fatalf("open with no tree: %s", out)
+	}
+	e.b.Tree = tree
+	sessions := e.b.Sessions
+	if _, sc := e.call(g, browseView, map[string]any{"url": fakes.ShopItem, "read": "rd_1", "ref": "e2", "kind": "link"}); code(sc) != browser.CodePageChanged || e.b.Sessions != sessions {
+		t.Fatalf("a view after an open with no tree: %v (sessions %d → %d)", sc, sessions, e.b.Sessions)
+	}
+	if out, sc := e.call(g, browseRead, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("read again: %s", out)
+	}
+	if k, err := e.s.latestTree(context.Background(), g); err != nil || k == nil {
+		t.Fatalf("no kept read: %v", err)
+	}
+	e.call(g, browseAct, map[string]any{"url": fakes.ShopItem, "steps": []map[string]any{}})
+	if k, _ := e.s.latestTree(context.Background(), g); k != nil {
+		t.Fatalf("an act kept the read: %+v", k.ReadID)
 	}
 }

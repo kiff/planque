@@ -854,6 +854,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		if tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{}); err == nil {
 			s.keepTree(ctx, g, tp)
 			v["tree"] = treeTail(tp)
+		} else {
+			s.dropTree(ctx, g)
 		}
 		return OpDone, browserAnswer(v)
 	case browseRead:
@@ -893,6 +895,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	case browseCheckout:
 		return s.browseCheckout(ctx, g, a.URL, site, page)
 	case browseAct:
+		s.dropTree(ctx, g)
 		return s.browseAct(ctx, g, p, sess, a, page)
 	}
 	return OpNotSent, browserRefusal(CodeNotGranted, "this grant has no browser tool "+tool.Tool, false)
