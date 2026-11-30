@@ -688,3 +688,214 @@ func TestAPurchasesCardAccountComesFromPlanquesRecord(t *testing.T) {
 		t.Fatalf("the assignment: %+v, %v", a, err)
 	}
 }
+
+// A case's pay runs under KIFF's op for the case, "<holder>:pay", and the
+// holder is the invocation the gateway described the pay under: its describe
+// is the one kept under the holder (30 Nov, a test purchase: the owner
+// approved, KIFF made the card, and planque refused checkout_changed, having
+// looked under "<holder>:pay"). Only that describe, for that permit's op,
+// unexpired, of the case's total: anything else pays nothing. A plain pay
+// keeps its own op.
+func TestACasePayFindsTheDescribeItsHolderWasDescribedUnder(t *testing.T) {
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	s := payServer(&now)
+	described := func(m map[string]describedPay) checkoutRecord {
+		return checkoutRecord{Site: "shop.example", Described: m}
+	}
+	fresh := describedPay{TotalMinor: 250, Nonce: "n1", Expires: now.Add(5 * time.Minute)}
+	casePay := func(holder string, amount int64) browserArgs {
+		return browserArgs{Purchase: &purchaseArg{Lease: payjob.Lease{Holder: holder, Amount: amount}}}
+	}
+	for _, c := range []struct {
+		name string
+		rec  checkoutRecord
+		op   string
+		args browserArgs
+		want bool
+	}{
+		{"the case's pay, described under its holder", described(map[string]describedPay{"tc-1": fresh}), "tc-1:pay", casePay("tc-1", 250), true},
+		{"described only under the pay's op", described(map[string]describedPay{"tc-1:pay": fresh}), "tc-1:pay", casePay("tc-1", 250), false},
+		{"a permit for another invocation", described(map[string]describedPay{"tc-1": fresh}), "tc-2:pay", casePay("tc-1", 250), false},
+		{"a permit without the pay's suffix", described(map[string]describedPay{"tc-1": fresh}), "tc-1", casePay("tc-1", 250), false},
+		{"another total", described(map[string]describedPay{"tc-1": fresh}), "tc-1:pay", casePay("tc-1", 249), false},
+		{"an expired describe", described(map[string]describedPay{"tc-1": {TotalMinor: 250, Expires: now}}), "tc-1:pay", casePay("tc-1", 250), false},
+		{"no holder", described(map[string]describedPay{"": fresh}), ":pay", casePay("", 250), false},
+		{"no amount", described(map[string]describedPay{"tc-1": {Expires: now.Add(time.Minute)}}), "tc-1:pay", casePay("tc-1", 0), false},
+		{"read again since: no describes", described(nil), "tc-1:pay", casePay("tc-1", 250), false},
+		{"a plain pay, under its own op", described(map[string]describedPay{"tc-1": fresh}), "tc-1", browserArgs{}, true},
+		{"a plain pay under another op", described(map[string]describedPay{"tc-1": fresh}), "tc-1:pay", browserArgs{}, false},
+	} {
+		if got := s.payDescribed(c.rec, permit.Permit{Op: c.op}, c.args); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Run 1's shape through browsePay: a describe under the invocation, then the
+// approved case's pay under "<invocation>:pay" reaches planque-pay; under a
+// permit for another invocation it pays nothing.
+func TestAnApprovedCasesPayRunsOnItsInvocationsDescribe(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now.Add(-5 * time.Minute),
+		Described: map[string]describedPay{"tc-4a1a": {TotalMinor: 250, Nonce: "n1", Expires: now.Add(10 * time.Minute)}}}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now}
+	if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	args := browserArgs{URL: u, Purchase: &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-4a1a", Amount: 250, Currency: "EUR", Host: "shop.example"},
+		Checkout: co, CardID: "ic_1"}}
+	approved := func(op string) permit.Permit {
+		return permit.Permit{Op: op, Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	}
+	if op, out := s.browsePay(ctx, g, approved("tc-9999:pay"), args, rec, 1); op != OpNotSent || len(runner.ids) != 0 {
+		t.Fatalf("a permit for another invocation: op %s, started %v, %v", op, runner.ids, out)
+	} else if _, sc := textOf(out); code(sc) != browser.CodeCheckoutChanged {
+		t.Fatalf("a permit for another invocation: %v", out)
+	}
+	if op, out := s.browsePay(ctx, g, approved("tc-4a1a:pay"), args, rec, 1); op != OpUnknown || len(runner.ids) != 1 {
+		t.Fatalf("the approved case's pay: op %s, started %v, %v", op, runner.ids, out)
+	}
+}
+
+// A case's pay refused for good before planque-pay started leaves its
+// single-use card unused: planque cancels it at once and its records say why
+// (30 Nov, a test purchase: an approved case's pay was refused, and its card
+// stayed active past its window until canceled by hand). Canceled once only.
+// A refusal of another account's lease never reaches that account's card.
+func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	s := payServer(&now)
+	s.Pay = &countRunner{}
+	f := &cardStripe{cards: map[string]map[string]any{}, on: map[string]string{}}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	cl, err := issuing.New("rk_test_cards", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Base, cl.HTTP = srv.URL, srv.Client()
+	s.Issuing = cl
+	keepCard := func(id, tenant, caseID string) {
+		f.mu.Lock()
+		f.cards[id] = map[string]any{"id": id, "status": "active", "last4": "0005", "metadata": map[string]string{}}
+		f.on[id] = ""
+		f.mu.Unlock()
+		card := issuedCard{Card: id, Tenant: tenant, Case: caseID, Version: 1, Ends: now.Add(15 * time.Minute), Made: now}
+		for _, sk := range []string{skIssuedCard(id), skCaseCard(tenant, caseID, 1)} {
+			if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	keepCard("ic_1", "t1", "pc_1")
+	keepCard("ic_2", "t2", "pc_2")
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	lease := payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example"}
+	args := func(l payjob.Lease) browserArgs {
+		return browserArgs{URL: u, Purchase: &purchaseArg{Lease: l, Checkout: co, CardID: "ic_1"}}
+	}
+	approved := permit.Permit{Op: "tc-1:pay", Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	undescribed := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+
+	// Another account's lease on this grant: refused, and t2's card stays.
+	other := lease
+	other.Tenant, other.Case = "t2", "pc_2"
+	if op, _ := s.browsePay(ctx, g, approved, args(other), undescribed, 1); op != OpNotSent || f.status("ic_2") != "active" {
+		t.Fatalf("another account's lease: op %s, t2's card %s", op, f.status("ic_2"))
+	}
+	// The case's pay, never described for this read: refused, and its card canceled with why.
+	if op, _ := s.browsePay(ctx, g, approved, args(lease), undescribed, 1); op != OpNotSent || f.status("ic_1") != "canceled" {
+		t.Fatalf("an undescribed case pay: op %s, card %s", op, f.status("ic_1"))
+	}
+	for _, sk := range []string{skIssuedCard("ic_1"), skCaseCard("t1", "pc_1", 1)} {
+		var rec issuedCard
+		if _, err := getDoc(ctx, s.KV, pkIssuing, sk, &rec); err != nil || rec.Ended != cardEndedRefused || !rec.EndedAt.Equal(now) {
+			t.Fatalf("%s: %+v, %v", sk, rec, err)
+		}
+	}
+	// Sent again: nothing more goes to Stripe for that card.
+	f.mu.Lock()
+	calls := len(f.calls)
+	f.mu.Unlock()
+	if op, _ := s.browsePay(ctx, g, approved, args(lease), undescribed, 1); op != OpNotSent || len(f.calls) != calls {
+		t.Fatalf("again: op %s, Stripe calls %d → %d", op, calls, len(f.calls))
+	}
+}
+
+// Only a refusal no retry of the same call gets past ends the case's card: a
+// busy or down browser, a record unread, an answer with no code, keep it.
+func TestOnlyAFinalRefusalEndsACasesCard(t *testing.T) {
+	for code, want := range map[string]bool{
+		browser.CodeCheckoutChanged: true, browser.CodePayNotApproved: true, CodePayOff: true, CodeBadArguments: true,
+		browser.CodeBrowserBusy: false, browser.CodeBrowserDown: false, CodeRecordUnavailable: false, browser.CodeOutcomeUnknown: false, "": false,
+	} {
+		if got := finalCaseRefusal(browserRefusal(code, "x", false)); got != want {
+			t.Errorf("%q: %v, want %v", code, got, want)
+		}
+	}
+	if finalCaseRefusal(toolResult("Not sent: the permit expired before the call could be sent.", true)) {
+		t.Error("an expired permit's answer ended the card")
+	}
+}
+
+// A pay under way keeps its card: pay A is armed and handed to planque-pay,
+// the page is read again showing another cart (as a page often does once a
+// pay is placed), and pay B of the same case is refused for good. B never
+// cancels A's card. The window's sweep ends it after.
+func TestARefusalNeverEndsTheCardOfAPayUnderWay(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	f := &cardStripe{cards: map[string]map[string]any{"ic_1": {"id": "ic_1", "status": "active", "last4": "0005", "metadata": map[string]string{}}}, on: map[string]string{"ic_1": ""}}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	cl, err := issuing.New("rk_test_cards", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Base, cl.HTTP = srv.URL, srv.Client()
+	s.Issuing = cl
+	card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(15 * time.Minute), Made: now}
+	for _, sk := range []string{skIssuedCard("ic_1"), skCaseCard("t1", "pc_1", 1)} {
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk}, card, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	args := browserArgs{URL: u, Purchase: &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example"}, Checkout: co, CardID: "ic_1"}}
+	approved := permit.Permit{Op: "tc-1:pay", Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	read := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now.Add(-time.Minute),
+		Described: map[string]describedPay{"tc-1": {TotalMinor: 250, Nonce: "n1", Expires: now.Add(10 * time.Minute)}}}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, read, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if op, out := s.browsePay(ctx, g, approved, args, read, 1); op != OpUnknown || len(runner.ids) != 1 {
+		t.Fatalf("pay A: op %s, started %v, %v", op, runner.ids, out)
+	}
+	// Read again: another cart, no describe, nothing armed.
+	again := checkoutRecord{Site: "shop.example", Checkout: browser.Checkout{Total: "0.00", Currency: "EUR"}, ReadAt: now}
+	if op, _ := s.browsePay(ctx, g, approved, args, again, 2); op != OpNotSent || f.status("ic_1") != "active" {
+		t.Fatalf("pay B: op %s, A's card %s", op, f.status("ic_1"))
+	}
+	var rec issuedCard
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard("t1", "pc_1", 1), &rec); err != nil || rec.PayingAt.IsZero() || !rec.EndedAt.IsZero() {
+		t.Fatalf("the card's record: %+v, %v", rec, err)
+	}
+}

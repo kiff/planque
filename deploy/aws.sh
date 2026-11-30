@@ -490,10 +490,10 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
     # setting the code reads is named here.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"PLANQUE_BASE_URL": os.environ.get("PLANQUE_PUBLIC_URL") or sys.argv[1], "PLANQUE_TABLE": sys.argv[2], "PLANQUE_KMS_KEY": sys.argv[3], "PLANQUE_SERVER_APPS_FILE": "/var/task/server-apps.json", "PLANQUE_CATALOG_FILE": "/var/task/catalog.json", "PLANQUE_APPS_FILE": "/var/task/apps.json", "PLANQUE_CHROME_BUILDS_FILE": "/var/task/chrome-builds.txt", "PLANQUE_APP_SECRET_PREFIX": "planque/apps/"}
-for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS"):
+for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS"):
     if os.environ.get(k): v[k]=os.environ[k]
 now=json.load(sys.stdin) or {}
-for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS"):
+for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS"):
     if now.get(k) and not v.get(k): v[k]=now[k]
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
     v.pop("PLANQUE_CHROME_STEP_KEY", None); v.pop("PLANQUE_CHROME_WS_ENDPOINT", None)
@@ -506,7 +506,8 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE" "$ALIAS"
 # schedule runs the sweep every hour (EventBridge Scheduler): a sign-in
 # nobody confirmed, or whose tools nobody approved, is revoked on time even if
 # nobody reads it again. The event is a function URL request, so the handler
-# needs nothing new.
+# needs nothing new. The purchase cards' own sweep (/v1/sweep/cards) runs
+# every 5 minutes, so a case's unused card ends within minutes of its window.
 schedule() {
   local srole=$NAME-scheduler
   if ! aws iam get-role --role-name "$srole" --query Role.RoleName >/dev/null 2>&1; then
@@ -517,15 +518,21 @@ schedule() {
   local fn_arn; fn_arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
   aws iam put-role-policy --role-name "$srole" --policy-name "$srole" --policy-document \
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$fn_arn\"}]}"
-  local target; target=$(python3 -c 'import json,sys; print(json.dumps({"Arn": sys.argv[1], "RoleArn": sys.argv[2], "Input": json.dumps({"rawPath": "/v1/sweep", "headers": {}, "body": "", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}))' \
-    "$fn_arn" "$(aws iam get-role --role-name "$srole" --query Role.Arn)")
-  if aws scheduler get-schedule --name "$NAME-sweep" --query Name >/dev/null 2>&1; then
-    aws scheduler update-schedule --name "$NAME-sweep" --schedule-expression "rate(1 hour)" \
-      --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
-  else
-    aws scheduler create-schedule --name "$NAME-sweep" --schedule-expression "rate(1 hour)" \
-      --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
-  fi
+  local role_arn; role_arn=$(aws iam get-role --role-name "$srole" --query Role.Arn)
+  local name path rate target
+  for spec in "sweep /v1/sweep rate(1 hour)" "sweep-cards /v1/sweep/cards rate(5 minutes)"; do
+    read -r name path rate rest <<<"$spec"
+    rate="$rate $rest"
+    target=$(python3 -c 'import json,sys; print(json.dumps({"Arn": sys.argv[1], "RoleArn": sys.argv[2], "Input": json.dumps({"rawPath": sys.argv[3], "headers": {}, "body": "", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}))' \
+      "$fn_arn" "$role_arn" "$path")
+    if aws scheduler get-schedule --name "$NAME-$name" --query Name >/dev/null 2>&1; then
+      aws scheduler update-schedule --name "$NAME-$name" --schedule-expression "$rate" \
+        --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
+    else
+      aws scheduler create-schedule --name "$NAME-$name" --schedule-expression "$rate" \
+        --flexible-time-window Mode=OFF --target "$target" --query ScheduleArn >/dev/null
+    fi
+  done
 }
 
 # A rerun keeps planque's settings as the function has them. Each named here
@@ -619,6 +626,7 @@ up() {
 down() {
   if [[ -z "$FAKE" ]]; then
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
+    aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true
     aws iam delete-role --role-name "$NAME-scheduler" 2>/dev/null || true
   fi

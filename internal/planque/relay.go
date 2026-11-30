@@ -66,6 +66,7 @@ const (
 	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
 	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
+	CodeQontoUnavailable  = "qonto_unavailable"      // Qonto isn't available to this account (the owner's only at launch): no connection, and no call sent
 )
 
 // refusal is a call refused by planque before anything was sent: its text,
@@ -224,6 +225,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// with the removal, and this is the second lock.
 	if g.Status == StatusDisconnected {
 		return refused(CodeConnectionDown, "this connection was removed")
+	}
+	// Qonto is the owner's only: no call is sent for any other account, read or write, scheduled or not.
+	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
+		return refused(CodeQontoUnavailable, "Qonto isn't available for this account yet, so nothing is sent to it")
 	}
 	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == name })
 	// An addition's tool, declared while it waits: nothing is usable until the owner approves it.

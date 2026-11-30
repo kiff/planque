@@ -536,6 +536,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "the request does not match a configured vendor application")
 			return
 		}
+		if (onQonto(definition.Server) || onQonto(definition.OAuth.Resource)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		application, api, err = s.applicationRequest(r.Context(), tenant, id, req.Application, *req.Tools)
 		if err != nil {
 			s.fail(w, r, err)
@@ -546,6 +550,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	case req.Kind == KindAPIKey:
 		if req.API == nil {
 			writeErr(w, http.StatusBadRequest, "api is required for an api_key grant: {url, auth, base}")
+			return
+		}
+		// Qonto by key (thirdparty.qonto.com), refused before its description is read.
+		if (onQonto(req.API.Base) || onQonto(req.API.URL)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
 			return
 		}
 		var msg string
@@ -572,9 +581,18 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, stripeOnlyByTestKey)
 			return
 		}
+		if onQonto(server) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		meta, err = s.OAuth.Discover(r.Context(), server)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
+			return
+		}
+		// A server whose sign-in is Qonto's (its resource on Qonto's host), whatever its own address.
+		if onQonto(meta.Resource) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
 			return
 		}
 		if sameServer(server, stripeServer) {
@@ -589,6 +607,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if !s.fullScopesFor(tenant) {
 			reviewScopes(server, &meta)
 		}
+	}
+	// Whatever kind of request it is (a sign-in, a key, an application), a
+	// server or base on Qonto's domain is Qonto.
+	if (onQonto(server) || onQonto(meta.Resource)) && s.qontoUnavailable(tenant) {
+		writeQontoUnavailable(w)
+		return
 	}
 	asked := me.AgentID
 	header := ""
@@ -2361,6 +2385,11 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
+	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
+		writeQontoUnavailable(w)
 		return
 	}
 	lang, text, ok := g.signed(req.Digest)

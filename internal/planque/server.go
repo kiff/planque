@@ -230,6 +230,14 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// QontoTenants are the only accounts Qonto is available to, the owner's:
+	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
+	// connect it, and no call is sent on a Qonto connection it already has
+	// (qontoUnavailable).
+	QontoTenants map[string]bool
+	// QontoAllAccounts lifts that (PLANQUE_QONTO_ALL_ACCOUNTS on): Qonto for
+	// every account. Never set without the owner's yes.
+	QontoAllAccounts bool
 	// BrowserPaySites are the only shops the hosted browser pays at
 	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
 	// each a host with its subdomains. Empty, it pays nowhere, even with
@@ -315,6 +323,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The connection contract this binary runs (contract_version.go).
+		if v := contractVersion(); v != "" {
+			out["contract"] = v
+		}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
 			// Which code the worker runs, as its build says: a read-back after
@@ -343,6 +355,7 @@ func (s *Server) Handler() http.Handler {
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).
 	mux.HandleFunc("POST /v1/sweep/answers", s.sweepAnswersOnce)
+	mux.HandleFunc("POST /v1/sweep/cards", s.sweepCardsSoon)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/enrolment", s.enrol)
 	// The owner's own Chrome (chrome.go): paired by the phone, the extension's
 	// own routes unauthenticated, each step of pairing proving itself.

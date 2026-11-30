@@ -66,9 +66,18 @@ func (s *Server) servesAll(tenant, server string) bool {
 // create_card_request) stays a tool, for Qonto's own approval to finish.
 var qontoBankApproval = []string{"approve_request", "decline_request"}
 
-// bankApproval says tool on server is one planque never serves (qontoBankApproval).
+// qontoMoneyMoves are Qonto's tools that open a way to be paid or move money
+// (Qonto's reference today: a payment link). Until their flows are mapped and
+// cleared, they're never served either, on any account, the whole live list
+// included. A transfer request stays a request, which an authorised member
+// reviews and approves in Qonto.
+var qontoMoneyMoves = []string{"create_payment_link"}
+
+// bankApproval says tool on server is one planque never serves on Qonto's
+// host: the bank's own approvals (qontoBankApproval) and a money move
+// (qontoMoneyMoves).
 func bankApproval(server, tool string) bool {
-	return onHost(server, qontoHost) && slices.Contains(qontoBankApproval, tool)
+	return onHost(server, qontoHost) && (slices.Contains(qontoBankApproval, tool) || slices.Contains(qontoMoneyMoves, tool))
 }
 
 // served says planque serves tool on server for tenant's grants.
@@ -94,7 +103,7 @@ func (s *Server) servedRule(tenant, server string) string {
 	if s.servesAll(tenant, server) {
 		// The whole list less the bank's approvals: a catalog listed before
 		// they were left out is listed again.
-		sum := sha256.Sum256([]byte(strings.Join(qontoBankApproval, ",")))
+		sum := sha256.Sum256([]byte(strings.Join(qontoBankApproval, ",") + "|" + strings.Join(qontoMoneyMoves, ",")))
 		return "live:" + hex.EncodeToString(sum[:6])
 	}
 	if !onHost(server, qontoHost) {
