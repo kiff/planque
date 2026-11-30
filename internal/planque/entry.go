@@ -147,6 +147,9 @@ func grantVendor(g *Grant, entry string) string {
 // calls itself. A server's own name is often its package's ("stripe-mcp"),
 // never what the owner knows the app by.
 func (s *Server) serverVendorName(g *Grant, server mcp.Server) string {
+	if g.Request.Browser != nil {
+		return browserVendorName(g.Request.Browser)
+	}
 	if n := grantVendor(g, entryOf(g)); n != "" {
 		return n
 	}
