@@ -126,6 +126,13 @@ jobs:
             fi
             echo "::error::the new version didn't answer as it should: $LIVE goes back to version $prev"
             aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$prev" --query FunctionVersion --output text >/dev/null
+            # The unpublished code still holds what failed: put version $prev's back, so no later publish takes it live.
+            if curl -sfL "$(aws lambda get-function --function-name "$FN" --qualifier "$prev" --query Code.Location --output text)" -o previous.zip &&
+              aws lambda update-function-code --function-name "$FN" --zip-file fileb://previous.zip --query FunctionName --output text >/dev/null; then
+              echo "the unpublished code is version $prev's again"
+            else
+              echo "::warning::the unpublished code still holds the failed build: the next deploy/aws.sh up uploads its own"
+            fi
             exit 1
           fi
           # The code the function runs now, kept to put back.

@@ -7,11 +7,14 @@
 #   deploy/aws.sh up      create or update; prints the function URL
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
-#   deploy/aws.sh rollback [version]
+#   deploy/aws.sh rollback [version] [--with-config]
 #                         with PLANQUE_ALIAS: point the live alias back at
 #                         version (by default the newest published one
 #                         older than the one live), in a second, and read
-#                         /healthz's commit back
+#                         /healthz's commit back. A version keeps its
+#                         settings as well as its code: when the two
+#                         versions' settings differ, it names them (never a
+#                         value) and refuses, unless --with-config
 #
 # PLANQUE_ALIAS (e.g. live) puts planque behind a Lambda alias: up publishes
 # each version and points the alias at it, and the function URL, its
@@ -392,18 +395,48 @@ publish_live() {
   echo "$v"
 }
 
-# rollback [version] points the live alias back at version, by default the
-# newest published version older than the one live, and reads /healthz back.
-# Instant: no build, no upload. A rollback target must read the current data:
-# planque's records only gain fields, so an earlier version reads them.
+# version_env prints a published version's settings as JSON (null when it
+# has none).
+version_env() {
+  aws lambda get-function-configuration --function-name "$FN" --qualifier "$1" --query Environment.Variables --output json
+}
+
+# config_diff prints, one a line, the names of the settings that differ
+# between two versions' settings ($1 and $2, as version_env prints them):
+# set in one only, or set apart. Names only, never a value.
+config_diff() {
+  python3 -c '
+import json, sys
+a, b = (json.loads(x or "null") or {} for x in sys.argv[1:3])
+for n in sorted(set(a) | set(b)):
+    if a.get(n) != b.get(n):
+        print(n)' "$1" "$2"
+}
+
+# rollback [version] [--with-config] points the live alias back at version,
+# by default the newest published version older than the one live, and
+# reads /healthz back. Instant: no build, no upload. A rollback target must
+# read the current data: planque's records only gain fields, so an earlier
+# version reads them. A version also keeps the settings it was published
+# with, so moving back to it brings those back too (a safety setting turned
+# on since would go off): when any setting differs, the names are printed and
+# the rollback refuses, unless --with-config says they were read. Any
+# difference, not a list of safety settings, since a list falls behind.
 rollback() {
   if [[ -z "$LIVE" ]]; then
     echo "a rollback needs PLANQUE_ALIAS: without a live alias, roll back by deploying the earlier commit" >&2
     exit 2
   fi
-  local cur want now
+  local cur want="" now with_config="" a
+  for a in "$@"; do
+    case "$a" in
+      --with-config) with_config=1 ;;
+      *)
+        if [[ -n "$want" ]]; then echo "usage: $0 rollback [version] [--with-config]" >&2; exit 2; fi
+        want=$a ;;
+    esac
+  done
   cur=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
-  want=${1:-}
   if [[ -z "$want" ]]; then
     want=$(aws lambda list-versions-by-function --function-name "$FN" --query 'Versions[].Version' | tr '\t' '\n' |
       awk -v c="$cur" '$1 ~ /^[0-9]+$/ && $1 + 0 < c + 0' | sort -n | tail -1)
@@ -411,6 +444,19 @@ rollback() {
   if [[ ! "$want" =~ ^[0-9]+$ || "$want" == "$cur" ]]; then
     echo "no earlier version to roll back to: $LIVE is at version $cur" >&2
     exit 1
+  fi
+  local env_cur env_want differ
+  env_cur=$(version_env "$cur") || { echo "version $cur's settings couldn't be read: nothing was moved" >&2; exit 1; }
+  env_want=$(version_env "$want") || { echo "version $want's settings couldn't be read: nothing was moved" >&2; exit 1; }
+  differ=$(config_diff "$env_cur" "$env_want") || { echo "the two versions' settings couldn't be compared: nothing was moved" >&2; exit 1; }
+  if [[ -n "$differ" ]]; then
+    if [[ -z "$with_config" ]]; then
+      echo "version $want runs with other settings than version $cur, and a rollback brings them back too:" >&2
+      printf '  %s\n' $differ >&2
+      echo "nothing was moved. Read those settings on both versions, then add --with-config to go back with version $want's" >&2
+      exit 1
+    fi
+    echo "with version $want's settings for: $(echo $differ)" >&2
   fi
   aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$want" --query FunctionVersion >/dev/null
   now=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
@@ -745,6 +791,6 @@ down() {
 case "${1:-}" in
   up) up ;;
   down) down ;;
-  rollback) rollback "${2:-}" ;;
-  *) echo "usage: $0 up|down|rollback [version]" >&2; exit 2 ;;
+  rollback) shift; rollback "$@" ;;
+  *) echo "usage: $0 up|down|rollback [version] [--with-config]" >&2; exit 2 ;;
 esac
