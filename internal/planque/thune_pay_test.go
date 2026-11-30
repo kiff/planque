@@ -689,21 +689,27 @@ func TestAPurchasesCardAccountComesFromPlanquesRecord(t *testing.T) {
 	}
 }
 
-// A case's pay reaches planque as KIFF's own call, under the case's operation
-// ("<holder>:pay"), not the call the gateway described: browsePay holds it to
-// a describe of the same read for the case's amount, then to purchasePay. A
-// read described for another amount, or not described, starts nothing.
-func TestACasePayIsHeldToItsReadsDescribe(t *testing.T) {
+// A case's pay reaches planque as KIFF's own call, under KIFF's op for the
+// case, "<holder>:pay", where the holder is the invocation the gateway
+// described the pay under. browsePay holds it to that describe: kept under the
+// holder, for exactly that permit's op, unexpired, of the case's total; then
+// to purchasePay. Anything else starts nothing. A plain pay keeps its own op.
+func TestACasePayIsHeldToItsInvocationsDescribe(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 30, 20, 45, 0, 0, time.UTC)
 	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
 	const u = "https://shop.example/pay"
+	const holder = "tc-4a1a76de"
 	g := &Grant{ID: "g1", Tenant: "t1"}
-	purchase := &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"},
-		Checkout: co, CardID: "ic_1"}
-	// KIFF mints the case's pay permit for the case's own op, after the owner's approval.
-	approved := permit.Permit{Op: "exe_1:pay", Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
-	run := func(described map[string]describedPay) (string, *countRunner, any) {
+	casePay := func(holder string, amount int64) browserArgs {
+		return browserArgs{URL: u, Ref: "e1", Purchase: &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: holder, Amount: amount, Currency: "EUR", Host: "shop.example"},
+			Checkout: co, CardID: "ic_1"}}
+	}
+	approved := func(op string) permit.Permit {
+		return permit.Permit{Op: op, Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	}
+	fresh := describedPay{TotalMinor: 250, Nonce: "n", Expires: now.Add(10 * time.Minute)}
+	run := func(described map[string]describedPay, p permit.Permit, a browserArgs) (string, *countRunner, any) {
 		s := payServer(&now)
 		runner := &countRunner{}
 		s.Pay = runner
@@ -715,21 +721,38 @@ func TestACasePayIsHeldToItsReadsDescribe(t *testing.T) {
 		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
-		op, out := s.browsePay(ctx, g, approved, browserArgs{URL: u, Ref: "e1", Purchase: purchase}, rec, 1)
+		op, out := s.browsePay(ctx, g, p, a, rec, 1)
 		return op, runner, out
 	}
-	// Described for the held call (the gateway's invocation key), as in production: the case's pay runs.
-	if op, r, out := run(map[string]describedPay{"tc-4a1a76de": {TotalMinor: 250, Nonce: "n", Expires: now.Add(10 * time.Minute)}}); op != OpUnknown || len(r.ids) != 1 {
+	// Run 1's shape: described under the invocation, paid under "<invocation>:pay".
+	if op, r, out := run(map[string]describedPay{holder: fresh}, approved(holder+":pay"), casePay(holder, 250)); op != OpUnknown || len(r.ids) != 1 {
 		t.Fatalf("the case's pay: op %s, started %v, %v", op, r.ids, out)
 	}
-	for name, described := range map[string]map[string]describedPay{
-		"not described":           nil,
-		"described for 2.49":      {"tc-4a1a76de": {TotalMinor: 249, Nonce: "n", Expires: now.Add(10 * time.Minute)}},
-		"described for no amount": {"tc-4a1a76de": {Nonce: "n", Expires: now.Add(10 * time.Minute)}},
+	for name, c := range map[string]struct {
+		described map[string]describedPay
+		op        string
+		args      browserArgs
+	}{
+		"not described (read again since)":  {nil, holder + ":pay", casePay(holder, 250)},
+		"described only under the pay's op": {map[string]describedPay{holder + ":pay": fresh}, holder + ":pay", casePay(holder, 250)},
+		"a permit for another invocation":   {map[string]describedPay{holder: fresh}, "tc-9999:pay", casePay(holder, 250)},
+		"a permit without the pay's suffix": {map[string]describedPay{holder: fresh}, holder, casePay(holder, 250)},
+		"described for 2.49":                {map[string]describedPay{holder: {TotalMinor: 249, Nonce: "n", Expires: now.Add(10 * time.Minute)}}, holder + ":pay", casePay(holder, 250)},
+		"an expired describe":               {map[string]describedPay{holder: {TotalMinor: 250, Nonce: "n", Expires: now}}, holder + ":pay", casePay(holder, 250)},
+		"no holder":                         {map[string]describedPay{"": fresh}, ":pay", casePay("", 250)},
+		"no amount":                         {map[string]describedPay{holder: {Nonce: "n", Expires: now.Add(time.Minute)}}, holder + ":pay", casePay(holder, 0)},
+		"another invocation's describe":     {map[string]describedPay{"tc-9999": fresh}, holder + ":pay", casePay(holder, 250)},
 	} {
-		op, r, out := run(described)
+		op, r, out := run(c.described, approved(c.op), c.args)
 		if _, sc := textOf(out); op != OpNotSent || len(r.ids) != 0 || code(sc) != browser.CodeCheckoutChanged {
 			t.Errorf("%s: op %s, started %v, %v", name, op, r.ids, out)
 		}
+	}
+	// A plain pay keeps its own op: described under it, it passes this check
+	// (and goes on to the plain pay's own); under another op it doesn't.
+	s := payServer(&now)
+	if !s.payDescribed(checkoutRecord{Described: map[string]describedPay{"tc-1": fresh}}, permit.Permit{Op: "tc-1"}, browserArgs{}) ||
+		s.payDescribed(checkoutRecord{Described: map[string]describedPay{"tc-1": fresh}}, permit.Permit{Op: "tc-1:pay"}, browserArgs{}) {
+		t.Error("a plain pay's describe is its own op's")
 	}
 }
