@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's sweeps run only on the schedule's own event.** `POST /v1/sweep` and `POST /v1/sweep/answers` read every grant and list every active purchase card at Stripe. A request to the function URL now gets a 404 that does nothing, as `POST /v1/sweep/cards` already does. The hourly schedule (`deploy/aws.sh`) runs them as before.
 - **A purchase's unused card ends with its case.** A case's single-use card used to stay active after its window until the hourly sweep, or until someone canceled it by hand. Now:
   - **When a case's pay is refused for good** before planque-pay starts (the checkout changed or was never described, no approval, planque-pay off, a call that isn't the case's, a card past its window), its card is canceled at once. A refusal a retry of the same call can get past (the browser busy or down, a record unread, an expired permit) keeps the card for the case's window.
   - **At the window's end,** the purchase cards' own sweep (`POST /v1/sweep/cards`, every 5 minutes, `deploy/aws.sh`) cancels the card within minutes. It also revokes tokens past their case.

@@ -172,7 +172,10 @@ once, never sent again. Answers kept before that rule are dropped or given
 their expiry by a one-time clean-up, a little at each hourly sweep;
 `POST /v1/sweep/answers` runs that clean-up alone (for a schedule more
 frequent than the sweep's while it runs), answers `{dropped, indexed, done}`,
-and does nothing once `done`.
+and does nothing once `done`. Like `POST /v1/sweep` and `POST /v1/sweep/cards`,
+only a schedule's own event runs it (invoked directly, with the
+`schedule.internal` domain a function URL request never carries): any other
+request is a 404 that does nothing.
 
 **Narrowing a vendor tool.** Some vendors offer one broad tool that writes to
 any endpoint of their API. A grant

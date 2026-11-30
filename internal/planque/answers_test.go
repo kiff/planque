@@ -399,7 +399,15 @@ func TestTheCleanUpRunsAloneFromItsOwnRoute(t *testing.T) {
 	if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: "OP#g#old", Ver: 2}, op, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
-	st, out := e.do("POST", "/v1/sweep/answers", nil, nil, "")
+	// Only a schedule's own event runs it: a request to the URL is a 404, and drops nothing.
+	if st, _ := e.do("POST", "/v1/sweep/answers", nil, nil, ""); st != 404 {
+		t.Fatalf("POST /v1/sweep/answers from the URL: %d", st)
+	}
+	var kept operation
+	if _, err := getDoc(ctx, e.kv, tenantPK(tenant), "OP#g#old", &kept); err != nil || !strings.Contains(string(kept.Result), "old_secret") {
+		t.Fatalf("a request to the URL dropped the answer: %+v %v", kept, err)
+	}
+	st, out := e.scheduled("/v1/sweep/answers")
 	if st != 200 || out["dropped"] != float64(1) || out["done"] != true {
 		t.Fatalf("POST /v1/sweep/answers: %d %v", st, out)
 	}
@@ -412,7 +420,7 @@ func TestTheCleanUpRunsAloneFromItsOwnRoute(t *testing.T) {
 	if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: "OP#g#later", Ver: 2}, op, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
-	if st, out := e.do("POST", "/v1/sweep/answers", nil, nil, ""); st != 200 || out["dropped"] != float64(0) || out["done"] != true {
+	if st, out := e.scheduled("/v1/sweep/answers"); st != 200 || out["dropped"] != float64(0) || out["done"] != true {
 		t.Fatalf("after done: %d %v", st, out)
 	}
 }
