@@ -374,11 +374,11 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 		"long": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
 <input autocomplete="shipping address-line1" value="12 rue des Lilas ` + strings.Repeat("x", 120) + `"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
 		"zw": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
-<input autocomplete="shipping address-line1" value="12 rue des Lilas`+"\u200b"+`1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+<input autocomplete="shipping address-line1" value="12 rue des Lilas` + "\u200b" + `1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
 		"marks": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
-<input autocomplete="shipping address-line1" value="12 rue des Lilas`+"\u0301\u0301\u0301"+`"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+<input autocomplete="shipping address-line1" value="12 rue des Lilas` + "\u0301\u0301\u0301" + `"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
 		"line2": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
-<input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping address-line2" value="Bât`+"\u0085"+` B, 1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
+<input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping address-line2" value="Bât` + "\u0085" + ` B, 1 avenue Foch"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">`,
 		"named": `<table><tr class=line><td>Pen × 1</td><td>4.00 EUR</td></tr><tr><td>Total</td><td>4.00 EUR</td></tr></table>
 <input autocomplete="shipping address-line1" value="12 rue des Lilas"><input autocomplete="shipping postal-code" value="69003"><input autocomplete="shipping address-level2" value="Lyon">
 <input autocomplete="shipping country-name" value="France">
