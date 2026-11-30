@@ -81,6 +81,8 @@ type KIFF struct {
 	SwitchesOff  map[string]bool
 	SwitchesDown bool
 	SwitchReads  int
+	// SwitchesSlow holds each switches answer this long.
+	SwitchesSlow time.Duration
 
 	mu      sync.Mutex
 	halts   map[string]halt       // tenant/agent ("" the account) → its halt
@@ -975,9 +977,16 @@ func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k.mu.Lock()
-	down, off := k.SwitchesDown, k.SwitchesOff
+	down, off, slow := k.SwitchesDown, k.SwitchesOff, k.SwitchesSlow
 	k.SwitchReads++
 	k.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if down {
 		writeJSON(w, 503, map[string]string{"error": "the switches couldn't be read; count them off"})
 		return

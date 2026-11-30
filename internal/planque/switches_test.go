@@ -51,9 +51,27 @@ func TestKIFFsSwitchPausesTheHostedBrowser(t *testing.T) {
 	if c := open(); c != CodeBrowserPaused {
 		t.Fatalf("switches unread: %q", c)
 	}
+	// A failed read stands only switchRetry, not switchEvery: back on a second later.
 	e.kiff.SwitchesDown = false
-	at = at.Add(switchEvery)
+	at = at.Add(switchRetry)
 	if c := open(); c != "" {
-		t.Fatalf("read again, on: %q", c)
+		t.Fatalf("read again a second later, on: %q", c)
+	}
+}
+
+// A slow KIFF never holds a call past switchWait: the read gives up, counts
+// the switches off, and the call is refused rather than kept waiting.
+func TestASlowSwitchReadGivesUp(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.KIFFSwitches = true
+	g := e.connect()
+	old := switchWait
+	switchWait = 50 * time.Millisecond
+	t.Cleanup(func() { switchWait = old })
+	e.kiff.SwitchesSlow = 2 * time.Second
+	started := time.Now()
+	_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+	if code(sc) != CodeBrowserPaused || time.Since(started) > time.Second {
+		t.Fatalf("a slow read: %q after %s", code(sc), time.Since(started))
 	}
 }

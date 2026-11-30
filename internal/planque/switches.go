@@ -16,8 +16,15 @@ import (
 // SwitchHostedBrowser is KIFF's switch for planque's hosted browser.
 const SwitchHostedBrowser = "hosted_browser"
 
-// switchEvery is how long a read of the switches stands.
-var switchEvery = 10 * time.Second
+// switchEvery is how long a read of the switches stands; a failed read
+// stands only switchRetry, so one account's unreadable key, or one slow
+// answer, pauses the others for a second at most. switchWait bounds a read,
+// so a slow KIFF never holds the calls behind it.
+var (
+	switchEvery = 10 * time.Second
+	switchRetry = time.Second
+	switchWait  = 2 * time.Second
+)
 
 type switchRead struct {
 	mu   sync.Mutex
@@ -32,15 +39,24 @@ type switchRead struct {
 func (s *Server) switchOn(ctx context.Context, tenant, name string) bool {
 	s.switches.mu.Lock()
 	defer s.switches.mu.Unlock()
-	if s.now().Sub(s.switches.at) >= switchEvery || s.switches.at.IsZero() {
+	stands := switchEvery
+	if !s.switches.read {
+		stands = switchRetry
+	}
+	if s.switches.at.IsZero() || s.now().Sub(s.switches.at) >= stands {
 		s.switches.at = s.now()
 		s.switches.on, s.switches.read = nil, false
 		if key, err := s.connectorKey(ctx, tenant); err != nil {
 			s.log().WarnContext(ctx, "KIFF's switches unread: the connector key couldn't be read; counting them off", slog.String("tenant", tenant), slog.String("err", err.Error()))
-		} else if on, err := s.KIFF.Switches(ctx, key); err != nil {
-			s.log().WarnContext(ctx, "KIFF's switches unread; counting them off", slog.String("err", err.Error()))
 		} else {
-			s.switches.on, s.switches.read = on, true
+			read, cancel := context.WithTimeout(ctx, switchWait)
+			on, err := s.KIFF.Switches(read, key)
+			cancel()
+			if err != nil {
+				s.log().WarnContext(ctx, "KIFF's switches unread; counting them off", slog.String("err", err.Error()))
+			} else {
+				s.switches.on, s.switches.read = on, true
+			}
 		}
 	}
 	return s.switches.read && s.switches.on[name]
