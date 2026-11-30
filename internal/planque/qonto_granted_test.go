@@ -195,15 +195,17 @@ func TestABankRefreshChecksTheStoredToken(t *testing.T) {
 // own approval finishes it, whatever a Card opens.
 func TestQontoBankApprovalsAreNeverServed(t *testing.T) {
 	s := &Server{FullScopes: map[string]bool{"t_full": true}, LiveListTest: true, ManagedTestTenants: map[string]bool{"t_test": true}}
-	listed := []mcpTool{{Name: "list_transactions"}, {Name: "approve_request"}, {Name: "decline_request"}, {Name: "create_multi_transfer_request"}}
+	listed := []mcpTool{{Name: "list_transactions"}, {Name: "approve_request"}, {Name: "decline_request"}, {Name: "create_multi_transfer_request"},
+		{Name: "create_payment_link"}}
+	never := append(slices.Clone(qontoBankApproval), qontoMoneyMoves...)
 	for _, tenant := range []string{"t_full", "t_test", "t_other"} {
-		for _, tool := range qontoBankApproval {
+		for _, tool := range never {
 			if s.served(tenant, qontoServer, tool) {
 				t.Fatalf("%s: %s served", tenant, tool)
 			}
 		}
 		for _, got := range s.servedFor(tenant, qontoServer, listed) {
-			if slices.Contains(qontoBankApproval, got.Name) {
+			if slices.Contains(never, got.Name) {
 				t.Fatalf("%s: %s listed", tenant, got.Name)
 			}
 		}
@@ -217,7 +219,7 @@ func TestQontoBankApprovalsAreNeverServed(t *testing.T) {
 		t.Fatal("another vendor's approve_request refused")
 	}
 	// Each name is one Qonto has: a typo would leave the real one served.
-	for _, name := range qontoBankApproval {
+	for _, name := range never {
 		if !slices.Contains(qontoReference, name) {
 			t.Fatalf("%s isn't in Qonto's reference", name)
 		}
