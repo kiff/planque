@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The test shop's pay page holds its delivery address as prefilled address fields**, the way a real checkout's review step does (`shipping address-line1`, `postal-code`, `address-level2`, `country`), so a checkout read of `/pay` carries its delivery address. `/pay?text=1` shows it as text only, which reads no delivery address, and `?fields=1` is no longer needed.
 - **A checkout read says whether its total includes the tax, as the page says it.** The hosted read and the signed checkout block (`planque/checkout/v2`) carry `tax_included`, a JSON boolean: `true` when the page's own words say the total includes it ("incl. VAT", "TTC", "inkl. MwSt.", "IVA incluido"), `false` when they say it's added ("excl. VAT", "HT", "zzgl. MwSt.", "+ VAT"), and left out when the page says nothing, or says both. It's never guessed from the figures. A pay whose page changed its word since the read answers `checkout_changed`. The field is optional, so a reader that doesn't know it must accept the block without it, and a strict reader must know the field before this is deployed.
   - The tax and shipping rows no longer take an amount from a block holding two different amounts (a whole table that happens to name the tax): only the row that names it counts.
   - The test shop's pay page reads "VAT included" on its tax row.
