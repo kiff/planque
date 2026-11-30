@@ -213,7 +213,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	switch tool.Tool {
 	case browseOpen:
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
-		// The tree beside the page, when the extension reads one (0.2.27):
+		// The tree beside the page, when the extension reads one (0.2.28):
 		// an open answers all the same when it doesn't.
 		s.dropTree(ctx, g)
 		if sess.readsTrees() {
@@ -259,7 +259,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 				s.keepTree(ctx, g, tp)
 				return OpDone, fencedAnswer(treeResult(site, tp), tag)
 			}
-			// An extension before 0.2.27 still reads the page's text; a read
+			// An extension before 0.2.28 still reads the page's text; a read
 			// of a part of a tree is refused.
 			if a.Ref != "" || a.From != "" || !treeUnread(err) {
 				return OpNotSent, treeFailed(err, true)

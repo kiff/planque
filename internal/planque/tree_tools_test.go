@@ -188,7 +188,7 @@ func TestTheStructuredArgumentsAreCheckedFirst(t *testing.T) {
 // The owner's Chrome is asked the structured read only from the version
 // that has it.
 func TestTheStructuredReadIsAskedOfAChromeThatHasIt(t *testing.T) {
-	for v, want := range map[string]bool{"0.2.27": true, "0.2.28": true, "0.3": true, "1.0.0": true, "0.2.26": false, "0.2": false, "": false, "x": false, "0.2.27.1": true} {
+	for v, want := range map[string]bool{"0.2.28": true, "0.2.29": true, "0.3": true, "1.0.0": true, "0.2.27": false, "0.2.26": false, "0.2": false, "": false, "x": false, "0.2.28.1": true, "0.2.27.9": false} {
 		if got := (&chromeSession{version: v}).readsTrees(); got != want {
 			t.Errorf("%q: %v", v, got)
 		}

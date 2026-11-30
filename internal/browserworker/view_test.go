@@ -280,3 +280,21 @@ func TestAHostedPageHasNoSharedWorker(t *testing.T) {
 		t.Fatalf("SharedWorker in the page / its frame: %s", ev.Result.Value)
 	}
 }
+
+// A dedicated worker the act's handler starts, POSTing to the shop on the
+// page's open connection (no new one, so the proxy's hold doesn't apply),
+// is still stopped: the session's pause sees a dedicated worker's requests,
+// and the act answers sent_data with nothing at the shop.
+func TestADedicatedWorkersPostDuringAViewActIsASend(t *testing.T) {
+	r := newViewRig(t)
+	html := `<script>function startWorker() { const src = "fetch('https://shop.example/cart/add', {method: 'POST', body: 'item=1'}).catch(() => {});"; window.__w = new Worker(URL.createObjectURL(new Blob([src], {type: "text/javascript"}))); }</script>` +
+		`<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="startWorker()">Show more</button>`
+	sends := r.shopSends.Load()
+	out := r.act(t, html, "#t", "")
+	if out["error"] != browser.CodeSentData {
+		t.Fatalf("a dedicated worker's POST answered %v, want %s", out, browser.CodeSentData)
+	}
+	if got := r.shopSends.Load() - sends; got != 0 {
+		t.Fatalf("%d sends reached the shop", got)
+	}
+}

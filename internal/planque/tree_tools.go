@@ -224,7 +224,7 @@ type viewCall struct {
 }
 
 // treeUnread says err is a reader that doesn't read trees (a worker before
-// the structured read, or an extension before 0.2.27), so a plain browse_read
+// the structured read, or an extension before 0.2.28), so a plain browse_read
 // falls back to the page's text.
 func treeUnread(err error) bool {
 	var r *chromeRefusal
@@ -232,7 +232,7 @@ func treeUnread(err error) bool {
 }
 
 // treeVersion is the first extension version with the structured read.
-const treeVersion = "0.2.27"
+const treeVersion = "0.2.28"
 
 // readsTrees says the run's Chrome has the structured read, by the version
 // it paired with: an older one is asked only what it knows.
