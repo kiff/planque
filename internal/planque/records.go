@@ -449,8 +449,13 @@ type Grant struct {
 	TriggerIDs  []string  `json:"trigger_ids,omitempty"`
 	ConfirmHash string    `json:"confirm_hash,omitempty"`
 	ConfirmBy   time.Time `json:"confirm_by,omitzero"`
-	Audience    string    `json:"audience"`
-	Reason      string    `json:"reason,omitempty"`
+	// BrowserRefused are the sites that refused this grant's hosted browser
+	// (browser.Page.Refused), each once, with when and why: that route stops
+	// there, and no call opens the site again in the hosted browser. A site's
+	// own recorded permission is what clears one (not yet: none clears now).
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
+	Audience       string        `json:"audience"`
+	Reason         string        `json:"reason,omitempty"`
 	// Paused: a tool the owner approved changed at the vendor; nothing is
 	// sent on the grant until the owner approves the tools again.
 	Paused *Pause `json:"paused,omitempty"`
@@ -833,4 +838,12 @@ func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, e
 		}
 	}
 	return out, nil
+}
+
+// RefusedSite is a site that refused the hosted browser: when, and why
+// (captcha, bot_check, denied or empty).
+type RefusedSite struct {
+	Site string    `json:"site"`
+	At   time.Time `json:"at"`
+	Why  string    `json:"why"`
 }

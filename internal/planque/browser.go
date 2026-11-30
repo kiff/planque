@@ -812,6 +812,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if s.Browser == nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
 	}
+	if r := refusedSite(g, a.URL); r != nil {
+		return OpNotSent, refusedBySite(*r, false)
+	}
 	stateBefore, from, err := s.openBrowserState(ctx, g)
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
@@ -846,6 +849,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// off the sites is refused, and the page it reached is not read.
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
+	}
+	if page.Refused != "" && !chromeGrant(g) {
+		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
 	}
 	site := browser.Site(page.URL)
 	switch tool.Tool {
@@ -1183,6 +1189,12 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 			res["structuredContent"].(map[string]any)["steps_run"] = ran
 			return OpDone, res
 		}
+		if page.Refused != "" && !chromeSess(sess) {
+			// The site answered a step with a refusal: the route stops there.
+			res := refusedBySite(s.recordRefused(ctx, g, page), true)
+			res["structuredContent"].(map[string]any)["steps_run"] = ran
+			return OpDone, res
+		}
 	}
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
@@ -1276,6 +1288,9 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if code, why := browser.Allowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
 	}
+	if page.Refused != "" {
+		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
+	}
 	// The page it landed on, too: a test shop that redirects to a real one
 	// pays nothing there.
 	if !s.paysAt(page.URL) {
@@ -1356,4 +1371,41 @@ func changedPart(was, now browser.Checkout) string {
 func sameAddress(a, b string) bool {
 	a, b = strings.SplitN(a, "#", 2)[0], strings.SplitN(b, "#", 2)[0]
 	return a != "" && a == b
+}
+
+// refusedSite is the grant's record of url's site refusing the hosted
+// browser, or nil: a call to a refused site isn't opened again.
+func refusedSite(g *Grant, raw string) *RefusedSite {
+	site := browser.Site(raw)
+	for i := range g.BrowserRefused {
+		if strings.EqualFold(g.BrowserRefused[i].Site, site) {
+			return &g.BrowserRefused[i]
+		}
+	}
+	return nil
+}
+
+// recordRefused keeps on the grant that page's site refused the hosted
+// browser (its first refusal, kept), and says so in its record and the log.
+func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page) RefusedSite {
+	if r := refusedSite(g, page.URL); r != nil {
+		return *r
+	}
+	r := RefusedSite{Site: browser.Site(page.URL), At: s.now().UTC(), Why: page.Refused}
+	g.BrowserRefused = append(g.BrowserRefused, r)
+	g.event(s.now(), r.Site+" refused the hosted browser ("+r.Why+"): the taf stops there, and it isn't opened again in the hosted browser")
+	if err := s.saveGrant(ctx, g); err != nil {
+		s.log().WarnContext(ctx, "a site's refusal wasn't kept", slog.String("grant", g.ID), slog.String("site", r.Site), slog.String("err", err.Error()))
+	}
+	s.log().InfoContext(ctx, "a site refused the hosted browser", slog.String("grant", g.ID), slog.String("site", r.Site), slog.String("why", r.Why))
+	return r
+}
+
+// refusedBySite answers a call a site refused: the site's answer stands. The
+// taf stops, and nothing moves it to another browser to get past it.
+func refusedBySite(r RefusedSite, sent bool) map[string]any {
+	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way", sent)
+	res["structuredContent"].(map[string]any)["site"] = r.Site
+	res["structuredContent"].(map[string]any)["why"] = r.Why
+	return res
 }

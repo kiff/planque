@@ -5,6 +5,13 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A site that refuses the hosted browser stops that route.** The worker reads, from what the page loaded and answered (never the page's own script), whether the site refused it:
+  - `captcha` or `bot_check`: a request to a host that serves only one (refused at its proxy), or to Google's `/recaptcha/` or a site's own `/cdn-cgi/challenge-platform/`;
+  - `denied`: a 401, 403 or 429 to the page itself;
+  - `empty`: a 2xx page with nothing on it.
+  - planque then stops the call with `site_refused` (after an open, a pay's open, or a step, saying how many ran) and records the site on the grant, once, as `browser_refused: [{site, at, why}]` on its view. No later call opens that site in the hosted browser. Nothing moves the taf to the owner's Chrome to get past it.
+  - **Compatibility:** a worker from before it reports nothing, and calls go on as before. The owner's Chrome is unchanged. Nothing clears a site yet: the site's own recorded permission will.
+
 - **The structured read, on both browsers: a page as a tree, finding on it, and view acts.** One set of tools and arguments, whether the grant runs in the hosted browser or the owner's Chrome.
   - `browse_open` also gives the page as a tree (`tree`): each element with its `ref`, `role` and `name` (a field gives its label, never its value), an item such as a product tile whole with its price and seller, and its `read_id`. The text page stays beside it, for `browse_act`'s refs.
   - `browse_read` reads a tree: the main content (200 elements, up to 400 with `max_elements`), one subtree (`ref`, up to 1,000), or the next part (`from` and `from_print`, a read's `next_ref` and `next_print`). `text: true` reads the plain text, as before, and paging the text with `offset` keeps working in the owner's Chrome.

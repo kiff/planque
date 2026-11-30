@@ -43,9 +43,7 @@ func mustPageHosts(txt string) map[string][]string {
 
 // botCheckHosts are hosts of bot checks and captchas: never a page host,
 // whatever a page loads from them.
-var botCheckHosts = []string{"challenges.cloudflare.com", "hcaptcha.com", "recaptcha.net", "www.recaptcha.net", "www.google.com", "www.gstatic.com",
-	"arkoselabs.com", "funcaptcha.com", "geo.captcha-delivery.com", "captcha-delivery.com", "perimeterx.net", "px-cdn.net", "px-cloud.net",
-	"datadome.co", "js.datadome.co", "kasada.io", "friendlycaptcha.com", "mtcaptcha.com", "geetest.com", "awswaf.com", "token.awswaf.com"}
+var botCheckHosts = append(browser.ChallengeHosts(), "www.recaptcha.net", "geo.captcha-delivery.com", "js.datadome.co", "token.awswaf.com")
 
 // maxPageHostsPerSite bounds one site's entry.
 const maxPageHostsPerSite = 12

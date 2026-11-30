@@ -1388,6 +1388,9 @@ type grantView struct {
 	// GrantedScopes are the scope names the vendor granted the sign-in,
 	// when its token answer named them (names only, never the token).
 	GrantedScopes []string `json:"granted_scopes,omitempty"`
+	// BrowserRefused are the sites that refused the hosted browser: tafs
+	// cloud offers no move to the owner's Chrome for them.
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
 	// Unproved: a managed connection to an app no recorded run has proved
 	// on the managed route (proofOf). tafs cloud then holds every change of
 	// it for the owner, as for an app set up on demand. Never on any other
@@ -1519,6 +1522,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.Reconnect = "fresh"
 		}
 	}
+	v.BrowserRefused = slices.Clone(g.BrowserRefused)
 	return v
 }
 
