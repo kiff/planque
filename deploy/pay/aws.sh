@@ -219,15 +219,34 @@ endpoint_id() {
   echo "$id"
 }
 
-# endpoint_bound id e: whether endpoint id's policy is endpoint_policy e
-# (compared as JSON, so AWS's formatting doesn't matter). Prints nothing.
+# endpoint_bound id e: whether endpoint id's policy is endpoint_policy e.
+# Compared as policies, not text: AWS may hand one back re-spaced, with a
+# lone value as a list, "*" as {"AWS": "*"}, or the statements reordered.
+# Prints nothing.
 endpoint_bound() {
   aws ec2 describe-vpc-endpoints --vpc-endpoint-ids "$1" --query 'VpcEndpoints[0].PolicyDocument' 2>/dev/null \
-    | python3 -c 'import json,sys
+    | python3 -c "$POLICY_SAME" "$(endpoint_policy "$2")"
+}
+
+# POLICY_SAME: python reading a policy on stdin, exiting 0 when it's the
+# policy in argv[1] up to AWS's equivalent spellings, 1 otherwise.
+POLICY_SAME='import json,sys
+def many(v): return sorted(v) if isinstance(v, list) else [v]
+def principal(p):
+    if isinstance(p, dict) and set(p) == {"AWS"}: p = p["AWS"]
+    return many(p) if isinstance(p, (list, str)) else p
+def statement(s):
+    return {"Effect": s.get("Effect"), "Principal": principal(s.get("Principal")),
+            "Action": many(s.get("Action")), "Resource": many(s.get("Resource")),
+            "Condition": {op: {k: many(v) for k, v in kv.items()} for op, kv in (s.get("Condition") or {}).items()},
+            "rest": sorted(k for k in s if k not in ("Sid", "Effect", "Principal", "Action", "Resource", "Condition"))}
+def policy(d):
+    st = d.get("Statement")
+    return sorted(json.dumps(statement(s), sort_keys=True) for s in (st if isinstance(st, list) else [st]))
 try: have = json.loads(sys.stdin.read())
 except ValueError: sys.exit(1)
-sys.exit(0 if have == json.loads(sys.argv[1]) else 1)' "$(endpoint_policy "$2")"
-}
+sys.exit(0 if isinstance(have, dict) and policy(have) == policy(json.loads(sys.argv[1])) else 1)'
+
 
 endpoints() {
   local e id
