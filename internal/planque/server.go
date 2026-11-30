@@ -327,6 +327,10 @@ func (s *Server) Handler() http.Handler {
 		if c := buildCommit(); c != "" {
 			out["commit"] = c
 		}
+		// The connection contract this binary runs (contract_version.go).
+		if v := contractVersion(); v != "" {
+			out["contract"] = v
+		}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
 			// Which code the worker runs, as its build says: a read-back after
