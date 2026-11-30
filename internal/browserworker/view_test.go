@@ -60,7 +60,7 @@ func newViewRig(t *testing.T) *viewRig {
 	t.Cleanup(shop.Close)
 	other := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, q *http.Request) { r.otherVisits.Add(1) }))
 	t.Cleanup(other.Close)
-	w.Map = map[string]string{"shop.example:443": shop.Listener.Addr().String(), "other.example:443": other.Listener.Addr().String()}
+	w.Map = map[string]string{"shop.example:443": shop.Listener.Addr().String(), "www.shop.example:443": shop.Listener.Addr().String(), "other.example:443": other.Listener.Addr().String()}
 	w.Resolve = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
 	}
@@ -296,5 +296,24 @@ func TestADedicatedWorkersPostDuringAViewActIsASend(t *testing.T) {
 	}
 	if got := r.shopSends.Load() - sends; got != 0 {
 		t.Fatalf("%d sends reached the shop", got)
+	}
+}
+
+// A link view act to a listed host the page has no connection to yet needs
+// a new connection, which the act's fence holds: it answers
+// connection_held (open the address instead), not off_site. Opened
+// outside an act, the same address loads.
+func TestALinkActThatNeedsANewConnectionSaysSo(t *testing.T) {
+	r := newViewRig(t)
+	out := r.act(t, `<a id="t" href="https://www.shop.example/tv2?sort=price_asc">Price: low to high</a>`, "#t", "")
+	if out["error"] != browser.CodeConnectionHeld {
+		t.Fatalf("a link to a host with no connection answered %v, want %s", out, browser.CodeConnectionHeld)
+	}
+	if r.sess.proxy.Held() == 0 {
+		t.Fatal("the proxy held nothing")
+	}
+	page, err := r.sess.Open(context.Background(), "https://www.shop.example/tv2?sort=price_asc")
+	if err != nil || !strings.Contains(page.URL, "www.shop.example") {
+		t.Fatalf("the address opened outside an act: %v %v", page.URL, err)
 	}
 }

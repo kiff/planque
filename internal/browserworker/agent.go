@@ -427,6 +427,11 @@ func (s *session) robotsClient() *http.Client {
 	if s.robotsHTTP == nil {
 		via, _ := url.Parse("http://" + s.proxyAddr)
 		tr := &http.Transport{Proxy: http.ProxyURL(via), ResponseHeaderTimeout: s.robotsWaitFor()}
+		// The worker's own read: a view act's hold on new connections lets it
+		// through, so a robots.txt read during an act isn't a failed one.
+		if s.proxy != nil {
+			tr.ProxyConnectHeader = s.proxy.Own()
+		}
 		if s.owner != nil && s.owner.AllowLocal {
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests' TLS servers only
 		}

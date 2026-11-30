@@ -42,6 +42,10 @@ const (
 	CodeOffSite    = "off_site"
 	CodeSentData   = "sent_data"
 	CodeFormKind   = "form_kind"
+	// CodeConnectionHeld: the act needed a new connection while the hosted
+	// browser held new ones (a view act's fence), so it didn't run; a link's
+	// address is opened with an open instead.
+	CodeConnectionHeld = "connection_held"
 )
 
 // Limits a decoded read holds whatever a reader sent: the deepest nesting

@@ -207,13 +207,14 @@ func treeFailed(err error, chrome bool) map[string]any {
 // treeWhy are the structured read's refusals in words, as both readers
 // name them.
 var treeWhy = map[string]string{
-	browser.CodePageChanged: "the page changed since the read the step names: read it again",
-	browser.CodeNotAView:    "that control isn't one a view act may use",
-	browser.CodeRefusedWrd:  "the control, or the item around it, is a send, a sign-in or a purchase",
-	browser.CodeOffSite:     "the act would leave the connection's sites",
-	browser.CodeSentData:    "the page tried to send data during the act, so it was stopped; nothing was sent",
-	browser.CodeFormKind:    "the control is in a form with a typed field, or a sign-in, address, cart or checkout form",
-	browser.CodeBrowserDown: "the browser couldn't take the structured step",
+	browser.CodePageChanged:    "the page changed since the read the step names: read it again",
+	browser.CodeNotAView:       "that control isn't one a view act may use",
+	browser.CodeRefusedWrd:     "the control, or the item around it, is a send, a sign-in or a purchase",
+	browser.CodeOffSite:        "the act would leave the connection's sites",
+	browser.CodeSentData:       "the page tried to send data during the act, so it was stopped; nothing was sent",
+	browser.CodeFormKind:       "the control is in a form with a typed field, or a sign-in, address, cart or checkout form",
+	browser.CodeConnectionHeld: "the act needed a new connection while the page was fenced, so it didn't run; for a link, open its address with browse_open instead",
+	browser.CodeBrowserDown:    "the browser couldn't take the structured step",
 }
 
 // viewCall is a view act's plan, checked before the browser opened: the

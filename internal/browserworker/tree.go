@@ -224,6 +224,12 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	}
 	u, _ := url.Parse(after)
 	if u == nil || u.Scheme != "https" || !listed(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), s.sites) {
+		// A navigation that needed a new connection while they were held
+		// lands on the browser's error page: that's the hold, not a page off
+		// the sites.
+		if s.proxy != nil && s.proxy.Held() > 0 && (u == nil || u.Scheme != "https") {
+			return treeError(browser.CodeConnectionHeld), nil
+		}
 		return treeError(browser.CodeOffSite), nil
 	}
 	moved := after != before
