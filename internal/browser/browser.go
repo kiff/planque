@@ -99,10 +99,17 @@ type Checkout struct {
 	// Merchant is the shop as the page names itself (its structured
 	// data, or its site name).
 	Merchant *Merchant `json:"merchant,omitempty"`
-	// Delivery is the delivery address in the page's address fields
-	// (billing ones left out) or its structured address; nil when the
-	// page has neither, or two that differ.
+	// Delivery is the delivery address in the page's shipping address
+	// fields (billing ones left out) or its structured address in the
+	// shipping part; nil when the page has neither, or a conflict.
 	Delivery *Address `json:"delivery,omitempty"`
+	// DeliveryFrom says where Delivery was read: "fields" or "microdata".
+	DeliveryFrom string `json:"delivery_from,omitempty"`
+	// DeliveryConflict says the page holds two delivery addresses: two
+	// field sets that differ, or an input named for a part of the address
+	// (a hidden ship_line1) whose value isn't the read one. Delivery is
+	// then nil, and the checkout is never paid.
+	DeliveryConflict bool `json:"delivery_conflict,omitempty"`
 	// StripeProfile is the seller's Stripe profile, as the merchant's own
 	// UCP profile on StripeProfileFrom (the checkout page's host) names
 	// it: what a shared payment token is scoped to. Set by planque, never
@@ -149,10 +156,15 @@ type Line struct {
 }
 
 // Same says two checkouts show the same lines, total and currency, and
-// the same shipping, tax, merchant and delivery address.
+// the same shipping, tax, merchant and delivery address, and that neither
+// holds a delivery conflict the other doesn't. Where the address was read
+// (DeliveryFrom) isn't compared: it isn't what's paid, and KIFF's case keeps
+// the checkout without it (purchase.CheckoutOf), so a case's checkout is Same
+// as the read it came from.
 func (c Checkout) Same(o Checkout) bool {
 	if c.Total != o.Total || c.Currency != o.Currency || len(c.Lines) != len(o.Lines) ||
 		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) ||
+		c.DeliveryConflict != o.DeliveryConflict ||
 		(c.TaxIncluded == nil) != (o.TaxIncluded == nil) || c.TaxIncluded != nil && *c.TaxIncluded != *o.TaxIncluded {
 		return false
 	}
@@ -459,22 +471,23 @@ type Evidence interface {
 
 // The codes a browser call is refused with, beyond the relay's own.
 const (
-	CodeSiteNotListed   = "site_not_listed"     // the URL's site isn't one the grant lists
-	CodeAddressPrivate  = "address_private"     // a literal or local address, never a site
-	CodeBadURL          = "bad_url"             // not an https URL planque can open
-	CodePaymentStep     = "payment_step"        // a step that would pay or place an order: only browse_pay may
-	CodeSecretField     = "secret_field"        // a step typing into a password, card or code field
-	CodeRefUnknown      = "ref_unknown"         // the step names no field or control on the page
-	CodeTotalUnread     = "total_unread"        // no total and currency read on the checkout
-	CodeCheckoutChanged = "checkout_changed"    // the checkout isn't what was read before
-	CodeOutcomeUnknown  = "outcome_unknown"     // an earlier pay on this checkout ended without a known outcome
-	CodeCurrencyOther   = "currency_other"      // the checkout isn't in the connection's currency
-	CodeBrowserDown     = "browser_unavailable" // the worker couldn't run the browser
-	CodePageChanged     = "page_changed"        // the page isn't the read the steps were built from
-	CodeBrowserBusy     = "browser_busy"        // the account's browser runs its sessions already: try again after retry_after
-	CodeLabelMismatch   = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
-	CodePayNotApproved  = "pay_not_approved"    // a pay's permit names no approval by its owner
-	CodeBadStep         = "bad_step"            // a step's own fields aren't of their shape
+	CodeSiteNotListed    = "site_not_listed"     // the URL's site isn't one the grant lists
+	CodeAddressPrivate   = "address_private"     // a literal or local address, never a site
+	CodeBadURL           = "bad_url"             // not an https URL planque can open
+	CodePaymentStep      = "payment_step"        // a step that would pay or place an order: only browse_pay may
+	CodeSecretField      = "secret_field"        // a step typing into a password, card or code field
+	CodeRefUnknown       = "ref_unknown"         // the step names no field or control on the page
+	CodeTotalUnread      = "total_unread"        // no total and currency read on the checkout
+	CodeCheckoutChanged  = "checkout_changed"    // the checkout isn't what was read before
+	CodeDeliveryConflict = "delivery_conflict"   // the page holds a delivery address its read doesn't show
+	CodeOutcomeUnknown   = "outcome_unknown"     // an earlier pay on this checkout ended without a known outcome
+	CodeCurrencyOther    = "currency_other"      // the checkout isn't in the connection's currency
+	CodeBrowserDown      = "browser_unavailable" // the worker couldn't run the browser
+	CodePageChanged      = "page_changed"        // the page isn't the read the steps were built from
+	CodeBrowserBusy      = "browser_busy"        // the account's browser runs its sessions already: try again after retry_after
+	CodeLabelMismatch    = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
+	CodePayNotApproved   = "pay_not_approved"    // a pay's permit names no approval by its owner
+	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
 )
 
 // Read is a page read's fingerprint: its address and title, and every
