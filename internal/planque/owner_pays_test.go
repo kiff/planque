@@ -117,8 +117,12 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	if !strings.Contains(events, "reached a page that takes a payment at shop.example") || !strings.Contains(events, "nothing the site kept was sealed") || strings.Count(events, "reached a page that takes a payment") != 1 {
 		t.Errorf("the grant's record: %s", events)
 	}
-	if !strings.Contains(logs.String(), "browser sign-ins forgotten after a payment page") || strings.Contains(logs.String(), "4242") {
-		t.Errorf("the read-back in the log:\n%s", logs.String())
+	// The card the owner typed is never in the log, whole or in groups. Not its
+	// four digits alone: a log line's nanosecond timestamp holds "4242" now and
+	// then (13:50:19.842426562), which isn't the card.
+	if l := logs.String(); !strings.Contains(l, "browser sign-ins forgotten after a payment page") ||
+		strings.Contains(l, "4242424242424242") || strings.Contains(l, "4242 4242") {
+		t.Errorf("the read-back in the log:\n%s", l)
 	}
 }
 
