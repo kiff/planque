@@ -122,7 +122,12 @@ func deriveProfileFields(raw json.RawMessage, tools []ToolRequest, reviewed bool
 		if op.Resource != nil {
 			t.ResourceArg, t.ResourcePath = op.Resource.Arg, op.Resource.Path
 		}
-		if a := op.Amount; a != nil {
+		if a := op.Amount; a != nil && a.From == "checkout_block" {
+			// A reviewed browser's pay: KIFF counts it from planque's signed
+			// checkout block, in the profile's unit and scale. The tool takes
+			// no amount argument, so it declares no amount, unit or scale:
+			// KIFF refuses a unit or scale with no argument for it to describe.
+		} else if a != nil {
 			t.AmountArg, t.AmountPath, t.AmountFormat, t.AmountUnit = a.Arg, a.Path, a.Format, a.Unit
 			scale := a.Scale
 			t.AmountScale = &scale
