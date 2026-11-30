@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,8 +38,45 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
         run: go vet ./... && go vet -tags live ./live
+      - name: The test shards run every internal/planque test, once
+        run: |
+          for s in planque/0/3 planque/1/3 planque/2/3; do bash tools/test-shard.sh --list "$s"; done | sort > shards.txt
+          go test -list . ./internal/planque | grep -E '^(Test|Example|Fuzz)' | sort > all.txt
+          diff all.txt shards.txt || { echo "::error::the planque shards don't run every test exactly once"; exit 1; }
+  # The tests with -race, in parallel shards: internal/planque, by far the slowest package, is split in
+  # three (tools/test-shard.sh), and internal/browserworker runs on its own.
+  shard:
+    name: test ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [planque/0/3, planque/1/3, planque/2/3, browserworker, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: test
-        run: go test -race ./...
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bash tools/test-shard.sh "$SHARD"
+  # One result for the whole: green only when the checks and every shard are.
+  test:
+    needs: [checks, shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: The checks and every shard passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$CHECKS" != success ] || [ "$SHARDS" != success ]; then
+            echo "::error::checks: $CHECKS, shards: $SHARDS"; exit 1
+          fi
   deploy:
     needs: test
     # One deploy at a time, in order: two overlapping would each keep the other's half-deployed code as
@@ -65,6 +102,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history: the completeness step diffs this push and checks the worker's live commit.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -134,4 +173,53 @@ jobs:
             current|none) echo "browser worker: $state" ;;
             *) echo "::error::planque's browser worker is $state: redeploy it from this commit (bash deploy/browserworker/aws.sh up)"; exit 1 ;;
           esac
-
+      - name: Every part this push changed is live
+        # CI deploys planque's code only. The browser worker, the pay task and proxy, the test shop, the
+        # fake vendor and planque's configuration are deployed by hand (deploy/browserworker/aws.sh,
+        # deploy/pay/aws.sh, FAKESHOP=1 / FAKEVENDOR=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
+        # The worker reports its commit, so it must contain the worker's last change; the others don't,
+        # so a push that changes them fails here, naming each deploy to run from this commit. Each is
+        # read back after.
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=$BEFORE
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
+          parts=$(bash tools/parts.sh "$base" HEAD)
+          echo "parts this push changed:"; echo "${parts:-  (none)}"
+          left=()
+          # The worker: its live commit must contain the last change to what it's built from.
+          live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '.browser_commit // ""')
+          mapfile -t wpaths < <(bash tools/parts.sh --paths worker)
+          last=$(git log -1 --format=%H HEAD -- "${wpaths[@]}" ':(exclude)*_test.go' ':(exclude)**/testdata/**')
+          if [[ -n "$live" && ! "$live" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::planque's browser worker reports a commit that isn't one"
+            exit 1
+          fi
+          if [[ -z "$live" ]]; then
+            # A worker that reports no commit can't be checked: red when this push changed it.
+            if grep -q '^worker ' <<<"$parts"; then
+              left+=("worker: reports no commit, so this push's change can't be confirmed live: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
+            else
+              echo "browser worker: no commit reported (this push doesn't change it)"
+            fi
+          elif ! git cat-file -e "$live^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$last" "$live"; then
+            left+=("worker: live at ${live:0:12}, its last change is ${last:0:12}: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
+          else
+            echo "browser worker: ${live:0:12} has its last change (${last:0:12})"
+          fi
+          while read -r part _; do
+            case "$part" in
+              pay) left+=("pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check") ;;
+              fakeshop) left+=("fakeshop: FAKESHOP=1 bash deploy/aws.sh up, with its FAKESHOP_STRIPE_* kept") ;;
+              fakevendor) left+=("fakevendor: FAKEVENDOR=1 bash deploy/aws.sh up, with its FAKEVENDOR_* kept") ;;
+              config) left+=("config: bash deploy/aws.sh up (planque's configuration)") ;;
+            esac
+          done <<<"$parts"
+          if (( ${#left[@]} )); then
+            echo "::error::planque's code is live, but these parts aren't deployed from ${GITHUB_SHA:0:12} yet:"
+            printf '  - %s\n' "${left[@]}"
+            exit 1
+          fi
+          echo "every part this push changed is live"
