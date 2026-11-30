@@ -5,6 +5,14 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A purchase's unused card ends with its case.** A case's single-use card used to stay active after its window until the hourly sweep, or until someone canceled it by hand. Now:
+  - **When a case's pay is refused for good** before planque-pay starts (the checkout changed or was never described, no approval, planque-pay off, a call that isn't the case's, a card past its window), its card is canceled at once. A refusal a retry of the same call can get past (the browser busy or down, a record unread, an expired permit) keeps the card for the case's window.
+  - **At the window's end,** the purchase cards' own sweep (`POST /v1/sweep/cards`, every 5 minutes, `deploy/aws.sh`) cancels the card within minutes. It also revokes tokens past their case.
+  - **The card's records keep when and why it was canceled** (`ended_at`, `ended`: `pay_refused`, `window_passed`, `pay_not_started`). A card is canceled once only.
+  - **Only the schedule's own event runs the cards' sweep.** It's invoked directly, with the `schedule.internal` domain a function URL request never carries. Any other request gets a 404 and sends nothing to Stripe. Runs come at least 60 seconds apart.
+  - **A pay under way keeps its card:** the card is marked paying before its checkout is armed, and a later call's refusal never cancels it.
+  - **A card record planque can't read** is now refused `record_unavailable`, so it can be retried, not `bad_arguments`.
+  - The new schedule takes effect at the next `deploy/aws.sh up`.
 - **A checkout's delivery address is read only where the order will be shipped, and never guessed.**
   - The read takes the page's shipping address fields (by `autocomplete`, billing and card fields left out), else a structured address (`PostalAddress` microdata) **inside the page's shipping or delivery part only**: a shop's own address in its footer is never the delivery. Text is never read as an address. The shipping part is found by its heading in KIFF's card languages (English, French, German, Spanish, Italian, Dutch, Polish, Portuguese). The read says which it used (`delivery_from`: `fields` or `microdata`); it's provenance, so two reads of one address from either are the same checkout, and KIFF's copy of a case's checkout, which doesn't carry it, matches the read it came from.
   - **A conflict reads as no address, and is never paid:** two address sets that differ, or an input named for a part of the address with no `autocomplete` token (a hidden `ship_line1`) whose value isn't the read one. The checkout read says `delivery_conflict`, and planque refuses to describe its pay (`delivery_conflict`), so no purchase opens on it. An input that names no part of the address (`shipping_method`, `delivery_date`) isn't compared.
