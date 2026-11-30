@@ -28,7 +28,7 @@ func fakeStripe(t *testing.T, live bool, status int) (*Reveal, *int) {
 			livemode = "true"
 		}
 		_, _ = w.Write([]byte(`{"id":"ic_1","number":"` + testNumber + `","cvc":"123","exp_month":12,"exp_year":2030,"livemode":` + livemode +
-			`,"currency":"eur","metadata":{"case":"pc_1","case_version":"1","permit":"jti_1"},"spending_controls":{"spending_limits":[{"amount":250,"interval":"all_time"}]}}`))
+			`,"currency":"eur","metadata":{"case":"pc_1","case_version":"1","permit":"jti_1"},"spending_controls":{"spending_limits":[{"amount":250,"interval":"per_authorization"},{"amount":250,"interval":"all_time"}]}}`))
 	}))
 	t.Cleanup(srv.Close)
 	r, err := NewReveal("rk_test_abc")
@@ -85,7 +85,7 @@ func TestRevealReadsACardOnItsOwnAccount(t *testing.T) {
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.Header.Get("Stripe-Account"))
-		_, _ = w.Write([]byte(`{"id":"ic_1","number":"` + testNumber + `","cvc":"123","exp_month":12,"exp_year":2030,"livemode":false,"currency":"eur","metadata":{"case":"pc_1"},"spending_controls":{"spending_limits":[{"amount":250}]}}`))
+		_, _ = w.Write([]byte(`{"id":"ic_1","number":"` + testNumber + `","cvc":"123","exp_month":12,"exp_year":2030,"livemode":false,"currency":"eur","metadata":{"case":"pc_1"},"spending_controls":{"spending_limits":[{"amount":250,"interval":"per_authorization"},{"amount":250,"interval":"all_time"}]}}`))
 	}))
 	t.Cleanup(srv.Close)
 	r, _ := NewReveal("rk_test_abc")
@@ -101,5 +101,37 @@ func TestRevealReadsACardOnItsOwnAccount(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "acct_tenant1" || got[1] != "" {
 		t.Fatalf("Stripe-Account sent: %q", got)
+	}
+}
+
+// A case's card is issued with two limits of the case's amount,
+// per_authorization and all_time (internal/issuing): its cap is that amount.
+// Limits that disagree, another interval, a zero, or none read as no cap, so
+// FillableCase refuses the card (30 Nov, a test purchase: the cap was read
+// only from a card with one limit, so planque's own two-limit card read as
+// 0 and every issued case ended not_ordered before the shop).
+func TestTheCardsCapIsWhatEveryLimitSays(t *testing.T) {
+	per := func(a int64) spendingLimit { return spendingLimit{Amount: a, Interval: "per_authorization"} }
+	all := func(a int64) spendingLimit { return spendingLimit{Amount: a, Interval: "all_time"} }
+	for _, c := range []struct {
+		name   string
+		limits []spendingLimit
+		want   int64
+	}{
+		{"planque's two limits", []spendingLimit{per(250), all(250)}, 250},
+		{"the other order", []spendingLimit{all(250), per(250)}, 250},
+		{"per authorization alone", []spendingLimit{per(250)}, 250},
+		{"all time alone", []spendingLimit{all(250)}, 250},
+		{"limits that disagree", []spendingLimit{per(250), all(500)}, 0},
+		{"a lower all time", []spendingLimit{per(500), all(250)}, 0},
+		{"a daily limit", []spendingLimit{per(250), {Amount: 250, Interval: "daily"}}, 0},
+		{"no interval", []spendingLimit{{Amount: 250}}, 0},
+		{"a zero", []spendingLimit{per(0), all(0)}, 0},
+		{"a zero, then the amount", []spendingLimit{per(0), all(250)}, 0},
+		{"none", nil, 0},
+	} {
+		if got := capOf(c.limits); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
 	}
 }

@@ -55,9 +55,7 @@ type stripeIssuedCard struct {
 	Currency string            `json:"currency"`
 	Metadata map[string]string `json:"metadata"`
 	Controls struct {
-		Limits []struct {
-			Amount int64 `json:"amount"`
-		} `json:"spending_limits"`
+		Limits []spendingLimit `json:"spending_limits"`
 	} `json:"spending_controls"`
 }
 
@@ -102,10 +100,28 @@ func (r *Reveal) Card(ctx context.Context, id, account string) (cardfill.Card, e
 	if c.Livemode {
 		return cardfill.Card{}, ErrLiveCard
 	}
-	var limit int64
-	if len(c.Controls.Limits) == 1 {
-		limit = c.Controls.Limits[0].Amount
-	}
 	return cardfill.Card{Number: c.Number, CVC: c.CVC, ExpMonth: c.ExpMonth, ExpYear: c.ExpYear,
-		Issued: &cardfill.Issued{CardID: c.ID, CaseID: c.Metadata["case"], Livemode: c.Livemode, Cap: limit, Currency: c.Currency}}, nil
+		Issued: &cardfill.Issued{CardID: c.ID, CaseID: c.Metadata["case"], Livemode: c.Livemode, Cap: capOf(c.Controls.Limits), Currency: c.Currency}}, nil
+}
+
+// spendingLimit is one of a card's spending limits, as Stripe answers it.
+type spendingLimit struct {
+	Amount   int64  `json:"amount"`
+	Interval string `json:"interval"`
+}
+
+// capOf is the amount a case's card is limited to: planque issues it with two
+// limits of the case's amount, per_authorization and all_time
+// (internal/issuing), so the cap is the amount every limit names. Limits that
+// disagree, any other interval, or none give 0, which FillableCase refuses:
+// a card is never read as allowing more than its every limit does.
+func capOf(limits []spendingLimit) int64 {
+	var amount int64
+	for _, l := range limits {
+		if l.Interval != "per_authorization" && l.Interval != "all_time" || l.Amount <= 0 || amount != 0 && l.Amount != amount {
+			return 0
+		}
+		amount = l.Amount
+	}
+	return amount
 }
