@@ -21,8 +21,12 @@ import (
 	"github.com/kiff/planque/internal/store"
 )
 
+// payServer is a server whose clock is *now, its store's too: an assignment
+// is kept 24 hours from the server's now, and a store on the real clock drops
+// it once the fixed date is a day behind.
 func payServer(now *time.Time) *Server {
-	return &Server{KV: &store.Memory{}, Now: func() time.Time { return *now }}
+	clock := func() time.Time { return *now }
+	return &Server{KV: &store.Memory{Now: clock}, Now: clock}
 }
 
 func testAssignment() payjob.Assignment {
@@ -588,7 +592,7 @@ func TestAClaimAfterTheCardIsCanceledIsAnsweredByItsReport(t *testing.T) {
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	advance := func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
-	s := &Server{KV: &store.Memory{}, Now: clock}
+	s := &Server{KV: &store.Memory{Now: clock}, Now: clock}
 	g := &Grant{ID: "g1", Tenant: "t1"}
 	task := "arn:aws:sts::1:assumed-role/r/x"
 
