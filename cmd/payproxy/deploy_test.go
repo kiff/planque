@@ -61,6 +61,24 @@ func TestPayDeployKeepsItsBounds(t *testing.T) {
 	if n := strings.Count(roles, `lambda:InvokeFunction\"`); n != 2 || strings.Count(roles, `lambda:InvokedViaFunctionUrl\":\"true\"`) != n {
 		t.Errorf("Invoke without the function URL condition (%d grants)", n)
 	}
+	// A task holding another account's keys could write out through a VPC
+	// endpoint left at its default full-access policy: each one is made
+	// and kept on a policy for this account's callers on this account's
+	// resources, and check won't run the task without it.
+	pol := fn("endpoint_policy")
+	if strings.Count(pol, `aws:PrincipalAccount\":\"$ACCOUNT\"`) != 2 || strings.Count(pol, `aws:ResourceAccount\":\"$ACCOUNT\"`) != 1 ||
+		strings.Contains(pol, "Deny") || !strings.Contains(pol, "ecr:GetAuthorizationToken") {
+		t.Errorf("the endpoints' policy: %s", pol)
+	}
+	eps := fn("endpoints")
+	if strings.Count(eps, `--policy-document "$(endpoint_policy "$e")"`) != 2 ||
+		!regexp.MustCompile(`create-vpc-endpoint [^\n]*--vpc-endpoint-type Interface [^\n]*\\\n[^\n]*--policy-document "\$\(endpoint_policy "\$e"\)"`).MatchString(eps) ||
+		!regexp.MustCompile(`modify-vpc-endpoint [^\n]*--policy-document "\$\(endpoint_policy "\$e"\)"`).MatchString(eps) {
+		t.Errorf("an interface endpoint made or kept without its policy: %s", eps)
+	}
+	if !strings.Contains(fn("check"), `endpoint_bound "$id" "$e" || {`) {
+		t.Error("check runs the task without the endpoints' policies")
+	}
 	if !strings.Contains(fn("payurl"), "get-policy --function-name \"$FN\" --qualifier pay") {
 		t.Error("the deploy doesn't check the pay alias has no resource policy")
 	}
