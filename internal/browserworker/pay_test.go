@@ -204,13 +204,13 @@ func errString(err error) string {
 // the page has them; another address and nothing is filled or armed.
 func TestPayChecksTheDeliveryAddress(t *testing.T) {
 	r := newPayRig(t)
-	if res, err := r.w.Pay(context.Background(), r.job(t, "/pay?fields=1")); err != nil || res.Outcome != "ordered" {
+	if res, err := r.w.Pay(context.Background(), r.job(t, "/pay")); err != nil || res.Outcome != "ordered" {
 		t.Fatalf("the address fields: %+v, %v", res, err)
 	}
 	// Another address after the approval: as text, the address check
 	// refuses it; as fields, the checkout read carries the address, so the
 	// approved checkout differs first. Either way nothing is filled.
-	text, fields := r.job(t, "/pay"), r.job(t, "/pay?fields=1")
+	text, fields := r.job(t, "/pay?text=1"), r.job(t, "/pay")
 	if fields.Approved.Delivery == nil || fields.Approved.Delivery.Line1 != "12 rue des Lilas" {
 		t.Fatalf("the read's delivery: %+v", fields.Approved.Delivery)
 	}
@@ -223,7 +223,7 @@ func TestPayChecksTheDeliveryAddress(t *testing.T) {
 	}
 	// The approval itself names another address than the case's: refused.
 	r.shop.Ship = [3]string{"1 avenue Foch", "75116", "Paris"}
-	wrong := r.job(t, "/pay?fields=1")
+	wrong := r.job(t, "/pay")
 	if res, err := r.w.Pay(context.Background(), wrong); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" {
 		t.Errorf("the case's address isn't the page's: %+v, %v", res, err)
 	}
@@ -398,11 +398,15 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 		return *p.Checkout
 	}
 
-	co := read(shop.URL + "/pay?fields=1")
+	co := read(shop.URL + "/pay")
 	want := browser.Address{Line1: "12 rue des Lilas", PostalCode: "69003", City: "Lyon", Country: "FR"}
 	if co.Shipping != "0.00" || co.Tax != "0.42" || co.Merchant == nil || *co.Merchant != (browser.Merchant{Name: "Test Pens", Country: "FR"}) ||
 		co.Delivery == nil || *co.Delivery != want || co.Total != "2.50" || len(co.Lines) != 1 {
 		t.Errorf("the pay checkout: %+v merchant %+v delivery %+v", co, co.Merchant, co.Delivery)
+	}
+	// The same page with its address as text only: no delivery is read.
+	if co := read(shop.URL + "/pay?text=1"); co.Delivery != nil || co.Total != "2.50" {
+		t.Errorf("an address as text only: %+v %+v", co, co.Delivery)
 	}
 	if co := read(srv.URL + "/billing"); co.Delivery == nil || co.Delivery.Line1 != "12 rue des Lilas" || co.Merchant == nil || co.Merchant.Name != "Pen Shop" || co.Merchant.Country != "" {
 		t.Errorf("billing left out, the site name: %+v %+v", co.Delivery, co.Merchant)
