@@ -39,6 +39,9 @@ const (
 	HealthUnfinished = "unfinished"
 	HealthWaiting    = "waiting"
 	HealthEnded      = "ended"
+	// HealthEnding: removed, access stopped, and KIFF kept some of its tools
+	// (Grant.KIFFKept): Remove again finishes it.
+	HealthEnding = "ending"
 )
 
 // connectionAction is one thing the owner can do with a connection, that
@@ -198,6 +201,8 @@ func healthOf(g *Grant, rc rowContext) connectionHealth {
 	c := words.Connection(rc.lang)
 	vendor := vendorName(g)
 	switch {
+	case g.Status == StatusDisconnected && len(g.KIFFKept) > 0:
+		return connectionHealth{State: HealthEnding, Words: c.Ending}
 	case g.Status == StatusDisconnected || g.Status == StatusFailed:
 		return connectionHealth{State: HealthEnded, Words: statusIn(words.Approve(rc.lang), g)}
 	case g.Paused != nil:
@@ -266,6 +271,10 @@ func actionsOf(g *Grant, rc rowContext, users []string) []connectionAction {
 	c := words.Connection(rc.lang)
 	out := []connectionAction{}
 	if g.Status == StatusDisconnected {
+		// KIFF kept some of its tools: removing it again finishes it.
+		if len(g.KIFFKept) > 0 {
+			out = append(out, connectionAction{ID: ActionRemoveUnfinished, Words: c.Remove, How: "delete", Stops: c.NothingStops})
+		}
 		return out
 	}
 	// Another Chrome, wherever the PUT would take it: an approved connection

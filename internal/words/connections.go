@@ -2,6 +2,7 @@ package words
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -36,11 +37,18 @@ type Connections struct {
 	OtherAccountF    string // the app, the account signed in to, the connection's own account
 	OtherAccountAnyF string // the app, the connection's own account: when the new one showed no name
 	CantSignInAgainF string // the app, the app again
+
+	// A removal KIFF didn't finish: access has stopped, and KIFF kept some of
+	// its tools, so the owner's list shows it as ending, with Remove again.
+	Ending    string // the row's line
+	KIFFKeptF string // the tools KIFF kept (by title, joined with ListSep), the Remove action's words
+	ListSep   string // what joins the names in a list, in this language
 }
 
 var connections = map[string]Connections{
 	"en": {
 		SignInAgain: "Sign in again", Remove: "Remove access", RemoveUnfinished: "Remove unfinished connection", UseAnotherChrome: "Use another Chrome",
+		Ending: "Access stopped. Removal not finished.", KIFFKeptF: "Access is stopped, but KIFF couldn't remove %[1]s yet. %[2]s again to finish.", ListSep: ", ",
 		StopsF: "%s will stop using %s.", NothingStops: "No taf uses it, so nothing stops.",
 		WorkingLastF: "Working · last used %s", WorkingNotYet: "Working · not used yet", Working: "Working",
 		ExpiredOnF: "%s's sign-in expired on %s", ExpiredF: "%s's sign-in has expired",
@@ -152,6 +160,15 @@ func Connection(lang string) Connections {
 		return c
 	}
 	return connections["en"]
+}
+
+// List joins names as this language writes a list.
+func (c Connections) List(names []string) string {
+	sep := c.ListSep
+	if sep == "" {
+		sep = ", "
+	}
+	return strings.Join(names, sep)
 }
 
 // Day is t's day as the owner reads it ("14 Nov", "14. Nov.", "14 de nov.").
