@@ -315,6 +315,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The connection contract this binary runs (contract_version.go).
+		if v := contractVersion(); v != "" {
+			out["contract"] = v
+		}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
 			// Which code the worker runs, as its build says: a read-back after

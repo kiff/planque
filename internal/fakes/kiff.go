@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/kiff"
 )
@@ -451,8 +452,15 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": refused})
 		return
 	}
-	if msg := checkUnit(c); msg != "" {
-		writeJSON(w, 400, map[string]string{"error": msg})
+	// KIFF's own rules, from its contract module at planque's pin: the request
+	// as KIFF decodes it (a field it doesn't know is refused), then every shape
+	// rule against the tool the relay lists. The fake keeps no copy of them.
+	var reg contract.Registration
+	raw, _ := json.Marshal(c)
+	rd := json.NewDecoder(bytes.NewReader(raw))
+	rd.DisallowUnknownFields()
+	if err := rd.Decode(&reg); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "KIFF doesn't read this registration: " + err.Error()})
 		return
 	}
 	tools, err := k.listTools(r.Context(), c.URL, c.Credential)
@@ -460,30 +468,21 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 502, map[string]string{"error": "KIFF could not list the tools at that URL: " + err.Error()})
 		return
 	}
-	var props map[string][]string
+	var tool, lookup *contract.Tool
 	for _, t := range tools {
 		if t.Name == c.Tool {
-			props = schemaTypes(t.InputSchema)
+			tool = &contract.Tool{Name: t.Name, InputSchema: t.InputSchema, ReadOnlyHint: t.Annotations.ReadOnlyHint}
+		}
+		if reg.OutcomeLookupTool != "" && t.Name == reg.OutcomeLookupTool {
+			lookup = &contract.Tool{Name: t.Name, InputSchema: t.InputSchema, ReadOnlyHint: t.Annotations.ReadOnlyHint}
 		}
 	}
-	switch {
-	case props == nil:
+	if tool == nil {
 		writeJSON(w, 502, map[string]string{"error": "the server has no tool named " + c.Tool})
 		return
-	case !slices.Contains(props[c.IdempotencyArg], "string"):
-		writeJSON(w, 400, map[string]string{"error": "idempotency_argument must be a string argument of the tool"})
-		return
-	case c.OutcomeContract != "" && c.OutcomeContract != "terminal_no_effect_v1":
-		writeJSON(w, 400, map[string]string{"error": "unknown outcome_contract"})
-		return
-	case c.AmountLookup != nil && (c.AmountArg == "" || c.ResourceArg == "" || c.ReadOnly):
-		writeJSON(w, 400, map[string]string{"error": "amount_lookup needs the tool's amount and resource arguments, on a write"})
-		return
-	case c.AmountLookup == nil && c.AmountArg != "" && c.AmountFormat == "decimal_string" && !slices.Contains(props[c.AmountArg], "string"):
-		writeJSON(w, 400, map[string]string{"error": "a decimal amount_argument must be a string argument of the tool"})
-		return
-	case c.AmountLookup == nil && c.AmountArg != "" && c.AmountFormat != "decimal_string" && !slices.Contains(props[c.AmountArg], "integer"):
-		writeJSON(w, 400, map[string]string{"error": "amount_argument must be an integer argument of the tool"})
+	}
+	if status, msg := contract.Check(reg, *tool, lookup); status != 0 {
+		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
 	k.mu.Lock()
@@ -866,6 +865,9 @@ func (k *KIFF) Forward(ctx context.Context, c Connection, args json.RawMessage, 
 type listedTool struct {
 	Name        string          `json:"name"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations struct {
+		ReadOnlyHint bool `json:"readOnlyHint"`
+	} `json:"annotations"`
 }
 
 func (k *KIFF) listTools(ctx context.Context, url, cred string) ([]listedTool, error) {
@@ -895,29 +897,6 @@ func (k *KIFF) listTools(ctx context.Context, url, cred string) ([]listedTool, e
 	return out, nil
 }
 
-func schemaTypes(schema json.RawMessage) map[string][]string {
-	var s struct {
-		Properties map[string]struct {
-			Type any `json:"type"`
-		} `json:"properties"`
-	}
-	_ = json.Unmarshal(schema, &s)
-	out := map[string][]string{}
-	for name, p := range s.Properties {
-		switch t := p.Type.(type) {
-		case string:
-			out[name] = []string{t}
-		case []any:
-			for _, v := range t {
-				if v, ok := v.(string); ok {
-					out[name] = append(out[name], v)
-				}
-			}
-		}
-	}
-	return out
-}
-
 // setupReadsApproval says why KIFF wouldn't take the approval behind
 // Setup's read Card, or "": the request planque had the owner sign, signed
 // alone or named by a kiff.requests.v1 message beside another request.
@@ -934,28 +913,6 @@ func setupReadsApproval(req kiff.SetupReads) string {
 	}
 	if !strings.HasPrefix(message, "planque.request.") {
 		return "the approval isn't a request planque had the owner sign"
-	}
-	return ""
-}
-
-// checkUnit is KIFF's rule on a tool's declared unit and scale, word for
-// word: they describe the tool's amount argument (or the one its amount
-// path ends at), so a tool that names neither declares no unit or scale.
-func checkUnit(c kiff.Connection) string {
-	amount := c.AmountArg
-	if amount == "" && c.AmountPath != "" {
-		segs := strings.Split(c.AmountPath, ".")
-		amount = segs[len(segs)-1]
-	}
-	unit := strings.TrimSpace(c.AmountUnit)
-	if unit == "" && c.AmountScale == nil {
-		return ""
-	}
-	if amount == "" {
-		return "amount_unit and amount_scale need an amount_argument"
-	}
-	if unit == "" {
-		return "amount_scale needs an amount_unit"
 	}
 	return ""
 }
