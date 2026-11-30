@@ -5,6 +5,11 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque is built against KIFF's connection contract.** `go.mod` requires `github.com/kiff/cloud/contract` at KIFF's live commit, so KIFF's registration rules come from KIFF's own module, never a copy.
+  - **The fake KIFF keeps no rules of its own:** its registration reads the request as KIFF does (an unknown field refused) and runs the module's `contract.Check` against the tool the relay lists. So every planque test that connects anything meets KIFF's real rules: the hosted `browse_pay` declared with a unit and no amount argument (fixed earlier today) is now refused in planque's own tests, as KIFF refused it in production. Its copied unit rule is gone.
+  - **The fake answers as the contract:** every registration case in KIFF's module, sent to the fake over HTTP, gets exactly `contract.Check`'s answer (its relay-only pre-check is gone too).
+  - **A contract test:** every tool a hosted browser grant registers is read as KIFF reads a registration and governs exactly as its case in the module's vectors says, and every browser tool planque has must have a case there. A browser tool added on one side only fails it.
+  - **`/healthz` says `contract`:** the module version the binary was built with, so KIFF's deploy can check the KIFF it ships is at or after it.
 - **Qonto is the owner's only, at launch.** Until counsel clears reading a customer's bank account, Qonto is available only to the accounts `PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other account:
   - the catalog doesn't offer Qonto;
   - a grant asked for on Qonto's domain (`qonto.com` and its subdomains: Qonto's entry, its MCP server or sign-in, or its API by key on `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not available yet") before planque reaches Qonto, so no sign-in starts and no token or key is kept;
