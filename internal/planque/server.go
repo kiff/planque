@@ -230,6 +230,14 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// QontoTenants are the only accounts Qonto is available to, the owner's:
+	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
+	// connect it, and no call is sent on a Qonto connection it already has
+	// (qontoUnavailable).
+	QontoTenants map[string]bool
+	// QontoAllAccounts lifts that (PLANQUE_QONTO_ALL_ACCOUNTS on): Qonto for
+	// every account. Never set without the owner's yes.
+	QontoAllAccounts bool
 	// BrowserPaySites are the only shops the hosted browser pays at
 	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
 	// each a host with its subdomains. Empty, it pays nowhere, even with
