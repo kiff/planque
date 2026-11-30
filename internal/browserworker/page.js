@@ -191,6 +191,9 @@
       const text = clean(el.textContent);
       if (text.length > 80 || !word.test(text) || totalWord.test(text)) continue;
       let c = amounts(text);
+      // An element with two different amounts in it is a whole table or
+      // block, not the row that names one: its last amount isn't the row's.
+      if (new Set(c.map(a => a.amount + a.currency)).size > 1) continue;
       if (c.length === 0 && el.nextElementSibling) c = amounts(clean(el.nextElementSibling.textContent).slice(0, 80));
       c = c.filter(a => a.currency === total.currency);
       if (c.length) vals.add(c[c.length - 1].amount);
@@ -199,6 +202,23 @@
   };
   const shipping = rowAmount(shippingWord);
   const tax = rowAmount(taxWord);
+  // Whether the total includes the tax, as the page's own words say it on a
+  // short element naming the tax or the total: "incl. VAT", "TTC", "inkl.
+  // MwSt.", "IVA incluido" / "excl. VAT", "HT", "zzgl. MwSt.", "+ VAT". Said
+  // both ways, or not at all, it's unknown (left out): never guessed.
+  const taxExcl = /\b(excl\.?|excluding|exclusive of|not included|hors taxes?|ht|exkl\.?|zzgl\.?|zuzüglich|sin iva|iva esclusa|iva escluso|exclusief|excl\. btw)\b|\+\s*(vat|tax|tva|mwst|iva|btw)\b/i;
+  const taxIncl = /\b(incl\.?|included|including|inclus|incluse|ttc|inkl\.?|inklusive|enthalten|incluido|incluida|incluidos|incluso|inclusa|inclusi|inclusief|inbegrepen)\b/i;
+  let taxIncluded = null;
+  if (total) {
+    let inc = false, exc = false;
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      if (['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(el.tagName) || !visible(el) || el.children.length > 3) continue;
+      const text = clean(el.textContent);
+      if (text.length > 80 || !(taxWord.test(text) || totalWord.test(text) || /\b(ht|ttc)\b/i.test(text))) continue;
+      if (taxExcl.test(text)) exc = true; else if (taxIncl.test(text) && taxWord.test(text) || /\bttc\b/i.test(text)) inc = true;
+    }
+    if (inc !== exc) taxIncluded = inc;
+  }
 
   // The merchant: its structured data's organization or store, else the
   // site name it gives. The country only as a two-letter code it states.
@@ -253,6 +273,7 @@
     : null;
 
   const checkout = total ? {lines, total: total.amount, currency: total.currency, shipping, tax, merchant, delivery} : null;
+  if (checkout && taxIncluded !== null) checkout.tax_included = taxIncluded;
   return JSON.stringify({
     url: location.href, title: clean(document.title),
     text: (document.body ? document.body.innerText : '').slice(0, MAX_TEXT),
