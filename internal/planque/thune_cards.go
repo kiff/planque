@@ -62,6 +62,14 @@ type issuedCard struct {
 	// Account is the connected account the card is on, empty for the
 	// platform's: where it's canceled.
 	Account string `json:"account,omitempty"`
+	// EndedAt and Ended are when planque canceled it and why (cardEnded*):
+	// zero while it's active, or ended by Stripe on its own (used once).
+	EndedAt time.Time `json:"ended_at,omitzero"`
+	Ended   string    `json:"ended,omitempty"`
+	// PayingAt is when a pay of it was first handed toward planque-pay
+	// (purchasePay, before the checkout is armed): from then, a later call's
+	// refusal doesn't cancel it.
+	PayingAt time.Time `json:"paying_at,omitzero"`
 }
 
 // cardsFor is the Issuing client tenant's cards are made with: on its own
@@ -270,6 +278,9 @@ func (s *Server) sweepCardsOn(ctx context.Context, cl *issuing.Client) (int, err
 		if err := cl.Cancel(ctx, card.ID); err != nil {
 			first = cmpErr(first, err)
 			continue
+		}
+		if rec.Card != "" {
+			s.keepCardEnded(ctx, rec, cardEndedWindow)
 		}
 		canceled++
 	}
