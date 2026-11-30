@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,5 +104,15 @@ func TestADroppedCallIsSentOnceMoreOnlyWhereThatIsSafe(t *testing.T) {
 	start := time.Now()
 	if err := c.Do(ctx, "Decrypt", map[string]string{"CiphertextBlob": "eA=="}, nil); err == nil || !dropped(err) || calls.Load() != 1 || time.Since(start) > 500*time.Millisecond {
 		t.Fatalf("cancelled in the wait: err %v after %d calls in %v, want the drop after 1, at once", err, calls.Load(), time.Since(start))
+	}
+}
+
+// With no credentials in the environment, the error says so in those words
+// (a tool run outside a profile, such as cmd/issuingsetup, prints it).
+func TestNoCredentialsSaysSo(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), "no AWS credentials in the environment") {
+		t.Fatalf("FromEnv: %v", err)
 	}
 }
