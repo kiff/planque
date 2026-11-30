@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -12,6 +13,19 @@ import (
 // deploy. planque reads them with the account's connector key, at most once
 // every switchEvery, and counts a switch off when it can't read them: never
 // "last known on". It never writes one.
+
+// errHostedPaused: KIFF's hosted_browser switch reads off (or unread).
+var errHostedPaused = errors.New("the hosted browser is paused")
+
+// hostedPaused says KIFF's hosted_browser switch keeps planque's hosted
+// browser from opening, resuming or acting on anything for tenant now: only
+// with KIFFSwitches, and off whenever the switch reads off or can't be read.
+// Every way into a hosted session asks it: an agent's call (callBrowser), a
+// sign-in view's start, a hand-over view's start, each view request, and the
+// pay task's claim.
+func (s *Server) hostedPaused(ctx context.Context, tenant string) bool {
+	return s.KIFFSwitches && !s.switchOn(ctx, tenant, SwitchHostedBrowser)
+}
 
 // SwitchHostedBrowser is KIFF's switch for planque's hosted browser.
 const SwitchHostedBrowser = "hosted_browser"

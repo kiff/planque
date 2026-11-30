@@ -742,7 +742,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// KIFF's operators can pause the hosted browser without a deploy
 	// (switches.go): nothing opens while its switch reads off, or can't be
 	// read. The owner's Chrome isn't the hosted browser.
-	if !chromeGrant(g) && s.KIFFSwitches && !s.switchOn(ctx, g.Tenant, SwitchHostedBrowser) {
+	if !chromeGrant(g) && s.hostedPaused(ctx, g.Tenant) {
 		return OpNotSent, browserRefusal(CodeBrowserPaused, "planque's hosted browser is paused for now: nothing was opened", false)
 	}
 	sites := []string(nil)

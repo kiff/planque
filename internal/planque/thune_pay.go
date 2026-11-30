@@ -100,6 +100,11 @@ func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.A
 	if rec.ClaimedBy != "" || rec.Result != nil || rec.Closed || now.After(rec.Made.Add(assignmentLife)) {
 		return payjob.Assignment{}, "", ErrAssignmentGone
 	}
+	// Paused by KIFF's switch: the assignment isn't claimed, so no task runs
+	// the shop's pages; unclaimed past its life, it ends not_started.
+	if s.hostedPaused(ctx, rec.Lease.Tenant) {
+		return payjob.Assignment{}, "", errHostedPaused
+	}
 	if s.claimRead != nil {
 		s.claimRead()
 	}
@@ -407,6 +412,11 @@ func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, token, err := s.claimAssignment(r.Context(), in.Assignment, task)
+	if errors.Is(err, errHostedPaused) {
+		s.log().WarnContext(r.Context(), "pay: claim refused, the hosted browser is paused", slog.String("task", task))
+		http.Error(w, "the hosted browser is paused", http.StatusServiceUnavailable)
+		return
+	}
 	if errors.Is(err, ErrAssignmentGone) {
 		s.log().WarnContext(r.Context(), "pay: assignment refused", slog.String("task", task))
 		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
