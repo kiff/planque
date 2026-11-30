@@ -203,3 +203,57 @@ func TestProxyForwardsALocalShopForTests(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// While held, the proxy opens no new tunnel, and counts each it refused;
+// only the worker's own CONNECT, marked with this proxy's value, goes on.
+// A wrong mark is refused like none.
+func TestAHeldProxyOpensOnlyTheWorkersOwnTunnels(t *testing.T) {
+	shop := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer shop.Close()
+	host := strings.TrimPrefix(shop.URL, "http://")
+	p := &Proxy{AllowLocal: true, Map: map[string]string{"shop.example:443": host}, Sites: []string{"shop.example"}}
+	addr, err := p.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ask := func(mark string) string {
+		c, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		head := "CONNECT shop.example:443 HTTP/1.1\r\nHost: shop.example:443\r\n"
+		if mark != "" {
+			head += ownHeader + ": " + mark + "\r\n"
+		}
+		_, _ = c.Write([]byte(head + "\r\n"))
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		line, _ := bufio.NewReader(c).ReadString('\n')
+		return strings.TrimSpace(line)
+	}
+	if l := ask(""); !strings.Contains(l, "200") {
+		t.Fatalf("not held: %s", l)
+	}
+	p.Hold(true)
+	if l := ask(""); !strings.Contains(l, "403") {
+		t.Fatalf("held, unmarked: %s", l)
+	}
+	if l := ask("not-the-mark"); !strings.Contains(l, "403") {
+		t.Fatalf("held, wrong mark: %s", l)
+	}
+	if l := ask(p.Own().Get(ownHeader)); !strings.Contains(l, "200") {
+		t.Fatalf("held, the worker's own: %s", l)
+	}
+	if p.Held() != 2 {
+		t.Fatalf("held count %d, want 2", p.Held())
+	}
+	p.Hold(false)
+	if l := ask(""); !strings.Contains(l, "200") {
+		t.Fatalf("released: %s", l)
+	}
+	p.Hold(true)
+	if p.Held() != 0 {
+		t.Fatalf("a new hold starts its count at 0: %d", p.Held())
+	}
+}

@@ -63,12 +63,15 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.Contract, "commit": browser.WorkerCommit})
+		// The worker speaks every contract up to the structured read's.
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.TreeContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
 	mux.HandleFunc("POST /sessions/{id}/open", s.keyed(s.open))
 	mux.HandleFunc("POST /sessions/{id}/step", s.keyed(s.step))
+	mux.HandleFunc("POST /sessions/{id}/tree", s.keyed(s.tree))
+	mux.HandleFunc("POST /sessions/{id}/view", s.keyed(s.view))
 	mux.HandleFunc("POST /sessions/{id}/screenshot", s.keyed(s.screenshot))
 	mux.HandleFunc("POST /sessions/{id}/input", s.keyed(s.input))
 	mux.HandleFunc("POST /sessions/{id}/frame", s.keyed(s.frame))
@@ -262,6 +265,61 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"page": p})
+}
+
+// tree is the structured read (tree.go): read_page, or find with a query.
+func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
+	var in browser.TreeRequest
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	t, ok := h.sess.(browser.TreeReader)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this browser has no structured read")
+		return
+	}
+	out, err := t.ReadPage(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"answer": out})
+}
+
+// view is a view act (tree.go), answered with the read after it.
+func (s *Server) view(w http.ResponseWriter, r *http.Request) {
+	var in browser.ViewRequest
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	t, ok := h.sess.(browser.TreeReader)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this browser has no structured read")
+		return
+	}
+	out, err := t.View(r.Context(), in)
+	var paced *browser.PacedError
+	if errors.As(err, &paced) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error(), "retry_after": paced.RetryAfter})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"answer": out})
 }
 
 func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {

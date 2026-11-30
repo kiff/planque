@@ -82,8 +82,13 @@ type Approval struct {
 	TitleHand       string
 	TitleHandResult string
 	BrowserFills    string
-	BrowserPaysF    string // the currency
-	BrowserTail     string
+	// The structured read: browse_find's title, and browse_view's title and
+	// line (a view act sorts, filters or pages a list, and sends nothing).
+	TitleFind    string
+	TitleView    string
+	BrowserViews string
+	BrowserPaysF string // the currency
+	BrowserTail  string
 	// The owner's own Chrome, through the tafs extension.
 	ChromeSitesF string // the taf, opening a sentence, then the sites, then the Chrome's name
 	ChromeTail   string

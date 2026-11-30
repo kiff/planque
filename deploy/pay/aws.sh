@@ -23,7 +23,11 @@
 #     TCP 443 only; the proxy has a public address (no NAT gateway);
 #   - VPC endpoints for what Fargate itself needs on the task's network:
 #     ECR (api, dkr), CloudWatch Logs, Secrets Manager, and S3 for ECR's
-#     image layers (gateway; its policy reads ECR's layer bucket only);
+#     image layers (gateway; its policy reads ECR's layer bucket only). The
+#     four interface endpoints carry a policy that admits only this account's
+#     callers acting on this account's resources, so a task holding another
+#     account's keys can't send anything out through them (a log line or a
+#     secret written there); check refuses to run without those policies;
 #   - Route 53 Resolver DNS Firewall on the VPC: the names below resolve,
 #     every other name is NXDOMAIN, and the firewall fails closed. Security
 #     groups don't filter the VPC resolver; this does.
@@ -196,15 +200,67 @@ groups() {
 
 ENDPOINTS=(ecr.api ecr.dkr logs secretsmanager)
 
+# endpoint_policy e: the interface endpoint e's policy. Only this account's
+# callers on this account's resources; ECR's token call names no resource,
+# so on ecr.api it's allowed to this account's callers alone (the token is
+# for the caller's own registry).
+endpoint_policy() {
+  local ours="{\"aws:PrincipalAccount\":\"$ACCOUNT\",\"aws:ResourceAccount\":\"$ACCOUNT\"}"
+  local token=""
+  [[ "$1" != ecr.api ]] || token=",{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"ecr:GetAuthorizationToken\",\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:PrincipalAccount\":\"$ACCOUNT\"}}}"
+  echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"*\",\"Resource\":\"*\",\"Condition\":{\"StringEquals\":$ours}}$token]}"
+}
+
+# endpoint_id e: the VPC's interface endpoint for e, or nothing.
+endpoint_id() {
+  local id; id=$(aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values="${VPC:-none}" Name=service-name,Values="com.amazonaws.$REGION.$1" \
+    Name=vpc-endpoint-state,Values=pending,available --query 'VpcEndpoints[0].VpcEndpointId' 2>/dev/null || true)
+  [[ "$id" == None ]] && id=""
+  echo "$id"
+}
+
+# endpoint_bound id e: whether endpoint id's policy is endpoint_policy e.
+# Compared as policies, not text: AWS may hand one back re-spaced, with a
+# lone value as a list, "*" as {"AWS": "*"}, or the statements reordered.
+# Prints nothing.
+endpoint_bound() {
+  aws ec2 describe-vpc-endpoints --vpc-endpoint-ids "$1" --query 'VpcEndpoints[0].PolicyDocument' 2>/dev/null \
+    | python3 -c "$POLICY_SAME" "$(endpoint_policy "$2")"
+}
+
+# POLICY_SAME: python reading a policy on stdin, exiting 0 when it's the
+# policy in argv[1] up to AWS's equivalent spellings, 1 otherwise.
+POLICY_SAME='import json,sys
+def many(v): return sorted(v) if isinstance(v, list) else [v]
+def principal(p):
+    if isinstance(p, dict) and set(p) == {"AWS"}: p = p["AWS"]
+    return many(p) if isinstance(p, (list, str)) else p
+def statement(s):
+    return {"Effect": s.get("Effect"), "Principal": principal(s.get("Principal")),
+            "Action": many(s.get("Action")), "Resource": many(s.get("Resource")),
+            "Condition": {op: {k: many(v) for k, v in kv.items()} for op, kv in (s.get("Condition") or {}).items()},
+            "rest": sorted(k for k in s if k not in ("Sid", "Effect", "Principal", "Action", "Resource", "Condition"))}
+def policy(d):
+    st = d.get("Statement")
+    return sorted(json.dumps(statement(s), sort_keys=True) for s in (st if isinstance(st, list) else [st]))
+try: have = json.loads(sys.stdin.read())
+except ValueError: sys.exit(1)
+sys.exit(0 if isinstance(have, dict) and policy(have) == policy(json.loads(sys.argv[1])) else 1)'
+
+
 endpoints() {
-  local e have_e
+  local e id
   for e in "${ENDPOINTS[@]}"; do
-    have_e=$(aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values="${VPC:-none}" Name=service-name,Values="com.amazonaws.$REGION.$e" \
-      Name=vpc-endpoint-state,Values=pending,available --query 'VpcEndpoints[0].VpcEndpointId' 2>/dev/null || true)
-    if [[ -n "$have_e" && "$have_e" != None ]]; then have "VPC endpoint $e"; elif step "create the VPC endpoint $e (interface, private DNS, the tasks' subnet, the endpoints' group)"; then
-      aws ec2 create-vpc-endpoint --vpc-id "$VPC" --vpc-endpoint-type Interface --service-name "com.amazonaws.$REGION.$e" \
-        --subnet-ids "$PRIV" --security-group-ids "$SG_E" --private-dns-enabled \
-        --tag-specifications "$(nametag vpc-endpoint "$P-$e")" --query VpcEndpoint.State >/dev/null
+    id=$(endpoint_id "$e")
+    if [[ -z "$id" ]]; then
+      if step "create the VPC endpoint $e (interface, private DNS, the tasks' subnet, the endpoints' group, this account only)"; then
+        aws ec2 create-vpc-endpoint --vpc-id "$VPC" --vpc-endpoint-type Interface --service-name "com.amazonaws.$REGION.$e" \
+          --subnet-ids "$PRIV" --security-group-ids "$SG_E" --private-dns-enabled --policy-document "$(endpoint_policy "$e")" \
+          --tag-specifications "$(nametag vpc-endpoint "$P-$e")" --query VpcEndpoint.State >/dev/null
+      fi
+    elif endpoint_bound "$id" "$e"; then have "VPC endpoint $e (this account only)"
+    elif step "set the VPC endpoint $e's policy: this account's callers on this account's resources only"; then
+      aws ec2 modify-vpc-endpoint --vpc-endpoint-id "$id" --policy-document "$(endpoint_policy "$e")" >/dev/null
     fi
   done
 }
@@ -448,6 +504,13 @@ print(json.dumps({"Variables":v}))' "$P" "${TASK_DEF%:*}" "$PRIV" "$SG_T" \
 check() {
   VPC=$(tagged vpc "$P"); PRIV=$(tagged subnet "$P-tasks"); SG_T=$(tagged security-group "$P-task")
   [[ -n "$VPC" && -n "$PRIV" && -n "$SG_T" ]] || { say "no pay network to check: run up first"; exit 2; }
+  local e id
+  for e in "${ENDPOINTS[@]}"; do
+    id=$(endpoint_id "$e")
+    [[ -n "$id" ]] || { say "the pay network has no VPC endpoint $e: run up"; exit 1; }
+    endpoint_bound "$id" "$e" || { say "the VPC endpoint $e isn't bound to this account: run up"; exit 1; }
+  done
+  say "the four VPC endpoints admit this account only"
   say "running the pay task once with PAY_CHECK=network"
   local arn; arn=$(aws ecs run-task --cluster "$P" --task-definition "$P" --launch-type FARGATE --count 1 --started-by check \
     --network-configuration "awsvpcConfiguration={subnets=[$PRIV],securityGroups=[$SG_T],assignPublicIp=DISABLED}" \
