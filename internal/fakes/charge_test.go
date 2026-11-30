@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // stripeHelpers is a fake Stripe for the test shop's charge: one active test
@@ -28,6 +29,30 @@ type stripeHelpers struct {
 	// card, a live authorization, a live capture, two cards matching one
 	// last four and expiry, a failed capture.
 	liveCard, liveAuth, liveCapture, twoCards, failCapture bool
+	// Each makes the card not a case's: issued too long ago, no case, no
+	// permit, canceled after more than one payment, authorized before.
+	oldCard, noCase, noPermit, twoPayments, earlierAuth bool
+}
+
+// card is the fake's test Issuing card as Stripe lists it.
+func (f *stripeHelpers) card(id string) map[string]any {
+	created := time.Now().Add(-2 * time.Minute)
+	if f.oldCard {
+		created = time.Now().Add(-caseCardAge - time.Minute)
+	}
+	meta := map[string]any{"case": "case_1", "case_version": "1", "permit": "permit-test"}
+	if f.noCase {
+		delete(meta, "case")
+	}
+	if f.noPermit {
+		meta["permit"] = ""
+	}
+	payments := 1
+	if f.twoPayments {
+		payments = 2
+	}
+	return map[string]any{"id": id, "livemode": f.liveCard, "created": created.Unix(), "metadata": meta,
+		"lifecycle_controls": map[string]any{"cancel_after": map[string]any{"payment_count": payments}}}
 }
 
 func (f *stripeHelpers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,10 +76,16 @@ func (f *stripeHelpers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data := []map[string]any{}
 		_, onPlatform := r.Header["Stripe-Account"]
 		if (acct == "acct_test1" || !onPlatform) && q.Get("last4") == "0011" && q.Get("exp_month") == "12" && q.Get("exp_year") == "2030" && q.Get("status") == "active" {
-			data = append(data, map[string]any{"id": "ic_test_1", "livemode": f.liveCard})
+			data = append(data, f.card("ic_test_1"))
 			if f.twoCards {
-				data = append(data, map[string]any{"id": "ic_test_2", "livemode": false})
+				data = append(data, f.card("ic_test_2"))
 			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/issuing/authorizations":
+		data := []map[string]any{}
+		if f.earlierAuth && r.URL.Query().Get("card") == "ic_test_1" {
+			data = append(data, map[string]any{"id": "iauth_0"})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/test_helpers/issuing/authorizations":
@@ -105,7 +136,8 @@ func TestTheTestShopChargesThroughStripesTestHelpers(t *testing.T) {
 		case r.Path == "/v1/test_helpers/issuing/authorizations":
 			auth++
 			if r.Account != "acct_test1" || r.Form.Get("card") != "ic_test_1" || r.Form.Get("amount") != "250" || r.Form.Get("currency") != "eur" ||
-				r.Form.Get("merchant_data[name]") != "Test Pens" || r.Form.Get("merchant_data[network_id]") != "testpens0001" {
+				r.Form.Get("merchant_data[name]") != "Test Pens" || r.Form.Get("merchant_data[network_id]") != "testpens0001" ||
+				r.Form.Get("merchant_data[category]") != ShopMerchant.Category || r.Form.Get("merchant_data[country]") != "FR" {
 				t.Fatalf("the authorization: %+v", r)
 			}
 		case strings.HasSuffix(r.Path, "/capture"):
@@ -232,5 +264,47 @@ func TestAFailedCaptureIsNotCaptured(t *testing.T) {
 	got, err := c.Charge(context.Background(), testCard, 250, "EUR", ShopMerchant)
 	if err == nil || !got.Approved || got.Captured || got.Authorization != "iauth_1" {
 		t.Fatalf("a failed capture: %+v %v", got, err)
+	}
+}
+
+// Only a case's card is charged: planque issues one per case after the
+// owner's approval. A card issued too long ago, with no case or no permit,
+// canceled after more than one payment, or authorized before is declined
+// with no authorization sent; the authorization history is read only for a
+// card that passed the rest.
+func TestOnlyACasesCardIsCharged(t *testing.T) {
+	for what, set := range map[string]func(*stripeHelpers){
+		"issued over 15 minutes ago":          func(f *stripeHelpers) { f.oldCard = true },
+		"no case":                             func(f *stripeHelpers) { f.noCase = true },
+		"no permit":                           func(f *stripeHelpers) { f.noPermit = true },
+		"canceled after two payments":         func(f *stripeHelpers) { f.twoPayments = true },
+		"authorized before":                   func(f *stripeHelpers) { f.earlierAuth = true },
+		"two cards matching last4 and expiry": func(f *stripeHelpers) { f.twoCards = true },
+	} {
+		f, c := newHelpers(t, "acct_test1")
+		set(f)
+		if _, err := c.Charge(context.Background(), testCard, 250, "EUR", ShopMerchant); err != ErrNoTestCard || len(f.posts()) != 0 {
+			t.Errorf("%s: %v, sent %v", what, err, f.posts())
+		}
+	}
+	// A card issued in the future (a clock that's off) isn't one either.
+	f, c := newHelpers(t, "acct_test1")
+	c.Now = func() time.Time { return time.Now().Add(-10 * time.Minute) }
+	if _, err := c.Charge(context.Background(), testCard, 250, "EUR", ShopMerchant); err != ErrNoTestCard || len(f.posts()) != 0 {
+		t.Errorf("a card issued after now: %v, sent %v", err, f.posts())
+	}
+	// The case's card: authorized once, its history read first.
+	f, c = newHelpers(t, "acct_test1")
+	if got, err := c.Charge(context.Background(), testCard, 250, "EUR", ShopMerchant); err != nil || !got.Captured {
+		t.Fatalf("the case's card: %+v %v", got, err)
+	}
+	var history bool
+	for _, r := range f.sent {
+		if r.Path == "/v1/issuing/authorizations" && r.Query.Get("card") == "ic_test_1" {
+			history = true
+		}
+	}
+	if !history {
+		t.Fatal("the card's authorizations weren't read")
 	}
 }

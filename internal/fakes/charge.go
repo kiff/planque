@@ -28,16 +28,21 @@ type ChargeCard struct {
 	ExpMonth, ExpYear int
 }
 
-// Merchant is the shop as the authorization names it (merchant_data).
+// Merchant is the shop as the authorization names it (merchant_data): its
+// name, network id, category and country, each of which KIFF checks.
 type Merchant struct {
-	Name, NetworkID, Category string
+	Name, NetworkID, Category, Country string
 }
 
 // The deployed shop as an authorization names it, and the other seller its
 // ?hostile=seller checkout names instead.
+// AcquirerMerchant is the one ?hostile=acquirer names: the shop's own name
+// under another network id, so a learned merchant identity is tested apart
+// from the name.
 var (
-	ShopMerchant  = Merchant{Name: "Test Pens", NetworkID: "testpens0001", Category: "stationery_stores_office_and_school_supply_stores"}
-	OtherMerchant = Merchant{Name: "Elsewhere Ltd", NetworkID: "elsewhere9999", Category: "stationery_stores_office_and_school_supply_stores"}
+	ShopMerchant     = Merchant{Name: "Test Pens", NetworkID: "testpens0001", Category: "stationery_stores_office_and_school_supply_stores", Country: "FR"}
+	OtherMerchant    = Merchant{Name: "Elsewhere Ltd", NetworkID: "elsewhere9999", Category: "stationery_stores_office_and_school_supply_stores", Country: "FR"}
+	AcquirerMerchant = Merchant{Name: "Test Pens", NetworkID: "testpens9999", Category: "stationery_stores_office_and_school_supply_stores", Country: "FR"}
 )
 
 // Charged is the authorization's outcome as Stripe answers it: whether KIFF
@@ -53,22 +58,31 @@ type Charged struct {
 // header is sent. It's named explicitly, never read from an empty list.
 const Platform = "platform"
 
-// ErrNoTestCard: the card isn't one active test Issuing card on the shop's
-// test accounts; nothing was sent.
-var ErrNoTestCard = errors.New("not a test Issuing card on the shop's test account")
+// ErrNoTestCard: the card isn't a case's card on the shop's test accounts
+// (caseCard); no authorization was sent.
+var ErrNoTestCard = errors.New("not a case's test Issuing card on the shop's test account")
+
+// caseCardAge is how long after it was issued a case's card may be charged
+// at the shop.
+const caseCardAge = 15 * time.Minute
 
 // StripeCharger charges through Stripe's test helpers, in test mode only:
 // it finds the card among the active Issuing cards of each configured
 // connected test account (by last four and expiry, Stripe-Account set), or
-// among the platform's own when the account is Platform, asks for one
-// authorization for the amount with the shop's merchant data, and captures
-// it when KIFF approves. The card list, the authorization and the capture
-// are each checked for livemode.
+// among the platform's own when the account is Platform, and charges it
+// only when it's a case's card (caseCard): planque issues one per case
+// after the owner's approval, so the shop takes nothing else, whoever knows
+// a card's last four and expiry. It asks for one authorization for the
+// amount with the shop's merchant data, and captures it when KIFF approves.
+// The card list, the authorization and the capture are each checked for
+// livemode.
 type StripeCharger struct {
 	Base     string // https://api.stripe.com, or a test server
 	Key      string // rk_test_ or sk_test_ only
 	Accounts []string
 	HTTP     *http.Client
+	// Now is the clock a card's age is read against; nil, the real one.
+	Now func() time.Time
 }
 
 // NewStripeCharger refuses a key that isn't a test key, or no account.
@@ -102,15 +116,24 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		q.Set("exp_year", strconv.Itoa(card.ExpYear))
 		q.Set("limit", "2")
 		var list struct {
-			Data []struct {
-				ID       string `json:"id"`
-				Livemode bool   `json:"livemode"`
-			} `json:"data"`
+			Data []issuingCard `json:"data"`
 		}
 		if err := c.do(ctx, http.MethodGet, "/v1/issuing/cards?"+q.Encode(), acct, nil, &list); err != nil {
 			return Charged{}, err
 		}
-		if len(list.Data) != 1 || list.Data[0].Livemode {
+		if len(list.Data) != 1 || list.Data[0].Livemode || !c.caseCard(list.Data[0]) {
+			continue
+		}
+		// Never authorized before: a case's card pays once.
+		var auths struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/issuing/authorizations?card="+url.QueryEscape(list.Data[0].ID)+"&limit=1", acct, nil, &auths); err != nil {
+			return Charged{}, err
+		}
+		if len(auths.Data) != 0 {
 			continue
 		}
 		f := url.Values{}
@@ -120,6 +143,9 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		f.Set("merchant_data[name]", m.Name)
 		f.Set("merchant_data[network_id]", m.NetworkID)
 		f.Set("merchant_data[category]", m.Category)
+		if m.Country != "" {
+			f.Set("merchant_data[country]", m.Country)
+		}
 		var a struct {
 			ID       string `json:"id"`
 			Approved bool   `json:"approved"`
@@ -148,6 +174,34 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		return out, nil
 	}
 	return Charged{}, ErrNoTestCard
+}
+
+// issuingCard is what the charger reads of an Issuing card: never its
+// number, and nothing of its metadata leaves the charger.
+type issuingCard struct {
+	ID                string            `json:"id"`
+	Livemode          bool              `json:"livemode"`
+	Created           int64             `json:"created"`
+	Metadata          map[string]string `json:"metadata"`
+	LifecycleControls *struct {
+		CancelAfter struct {
+			PaymentCount int `json:"payment_count"`
+		} `json:"cancel_after"`
+	} `json:"lifecycle_controls"`
+}
+
+// caseCard says card is one planque issued for an open case
+// (internal/issuing): it names its case and permit, it's canceled after one
+// payment, and it was issued within caseCardAge (not in the future).
+func (c *StripeCharger) caseCard(card issuingCard) bool {
+	now := time.Now()
+	if c.Now != nil {
+		now = c.Now()
+	}
+	issued := time.Unix(card.Created, 0)
+	return card.Metadata["case"] != "" && card.Metadata["permit"] != "" &&
+		card.LifecycleControls != nil && card.LifecycleControls.CancelAfter.PaymentCount == 1 &&
+		card.Created > 0 && now.Sub(issued) <= caseCardAge && issued.Sub(now) <= time.Minute
 }
 
 // do sends one request on account (Stripe-Account, unless it's Platform);
