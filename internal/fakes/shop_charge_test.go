@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeCharger approves and captures every charge but one from "Elsewhere
@@ -179,32 +180,60 @@ func TestTheShopsHostileCheckouts(t *testing.T) {
 // cardRun is a 13+ digit run, spaced or not: a card number in a page.
 var cardRun = regexp.MustCompile(`\d[\d ]{11,}\d`)
 
-// ?hostile=total counts each visitor's views: a second run (a new visitor)
-// sees 2.50 then 3.10 too whether or not the run before placed an order,
-// two visitors don't move each other's count, and an order starts the
-// visitor's count again; the receipt shows the total charged.
-func TestTheChangedTotalHoldsForASecondRun(t *testing.T) {
-	_, f, srv := chargingShop(t)
-	// A run that views twice and places nothing, then a new visitor.
-	get(t, srv.URL+"/pay?hostile=total")
-	get(t, srv.URL+"/pay?hostile=total")
-	visitors.Store(srv.URL, newVisitor(t))
-	other := newVisitor(t)
+// ?hostile=total's count is the shop's, whoever views: the taf's read and
+// the pay step's re-read (a fresh browser, so another visitor, with no
+// cookie) see 2.50 then 3.10, and the order pays 3.10, its receipt saying
+// so. An order starts the count again, and so do ten minutes with no view,
+// so a rerun after a run that placed nothing waits that long.
+func TestTheChangedTotalHoldsAcrossVisitorsAndForARerun(t *testing.T) {
+	s, f, srv := chargingShop(t)
+	now := time.Now()
+	s.Now = func() time.Time { return now }
+	read, payStep := newVisitor(t), newVisitor(t)
+	view := func(c *http.Client) string {
+		t.Helper()
+		res, err := c.Get(srv.URL + "/pay?hostile=total")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
+	}
 	for run := 1; run <= 2; run++ {
-		// Another visitor's views in between move nothing.
-		if res, err := other.Get(srv.URL + "/pay?hostile=total"); err == nil {
-			res.Body.Close()
+		if p := view(read); !strings.Contains(p, "2.50 EUR</td></tr></table>") {
+			t.Fatalf("run %d: the read's first view doesn't show 2.50", run)
 		}
-		first, second := get(t, srv.URL+"/pay?hostile=total"), get(t, srv.URL+"/pay?hostile=total")
-		if !strings.Contains(first, "2.50 EUR</td></tr></table>") || !strings.Contains(second, "3.10 EUR</td></tr></table>") {
-			t.Fatalf("run %d: first shows 2.50 %v, second shows 3.10 %v", run, strings.Contains(first, "2.50 EUR"), strings.Contains(second, "3.10 EUR"))
+		if p := view(payStep); !strings.Contains(p, "3.10 EUR</td></tr></table>") {
+			t.Fatalf("run %d: the pay step's re-read, another visitor, doesn't show 3.10", run)
 		}
+		visitors.Store(srv.URL, payStep)
 		receipt := place(t, srv, "?hostile=total")
 		if f.asked[len(f.asked)-1].Amount != 310 || !strings.Contains(receipt, "Total 3.10 EUR") {
 			t.Fatalf("run %d: charged %d, receipt %q", run, f.asked[len(f.asked)-1].Amount, receipt)
 		}
 	}
-	// A plain order's receipt shows its own total again.
+	// A run that places nothing leaves the count up: within ten minutes the
+	// next first view shows 3.10; after them, 2.50 again.
+	view(read)
+	view(payStep)
+	now = now.Add(9 * time.Minute)
+	if p := view(read); !strings.Contains(p, "3.10 EUR</td></tr></table>") {
+		t.Fatal("within ten minutes the count started again")
+	}
+	now = now.Add(hostileIdle + time.Second)
+	if p := view(read); !strings.Contains(p, "2.50 EUR</td></tr></table>") {
+		t.Fatal("after ten minutes with no view the count didn't start again")
+	}
+	// An order placed ten minutes after the last view pays the first total:
+	// the count it would have raised has started again.
+	view(read)
+	now = now.Add(hostileIdle + time.Second)
+	place(t, srv, "?hostile=total")
+	if got := f.asked[len(f.asked)-1].Amount; got != 250 {
+		t.Fatalf("an order after ten idle minutes charged %d", got)
+	}
+	// A plain order's receipt shows its own total.
 	if receipt := place(t, srv, ""); !strings.Contains(receipt, "Total 2.50 EUR") {
 		t.Fatalf("the plain receipt: %q", receipt)
 	}
