@@ -440,3 +440,20 @@ func TestAPickedTitleIsMadeSafeToShow(t *testing.T) {
 		}
 	}
 }
+
+// A grant approved before its app reached only picked files reads the
+// definition frozen in its approval: it has no pick to hold its calls to,
+// and works as it did, until the owner connects anew.
+func TestAGrantApprovedBeforePickedFilesWorksAsItDid(t *testing.T) {
+	sh := newSheets(t)
+	id := sh.connect(sheetOne)
+	ctx := context.Background()
+	g, _ := sh.s.loadGrant(ctx, tenant, id)
+	g.Request.Application.Definition.Picked, g.Picked = nil, nil
+	if err := sh.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if got := sh.read(sheetOther); strings.Contains(got, "Refused") {
+		t.Fatalf("a grant from before picked files refused: %s", got)
+	}
+}

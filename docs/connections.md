@@ -920,6 +920,56 @@ supported; a different client id requires a new connection. Exchanges,
 refreshes and revocations all use the approved endpoints. Vendor calls
 retain exact-call permit verification and the existing outcome handling.
 
+### Picked files
+
+An application can reach only the files the owner picks. Its definition sets
+`picked`, and its sign-in asks for a scope that covers nothing else: Google's
+`drive.file`, which reaches only the files a user picks in Google's picker or
+creates through the app. `drive.file` is accepted only with `picked`, and
+`picked` only with picked scopes alone, on a REST application whose every
+operation names the file by the same required path parameter. As shipped,
+Google Sheets is the only such application.
+
+```json
+"picked": {
+  "argument": "spreadsheetId",
+  "mime_types": ["application/vnd.google-apps.spreadsheet"],
+  "max": 20,
+  "title_read": "/v4/spreadsheets/{spreadsheetId}?fields=properties.title",
+  "title_field": "properties.title"
+}
+```
+
+1. **The pick.** After the vendor's sign-in, planque sends the owner to its
+   picker page (`/oauth/pick`), never back to the app: nothing can be
+   confirmed yet. The page's one-time key is in its fragment, so no log or
+   referrer sees it. The page opens Google's picker, which offers the
+   definition's file types only, and sends the ids picked
+   (`POST /oauth/pick`).
+2. **The check.** planque opens each id with the grant's own token, by
+   `title_read`, and keeps the vendor's title, made one safe line. A file the
+   token can't open isn't kept, and neither is the rest of that pick. At most
+   `max` files; no id twice. The key is then spent, and the page gets the
+   link back to the app with the confirm code.
+3. **The confirm.** The approving device signs `{"confirm": …, "picked":
+   [ids]}`, exactly the files picked, which become the grant's `picked`. The
+   grant's view lists them by title (`picked`), and a pick waiting to be
+   signed (`picking`).
+4. **Every call** names one of them by `argument`, or planque sends nothing.
+   This is checked before the request is built, whatever the scope would
+   allow.
+5. **A change** takes the owner's device twice. `POST
+   /v1/accounts/{tenant}/grants/{id}/picking` answers a new picker link, and
+   the files picked there wait. `POST …/picked` with `{"picked": [ids]}`
+   signs exactly those, and they replace the grant's. Until then the old
+   files stay.
+
+The picker needs `PLANQUE_GOOGLE_PICKER_KEY` (a browser key restricted to the
+Picker API and planque's origin) and `PLANQUE_GOOGLE_PROJECT_NUMBER` (the
+project of the app's client). The page gets its own short token for the
+picker from Google's sign-in script, so planque's token never reaches a
+browser. Without them, such a sign-in is refused and its token revoked.
+
 ## Connection profiles and device approval
 
 A grant request, or the request that chooses its tools, may include a

@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-
 )
 
 // The shipped app's schema allows only RAW for valueInputOption. A call
