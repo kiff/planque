@@ -40,6 +40,9 @@ type Browser struct {
 	// Delivery is the delivery address the checkout shows, nil for none;
 	// a test changes it between a read and a pay.
 	Delivery *browser.Address
+	// TaxIncluded is what the checkout says of its tax: nil when it says
+	// nothing.
+	TaxIncluded *bool
 	// Sessions is how many sessions were started.
 	Sessions int
 	// PageHosts are the page hosts each session was started with.
@@ -153,7 +156,7 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 				{Ref: "cvc", Label: "Security code", Kind: "code", Value: "123"},
 				{Ref: "coupon", Label: "Coupon", Kind: "text"}},
 			Controls: []browser.Control{{Ref: "apply", Label: "Apply coupon", Submits: true}, {Ref: "place", Label: "Place order", Submits: true, PlacesOrder: true}},
-			Checkout: &browser.Checkout{Lines: lines, Total: b.Total, Currency: b.Currency, Delivery: b.Delivery}}, true
+			Checkout: &browser.Checkout{Lines: lines, Total: b.Total, Currency: b.Currency, Delivery: b.Delivery, TaxIncluded: b.TaxIncluded}}, true
 	case ShopDone:
 		return browser.Page{URL: u, Title: "Thank you", Text: "Order 1001 placed. Total " + b.Total + " " + b.Currency + "."}, true
 	case ShopLogin:

@@ -97,20 +97,23 @@ func checkoutHeaderFrom(ctx context.Context) string {
 // checkoutBlock is what planque signs for a pay's checkout, as KIFF builds
 // a purchase case from it (FromCheckout).
 type checkoutBlock struct {
-	V                 string            `json:"v"`
-	Tenant            string            `json:"tenant"`
-	Op                string            `json:"op"`
-	Grant             string            `json:"grant"`
-	Site              string            `json:"site"`
-	URL               string            `json:"url"`
-	Ref               string            `json:"ref"`
-	Lines             []browser.Line    `json:"lines"`
-	Total             string            `json:"total"`
-	TotalMinor        int64             `json:"total_minor"`
-	Scale             int               `json:"scale"`
-	Currency          string            `json:"currency"`
-	Shipping          string            `json:"shipping,omitempty"`
-	Tax               string            `json:"tax,omitempty"`
+	V          string         `json:"v"`
+	Tenant     string         `json:"tenant"`
+	Op         string         `json:"op"`
+	Grant      string         `json:"grant"`
+	Site       string         `json:"site"`
+	URL        string         `json:"url"`
+	Ref        string         `json:"ref"`
+	Lines      []browser.Line `json:"lines"`
+	Total      string         `json:"total"`
+	TotalMinor int64          `json:"total_minor"`
+	Scale      int            `json:"scale"`
+	Currency   string         `json:"currency"`
+	Shipping   string         `json:"shipping,omitempty"`
+	Tax        string         `json:"tax,omitempty"`
+	// TaxIncluded: the page says the total includes the tax (true) or adds
+	// it (false); left out when it doesn't say. KIFF holds it to the figures.
+	TaxIncluded       *bool             `json:"tax_included,omitempty"`
 	Merchant          *browser.Merchant `json:"merchant,omitempty"`
 	Delivery          *browser.Address  `json:"delivery,omitempty"`
 	StripeProfile     string            `json:"stripe_profile,omitempty"`
@@ -178,7 +181,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "planque could not sign the checkout's description", false)
 	}
 	b := checkoutBlock{V: labelCheckout, Tenant: g.Tenant, Op: op, Grant: g.ID, Site: rec.Site, URL: a.URL, Ref: a.Ref,
-		Lines: co.Lines, Total: co.Total, TotalMinor: minor, Scale: scale, Currency: co.Currency, Shipping: co.Shipping, Tax: co.Tax,
+		Lines: co.Lines, Total: co.Total, TotalMinor: minor, Scale: scale, Currency: co.Currency, Shipping: co.Shipping, Tax: co.Tax, TaxIncluded: co.TaxIncluded,
 		Merchant: co.Merchant, Delivery: co.Delivery, StripeProfile: co.StripeProfile, StripeProfileFrom: co.StripeProfileFrom,
 		SiteDomain: domain, ReadAt: rec.ReadAt.UTC(), Expires: expires, Nonce: base64.RawURLEncoding.EncodeToString(nonce)}
 	if b.Lines == nil {
