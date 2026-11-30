@@ -153,6 +153,35 @@ func notOrdered(err error) (cardfill.Result, error) {
 	return cardfill.Result{Outcome: "not_ordered"}, err
 }
 
+// notOrderedAs is notOrdered naming which step it ended at (NotOrdered.Class).
+func notOrderedAs(class string, err error) (cardfill.Result, error) {
+	return notOrdered(&NotOrdered{Class: class, Err: err})
+}
+
+// NotOrdered says at which step a payment ended before anything was
+// clicked: Class is one word from a fixed list ("case_not_fillable",
+// "egress", "chrome_start", "attach", "checkout_differs"…), which the task
+// reports as its result's ended and logs (30 Nov, a test purchase: the
+// worker ended not_ordered in 200 ms with its reason dropped, so nobody could
+// tell which step). Err is why, in the step's own words, never a card's.
+type NotOrdered struct {
+	Class string
+	Err   error
+}
+
+func (e *NotOrdered) Error() string { return e.Class + ": " + e.Err.Error() }
+func (e *NotOrdered) Unwrap() error { return e.Err }
+
+// NotOrderedClass is the step a payment's error says it ended at, or "" for
+// an error that names none.
+func NotOrderedClass(err error) string {
+	var n *NotOrdered
+	if errors.As(err, &n) {
+		return n.Class
+	}
+	return ""
+}
+
 func unknown(err error) (cardfill.Result, error) {
 	return cardfill.Result{Outcome: "unknown"}, err
 }
@@ -163,53 +192,53 @@ func unknown(err error) (cardfill.Result, error) {
 // carries the card.
 func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error) {
 	if !w.mu.TryLock() {
-		return notOrdered(ErrPayBusy)
+		return notOrderedAs("busy", ErrPayBusy)
 	}
 	defer w.mu.Unlock()
 	if err := cardfill.FillableCase(w.Mode, job.Card, cardfill.Case{ID: job.Case.ID, Host: job.Merchant, Amount: job.Case.Amount, Currency: job.Case.Currency}, w.Sites); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("case_not_fillable", err)
 	}
 	if job.Arm == nil {
-		return notOrdered(errors.New("a payment needs its pay-once guard"))
+		return notOrderedAs("no_pay_guard", errors.New("a payment needs its pay-once guard"))
 	}
 	if job.Approved.Total == "" || job.Approved.Currency == "" {
-		return notOrdered(errors.New("a payment needs the checkout as approved"))
+		return notOrderedAs("not_approved", errors.New("a payment needs the checkout as approved"))
 	}
 	sites, err := cardfill.Egress(job.Merchant)
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("egress", err)
 	}
 	if code, why := browser.Allowed(job.Checkout, sites[:1]); code != "" {
-		return notOrdered(fmt.Errorf("the checkout isn't on the merchant's site: %s", why))
+		return notOrderedAs("off_site", fmt.Errorf("the checkout isn't on the merchant's site: %s", why))
 	}
 	path, err := chromePath(w.Chrome)
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("chrome_missing", err)
 	}
 	if err := os.MkdirAll(w.root(), 0o700); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("profile_dir", err)
 	}
 	if err := w.Sweep(); err != nil {
-		return notOrdered(fmt.Errorf("an earlier payment's profile couldn't be deleted: %w", err))
+		return notOrderedAs("profile_sweep", fmt.Errorf("an earlier payment's profile couldn't be deleted: %w", err))
 	}
 
 	p := &Proxy{Sites: sites, Exact: true, Upstream: w.Upstream, AllowLocal: w.AllowLocal, Map: w.Map, Logger: w.Logger, Resolve: w.Resolve}
 	addr, err := p.Start()
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("proxy", err)
 	}
 	// No crash dump: the browser's crash reporter is off, and the process
 	// may write no core file, so a crash with the card in memory leaves it
 	// nowhere on disk.
 	if err := noCoreDumps(); err != nil {
 		p.Close()
-		return notOrdered(fmt.Errorf("core dumps couldn't be turned off, so nothing was started: %w", err))
+		return notOrderedAs("core_dumps", fmt.Errorf("core dumps couldn't be turned off, so nothing was started: %w", err))
 	}
 	c, err := launchIn(context.Background(), path, addr, w.AllowLocal, w.root(), payPrefix, payPrefs,
 		"--disable-features=AutofillServerCommunication", "--incognito", "--disable-crash-reporter", "--disable-breakpad")
 	if err != nil {
 		p.Close()
-		return notOrdered(err)
+		return notOrderedAs("chrome_start", err)
 	}
 	s := &session{c: c, proxy: p, wait: w.Wait, logger: w.Logger}
 	if s.wait == 0 {
@@ -217,35 +246,35 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	}
 	defer s.end()
 	if err := w.attach(ctx, s); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("attach", err)
 	}
 
 	page, err := s.Open(ctx, job.Checkout)
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("open", err)
 	}
 	if code, why := browser.Allowed(page.URL, sites[:1]); code != "" {
-		return notOrdered(fmt.Errorf("the checkout redirected: %s", why))
+		return notOrderedAs("redirected", fmt.Errorf("the checkout redirected: %s", why))
 	}
 	if co := page.Checkout; co == nil || !co.Same(job.Approved) {
-		return notOrdered(errors.New("the checkout isn't what was approved: nothing was filled"))
+		return notOrderedAs("checkout_differs", errors.New("the checkout isn't what was approved: nothing was filled"))
 	}
 	if err := w.addressShown(ctx, s, job.Delivery); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("address", err)
 	}
 	payRef, err := onePay(page)
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("pay_control", err)
 	}
 	// Card fields inside a payment provider's cross-site frame (a Stripe
 	// element) aren't reached yet: such a checkout is refused, never
 	// half-filled.
 	if page.PaymentFrame && !slices.ContainsFunc(page.Fields, func(f browser.Field) bool { return f.Kind == "card" }) {
-		return notOrdered(errors.New("the checkout's card fields are inside the payment provider's frame, which this worker doesn't fill yet: nothing was filled or paid"))
+		return notOrderedAs("payment_frame", errors.New("the checkout's card fields are inside the payment provider's frame, which this worker doesn't fill yet: nothing was filled or paid"))
 	}
 
 	if err := w.fill(ctx, s, job.Card); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("fill", err)
 	}
 	if w.afterFill != nil {
 		w.afterFill(c)
@@ -254,21 +283,21 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	// the approved ones, and the control is still the one that pays.
 	again, err := s.page(ctx)
 	if err != nil {
-		return notOrdered(err)
+		return notOrderedAs("read_again", err)
 	}
 	if co := again.Checkout; co == nil || !co.Same(job.Approved) {
-		return notOrdered(errors.New("the checkout changed while the card was filled: nothing was paid"))
+		return notOrderedAs("checkout_changed", errors.New("the checkout changed while the card was filled: nothing was paid"))
 	}
 	if err := w.addressShown(ctx, s, job.Delivery); err != nil {
-		return notOrdered(err)
+		return notOrderedAs("address_after_fill", err)
 	}
 	if ref, err := onePay(again); err != nil || ref != payRef {
-		return notOrdered(errors.New("the control that pays changed while the card was filled: nothing was paid"))
+		return notOrderedAs("pay_control_changed", errors.New("the control that pays changed while the card was filled: nothing was paid"))
 	}
 
 	// Armed before the click, never after its error.
 	if err := job.Arm(ctx); err != nil {
-		return notOrdered(fmt.Errorf("the payment couldn't be armed, so nothing was paid: %w", err))
+		return notOrderedAs("arm", fmt.Errorf("the payment couldn't be armed, so nothing was paid: %w", err))
 	}
 	after, err := s.Do(ctx, browser.Step{Click: payRef})
 	if err != nil {
