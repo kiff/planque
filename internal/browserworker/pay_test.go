@@ -521,6 +521,21 @@ func TestCheckoutReadForAPurchaseCase(t *testing.T) {
 // unknown, for reconciliation to settle.
 func TestPayOrderedOnlyWhenThePageConfirmsIt(t *testing.T) {
 	r := newPayRig(t)
+	defer func() {
+		// An unknown names which of the three the page after didn't show, and
+		// its path, never its query or anything of the card.
+		log := r.logs.String()
+		if !strings.Contains(log, `msg="pay click: no order shown"`) || !strings.Contains(log, "path=/pay/failed") || !strings.Contains(log, "failure_named=true") ||
+			!strings.Contains(log, "path=/pay/next") || !strings.Contains(log, "order_confirmed=false") {
+			t.Errorf("an unknown outcome's cause isn't logged: %s", log)
+		}
+		if strings.Contains(log, "end=") || strings.Contains(log, "4242") {
+			t.Errorf("the log carries a query or the card: %s", log)
+		}
+		if strings.Count(log, "pay click: no order shown") != 4 {
+			t.Errorf("one line per unknown, none for the order: %d", strings.Count(log, "pay click: no order shown"))
+		}
+	}()
 	for path, want := range map[string]string{"/pay?end=failed": "unknown", "/pay?end=plain": "unknown", "/pay?end=unprocessed": "unknown", "/pay?end=refonly": "unknown", "/pay": "ordered"} {
 		res, err := r.w.Pay(context.Background(), r.job(t, path))
 		if res.Outcome != want || (want == "ordered") != (err == nil) {

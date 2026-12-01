@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -282,8 +283,16 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	// reconciliation to settle: the owner never reads "bought" before the
 	// money says so.
 	r := cardfill.Result{Outcome: "unknown", Confirmation: confirmation(after)}
-	if placed(after, page) && !failed(after) && confirmed(after) {
+	left, failure, confirms := placed(after, page), failed(after), confirmed(after)
+	if left && !failure && confirms {
 		r.Outcome, r.OrderRef = "ordered", orderRef(after.Text)
+	} else {
+		// Which of the three the page after didn't show, and where it is (its
+		// path only: no query, nothing of the form, no card), so an unknown
+		// outcome names its own cause (1 Dec, a test purchase: the shop's
+		// "declined" page ended unknown, and nothing in the log said why).
+		w.log().Warn("pay click: no order shown", slog.String("merchant", job.Merchant), slog.String("path", pathOf(after.URL)),
+			slog.Bool("left_checkout", left), slog.Bool("failure_named", failure), slog.Bool("order_confirmed", confirms))
 	}
 	clean, err := r.Clean(job.Card.Number)
 	if err != nil {
@@ -499,6 +508,15 @@ var (
 )
 
 // confirmed says the page after the click confirms the order in words.
+// pathOf is u's path alone: no host, query or fragment.
+func pathOf(u string) string {
+	p, err := url.Parse(u)
+	if err != nil || p.Path == "" {
+		return "/"
+	}
+	return p.Path
+}
+
 func confirmed(p browser.Page) bool { return confirmWords.MatchString(p.Title + "\n" + p.Text) }
 
 // failed says the page after the click names a failure: never ordered,
