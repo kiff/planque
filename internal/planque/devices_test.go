@@ -247,9 +247,16 @@ func TestARefusedDeviceIsLoggedWithItsReason(t *testing.T) {
 	if st, _ := e.enrolAs(other); st != 401 {
 		t.Fatalf("enrol from another account's device: %d, want 401", st)
 	}
+	// Its own line, beside the request's.
 	var line map[string]any
-	if err := json.Unmarshal(logs.Bytes(), &line); err != nil {
-		t.Fatalf("one JSON log line: %q %v", logs.String(), err)
+	for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("a JSON log line: %q %v", l, err)
+		}
+		if m["msg"] == "device refused" {
+			line = m
+		}
 	}
 	for k, want := range map[string]string{"msg": "device refused", "tenant": tenant, "device": "dev_other", "reason": "unknown_device", "capability": "tools.connect"} {
 		if line[k] != want {
