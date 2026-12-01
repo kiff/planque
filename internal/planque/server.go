@@ -329,6 +329,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The commit live (build_commit.go): a deploy and a rollback are read back by it.
+		if c := buildCommit(); c != "" {
+			out["commit"] = c
+		}
 		// The connection contract this binary runs (contract_version.go).
 		if v := contractVersion(); v != "" {
 			out["contract"] = v
@@ -361,6 +365,7 @@ func (s *Server) Handler() http.Handler {
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).
 	mux.HandleFunc("POST /v1/sweep/answers", s.sweepAnswersOnce)
+	mux.HandleFunc("POST /v1/sweep/cards", s.sweepCardsSoon)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/enrolment", s.enrol)
 	// The owner's own Chrome (chrome.go): paired by the phone, the extension's
 	// own routes unauthenticated, each step of pairing proving itself.

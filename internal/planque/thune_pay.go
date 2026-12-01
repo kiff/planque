@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,7 +155,43 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		}
 		return err
 	}
+	// Known to have clicked nothing: the checkout can be read and paid again.
+	if r.Outcome == "not_ordered" {
+		s.unarm(ctx, rec)
+	}
 	return nil
+}
+
+// leaseKey names a case's pay on the checkout it arms: the case, its version
+// and the lease's holder (the invocation that pays it).
+func leaseKey(l payjob.Lease) string {
+	return l.Case + "/" + strconv.Itoa(l.Version) + "/" + l.Holder
+}
+
+// unarm clears the unknown mark a case's pay put on its checkout once that
+// pay is known to have clicked nothing (not_ordered, or never started), so a
+// failed pay doesn't leave the cart unbuyable. Only the arm this case set, on
+// the record as it was armed: a read since, another case's arm, or a direct
+// pay's (no ArmedFor, which no leaseKey equals) is left as it is. An unknown, issuer_check or ordered
+// outcome never comes here: the order may exist.
+func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
+	var rec checkoutRecord
+	it, err := getDoc(ctx, s.KV, tenantPK(a.Lease.Tenant), skCheckout(a.Grant, a.Checkout), &rec)
+	if err != nil {
+		if !errors.Is(err, errNotFound) {
+			s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't read to clear", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+		}
+		return
+	}
+	if rec.UnknownAt.IsZero() || rec.ArmedFor != leaseKey(a.Lease) {
+		return
+	}
+	rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
+	ver := it.Ver
+	it.Ver = ver + 1
+	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil && !errors.Is(err, store.ErrCondition) {
+		s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't cleared", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+	}
 }
 
 // payResultOf is the case's result as the pull reads it: the outcome the
@@ -184,7 +221,7 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 	case errors.Is(err, errNotFound):
 		return card, "planque made no card for this case: nothing was paid"
 	case err != nil:
-		return card, "planque couldn't read the case's card: nothing was paid"
+		return card, cardUnread
 	case subtle.ConstantTimeCompare([]byte(card.Card), []byte(pa.CardID)) != 1 || card.Tenant != pa.Lease.Tenant || card.Case != pa.Lease.Case || card.Version != pa.Lease.Version:
 		return card, "the purchase's card isn't the one planque made for this case: nothing was paid"
 	// A record with no window never passes: issuing always writes the case's
@@ -198,23 +235,122 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 	return card, ""
 }
 
+// cardUnread is caseCardRefusal's answer when the card's record couldn't be
+// read: a retry may get past it, so it isn't a refusal for good.
+const cardUnread = "planque couldn't read the case's card: nothing was paid"
+
+// markCardPaying writes on both of the case card's records that a pay of it
+// was handed toward planque-pay (issuedCard.PayingAt), once; false when it
+// couldn't be written.
+func (s *Server) markCardPaying(ctx context.Context, card issuedCard) bool {
+	if !card.PayingAt.IsZero() {
+		return true
+	}
+	card.PayingAt = s.now().UTC()
+	ttl := card.Ends.Add(cardKept).Unix()
+	for _, sk := range []string{skCaseCard(card.Tenant, card.Case, card.Version), skIssuedCard(card.Card)} {
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk, TTL: ttl}, card, store.Cond{}); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // cancelCaseCard cancels the single-use card planque made for lease's case
 // version, if it made one; false when one exists and couldn't be canceled.
 func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
+	return s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotStarted)
+}
+
+// Why planque canceled a case's card, as its records keep it (issuedCard.Ended).
+const (
+	cardEndedNotStarted = "pay_not_started" // its assignment was never claimed in time
+	cardEndedRefused    = "pay_refused"     // its case's pay was refused for good before planque-pay started
+	cardEndedWindow     = "window_passed"   // its case's window passed (sweepCards)
+)
+
+// endCaseCard cancels the single-use card planque made for a case version,
+// if it made one, and keeps on its records when and why: true when there is
+// none, or it's canceled now or was before; false when it couldn't be.
+func (s *Server) endCaseCard(ctx context.Context, tenant, caseID string, version int, why string) bool {
 	var card issuedCard
-	if _, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(l.Tenant, l.Case, l.Version), &card); errors.Is(err, errNotFound) {
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(tenant, caseID, version), &card); errors.Is(err, errNotFound) {
 		return true
 	} else if err != nil {
 		return false
+	}
+	if !card.EndedAt.IsZero() {
+		return true
+	}
+	// A pay of this card is under way (or was handed over): a later call's
+	// refusal never ends it. Its own end is the task's report, the not-started
+	// check, or the window.
+	if why == cardEndedRefused && !card.PayingAt.IsZero() {
+		return true
 	}
 	if s.Issuing == nil {
 		return false
 	}
 	if err := s.cardsOn(card.Account).Cancel(ctx, card.Card); err != nil {
-		s.log().WarnContext(ctx, "pay: the case's card couldn't be canceled", slog.String("case", l.Case))
+		s.log().WarnContext(ctx, "pay: the case's card couldn't be canceled", slog.String("case", caseID))
 		return false
 	}
+	s.keepCardEnded(ctx, card, why)
 	return true
+}
+
+// keepCardEnded writes on both of a canceled card's records when and why it
+// was canceled. A write that fails is logged: the card is canceled at Stripe
+// all the same, and the sweep finds no active card to cancel again.
+func (s *Server) keepCardEnded(ctx context.Context, card issuedCard, why string) {
+	card.EndedAt, card.Ended = s.now().UTC(), why
+	ttl := card.Ends.Add(cardKept).Unix()
+	for _, sk := range []string{skIssuedCard(card.Card), skCaseCard(card.Tenant, card.Case, card.Version)} {
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk, TTL: ttl}, card, store.Cond{}); err != nil {
+			s.log().WarnContext(ctx, "issuing: a canceled card's record wasn't updated", slog.String("card", card.Card), slog.String("why", why), slog.String("err", err.Error()))
+		}
+	}
+	s.log().InfoContext(ctx, "issuing: case card canceled", slog.String("card", card.Card), slog.String("case", card.Case), slog.Int("version", card.Version), slog.String("why", why))
+}
+
+// casePay is a case's pay: its describe (payDescribed), then purchasePay.
+// Refused for good before planque-pay started (the checkout changed or was
+// never described, no approval, planque-pay off, a call that isn't the
+// case's, a card past its window), the case's single-use card is canceled at
+// once and its records say so (30 Nov, a test purchase: an approved case's
+// pay was refused, and its unused card stayed active past its window until
+// canceled by hand). A refusal a retry of the same call can get past (the
+// browser busy or down, a record unread, the permit expired) keeps it: KIFF's
+// lease holder may send it again within the case's window, and the sweep
+// ends it after.
+func (s *Server) casePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	op, out := s.purchasePayDescribed(ctx, g, p, a, rec, ver)
+	if op == OpNotSent && finalCaseRefusal(out) && a.Purchase.Lease.Tenant == g.Tenant {
+		l := a.Purchase.Lease
+		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedRefused)
+	}
+	return op, out
+}
+
+// purchasePayDescribed is purchasePay behind the case's describe.
+func (s *Server) purchasePayDescribed(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
+	if !s.payDescribed(rec, p, a) && rec.UnknownAt.IsZero() {
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
+	}
+	return s.purchasePay(ctx, g, p, a, rec, ver)
+}
+
+// finalCaseRefusal says a case pay's answer is a refusal no retry of the same
+// call gets past. Anything else, an answer with no code included, isn't.
+func finalCaseRefusal(out any) bool {
+	r, _ := out.(map[string]any)
+	sc, _ := r["structuredContent"].(map[string]any)
+	code, _ := sc["code"].(string)
+	switch code {
+	case browser.CodeCheckoutChanged, browser.CodePayNotApproved, CodePayOff, CodeBadArguments:
+		return true
+	}
+	return false
 }
 
 func randomHex(n int) (string, error) {
@@ -496,10 +632,20 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	// The card is the one planque made for this case version (issue_card),
 	// never one the call names: a caller's card id reaches no task.
 	card, why := s.caseCardRefusal(ctx, pa)
+	if why == cardUnread {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, why, false)
+	}
 	if why != "" {
 		return OpNotSent, browserRefusal(CodeBadArguments, why, false)
 	}
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+	// The case's card is marked as paying before the pay is armed: a later
+	// call of the same case refused for good (a re-read since, say, as a page
+	// often changes once a pay is placed) then never cancels the card under
+	// this pay (endCaseCard). Not marked, nothing starts, and a retry may.
+	if !s.markCardPaying(ctx, card) {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
+	}
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, leaseKey(pa.Lease)); !ok {
 		return OpNotSent, refusal
 	}
 	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
@@ -511,8 +657,18 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
-	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+	// Handed over is not bought: the task may still end not_ordered (nothing
+	// clicked) or unknown, and only its report, which KIFF pulls, says which.
+	// The answer says so, in words and as its outcome, so a taf never tells its
+	// owner a purchase went through when only the hand-over did (1 Dec, a test
+	// purchase: the taf said it had bought the pens, and the pay had ended
+	// not_ordered).
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "outcome": "pending", "words": paySubmittedWords,
+		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
+
+// paySubmittedWords is what a handed-over pay answers: sent, not bought.
+const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
@@ -563,6 +719,8 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 			} else if err != nil {
 				return nil, err
 			}
+			// Never claimed, so never clicked: the checkout can be paid again.
+			s.unarm(ctx, rec)
 			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy != "" && now.After(rec.ClaimedAt.Add(payTaskLife)):
 			return map[string]string{"outcome": "unknown"}, nil
