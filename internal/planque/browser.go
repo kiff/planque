@@ -585,6 +585,10 @@ type checkoutRecord struct {
 	// UnknownAt is when a pay click on this checkout ended unknown: the
 	// order may have been placed, so this checkout is never paid again.
 	UnknownAt time.Time `json:"unknown_at,omitzero"`
+	// ArmedFor is the case whose pay armed it (leaseKey: case, version and
+	// holder), "" for a direct pay: only that case's pay, once known to have
+	// clicked nothing, clears UnknownAt (unarm).
+	ArmedFor string `json:"armed_for,omitempty"`
 	// Described is each pay op's signed describe of this read
 	// (checkout_describe.go): the total the owner approved.
 	Described map[string]describedPay `json:"described,omitempty"`
@@ -989,8 +993,8 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // pay on the same checkout (browsePay) is refused, and a new read doesn't
 // clear it (browseCheckout). A lost condition means another pay armed it
 // first: this one clicks nothing. A record that can't be written fails closed.
-func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64) (any, bool) {
-	rec.UnknownAt = s.now().UTC()
+func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, armedFor string) (any, bool) {
+	rec.UnknownAt, rec.ArmedFor = s.now().UTC(), armedFor
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: s.now().Add(unknownKept).Unix()}
 	switch err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); {
 	case err == nil:
@@ -1344,7 +1348,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, ""); !ok {
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
