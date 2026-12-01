@@ -76,6 +76,14 @@ type KIFF struct {
 	OnConnect func(name string)
 	// ConnectDown makes KIFF answer each connect 503, as KIFF in trouble.
 	ConnectDown bool
+	// SwitchesOff names KIFF's operator switches read as off (the rest are
+	// on), SwitchesDown makes GET /v1/switches answer 503, and SwitchReads
+	// counts its reads.
+	SwitchesOff  map[string]bool
+	SwitchesDown bool
+	SwitchReads  int
+	// SwitchesSlow holds each switches answer this long.
+	SwitchesSlow time.Duration
 
 	mu      sync.Mutex
 	halts   map[string]halt       // tenant/agent ("" the account) → its halt
@@ -267,6 +275,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/me/connections/signed-out", k.signedOut)
 	mux.HandleFunc("GET /v1/agents/{id}/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/halt", k.haltHTTP)
+	mux.HandleFunc("GET /v1/switches", k.switches)
 	mux.HandleFunc("POST /v1/connections", k.connect)
 	mux.HandleFunc("GET /v1/connections", k.list)
 	mux.HandleFunc("DELETE /v1/connections/{name}", k.remove)
@@ -911,4 +920,33 @@ func setupReadsApproval(req kiff.SetupReads) string {
 		return "the approval isn't a request planque had the owner sign"
 	}
 	return ""
+}
+
+// switches answers GET /v1/switches as KIFF does, to any signed-in key: every
+// switch on unless Off names it, and 503 while SwitchesDown.
+func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
+	if _, ok := k.who(r); !ok {
+		writeJSON(w, 401, map[string]string{"error": "sign in"})
+		return
+	}
+	k.mu.Lock()
+	down, off, slow := k.SwitchesDown, k.SwitchesOff, k.SwitchesSlow
+	k.SwitchReads++
+	k.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if down {
+		writeJSON(w, 503, map[string]string{"error": "the switches couldn't be read; count them off"})
+		return
+	}
+	on := map[string]bool{}
+	for _, name := range []string{"purchases", "hosted_browser", "door_sends", "model_fallback"} {
+		on[name] = !off[name]
+	}
+	writeJSON(w, 200, map[string]any{"switches": on, "read_every_seconds": 10})
 }
