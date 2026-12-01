@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.L.PickTitle}}</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
+@media (prefers-color-scheme:dark){body{color:#eee;background:#111}}
+button,a.button{display:inline-block;font:inherit;padding:.6rem 1.2rem;border-radius:.5rem;border:0;background:#1a5fd0;color:#fff;text-decoration:none;cursor:pointer}
+button[disabled]{opacity:.5;cursor:default}
+</style>
+</head>
+<body data-key="{{.APIKey}}" data-app="{{.AppID}}">
+<h1 id="title">{{.L.PickTitle}}</h1>
+<p id="note"></p>
+<p><button id="pick" type="button" disabled>{{.L.PickTitle}}</button></p>
+<p id="msg" role="status" aria-live="polite"></p>
+<p><a id="open" class="button" hidden>{{.L.OpenTafs}}</a></p>
+<script nonce="{{.Nonce}}">
+(() => {
+  // The pick's key is in the fragment only: it's taken, then cleared from the address bar.
+  const key = new URLSearchParams(location.hash.slice(1)).get("k") || "";
+  history.replaceState(null, "", location.pathname);
+  const d = document.body.dataset, $ = id => document.getElementById(id);
+  const nonce = document.currentScript.nonce;
+  const say = t => { $("msg").textContent = t || ""; };
+  const post = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body), credentials: "omit", cache: "no-store"}).then(r => r.json()).catch(() => ({}));
+  const load = src => new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = src; s.nonce = nonce; s.onload = ok; s.onerror = no; document.head.append(s);
+  });
+  let cfg = null;
+  post("/oauth/pick/config", {key}).then(c => {
+    if (!c.client_id) { say(c.message); return; }
+    cfg = c;
+    $("title").textContent = document.title = c.title;
+    $("note").textContent = c.message;
+    return Promise.all([load("https://apis.google.com/js/api.js"), load("https://accounts.google.com/gsi/client")])
+      .then(() => new Promise(ok => gapi.load("picker", ok)))
+      .then(() => { $("pick").disabled = false; });
+  });
+  // The picker needs a token of the app's own client in this browser: the page asks Google for a short one, the
+  // app's scope only. planque's token for the connection never reaches a browser.
+  $("pick").onclick = () => {
+    $("pick").disabled = true; say("");
+    google.accounts.oauth2.initTokenClient({client_id: cfg.client_id, scope: cfg.scope,
+      callback: r => r && r.access_token ? open(r.access_token) : ($("pick").disabled = false),
+      error_callback: () => { $("pick").disabled = false; }}).requestAccessToken({prompt: ""});
+  };
+  function open(token) {
+    const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes(cfg.mime_types.join(",")).setIncludeFolders(false);
+    const b = new google.picker.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(d.key).setAppId(d.app)
+      .setMaxItems(cfg.max).setLocale(document.documentElement.lang).setCallback(picked);
+    if (cfg.max > 1) b.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
+    b.build().setVisible(true);
+  }
+  function picked(data) {
+    if (data.action === google.picker.Action.CANCEL) { $("pick").disabled = false; return; }
+    if (data.action !== google.picker.Action.PICKED) return;
+    post("/oauth/pick", {key, ids: (data.docs || []).map(x => x.id)}).then(a => {
+      say(a.message);
+      if (a.again) $("pick").disabled = false;
+      if (a.link) { const o = $("open"); o.href = a.link; o.hidden = false; location.assign(a.link); }
+    });
+  }
+})();
+</script>
+</body>
+</html>

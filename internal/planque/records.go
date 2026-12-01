@@ -450,6 +450,14 @@ type Grant struct {
 	TriggerIDs  []string  `json:"trigger_ids,omitempty"`
 	ConfirmHash string    `json:"confirm_hash,omitempty"`
 	ConfirmBy   time.Time `json:"confirm_by,omitzero"`
+	// Picked are the files an app that reaches only picked files may act on
+	// (appconfig.Picked): those the owner picked in the vendor's picker and
+	// the approving device signed. Every call names one, or it isn't sent.
+	Picked []PickedFile `json:"picked,omitempty"`
+	// Picking is a pick under way: the files the picker page sent, waiting
+	// for the approving device to sign them, and the one-time key the page
+	// sends them with (its SHA-256, by PickBy).
+	Picking *Picking `json:"picking,omitempty"`
 	// SignInsAfter is when the owner last cancelled a sign-in (cancelSignIn):
 	// a sign-in link issued before it is refused when the vendor sends the
 	// owner back, so a page finished after Cancel connects nothing.
@@ -870,4 +878,22 @@ func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, e
 		}
 	}
 	return out, nil
+}
+
+// PickedFile is one file the owner picked: its id at the vendor, and its
+// title as the vendor reads it to planque, never as the page said it.
+type PickedFile struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// Picking is a pick of files under way, for a new sign-in or a change.
+type Picking struct {
+	KeyHash string       `json:"key_hash,omitempty"`
+	By      time.Time    `json:"by"`
+	Files   []PickedFile `json:"files,omitempty"`
+	// Change: the grant is already connected and the pick replaces its
+	// files once signed; else it is the sign-in's own pick, signed with the
+	// confirm.
+	Change bool `json:"change,omitempty"`
 }

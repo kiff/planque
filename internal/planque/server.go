@@ -230,6 +230,20 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// Picker is Google's picker on the page where the owner picks the files
+	// an app that reaches only picked files may use (appconfig.Picked):
+	// PLANQUE_GOOGLE_PICKER_KEY, a browser key restricted to the Picker API
+	// and planque's origin, and PLANQUE_GOOGLE_PROJECT_NUMBER, the project
+	// the app's client is in. Unset, such an app's sign-in is refused, its
+	// token revoked: nothing is kept that no pick could narrow.
+	Picker PickerConfig
+	// PickedFiles turns picked files on (PLANQUE_PICKED_FILES on): a new
+	// grant for an app that reaches only picked files (Google Sheets) asks for
+	// them, with the pick after the sign-in. Off (the default), it's approved
+	// as the app was before (appconfig.BeforePicks), with no pick, so neither
+	// the picker's settings nor an app with the pick are needed yet. A grant
+	// keeps what it was approved with, whichever way the switch turns after.
+	PickedFiles bool
 	// KIFFSwitches makes planque follow KIFF's operator switches
 	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
 	// while KIFF's hosted_browser switch reads on. Off (the default), they
@@ -462,6 +476,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/account-deletions/finish", s.finishDeletion)
 	mux.HandleFunc("POST /v1/account-deletions/status", s.deletionStatus)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
+	mux.HandleFunc("GET /oauth/pick", s.pickPage)
+	mux.HandleFunc("POST /oauth/pick/config", s.pickConfig)
+	mux.HandleFunc("POST /oauth/pick", s.pickPost)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picking", s.signed(s.askPicking))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picked", s.signed(s.setPicked))
 	mux.HandleFunc("GET /connectors/callback", s.connectorCallback)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/channels", s.signedSafe(s.listChannels))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/triggers/types", s.triggerType)
