@@ -468,7 +468,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /telegram/{hook}", s.telegramWebhook)
 	mux.HandleFunc("GET /oauth/client-metadata.json", s.clientMetadata)
 	mux.HandleFunc("POST /mcp/{tenant}/{id}", s.relay)
-	return mux
+	return s.accessLog(mux)
 }
 
 // clientMetadata is the same document whose URL is sent as client_id when

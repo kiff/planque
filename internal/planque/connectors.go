@@ -887,7 +887,12 @@ func (s *Server) connectorCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lang, l := speech(r, g)
-	if g.Request.Connector == nil || g.Status != StatusApproved || cancelledBefore(g, pending) {
+	if g.Request.Connector == nil || g.Status != StatusApproved {
+		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
+		return
+	}
+	if cancelledBefore(g, pending) {
+		s.callbackRefused(r, g.ID, "cancelled")
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
 		return
 	}

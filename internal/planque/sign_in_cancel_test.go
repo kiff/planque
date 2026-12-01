@@ -54,6 +54,8 @@ func TestACancelledSignInConnectsNothing(t *testing.T) {
 // A link from before Cancel stays refused once the owner approves again; the new approval's link signs in and connects.
 func TestALinkFromBeforeCancelStaysRefusedOnceApprovedAgain(t *testing.T) {
 	e := newEnv(t)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.enrol()
 	id, digest := e.request()
 	path := "/v1/accounts/" + tenant + "/grants/" + id
@@ -75,6 +77,9 @@ func TestALinkFromBeforeCancelStaysRefusedOnceApprovedAgain(t *testing.T) {
 	old.Body.Close()
 	if old.StatusCode != http.StatusConflict {
 		t.Fatalf("the link from before Cancel, once approved again: %d", old.StatusCode)
+	}
+	if !strings.Contains(logs.String(), `"msg":"sign-in callback refused","grant":"`+id+`","reason":"cancelled"`) {
+		t.Fatalf("no refusal line naming Cancel in %s", logs.String())
 	}
 	if g, _ := e.s.loadGrant(context.Background(), tenant, id); g.Status != StatusApproved || g.SignedIn {
 		t.Fatalf("after the old link: %s, signed in %v", g.Status, g.SignedIn)
