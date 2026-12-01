@@ -24,6 +24,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/permit"
@@ -99,6 +100,23 @@ func (e *env) server() *Server {
 }
 
 // do sends a request; phone signs it when not nil, key is a KIFF bearer.
+// scheduled is the schedule's own POST to path, as the Lambda adapter
+// receives it (invoked directly, lambda.ScheduleDomain): its status and JSON.
+func (e *env) scheduled(path string) (int, map[string]any) {
+	e.t.Helper()
+	var ev lambda.Event
+	ev.RawPath = path
+	ev.RequestContext.DomainName = lambda.ScheduleDomain
+	ev.RequestContext.HTTP.Method = "POST"
+	res, err := lambda.Serve(context.Background(), e.s.Handler(), ev)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out map[string]any
+	_ = json.Unmarshal([]byte(res.Body), &out)
+	return res.StatusCode, out
+}
+
 func (e *env) do(method, path string, body any, phone *fakes.Phone, key string) (int, map[string]any) {
 	e.t.Helper()
 	var b []byte
@@ -1509,7 +1527,11 @@ func TestTheSweepEndsAHeldSignInNobodyReads(t *testing.T) {
 	if n, err := e.s.Sweep(t.Context()); err != nil || n != 0 {
 		t.Fatalf("a sweep before the deadline ended %d, %v", n, err)
 	}
-	if st, out := e.do("POST", "/v1/sweep", nil, nil, ""); st != 200 || out["ended"] != float64(0) {
+	// Only the schedule's own event runs it: a request to the URL is a 404.
+	if st, _ := e.do("POST", "/v1/sweep", nil, nil, ""); st != 404 {
+		t.Fatalf("POST /v1/sweep from the URL: %d", st)
+	}
+	if st, out := e.scheduled("/v1/sweep"); st != 200 || out["ended"] != float64(0) {
 		t.Fatalf("POST /v1/sweep before the deadline: %d %v", st, out)
 	}
 	e.s.Now = func() time.Time { return time.Now().Add(holdTTL + time.Minute) }
