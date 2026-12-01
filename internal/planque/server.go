@@ -429,6 +429,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signed(s.declineHand))
 	mux.HandleFunc("GET /browser/view/{token}", s.browserView)

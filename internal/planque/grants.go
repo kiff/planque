@@ -2667,7 +2667,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	lang, l := speech(r, g)
 	renew := g.renewing()
-	if g.Status != StatusApproved && !renew {
+	if (g.Status != StatusApproved && !renew) || cancelledBefore(g, p) {
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
 		return
 	}
@@ -2973,6 +2973,7 @@ func (s *Server) renewed(w http.ResponseWriter, r *http.Request, g *Grant, tok o
 		s.fail(w, r, err)
 		return
 	}
+
 	q := u.Query()
 	q.Set("tenant", g.Tenant)
 	q.Set("grant", g.ID)
@@ -3093,6 +3094,7 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 		s.fail(w, r, err)
 		return
 	}
+
 	s.log().InfoContext(ctx, "grant signed in again", slog.String("grant", g.ID))
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
@@ -4439,4 +4441,79 @@ func markReviewed(api *APIRequest, expected string) {
 	if api != nil && expected != "" && api.SourceKind == "" {
 		api.SourceKind = "reviewed"
 	}
+}
+
+// logStep logs one line when a grant's sign-in moves (cancelled): its id, the
+// step and its status, never a token, an account or a code, so a step is never
+// invisible in the log.
+func (s *Server) logStep(ctx context.Context, g *Grant, step string) {
+	s.log().InfoContext(ctx, "grant sign-in step", slog.String("grant", g.ID), slog.String("step", step), slog.String("status", g.Status),
+		slog.String("agent", g.Request.Agent))
+}
+
+// cancelledBefore says the owner cancelled a sign-in (SignInsAfter) after
+// this link was issued: a link lives signInTTL from its issue.
+func cancelledBefore(g *Grant, p pendingSignIn) bool {
+	return !g.SignInsAfter.IsZero() && p.Expires.Add(-signInTTL).Before(g.SignInsAfter)
+}
+
+// cancelSignIn is the owner's Cancel on a sign-in under way, signed by the
+// device key alone (it takes authority away, as a disconnect does): never more
+// than starting the sign-in took. Every link issued before it is refused when
+// the vendor sends the owner back (SignInsAfter). A grant waiting for its first
+// sign-in goes back to waiting for the owner's approval; a token that came
+// back and nobody confirmed is revoked; a connected grant's new sign-in
+// (a renewal) is dropped, and the connection goes on with the sign-in it has.
+// A connection that works is never cut here: a grant with nothing under way
+// answers as it is.
+func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	ctx := r.Context()
+	g, err := s.loadGrant(ctx, sr.tenant, r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "no such grant")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	g.SignInsAfter = s.now().UTC()
+	who := sr.approval.Who()
+	switch {
+	case g.renewing():
+		s.endRenewal(ctx, g, "the owner cancelled the new sign-in "+who)
+		s.logStep(ctx, g, "sign_in_cancelled")
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	case g.Status == StatusSignedIn:
+		// Back from the vendor, never confirmed: its token goes now, not when its confirm would have lapsed.
+		s.revoke(ctx, g)
+		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
+		askedWordsBack(g)
+		g.event(s.now(), "the owner cancelled the sign-in "+who+"; the sign-in nobody confirmed was revoked")
+	case g.Status == StatusApproved:
+		g.event(s.now(), "the owner cancelled the sign-in "+who+"; its link no longer connects anything")
+	default:
+		// Nothing under way: links issued before now are refused all the same.
+		g.event(s.now(), "the owner cancelled a sign-in "+who+"; nothing was under way")
+		if err := s.saveGrant(ctx, g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.logStep(ctx, g, "sign_in_cancelled")
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
+	g.Approval = nil
+	if g.Reconnect {
+		g.Status, g.Reconnect = StatusNeedsReconnect, false
+	} else {
+		g.Status = StatusPending
+	}
+	if err := s.saveGrant(ctx, g); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.logStep(ctx, g, "sign_in_cancelled")
+	writeJSON(w, http.StatusOK, s.view(r, g))
 }
