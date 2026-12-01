@@ -450,8 +450,12 @@ type Grant struct {
 	TriggerIDs  []string  `json:"trigger_ids,omitempty"`
 	ConfirmHash string    `json:"confirm_hash,omitempty"`
 	ConfirmBy   time.Time `json:"confirm_by,omitzero"`
-	Audience    string    `json:"audience"`
-	Reason      string    `json:"reason,omitempty"`
+	// SignInsAfter is when the owner last cancelled a sign-in (cancelSignIn):
+	// a sign-in link issued before it is refused when the vendor sends the
+	// owner back, so a page finished after Cancel connects nothing.
+	SignInsAfter time.Time `json:"sign_ins_after,omitzero"`
+	Audience     string    `json:"audience"`
+	Reason       string    `json:"reason,omitempty"`
 	// Paused: a tool the owner approved changed at the vendor; nothing is
 	// sent on the grant until the owner approves the tools again.
 	Paused *Pause `json:"paused,omitempty"`

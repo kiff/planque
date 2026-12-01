@@ -891,6 +891,11 @@ func (s *Server) connectorCallback(w http.ResponseWriter, r *http.Request) {
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
 		return
 	}
+	if cancelledBefore(g, pending) {
+		s.callbackRefused(r, g.ID, "cancelled")
+		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
+		return
+	}
 	// Callback parameters never choose an account or establish authentication.
 	// No active account for this sign-in: it was cancelled or not finished at
 	// the provider, and nothing was granted.
