@@ -265,7 +265,7 @@ func TestTheCheckoutV2Vector(t *testing.T) {
 	var mine, theirs map[string]any
 	_ = json.Unmarshal(mustJSON(bb["block"]), &mine)
 	_ = json.Unmarshal(v.Block, &theirs)
-	optional := []string{"shipping", "tax", "merchant", "delivery", "stripe_profile", "stripe_profile_from"}
+	optional := []string{"shipping", "tax", "tax_included", "merchant", "delivery", "stripe_profile", "stripe_profile_from"}
 	for k := range theirs {
 		if _, ok := mine[k]; !ok && !slices.Contains(optional, k) {
 			t.Errorf("the vector has %s; planque's describe doesn't", k)

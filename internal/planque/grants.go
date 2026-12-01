@@ -536,6 +536,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "the request does not match a configured vendor application")
 			return
 		}
+		if (onQonto(definition.Server) || onQonto(definition.OAuth.Resource)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		application, api, err = s.applicationRequest(r.Context(), tenant, id, req.Application, *req.Tools)
 		if err != nil {
 			s.fail(w, r, err)
@@ -546,6 +550,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	case req.Kind == KindAPIKey:
 		if req.API == nil {
 			writeErr(w, http.StatusBadRequest, "api is required for an api_key grant: {url, auth, base}")
+			return
+		}
+		// Qonto by key (thirdparty.qonto.com), refused before its description is read.
+		if (onQonto(req.API.Base) || onQonto(req.API.URL)) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
 			return
 		}
 		var msg string
@@ -572,9 +581,18 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, stripeOnlyByTestKey)
 			return
 		}
+		if onQonto(server) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
+			return
+		}
 		meta, err = s.OAuth.Discover(r.Context(), server)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
+			return
+		}
+		// A server whose sign-in is Qonto's (its resource on Qonto's host), whatever its own address.
+		if onQonto(meta.Resource) && s.qontoUnavailable(tenant) {
+			writeQontoUnavailable(w)
 			return
 		}
 		if sameServer(server, stripeServer) {
@@ -589,6 +607,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if !s.fullScopesFor(tenant) {
 			reviewScopes(server, &meta)
 		}
+	}
+	// Whatever kind of request it is (a sign-in, a key, an application), a
+	// server or base on Qonto's domain is Qonto.
+	if (onQonto(server) || onQonto(meta.Resource)) && s.qontoUnavailable(tenant) {
+		writeQontoUnavailable(w)
+		return
 	}
 	asked := me.AgentID
 	header := ""
@@ -2366,6 +2390,11 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, err)
 		return
 	}
+	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
+	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
+		writeQontoUnavailable(w)
+		return
+	}
 	lang, text, ok := g.signed(req.Digest)
 	if !ok {
 		writeErr(w, http.StatusConflict, "the signed digest is not this grant's: nothing was granted")
@@ -2620,6 +2649,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state := q.Get("state")
 	if state == "" {
+		s.callbackRefused(r, "", "no_state")
 		lang, l := speech(r, nil)
 		s.page(w, lang, http.StatusBadRequest, l.NotConnected, l.MissingState)
 		return
@@ -2632,10 +2662,12 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	var p pendingSignIn
 	if !ok {
+		s.callbackRefused(r, "", "link_spent_or_unknown")
 		s.spentLink(w, r, state)
 		return
 	}
 	if json.Unmarshal(it.Doc, &p) != nil || s.now().After(p.Expires) {
+		s.callbackRefused(r, p.Grant, "link_expired")
 		lang, l := speech(r, nil)
 		s.page(w, lang, http.StatusBadRequest, l.NotConnected, l.LinkUnknown)
 		return
@@ -2649,15 +2681,23 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	lang, l := speech(r, g)
 	renew := g.renewing()
 	if g.Status != StatusApproved && !renew {
+		s.callbackRefused(r, g.ID, "not_approved")
+		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
+		return
+	}
+	if cancelledBefore(g, p) {
+		s.callbackRefused(r, g.ID, "cancelled")
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
 		return
 	}
 	if e := q.Get("error"); e != "" && renew {
+		s.callbackRefused(r, g.ID, "vendor_ended_renewal")
 		s.endRenewal(r.Context(), g, "the new sign-in at "+vendorName(g)+" ended: "+e)
 		s.page(w, lang, http.StatusOK, l.NotSignedInAgain, l.NotCompletedRenew(hostOf(g.Vendor.Issuer)))
 		return
 	}
 	if e := q.Get("error"); e != "" {
+		s.callbackRefused(r, g.ID, "vendor_ended")
 		g.event(s.now(), "the vendor sign-in ended: "+e)
 		_ = s.saveGrant(r.Context(), g)
 		s.page(w, lang, http.StatusOK, l.NotConnected, l.NotCompleted(hostOf(g.Vendor.Issuer)))
@@ -2666,6 +2706,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// RFC 9207: when the server names itself, it must be the one we used,
 	// and a server that says it always does must have.
 	if iss := q.Get("iss"); (iss == "" && g.Vendor.IssParameter) || (iss != "" && iss != g.Vendor.Issuer) {
+		s.callbackRefused(r, g.ID, "other_issuer")
 		s.page(w, lang, http.StatusBadRequest, l.NotConnected, l.OtherServer)
 		return
 	}
@@ -2682,6 +2723,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := s.exchangeToken(r.Context(), eg, q.Get("code"), string(verifier))
 	if err != nil && renew {
+		s.callbackRefused(r, g.ID, "code_refused")
 		s.endRenewal(r.Context(), g, "the new sign-in's code was not accepted: "+err.Error())
 		s.page(w, lang, http.StatusBadGateway, l.NotSignedInAgain, l.NotFinishedRenew(hostOf(g.Vendor.Issuer)))
 		return
@@ -2691,6 +2733,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// refused, saying so.
 	if err == nil {
 		if extra := widerThanAsked(g, tok.Scope); len(extra) > 0 {
+			s.callbackRefused(r, g.ID, "wider_than_asked")
 			s.revokeTokenPair(r.Context(), eg, tok)
 			why := widerWhy(g, extra)
 			if renew {
@@ -2709,11 +2752,13 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		s.callbackRefused(r, g.ID, "code_refused")
 		s.failGrant(r.Context(), g, "the sign-in code was not accepted: "+err.Error())
 		s.page(w, lang, http.StatusBadGateway, l.NotConnected, l.NotFinished(hostOf(g.Vendor.Issuer)))
 		return
 	}
 	if s.AppReturn == "" {
+		s.callbackRefused(r, g.ID, "no_app_return")
 		s.failGrant(r.Context(), g, "planque has no app to confirm sign-ins with (PLANQUE_APP_RETURN)")
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.CantConfirm)
 		return
@@ -2739,6 +2784,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		// the vendor named the grant's account, a sign-in that names another,
 		// or none, is refused.
 		if g.Account != "" && tok.Account != g.Account {
+			s.callbackRefused(r, g.ID, "other_account")
 			for _, t := range []struct{ tok, hint string }{{tok.Refresh, "refresh_token"}, {tok.Access, "access_token"}} {
 				if t.tok != "" {
 					_ = s.revokeToken(r.Context(), g, t.tok, t.hint)
@@ -2756,6 +2802,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// The token is kept but not used: nothing is connected until the phone
 	// that approved confirms with the code only this browser receives.
 	if err := s.storeToken(r.Context(), g, tok, nil); err != nil {
+		s.callbackRefused(r, g.ID, "token_not_kept")
 		s.failGrant(r.Context(), g, "the token could not be stored")
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept)
 		return
@@ -2794,6 +2841,14 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	rq.Set("confirm", code)
 	u.RawQuery = rq.Encode()
 	s.returnToApp(w, r, lang, l, g.Approval, vendorName(g), u)
+}
+
+// callbackRefused logs a vendor's sign-in coming back to planque and not
+// taken, and why, in a word: the grant id when the link named one, never the
+// link's state, the vendor's code or its error text. A callback taken shows
+// as the grant's step to signed_in (logStage).
+func (s *Server) callbackRefused(r *http.Request, grant, reason string) {
+	s.log().InfoContext(r.Context(), "sign-in callback refused", slog.String("grant", grant), slog.String("reason", reason))
 }
 
 // confirm is the approving phone finishing a sign-in: it signs the code
@@ -4433,4 +4488,96 @@ func markReviewed(api *APIRequest, expected string) {
 	if api != nil && expected != "" && api.SourceKind == "" {
 		api.SourceKind = "reviewed"
 	}
+}
+
+// logStep logs one line when a grant's sign-in moves (cancelled): its id, the
+// step and its status, never a token, an account or a code, so a step is never
+// invisible in the log.
+func (s *Server) logStep(ctx context.Context, g *Grant, step string) {
+	s.log().InfoContext(ctx, "grant sign-in step", slog.String("grant", g.ID), slog.String("step", step), slog.String("status", g.Status),
+		slog.String("agent", g.Request.Agent))
+}
+
+// cancelledBefore says the owner cancelled a sign-in (SignInsAfter) after
+// this link was issued: a link lives signInTTL from its issue.
+func cancelledBefore(g *Grant, p pendingSignIn) bool {
+	return !g.SignInsAfter.IsZero() && p.Expires.Add(-signInTTL).Before(g.SignInsAfter)
+}
+
+// cancelSignIn is the owner's Cancel on a sign-in under way, signed by the
+// device key alone (it takes authority away, as a disconnect does): never more
+// than starting the sign-in took. Every link issued before it is refused when
+// the vendor sends the owner back (SignInsAfter). A grant waiting for its first
+// sign-in goes back to waiting for the owner's approval; a token that came
+// back and nobody confirmed is revoked; a connected grant's new sign-in
+// (a renewal) is dropped, and the connection goes on with the sign-in it has.
+// A connection that works is never cut here: a grant with nothing under way
+// answers as it is.
+func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	ctx := r.Context()
+	g, err := s.loadGrant(ctx, sr.tenant, r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "no such grant")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	g.SignInsAfter = s.now().UTC()
+	who := sr.approval.Who()
+	switch {
+	case g.renewing():
+		s.endRenewal(ctx, g, "the owner cancelled the new sign-in "+who)
+		s.logStep(ctx, g, "sign_in_cancelled")
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	case g.Status == StatusSignedIn:
+		// Back from the vendor, never confirmed: its token goes now, not when its confirm would have lapsed.
+		problems := s.revoke(ctx, g)
+		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
+		askedWordsBack(g)
+		what := "the owner cancelled the sign-in " + who + "; the sign-in nobody confirmed was revoked"
+		if len(problems) > 0 {
+			// As a disconnect says it: what couldn't be done, never "revoked" for a token the sweep still holds.
+			what = "the owner cancelled the sign-in " + who + "; " + strings.Join(problems, "; ")
+		}
+		g.event(s.now(), what)
+	case g.Status == StatusApproved:
+		what := "the owner cancelled the sign-in " + who + "; its link no longer connects anything"
+		// A managed connector's sign-in is a connection at the provider already: it's disabled there too, so a page
+		// finished at the provider after Cancel grants nothing either.
+		if g.Connector != nil {
+			if err := s.revokeConnector(ctx, g); err != nil {
+				what += "; the provider's connection could not be disabled yet: " + err.Error()
+			}
+		}
+		g.event(s.now(), what)
+	default:
+		// Nothing under way: links issued before now are refused all the same.
+		g.event(s.now(), "the owner cancelled a sign-in "+who+"; nothing was under way")
+		if err := s.saveGrant(ctx, g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.logStep(ctx, g, "sign_in_cancelled")
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
+	g.Approval, g.HeldUntil = nil, time.Time{}
+	if g.Reconnect {
+		g.Status, g.Reconnect = StatusNeedsReconnect, false
+	} else {
+		g.Status = StatusPending
+		// A managed connector's sign-in that never connected is let go, so approving again starts a new one.
+		if g.Connector != nil && !g.SignedIn {
+			g.Connector = nil
+		}
+	}
+	if err := s.saveGrant(ctx, g); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.logStep(ctx, g, "sign_in_cancelled")
+	writeJSON(w, http.StatusOK, s.view(r, g))
 }

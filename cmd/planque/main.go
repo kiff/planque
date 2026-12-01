@@ -47,6 +47,16 @@
 //	                   the project of the app's client: the picker where the
 //	                   owner picks the files an app that reaches only picked
 //	                   files may use. Unset, such an app's sign-in is refused
+//	                   and its token revoked
+//	PLANQUE_KIFF_SWITCHES on makes planque follow KIFF's operator switches
+//	                   (GET /v1/switches, read every 10 s): the hosted browser
+//	                   stops within seconds when KIFF's hosted_browser is off,
+//	                   or can't be read; unset, they aren't read
+//	PLANQUE_QONTO_ALL_ACCOUNTS on makes Qonto available to every account; unset,
+//	                   it's the owner's only (PLANQUE_FULL_SCOPES' named
+//	                   tenants): no other account connects it, and no call is
+//	                   sent on a Qonto connection it has. Set only on the
+//	                   owner's yes
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -452,7 +462,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
 		// Paying in the hosted browser: on only when set to on.
-		BrowserPay: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
 		Picker: planque.PickerConfig{APIKey: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PICKER_KEY")),
 			AppID: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PROJECT_NUMBER"))},
 		// The only shops it pays at: test merchants until a real one is listed.
@@ -466,6 +477,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// The accounts whose sign-ins ask a reviewed server (Qonto) for every
 		// scope it lists: tenants:a,b, or all.
 		FullScopes: tenantsOrAll(os.Getenv("PLANQUE_FULL_SCOPES")),
+		// Qonto is the owner's only: PLANQUE_FULL_SCOPES' own tenants, never "all".
+		QontoTenants: namedTenants(tenantsOrAll(os.Getenv("PLANQUE_FULL_SCOPES"))),
+		// Qonto for every account: only with the owner's yes.
+		QontoAllAccounts: strings.TrimSpace(os.Getenv("PLANQUE_QONTO_ALL_ACCOUNTS")) == "on",
 		// The reviewed fixed pages the sign-in health check opens, by site.
 		HealthPages: planque.ReviewedHealthPages(),
 		// The seller's Stripe profile read with a checkout, when on.
@@ -679,4 +694,16 @@ func issuingAccountsFrom(v string, on bool) (map[string]issuing.Account, error) 
 		out[tenant] = a
 	}
 	return out, nil
+}
+
+// namedTenants are the tenants a list names, "all" left out: a setting meant
+// for every account never opens what's for named accounts only.
+func namedTenants(m map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for t, on := range m {
+		if on && t != "*" {
+			out[t] = true
+		}
+	}
+	return out
 }
