@@ -47,6 +47,7 @@ func newSheets(t *testing.T) *sheets {
 	ctx := context.Background()
 	e.s.Applications = shippedApps(t)
 	e.s.Picker = PickerConfig{APIKey: "picker-key", AppID: "123456789012"}
+	e.s.PickedFiles = true
 	credentials := &appcredentials.Sealed{KV: e.kv, Sealer: e.s.Sealer}
 	if err := credentials.Put(ctx, "googlesheets", appcredentials.Credentials{ClientID: "demo-client", Secret: "demo-secret"}); err != nil {
 		t.Fatal(err)

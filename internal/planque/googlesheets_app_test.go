@@ -59,6 +59,7 @@ func TestAGrantFromTheShippedGoogleSheetsEntryRecordsOurOwnClient(t *testing.T) 
 	e.enrol()
 	ctx := context.Background()
 	e.s.Applications = shippedApps(t)
+	e.s.PickedFiles = true // picked files on; picked_switch_test.go has them off
 	credentials := &appcredentials.Sealed{KV: e.kv, Sealer: e.s.Sealer}
 	if err := credentials.Put(ctx, "googlesheets", appcredentials.Credentials{ClientID: "demo-client", Secret: "demo-secret"}); err != nil {
 		t.Fatal(err)

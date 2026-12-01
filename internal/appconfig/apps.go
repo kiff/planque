@@ -65,6 +65,31 @@ type Picked struct {
 	// title shown and signed is the vendor's, never the picker page's.
 	TitleRead  string `json:"title_read"`
 	TitleField string `json:"title_field"`
+	// Before is what the app asked for before it reached only picked files:
+	// a new grant is approved with it until picked files are switched on
+	// (PLANQUE_PICKED_FILES), so turning them on is a switch, not a deploy.
+	Before *BeforePicks `json:"before,omitempty"`
+}
+
+// BeforePicks is an app's sign-in before picked files: its scopes and the
+// words its consent shows.
+type BeforePicks struct {
+	Scopes      []string `json:"scopes"`
+	Permissions []string `json:"permission_words"`
+}
+
+// BeforePicks is a as it was before it reached only picked files: its
+// earlier scopes and words, and no files picked. a is returned as it is
+// when it has no earlier sign-in.
+func (a Application) BeforePicks() Application {
+	if a.Picked == nil || a.Picked.Before == nil {
+		return a
+	}
+	b := a.Picked.Before
+	a.OAuth.Scopes = slices.Clone(b.Scopes)
+	a.Permissions = slices.Clone(b.Permissions)
+	a.Picked = nil
+	return a
 }
 
 var titleField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}(\.[A-Za-z][A-Za-z0-9_]{0,63}){0,4}$`)
@@ -229,6 +254,14 @@ func (a Application) validatePicked() error {
 	}
 	if a.Snapshot == nil {
 		return errors.New("an app reaching only picked files needs reviewed operations")
+	}
+	if b := p.Before; b != nil {
+		if len(b.Scopes) == 0 || len(b.Permissions) == 0 {
+			return errors.New("an app's sign-in before picked files needs its scopes and words")
+		}
+		if err := a.BeforePicks().Validate(); err != nil {
+			return fmt.Errorf("the app before picked files: %w", err)
+		}
 	}
 	for _, op := range a.Snapshot.Operations {
 		named := slices.ContainsFunc(op.Params, func(q openapi.Param) bool { return q.Name == p.Argument && q.In == "path" && q.Required })

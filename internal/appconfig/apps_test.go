@@ -2,6 +2,7 @@ package appconfig
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/kiff/planque/internal/oauth"
@@ -66,6 +67,18 @@ func TestPickedFilesAreReviewedWithTheirScope(t *testing.T) {
 	if err := picked().Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// With the sign-in it had before picks: both are whole apps that pass.
+	withBefore := picked()
+	withBefore.Picked.Before = &BeforePicks{Scopes: []string{"tickets:read"}, Permissions: []string{"Read your tickets"}}
+	if err := withBefore.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if b := withBefore.BeforePicks(); b.Picked != nil || !slices.Equal(b.OAuth.Scopes, []string{"tickets:read"}) || !slices.Equal(b.Permissions, []string{"Read your tickets"}) || b.Validate() != nil {
+		t.Fatalf("before picks: %v %v %+v", b.OAuth.Scopes, b.Permissions, b.Picked)
+	}
+	if withBefore.Picked == nil || withBefore.OAuth.Scopes[0] != "https://www.googleapis.com/auth/drive.file" {
+		t.Fatal("BeforePicks changed the app it was taken from")
+	}
 	for why, change := range map[string]func(*Application){
 		"the scope without the files picked": func(a *Application) { a.Picked = nil },
 		"the files picked without the scope": func(a *Application) { a.OAuth.Scopes = []string{"tickets:read"} },
@@ -93,6 +106,15 @@ func TestPickedFilesAreReviewedWithTheirScope(t *testing.T) {
 		"a title field not one": func(a *Application) { a.Picked.TitleField = "properties..title" },
 		"a path that doesn't use it": func(a *Application) {
 			a.Snapshot.Operations[0].Path = "/sheets"
+		},
+		"a sign-in before picks with a picked scope": func(a *Application) {
+			a.Picked.Before = &BeforePicks{Scopes: []string{"https://www.googleapis.com/auth/drive.file"}, Permissions: []string{"words"}}
+		},
+		"a sign-in before picks with no scope": func(a *Application) {
+			a.Picked.Before = &BeforePicks{Permissions: []string{"words"}}
+		},
+		"a sign-in before picks with no words": func(a *Application) {
+			a.Picked.Before = &BeforePicks{Scopes: []string{"tickets:read"}}
 		},
 	} {
 		a := picked()

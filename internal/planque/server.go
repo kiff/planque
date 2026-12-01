@@ -237,6 +237,13 @@ type Server struct {
 	// the app's client is in. Unset, such an app's sign-in is refused, its
 	// token revoked: nothing is kept that no pick could narrow.
 	Picker PickerConfig
+	// PickedFiles turns picked files on (PLANQUE_PICKED_FILES on): a new
+	// grant for an app that reaches only picked files (Google Sheets) asks for
+	// them, with the pick after the sign-in. Off (the default), it's approved
+	// as the app was before (appconfig.BeforePicks), with no pick, so neither
+	// the picker's settings nor an app with the pick are needed yet. A grant
+	// keeps what it was approved with, whichever way the switch turns after.
+	PickedFiles bool
 	// KIFFSwitches makes planque follow KIFF's operator switches
 	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
 	// while KIFF's hosted_browser switch reads on. Off (the default), they

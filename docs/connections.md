@@ -994,6 +994,17 @@ project of the app's client). The page gets its own short token for the
 picker from Google's sign-in script, so planque's token never reaches a
 browser. Without them, such a sign-in is refused and its token revoked.
 
+**The switch.** Picked files are off until `PLANQUE_PICKED_FILES` is `on`.
+While off, a new grant for such an app is approved as the app was before
+picked files (`picked.before`: its earlier scopes and consent words, no
+pick), so its sign-in goes straight back to the app as before, and neither
+the picker's settings nor an app with the pick are needed. Both forms are
+whole apps that pass review when the definition is loaded. A grant keeps the
+form it was approved with, whichever way the switch turns after: a picked
+grant stays held to its picks, and an earlier one keeps its reach until the
+owner connects anew. On, with no picker set, a sign-in is still refused,
+never widened. planque's start line says `picked_files` and `picker_set`.
+
 ## Connection profiles and device approval
 
 A grant request, or the request that chooses its tools, may include a

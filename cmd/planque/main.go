@@ -48,6 +48,11 @@
 //	                   owner picks the files an app that reaches only picked
 //	                   files may use. Unset, such an app's sign-in is refused
 //	                   and its token revoked
+//	PLANQUE_PICKED_FILES on turns picked files on: a new Google Sheets grant
+//	                   asks for drive.file, with the pick after its sign-in
+//	                   (and needs the two picker settings above); unset, a new
+//	                   grant asks for spreadsheets as before, with no pick. A
+//	                   grant keeps what it was approved with
 //	PLANQUE_KIFF_SWITCHES on makes planque follow KIFF's operator switches
 //	                   (GET /v1/switches, read every 10 s): the hosted browser
 //	                   stops within seconds when KIFF's hosted_browser is off,
@@ -464,6 +469,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// Paying in the hosted browser: on only when set to on.
 		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
 		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
+		PickedFiles:  strings.TrimSpace(os.Getenv("PLANQUE_PICKED_FILES")) == "on",
 		Picker: planque.PickerConfig{APIKey: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PICKER_KEY")),
 			AppID: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PROJECT_NUMBER"))},
 		// The only shops it pays at: test merchants until a real one is listed.
@@ -523,6 +529,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if os.Getenv("PLANQUE_EVIDENCE") == "on" {
 		srv.Evidence = srv.SealedEvidence()
 	}
+	// Whether picked files are on, and whether the picker they need is set:
+	// on with no picker, a new Sheets sign-in is refused, never widened.
+	logger.Info("planque picked files", slog.Bool("picked_files", srv.PickedFiles),
+		slog.Bool("picker_set", srv.Picker.APIKey != "" && srv.Picker.AppID != ""))
 	return srv, nil
 }
 

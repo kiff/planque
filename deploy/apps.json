@@ -29,7 +29,15 @@
       ],
       "max": 20,
       "title_read": "/v4/spreadsheets/{spreadsheetId}?fields=properties.title",
-      "title_field": "properties.title"
+      "title_field": "properties.title",
+      "before": {
+        "scopes": [
+          "https://www.googleapis.com/auth/spreadsheets"
+        ],
+        "permission_words": [
+          "See, edit, create, and delete all your Google Sheets spreadsheets"
+        ]
+      }
     },
     "operations": {
       "version": "1",
