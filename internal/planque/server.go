@@ -323,6 +323,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The commit live (build_commit.go): a deploy and a rollback are read back by it.
+		if c := buildCommit(); c != "" {
+			out["commit"] = c
+		}
 		// The connection contract this binary runs (contract_version.go).
 		if v := contractVersion(); v != "" {
 			out["contract"] = v
