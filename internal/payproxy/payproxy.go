@@ -108,6 +108,15 @@ func (s *Sites) For(ctx context.Context, from netip.Addr) ([]string, error) {
 			sites = append(sites, x)
 		}
 	}
+	// An answer naming no shop isn't kept: before its claim, planque answers
+	// a task's sites with none (the assignment isn't claimed yet), and the
+	// task's first connection is that claim itself. Kept, it would stand for
+	// cacheFor and refuse the shop the task reaches next (30 Nov, a test
+	// purchase: the shop was refused half a second after the claim). Asked
+	// again on the next connection, the shop is there once the claim is.
+	if len(sites) == len(s.Always) {
+		return sites, nil
+	}
 	s.mu.Lock()
 	if s.known == nil {
 		s.known = map[heldBy][]cachedSites{}
