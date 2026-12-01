@@ -899,3 +899,117 @@ func TestARefusalNeverEndsTheCardOfAPayUnderWay(t *testing.T) {
 		t.Fatalf("the card's record: %+v, %v", rec, err)
 	}
 }
+
+// A case's pay that is known to have clicked nothing (not_ordered, or never
+// claimed) clears the unknown mark it put on its checkout, so the cart can be
+// read and paid again (30 Nov, a test purchase: a not_ordered pay left its
+// checkout marked unknown, and the next try was refused before any hold).
+// Only that case's own arm, and only those outcomes: unknown keeps it, and
+// another case's report or a direct pay's arm is never cleared.
+func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	lease := payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "shop.example"}
+	approved := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	// pay arms the checkout through a case's pay, as production does, and
+	// answers the server, the assignment it started, and the record's key.
+	pay := func(t *testing.T) (*Server, string) {
+		t.Helper()
+		s := payServer(&now)
+		runner := &countRunner{}
+		s.Pay = runner
+		rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		if op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: &purchaseArg{Lease: lease, Checkout: co, CardID: "ic_1"}}, rec, 1); op != OpUnknown || len(runner.ids) != 1 {
+			t.Fatalf("the pay: %s %v", op, out)
+		}
+		if armed := kept(t, s); armed.UnknownAt.IsZero() || armed.ArmedFor != leaseKey(lease) {
+			t.Fatalf("the pay didn't arm its checkout for its case: %+v", armed)
+		}
+		return s, runner.ids[0]
+	}
+	report := func(t *testing.T, s *Server, id, outcome string) {
+		t.Helper()
+		_, token, err := s.claimAssignment(ctx, id, "arn:aws:sts::1:assumed-role/r/x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.reportPay(ctx, id, "arn:aws:sts::1:assumed-role/r/x", token, payjob.PayResult{Outcome: outcome}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("not_ordered clears it", func(t *testing.T) {
+		s, id := pay(t)
+		report(t, s, id, "not_ordered")
+		if after := kept(t, s); !after.UnknownAt.IsZero() || after.ArmedFor != "" {
+			t.Fatalf("a not_ordered pay left its checkout marked: %+v", after)
+		}
+	})
+	for _, outcome := range []string{"unknown", "issuer_check", "ordered"} {
+		t.Run(outcome+" keeps it", func(t *testing.T) {
+			s, id := pay(t)
+			report(t, s, id, outcome)
+			if after := kept(t, s); after.UnknownAt.IsZero() {
+				t.Fatalf("an %s pay cleared its checkout's mark", outcome)
+			}
+		})
+	}
+	t.Run("never claimed clears it", func(t *testing.T) {
+		s, id := pay(t)
+		// No card to cancel on this server (endCaseCard: none is true).
+		if _, _, err := s.KV.Delete(ctx, pkIssuing, skCaseCard("t1", "pc_1", 1)); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(assignmentLife + time.Minute)
+		defer func() { now = now.Add(-assignmentLife - time.Minute) }()
+		if out, err := s.purchaseResult(ctx, g, id, lease.Holder); err != nil || out["outcome"] != "not_started" {
+			t.Fatalf("the pull: %v %v", out, err)
+		}
+		if after := kept(t, s); !after.UnknownAt.IsZero() {
+			t.Fatalf("a pay never claimed left its checkout marked: %+v", after)
+		}
+	})
+	t.Run("another case's report leaves it", func(t *testing.T) {
+		s, _ := pay(t)
+		other := lease
+		other.Case, other.Holder = "pc_2", "exe_2"
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: other, Checkout: u}, Grant: g.ID})
+		if after := kept(t, s); after.UnknownAt.IsZero() {
+			t.Fatal("another case's not_ordered cleared this case's mark")
+		}
+	})
+	t.Run("a direct pay's arm is never cleared", func(t *testing.T) {
+		s := payServer(&now)
+		rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now}
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := s.armPay(ctx, g, u, rec, 1, ""); !ok {
+			t.Fatal("the direct arm")
+		}
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID})
+		if after := kept(t, s); after.UnknownAt.IsZero() {
+			t.Fatal("a direct pay's mark was cleared")
+		}
+	})
+}
+
+// kept is the checkout record g1 keeps for the test shop's pay page.
+func kept(t *testing.T, s *Server) checkoutRecord {
+	t.Helper()
+	var rec checkoutRecord
+	if _, err := getDoc(context.Background(), s.KV, tenantPK("t1"), skCheckout("g1", "https://shop.example/pay"), &rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
