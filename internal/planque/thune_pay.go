@@ -647,8 +647,18 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
-	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+	// Handed over is not bought: the task may still end not_ordered (nothing
+	// clicked) or unknown, and only its report, which KIFF pulls, says which.
+	// The answer says so, in words and as its outcome, so a taf never tells its
+	// owner a purchase went through when only the hand-over did (1 Dec, a test
+	// purchase: the taf said it had bought the pens, and the pay had ended
+	// not_ordered).
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "outcome": "pending", "words": paySubmittedWords,
+		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
+
+// paySubmittedWords is what a handed-over pay answers: sent, not bought.
+const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
