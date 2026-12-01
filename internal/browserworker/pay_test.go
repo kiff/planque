@@ -566,3 +566,19 @@ func TestPayRefusesCardFieldsInAProvidersFrame(t *testing.T) {
 		t.Errorf("frame: %+v, %v", res, err)
 	}
 }
+
+// The log's path is the URL's path alone, and a path holding the card's number
+// is withheld.
+func TestThePayLogsPathIsThePathAlone(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://shop.example/pay/done?session=abc&cart=9#top": "/pay/done",
+		"https://shop.example":                                 "/",
+		"https://shop.example/pay/4242424242424242/done":       "(withheld)",
+		"https://shop.example/pay/4242-4242-4242-4242":         "(withheld)",
+		"::not a url": "/",
+	} {
+		if got := pathOf(u, testCard.Number); got != want {
+			t.Errorf("%s: %q, want %q", u, got, want)
+		}
+	}
+}

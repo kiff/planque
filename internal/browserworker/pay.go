@@ -291,7 +291,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 		// path only: no query, nothing of the form, no card), so an unknown
 		// outcome names its own cause (1 Dec, a test purchase: the shop's
 		// "declined" page ended unknown, and nothing in the log said why).
-		w.log().Warn("pay click: no order shown", slog.String("merchant", job.Merchant), slog.String("path", pathOf(after.URL)),
+		w.log().Warn("pay click: no order shown", slog.String("merchant", job.Merchant), slog.String("path", pathOf(after.URL, job.Card.Number)),
 			slog.Bool("left_checkout", left), slog.Bool("failure_named", failure), slog.Bool("order_confirmed", confirms))
 	}
 	clean, err := r.Clean(job.Card.Number)
@@ -507,16 +507,20 @@ var (
 	failWords    = regexp.MustCompile(`(?i)\b(declined|refused|failed|did not go through|didn't go through|couldn't|could not|unable|not (be )?(completed|processed)|wasn't|was not|unsuccessful|try again|error|refusée?|échoué|abgelehnt|fehlgeschlagen|rechazad[ao]|fallid[ao]|rifiutat[ao]|non riuscit[ao]|recusad[ao]|mislukt|geweigerd|odrzucon[ay]|nieudan[ay])\b`)
 )
 
-// confirmed says the page after the click confirms the order in words.
-// pathOf is u's path alone: no host, query or fragment.
-func pathOf(u string) string {
+// pathOf is u's path alone: no host, query or fragment. A path the card
+// canary finds the card's number in is withheld.
+func pathOf(u, number string) string {
 	p, err := url.Parse(u)
 	if err != nil || p.Path == "" {
 		return "/"
 	}
+	if len(cardfill.Canary("pay path", p.Path, number)) > 0 {
+		return "(withheld)"
+	}
 	return p.Path
 }
 
+// confirmed says the page after the click confirms the order in words.
 func confirmed(p browser.Page) bool { return confirmWords.MatchString(p.Title + "\n" + p.Text) }
 
 // failed says the page after the click names a failure: never ordered,
