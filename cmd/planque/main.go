@@ -42,6 +42,10 @@
 //	                   none: with PLANQUE_BROWSER_PAY on it still pays nowhere;
 //	                   a refused entry (a suffix, a platform, not a host) means
 //	                   none at all, said in the log, and planque runs on
+//	PLANQUE_KIFF_SWITCHES on makes planque follow KIFF's operator switches
+//	                   (GET /v1/switches, read every 10 s): the hosted browser
+//	                   stops within seconds when KIFF's hosted_browser is off,
+//	                   or can't be read; unset, they aren't read
 //	PLANQUE_QONTO_ALL_ACCOUNTS on makes Qonto available to every account; unset,
 //	                   it's the owner's only (PLANQUE_FULL_SCOPES' named
 //	                   tenants): no other account connects it, and no call is
@@ -452,7 +456,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
 		// Paying in the hosted browser: on only when set to on.
-		BrowserPay: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
 		// The only shops it pays at: test merchants until a real one is listed.
 		BrowserPaySites: paySites,
 		// Sessions per account in the hosted browser: 1 to 3, 1 unset.

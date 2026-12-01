@@ -144,6 +144,10 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "planque's hosted browser isn't offered to this account", "code": CodeBrowserOff})
 		return
 	}
+	if s.hostedPaused(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no view was opened", "code": CodeBrowserPaused})
+		return
+	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if s.Browser == nil || !ok {
 		writeErr(w, http.StatusServiceUnavailable, "this installation's browser can't hold a sign-in view")
@@ -255,6 +259,12 @@ func (s *Server) viewOf(r *http.Request, token string) (g *Grant, sess browser.S
 	open, err := s.openSignIn(ctx, g)
 	if err != nil || open == nil || open.TokenSHA256 != tokenHash(token) {
 		return nil, nil, nil, l.ViewFinished
+	}
+	// Paused by KIFF's switch: the view ends here, its session closed and
+	// nothing kept, before anything is typed into or read from it.
+	if s.hostedPaused(ctx, g.Tenant) {
+		s.dropSignIn(ctx, g)
+		return nil, nil, nil, l.ViewBrowserEnded
 	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if !ok || !s.browserOnFor(g.Tenant) {

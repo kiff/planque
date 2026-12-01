@@ -48,7 +48,15 @@ func TestARefusedChromeBuildLogsWhatItSaidOfItself(t *testing.T) {
 	if st := post("<script>"+strings.Repeat("a", 60), "0.2.24\nINFO forged", "macOS\x00"); st != 403 && st != 400 {
 		t.Fatalf("a malformed build: %d", st)
 	}
-	if out := logs.String(); out != "" && (strings.Contains(out, "<script>") || strings.Contains(out, "forged") || strings.Count(out, "\n") > 1) {
+	// Each request's own line aside, one line at most: a value's newline never
+	// starts a line of its own.
+	var kept []string
+	for _, l := range strings.SplitAfter(logs.String(), "\n") {
+		if !strings.Contains(l, " msg=request ") {
+			kept = append(kept, l)
+		}
+	}
+	if out := strings.Join(kept, ""); out != "" && (strings.Contains(out, "<script>") || strings.Contains(out, "forged") || strings.Count(out, "\n") > 1) {
 		t.Errorf("a malformed value reached the log as sent:\n%s", out)
 	}
 }
