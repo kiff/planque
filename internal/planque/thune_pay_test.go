@@ -271,6 +271,10 @@ func TestPurchasePay(t *testing.T) {
 	if op != OpUnknown || len(runner.ids) != 1 {
 		t.Fatalf("the pay: op %s, started %v, %v", op, runner.ids, out)
 	}
+	// Handed over, not bought: the answer says the outcome is pending, in words.
+	if text, sc := textOf(out); sc["outcome"] != "pending" || sc["words"] != paySubmittedWords || !strings.Contains(text, "Nothing is bought until") || sc["ordered"] != nil {
+		t.Fatalf("the pay's answer doesn't say it's pending: %s", text)
+	}
 	if r, err := s.payResultOf(ctx, runner.ids[0]); err != nil || r.Outcome != "unknown" {
 		t.Fatalf("the assignment: %+v, %v", r, err)
 	}

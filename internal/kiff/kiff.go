@@ -445,3 +445,20 @@ func (e *Answered) Error() string { return fmt.Sprintf("KIFF answered %d: %s", e
 func (e *Answered) Refused() bool {
 	return e.Status >= 400 && e.Status < 500 && e.Status != 408 && e.Status != 429
 }
+
+// Switches asks KIFF, with any signed-in key, which of its operator switches
+// are on (GET /v1/switches): a switch KIFF names off, or one it doesn't
+// name, is off. An error means none could be read.
+func (c *Client) Switches(ctx context.Context, key string) (map[string]bool, error) {
+	var out struct {
+		Switches map[string]bool `json:"switches"`
+	}
+	status, err := c.do(ctx, http.MethodGet, c.API+"/v1/switches", key, nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK || out.Switches == nil {
+		return nil, fmt.Errorf("KIFF answered %d about its switches", status)
+	}
+	return out.Switches, nil
+}

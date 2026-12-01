@@ -101,6 +101,11 @@ func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.A
 	if rec.ClaimedBy != "" || rec.Result != nil || rec.Closed || now.After(rec.Made.Add(assignmentLife)) {
 		return payjob.Assignment{}, "", ErrAssignmentGone
 	}
+	// Paused by KIFF's switch: the assignment isn't claimed, so no task runs
+	// the shop's pages; unclaimed past its life, it ends not_started.
+	if s.hostedPaused(ctx, rec.Lease.Tenant) {
+		return payjob.Assignment{}, "", errHostedPaused
+	}
 	if s.claimRead != nil {
 		s.claimRead()
 	}
@@ -543,6 +548,11 @@ func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, token, err := s.claimAssignment(r.Context(), in.Assignment, task)
+	if errors.Is(err, errHostedPaused) {
+		s.log().WarnContext(r.Context(), "pay: claim refused, the hosted browser is paused", slog.String("task", task))
+		http.Error(w, "the hosted browser is paused", http.StatusServiceUnavailable)
+		return
+	}
 	if errors.Is(err, ErrAssignmentGone) {
 		s.log().WarnContext(r.Context(), "pay: assignment refused", slog.String("task", task))
 		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
@@ -647,8 +657,18 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
-	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+	// Handed over is not bought: the task may still end not_ordered (nothing
+	// clicked) or unknown, and only its report, which KIFF pulls, says which.
+	// The answer says so, in words and as its outcome, so a taf never tells its
+	// owner a purchase went through when only the hand-over did (1 Dec, a test
+	// purchase: the taf said it had bought the pens, and the pay had ended
+	// not_ordered).
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "outcome": "pending", "words": paySubmittedWords,
+		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
+
+// paySubmittedWords is what a handed-over pay answers: sent, not bought.
+const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
