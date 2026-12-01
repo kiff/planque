@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -100,6 +101,11 @@ func (s *Server) claimAssignment(ctx context.Context, id, task string) (payjob.A
 	if rec.ClaimedBy != "" || rec.Result != nil || rec.Closed || now.After(rec.Made.Add(assignmentLife)) {
 		return payjob.Assignment{}, "", ErrAssignmentGone
 	}
+	// Paused by KIFF's switch: the assignment isn't claimed, so no task runs
+	// the shop's pages; unclaimed past its life, it ends not_started.
+	if s.hostedPaused(ctx, rec.Lease.Tenant) {
+		return payjob.Assignment{}, "", errHostedPaused
+	}
 	if s.claimRead != nil {
 		s.claimRead()
 	}
@@ -149,7 +155,43 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		}
 		return err
 	}
+	// Known to have clicked nothing: the checkout can be read and paid again.
+	if r.Outcome == "not_ordered" {
+		s.unarm(ctx, rec)
+	}
 	return nil
+}
+
+// leaseKey names a case's pay on the checkout it arms: the case, its version
+// and the lease's holder (the invocation that pays it).
+func leaseKey(l payjob.Lease) string {
+	return l.Case + "/" + strconv.Itoa(l.Version) + "/" + l.Holder
+}
+
+// unarm clears the unknown mark a case's pay put on its checkout once that
+// pay is known to have clicked nothing (not_ordered, or never started), so a
+// failed pay doesn't leave the cart unbuyable. Only the arm this case set, on
+// the record as it was armed: a read since, another case's arm, or a direct
+// pay's (no ArmedFor, which no leaseKey equals) is left as it is. An unknown, issuer_check or ordered
+// outcome never comes here: the order may exist.
+func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
+	var rec checkoutRecord
+	it, err := getDoc(ctx, s.KV, tenantPK(a.Lease.Tenant), skCheckout(a.Grant, a.Checkout), &rec)
+	if err != nil {
+		if !errors.Is(err, errNotFound) {
+			s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't read to clear", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+		}
+		return
+	}
+	if rec.UnknownAt.IsZero() || rec.ArmedFor != leaseKey(a.Lease) {
+		return
+	}
+	rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
+	ver := it.Ver
+	it.Ver = ver + 1
+	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil && !errors.Is(err, store.ErrCondition) {
+		s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't cleared", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+	}
 }
 
 // payResultOf is the case's result as the pull reads it: the outcome the
@@ -506,6 +548,11 @@ func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, token, err := s.claimAssignment(r.Context(), in.Assignment, task)
+	if errors.Is(err, errHostedPaused) {
+		s.log().WarnContext(r.Context(), "pay: claim refused, the hosted browser is paused", slog.String("task", task))
+		http.Error(w, "the hosted browser is paused", http.StatusServiceUnavailable)
+		return
+	}
 	if errors.Is(err, ErrAssignmentGone) {
 		s.log().WarnContext(r.Context(), "pay: assignment refused", slog.String("task", task))
 		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
@@ -598,7 +645,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	if !s.markCardPaying(ctx, card) {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
 	}
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, leaseKey(pa.Lease)); !ok {
 		return OpNotSent, refusal
 	}
 	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
@@ -610,8 +657,18 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
-	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
+	// Handed over is not bought: the task may still end not_ordered (nothing
+	// clicked) or unknown, and only its report, which KIFF pulls, says which.
+	// The answer says so, in words and as its outcome, so a taf never tells its
+	// owner a purchase went through when only the hand-over did (1 Dec, a test
+	// purchase: the taf said it had bought the pens, and the pay had ended
+	// not_ordered).
+	return OpUnknown, browserAnswer(map[string]any{"submitted": true, "outcome": "pending", "words": paySubmittedWords,
+		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
+
+// paySubmittedWords is what a handed-over pay answers: sent, not bought.
+const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
@@ -662,6 +719,8 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 			} else if err != nil {
 				return nil, err
 			}
+			// Never claimed, so never clicked: the checkout can be paid again.
+			s.unarm(ctx, rec)
 			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy != "" && now.After(rec.ClaimedAt.Add(payTaskLife)):
 			return map[string]string{"outcome": "unknown"}, nil

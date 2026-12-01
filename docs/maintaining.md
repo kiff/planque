@@ -55,6 +55,40 @@ live (`/healthz` answers 200, an unsigned read of a catalog 401). If it doesn't 
 the code it ran before is put back. Code only: the function's configuration, table, keys
 and schedule stay as `deploy/aws.sh up` set them, so a change to those still needs it.
 
+**Rollback in a second, behind a live alias** (`PLANQUE_ALIAS`, e.g. `live`). With it,
+`deploy/aws.sh up` publishes each version and points the alias at it, and the function
+URL, its public permissions, the relay's WebSocket API and the hourly sweep all call the
+alias. CI's deploy (with the repository variable `PLANQUE_ALIAS` set) publishes the new code
+as a version, moves the alias, and checks `/healthz` answers 200 **with this commit**
+(`commit`) and the catalog 401. Otherwise it moves the alias back to the version it was
+on, with no upload, and puts that version's code back as the function's unpublished code, so
+no later publish takes the failed build live. By hand:
+
+```sh
+PLANQUE_ALIAS=live PLANQUE_PUBLIC_URL=https://planque.kiff.dev deploy/aws.sh rollback      # the newest earlier version
+PLANQUE_ALIAS=live PLANQUE_PUBLIC_URL=https://planque.kiff.dev deploy/aws.sh rollback 41   # that version
+```
+
+A version keeps the settings it was published with as well as its code, so going back to it
+brings its settings back too: a safety setting turned on since (`PLANQUE_FULL_SCOPES`,
+`PLANQUE_KIFF_SWITCHES`, …) would go off. `rollback` first compares the two versions' settings.
+When any differs it prints the names (never a value), moves nothing, and refuses unless
+`--with-config` is added after those settings were read on both versions. To keep today's
+settings on earlier code, deploy that commit instead.
+
+It reads the alias back and prints `/healthz` (its `commit`). planque's records only gain
+fields, so an earlier version reads what a later one wrote. A change that can't be rolled
+back over its data says so in its pull request.
+
+**Moving the live planque onto the alias (an AWS change, made on the owner's yes):**
+1. Give the deploy role `lambda:PublishVersion`, `lambda:GetAlias` and `lambda:UpdateAlias`.
+2. Run `PLANQUE_ALIAS=live deploy/aws.sh up`. It prints the alias's function URL, a new address.
+3. Point the CDN's origin for planque's public name at that URL, and read `/healthz` back through the public name.
+4. Set the repository variable `PLANQUE_ALIAS=live`, and keep `PLANQUE_ALIAS=live` on every later `deploy/aws.sh up`.
+5. Once nothing calls the old unqualified function URL: remove its `url`, `url-invoke` and
+   `chrome-ws` permissions on the unqualified function, read the old address back (it answers
+   403), then delete that function URL.
+
 Configuration is in `cmd/planque/main.go`. The hosted deployment's table
 keeps point-in-time recovery and deletion protection on: each
 `deploy/aws.sh up` asks for both, so a table rebuilt or changed by hand gets

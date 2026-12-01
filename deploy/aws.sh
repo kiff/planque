@@ -7,6 +7,23 @@
 #   deploy/aws.sh up      create or update; prints the function URL
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
+#   deploy/aws.sh rollback [version] [--with-config]
+#                         with PLANQUE_ALIAS: point the live alias back at
+#                         version (by default the newest published one
+#                         older than the one live), in a second, and read
+#                         /healthz's commit back. A version keeps its
+#                         settings as well as its code: when the two
+#                         versions' settings differ, it names them (never a
+#                         value) and refuses, unless --with-config
+#
+# PLANQUE_ALIAS (e.g. live) puts planque behind a Lambda alias: up publishes
+# each version and points the alias at it, and the function URL, its
+# permissions, the relay's WebSocket API and the hourly sweep all call the
+# alias, never the unpublished code. A rollback is then the alias moved back,
+# not a redeploy. Unset, everything calls the function as before. Moving an
+# existing planque onto it gives the function URL a new address (the alias's):
+# the CDN in front of it is pointed there by hand, then PLANQUE_ALIAS stays set
+# for every later run (docs/maintaining.md, "Rollback in a second").
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
 # planque), and for the function: PLANQUE_APP_RETURN (required: the owner's
@@ -118,6 +135,8 @@ WSAPI=$NAME-chrome
 WS_STAGE=v1
 RELAY=${PLANQUE_CHROME_RELAY:-}
 [[ -z "$RELAY" || "$RELAY" == on || "$RELAY" == off ]] || { echo "PLANQUE_CHROME_RELAY is on or off" >&2; exit 2; }
+LIVE=${PLANQUE_ALIAS:-}
+[[ -z "$LIVE" || "$LIVE" =~ ^[A-Za-z][A-Za-z0-9_-]{0,63}$ ]] || { echo "PLANQUE_ALIAS is a Lambda alias name: letters, digits, - and _" >&2; exit 2; }
 ROLE=$NAME-lambda
 FN=$NAME
 PKG=./cmd/planque
@@ -125,6 +144,8 @@ FAKE=""
 if [[ "${FAKEKIFF:-}" == 1 ]]; then FAKE=kiff; fi
 if [[ "${FAKEVENDOR:-}" == 1 ]]; then FAKE=vendor; fi
 if [[ "${FAKESHOP:-}" == 1 ]]; then FAKE=shop; fi
+# A fake is one test Lambda: it runs unpublished, whatever PLANQUE_ALIAS says.
+if [[ -n "$FAKE" ]]; then LIVE=""; fi
 if [[ "$FAKE" == vendor ]]; then
   FN=$NAME-fakevendor ROLE=$NAME-fakevendor-lambda PKG=./internal/fakes/cmd/fakevendor TABLE=$NAME-fakevendor
 fi
@@ -326,12 +347,12 @@ wsapi() {
 # stops on a wrong one. A rerun mends a function a past run left without one.
 url_permissions() {
   local policy sid out
-  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
+  policy=$(lambda_q get-policy --function-name "$FN" --query Policy --output text 2>/dev/null || true)
   for sid in url url-invoke; do
     if grep -Eq "\"Sid\" *: *\"$sid\"" <<<"$policy"; then continue; fi
     local how=(--action lambda:InvokeFunctionUrl --function-url-auth-type NONE)
     [[ "$sid" == url-invoke ]] && how=(--action lambda:InvokeFunction --invoked-via-function-url)
-    if ! out=$(aws lambda add-permission --function-name "$FN" --statement-id "$sid" --principal '*' "${how[@]}" 2>&1 >/dev/null); then
+    if ! out=$(lambda_q add-permission --function-name "$FN" --statement-id "$sid" --principal '*' "${how[@]}" 2>&1 >/dev/null); then
       grep -q ResourceConflictException <<<"$out" && continue
       echo "the function URL's $sid permission couldn't be added: $out" >&2
       if grep -qi "invoked-via-function-url" <<<"$out"; then
@@ -340,10 +361,118 @@ url_permissions() {
       exit 1
     fi
   done
-  policy=$(aws lambda get-policy --function-name "$FN" --query Policy --output text)
+  policy=$(lambda_q get-policy --function-name "$FN" --query Policy --output text)
   if ! out=$(url_policy_check <<<"$policy" 2>&1); then
     echo "$FN's policy isn't what its public URL needs: $out" >&2
     exit 1
+  fi
+}
+
+# lambda_q runs an aws lambda command on what callers invoke: with the live
+# alias (--qualifier) when there is one (PLANQUE_ALIAS), else the function.
+# (No arrays: the script runs on macOS's bash 3.2 too.)
+lambda_q() {
+  if [[ -n "$LIVE" ]]; then aws lambda "$@" --qualifier "$LIVE"; else aws lambda "$@"; fi
+}
+
+# target_arn is the ARN callers invoke: the live alias's when there is one.
+target_arn() {
+  local arn; arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  if [[ -n "$LIVE" ]]; then arn="$arn:$LIVE"; fi
+  echo "$arn"
+}
+
+# publish_live publishes the function's current code and settings as a version
+# and points the live alias at it (creating the alias the first time). It
+# prints the version.
+publish_live() {
+  local v; v=$(aws lambda publish-version --function-name "$FN" --query Version)
+  if aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion >/dev/null 2>&1; then
+    aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$v" --query FunctionVersion >/dev/null
+  else
+    aws lambda create-alias --function-name "$FN" --name "$LIVE" --function-version "$v" --query FunctionVersion >/dev/null
+  fi
+  echo "$v"
+}
+
+# version_env prints a published version's settings as JSON (null when it
+# has none).
+version_env() {
+  aws lambda get-function-configuration --function-name "$FN" --qualifier "$1" --query Environment.Variables --output json
+}
+
+# config_diff prints, one a line, the names of the settings that differ
+# between two versions' settings ($1 and $2, as version_env prints them):
+# set in one only, or set apart. Names only, never a value.
+config_diff() {
+  python3 -c '
+import json, sys
+a, b = (json.loads(x or "null") or {} for x in sys.argv[1:3])
+for n in sorted(set(a) | set(b)):
+    if a.get(n) != b.get(n):
+        print(n)' "$1" "$2"
+}
+
+# rollback [version] [--with-config] points the live alias back at version,
+# by default the newest published version older than the one live, and
+# reads /healthz back. Instant: no build, no upload. A rollback target must
+# read the current data: planque's records only gain fields, so an earlier
+# version reads them. A version also keeps the settings it was published
+# with, so moving back to it brings those back too (a safety setting turned
+# on since would go off): when any setting differs, the names are printed and
+# the rollback refuses, unless --with-config says they were read. Any
+# difference, not a list of safety settings, since a list falls behind.
+rollback() {
+  if [[ -z "$LIVE" ]]; then
+    echo "a rollback needs PLANQUE_ALIAS: without a live alias, roll back by deploying the earlier commit" >&2
+    exit 2
+  fi
+  local cur want="" now with_config="" a
+  for a in "$@"; do
+    case "$a" in
+      --with-config) with_config=1 ;;
+      *)
+        if [[ -n "$want" ]]; then echo "usage: $0 rollback [version] [--with-config]" >&2; exit 2; fi
+        want=$a ;;
+    esac
+  done
+  cur=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
+  if [[ -z "$want" ]]; then
+    want=$(aws lambda list-versions-by-function --function-name "$FN" --query 'Versions[].Version' | tr '\t' '\n' |
+      awk -v c="$cur" '$1 ~ /^[0-9]+$/ && $1 + 0 < c + 0' | sort -n | tail -1)
+  fi
+  if [[ ! "$want" =~ ^[0-9]+$ || "$want" == "$cur" ]]; then
+    echo "no earlier version to roll back to: $LIVE is at version $cur" >&2
+    exit 1
+  fi
+  local env_cur env_want differ
+  env_cur=$(version_env "$cur") || { echo "version $cur's settings couldn't be read: nothing was moved" >&2; exit 1; }
+  env_want=$(version_env "$want") || { echo "version $want's settings couldn't be read: nothing was moved" >&2; exit 1; }
+  differ=$(config_diff "$env_cur" "$env_want") || { echo "the two versions' settings couldn't be compared: nothing was moved" >&2; exit 1; }
+  if [[ -n "$differ" ]]; then
+    if [[ -z "$with_config" ]]; then
+      echo "version $want runs with other settings than version $cur, and a rollback brings them back too:" >&2
+      printf '  %s\n' $differ >&2
+      echo "nothing was moved. Read those settings on both versions, then add --with-config to go back with version $want's" >&2
+      exit 1
+    fi
+    echo "with version $want's settings for: $(echo $differ)" >&2
+  fi
+  aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$want" --query FunctionVersion >/dev/null
+  now=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
+  if [[ "$now" != "$want" ]]; then
+    echo "$LIVE reads version $now after the rollback, not $want" >&2
+    exit 1
+  fi
+  echo "$LIVE: version $cur -> $want"
+  local public=${PLANQUE_PUBLIC_URL:-}
+  if [[ -n "$public" ]]; then
+    # The commit and the contract the rolled-back version runs, as it says them.
+    if ! curl -sf --max-time 20 "${public%/}/healthz"; then
+      echo "${public%/}/healthz didn't answer after the rollback" >&2
+      exit 1
+    fi
+    echo
   fi
 }
 
@@ -412,11 +541,15 @@ if bad:
 wsapi_wire() {
   local id fn_arn integ
   id=$(wsapi_id)
-  fn_arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  fn_arn=$(target_arn)
+  local uri="arn:aws:apigateway:$REGION:lambda:path/2015-03-31/functions/$fn_arn/invocations"
   integ=$(aws apigatewayv2 get-integrations --api-id "$id" --query 'Items[0].IntegrationId')
   if [[ -z "$integ" || "$integ" == None ]]; then
     integ=$(aws apigatewayv2 create-integration --api-id "$id" --integration-type AWS_PROXY --integration-method POST \
-      --integration-uri "arn:aws:apigateway:$REGION:lambda:path/2015-03-31/functions/$fn_arn/invocations" --query IntegrationId)
+      --integration-uri "$uri" --query IntegrationId)
+  else
+    # Kept on what callers invoke: the live alias, once there is one.
+    aws apigatewayv2 update-integration --api-id "$id" --integration-id "$integ" --integration-uri "$uri" --query IntegrationId >/dev/null
   fi
   local rk
   for rk in '$connect' '$disconnect' '$default'; do
@@ -424,7 +557,7 @@ wsapi_wire() {
       aws apigatewayv2 create-route --api-id "$id" --route-key "$rk" --target "integrations/$integ" --query RouteId >/dev/null
     fi
   done
-  aws lambda add-permission --function-name "$FN" --statement-id chrome-ws --action lambda:InvokeFunction \
+  lambda_q add-permission --function-name "$FN" --statement-id chrome-ws --action lambda:InvokeFunction \
     --principal apigateway.amazonaws.com --source-arn "arn:aws:execute-api:$REGION:$ACCOUNT:$id/*" >/dev/null 2>&1 || true
   # A few Chromes per account, each a message every few seconds at most.
   local throttle="ThrottlingBurstLimit=100,ThrottlingRateLimit=50"
@@ -490,10 +623,10 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
     # setting the code reads is named here.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"PLANQUE_BASE_URL": os.environ.get("PLANQUE_PUBLIC_URL") or sys.argv[1], "PLANQUE_TABLE": sys.argv[2], "PLANQUE_KMS_KEY": sys.argv[3], "PLANQUE_SERVER_APPS_FILE": "/var/task/server-apps.json", "PLANQUE_CATALOG_FILE": "/var/task/catalog.json", "PLANQUE_APPS_FILE": "/var/task/apps.json", "PLANQUE_CHROME_BUILDS_FILE": "/var/task/chrome-builds.txt", "PLANQUE_APP_SECRET_PREFIX": "planque/apps/"}
-for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS"):
+for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES"):
     if os.environ.get(k): v[k]=os.environ[k]
 now=json.load(sys.stdin) or {}
-for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS"):
+for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES"):
     if now.get(k) and not v.get(k): v[k]=now[k]
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
     v.pop("PLANQUE_CHROME_STEP_KEY", None); v.pop("PLANQUE_CHROME_WS_ENDPOINT", None)
@@ -515,7 +648,7 @@ schedule() {
       '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"scheduler.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
     sleep 10 # IAM is eventually consistent
   fi
-  local fn_arn; fn_arn=$(aws lambda get-function --function-name "$FN" --query Configuration.FunctionArn)
+  local fn_arn; fn_arn=$(target_arn)
   aws iam put-role-policy --role-name "$srole" --policy-name "$srole" --policy-document \
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$fn_arn\"}]}"
   local role_arn; role_arn=$(aws iam get-role --role-name "$srole" --query Role.Arn)
@@ -599,11 +732,15 @@ up() {
   elif [[ "$FAKE" == vendor ]]; then
     aws lambda delete-function-concurrency --function-name "$FN" >/dev/null
   fi
-  if ! aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl >/dev/null 2>&1; then
-    aws lambda create-function-url-config --function-name "$FN" --auth-type NONE --query FunctionUrl >/dev/null
+  # The live alias exists before its URL and permissions name it.
+  if [[ -n "$LIVE" ]] && ! aws lambda get-alias --function-name "$FN" --name "$LIVE" --query Name >/dev/null 2>&1; then
+    publish_live >/dev/null
+  fi
+  if ! lambda_q get-function-url-config --function-name "$FN" --query FunctionUrl >/dev/null 2>&1; then
+    lambda_q create-function-url-config --function-name "$FN" --auth-type NONE --query FunctionUrl >/dev/null
   fi
   url_permissions
-  local url; url=$(aws lambda get-function-url-config --function-name "$FN" --query FunctionUrl)
+  local url; url=$(lambda_q get-function-url-config --function-name "$FN" --query FunctionUrl)
   url=${url%/}
   local ws=""
   if [[ "$RELAY" == on ]]; then
@@ -614,6 +751,8 @@ up() {
   aws lambda update-function-configuration --function-name "$FN" --environment "$(function_env "$url")" \
     --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
+  # This code and these settings go live as one published version.
+  if [[ -n "$LIVE" ]]; then echo "$LIVE: version $(publish_live)" >&2; fi
   # Its logs are kept 30 days, as KIFF's privacy page and DPA (Annex 4) say
   # a log group has no limit unless it is given one.
   aws logs create-log-group --log-group-name "/aws/lambda/$FN" >/dev/null 2>&1 || true
@@ -660,5 +799,6 @@ down() {
 case "${1:-}" in
   up) up ;;
   down) down ;;
-  *) echo "usage: $0 up|down" >&2; exit 2 ;;
+  rollback) shift; rollback "$@" ;;
+  *) echo "usage: $0 up|down|rollback [version] [--with-config]" >&2; exit 2 ;;
 esac

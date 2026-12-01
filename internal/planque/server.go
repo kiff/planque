@@ -230,6 +230,12 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// KIFFSwitches makes planque follow KIFF's operator switches
+	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
+	// while KIFF's hosted_browser switch reads on. Off (the default), they
+	// aren't read: turned on once the KIFF it calls serves them.
+	KIFFSwitches bool
+	switches     switchRead
 	// QontoTenants are the only accounts Qonto is available to, the owner's:
 	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
 	// connect it, and no call is sent on a Qonto connection it already has
@@ -323,6 +329,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The commit live (build_commit.go): a deploy and a rollback are read back by it.
+		if c := buildCommit(); c != "" {
+			out["commit"] = c
+		}
 		// The connection contract this binary runs (contract_version.go).
 		if v := contractVersion(); v != "" {
 			out["contract"] = v
@@ -425,6 +435,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signed(s.declineHand))
 	mux.HandleFunc("GET /browser/view/{token}", s.browserView)
@@ -463,7 +474,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /telegram/{hook}", s.telegramWebhook)
 	mux.HandleFunc("GET /oauth/client-metadata.json", s.clientMetadata)
 	mux.HandleFunc("POST /mcp/{tenant}/{id}", s.relay)
-	return mux
+	return s.accessLog(mux)
 }
 
 // clientMetadata is the same document whose URL is sent as client_id when
