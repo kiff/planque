@@ -457,7 +457,7 @@ type Grant struct {
 	// Picking is a pick under way: the files the picker page sent, waiting
 	// for the approving device to sign them, and the one-time key the page
 	// sends them with (its SHA-256, by PickBy).
-	Picking  *Picking `json:"picking,omitempty"`
+	Picking *Picking `json:"picking,omitempty"`
 	// SignInsAfter is when the owner last cancelled a sign-in (cancelSignIn):
 	// a sign-in link issued before it is refused when the vendor sends the
 	// owner back, so a page finished after Cancel connects nothing.
