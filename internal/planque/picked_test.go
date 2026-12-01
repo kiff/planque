@@ -16,6 +16,7 @@ import (
 
 	"github.com/kiff/planque/internal/appcredentials"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/store"
 )
 
 // Synthetic spreadsheet ids, shaped as Google's are.
@@ -455,5 +456,176 @@ func TestAGrantApprovedBeforePickedFilesWorksAsItDid(t *testing.T) {
 	}
 	if got := sh.read(sheetOther); strings.Contains(got, "Refused") {
 		t.Fatalf("a grant from before picked files refused: %s", got)
+	}
+}
+
+// A change's files are signed only while the change is open: once its time
+// is up, signing them is refused and the grant's files stay as they were.
+func TestAChangeSignedAfterItsTimeIsRefused(t *testing.T) {
+	sh := newSheets(t)
+	id := sh.connect(sheetOne)
+	ctx := context.Background()
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	st, out := sh.do("POST", path+"/picking", map[string]any{}, sh.phone, "")
+	if st != 200 {
+		t.Fatalf("picking: %d %v", st, out)
+	}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: pickKey(t, out["pick_url"].(string)), IDs: []string{sheetTwo}}); st != 200 {
+		t.Fatalf("pick: %d %+v", st, a)
+	}
+	// The change's time runs out after the page sent its files, before the
+	// device signs them.
+	g, _ := sh.s.loadGrant(ctx, tenant, id)
+	if g.Picking == nil || len(g.Picking.Files) != 1 || g.Picking.By.After(time.Now().Add(pickChangeTTL)) {
+		t.Fatalf("waiting: %+v", g.Picking)
+	}
+	g.Picking.By = time.Now().Add(-time.Minute)
+	if err := sh.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := sh.do("POST", path+"/picked", map[string]any{"picked": []string{sheetTwo}}, sh.phone, ""); st != http.StatusConflict {
+		t.Fatalf("a lapsed change was signed: %d %v", st, out)
+	}
+	g, _ = sh.s.loadGrant(ctx, tenant, id)
+	if len(g.Picked) != 1 || g.Picked[0].ID != sheetOne {
+		t.Fatalf("the grant's files changed: %+v", g.Picked)
+	}
+	if got := sh.read(sheetTwo); !strings.Contains(got, "Nothing was sent") {
+		t.Fatalf("the lapsed change's sheet worked: %s", got)
+	}
+}
+
+// Approving again while a Sheets sign-in waits for its pick resumes
+// nothing, even when the words signed name the account: no confirm code
+// reaches the device before files are picked. The sign-in is revoked and a
+// new link given, and the old pick's key opens nothing.
+func TestApprovingAgainBeforeThePickHandsNoCode(t *testing.T) {
+	sh := newSheets(t)
+	id, resp := sh.signIn()
+	key := pickKey(t, resp.Header.Get("Location"))
+	ctx := context.Background()
+	g, _ := sh.s.loadGrant(ctx, tenant, id)
+	if g.Status != StatusSignedIn || g.Picking == nil || len(g.Picking.Files) != 0 {
+		t.Fatalf("waiting for a pick: %s %+v", g.Status, g.Picking)
+	}
+	// The words name the account the sign-in is in, as for a sign-in whose
+	// way back to the app was lost: the one case approving again resumes.
+	if g.Account == "" {
+		g.Account = "owner@example.com"
+	}
+	named := namesAccount(g, "en")
+	if named == "" {
+		t.Fatal("no words name the account")
+	}
+	if g.Text != named {
+		g.AskedText, g.AskedTexts = g.Text, g.Texts
+		g.Text, g.Texts = named, map[string]string{"en": named}
+	}
+	if err := sh.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := g.digestIn("en")
+	hash, _ := profile.Digest(g.Request.Profile)
+	revoked := func() int { sh.mu.Lock(); defer sh.mu.Unlock(); return sh.revoked }
+	before := revoked()
+	st, out := sh.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": digest, "kiff_profile": ProfileDigests{ProfileSHA256: hash, WordsSHA256: strings.Repeat("a", 64)}}, sh.phone, "")
+	if st != 200 || out["confirm"] != nil || out["sign_in_url"] == nil {
+		t.Fatalf("approved again before the pick: %d %v", st, out)
+	}
+	g, _ = sh.s.loadGrant(ctx, tenant, id)
+	if g.ConfirmHash != "" || g.Picking != nil || g.Status == StatusSignedIn {
+		t.Fatalf("the sign-in was kept: %s, confirm %q, picking %+v", g.Status, g.ConfirmHash, g.Picking)
+	}
+	if revoked() <= before {
+		t.Fatal("the unconfirmed sign-in's token wasn't revoked")
+	}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: key, IDs: []string{sheetOne}}); st != 404 || a.Link != "" {
+		t.Fatalf("the old pick's key still picked: %d %+v", st, a)
+	}
+}
+
+// A pick's key opens one pick: sent again, it's refused and the grant stays
+// as the first left it. Sent twice at once, only the send that spent it keeps
+// its files.
+func TestAPickKeyIsSpentOnce(t *testing.T) {
+	sh := newSheets(t)
+	id, resp := sh.signIn()
+	key := pickKey(t, resp.Header.Get("Location"))
+	ctx := context.Background()
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: key, IDs: []string{sheetOne}}); st != 200 || a.Link == "" {
+		t.Fatalf("pick: %d %+v", st, a)
+	}
+	first, _ := sh.s.loadGrant(ctx, tenant, id)
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: key, IDs: []string{sheetTwo}}); st != 404 || a.Link != "" {
+		t.Fatalf("the key picked twice: %d %+v", st, a)
+	}
+	again, _ := sh.s.loadGrant(ctx, tenant, id)
+	if again.ConfirmHash != first.ConfirmHash || len(again.Picking.Files) != 1 || again.Picking.Files[0].ID != sheetOne {
+		t.Fatalf("the second send changed the grant: %+v", again.Picking)
+	}
+
+	// Twice at once: both pass the first checks, and the other send spends
+	// the key between them and this one's own spend. This one keeps nothing.
+	id, resp = sh.signIn()
+	key = pickKey(t, resp.Header.Get("Location"))
+	sh.s.KV = spentFirst{KV: sh.s.KV}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: key, IDs: []string{sheetOne}}); st != 404 || a.Link != "" {
+		t.Fatalf("a key spent by another send picked: %d %+v", st, a)
+	}
+	g, _ := sh.s.loadGrant(ctx, tenant, id)
+	if g.ConfirmHash != "" || g.Picking == nil || len(g.Picking.Files) != 0 {
+		t.Fatalf("a key spent by another send changed the grant: confirm %q, %+v", g.ConfirmHash, g.Picking)
+	}
+}
+
+// spentFirst is a store where another request spends a pick's key just
+// before this one does: its delete finds the key already gone.
+type spentFirst struct{ store.KV }
+
+func (k spentFirst) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	it, ok, err := k.KV.Delete(ctx, pk, sk)
+	if strings.HasPrefix(pk, "PICK#") {
+		return it, false, err
+	}
+	return it, ok, err
+}
+
+// A new pick replaces the one under way: the earlier key opens nothing, even
+// if its way to the grant were somehow still kept.
+func TestAnEarlierPickKeyOpensNothing(t *testing.T) {
+	sh := newSheets(t)
+	id := sh.connect(sheetOne)
+	ctx := context.Background()
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	keys := []string{}
+	for i := 0; i < 2; i++ {
+		st, out := sh.do("POST", path+"/picking", map[string]any{}, sh.phone, "")
+		if st != 200 {
+			t.Fatalf("picking %d: %d %v", i, st, out)
+		}
+		keys = append(keys, pickKey(t, out["pick_url"].(string)))
+		time.Sleep(1100 * time.Millisecond) // past the replay window for the same body
+	}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: keys[0], IDs: []string{sheetTwo}}); st != 404 {
+		t.Fatalf("the earlier key picked: %d %+v", st, a)
+	}
+	if st, c := sh.page("/oauth/pick/config", pickAsk{Key: keys[0]}); st != 404 || c.ClientID != "" {
+		t.Fatalf("the earlier key opened the config: %d %+v", st, c)
+	}
+	// Its way to the grant kept after all (a lost delete): the grant names
+	// only the newer key, so the earlier one still opens nothing.
+	if err := putDoc(ctx, sh.s.KV, store.Item{PK: pkPick(tokenHash(keys[0])), SK: "-", TTL: time.Now().Add(time.Hour).Unix()},
+		pendingPick{Tenant: tenant, Grant: id, Expires: time.Now().Add(time.Hour)}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: keys[0], IDs: []string{sheetTwo}}); st != 404 {
+		t.Fatalf("a kept earlier key picked: %d %+v", st, a)
+	}
+	g, _ := sh.s.loadGrant(ctx, tenant, id)
+	if g.Picking == nil || len(g.Picking.Files) != 0 || g.Picking.KeyHash != tokenHash(keys[1]) {
+		t.Fatalf("the pick under way changed: %+v", g.Picking)
+	}
+	if st, a := sh.page("/oauth/pick", pickAsk{Key: keys[1], IDs: []string{sheetTwo}}); st != 200 {
+		t.Fatalf("the newer key: %d %+v", st, a)
 	}
 }
