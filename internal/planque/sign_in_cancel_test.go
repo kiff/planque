@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // Invariant: the owner's Cancel on a sign-in ends it at planque, not only on the phone
@@ -137,5 +139,73 @@ func TestACancelIsOneLogLine(t *testing.T) {
 	}
 	if strings.Contains(text, code) || strings.Contains(text, "access_") || strings.Contains(text, "refresh_") {
 		t.Fatal("a code or a token reached the log")
+	}
+}
+
+// The managed connector's callback is held to the same rule: a link from before Cancel connects nothing, even once
+// the owner approves again; the new approval's link signs in and connects.
+func TestACancelledConnectorSignInConnectsNothing(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	v := requestConnector(t, e)
+	id := v["id"].(string)
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	if st, out := e.do("POST", path+"/approve", map[string]any{"digest": v["digest"]}, e.phone, ""); st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	before := f.callback
+	if st, out := e.do("POST", path+"/sign-in/cancel", map[string]any{}, e.phone, ""); st != 200 || out["status"] != StatusPending {
+		t.Fatalf("cancel: %d %v", st, out)
+	}
+	// The provider's connection for that sign-in is disabled there too.
+	if len(f.revoked) != 1 {
+		t.Fatalf("the provider's connection after Cancel: revoked %v", f.revoked)
+	}
+	// A second later, so the same approval isn't the same signed request.
+	e.phone.Now = func() time.Time { return time.Now().Add(2 * time.Second) }
+	if st, out := e.do("POST", path+"/approve", map[string]any{"digest": v["digest"]}, e.phone, ""); st != 200 {
+		t.Fatalf("approved again: %d %v", st, out)
+	}
+	if f.callback == before {
+		t.Fatal("approving again made no new link")
+	}
+	resp, err := e.client.Get(before + "&status=ACTIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("the link from before Cancel: %d", resp.StatusCode)
+	}
+	if g, _ := e.s.loadGrant(context.Background(), tenant, id); g.Status != StatusApproved || g.SignedIn {
+		t.Fatalf("after the old link: %s, signed in %v", g.Status, g.SignedIn)
+	}
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	if st, out := e.do("POST", path+"/confirm", map[string]string{"confirm": code}, e.phone, ""); st != 200 {
+		t.Fatalf("the new sign-in: %d %v", st, out)
+	}
+}
+
+// Cancel takes the device key alone, never more than starting the sign-in did: with an approval window required, a
+// device-key signature naming none is taken, as a disconnect's is (1 Dec: a Cancel must never be refused for its key).
+func TestCancelTakesTheDeviceKeyAloneWithAWindowRequired(t *testing.T) {
+	e := newEnv(t)
+	phone := e.device("dev_phone")
+	approval := fakes.NewPhone()
+	approval.DeviceID = "dev_phone"
+	d := e.kiff.Devices["dev_phone"]
+	d.Approval = approval
+	e.kiff.Devices["dev_phone"] = d
+	if st, _ := e.enrolAs(phone); st != 201 {
+		t.Fatal("enrol")
+	}
+	id, digest := e.request()
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	if st, out := e.do("POST", path+"/approve", map[string]string{"digest": digest}, approval, ""); st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	e.s.WindowRequired = true
+	phone.Window = ""
+	if st, out := e.do("POST", path+"/sign-in/cancel", map[string]any{}, phone, ""); st != 200 || out["status"] != StatusPending {
+		t.Fatalf("cancel with the device key alone, window required: %d %v", st, out)
 	}
 }

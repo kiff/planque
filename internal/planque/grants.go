@@ -2973,7 +2973,6 @@ func (s *Server) renewed(w http.ResponseWriter, r *http.Request, g *Grant, tok o
 		s.fail(w, r, err)
 		return
 	}
-
 	q := u.Query()
 	q.Set("tenant", g.Tenant)
 	q.Set("grant", g.ID)
@@ -3094,7 +3093,6 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 		s.fail(w, r, err)
 		return
 	}
-
 	s.log().InfoContext(ctx, "grant signed in again", slog.String("grant", g.ID))
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
@@ -4487,12 +4485,25 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	case g.Status == StatusSignedIn:
 		// Back from the vendor, never confirmed: its token goes now, not when its confirm would have lapsed.
-		s.revoke(ctx, g)
+		problems := s.revoke(ctx, g)
 		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
 		askedWordsBack(g)
-		g.event(s.now(), "the owner cancelled the sign-in "+who+"; the sign-in nobody confirmed was revoked")
+		what := "the owner cancelled the sign-in " + who + "; the sign-in nobody confirmed was revoked"
+		if len(problems) > 0 {
+			// As a disconnect says it: what couldn't be done, never "revoked" for a token the sweep still holds.
+			what = "the owner cancelled the sign-in " + who + "; " + strings.Join(problems, "; ")
+		}
+		g.event(s.now(), what)
 	case g.Status == StatusApproved:
-		g.event(s.now(), "the owner cancelled the sign-in "+who+"; its link no longer connects anything")
+		what := "the owner cancelled the sign-in " + who + "; its link no longer connects anything"
+		// A managed connector's sign-in is a connection at the provider already: it's disabled there too, so a page
+		// finished at the provider after Cancel grants nothing either.
+		if g.Connector != nil {
+			if err := s.revokeConnector(ctx, g); err != nil {
+				what += "; the provider's connection could not be disabled yet: " + err.Error()
+			}
+		}
+		g.event(s.now(), what)
 	default:
 		// Nothing under way: links issued before now are refused all the same.
 		g.event(s.now(), "the owner cancelled a sign-in "+who+"; nothing was under way")
@@ -4504,11 +4515,15 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 		writeJSON(w, http.StatusOK, s.view(r, g))
 		return
 	}
-	g.Approval = nil
+	g.Approval, g.HeldUntil = nil, time.Time{}
 	if g.Reconnect {
 		g.Status, g.Reconnect = StatusNeedsReconnect, false
 	} else {
 		g.Status = StatusPending
+		// A managed connector's sign-in that never connected is let go, so approving again starts a new one.
+		if g.Connector != nil && !g.SignedIn {
+			g.Connector = nil
+		}
 	}
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.fail(w, r, err)
