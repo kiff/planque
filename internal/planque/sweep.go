@@ -214,9 +214,15 @@ func (s *Server) settleDue(ctx context.Context, at time.Time, tenant, id string)
 	return true, 1, nil
 }
 
-// sweep is the scheduled call (EventBridge, hourly). Anyone may call it: it
-// only does on time what the next read of each grant would do anyway.
+// sweep is the scheduled call (EventBridge, hourly). Only the schedule's own
+// event runs it (lambda.Scheduled): it reads every grant, and lists every
+// active purchase card at Stripe, so a call from anyone else is a 404 that
+// does nothing.
 func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
+	if !lambda.Scheduled(r.Context()) {
+		http.NotFound(w, r)
+		return
+	}
 	n, err := s.Sweep(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
@@ -344,7 +350,13 @@ const skCardsSweep = "CARDSSWEEP"
 // schedule can call it more often than the hourly sweep until it logs
 // "stored answers cleaned once" (14 Nov: about 5,700 records left at one
 // sweep an hour). Once done, it does nothing; done says so.
+//
+// Only a schedule's own event runs it, as the hourly sweep: anyone else gets a 404.
 func (s *Server) sweepAnswersOnce(w http.ResponseWriter, r *http.Request) {
+	if !lambda.Scheduled(r.Context()) {
+		http.NotFound(w, r)
+		return
+	}
 	dropped, indexed, err := s.CleanStoredAnswers(r.Context())
 	if err != nil {
 		s.log().WarnContext(r.Context(), "sweep: the one-time clean-up of stored answers waits for the next sweep", slog.String("err", err.Error()))

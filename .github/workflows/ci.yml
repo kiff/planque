@@ -87,7 +87,10 @@ jobs:
     # Code only, as the runbook's deploy: the function's configuration, table and keys stay as deploy/aws.sh set
     # them. On once the deploy role exists: set the repository variable PLANQUE_DEPLOY=on and the secret
     # AWS_DEPLOY_ROLE (a role this repository's main branch may assume, allowed lambda:GetFunction,
-    # lambda:UpdateFunctionCode and lambda:GetFunctionConfiguration on the function alone).
+    # lambda:UpdateFunctionCode and lambda:GetFunctionConfiguration on the function alone). With the repository
+    # variable PLANQUE_ALIAS (deploy/aws.sh's live alias), each deploy is a published version the alias moves to,
+    # and a failed check moves it back in a second: the role then also needs lambda:PublishVersion,
+    # lambda:GetAlias and lambda:UpdateAlias on the function and its alias.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PLANQUE_DEPLOY == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -98,6 +101,7 @@ jobs:
       FN: ${{ vars.PLANQUE_FUNCTION || 'planque' }}
       REGION: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
       PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
+      LIVE: ${{ vars.PLANQUE_ALIAS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,12 +136,6 @@ jobs:
             echo "::notice::not deployed: main is at ${head:0:7}, newer than ${GITHUB_SHA:0:7}; its own run deploys it"
             exit 0
           fi
-          # The code the function runs now, kept to put back.
-          curl -sfL "$(aws lambda get-function --function-name "$FN" --query Code.Location --output text)" -o previous.zip
-          deploy() { # deploy <zip>
-            aws lambda update-function-code --function-name "$FN" --zip-file "fileb://$1" --query FunctionName --output text >/dev/null || return 1
-            aws lambda wait function-updated-v2 --function-name "$FN" || return 1
-          }
           # A route's status, tried 3 times over 20 s for a cold start: it passes when it's the one wanted.
           answers() { # answers <url> <status wanted>
             for _ in 1 2 3; do
@@ -146,6 +144,41 @@ jobs:
               sleep 5
             done
             echo "::error::$1 answered $status after the deploy, not $2"; return 1
+          }
+          # /healthz names this commit: the code live is the code tested.
+          runs_this() {
+            live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '.commit // ""' || true)
+            if [ "$live" = "$GITHUB_SHA" ]; then echo "/healthz runs ${GITHUB_SHA:0:12}"; return 0; fi
+            echo "::error::/healthz runs '${live:0:12}', not ${GITHUB_SHA:0:12}"; return 1
+          }
+          # Behind the live alias: publish this code as a version and move the alias to it. A failed check moves the
+          # alias back to the version it was on, with no upload: that's the rollback.
+          if [ -n "$LIVE" ]; then
+            prev=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion --output text)
+            aws lambda update-function-code --function-name "$FN" --zip-file fileb://out/function.zip --query FunctionName --output text >/dev/null
+            aws lambda wait function-updated-v2 --function-name "$FN"
+            new=$(aws lambda publish-version --function-name "$FN" --query Version --output text)
+            aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$new" --query FunctionVersion --output text >/dev/null
+            if answers "$PUBLIC_URL/healthz" 200 && answers "$PUBLIC_URL/v1/accounts/none/catalog" 401 && runs_this; then
+              echo "planque is live at $GITHUB_SHA ($LIVE: version $prev -> $new)"
+              exit 0
+            fi
+            echo "::error::the new version didn't answer as it should: $LIVE goes back to version $prev"
+            aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$prev" --query FunctionVersion --output text >/dev/null
+            # The unpublished code still holds what failed: put version $prev's back, so no later publish takes it live.
+            if curl -sfL "$(aws lambda get-function --function-name "$FN" --qualifier "$prev" --query Code.Location --output text)" -o previous.zip &&
+              aws lambda update-function-code --function-name "$FN" --zip-file fileb://previous.zip --query FunctionName --output text >/dev/null; then
+              echo "the unpublished code is version $prev's again"
+            else
+              echo "::warning::the unpublished code still holds the failed build: the next deploy/aws.sh up uploads its own"
+            fi
+            exit 1
+          fi
+          # The code the function runs now, kept to put back.
+          curl -sfL "$(aws lambda get-function --function-name "$FN" --query Code.Location --output text)" -o previous.zip
+          deploy() { # deploy <zip>
+            aws lambda update-function-code --function-name "$FN" --zip-file "fileb://$1" --query FunctionName --output text >/dev/null || return 1
+            aws lambda wait function-updated-v2 --function-name "$FN" || return 1
           }
           if ! deploy out/function.zip; then
             echo "::error::the deploy failed: putting the previous code back"
