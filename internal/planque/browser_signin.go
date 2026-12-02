@@ -572,10 +572,3 @@ button.k{background:#555}
   };
 })();
 </script></body></html>`))
-
-// signingIn says whether the owner's sign-in view is open on g, for a
-// call to be refused meanwhile.
-func (s *Server) signingIn(ctx context.Context, g *Grant) bool {
-	rec, err := s.openSignIn(ctx, g)
-	return err == nil && rec != nil
-}

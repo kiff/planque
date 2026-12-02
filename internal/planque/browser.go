@@ -822,6 +822,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if s.Browser == nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
 	}
+	// The ask's page budget on this site (page_budget.go), before anything
+	// is opened.
+	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, a.URL); code != "" {
+		return OpNotSent, browserRefusal(code, why, false)
+	}
 	stateBefore, from, err := s.openBrowserState(ctx, g)
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)

@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -50,13 +51,16 @@ func newInProcessEnv(t *testing.T) *env {
 	e.s = &Server{BaseURL: e.url, AppReturn: "https://app.example/signed-in", KV: e.kv, Sealer: &seal.Local{Key: make([]byte, 32)},
 		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer, HTTP: e.client},
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json", HTTP: e.client}},
-		OAuth:   &oauth.Client{}, MCP: &mcp.Client{}, REST: &rest.Client{},
+		OAuth:   &oauth.Client{HTTP: vendorClient(t)}, MCP: &mcp.Client{}, REST: &rest.Client{},
 		ManagedTestTenants: map[string]bool{tenant: true},
 		// The test account is the owner's here: Qonto is available to it.
 		QontoTenants: map[string]bool{tenant: true},
 		// The hosted browser is offered to the test account only; the offer
 		// gate's own tests use other accounts (browser_offer_test.go).
-		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}}}
+		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}},
+		// No robots.txt on the tests' sites (a 404: all allowed); the check
+		// itself is tested in chrome_robots_test.go.
+		RobotsGet: func(context.Context, string) (int, []byte, error) { return 404, nil, nil }}
 	handler = e.s.Handler()
 	e.phone = e.device("dev_phone")
 	return e
