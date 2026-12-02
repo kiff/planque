@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Toto zobrazenie prihlásenia je dokončené. Ak treba, otvorte ho znova z telefónu.",
 		ViewNoBrowser:         "Prehliadač tejto inštalácie nemôže udržať zobrazenie prihlásenia.",
 		ViewBrowserEnded:      "Prehliadač za týmto zobrazením skončil. Otvorte ho znova z telefónu; nič nebolo uchované.",
+
+		PickTitle:       "Vyberte súbory",
+		PickTitleF:      "Vyberte súbory v %s",
+		PickNoteF:       "Vyberte súbory, ktoré tento taf smie používať, najviac %d. Dosiahne len na ne: na nič iné vo vašom účte. Potvrdíte ich v tafs.",
+		PickNone:        "Nebol vybraný žiadny súbor. Vyberte aspoň jeden.",
+		PickTooManyF:    "To je priveľa: vyberte najviac %d.",
+		PickNotOpened:   "Jeden z vybraných súborov sa pre toto pripojenie nepodarilo otvoriť. Vyberte znova: nič sa neuložilo.",
+		PickUnknown:     "Tento odkaz na výber je neznámy, vypršal alebo už bol použitý. Začnite znova v tafs.",
+		PickUnavailable: "Súbory sa teraz nedajú vybrať. Nič nebolo udelené.",
+		PickedChange:    "Vybrané. Vráťte sa do tafs a potvrďte zmenu: dovtedy sa nič nemení.",
 	}
 	approvals["sk"] = Approval{
 		ThisTaf:             "tento taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Odovzdať vám krok na stránke",
 		TitleHandResult:     "Prečítať vašu odpoveď na odovzdaný krok",
 		BrowserFills:        "vypĺňa formuláre a klikáva, len v medziach Card tafu; nikdy platba, heslo, číslo karty ani kód",
+		TitleFind:           "Nájsť na stránke",
+		TitleView:           "Zoraďovať, filtrovať a listovať zoznamy",
+		BrowserViews:        "zoraďuje, filtruje a listuje zoznamy na týchto weboch; nikdy sa neprihlasuje, nenakupuje ani neodosiela, čo ste napísali",
 		BrowserPaysF:        "platí objednávku len v %s, s celkovou sumou prečítanou zo stránky, vždy zadržanou na vaše schválenie",
 		BrowserTail:         "\nKeď web vyžaduje prihlásenie, prihlásite sa sami, v telefóne; taf nikdy nevidí heslo, číslo karty, kód ani cookie. Každé volanie sa posiela len s povolením KIFF pre práve toto volanie. Odpojiť sa môžete kedykoľvek, čím sa uchované prihlásenia zmažú.",
 		TelegramHookF:       "Jeho daním sa webhook bota nasmeruje na planque a nahradí ten, ktorý bot mal: správy, ktoré ľudia posielajú botovi v súkromnom chate, a skupinové správy, ktoré ho spomínajú, idú pri príchode do %s. Ostatné správy sa zahodia.",

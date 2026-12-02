@@ -69,6 +69,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Hand you a step in the page",
 		TitleHandResult: "Read your answer to a handed step",
 		BrowserFills:    "fills in forms and clicks, only within the taf's Card; never a payment, a password, a card number or a code",
+		TitleFind:       "Find on a page",
+		TitleView:       "Sort, filter and page lists",
+		BrowserViews:    "sorts, filters and pages lists on these sites; never signs in, buys or sends what you typed",
 		BrowserPaysF:    "pays a checkout in %s only, with the total read from the page, held for your approval each time",
 		BrowserTail: "\nWhen a site needs a sign-in, you sign in yourself, on your phone; the taf never sees a password, a card number, a code or a cookie. " +
 			"Each call is sent only with KIFF's permit for that exact call. You can disconnect at any time, which deletes the kept sign-ins.",
@@ -167,6 +170,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Dir einen Schritt auf der Seite übergeben",
 		TitleHandResult: "Deine Antwort auf einen übergebenen Schritt lesen",
 		BrowserFills:    "füllt Formulare aus und klickt, nur im Rahmen der Card des tafs; nie eine Zahlung, ein Passwort, eine Kartennummer oder ein Code",
+		TitleFind:       "Auf einer Seite suchen",
+		TitleView:       "Listen sortieren, filtern und durchblättern",
+		BrowserViews:    "sortiert, filtert und blättert Listen auf diesen Seiten; meldet sich nie an, kauft nie und sendet nie, was du eingegeben hast",
 		BrowserPaysF:    "bezahlt einen Checkout nur in %s, mit dem Betrag von der Seite, jedes Mal zu deiner Genehmigung zurückgehalten",
 		BrowserTail: "\nWenn eine Seite eine Anmeldung braucht, meldest du dich selbst an, auf deinem Telefon; der taf sieht nie ein Passwort, eine Kartennummer, einen Code oder ein Cookie. " +
 			"Jeder Aufruf wird nur mit KIFFs Freigabe für genau diesen Aufruf gesendet. Du kannst jederzeit trennen, wodurch die behaltenen Anmeldungen gelöscht werden.",
@@ -265,6 +271,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Vous confier une étape dans la page",
 		TitleHandResult: "Lire votre réponse à une étape confiée",
 		BrowserFills:    "remplit des formulaires et clique, uniquement dans le cadre de la Card du taf ; jamais un paiement, un mot de passe, un numéro de carte ou un code",
+		TitleFind:       "Chercher dans une page",
+		TitleView:       "Trier, filtrer et parcourir des listes",
+		BrowserViews:    "trie, filtre et parcourt les listes sur ces sites ; ne se connecte jamais, n'achète jamais et n'envoie jamais ce que vous avez saisi",
 		BrowserPaysF:    "paie une commande en %s uniquement, avec le total lu sur la page, retenu pour votre approbation à chaque fois",
 		BrowserTail: "\nQuand un site demande une connexion, vous vous connectez vous-même, sur votre téléphone ; le taf ne voit jamais un mot de passe, un numéro de carte, un code ou un cookie. " +
 			"Chaque appel n'est envoyé qu'avec l'autorisation de KIFF pour cet appel précis. Vous pouvez déconnecter à tout moment, ce qui supprime les connexions gardées.",
@@ -363,6 +372,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Pasarte un paso en la página",
 		TitleHandResult: "Leer tu respuesta a un paso que se te pasó",
 		BrowserFills:    "rellena formularios y hace clic, solo dentro de la Card del taf; nunca un pago, una contraseña, un número de tarjeta ni un código",
+		TitleFind:       "Buscar en una página",
+		TitleView:       "Ordenar, filtrar y pasar páginas de listas",
+		BrowserViews:    "ordena, filtra y pasa páginas de listas en estos sitios; nunca inicia sesión, compra ni envía lo que escribiste",
 		BrowserPaysF:    "paga un pedido solo en %s, con el total leído de la página, retenido para tu aprobación cada vez",
 		BrowserTail: "\nCuando un sitio pide iniciar sesión, la inicias tú, en tu teléfono; el taf nunca ve una contraseña, un número de tarjeta, un código ni una cookie. " +
 			"Cada llamada se envía solo con el permiso de KIFF para esa llamada exacta. Puedes desconectar en cualquier momento, lo que borra los inicios de sesión guardados.",
@@ -461,6 +473,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Passarti un passaggio nella pagina",
 		TitleHandResult: "Leggere la tua risposta a un passaggio passato a te",
 		BrowserFills:    "compila moduli e fa clic, solo entro la Card del taf; mai un pagamento, una password, un numero di carta o un codice",
+		TitleFind:       "Cercare in una pagina",
+		TitleView:       "Ordinare, filtrare e sfogliare elenchi",
+		BrowserViews:    "ordina, filtra e sfoglia gli elenchi su questi siti; non accede, non acquista e non invia mai ciò che hai scritto",
 		BrowserPaysF:    "paga un checkout solo in %s, con il totale letto dalla pagina, trattenuto ogni volta per la tua approvazione",
 		BrowserTail: "\nQuando un sito chiede un accesso, accedi tu, sul tuo telefono; il taf non vede mai una password, un numero di carta, un codice o un cookie. " +
 			"Ogni chiamata è inviata solo con il permesso di KIFF per quella chiamata esatta. Puoi scollegarlo in qualsiasi momento, il che elimina gli accessi conservati.",
@@ -559,6 +574,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Passar-lhe um passo na página",
 		TitleHandResult: "Ler a sua resposta a um passo que lhe foi passado",
 		BrowserFills:    "preenche formulários e clica, só dentro do Card do taf; nunca um pagamento, uma palavra-passe, um número de cartão ou um código",
+		TitleFind:       "Procurar numa página",
+		TitleView:       "Ordenar, filtrar e percorrer listas",
+		BrowserViews:    "ordena, filtra e percorre listas nestes sites; nunca inicia sessão, compra nem envia o que escreveu",
 		BrowserPaysF:    "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez",
 		BrowserTail: "\nQuando um site pede um início de sessão, é você que inicia sessão, no seu telemóvel; o taf nunca vê uma palavra-passe, um número de cartão, um código ou um cookie. " +
 			"Cada chamada só é enviada com a autorização da KIFF para essa chamada exata. Pode desligar a qualquer momento, o que apaga os inícios de sessão guardados.",
@@ -657,6 +675,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Je een stap op de pagina overdragen",
 		TitleHandResult: "Je antwoord op een overgedragen stap lezen",
 		BrowserFills:    "vult formulieren in en klikt, alleen binnen de Card van het taf; nooit een betaling, een wachtwoord, een kaartnummer of een code",
+		TitleFind:       "Op een pagina zoeken",
+		TitleView:       "Lijsten sorteren, filteren en doorbladeren",
+		BrowserViews:    "sorteert, filtert en bladert door lijsten op deze sites; logt nooit in, koopt nooit en verzendt nooit wat je hebt getypt",
 		BrowserPaysF:    "betaalt een checkout alleen in %s, met het totaal van de pagina, elke keer vastgehouden voor je goedkeuring",
 		BrowserTail: "\nAls een site een inlog nodig heeft, log je zelf in, op je telefoon; het taf ziet nooit een wachtwoord, een kaartnummer, een code of een cookie. " +
 			"Elke aanroep wordt alleen verzonden met de toestemming van KIFF voor precies die aanroep. Je kunt op elk moment ontkoppelen, waarmee de bewaarde inlogs worden verwijderd.",
@@ -755,6 +776,9 @@ var approvals = map[string]Approval{
 		TitleHand:       "Przekaż Ci krok na stronie",
 		TitleHandResult: "Przeczytaj Twoją odpowiedź na przekazany krok",
 		BrowserFills:    "wypełnia formularze i klika, tylko w ramach Card tafa; nigdy płatność, hasło, numer karty ani kod",
+		TitleFind:       "Znajdź na stronie",
+		TitleView:       "Sortuj, filtruj i przeglądaj listy",
+		BrowserViews:    "sortuje, filtruje i przegląda kolejne strony list w tych witrynach; nigdy się nie loguje, nie kupuje ani nie wysyła tego, co wpisano",
 		BrowserPaysF:    "płaci za zamówienie tylko w %s, kwotą odczytaną ze strony, za każdym razem wstrzymaną do Twojego zatwierdzenia",
 		BrowserTail: "\nGdy strona wymaga logowania, logujesz się sam, na swoim telefonie; taf nigdy nie widzi hasła, numeru karty, kodu ani pliku cookie. " +
 			"Każde wywołanie jest wysyłane tylko ze zgodą KIFF na dokładnie to wywołanie. Możesz rozłączyć w każdej chwili, co usuwa zachowane logowania.",

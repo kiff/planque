@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Aquesta vista d'inici de sessió ha acabat. Obre-la de nou des del telèfon si cal.",
 		ViewNoBrowser:         "El navegador d'aquesta instal·lació no pot mantenir una vista d'inici de sessió.",
 		ViewBrowserEnded:      "El navegador que hi ha darrere d'aquesta vista ha acabat. Obre-la de nou des del telèfon; no s'ha conservat res.",
+
+		PickTitle:       "Tria fitxers",
+		PickTitleF:      "Tria fitxers a %s",
+		PickNoteF:       "Tria els fitxers que pot fer servir aquest taf, fins a %d. Només arriba a aquests: res més del teu compte. Els confirmes a tafs.",
+		PickNone:        "No s'ha triat cap fitxer. Tria'n almenys un.",
+		PickTooManyF:    "Són massa: tria'n fins a %d.",
+		PickNotOpened:   "Un dels fitxers triats no s'ha pogut obrir per a aquesta connexió. Torna a triar: no s'ha guardat res.",
+		PickUnknown:     "Aquest enllaç per triar és desconegut, ha caducat o ja s'ha fet servir. Torna a començar des de tafs.",
+		PickUnavailable: "Ara mateix no es poden triar fitxers. No s'ha concedit res.",
+		PickedChange:    "Triats. Torna a tafs per confirmar el canvi: fins aleshores no canvia res.",
 	}
 	approvals["ca"] = Approval{
 		ThisTaf:             "aquest taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Passar-te un pas a la pàgina",
 		TitleHandResult:     "Llegir la teva resposta a un pas que se t'ha passat",
 		BrowserFills:        "omplir formularis i fer clic, només dins del Card del taf; mai un pagament, una contrasenya, un número de targeta ni un codi",
+		TitleFind:           "Cercar en una pàgina",
+		TitleView:           "Ordenar, filtrar i passar pàgines de llistes",
+		BrowserViews:        "ordenar, filtrar i passar pàgines de llistes en aquests llocs, sense iniciar mai la sessió, comprar ni enviar el que has escrit",
 		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació",
 		BrowserTail:         "\nQuan un lloc demana iniciar la sessió, la inicies tu mateix, al telèfon; el taf no veu mai una contrasenya, un número de targeta, un codi ni una galeta. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment, cosa que elimina els inicis de sessió conservats.",
 		TelegramHookF:       "En donar-lo, el webhook del bot apunta a planque, substituint el que tenia el bot: els missatges que la gent envia al bot en un xat privat, i els missatges de grup que el mencionen, van a %s tan bon punt arriben. Els altres missatges es descarten.",

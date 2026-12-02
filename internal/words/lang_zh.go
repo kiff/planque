@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "此登入畫面已結束。如有需要，請從手機重新開啟。",
 		ViewNoBrowser:         "此安裝的瀏覽器無法維持登入畫面。",
 		ViewBrowserEnded:      "此畫面背後的瀏覽器已結束。請從手機重新開啟；未保留任何內容。",
+
+		PickTitle:       "選擇檔案",
+		PickTitleF:      "在 %s 中選擇檔案",
+		PickNoteF:       "選擇這個 taf 可以使用的檔案,最多 %d 個。它只能碰到這些檔案,碰不到你帳戶中的其他東西。你要在 tafs 中確認。",
+		PickNone:        "沒有選擇任何檔案。請至少選擇一個。",
+		PickTooManyF:    "太多了:最多選擇 %d 個。",
+		PickNotOpened:   "選擇的檔案中有一個無法為這個連線開啟。請重新選擇:沒有保留任何東西。",
+		PickUnknown:     "這個選擇連結不明、已過期或已經用過。請從 tafs 重新開始。",
+		PickUnavailable: "目前無法選擇檔案。沒有授予任何權限。",
+		PickedChange:    "已選擇。請回到 tafs 確認這項變更:在你確認之前,不會有任何改變。",
 	}
 	approvals["zh"] = Approval{
 		ThisTaf:             "此 taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "把網頁中的一個步驟交給您",
 		TitleHandResult:     "閱讀您對交付步驟的回覆",
 		BrowserFills:        "填寫表單並點擊，僅限在 taf 的 Card 範圍內；絕不付款，也絕不輸入密碼、卡號或驗證碼",
+		TitleFind:           "在網頁中尋找",
+		TitleView:           "排序、篩選和翻閱清單",
+		BrowserViews:        "在這些網站上排序、篩選和翻閱清單；絕不登入、購買或送出您輸入的內容",
 		BrowserPaysF:        "只以 %s 支付訂單，總額從頁面讀取，每次都會保留等您核准",
 		BrowserTail:         "\n當網站需要登入時，由您自己在手機上登入；taf 永遠看不到密碼、卡號、驗證碼或 Cookie。每次呼叫只會附上 KIFF 針對該次呼叫核發的許可。您可以隨時中斷連線，這會刪除已保留的登入。",
 		TelegramHookF:       "提供它之後，機器人的 webhook 會指向 planque，取代機器人原有的 webhook：人們在私人聊天中傳給機器人的訊息，以及提到它的群組訊息，會在抵達時送到 %s。其他訊息會被丟棄。",

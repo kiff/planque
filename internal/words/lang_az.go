@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Bu giriş görünüşü bitib. Lazım olsa, telefonunuzdan yenidən açın.",
 		ViewNoBrowser:         "Bu quraşdırmanın brauzeri giriş görünüşünü saxlaya bilmir.",
 		ViewBrowserEnded:      "Bu görünüşün arxasındakı brauzer işini bitirib. Telefonunuzdan yenidən açın; heç nə saxlanmadı.",
+
+		PickTitle:       "Faylları seçin",
+		PickTitleF:      "%s daxilində faylları seçin",
+		PickNoteF:       "Bu taf-ın istifadə edə biləcəyi faylları seçin, ən çoxu %d. O, yalnız bunlara çatır: hesabınızda başqa heç nəyə. Onları tafs-da təsdiq edirsiniz.",
+		PickNone:        "Heç bir fayl seçilmədi. Ən azı birini seçin.",
+		PickTooManyF:    "Bu, çox çoxdur: ən çoxu %d seçin.",
+		PickNotOpened:   "Seçilmiş fayllardan biri bu qoşulma üçün açıla bilmədi. Yenidən seçin: heç nə saxlanmadı.",
+		PickUnknown:     "Bu seçim keçidi naməlumdur, vaxtı keçib və ya artıq istifadə olunub. tafs-dan yenidən başlayın.",
+		PickUnavailable: "Hazırda fayl seçmək mümkün deyil. Heç nəyə icazə verilmədi.",
+		PickedChange:    "Seçildi. Dəyişikliyi təsdiq etmək üçün tafs-a qayıdın: o vaxta qədər heç nə dəyişmir.",
 	}
 	approvals["az"] = Approval{
 		ThisTaf:             "bu taf-ı",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Səhifədə sizə bir addım vermək",
 		TitleHandResult:     "Verilən addıma cavabınızı oxumaq",
 		BrowserFills:        "formaları doldurur və klikləyir, yalnız taf-ın Card-ı daxilində; heç vaxt ödəniş, parol, kart nömrəsi və ya kod",
+		TitleFind:           "Səhifədə tapmaq",
+		TitleView:           "Siyahıları sıralamaq, süzmək və səhifələmək",
+		BrowserViews:        "bu saytlarda siyahıları sıralayır, süzür və səhifələyir; heç vaxt daxil olmur, almır və yazdığınızı göndərmir",
 		BrowserPaysF:        "sifarişi yalnız %s ilə ödəyir, yekun məbləğ səhifədən oxunur, hər dəfə sizin təsdiqiniz üçün saxlanılır",
 		BrowserTail:         "\nSayt giriş tələb edəndə özünüz, telefonunuzda daxil olursunuz; taf heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da saxlanılmış girişləri silir.",
 		TelegramHookF:       "Onu verdikdə botun webhook-u planque-ə yönəldilir və botda olanı əvəz edir: insanların bota şəxsi söhbətdə göndərdiyi mesajlar və onu qeyd edən qrup mesajları çatan kimi %s ünvanına gedir. Digər mesajlar atılır.",

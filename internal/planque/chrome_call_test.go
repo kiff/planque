@@ -823,7 +823,7 @@ func TestNoPayGoesThroughTheOwnersChrome(t *testing.T) {
 	g := c.grant(t)
 	c.online(t)
 	p := permitFor(c, g, browsePay, "exc_1")
-	state, res := c.s.callChrome(context.Background(), g, GrantedTool{ToolRequest: ToolRequest{Tool: browsePay, Name: browsePay}}, p, browserArgs{URL: "https://shop.example/", Ref: "c2"})
+	state, res := c.s.callChrome(context.Background(), g, GrantedTool{ToolRequest: ToolRequest{Tool: browsePay, Name: browsePay}}, p, browserArgs{URL: "https://shop.example/", Ref: "c2"}, viewCall{})
 	if _, sc := textOf(res); state != OpNotSent || code(sc) != browser.CodePaymentStep || len(c.sent()) != 0 {
 		t.Fatalf("pay: %s %v %v", state, sc, c.ops())
 	}

@@ -59,7 +59,25 @@ that approve or decline a request at the bank (`approve_request`,
 `decline_request`) are never served, on any account, the whole live list
 included: approving at the bank is the account holder's own act, under the
 bank's own authentication. tafs prepares a transfer or card request, and
-Qonto's own approval finishes it.
+Qonto's own approval finishes it. Nor is Qonto's `create_payment_link`, a
+way to be paid, until its flow is mapped and cleared.
+
+**The owner's only, at launch.** Qonto is available only to the accounts
+`PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other
+account:
+- the catalog doesn't offer it;
+- a grant asked for on Qonto's domain (`qonto.com` and its subdomains: its
+  catalog entry, its MCP server or sign-in, or its API by key on
+  `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not
+  available yet") before planque reaches Qonto, so no sign-in starts and no
+  token or key is kept;
+- a Qonto grant asked for before can't be approved;
+- a call on a Qonto connection the account already has is refused with
+  `qonto_unavailable`, with nothing sent. KIFF's permit doesn't say whether
+  a run was scheduled, so every call is held the same.
+
+Connections and their tokens are kept. `PLANQUE_QONTO_ALL_ACCOUNTS=on`
+opens Qonto to every account, and is set only on the owner's yes.
 
 **What was granted.** A vendor's token answer may name the scope it granted.
 planque keeps those names (never the token) on the grant, as
@@ -301,7 +319,9 @@ the taf's Card like any relayed call. Nothing is site-specific.
 ```
 
 `tools` names which of the browser's tools the taf gets (`[]` is all of
-them): `browse_open` and `browse_read` read a page, `browse_act` fills in
+them): `browse_open` and `browse_read` read a page, `browse_find` finds
+elements on it, `browse_view` sorts, filters or pages a list or follows a
+link on the sites (it sends nothing typed), `browse_act` fills in
 and clicks (a write counted per call), `browse_checkout` reads a checkout
 (the site, its lines, the total and the currency), and `browse_pay`
 completes one. `sites` are the only hosts (and subdomains) the browser
@@ -479,7 +499,10 @@ checkout it read and kept at `browse_checkout`. The block is
 the URL, `ref` (the control that pays), the lines, `total` (as the page
 shows it, for people) and `currency`, `total_minor` and `scale` (the total
 in minor units at the currency's ISO 4217 exponent: 12.00 EUR is 1200 at 2;
-a total that doesn't count exactly gets no block), shipping, tax, merchant,
+a total that doesn't count exactly gets no block), shipping, tax,
+`tax_included` (a boolean, as the page's own words say it: `true` for "incl.
+VAT" or "TTC", `false` for "excl. VAT", "HT" or "+ VAT"; left out when the
+page says nothing, or both), merchant,
 delivery address, `stripe_profile` and `stripe_profile_from`, `site_domain`
 (the URL host's registrable domain, by the Public Suffix List), `read_at`,
 `expires` (15 minutes after `read_at`) and `nonce` (16 random bytes,
@@ -807,6 +830,9 @@ discount, in those languages: the item's words, the quantity from "× 2",
 "x 2" or "qty 2" (else 1), and the price. A page that shows them
 otherwise gives a total with no lines, which the owner's approval shows as
 such.
+Whether the total includes the tax is read only from a short element naming
+the tax or the total ("incl. VAT", "TTC", "inkl. MwSt." / "excl. VAT", "HT",
+"zzgl. MwSt.", "+ VAT"), never from the figures.
 
 The limit of reading from outside: a one-click button wired only through
 script, with no words, no form and no telling attribute, on a page that
@@ -917,6 +943,67 @@ reinterpret an existing grant. Rotating a secret for the same client id is
 supported; a different client id requires a new connection. Exchanges,
 refreshes and revocations all use the approved endpoints. Vendor calls
 retain exact-call permit verification and the existing outcome handling.
+
+### Picked files
+
+An application can reach only the files the owner picks. Its definition sets
+`picked`, and its sign-in asks for a scope that covers nothing else: Google's
+`drive.file`, which reaches only the files a user picks in Google's picker or
+creates through the app. `drive.file` is accepted only with `picked`, and
+`picked` only with picked scopes alone, on a REST application whose every
+operation names the file by the same required path parameter. As shipped,
+Google Sheets is the only such application.
+
+```json
+"picked": {
+  "argument": "spreadsheetId",
+  "mime_types": ["application/vnd.google-apps.spreadsheet"],
+  "max": 20,
+  "title_read": "/v4/spreadsheets/{spreadsheetId}?fields=properties.title",
+  "title_field": "properties.title"
+}
+```
+
+1. **The pick.** After the vendor's sign-in, planque sends the owner to its
+   picker page (`/oauth/pick`), never back to the app: nothing can be
+   confirmed yet. The page's one-time key is in its fragment, so no log or
+   referrer sees it. The page opens Google's picker, which offers the
+   definition's file types only, and sends the ids picked
+   (`POST /oauth/pick`).
+2. **The check.** planque opens each id with the grant's own token, by
+   `title_read`, and keeps the vendor's title, made one safe line. A file the
+   token can't open isn't kept, and neither is the rest of that pick. At most
+   `max` files; no id twice. The key is then spent, and the page gets the
+   link back to the app with the confirm code.
+3. **The confirm.** The approving device signs `{"confirm": …, "picked":
+   [ids]}`, exactly the files picked, which become the grant's `picked`. The
+   grant's view lists them by title (`picked`), and a pick waiting to be
+   signed (`picking`).
+4. **Every call** names one of them by `argument`, or planque sends nothing.
+   This is checked before the request is built, whatever the scope would
+   allow.
+5. **A change** takes the owner's device twice. `POST
+   /v1/accounts/{tenant}/grants/{id}/picking` answers a new picker link, and
+   the files picked there wait. `POST …/picked` with `{"picked": [ids]}`
+   signs exactly those, and they replace the grant's. Until then the old
+   files stay.
+
+The picker needs `PLANQUE_GOOGLE_PICKER_KEY` (a browser key restricted to the
+Picker API and planque's origin) and `PLANQUE_GOOGLE_PROJECT_NUMBER` (the
+project of the app's client). The page gets its own short token for the
+picker from Google's sign-in script, so planque's token never reaches a
+browser. Without them, such a sign-in is refused and its token revoked.
+
+**The switch.** Picked files are off until `PLANQUE_PICKED_FILES` is `on`.
+While off, a new grant for such an app is approved as the app was before
+picked files (`picked.before`: its earlier scopes and consent words, no
+pick), so its sign-in goes straight back to the app as before, and neither
+the picker's settings nor an app with the pick are needed. Both forms are
+whole apps that pass review when the definition is loaded. A grant keeps the
+form it was approved with, whichever way the switch turns after: a picked
+grant stays held to its picks, and an earlier one keeps its reach until the
+owner connects anew. On, with no picker set, a sign-in is still refused,
+never widened. planque's start line says `picked_files` and `picker_set`.
 
 ## Connection profiles and device approval
 

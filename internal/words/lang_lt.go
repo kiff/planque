@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Šis prisijungimo vaizdas baigtas. Prireikus atidarykite jį iš naujo iš telefono.",
 		ViewNoBrowser:         "Šio diegimo naršyklė negali išlaikyti prisijungimo vaizdo.",
 		ViewBrowserEnded:      "Naršyklė už šio vaizdo baigė darbą. Atidarykite jį iš naujo iš telefono; niekas neišsaugota.",
+
+		PickTitle:       "Pasirinkite failus",
+		PickTitleF:      "Pasirinkite failus %s",
+		PickNoteF:       "Pasirinkite failus, kuriuos šis taf gali naudoti, ne daugiau kaip %d. Jis pasiekia tik juos: nieko kito jūsų paskyroje. Juos patvirtinate tafs.",
+		PickNone:        "Nepasirinktas joks failas. Pasirinkite bent vieną.",
+		PickTooManyF:    "Per daug: pasirinkite ne daugiau kaip %d.",
+		PickNotOpened:   "Vieno iš pasirinktų failų nepavyko atidaryti šiam ryšiui. Pasirinkite dar kartą: niekas neišsaugota.",
+		PickUnknown:     "Ši pasirinkimo nuoroda nežinoma, nebegalioja arba jau panaudota. Pradėkite iš naujo tafs.",
+		PickUnavailable: "Šiuo metu failų pasirinkti negalima. Niekas nesuteikta.",
+		PickedChange:    "Pasirinkta. Grįžkite į tafs ir patvirtinkite pakeitimą: iki tol niekas nesikeičia.",
 	}
 	approvals["lt"] = Approval{
 		ThisTaf:             "šį taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Perduoti jums žingsnį puslapyje",
 		TitleHandResult:     "Perskaityti jūsų atsakymą į perduotą žingsnį",
 		BrowserFills:        "pildo formas ir spusteli, tik taf Card ribose; niekada mokėjimo, slaptažodžio, kortelės numerio ar kodo",
+		TitleFind:           "Rasti puslapyje",
+		TitleView:           "Rikiuoti, filtruoti ir versti sąrašus",
+		BrowserViews:        "rikiuoja, filtruoja ir verčia sąrašų puslapius šiose svetainėse; niekada neprisijungia, neperka ir nesiunčia to, ką įvedėte",
 		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui",
 		BrowserTail:         "\nKai svetainė reikalauja prisijungti, prisijungiate patys, telefone; taf niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada, tai ištrina išsaugotus prisijungimus.",
 		TelegramHookF:       "Jį davus, boto webhook nukreipiamas į planque, pakeičiant tą, kurį botas turėjo: žinutės, kurias žmonės siunčia botui privačiame pokalbyje, ir grupės žinutės, kuriose jis paminėtas, atėjusios keliauja į %s. Kitos žinutės atmetamos.",
