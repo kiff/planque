@@ -64,7 +64,22 @@ type Lines struct {
 	ViewFinished       string
 	ViewNoBrowser      string
 	ViewBrowserEnded   string
+
+	// The picker page: an app that reaches only the files the owner picks.
+	PickTitle       string
+	PickTitleF      string // the vendor's name
+	PickNoteF       string // how many files at most
+	PickNone        string
+	PickTooManyF    string // how many files at most
+	PickNotOpened   string
+	PickUnknown     string
+	PickUnavailable string
+	PickedChange    string
 }
+
+func (l Lines) PickTitleFor(vendor string) string { return fmt.Sprintf(l.PickTitleF, vendor) }
+func (l Lines) PickNote(max int) string           { return fmt.Sprintf(l.PickNoteF, max) }
+func (l Lines) PickTooMany(max int) string        { return fmt.Sprintf(l.PickTooManyF, max) }
 
 func (l Lines) NotCompleted(host string) string      { return fmt.Sprintf(l.NotCompletedF, host) }
 func (l Lines) SignInWentThrough(app string) string  { return fmt.Sprintf(l.SignInWentThroughF, app) }

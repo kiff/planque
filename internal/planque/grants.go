@@ -1412,6 +1412,10 @@ type grantView struct {
 	// GrantedScopes are the scope names the vendor granted the sign-in,
 	// when its token answer named them (names only, never the token).
 	GrantedScopes []string `json:"granted_scopes,omitempty"`
+	// Picked are the files an app that reaches only picked files may act
+	// on, by their vendor's titles; Picking, a pick waiting to be signed.
+	Picked  []PickedFile `json:"picked,omitempty"`
+	Picking *pickingView `json:"picking,omitempty"`
 	// Unproved: a managed connection to an app no recorded run has proved
 	// on the managed route (proofOf). tafs cloud then holds every change of
 	// it for the owner, as for an app set up on demand. Never on any other
@@ -1542,6 +1546,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		if freshOnly(g) {
 			v.Reconnect = "fresh"
 		}
+	}
+	if picked(g) != nil {
+		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
 	}
 	return v
 }
@@ -2495,7 +2502,10 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 	if g.Status == StatusSignedIn && g.Account != "" && text != "" && text == namesAccount(g, sr.approval.Lang) &&
-		g.Approval != nil && g.Approval.SameSigner(sr.approval) && s.now().Before(g.ConfirmBy) {
+		g.Approval != nil && g.Approval.SameSigner(sr.approval) && s.now().Before(g.ConfirmBy) &&
+		(picked(g) == nil || g.Picking != nil && len(g.Picking.Files) > 0) {
+		// (An app that reaches only picked files resumes once they're picked:
+		// before, there's nothing to confirm, and the sign-in starts again.)
 		// The device that approved approves again while the sign-in waits for
 		// its confirm (the way back to the app never reached it), and the words
 		// it signed name the account the sign-in is in: the sign-in is kept,
@@ -2516,7 +2526,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	if g.Status == StatusSignedIn {
 		// A new link replaces a sign-in nobody confirmed: its token goes.
 		s.revoke(r.Context(), g)
-		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
+		g.ConfirmHash, g.ConfirmBy, g.Picking = "", time.Time{}, nil
 		// The words go back to the ones asked: the account they named is
 		// no longer signed in, and the next sign-in names its own.
 		askedWordsBack(g)
@@ -2797,6 +2807,12 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept)
 		return
 	}
+	if picked(g) != nil {
+		// An app that reaches only picked files: the owner picks them first,
+		// and the confirm code goes back to the app once they're picked.
+		s.awaitPick(w, r, g, tok, lang, l)
+		return
+	}
 	code := oauth.Random(24)
 	sum := sha256.Sum256([]byte(code))
 	g.Account, g.ConfirmHash, g.ConfirmBy = tok.Account, hex.EncodeToString(sum[:]), s.now().Add(signInTTL).UTC()
@@ -2842,6 +2858,9 @@ func (s *Server) callbackRefused(r *http.Request, grant, reason string) {
 func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	var req struct {
 		Confirm string `json:"confirm"`
+		// Picked are the ids of the files picked for this sign-in, signed:
+		// exactly those, for an app that reaches only picked files.
+		Picked []string `json:"picked,omitempty"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2877,6 +2896,10 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 	want, _ := hex.DecodeString(g.ConfirmHash)
 	if req.Confirm == "" || subtle.ConstantTimeCompare(sum[:], want) != 1 {
 		writeErr(w, http.StatusForbidden, "this is not the code of this grant's sign-in")
+		return
+	}
+	if why := confirmPicked(g, req.Picked); why != "" {
+		writeErr(w, http.StatusConflict, why)
 		return
 	}
 	g.ConfirmHash, g.ConfirmBy = "", time.Time{}
