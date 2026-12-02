@@ -130,15 +130,6 @@ func samePicked(files []PickedFile, ids []string) bool {
 	return true
 }
 
-// pickedFileIDs are a pick's ids, in its order.
-func pickedFileIDs(files []PickedFile) []string {
-	ids := make([]string, len(files))
-	for i, f := range files {
-		ids[i] = f.ID
-	}
-	return ids
-}
-
 // readPickedTitle reads one picked file's title at the vendor, with the
 // grant's own token, by the app's reviewed title read: a file the token
 // can't open (not picked through this app, or another kind) isn't kept.

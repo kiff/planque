@@ -142,3 +142,10 @@ func robotsMatch(pattern, path string) bool {
 	}
 	return !anchored || rest == ""
 }
+
+// RobotsAllows says whether a robots.txt (body) lets token fetch path (with
+// its query), by the same rules the hosted browser keeps: what planque
+// checks for the owner's Chrome, under its own token.
+func RobotsAllows(body io.Reader, token, path string) bool {
+	return parseRobots(body, token).allows(path)
+}

@@ -103,11 +103,16 @@ func run(log *slog.Logger) error {
 		// The assignment, claimed once by this task, and KIFF's lease are the
 		// pay-once guards: nothing else may pay this case.
 		Arm: func(context.Context) error { return nil },
+		// Why it ended without an order: the step, and its words once the
+		// card canary has read them.
+		Log: func(outcome, class, reason string) {
+			log.Warn("paytask: no order", slog.String("outcome", outcome), slog.String("step", class), slog.String("reason", reason))
+		},
 	})
 	if err != nil {
 		return err
 	}
-	log.Info("paytask done", slog.String("outcome", res.Outcome))
+	log.Info("paytask done", slog.String("outcome", res.Outcome), slog.String("ended", res.Ended))
 	return nil
 }
 

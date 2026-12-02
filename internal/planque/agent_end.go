@@ -7,11 +7,19 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // capManageTafs is what KIFF calls managing the account's tafs: only a
 // person who holds it ends a taf's connections.
 const capManageTafs = "cards.manage"
+
+// managesTafs says me is a person who manages the account's tafs, with their own session: never an API key, never a
+// key or session bound to an agent (a taf's own, or Setup's), and holding cards.manage.
+func managesTafs(me kiff.Me) bool {
+	return !me.APIKey && me.AgentID == "" && slices.Contains(me.Capabilities, capManageTafs)
+}
 
 // endedGrant is one connection ending a taf's agent ended (or, previewed,
 // would end).
@@ -91,7 +99,7 @@ func (s *Server) endAgent(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if me.APIKey || me.AgentID != "" || !slices.Contains(me.Capabilities, capManageTafs) {
+	if !managesTafs(me) {
 		writeErr(w, http.StatusForbidden, "only a person who manages this account's tafs ends a taf's connections, with their own session")
 		return
 	}
