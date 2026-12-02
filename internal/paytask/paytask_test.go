@@ -133,6 +133,8 @@ func TestTheCardsCapIsWhatEveryLimitSays(t *testing.T) {
 		{"no interval", []spendingLimit{{Amount: 250}}, 0},
 		{"a zero", []spendingLimit{per(0), all(0)}, 0},
 		{"a zero, then the amount", []spendingLimit{per(0), all(250)}, 0},
+		{"a per authorization limit for some categories only", []spendingLimit{{Amount: 250, Interval: "per_authorization", Categories: []string{"bakeries"}}, all(250)}, 0},
+		{"an all time limit for some categories only", []spendingLimit{per(250), {Amount: 250, Interval: "all_time", Categories: []string{"bakeries"}}}, 0},
 		{"none", nil, 0},
 	} {
 		if got := capOf(c.limits); got != c.want {
@@ -158,7 +160,20 @@ func TestTheIssuedCardReadsAsIssued(t *testing.T) {
 		if amount == "" {
 			break
 		}
-		limits = append(limits, map[string]any{"amount": json.Number(amount), "interval": params.Get(fmt.Sprintf("spending_controls[spending_limits][%d][interval]", i))})
+		limit := map[string]any{"amount": json.Number(amount), "interval": params.Get(fmt.Sprintf("spending_controls[spending_limits][%d][interval]", i))}
+		// A limit issuing scopes to some categories comes back with them, so the cap reads as Stripe would send it.
+		var cats []string
+		for j := 0; ; j++ {
+			c := params.Get(fmt.Sprintf("spending_controls[spending_limits][%d][categories][%d]", i, j))
+			if c == "" {
+				break
+			}
+			cats = append(cats, c)
+		}
+		if len(cats) > 0 {
+			limit["categories"] = cats
+		}
+		limits = append(limits, limit)
 	}
 	if len(limits) < 2 {
 		t.Fatalf("issuing's request names %d limits", len(limits))

@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Šis pierakstīšanās skats ir beidzies. Vajadzības gadījumā atver to vēlreiz no tālruņa.",
 		ViewNoBrowser:         "Šīs instalācijas pārlūks nevar turēt pierakstīšanās skatu.",
 		ViewBrowserEnded:      "Pārlūks aiz šī skata ir beidzis darbu. Atver to vēlreiz no tālruņa; nekas netika saglabāts.",
+
+		PickTitle:       "Izvēlies failus",
+		PickTitleF:      "Izvēlies failus pakalpojumā %s",
+		PickNoteF:       "Izvēlies failus, ko šis taf drīkst izmantot, ne vairāk kā %d. Tas sasniedz tikai tos: neko citu tavā kontā. Tu tos apstiprini tafs.",
+		PickNone:        "Neviens fails nav izvēlēts. Izvēlies vismaz vienu.",
+		PickTooManyF:    "Tas ir par daudz: izvēlies ne vairāk kā %d.",
+		PickNotOpened:   "Vienu no izvēlētajiem failiem nevarēja atvērt šim savienojumam. Izvēlies vēlreiz: nekas netika saglabāts.",
+		PickUnknown:     "Šī izvēles saite nav zināma, ir beigusies vai jau izmantota. Sāc no jauna tafs.",
+		PickUnavailable: "Pašlaik failus nevar izvēlēties. Nekas netika piešķirts.",
+		PickedChange:    "Izvēlēts. Atgriezies tafs, lai apstiprinātu izmaiņu: līdz tam nekas nemainās.",
 	}
 	approvals["lv"] = Approval{
 		ThisTaf:             "šo taf",

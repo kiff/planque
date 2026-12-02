@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Toto zobrazení přihlášení je dokončené. Pokud je potřeba, otevřete ho znovu z telefonu.",
 		ViewNoBrowser:         "Prohlížeč této instalace nemůže udržet zobrazení přihlášení.",
 		ViewBrowserEnded:      "Prohlížeč za tímto zobrazením skončil. Otevřete ho znovu z telefonu; nic nebylo uchováno.",
+
+		PickTitle:       "Vyberte soubory",
+		PickTitleF:      "Vyberte soubory v %s",
+		PickNoteF:       "Vyberte soubory, které tento taf smí používat, nejvýše %d. Dosáhne jen na ně: na nic jiného ve vašem účtu. Potvrdíte je v tafs.",
+		PickNone:        "Nebyl vybrán žádný soubor. Vyberte alespoň jeden.",
+		PickTooManyF:    "To je příliš mnoho: vyberte nejvýše %d.",
+		PickNotOpened:   "Jeden z vybraných souborů se pro toto připojení nepodařilo otevřít. Vyberte znovu: nic nebylo uloženo.",
+		PickUnknown:     "Tento odkaz k výběru je neznámý, vypršel nebo už byl použit. Začněte znovu v tafs.",
+		PickUnavailable: "Soubory teď nelze vybírat. Nic nebylo uděleno.",
+		PickedChange:    "Vybráno. Vraťte se do tafs a potvrďte změnu: do té doby se nic nemění.",
 	}
 	approvals["cs"] = Approval{
 		ThisTaf:             "tento taf",

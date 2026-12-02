@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Această vizualizare de conectare este încheiată. Deschideți-o din nou de pe telefon dacă este nevoie.",
 		ViewNoBrowser:         "Browserul acestei instalări nu poate ține o vizualizare de conectare.",
 		ViewBrowserEnded:      "Browserul din spatele acestei vizualizări s-a încheiat. Deschideți-l din nou de pe telefon; nu s-a păstrat nimic.",
+
+		PickTitle:       "Alegeți fișiere",
+		PickTitleF:      "Alegeți fișiere în %s",
+		PickNoteF:       "Alegeți fișierele pe care le poate folosi acest taf, cel mult %d. Ajunge doar la acestea: la nimic altceva din contul dumneavoastră. Le confirmați în tafs.",
+		PickNone:        "Nu a fost ales niciun fișier. Alegeți cel puțin unul.",
+		PickTooManyF:    "Sunt prea multe: alegeți cel mult %d.",
+		PickNotOpened:   "Unul dintre fișierele alese nu a putut fi deschis pentru această conexiune. Alegeți din nou: nu s-a păstrat nimic.",
+		PickUnknown:     "Acest link de alegere este necunoscut, a expirat sau a fost deja folosit. Începeți din nou din tafs.",
+		PickUnavailable: "Fișierele nu pot fi alese acum. Nu s-a acordat nimic.",
+		PickedChange:    "Ales. Reveniți în tafs pentru a confirma modificarea: până atunci nu se schimbă nimic.",
 	}
 	approvals["ro"] = Approval{
 		ThisTaf:             "acest taf",

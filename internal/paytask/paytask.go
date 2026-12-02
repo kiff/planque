@@ -108,20 +108,24 @@ func (r *Reveal) Card(ctx context.Context, id, account string) (cardfill.Card, e
 type spendingLimit struct {
 	Amount   int64  `json:"amount"`
 	Interval string `json:"interval"`
+	// Categories, when Stripe names any, bound the limit to those merchant
+	// categories only: such a limit doesn't cap the card's other spending.
+	Categories []string `json:"categories"`
 }
 
 // capOf is the amount a case's card is limited to: planque issues it with two
 // limits of the case's amount, per_authorization and all_time
 // (issuing.Client.CardParams), so the cap is the per_authorization amount,
 // and only when every limit on the card names that same amount for one of
-// those two intervals. No per_authorization limit, limits that disagree, any
-// other interval, or a zero give 0, which FillableCase refuses: a card is
+// those two intervals, for every category. No per_authorization limit, limits
+// that disagree, any other interval, a limit bound to some categories, or a
+// zero give 0, which FillableCase refuses: a card is
 // never read as allowing more than its every limit does.
 func capOf(limits []spendingLimit) int64 {
 	var amount int64
 	perAuthorization := false
 	for _, l := range limits {
-		if l.Interval != "per_authorization" && l.Interval != "all_time" || l.Amount <= 0 || amount != 0 && l.Amount != amount {
+		if l.Interval != "per_authorization" && l.Interval != "all_time" || l.Amount <= 0 || len(l.Categories) > 0 || amount != 0 && l.Amount != amount {
 			return 0
 		}
 		amount = l.Amount

@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Ez a bejelentkezési nézet befejeződött. Ha kell, nyisd meg újra a telefonodról.",
 		ViewNoBrowser:         "Ennek a telepítésnek a böngészője nem tud bejelentkezési nézetet tartani.",
 		ViewBrowserEnded:      "A nézet mögötti böngésző leállt. Nyisd meg újra a telefonodról; semmi nem lett megőrizve.",
+
+		PickTitle:       "Fájlok kiválasztása",
+		PickTitleF:      "Fájlok kiválasztása itt: %s",
+		PickNoteF:       "Válaszd ki azokat a fájlokat, amelyeket ez a taf használhat, legfeljebb %d darabot. Csak ezeket éri el: semmi mást a fiókodban. A tafs-ban erősíted meg őket.",
+		PickNone:        "Nem választottál fájlt. Válassz legalább egyet.",
+		PickTooManyF:    "Ez túl sok: legfeljebb %d darabot válassz.",
+		PickNotOpened:   "Az egyik kiválasztott fájlt nem sikerült megnyitni ehhez a kapcsolathoz. Válassz újra: semmi sem maradt meg.",
+		PickUnknown:     "Ez a kiválasztási hivatkozás ismeretlen, lejárt vagy már felhasználták. Kezdd újra a tafs-ból.",
+		PickUnavailable: "Most nem lehet fájlokat kiválasztani. Semmilyen hozzáférés nem lett megadva.",
+		PickedChange:    "Kiválasztva. Térj vissza a tafs-ba, és erősítsd meg a módosítást: addig semmi sem változik.",
 	}
 	approvals["hu"] = Approval{
 		ThisTaf:             "ezt a tafot",

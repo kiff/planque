@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Aquesta vista d'inici de sessió ha acabat. Obre-la de nou des del telèfon si cal.",
 		ViewNoBrowser:         "El navegador d'aquesta instal·lació no pot mantenir una vista d'inici de sessió.",
 		ViewBrowserEnded:      "El navegador que hi ha darrere d'aquesta vista ha acabat. Obre-la de nou des del telèfon; no s'ha conservat res.",
+
+		PickTitle:       "Tria fitxers",
+		PickTitleF:      "Tria fitxers a %s",
+		PickNoteF:       "Tria els fitxers que pot fer servir aquest taf, fins a %d. Només arriba a aquests: res més del teu compte. Els confirmes a tafs.",
+		PickNone:        "No s'ha triat cap fitxer. Tria'n almenys un.",
+		PickTooManyF:    "Són massa: tria'n fins a %d.",
+		PickNotOpened:   "Un dels fitxers triats no s'ha pogut obrir per a aquesta connexió. Torna a triar: no s'ha guardat res.",
+		PickUnknown:     "Aquest enllaç per triar és desconegut, ha caducat o ja s'ha fet servir. Torna a començar des de tafs.",
+		PickUnavailable: "Ara mateix no es poden triar fitxers. No s'ha concedit res.",
+		PickedChange:    "Triats. Torna a tafs per confirmar el canvi: fins aleshores no canvia res.",
 	}
 	approvals["ca"] = Approval{
 		ThisTaf:             "aquest taf",

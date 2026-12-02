@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "此登入畫面已結束。如有需要，請從手機重新開啟。",
 		ViewNoBrowser:         "此安裝的瀏覽器無法維持登入畫面。",
 		ViewBrowserEnded:      "此畫面背後的瀏覽器已結束。請從手機重新開啟；未保留任何內容。",
+
+		PickTitle:       "選擇檔案",
+		PickTitleF:      "在 %s 中選擇檔案",
+		PickNoteF:       "選擇這個 taf 可以使用的檔案,最多 %d 個。它只能碰到這些檔案,碰不到你帳戶中的其他東西。你要在 tafs 中確認。",
+		PickNone:        "沒有選擇任何檔案。請至少選擇一個。",
+		PickTooManyF:    "太多了:最多選擇 %d 個。",
+		PickNotOpened:   "選擇的檔案中有一個無法為這個連線開啟。請重新選擇:沒有保留任何東西。",
+		PickUnknown:     "這個選擇連結不明、已過期或已經用過。請從 tafs 重新開始。",
+		PickUnavailable: "目前無法選擇檔案。沒有授予任何權限。",
+		PickedChange:    "已選擇。請回到 tafs 確認這項變更:在你確認之前,不會有任何改變。",
 	}
 	approvals["zh"] = Approval{
 		ThisTaf:             "此 taf",
