@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,7 +57,10 @@ func newInProcessEnv(t *testing.T) *env {
 		QontoTenants: map[string]bool{tenant: true},
 		// The hosted browser is offered to the test account only; the offer
 		// gate's own tests use other accounts (browser_offer_test.go).
-		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}}}
+		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}},
+		// No robots.txt on the tests' sites (a 404: all allowed); the check
+		// itself is tested in chrome_robots_test.go.
+		RobotsGet: func(context.Context, string) (int, []byte, error) { return 404, nil, nil }}
 	handler = e.s.Handler()
 	e.phone = e.device("dev_phone")
 	return e
