@@ -1053,7 +1053,7 @@ func (s *Server) connectSetupReads(ctx context.Context, g *Grant, access string)
 		why := ""
 		switch {
 		case i < 0:
-			why = hostOf(g.Request.Server) + " lists no tool named " + name
+			why = serverOf(g) + " lists no tool named " + name
 		case !g.Catalog[i].ReadOnly:
 			why = notReadOnly(g, name)
 		}
@@ -1709,7 +1709,7 @@ func (s *Server) currentCatalog(w http.ResponseWriter, r *http.Request, g *Grant
 	}
 	if err := s.relistCatalog(r.Context(), g, access); err != nil {
 		s.log().WarnContext(r.Context(), "catalog not listed again", slog.String("grant", g.ID), slog.String("error", err.Error()))
-		writeErr(w, http.StatusServiceUnavailable, "this grant's tools couldn't be read again from "+hostOf(g.Request.Server)+" since what planque serves there changed; try again")
+		writeErr(w, http.StatusServiceUnavailable, "this grant's tools couldn't be read again from "+serverOf(g)+" since what planque serves there changed; try again")
 		return false
 	}
 	return true
@@ -1758,7 +1758,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed, _, err := s.MCP.ListTools(r.Context(), g.Request.Server, access)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+serverOf(g)+": "+err.Error())
 		return
 	}
 	listed = s.servedFor(g.Tenant, g.Request.Server, listed)
@@ -1787,7 +1787,7 @@ func serverToolsCheck(g *Grant, listed []mcpTool, tools []ToolRequest) *toolRefu
 	for _, t := range tools {
 		if !slices.Contains(names, t.Tool) {
 			return &toolRefusal{Code: refNotListed, Tool: refTool(t), Field: "tool", Want: strings.Join(names, ", "),
-				Msg: hostOf(g.Request.Server) + " has no tool named " + t.Tool + " now; it lists: " + strings.Join(names, ", ") + ". Read grant " + g.ID + "'s catalog and take a name from it"}
+				Msg: serverOf(g) + " has no tool named " + t.Tool + " now; it lists: " + strings.Join(names, ", ") + ". Read grant " + g.ID + "'s catalog and take a name from it"}
 		}
 	}
 	return nil
@@ -1969,7 +1969,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	for i := range req.Tools {
 		j := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == req.Tools[i].Tool })
 		if j < 0 {
-			writeErr(w, http.StatusBadRequest, hostOf(g.Request.Server)+" lists no tool named "+req.Tools[i].Tool)
+			writeErr(w, http.StatusBadRequest, serverOf(g)+" lists no tool named "+req.Tools[i].Tool)
 			return
 		}
 		// Read-only is the vendor's word, never the asking agent's: the owner
@@ -3168,7 +3168,7 @@ func destructiveHint(t mcpTool) bool {
 }
 
 func notReadOnly(g *Grant, tool string) string {
-	return tool + " isn't read-only at " + hostOf(g.Request.Server) + ": the vendor doesn't mark it so, or it can change things (a GraphQL or custom document, a raw request), so it can't be granted as a read"
+	return tool + " isn't read-only at " + serverOf(g) + ": the vendor doesn't mark it so, or it can change things (a GraphQL or custom document, a raw request), so it can't be granted as a read"
 }
 
 // list reads the vendor's tools into the grant's catalog, with the token
@@ -3177,12 +3177,12 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 	listed, server, err := s.vendorTools(ctx, g, access)
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	g.VendorName = s.serverVendorName(g, server)
 	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
-	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), hostOf(g.Request.Server)))
+	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
 }
 
@@ -3205,7 +3205,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	if n := s.serverVendorName(g, server); n != "" {
 		g.VendorName = n
@@ -3262,7 +3262,7 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
 		for _, l := range listed {
 			names = append(names, l.Name)
 		}
-		return GrantedTool{}, hostOf(g.Request.Server) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
+		return GrantedTool{}, serverOf(g) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
 	}
 	// A tool asked for as read-only connects only if the vendor marks it
 	// so (kiff/agents#139); the owner approved "reads only".
@@ -3369,7 +3369,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 		// took the addition back), so nothing here may write it back.
 		return err
 	} else if err != nil {
-		return back(nil, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return back(nil, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	var added []GrantedTool
 	for _, t := range g.Request.Tools[len(had):] {
@@ -4367,6 +4367,16 @@ func signInEnded(g *Grant, held bool) string {
 	return ""
 }
 
+// serverOf names where a grant's tools are, in words people and agents read (record lines, refusals, results): a
+// browser grant's sites ("Websites" with none), never its worker's host, an address of planque's own infrastructure;
+// any other grant's server host.
+func serverOf(g *Grant) string {
+	if g.Request.Browser != nil || g.Request.Kind == KindBrowser {
+		return browserVendorName(g.Request.Browser)
+	}
+	return hostOf(g.Request.Server)
+}
+
 // vendorName is the vendor as the owner reads it: its own name, else the
 // host of its server.
 func vendorName(g *Grant) string {
@@ -4387,7 +4397,7 @@ func vendorName(g *Grant) string {
 	if g.VendorName != "" {
 		return g.VendorName
 	}
-	return hostOf(g.Request.Server)
+	return serverOf(g)
 }
 
 // Events written before #16 named who signed by ids: "by user_… on device
