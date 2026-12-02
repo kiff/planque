@@ -906,6 +906,9 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	if i < 0 {
 		return OpNotSent, toolResult("Not sent: the API description has no operation "+tool.Tool+".", true)
 	}
+	if why := pickedRefusal(g, args); why != "" {
+		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
+	}
 	if why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
 		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
 	}

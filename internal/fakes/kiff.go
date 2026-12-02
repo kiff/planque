@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/kiff"
 )
@@ -75,6 +76,14 @@ type KIFF struct {
 	OnConnect func(name string)
 	// ConnectDown makes KIFF answer each connect 503, as KIFF in trouble.
 	ConnectDown bool
+	// SwitchesOff names KIFF's operator switches read as off (the rest are
+	// on), SwitchesDown makes GET /v1/switches answer 503, and SwitchReads
+	// counts its reads.
+	SwitchesOff  map[string]bool
+	SwitchesDown bool
+	SwitchReads  int
+	// SwitchesSlow holds each switches answer this long.
+	SwitchesSlow time.Duration
 
 	mu      sync.Mutex
 	halts   map[string]halt       // tenant/agent ("" the account) → its halt
@@ -266,6 +275,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/me/connections/signed-out", k.signedOut)
 	mux.HandleFunc("GET /v1/agents/{id}/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/halt", k.haltHTTP)
+	mux.HandleFunc("GET /v1/switches", k.switches)
 	mux.HandleFunc("POST /v1/connections", k.connect)
 	mux.HandleFunc("GET /v1/connections", k.list)
 	mux.HandleFunc("DELETE /v1/connections/{name}", k.remove)
@@ -429,10 +439,6 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad body"})
 		return
 	}
-	if c.Mode != "relay" || c.Audience == "" || c.IdempotencyArg == "" || c.Credential == "" {
-		writeJSON(w, 400, map[string]string{"error": "a relay connection needs an audience, an idempotency argument and a credential"})
-		return
-	}
 	k.mu.Lock()
 	refused, isRefused := k.RefuseConnect[c.Name]
 	if k.RefuseConnectAfter > 0 && len(k.conns) >= k.RefuseConnectAfter {
@@ -451,8 +457,15 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": refused})
 		return
 	}
-	if msg := checkUnit(c); msg != "" {
-		writeJSON(w, 400, map[string]string{"error": msg})
+	// KIFF's own rules, from its contract module at planque's pin: the request
+	// as KIFF decodes it (a field it doesn't know is refused), then every shape
+	// rule against the tool the relay lists. The fake keeps no copy of them.
+	var reg contract.Registration
+	raw, _ := json.Marshal(c)
+	rd := json.NewDecoder(bytes.NewReader(raw))
+	rd.DisallowUnknownFields()
+	if err := rd.Decode(&reg); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "KIFF doesn't read this registration: " + err.Error()})
 		return
 	}
 	tools, err := k.listTools(r.Context(), c.URL, c.Credential)
@@ -460,30 +473,21 @@ func (k *KIFF) connect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 502, map[string]string{"error": "KIFF could not list the tools at that URL: " + err.Error()})
 		return
 	}
-	var props map[string][]string
+	var tool, lookup *contract.Tool
 	for _, t := range tools {
 		if t.Name == c.Tool {
-			props = schemaTypes(t.InputSchema)
+			tool = &contract.Tool{Name: t.Name, InputSchema: t.InputSchema, ReadOnlyHint: t.Annotations.ReadOnlyHint}
+		}
+		if reg.OutcomeLookupTool != "" && t.Name == reg.OutcomeLookupTool {
+			lookup = &contract.Tool{Name: t.Name, InputSchema: t.InputSchema, ReadOnlyHint: t.Annotations.ReadOnlyHint}
 		}
 	}
-	switch {
-	case props == nil:
+	if tool == nil {
 		writeJSON(w, 502, map[string]string{"error": "the server has no tool named " + c.Tool})
 		return
-	case !slices.Contains(props[c.IdempotencyArg], "string"):
-		writeJSON(w, 400, map[string]string{"error": "idempotency_argument must be a string argument of the tool"})
-		return
-	case c.OutcomeContract != "" && c.OutcomeContract != "terminal_no_effect_v1":
-		writeJSON(w, 400, map[string]string{"error": "unknown outcome_contract"})
-		return
-	case c.AmountLookup != nil && (c.AmountArg == "" || c.ResourceArg == "" || c.ReadOnly):
-		writeJSON(w, 400, map[string]string{"error": "amount_lookup needs the tool's amount and resource arguments, on a write"})
-		return
-	case c.AmountLookup == nil && c.AmountArg != "" && c.AmountFormat == "decimal_string" && !slices.Contains(props[c.AmountArg], "string"):
-		writeJSON(w, 400, map[string]string{"error": "a decimal amount_argument must be a string argument of the tool"})
-		return
-	case c.AmountLookup == nil && c.AmountArg != "" && c.AmountFormat != "decimal_string" && !slices.Contains(props[c.AmountArg], "integer"):
-		writeJSON(w, 400, map[string]string{"error": "amount_argument must be an integer argument of the tool"})
+	}
+	if status, msg := contract.Check(reg, *tool, lookup); status != 0 {
+		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
 	k.mu.Lock()
@@ -866,6 +870,9 @@ func (k *KIFF) Forward(ctx context.Context, c Connection, args json.RawMessage, 
 type listedTool struct {
 	Name        string          `json:"name"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations struct {
+		ReadOnlyHint bool `json:"readOnlyHint"`
+	} `json:"annotations"`
 }
 
 func (k *KIFF) listTools(ctx context.Context, url, cred string) ([]listedTool, error) {
@@ -895,29 +902,6 @@ func (k *KIFF) listTools(ctx context.Context, url, cred string) ([]listedTool, e
 	return out, nil
 }
 
-func schemaTypes(schema json.RawMessage) map[string][]string {
-	var s struct {
-		Properties map[string]struct {
-			Type any `json:"type"`
-		} `json:"properties"`
-	}
-	_ = json.Unmarshal(schema, &s)
-	out := map[string][]string{}
-	for name, p := range s.Properties {
-		switch t := p.Type.(type) {
-		case string:
-			out[name] = []string{t}
-		case []any:
-			for _, v := range t {
-				if v, ok := v.(string); ok {
-					out[name] = append(out[name], v)
-				}
-			}
-		}
-	}
-	return out
-}
-
 // setupReadsApproval says why KIFF wouldn't take the approval behind
 // Setup's read Card, or "": the request planque had the owner sign, signed
 // alone or named by a kiff.requests.v1 message beside another request.
@@ -938,24 +922,31 @@ func setupReadsApproval(req kiff.SetupReads) string {
 	return ""
 }
 
-// checkUnit is KIFF's rule on a tool's declared unit and scale, word for
-// word: they describe the tool's amount argument (or the one its amount
-// path ends at), so a tool that names neither declares no unit or scale.
-func checkUnit(c kiff.Connection) string {
-	amount := c.AmountArg
-	if amount == "" && c.AmountPath != "" {
-		segs := strings.Split(c.AmountPath, ".")
-		amount = segs[len(segs)-1]
+// switches answers GET /v1/switches as KIFF does, to any signed-in key: every
+// switch on unless Off names it, and 503 while SwitchesDown.
+func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
+	if _, ok := k.who(r); !ok {
+		writeJSON(w, 401, map[string]string{"error": "sign in"})
+		return
 	}
-	unit := strings.TrimSpace(c.AmountUnit)
-	if unit == "" && c.AmountScale == nil {
-		return ""
+	k.mu.Lock()
+	down, off, slow := k.SwitchesDown, k.SwitchesOff, k.SwitchesSlow
+	k.SwitchReads++
+	k.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-r.Context().Done():
+			return
+		}
 	}
-	if amount == "" {
-		return "amount_unit and amount_scale need an amount_argument"
+	if down {
+		writeJSON(w, 503, map[string]string{"error": "the switches couldn't be read; count them off"})
+		return
 	}
-	if unit == "" {
-		return "amount_scale needs an amount_unit"
+	on := map[string]bool{}
+	for _, name := range []string{"purchases", "hosted_browser", "door_sends", "model_fallback"} {
+		on[name] = !off[name]
 	}
-	return ""
+	writeJSON(w, 200, map[string]any{"switches": on, "read_every_seconds": 10})
 }

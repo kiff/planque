@@ -158,6 +158,11 @@ func New(key, cardholder string) (*Client, error) {
 	return &Client{Base: "https://api.stripe.com", Key: key, Cardholder: cardholder, HTTP: &http.Client{Timeout: 20 * time.Second}}, nil
 }
 
+// CardParams is c's card request exactly as Card sends it to Stripe: what the
+// pay's reader of the card (internal/paytask) is tested against, so the card
+// it reads is the card planque issues.
+func (cl *Client) CardParams(c Case, permit string) url.Values { return cl.form(c, permit) }
+
 // form is c's card request: a virtual card, active, for the cardholder,
 // with its spending limited to exactly the case, and the case and permit in
 // its metadata so any card can be traced to what allowed it.

@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -133,4 +134,53 @@ func (s *Server) revokeTokenPair(ctx context.Context, g *Grant, tok oauth.Token)
 			_ = s.revokeToken(ctx, g, t.tok, t.hint)
 		}
 	}
+}
+
+// qontoUnavailable: Qonto isn't available to this account. At launch it's the
+// owner's only (QontoTenants): any other account neither connects it (no
+// catalog entry, no grant asked by its server or sign-in, no approval, so no
+// sign-in starts and no token is kept) nor has a call sent on a Qonto
+// connection it already has, whatever it reads and whoever started it.
+func (s *Server) qontoUnavailable(tenant string) bool {
+	return !s.QontoAllAccounts && !s.QontoTenants[tenant]
+}
+
+// isQontoGrant: a grant whose server, sign-in or API base is on Qonto's
+// domain: by sign-in (mcp.qonto.com) or by key (thirdparty.qonto.com).
+func isQontoGrant(g *Grant) bool {
+	return onQonto(g.Request.Server) || onQonto(g.Vendor.Resource) || g.Request.API != nil && onQonto(g.Request.API.Base)
+}
+
+// onQonto: raw is a URL on qonto.com or one of its subdomains. Qonto's
+// sandbox (staging.qonto.co) is another domain, and the test accounts' app.
+func onQonto(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return h == "qonto.com" || strings.HasSuffix(h, ".qonto.com")
+}
+
+func writeQontoUnavailable(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]string{"code": CodeQontoUnavailable, "error": "Qonto isn't available for this account yet"})
+}
+
+// entryIsQonto: a catalog entry on Qonto's domain: its server, its API base
+// or any of its bases, or its registered application's server.
+func (s *Server) entryIsQonto(e CatalogEntry) bool {
+	if onQonto(e.Server) || onQonto(s.Applications[e.Application].Server) {
+		return true
+	}
+	if e.API != nil {
+		if onQonto(e.API.Base) || onQonto(e.API.URL) {
+			return true
+		}
+		for _, b := range e.API.Bases {
+			if onQonto(b) {
+				return true
+			}
+		}
+	}
+	return false
 }

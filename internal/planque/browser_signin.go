@@ -144,6 +144,10 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "planque's hosted browser isn't offered to this account", "code": CodeBrowserOff})
 		return
 	}
+	if s.hostedPaused(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no view was opened", "code": CodeBrowserPaused})
+		return
+	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if s.Browser == nil || !ok {
 		writeErr(w, http.StatusServiceUnavailable, "this installation's browser can't hold a sign-in view")
@@ -255,6 +259,12 @@ func (s *Server) viewOf(r *http.Request, token string) (g *Grant, sess browser.S
 	open, err := s.openSignIn(ctx, g)
 	if err != nil || open == nil || open.TokenSHA256 != tokenHash(token) {
 		return nil, nil, nil, l.ViewFinished
+	}
+	// Paused by KIFF's switch: the view ends here, its session closed and
+	// nothing kept, before anything is typed into or read from it.
+	if s.hostedPaused(ctx, g.Tenant) {
+		s.dropSignIn(ctx, g)
+		return nil, nil, nil, l.ViewBrowserEnded
 	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if !ok || !s.browserOnFor(g.Tenant) {
@@ -453,10 +463,15 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)
 	if rec.Hand == "" && paid {
 		words, said := paidDoneWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out"
-		if forgot, held := s.forgetSignIns(r.Context(), g, site); !forgot {
-			words, said = paidStillThereWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
-			if held {
-				words, said = paidNotForgotWords, said+"; its next session deletes it first, or doesn't start"
+		// The payment page already deleted them and recorded it (rec.Paid is
+		// written only after ownerViewPays' delete succeeded): once is enough.
+		// A payment seen only now, at Done, deletes them here.
+		if !rec.Paid {
+			if forgot, held := s.forgetSignIns(r.Context(), g, site); !forgot {
+				words, said = paidStillThereWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
+				if held {
+					words, said = paidNotForgotWords, said+"; its next session deletes it first, or doesn't start"
+				}
 			}
 		}
 		g.event(s.now(), said)
