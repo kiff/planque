@@ -358,6 +358,33 @@ func TestTheSignInViewContracts(t *testing.T) {
 	}
 	st, notConnected := e.startView(pending, nil)
 	refused["not_connected"] = map[string]any{"status": st, "answer": notConnected}
+	// A start URL refused for what it is, not where it is: its own words, never the off-site line.
+	for name, url := range map[string]string{"not_https": "http://shop.example/login", "an_address": "https://127.0.0.1/login"} {
+		st, a := e.startView(g.ID, map[string]any{"url": url})
+		refused["url_"+name] = map[string]any{"status": st, "answer": a}
+	}
+	if w, _ := refused["url_not_https"].(map[string]any)["answer"].(map[string]any)["words"].(string); strings.Contains(w, "isn't on this connection's sites") {
+		t.Errorf("an http page is told it's off the sites: %q", w)
+	}
+	// A connection that isn't a browser's (a vendor sign-in's, as stored).
+	api := e.connectSites("shop.example")
+	api.Request.Kind = KindVendorSignIn
+	if err := e.s.saveGrant(ctx, api); err != nil {
+		t.Fatal(err)
+	}
+	st, notBrowser := e.startView(api.ID, map[string]any{"url": "https://shop.example/api"})
+	refused["not_a_browser"] = map[string]any{"status": st, "answer": notBrowser}
+	// A browser connection whose sites can't be used safely (one from before the site checks).
+	u := e.connectSites("shop.example")
+	u.Request.Browser.Sites = []string{"co.uk"}
+	if err := e.s.saveGrant(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	st, unsafe := e.startView(u.ID, map[string]any{"url": "https://shop.example/unsafe"})
+	refused["sites_unsafe"] = map[string]any{"status": st, "answer": unsafe}
+	if notBrowser["code"] != CodeNotABrowser || unsafe["code"] != CodeSitesUnsafe {
+		t.Fatalf("not a browser: %v; unsafe sites: %v", notBrowser, unsafe)
+	}
 	for name, r := range refused {
 		a := r.(map[string]any)["answer"].(map[string]any)
 		if w, _ := a["words"].(string); a["code"] == nil || a["code"] == "" || w == "" {
@@ -367,5 +394,5 @@ func TestTheSignInViewContracts(t *testing.T) {
 	if busy["code"] != "browser_busy" || busy["retry_after"] == nil || paused["code"] != CodeBrowserPaused || notOffered["code"] != CodeBrowserOff || notConnected["code"] != CodeNotConnected {
 		t.Fatalf("the refusals: %v", refused)
 	}
-	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other", pending: "grt_asked"})
+	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other", pending: "grt_asked", api.ID: "grt_api", u.ID: "grt_unsafe"})
 }

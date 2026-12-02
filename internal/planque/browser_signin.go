@@ -45,6 +45,20 @@ const (
 	CodeViewUnsupported = "view_unsupported" // this installation's browser can't hold a view
 )
 
+// urlRefusedWords is the line a person reads for a start URL browser.Allowed
+// refused, by its code: each says what was wrong with that page.
+func urlRefusedWords(code string) string {
+	switch code {
+	case browser.CodeSiteNotListed:
+		return "That page isn't on this connection's sites, so no sign-in was opened there."
+	case browser.CodeBadURL:
+		return "That address can't be opened: it must be a secure (https) page on one of this connection's sites."
+	case browser.CodeAddressPrivate:
+		return "The browser opens sites by their name, never an address or a local name, so no sign-in was opened there."
+	}
+	return "That page can't be opened for a sign-in, so none was opened."
+}
+
 // signInRefused answers the view's start with a refusal the person reads.
 func signInRefused(w http.ResponseWriter, status int, code, why, words string) {
 	writeJSON(w, status, map[string]string{"error": why, "code": code, "words": words})
@@ -197,8 +211,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	if start != "" {
 		if code, why := browser.Allowed(start, sites); code != "" {
-			signInRefused(w, http.StatusBadRequest, code, "url: "+why,
-				"That page isn't on this connection's sites, so no sign-in was opened there.")
+			signInRefused(w, http.StatusBadRequest, code, "url: "+why, urlRefusedWords(code))
 			return
 		}
 	}

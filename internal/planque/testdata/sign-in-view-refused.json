@@ -24,6 +24,14 @@
     },
     "status": 503
   },
+  "not_a_browser": {
+    "answer": {
+      "code": "not_a_browser",
+      "error": "this connection has no browser to sign in with",
+      "words": "This connection doesn't use a browser, so there's no site to sign in to here."
+    },
+    "status": 409
+  },
   "not_connected": {
     "answer": {
       "code": "not_connected",
@@ -40,6 +48,14 @@
     },
     "status": 400
   },
+  "sites_unsafe": {
+    "answer": {
+      "code": "sites_unsafe",
+      "error": "\"co.uk\" is a shared domain, where anyone can have a site (the Public Suffix List): name the one site, such as shop.co.uk: ask for this connection again with that one site",
+      "words": "This connection's sites can't be used safely, so no sign-in was opened. Ask Coach to set them again."
+    },
+    "status": 409
+  },
   "the_hosted_browser_is_paused": {
     "answer": {
       "code": "browser_paused",
@@ -47,6 +63,22 @@
       "words": "Websites are paused for now, so no sign-in was opened. Try again later."
     },
     "status": 503
+  },
+  "url_an_address": {
+    "answer": {
+      "code": "address_private",
+      "error": "url: the browser opens sites by name, never an address",
+      "words": "The browser opens sites by their name, never an address or a local name, so no sign-in was opened there."
+    },
+    "status": 400
+  },
+  "url_not_https": {
+    "answer": {
+      "code": "bad_url",
+      "error": "url: the URL must be https, with a host and no user info",
+      "words": "That address can't be opened: it must be a secure (https) page on one of this connection's sites."
+    },
+    "status": 400
   },
   "websites_not_offered": {
     "answer": {
