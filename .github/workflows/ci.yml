@@ -3,6 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand, on a pull request's branch, when its pull_request run never started (an Actions
+  # outage). Checked as that pull request would be, against `base`. It never deploys: the deploy
+  # job runs only on a push to main.
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The branch the pull request merges into
+        type: choice
+        options: [main]
+        default: main
 permissions:
   contents: read
 jobs:
@@ -30,7 +40,7 @@ jobs:
             fi
           fi
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.base }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
