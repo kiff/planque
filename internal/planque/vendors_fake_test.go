@@ -23,20 +23,25 @@ func liveVendors() bool { return os.Getenv(liveVendorsEnv) == "1" }
 
 // A vendor's sign-in discovery as planque reads it (oauth.Client.Discover): a
 // 401 to the MCP initialize naming the protected resource metadata, that
-// metadata, and its authorization server's metadata. These are shaped by what
-// Discover checks and what the tests assert; TestTheVendorsStillSignInAsTheFakesSay
+// metadata, and its authorization server's metadata. The values are the
+// vendors' public documents as read on 2 Dec 2026; TestTheVendorsStillSignInAsTheFakesSay
 // compares them with the real servers when liveVendorsEnv is set.
 type fakeVendor struct {
-	server   string   // the MCP server planque asks
-	resource string   // the protected resource it names
-	issuer   string   // its authorization server
-	scopes   []string // the scopes it lists
+	server    string   // the MCP server planque asks
+	resource  string   // the protected resource it names
+	issuer    string   // its authorization server
+	endpoints string   // where the issuer's authorize, token and register endpoints are
+	scopes    []string // the scopes it lists
 }
 
 var fakeVendors = []fakeVendor{
-	{server: stripeServer, resource: stripeServer, issuer: "https://access.stripe.com",
-		scopes: []string{"read", "write"}},
-	{server: qontoServer, resource: "https://mcp.qonto.com", issuer: "https://oauth.qonto.com", scopes: qontoListed},
+	// Stripe's issuer has a path, so its metadata is at the path-inserted
+	// address (RFC 8414 §3.1): /.well-known/oauth-authorization-server/mcp.
+	{server: stripeServer, resource: stripeServer, issuer: "https://access.stripe.com/mcp",
+		endpoints: "https://access.stripe.com/mcp/oauth2", scopes: []string{"mcp"}},
+	// Qonto's MCP server is its own authorization server.
+	{server: qontoServer, resource: "https://mcp.qonto.com", issuer: "https://mcp.qonto.com",
+		endpoints: "https://mcp.qonto.com", scopes: qontoListed},
 }
 
 // vendorFakes answers the fake vendors' discovery requests and sends every
@@ -61,8 +66,8 @@ func newVendorFakes(t *testing.T) *http.Client {
 		})
 		mux.HandleFunc(muxPattern("GET", oauthWellKnown(v.issuer, "oauth-authorization-server")), func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"issuer": v.issuer,
-				"authorization_endpoint": v.issuer + "/authorize", "token_endpoint": v.issuer + "/token",
-				"registration_endpoint": v.issuer + "/register", "revocation_endpoint": v.issuer + "/revoke",
+				"authorization_endpoint": v.endpoints + "/authorize", "token_endpoint": v.endpoints + "/token",
+				"registration_endpoint": v.endpoints + "/register", "scopes_supported": v.scopes,
 				"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"},
 				"grant_types_supported": []string{"authorization_code", "refresh_token"}, "response_types_supported": []string{"code"}})
 		})
@@ -120,6 +125,12 @@ func TestTheVendorsStillSignInAsTheFakesSay(t *testing.T) {
 		}
 		if m.Resource != v.resource || m.Issuer != v.issuer {
 			t.Errorf("%s: resource %q, issuer %q; the fake says %q, %q", v.server, m.Resource, m.Issuer, v.resource, v.issuer)
+		}
+		if m.Authorization != v.endpoints+"/authorize" || m.Token != v.endpoints+"/token" || m.Registration != v.endpoints+"/register" {
+			t.Errorf("%s: endpoints %q, %q, %q; the fake's are under %q", v.server, m.Authorization, m.Token, m.Registration, v.endpoints)
+		}
+		if m.Revocation != "" {
+			t.Errorf("%s: a revocation endpoint %q, which the fake doesn't have", v.server, m.Revocation)
 		}
 		for _, s := range v.scopes {
 			if !slices.Contains(m.Scopes, s) {
