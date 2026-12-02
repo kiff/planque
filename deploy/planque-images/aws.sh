@@ -20,10 +20,13 @@
 #   `sub` repo:kiff/planque:ref:refs/heads/main, matched exactly), and it may only start builds of this project. A
 #   branch's copy of the workflow can't start a build.
 # - The image repositories planque-browser, planque-pay-task and planque-pay-proxy (already made by the press): tags
-#   immutable, scanned on push, the newest 5 kept.
+#   immutable, scanned on push. Their lifecycle never expires what's live: an image the press deployed carries a
+#   live-<time> tag, and the newest 10 so tagged are kept whatever else happens (ECR lets no lower rule expire an image
+#   a higher rule matched); an untagged image goes after 7 days; of the rest, the newest 30 are kept.
 # - The log group /aws/codebuild/planque-images, kept 14 days.
 #
-# The images: each is tagged <40-hex commit>-<ISO week>, the week it was built. Chromium isn't pinned: apt installs
+# The images: each is tagged <40-hex commit>-<ISO week>-b<build number>, so every build has its own tag on the
+# immutable repositories (the week's rebuild of a commit, or a retry, never collides). Chromium isn't pinned: apt installs
 # what Debian's trixie and trixie-security carry at build time, verified by their signed InRelease (no [trusted=yes],
 # no --allow-unauthenticated: the build refuses either), so a weekly rebuild takes Chromium's security releases. Each
 # image says which Chromium it holds, in the label org.kiff.chromium and in its build's record.
@@ -92,7 +95,9 @@ phases:
         fi
         HOST=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com
         aws ecr get-login-password | docker login --username AWS --password-stdin "$HOST" >/dev/null
-        export IMAGE_TAG="$SHA-$(date -u +%G%V)"
+        # The week, and this build's own number: a second build of a commit (the week's rebuild, a retry) gets its own
+        # tag, as the repositories' tags are immutable.
+        export IMAGE_TAG="$SHA-$(date -u +%G%V)-b$CODEBUILD_BUILD_NUMBER"
         one() { # name repository dockerfile chromium(yes|no)
           local name=$1 repo=$2 file=$3 chromium=$4 version=none var digest
           docker build --pull --build-arg COMMIT="$SHA" -f "$file" -t "$name" .
@@ -158,6 +163,12 @@ roles() {
   log "roles $BUILD_ROLE (logs, push to 3 repositories) and $START_ROLE (main's CI, StartBuild on $PROJECT)"
 }
 
+# The lifecycle: live-tagged images kept (the newest 10), untagged gone after 7 days, the rest by count (30).
+LIFECYCLE='{"rules":[
+ {"rulePriority":1,"description":"what the press deployed: the newest 10 live tags are kept","selection":{"tagStatus":"tagged","tagPatternList":["live-*"],"countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}},
+ {"rulePriority":2,"description":"untagged layers of a rebuilt tag","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}},
+ {"rulePriority":3,"description":"the rest: the newest 30","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}'
+
 repositories() { # made by the press already; here the same, so the build never pushes to a repository with mutable tags
   echo "$IMAGES" | while read -r _ repo _ _; do
     if aws ecr describe-repositories --repository-names "$repo" >/dev/null 2>&1; then
@@ -166,10 +177,9 @@ repositories() { # made by the press already; here the same, so the build never 
     else
       do_ aws ecr create-repository --repository-name "$repo" --image-scanning-configuration scanOnPush=true \
         --image-tag-mutability IMMUTABLE --tags "$TAG" >/dev/null
-      do_ aws ecr put-lifecycle-policy --repository-name "$repo" --lifecycle-policy-text \
-        '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}' >/dev/null
     fi
-    log "repository $repo: tags immutable, scanned on push"
+    do_ aws ecr put-lifecycle-policy --repository-name "$repo" --lifecycle-policy-text "$LIFECYCLE" >/dev/null
+    log "repository $repo: tags immutable, scanned on push, live images kept"
   done
 }
 
