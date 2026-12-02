@@ -29,6 +29,7 @@ func pdfOf(n int) []byte { return append([]byte("%PDF-1.4\n"), []byte(strings.Re
 // after 30 days, and with the grant.
 func TestDownloadsAreKeptInTheGrantsStore(t *testing.T) {
 	e := newBrowserEnv(t)
+	e.people()
 	g := e.connect()
 	e.s.BrowserDownloads = map[string]bool{tenant: true}
 	big := pdfOf(600 << 10) // three parts
@@ -79,7 +80,13 @@ func TestDownloadsAreKeptInTheGrantsStore(t *testing.T) {
 	if res, _ := get(""); res.StatusCode == 200 {
 		t.Fatal("read with no key")
 	}
-	res, body := get("k_setup")
+	// Only the account's person who manages its tafs reads a download: never a taf's key, Setup's or an API key.
+	for _, key := range []string{"k_setup", "k_taf", "k_admin", "s_viewer", "s_agent_manager", "s_other_owner", "k_other"} {
+		if res, body := get(key); res.StatusCode == 200 || string(body) == string(big) {
+			t.Errorf("%q read the file: %d", key, res.StatusCode)
+		}
+	}
+	res, body := get("s_owner")
 	if res.StatusCode != 200 || string(body) != string(big) || res.Header.Get("Content-Type") != browser.TypePDF ||
 		!strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("read back: %d %v (%d bytes)", res.StatusCode, res.Header, len(body))
@@ -87,7 +94,7 @@ func TestDownloadsAreKeptInTheGrantsStore(t *testing.T) {
 	// Gone after 30 days.
 	later := time.Now().Add(browserFileKept + time.Hour)
 	e.s.Now = func() time.Time { return later }
-	if res, _ := get("k_setup"); res.StatusCode != 404 {
+	if res, _ := get("s_owner"); res.StatusCode != 404 {
 		t.Fatalf("after 30 days: %d", res.StatusCode)
 	}
 	e.s.Now = nil
