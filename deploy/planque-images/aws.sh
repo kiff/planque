@@ -251,7 +251,8 @@ verify() {
 }
 
 # live <host>/<repository>@sha256:<digest>: the press deployed this image, so it gets a live-<UTC time> tag and the
-# lifecycle keeps it (the newest 10 live images, by when they were pushed). Only one of the three repositories, in this
+# lifecycle keeps it (the newest 10 live images, by when they were pushed, so an image pushed before 10 others that went
+# live is expired even if a rollback tagged it again). Only one of the three repositories, in this
 # account and region. The image's own manifest is put back under the new tag, with its digest checked by ECR, so the
 # tag names exactly that image; an immutable repository allows a new tag, never a moved one.
 live() {
