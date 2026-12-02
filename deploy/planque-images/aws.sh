@@ -7,6 +7,7 @@
 #   PLANQUE_IMAGES_APPLY=1 deploy/planque-images/aws.sh up   make or update it all
 #   deploy/planque-images/aws.sh start <40-hex sha>          build that commit of main (by hand; CI starts it too)
 #   deploy/planque-images/aws.sh verify <40-hex sha>         the images built for it, checked, one per line
+#   deploy/planque-images/aws.sh live <repository>@<digest>  tag a deployed image live-<time> (the press runs it)
 #   deploy/planque-images/aws.sh status                      what exists
 #
 # What it makes, in one region:
@@ -249,6 +250,33 @@ verify() {
   done
 }
 
+# live <host>/<repository>@sha256:<digest>: the press deployed this image, so it gets a live-<UTC time> tag and the
+# lifecycle keeps it (the newest 10 live images, by when they were pushed, so an image pushed before 10 others that went
+# live is expired even if a rollback tagged it again). Only one of the three repositories, in this
+# account and region. The image's own manifest is put back under the new tag, with its digest checked by ECR, so the
+# tag names exactly that image; an immutable repository allows a new tag, never a moved one.
+live() {
+  local ref=${1:-} acct ref_acct ref_region repo digest tag
+  [[ $ref =~ ^([0-9]{12})\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com/([a-z0-9-]+)@(sha256:[0-9a-f]{64})$ ]] ||
+    die "usage: live <account>.dkr.ecr.<region>.amazonaws.com/<repository>@sha256:<digest>"
+  ref_acct=${BASH_REMATCH[1]} ref_region=${BASH_REMATCH[2]} repo=${BASH_REMATCH[3]} digest=${BASH_REMATCH[4]}
+  echo "$IMAGES" | awk '{print $2}' | grep -qx -- "$repo" || die "$repo isn't one of this project's repositories"
+  acct=$(account)
+  [[ $ref_acct == "$acct" && $ref_region == "$REGION" ]] || die "$ref isn't in this account's $REGION repositories"
+  aws ecr batch-get-image --repository-name "$repo" --image-ids imageDigest="$digest" --output json > "$TMP/image"
+  python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+if d.get("failures") or len(d.get("images",[]))!=1: sys.exit("no such image: "+json.dumps(d.get("failures")))
+i=d["images"][0]
+open(sys.argv[2],"w",newline="").write(i["imageManifest"])
+print(i.get("imageManifestMediaType") or json.loads(i["imageManifest"])["mediaType"])' "$TMP/image" "$TMP/manifest" > "$TMP/media" ||
+    die "$repo@$digest isn't in its repository"
+  tag=live-$(date -u +%Y%m%dT%H%M%SZ)
+  aws ecr put-image --repository-name "$repo" --image-tag "$tag" --image-digest "$digest" \
+    --image-manifest "file://$TMP/manifest" --image-manifest-media-type "$(cat "$TMP/media")" --query 'image.imageId.imageTag' --output text >/dev/null
+  log "$repo@$digest tagged $tag"
+}
+
 status() {
   aws codebuild batch-get-projects --names $PROJECT --query 'projects[].[name,environment.type,environment.computeType,environment.privilegedMode]' --output text
   aws iam get-role --role-name $START_ROLE --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition' --output json 2>/dev/null || echo "start role: none"
@@ -259,6 +287,7 @@ case "${1:-up}" in
   up) up ;;
   start) shift; start "$@" ;;
   verify) shift; verify "$@" ;;
+  live) shift; live "$@" ;;
   status) status ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
