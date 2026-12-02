@@ -80,6 +80,9 @@ type Vendor struct {
 	// RevokeFails is how many revocations to answer 503 first, as a
 	// vendor's revocation endpoint that is down.
 	RevokeFails int
+	// RevokeInvalid is how many revocations to answer 400 invalid_token
+	// first, as a vendor does for a token already revoked or expired.
+	RevokeInvalid int
 	// ChangeTools, when set, rewrites the tools tools/list answers (a copy
 	// of each), as a vendor that changes a tool after it was approved.
 	ChangeTools func([]map[string]any) []map[string]any
@@ -290,8 +293,23 @@ func (v *Vendor) revoke(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	v.mu.Lock()
+	invalid := v.RevokeInvalid > 0
+	if invalid {
+		v.RevokeInvalid--
+	}
+	v.mu.Unlock()
 	_ = r.ParseForm()
 	t := r.PostForm.Get("token")
+	if invalid {
+		// The token is gone here already: the vendor says so with 400.
+		_, _, _ = v.KV.Delete(r.Context(), kvAccess, t)
+		_, _, _ = v.KV.Delete(r.Context(), kvRefresh, t)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
+		return
+	}
 	_, _, _ = v.KV.Delete(r.Context(), kvAccess, t)
 	_, _, _ = v.KV.Delete(r.Context(), kvRefresh, t)
 	v.mu.Lock()
