@@ -1,0 +1,80 @@
+package planque
+
+import (
+	"bufio"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// accessLog writes one line per request once it's answered: the method, the
+// route pattern the mux matched (never the raw path or its query, so a
+// sign-in's code and state, a confirm code or a key in a URL never reach the
+// log), the status, how long it took, and the grant id where the route
+// names one. No body, header or query is read.
+func (s *Server) accessLog(next *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r)
+		// The mux set r.Pattern, and the path values with it, on r itself.
+		route := r.Pattern
+		if route == "" {
+			route = "(none)"
+		}
+		attrs := []any{slog.String("method", r.Method), slog.String("route", route), slog.Int("status", sw.code()),
+			slog.Int64("ms", time.Since(start).Milliseconds())}
+		if strings.Contains(route, "/grants/{id}") {
+			attrs = append(attrs, slog.String("grant", r.PathValue("id")))
+		}
+		s.log().InfoContext(r.Context(), "request", attrs...)
+	})
+}
+
+// statusWriter keeps the status a handler wrote; the response itself passes
+// through untouched, streamed or not.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) code() int {
+	if w.status == 0 {
+		return http.StatusOK
+	}
+	return w.status
+}
+
+// Flush and Hijack keep what the writer underneath can do; Unwrap lets
+// http.ResponseController reach it too.
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, errors.New("planque: the response can't be hijacked")
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

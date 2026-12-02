@@ -21,6 +21,9 @@
 #     TCP 443 to the VPC endpoints' group, nothing else, and takes nothing;
 #   - the proxy's group takes 3128 from the pay tasks' group only and sends
 #     TCP 443 only; the proxy has a public address (no NAT gateway);
+#   - the endpoints' group takes 443 from both groups: private DNS sends the
+#     whole VPC's ECR and Logs calls to the endpoints, so the proxy pulls its
+#     own image and writes its logs through them too;
 #   - VPC endpoints for what Fargate itself needs on the task's network:
 #     ECR (api, dkr), CloudWatch Logs, Secrets Manager, and S3 for ECR's
 #     image layers (gateway; its policy reads ECR's layer bucket only). The
@@ -182,7 +185,7 @@ group() {
 groups() {
   SG_T=$(tagged security-group "$P-task") SG_X=$(tagged security-group "$P-proxy") SG_E=$(tagged security-group "$P-endpoints")
   if [[ -n "$SG_T" && -n "$SG_X" && -n "$SG_E" ]]; then have "security groups (rules reset to the listed ones)"; fi
-  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks"; then return 0; fi
+  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks and the proxy"; then return 0; fi
   group SG_T "$P-task" "planque-pay task"
   group SG_X "$P-proxy" "planque-pay proxy"
   group SG_E "$P-endpoints" "planque-pay VPC endpoints"
@@ -195,7 +198,7 @@ groups() {
   aws ec2 authorize-security-group-egress --group-id "$SG_X" \
     --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]" >/dev/null
   aws ec2 authorize-security-group-ingress --group-id "$SG_E" \
-    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T}]" >/dev/null
+    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T},{GroupId=$SG_X}]" >/dev/null
 }
 
 ENDPOINTS=(ecr.api ecr.dkr logs secretsmanager)
@@ -292,7 +295,7 @@ firewall() {
   group=$(aws route53resolver list-firewall-rule-groups --query "FirewallRuleGroups[?Name=='$P'].Id|[0]" 2>/dev/null || true)
   [[ "$allow" == None ]] && allow=""; [[ "$block" == None ]] && block=""; [[ "$group" == None ]] && group=""
   if [[ -n "$group" ]]; then have "DNS Firewall rule group $P (its allow list replaced with: $names)"; fi
-  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names; NXDOMAIN for everything else"; then return 0; fi
+  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names (and the names they redirect to); NXDOMAIN for everything else"; then return 0; fi
   [[ -n "$allow" ]] || allow=$(aws route53resolver create-firewall-domain-list --name "$P-allow" --creator-request-id "$P-allow-$(date +%s)" --query FirewallDomainList.Id)
   # shellcheck disable=SC2086
   aws route53resolver update-firewall-domains --firewall-domain-list-id "$allow" --operation REPLACE --domains $names >/dev/null
@@ -303,10 +306,16 @@ firewall() {
   if [[ -z "$group" ]]; then
     group=$(aws route53resolver create-firewall-rule-group --name "$P" --creator-request-id "$P-$(date +%s)" --query FirewallRuleGroup.Id)
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
-      --priority 100 --action ALLOW --name allow --creator-request-id "$P-r1-$(date +%s)" >/dev/null
+      --priority 100 --action ALLOW --name allow --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN \
+      --creator-request-id "$P-r1-$(date +%s)" >/dev/null
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$block" \
       --priority 200 --action BLOCK --block-response NXDOMAIN --name everything-else --creator-request-id "$P-r2-$(date +%s)" >/dev/null
   fi
+  # An allowed name's CNAME chain (the layer bucket's s3-r-w, Stripe's and the
+  # sites' CDNs) is resolved under that name's allow; anything not reached
+  # through an allowed name still hits the block rule.
+  aws route53resolver update-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
+    --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN >/dev/null
   local assoc; assoc=$(aws route53resolver list-firewall-rule-group-associations --vpc-id "$VPC" --firewall-rule-group-id "$group" \
     --query 'FirewallRuleGroupAssociations[0].Id' 2>/dev/null || true)
   if [[ -z "$assoc" || "$assoc" == None ]]; then

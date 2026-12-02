@@ -234,6 +234,34 @@ type Server struct {
 	// (the default), the hosted browser reads, fills and clicks, but pays
 	// nothing: browse_pay is neither offered nor run.
 	BrowserPay bool
+	// Picker is Google's picker on the page where the owner picks the files
+	// an app that reaches only picked files may use (appconfig.Picked):
+	// PLANQUE_GOOGLE_PICKER_KEY, a browser key restricted to the Picker API
+	// and planque's origin, and PLANQUE_GOOGLE_PROJECT_NUMBER, the project
+	// the app's client is in. Unset, such an app's sign-in is refused, its
+	// token revoked: nothing is kept that no pick could narrow.
+	Picker PickerConfig
+	// PickedFiles turns picked files on (PLANQUE_PICKED_FILES on): a new
+	// grant for an app that reaches only picked files (Google Sheets) asks for
+	// them, with the pick after the sign-in. Off (the default), it's approved
+	// as the app was before (appconfig.BeforePicks), with no pick, so neither
+	// the picker's settings nor an app with the pick are needed yet. A grant
+	// keeps what it was approved with, whichever way the switch turns after.
+	PickedFiles bool
+	// KIFFSwitches makes planque follow KIFF's operator switches
+	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
+	// while KIFF's hosted_browser switch reads on. Off (the default), they
+	// aren't read: turned on once the KIFF it calls serves them.
+	KIFFSwitches bool
+	switches     switchRead
+	// QontoTenants are the only accounts Qonto is available to, the owner's:
+	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
+	// connect it, and no call is sent on a Qonto connection it already has
+	// (qontoUnavailable).
+	QontoTenants map[string]bool
+	// QontoAllAccounts lifts that (PLANQUE_QONTO_ALL_ACCOUNTS on): Qonto for
+	// every account. Never set without the owner's yes.
+	QontoAllAccounts bool
 	// BrowserPaySites are the only shops the hosted browser pays at
 	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
 	// each a host with its subdomains. Empty, it pays nowhere, even with
@@ -319,6 +347,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /agent", s.agentInfo)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true}
+		// The commit live (build_commit.go): a deploy and a rollback are read back by it.
+		if c := buildCommit(); c != "" {
+			out["commit"] = c
+		}
+		// The connection contract this binary runs (contract_version.go).
+		if v := contractVersion(); v != "" {
+			out["contract"] = v
+		}
 		if state, _ := s.workerState(r.Context()); state != "" {
 			out["browser"] = state
 			// Which code the worker runs, as its build says: a read-back after
@@ -347,6 +383,7 @@ func (s *Server) Handler() http.Handler {
 	// The one-time clean-up of stored answers alone, for a schedule more
 	// frequent than the sweep's while it runs (sweep.go).
 	mux.HandleFunc("POST /v1/sweep/answers", s.sweepAnswersOnce)
+	mux.HandleFunc("POST /v1/sweep/cards", s.sweepCardsSoon)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/enrolment", s.enrol)
 	// The owner's own Chrome (chrome.go): paired by the phone, the extension's
 	// own routes unauthenticated, each step of pairing proving itself.
@@ -416,6 +453,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signed(s.declineHand))
 	mux.HandleFunc("GET /browser/view/{token}", s.browserView)
@@ -442,6 +480,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/account-deletions/finish", s.finishDeletion)
 	mux.HandleFunc("POST /v1/account-deletions/status", s.deletionStatus)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
+	mux.HandleFunc("GET /oauth/pick", s.pickPage)
+	mux.HandleFunc("POST /oauth/pick/config", s.pickConfig)
+	mux.HandleFunc("POST /oauth/pick", s.pickPost)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picking", s.signed(s.askPicking))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/picked", s.signed(s.setPicked))
 	mux.HandleFunc("GET /connectors/callback", s.connectorCallback)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/channels", s.signedSafe(s.listChannels))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/triggers/types", s.triggerType)
@@ -454,7 +497,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /telegram/{hook}", s.telegramWebhook)
 	mux.HandleFunc("GET /oauth/client-metadata.json", s.clientMetadata)
 	mux.HandleFunc("POST /mcp/{tenant}/{id}", s.relay)
-	return mux
+	return s.accessLog(mux)
 }
 
 // clientMetadata is the same document whose URL is sent as client_id when

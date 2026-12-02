@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Kjo pamje hyrjeje ka përfunduar. Hapeni përsëri nga telefoni nëse duhet.",
 		ViewNoBrowser:         "Shfletuesi i kësaj instalimi nuk mund të mbajë një pamje hyrjeje.",
 		ViewBrowserEnded:      "Shfletuesi pas kësaj pamjeje ka përfunduar. Hapeni përsëri nga telefoni; nuk u ruajt asgjë.",
+
+		PickTitle:       "Zgjidhni skedarë",
+		PickTitleF:      "Zgjidhni skedarë në %s",
+		PickNoteF:       "Zgjidhni skedarët që ky taf mund të përdorë, deri në %d. Ai arrin vetëm te këta: asgjë tjetër në llogarinë tuaj. I konfirmoni në tafs.",
+		PickNone:        "Nuk u zgjodh asnjë skedar. Zgjidhni të paktën një.",
+		PickTooManyF:    "Janë shumë: zgjidhni deri në %d.",
+		PickNotOpened:   "Një nga skedarët e zgjedhur nuk u hap dot për këtë lidhje. Zgjidhni përsëri: asgjë nuk u ruajt.",
+		PickUnknown:     "Ky link zgjedhjeje është i panjohur, ka skaduar ose është përdorur tashmë. Filloni përsëri nga tafs.",
+		PickUnavailable: "Skedarët nuk mund të zgjidhen tani. Asgjë nuk u dha.",
+		PickedChange:    "U zgjodhën. Kthehuni te tafs për të konfirmuar ndryshimin: deri atëherë asgjë nuk ndryshon.",
 	}
 	approvals["sq"] = Approval{
 		ThisTaf:             "këtë taf",

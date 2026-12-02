@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "See sisselogimise vaade on lõppenud. Vajadusel ava see telefonist uuesti.",
 		ViewNoBrowser:         "Selle paigalduse brauser ei saa sisselogimise vaadet hoida.",
 		ViewBrowserEnded:      "Selle vaate taga olnud brauser on lõppenud. Ava see telefonist uuesti; midagi ei säilitatud.",
+
+		PickTitle:       "Vali failid",
+		PickTitleF:      "Vali failid teenuses %s",
+		PickNoteF:       "Vali failid, mida see taf tohib kasutada, kuni %d. See jõuab ainult nendeni: mitte millegi muuni sinu kontol. Kinnitad need tafsis.",
+		PickNone:        "Ühtegi faili ei valitud. Vali vähemalt üks.",
+		PickTooManyF:    "Neid on liiga palju: vali kuni %d.",
+		PickNotOpened:   "Üht valitud faili ei saanud selle ühenduse jaoks avada. Vali uuesti: midagi ei jäetud alles.",
+		PickUnknown:     "See valimise link on tundmatu, aegunud või juba kasutatud. Alusta uuesti tafsist.",
+		PickUnavailable: "Faile ei saa praegu valida. Midagi ei antud.",
+		PickedChange:    "Valitud. Mine tagasi tafsi, et muudatus kinnitada: seni ei muutu midagi.",
 	}
 	approvals["et"] = Approval{
 		ThisTaf:             "seda tafi",

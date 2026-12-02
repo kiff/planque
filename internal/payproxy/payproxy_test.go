@@ -86,3 +86,42 @@ func TestSitesBySource(t *testing.T) {
 		t.Errorf("a stopped task's address: %v", err)
 	}
 }
+
+// claimingPlanque answers a task's sites as planque does: none until the task
+// has claimed its assignment, then its case's shop.
+type claimingPlanque struct {
+	claimed bool
+	asked   int
+}
+
+func (f *claimingPlanque) Sites(context.Context, string, string) ([]string, error) {
+	f.asked++
+	if !f.claimed {
+		return nil, nil
+	}
+	return []string{"shop.example"}, nil
+}
+
+// A task's first connection is its claim, before which planque names no shop
+// for it: that answer isn't kept, so the shop is there on the next connection
+// once the claim is (30 Nov, a test purchase: the empty answer was kept, and
+// the shop was refused half a second after the claim). Once named, the shop
+// is kept for cacheFor, as before.
+func TestSitesBeforeTheClaimAreAskedAgain(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	pl := &claimingPlanque{}
+	s := &Sites{ECS: &fakeECS{tasks: twoTasks}, Cluster: "pay", Planque: pl, Always: []string{"planque.example", "api.stripe.com"}, Now: func() time.Time { return now }}
+	ctx := context.Background()
+	task := netip.MustParseAddr("10.0.1.5")
+	if got, err := s.For(ctx, task); err != nil || !reflect.DeepEqual(got, []string{"planque.example", "api.stripe.com"}) {
+		t.Fatalf("before the claim: %v %v", got, err)
+	}
+	pl.claimed = true
+	if got, err := s.For(ctx, task); err != nil || !reflect.DeepEqual(got, []string{"planque.example", "api.stripe.com", "shop.example"}) {
+		t.Fatalf("after the claim, the shop: %v %v", got, err)
+	}
+	asked := pl.asked
+	if _, err := s.For(ctx, task); err != nil || pl.asked != asked {
+		t.Errorf("a named shop is asked again within cacheFor: %d → %d", asked, pl.asked)
+	}
+}
