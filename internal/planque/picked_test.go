@@ -430,12 +430,12 @@ func TestChangingThePickedSheetsTakesTheOwnersSignature(t *testing.T) {
 // Titles are one short line, with no control or direction characters.
 func TestAPickedTitleIsMadeSafeToShow(t *testing.T) {
 	for in, want := range map[string]string{
-		"Orders 2026":            "Orders 2026",
-		"a\nb\tc":                "a b c",
-		"\u202eevil\u2066x​":     "evilx",
-		"  spaced   out  ":       "spaced out",
-		"\x00\x07":               "",
-		strings.Repeat("é", 250): strings.Repeat("é", 200),
+		"Orders 2026":             "Orders 2026",
+		"a\nb\tc":                 "a b c",
+		"\u202eevil\u2066x\u200b": "evilx",
+		"  spaced   out  ":        "spaced out",
+		"\x00\x07":                "",
+		strings.Repeat("é", 250):  strings.Repeat("é", 200),
 	} {
 		if got := pickedTitle(in); got != want {
 			t.Errorf("pickedTitle(%q) = %q, want %q", in, got, want)
