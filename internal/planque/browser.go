@@ -585,6 +585,10 @@ type checkoutRecord struct {
 	// UnknownAt is when a pay click on this checkout ended unknown: the
 	// order may have been placed, so this checkout is never paid again.
 	UnknownAt time.Time `json:"unknown_at,omitzero"`
+	// ArmedFor is the case whose pay armed it (leaseKey: case, version and
+	// holder), "" for a direct pay: only that case's pay, once known to have
+	// clicked nothing, clears UnknownAt (unarm).
+	ArmedFor string `json:"armed_for,omitempty"`
 	// Described is each pay op's signed describe of this read
 	// (checkout_describe.go): the total the owner approved.
 	Described map[string]describedPay `json:"described,omitempty"`
@@ -738,6 +742,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// no Chrome step, so no URL to check.
 	if tool.Tool == browseHandResult {
 		return s.browseHandResult(ctx, g, a)
+	}
+	// KIFF's operators can pause the hosted browser without a deploy
+	// (switches.go): nothing opens while its switch reads off, or can't be
+	// read. The owner's Chrome isn't the hosted browser.
+	if !chromeGrant(g) && s.hostedPaused(ctx, g.Tenant) {
+		return OpNotSent, browserRefusal(CodeBrowserPaused, "planque's hosted browser is paused for now: nothing was opened", false)
 	}
 	sites := []string(nil)
 	if g.Request.Browser != nil {
@@ -997,8 +1007,8 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // pay on the same checkout (browsePay) is refused, and a new read doesn't
 // clear it (browseCheckout). A lost condition means another pay armed it
 // first: this one clicks nothing. A record that can't be written fails closed.
-func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64) (any, bool) {
-	rec.UnknownAt = s.now().UTC()
+func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, armedFor string) (any, bool) {
+	rec.UnknownAt, rec.ArmedFor = s.now().UTC(), armedFor
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: s.now().Add(unknownKept).Unix()}
 	switch err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); {
 	case err == nil:
@@ -1213,7 +1223,33 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 	return OpDone, browserAnswer(answer)
 }
 
-// chromeSess says sess is the owner's Chrome's, which keeps its own files.
+// payDescribed says the pay runs on a read planque described for it. A plain
+// pay's describe is kept under its own op. A case's pay runs under KIFF's op
+// for the case, its lease holder's with ":pay" (KIFF's purchase.PayOp), and
+// the holder is the invocation the gateway described the pay under: so its
+// describe is the one kept under the holder, for exactly that permit's op,
+// unexpired, of exactly the case's total (30 Nov, a test purchase: every held
+// then approved purchase was refused here, its describe looked up under
+// "<holder>:pay"). The lease is inside the permit's arguments, so KIFF signed
+// the holder. A read since replaces the record and its describes, and
+// purchasePay holds the case's checkout to the read field by field.
+func (s *Server) payDescribed(rec checkoutRecord, p permit.Permit, a browserArgs) bool {
+	if a.Purchase == nil {
+		_, ok := rec.Described[p.Op]
+		return ok
+	}
+	holder, amount := a.Purchase.Lease.Holder, a.Purchase.Lease.Amount
+	if holder == "" || amount <= 0 || p.Op != holder+payOpSuffix {
+		return false
+	}
+	d, ok := rec.Described[holder]
+	return ok && s.now().Before(d.Expires) && d.TotalMinor == amount
+}
+
+// payOpSuffix ends a case pay's op: KIFF's purchase.PayOp(holder).
+const payOpSuffix = ":pay"
+
+// chromeSess says sess is the owner's Chrome's, which keeps its own files.// chromeSess says sess is the owner's Chrome's, which keeps its own files.
 func chromeSess(sess browser.Session) bool {
 	_, ok := sess.(*chromeSession)
 	return ok
@@ -1243,11 +1279,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// replaced) clicks nothing. A checkout marked unknown is never described,
 	// and is refused as unknown below. The amount it clicks on is the one KIFF's
 	// permit pins as approved (approvedTotal).
-	if _, ok := rec.Described[p.Op]; !ok && rec.UnknownAt.IsZero() {
-		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
-	}
 	if a.Purchase != nil {
-		return s.purchasePay(ctx, g, p, a, rec, ver)
+		return s.casePay(ctx, g, p, a, rec, ver)
+	}
+	if !s.payDescribed(rec, p, a) && rec.UnknownAt.IsZero() {
+		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay wasn't described on the checkout as it was last read (read again since?): nothing was paid", false)
 	}
 	// A pay runs only on its owner's approval, whatever a Card's room: KIFF
 	// holds every browse_pay call (its profile's ask_each_call), and a
@@ -1335,7 +1371,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, ""); !ok {
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})

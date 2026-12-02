@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -454,8 +455,20 @@ type Grant struct {
 	// there, and no call opens the site again in the hosted browser. A site's
 	// own recorded permission is what clears one (not yet: none clears now).
 	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
-	Audience       string        `json:"audience"`
-	Reason         string        `json:"reason,omitempty"`
+	// Picked are the files an app that reaches only picked files may act on
+	// (appconfig.Picked): those the owner picked in the vendor's picker and
+	// the approving device signed. Every call names one, or it isn't sent.
+	Picked []PickedFile `json:"picked,omitempty"`
+	// Picking is a pick under way: the files the picker page sent, waiting
+	// for the approving device to sign them, and the one-time key the page
+	// sends them with (its SHA-256, by PickBy).
+	Picking *Picking `json:"picking,omitempty"`
+	// SignInsAfter is when the owner last cancelled a sign-in (cancelSignIn):
+	// a sign-in link issued before it is refused when the vendor sends the
+	// owner back, so a page finished after Cancel connects nothing.
+	SignInsAfter time.Time `json:"sign_ins_after,omitzero"`
+	Audience     string    `json:"audience"`
+	Reason       string    `json:"reason,omitempty"`
 	// Paused: a tool the owner approved changed at the vendor; nothing is
 	// sent on the grant until the owner approves the tools again.
 	Paused *Pause `json:"paused,omitempty"`
@@ -491,6 +504,9 @@ type Grant struct {
 	// dueAt is the deadline g's index entry was written for, when g was
 	// loaded or last saved; zero when unknown or none.
 	dueAt time.Time
+	// stage is what g's last load or save wrote (stageOf), so a save that
+	// moves it logs one "grant step" line; not stored.
+	stage string
 	// keptFor is how many other live grants kept this one's sign-in when it
 	// was disconnected; not stored.
 	keptFor int
@@ -642,7 +658,35 @@ func (s *Server) loadGrant(ctx context.Context, tenant, id string) (*Grant, erro
 	}
 	g.ver = it.Ver
 	g.dueAt = g.deadline()
+	g.stage = stageOf(&g)
 	return &g, nil
+}
+
+// stageOf is a grant's step for its log line: its status, and a new sign-in
+// under way beside a connected one (approved, then back from the vendor).
+func stageOf(g *Grant) string {
+	switch {
+	case g.Renewal == nil:
+		return g.Status
+	case g.Renewal.ConfirmHash != "":
+		return g.Status + "+renewal_signed_in"
+	default:
+		return g.Status + "+renewal_approved"
+	}
+}
+
+// logStage writes one line when a save moved g's step: approved (a sign-in
+// link made), signed_in (a vendor's sign-in came back and its token is
+// held), connected (the phone confirmed), and every other move, whichever
+// path made it. Ids and status names only: never a token, code or account.
+func (s *Server) logStage(ctx context.Context, g *Grant) {
+	now := stageOf(g)
+	if now == g.stage {
+		return
+	}
+	s.log().InfoContext(ctx, "grant step", slog.String("grant", g.ID), slog.String("from", g.stage), slog.String("to", now),
+		slog.String("server", hostOf(g.Request.Server)))
+	g.stage = now
 }
 
 // saveGrant writes g if nobody changed it since it was loaded. A deadline g
@@ -669,6 +713,7 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 		return err
 	}
 	g.ver++
+	s.logStage(ctx, g)
 	if err := s.keepLive(ctx, g); err != nil {
 		return err
 	}
@@ -846,4 +891,22 @@ type RefusedSite struct {
 	Site string    `json:"site"`
 	At   time.Time `json:"at"`
 	Why  string    `json:"why"`
+}
+
+// PickedFile is one file the owner picked: its id at the vendor, and its
+// title as the vendor reads it to planque, never as the page said it.
+type PickedFile struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// Picking is a pick of files under way, for a new sign-in or a change.
+type Picking struct {
+	KeyHash string       `json:"key_hash,omitempty"`
+	By      time.Time    `json:"by"`
+	Files   []PickedFile `json:"files,omitempty"`
+	// Change: the grant is already connected and the pick replaces its
+	// files once signed; else it is the sign-in's own pick, signed with the
+	// confirm.
+	Change bool `json:"change,omitempty"`
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -212,10 +213,46 @@ func TestTheSweepCancelsCardsPastTheirCaseAndCardsWithNoRecord(t *testing.T) {
 	if f.status("ic_stray") != "canceled" || f.status(running.ID) != "active" {
 		t.Fatalf("stray %s, running %s", f.status("ic_stray"), f.status(running.ID))
 	}
-	// After its case ends, the running card goes too.
-	e.s.Now = func() time.Time { return time.Now().Add(11 * time.Minute) }
-	if n, err := e.s.sweepCards(ctx); err != nil || n != 1 || f.status(running.ID) != "canceled" {
-		t.Fatalf("after the case: swept %d, %v, status %s", n, err, f.status(running.ID))
+	// After its case ends, the running card goes too, on the cards' own
+	// sweep (every 5 minutes), and its records say why. Only the schedule's
+	// own event runs it: a request to the URL, or one naming the schedule's
+	// host in a header, gets a 404 and sends nothing to Stripe.
+	at := time.Now().Add(11 * time.Minute)
+	e.s.Now = func() time.Time { return at }
+	calls := func() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.calls) }
+	before := calls()
+	if st, _ := e.do("POST", "/v1/sweep/cards", nil, nil, ""); st != 404 || calls() != before {
+		t.Fatalf("a request to the URL: %d, Stripe calls %d → %d", st, before, calls())
+	}
+	sweepEvent := func(domain string, headers map[string]string) lambda.Event {
+		var ev lambda.Event
+		ev.RawPath, ev.Headers = "/v1/sweep/cards", headers
+		ev.RequestContext.DomainName = domain
+		ev.RequestContext.HTTP.Method = "POST"
+		return ev
+	}
+	if res, err := lambda.Serve(ctx, e.s.Handler(), sweepEvent("planque.example", map[string]string{"host": lambda.ScheduleDomain})); err != nil || res.StatusCode != 404 || calls() != before {
+		t.Fatalf("a URL request naming the schedule's host: %d %v, Stripe calls %d → %d", res.StatusCode, err, before, calls())
+	}
+	res, err := lambda.Serve(ctx, e.s.Handler(), sweepEvent(lambda.ScheduleDomain, nil))
+	if err != nil || res.StatusCode != 200 || !strings.Contains(res.Body, `"canceled":1`) || f.status(running.ID) != "canceled" {
+		t.Fatalf("the schedule's event: %d %s %v, status %s", res.StatusCode, res.Body, err, f.status(running.ID))
+	}
+	// Another run within the floor is skipped, with nothing sent; after it, it runs.
+	before = calls()
+	if res, _ := lambda.Serve(ctx, e.s.Handler(), sweepEvent(lambda.ScheduleDomain, nil)); res.StatusCode != 200 || !strings.Contains(res.Body, `"skipped":true`) || calls() != before {
+		t.Fatalf("again within a minute: %d %s, Stripe calls %d → %d", res.StatusCode, res.Body, before, calls())
+	}
+	at = at.Add(cardsSweepFloor)
+	if res, _ := lambda.Serve(ctx, e.s.Handler(), sweepEvent(lambda.ScheduleDomain, nil)); res.StatusCode != 200 || !strings.Contains(res.Body, `"canceled":0`) || calls() == before {
+		t.Fatalf("after the floor: %d %s, Stripe calls %d → %d", res.StatusCode, res.Body, before, calls())
+	}
+	var rec issuedCard
+	if _, err := getDoc(ctx, e.kv, pkIssuing, skIssuedCard(running.ID), &rec); err != nil || rec.Ended != cardEndedWindow || rec.EndedAt.IsZero() {
+		t.Fatalf("its record: %+v, %v", rec, err)
+	}
+	if n, err := e.s.sweepCards(ctx); err != nil || n != 0 {
+		t.Fatalf("swept again: %d, %v", n, err)
 	}
 }
 

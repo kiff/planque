@@ -154,6 +154,10 @@ func (s *Server) startHandView(w http.ResponseWriter, r *http.Request, sr signed
 		writeErr(w, status, why)
 		return
 	}
+	if s.hostedPaused(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no view was opened", "code": CodeBrowserPaused})
+		return
+	}
 	token := rand.Text()
 	var cur signInRecord
 	it, err := getDoc(r.Context(), s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur)
