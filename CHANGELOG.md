@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The tafs Chrome extension 0.2.29 can pair.** Its packed manifest's hash is listed in `deploy/chrome-builds.txt`, beside the earlier releases. 0.2.29 asks no `notifications` and sends no push subscription: a Chrome on it has none, and is woken by its alarm.
+
 - **planque's sweeps run only on the schedule's own event.** `POST /v1/sweep` and `POST /v1/sweep/answers` read every grant and list every active purchase card at Stripe. A request to the function URL now gets a 404 that does nothing, as `POST /v1/sweep/cards` already does. The hourly schedule (`deploy/aws.sh`) runs them as before.
 - **The owner's Cancel on a sign-in ends it at planque.** Cancel in the app only stopped the phone waiting; planque's sign-in link stayed live for its 60 minutes, so a vendor page finished after Cancel (a consent the vendor remembered skips its Allow) handed planque a token the owner had given up on. `POST …/grants/{id}/sign-in/cancel`, signed with the device key as a disconnect is, refuses every link issued before it, sends a grant waiting for its sign-in back to `pending`, revokes a sign-in nobody confirmed, and drops a connected grant's new sign-in; a connection that works is never cut. One log line marks it. The apps call it on Cancel.
 - **Every request and every grant step is logged, with nothing secret in a line.** planque's Lambda logged no request at all, and a grant's sign-in coming back logged nothing, so a vendor authorization could finish with no trace between `grant requested` and what followed. Now:
