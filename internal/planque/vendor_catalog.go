@@ -56,6 +56,11 @@ func (s *Server) entryOffered(tenant string, e CatalogEntry) bool {
 	if e.Withdrawn {
 		return false
 	}
+	// A published entry on Qonto's domain (by key, by its server, or a
+	// registered app's) is Qonto: offered only where Qonto is available.
+	if s.entryIsQonto(e) && s.qontoUnavailable(tenant) {
+		return false
+	}
 	return !(e.TestOnly || s.Applications[e.Application].TestOnly) || s.ManagedTestTenants[tenant]
 }
 
@@ -336,7 +341,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	// Qonto: planque's own entry, a direct sign-in to Qonto's MCP server
 	// with reviewed scopes (qonto.go), listed on the first page.
-	if r.URL.Query().Get("cursor") == "" && (q == "" || strings.Contains(strings.ToLower(qontoVendor), q)) {
+	if r.URL.Query().Get("cursor") == "" && !s.qontoUnavailable(tenant) && (q == "" || strings.Contains(strings.ToLower(qontoVendor), q)) {
 		v := catalogEntryView{Entry: QontoEntry, Vendor: qontoVendor, Title: qontoVendor, Icon: qontoIcon, How: "oauth", State: "available"}
 		if state, ok := states[QontoEntry]; ok {
 			v.State, v.Grant = state.State, state.Grant
@@ -471,6 +476,10 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == QontoEntry {
+		if s.qontoUnavailable(r.PathValue("tenant")) {
+			writeQontoUnavailable(w)
+			return
+		}
 		// A direct sign-in to Qonto's MCP server, connected first: its tools
 		// are chosen from what the server lists.
 		s.requestGrantFrom(w, r, &CatalogEntry{ID: QontoEntry, Vendor: qontoVendor, Title: qontoVendor, Server: qontoServer, Tools: []ToolRequest{}})
@@ -485,6 +494,10 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry, ok := s.catalogEntries()[id]
+	if ok && s.entryIsQonto(entry) && s.qontoUnavailable(r.PathValue("tenant")) {
+		writeQontoUnavailable(w)
+		return
+	}
 	if ok && !s.entryOffered(r.PathValue("tenant"), entry) {
 		ok = false
 	}

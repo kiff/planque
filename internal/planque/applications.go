@@ -43,6 +43,13 @@ func (s *Server) applicationRequest(ctx context.Context, tenant, grant, id strin
 		return nil, nil, errors.New("registered app configuration could not be copied")
 	}
 	app = frozen
+	// Until picked files are switched on, an app that reaches only picked
+	// files is approved as it was before them: its earlier sign-in, no pick.
+	// The approval freezes whichever it was, so the switch changes new grants
+	// only, never one already approved.
+	if !s.PickedFiles {
+		app = app.BeforePicks()
+	}
 	var api *APIRequest
 	if app.Kind == appconfig.REST {
 		snapshot := app.Snapshot

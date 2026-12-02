@@ -82,6 +82,11 @@ func Serve(ctx context.Context, h http.Handler, e Event) (Response, error) {
 	if arn := e.RequestContext.Authorizer.IAM.UserARN; arn != "" {
 		ctx = context.WithValue(ctx, iamCallerKey{}, arn)
 	}
+	// The schedule's own event, invoked directly (deploy/aws.sh): a function
+	// URL request never carries this domain, since AWS sets it to the URL's.
+	if e.RequestContext.DomainName == ScheduleDomain {
+		ctx = context.WithValue(ctx, scheduledKey{}, true)
+	}
 	req, err := http.NewRequestWithContext(ctx, e.RequestContext.HTTP.Method, u, bytes.NewReader(body))
 	if err != nil {
 		return Response{}, err
@@ -204,6 +209,20 @@ func post(hc *http.Client, u string, b []byte) {
 }
 
 type iamCallerKey struct{}
+
+type scheduledKey struct{}
+
+// ScheduleDomain is the domain the schedule's events name (deploy/aws.sh):
+// only an event invoked directly, by a caller AWS let invoke the function,
+// can carry it.
+const ScheduleDomain = "schedule.internal"
+
+// Scheduled says the request is the schedule's own event, invoked directly;
+// false for any function URL request and any local run.
+func Scheduled(ctx context.Context) bool {
+	v, _ := ctx.Value(scheduledKey{}).(bool)
+	return v
+}
 
 // IAMCaller is the IAM ARN that signed the request, when it came through a
 // function URL with AWS_IAM auth; "" otherwise (a public URL, a local run).
