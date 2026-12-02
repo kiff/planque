@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: The image build's check (deploy/planque-images/verify.py)
+        run: cd deploy/planque-images && python3 -W error -m unittest verify_test.py
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
@@ -266,3 +268,46 @@ jobs:
             exit 1
           fi
           echo "every part this push changed is live"
+  images:
+    needs: test
+    # The browser worker's and the pay task's images, built natively for arm64 on AWS (deploy/planque-images/aws.sh)
+    # when this push changes either part. It builds and pushes them, and deploys nothing: the press takes them by
+    # digest (deploy/browserworker/aws.sh, deploy/pay/aws.sh). On once the project exists: the repository variable
+    # PLANQUE_IMAGES=on and the secret AWS_IMAGES_ROLE (planque-images-start: only this repository's main branch may
+    # assume it, and it may only start that one project). A weekly rebuild takes Chromium's security releases
+    # (images.yml).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Does this push change the worker or the pay task?
+        id: parts
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=$BEFORE
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
+          parts=$(bash tools/parts.sh "$base" HEAD | awk '{print $1}')
+          if grep -qxE 'worker|pay' <<<"$parts"; then echo "build=yes" >> "$GITHUB_OUTPUT"; else echo "no image to build"; fi
+      - if: steps.parts.outputs.build == 'yes'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          # The account id stays out of this public repository.
+          role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+      - if: steps.parts.outputs.build == 'yes'
+        name: Start the build of this commit's images
+        run: |
+          aws codebuild start-build --project-name planque-images \
+            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text
