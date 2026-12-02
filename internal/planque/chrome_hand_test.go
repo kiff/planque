@@ -16,7 +16,7 @@ func TestAHandOversWordsArePlainTextOfOneTo280Characters(t *testing.T) {
 			t.Errorf("%q: %s", ok, why)
 		}
 	}
-	for _, bad := range []string{"", strings.Repeat("a", 281), "Pay\nnow", "tab\there", "Done ‮enoD", "a⁦b⁩", "‏text", "x y", string([]byte{0xff})} {
+	for _, bad := range []string{"", strings.Repeat("a", 281), "Pay\nnow", "tab\there", "Done \u202eenoD", "a\u2066b\u2069", "‏text", "x y", string([]byte{0xff})} {
 		if handWordsRefusal(bad) == "" {
 			t.Errorf("%q was taken", bad)
 		}
