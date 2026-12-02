@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Ovaj prikaz prijave je završen. Ponovo ga otvorite sa telefona ako treba.",
 		ViewNoBrowser:         "Pregledač ove instalacije ne može da drži prikaz prijave.",
 		ViewBrowserEnded:      "Pregledač iza ovog prikaza je završio. Ponovo ga otvorite sa telefona; ništa nije sačuvano.",
+
+		PickTitle:       "Izaberite datoteke",
+		PickTitleF:      "Izaberite datoteke u %s",
+		PickNoteF:       "Izaberite datoteke koje ovaj taf sme da koristi, najviše %d. Dopire samo do njih: ni do čega drugog na vašem nalogu. Potvrđujete ih u tafs.",
+		PickNone:        "Nije izabrana nijedna datoteka. Izaberite bar jednu.",
+		PickTooManyF:    "To je previše: izaberite najviše %d.",
+		PickNotOpened:   "Jedna od izabranih datoteka nije mogla da se otvori za ovu vezu. Izaberite ponovo: ništa nije sačuvano.",
+		PickUnknown:     "Ovaj link za izbor nije poznat, istekao je ili je već iskorišćen. Počnite ponovo iz tafs.",
+		PickUnavailable: "Datoteke trenutno ne mogu da se biraju. Ništa nije dodeljeno.",
+		PickedChange:    "Izabrano. Vratite se u tafs da potvrdite promenu: do tada se ništa ne menja.",
 	}
 	approvals["sr"] = Approval{
 		ThisTaf:             "ovaj taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Predaj vam korak na stranici",
 		TitleHandResult:     "Pročitaj vaš odgovor na predati korak",
 		BrowserFills:        "popunjava obrasce i klika, samo u okviru Carda tafa; nikada plaćanje, lozinku, broj kartice ili kod",
+		TitleFind:           "Pronađi na stranici",
+		TitleView:           "Sortiraj, filtriraj i listaj spiskove",
+		BrowserViews:        "sortira, filtrira i lista spiskove na ovim sajtovima; nikada se ne prijavljuje, ne kupuje i ne šalje ono što ste upisali",
 		BrowserPaysF:        "plaća porudžbinu samo u %s, sa ukupnim iznosom pročitanim sa stranice, svaki put zadržano za vaše odobrenje",
 		BrowserTail:         "\nKad sajt traži prijavu, prijavljujete se sami, na telefonu; taf nikada ne vidi lozinku, broj kartice, kod ni kolačić. Svaki poziv se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Vezu možete prekinuti u bilo kom trenutku, čime se brišu sačuvane prijave.",
 		TelegramHookF:       "Njegovim davanjem webhook bota se usmerava na planque i zamenjuje onaj koji je bot imao: poruke koje ljudi šalju botu u privatnom čatu i grupne poruke koje ga pominju idu na %s čim stignu. Ostale poruke se odbacuju.",

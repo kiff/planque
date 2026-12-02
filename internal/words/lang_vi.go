@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Màn hình đăng nhập này đã kết thúc. Hãy mở lại từ điện thoại của bạn nếu cần.",
 		ViewNoBrowser:         "Trình duyệt của bản cài đặt này không thể giữ một màn hình đăng nhập.",
 		ViewBrowserEnded:      "Trình duyệt phía sau màn hình này đã kết thúc. Hãy mở lại từ điện thoại của bạn; không có gì được lưu.",
+
+		PickTitle:       "Chọn tệp",
+		PickTitleF:      "Chọn tệp trong %s",
+		PickNoteF:       "Chọn các tệp mà taf này được dùng, tối đa %d. Nó chỉ chạm tới các tệp đó: không gì khác trong tài khoản của bạn. Bạn xác nhận chúng trong tafs.",
+		PickNone:        "Chưa chọn tệp nào. Hãy chọn ít nhất một tệp.",
+		PickTooManyF:    "Nhiều quá: hãy chọn tối đa %d.",
+		PickNotOpened:   "Một trong các tệp đã chọn không mở được cho kết nối này. Hãy chọn lại: không có gì được giữ.",
+		PickUnknown:     "Liên kết chọn này không xác định, đã hết hạn hoặc đã được dùng. Hãy bắt đầu lại từ tafs.",
+		PickUnavailable: "Hiện không thể chọn tệp. Không có gì được cấp.",
+		PickedChange:    "Đã chọn. Quay lại tafs để xác nhận thay đổi: không có gì thay đổi cho đến khi bạn xác nhận.",
 	}
 	approvals["vi"] = Approval{
 		ThisTaf:             "taf này",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Giao cho bạn một bước trong trang",
 		TitleHandResult:     "Đọc câu trả lời của bạn cho bước đã giao",
 		BrowserFills:        "điền biểu mẫu và nhấp, chỉ trong giới hạn Card của taf; không bao giờ thanh toán, mật khẩu, số thẻ hay mã",
+		TitleFind:           "Tìm trên một trang",
+		TitleView:           "Sắp xếp, lọc và chuyển trang danh sách",
+		BrowserViews:        "sắp xếp, lọc và chuyển trang danh sách trên các trang web này; không bao giờ đăng nhập, mua hay gửi những gì bạn đã nhập",
 		BrowserPaysF:        "thanh toán một đơn hàng chỉ bằng %s, với tổng số tiền đọc từ trang, mỗi lần đều được giữ lại chờ bạn phê duyệt",
 		BrowserTail:         "\nKhi một trang yêu cầu đăng nhập, bạn tự đăng nhập, trên điện thoại của bạn; taf không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào, việc này xóa các đăng nhập đã lưu.",
 		TelegramHookF:       "Khi đưa nó, webhook của bot được trỏ về planque, thay cho webhook bot đã có: tin nhắn mọi người gửi cho bot trong cuộc trò chuyện riêng, và tin nhắn nhóm nhắc đến bot, đi đến %s ngay khi chúng đến. Các tin nhắn khác bị bỏ.",

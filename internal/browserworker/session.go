@@ -242,6 +242,9 @@ type session struct {
 	// the request handler measures a site's pause against it, so a pause the
 	// call can't wait out is answered at once.
 	callUntil atomic.Int64
+	// tree is the structured read's isolated world, and a view act's fence
+	// (tree.go).
+	tree treeState
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -324,7 +327,14 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 			return err
 		}
 	} else if s.agent != nil {
-		// Every request is paused to be signed as it goes on (agent.go).
+		// Every request is paused to be signed as it goes on (agent.go). A
+		// service worker's requests can't be paused, so none is registered.
+		if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorkerHere}, nil); err != nil {
+			return err
+		}
+		if err := s.c.call(ctx, s.sid, "Network.setBypassServiceWorker", map[string]any{"bypass": true}, nil); err != nil {
+			return err
+		}
 		s.c.handle(s.agentOnly)
 		if err := s.c.call(ctx, s.sid, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil); err != nil {
 			return err

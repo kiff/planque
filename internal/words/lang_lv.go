@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Šis pierakstīšanās skats ir beidzies. Vajadzības gadījumā atver to vēlreiz no tālruņa.",
 		ViewNoBrowser:         "Šīs instalācijas pārlūks nevar turēt pierakstīšanās skatu.",
 		ViewBrowserEnded:      "Pārlūks aiz šī skata ir beidzis darbu. Atver to vēlreiz no tālruņa; nekas netika saglabāts.",
+
+		PickTitle:       "Izvēlies failus",
+		PickTitleF:      "Izvēlies failus pakalpojumā %s",
+		PickNoteF:       "Izvēlies failus, ko šis taf drīkst izmantot, ne vairāk kā %d. Tas sasniedz tikai tos: neko citu tavā kontā. Tu tos apstiprini tafs.",
+		PickNone:        "Neviens fails nav izvēlēts. Izvēlies vismaz vienu.",
+		PickTooManyF:    "Tas ir par daudz: izvēlies ne vairāk kā %d.",
+		PickNotOpened:   "Vienu no izvēlētajiem failiem nevarēja atvērt šim savienojumam. Izvēlies vēlreiz: nekas netika saglabāts.",
+		PickUnknown:     "Šī izvēles saite nav zināma, ir beigusies vai jau izmantota. Sāc no jauna tafs.",
+		PickUnavailable: "Pašlaik failus nevar izvēlēties. Nekas netika piešķirts.",
+		PickedChange:    "Izvēlēts. Atgriezies tafs, lai apstiprinātu izmaiņu: līdz tam nekas nemainās.",
 	}
 	approvals["lv"] = Approval{
 		ThisTaf:             "šo taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Nodot tev soli lapā",
 		TitleHandResult:     "Izlasīt tavu atbildi uz nodoto soli",
 		BrowserFills:        "aizpilda veidlapas un klikšķina, tikai taf Card robežās; nekad maksājumu, paroli, kartes numuru vai kodu",
+		TitleFind:           "Atrast lapā",
+		TitleView:           "Kārtot, filtrēt un šķirt sarakstus",
+		BrowserViews:        "kārto, filtrē un šķir sarakstu lapas šajās vietnēs; nekad nepierakstās, nepērk un nesūta to, ko ierakstīji",
 		BrowserPaysF:        "apmaksā pasūtījumu tikai valūtā %s, ar kopsummu, kas nolasīta no lapas, katru reizi aizturētu tavam apstiprinājumam",
 		BrowserTail:         "\nKad vietne prasa pierakstīšanos, tu pierakstīsies pats, tālrunī; taf nekad neredz paroli, kartes numuru, kodu vai sīkdatni. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā, un tas dzēš saglabātās pierakstīšanās.",
 		TelegramHookF:       "Dodot to, bota webhook tiek norādīts uz planque, aizstājot to, kas botam bija: ziņas, ko cilvēki sūta botam privātā tērzēšanā, un grupas ziņas, kas to piemin, nonāk pie %s, tiklīdz tās pienāk. Citas ziņas tiek atmestas.",

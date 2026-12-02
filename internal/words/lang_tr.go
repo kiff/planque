@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Bu oturum açma görünümü bitti. Gerekirse telefonunuzdan yeniden açın.",
 		ViewNoBrowser:         "Bu kurulumun tarayıcısı bir oturum açma görünümü tutamaz.",
 		ViewBrowserEnded:      "Bu görünümün arkasındaki tarayıcı sona erdi. Telefonunuzdan yeniden açın; hiçbir şey kaydedilmedi.",
+
+		PickTitle:       "Dosya seçin",
+		PickTitleF:      "%s içinde dosya seçin",
+		PickNoteF:       "Bu taf'ın kullanabileceği dosyaları seçin, en fazla %d. Yalnızca bunlara ulaşır: hesabınızdaki başka hiçbir şeye ulaşmaz. Onları tafs'ta onaylarsınız.",
+		PickNone:        "Hiç dosya seçilmedi. En az birini seçin.",
+		PickTooManyF:    "Bu çok fazla: en fazla %d seçin.",
+		PickNotOpened:   "Seçilen dosyalardan biri bu bağlantı için açılamadı. Yeniden seçin: hiçbir şey saklanmadı.",
+		PickUnknown:     "Bu seçim bağlantısı bilinmiyor, süresi dolmuş ya da zaten kullanılmış. tafs'tan yeniden başlayın.",
+		PickUnavailable: "Şu anda dosya seçilemiyor. Hiçbir şey verilmedi.",
+		PickedChange:    "Seçildi. Değişikliği onaylamak için tafs'a dönün: o zamana kadar hiçbir şey değişmez.",
 	}
 	approvals["tr"] = Approval{
 		ThisTaf:             "bu taf'ı",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Sayfadaki bir adımı size bırak",
 		TitleHandResult:     "Size bırakılan adıma yanıtınızı oku",
 		BrowserFills:        "formları doldurur ve tıklar, yalnızca taf'ın Card'ı içinde; asla bir ödeme, parola, kart numarası veya kod",
+		TitleFind:           "Bir sayfada bul",
+		TitleView:           "Listeleri sırala, filtrele ve sayfalarında gezin",
+		BrowserViews:        "bu sitelerde listeleri sıralar, filtreler ve sayfalarında gezinir; asla oturum açmaz, satın almaz ve yazdıklarınızı göndermez",
 		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur",
 		BrowserTail:         "\nBir site oturum açmayı istediğinde oturumu kendiniz açarsınız, telefonunuzda; taf asla bir parola, kart numarası, kod veya çerez görmez. Her çağrı yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, tutulan oturumları siler.",
 		TelegramHookF:       "Bunu vermek, botun webhook'unu planque'a yönlendirir ve botun sahip olduğu webhook'un yerine geçer: insanların bota özel sohbette gönderdiği mesajlar ve onu anan grup mesajları, geldikleri gibi %s adresine gider. Diğer mesajlar atılır.",

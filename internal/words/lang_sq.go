@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Kjo pamje hyrjeje ka përfunduar. Hapeni përsëri nga telefoni nëse duhet.",
 		ViewNoBrowser:         "Shfletuesi i kësaj instalimi nuk mund të mbajë një pamje hyrjeje.",
 		ViewBrowserEnded:      "Shfletuesi pas kësaj pamjeje ka përfunduar. Hapeni përsëri nga telefoni; nuk u ruajt asgjë.",
+
+		PickTitle:       "Zgjidhni skedarë",
+		PickTitleF:      "Zgjidhni skedarë në %s",
+		PickNoteF:       "Zgjidhni skedarët që ky taf mund të përdorë, deri në %d. Ai arrin vetëm te këta: asgjë tjetër në llogarinë tuaj. I konfirmoni në tafs.",
+		PickNone:        "Nuk u zgjodh asnjë skedar. Zgjidhni të paktën një.",
+		PickTooManyF:    "Janë shumë: zgjidhni deri në %d.",
+		PickNotOpened:   "Një nga skedarët e zgjedhur nuk u hap dot për këtë lidhje. Zgjidhni përsëri: asgjë nuk u ruajt.",
+		PickUnknown:     "Ky link zgjedhjeje është i panjohur, ka skaduar ose është përdorur tashmë. Filloni përsëri nga tafs.",
+		PickUnavailable: "Skedarët nuk mund të zgjidhen tani. Asgjë nuk u dha.",
+		PickedChange:    "U zgjodhën. Kthehuni te tafs për të konfirmuar ndryshimin: deri atëherë asgjë nuk ndryshon.",
 	}
 	approvals["sq"] = Approval{
 		ThisTaf:             "këtë taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "T'ju kalojë një hap në faqe",
 		TitleHandResult:     "Lexo përgjigjen tuaj për një hap të kaluar",
 		BrowserFills:        "plotësojë formularë dhe klikojë, vetëm brenda Card-it të taf-it; kurrë një pagesë, fjalëkalim, numër karte ose kod",
+		TitleFind:           "Gjej në një faqe",
+		TitleView:           "Rendit, filtro dhe shfleto lista",
+		BrowserViews:        "rendisë, filtrojë dhe shfletojë faqet e listave në këto sajte, pa hyrë, pa blerë dhe pa dërguar kurrë atë që keni shkruar",
 		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj",
 		BrowserTail:         "\nKur një faqe kërkon hyrje, hyni vetë, në telefonin tuaj; taf-i nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë, çka i fshin hyrjet e ruajtura.",
 		TelegramHookF:       "Duke e dhënë, webhook-u i botit drejtohet te planque, duke zëvendësuar atë që kishte boti: mesazhet që njerëzit i dërgojnë botit në bisedë private dhe mesazhet e grupit që e përmendin shkojnë te %s sapo mbërrijnë. Mesazhet e tjera hidhen.",

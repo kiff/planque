@@ -21,9 +21,16 @@
 #     TCP 443 to the VPC endpoints' group, nothing else, and takes nothing;
 #   - the proxy's group takes 3128 from the pay tasks' group only and sends
 #     TCP 443 only; the proxy has a public address (no NAT gateway);
+#   - the endpoints' group takes 443 from both groups: private DNS sends the
+#     whole VPC's ECR and Logs calls to the endpoints, so the proxy pulls its
+#     own image and writes its logs through them too;
 #   - VPC endpoints for what Fargate itself needs on the task's network:
 #     ECR (api, dkr), CloudWatch Logs, Secrets Manager, and S3 for ECR's
-#     image layers (gateway; its policy reads ECR's layer bucket only);
+#     image layers (gateway; its policy reads ECR's layer bucket only). The
+#     four interface endpoints carry a policy that admits only this account's
+#     callers acting on this account's resources, so a task holding another
+#     account's keys can't send anything out through them (a log line or a
+#     secret written there); check refuses to run without those policies;
 #   - Route 53 Resolver DNS Firewall on the VPC: the names below resolve,
 #     every other name is NXDOMAIN, and the firewall fails closed. Security
 #     groups don't filter the VPC resolver; this does.
@@ -178,7 +185,7 @@ group() {
 groups() {
   SG_T=$(tagged security-group "$P-task") SG_X=$(tagged security-group "$P-proxy") SG_E=$(tagged security-group "$P-endpoints")
   if [[ -n "$SG_T" && -n "$SG_X" && -n "$SG_E" ]]; then have "security groups (rules reset to the listed ones)"; fi
-  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks"; then return 0; fi
+  if ! step "security groups: task out 3128 to the proxy and 443 to the endpoints only, nothing in; proxy in 3128 from the tasks, out 443; endpoints in 443 from the tasks and the proxy"; then return 0; fi
   group SG_T "$P-task" "planque-pay task"
   group SG_X "$P-proxy" "planque-pay proxy"
   group SG_E "$P-endpoints" "planque-pay VPC endpoints"
@@ -191,20 +198,72 @@ groups() {
   aws ec2 authorize-security-group-egress --group-id "$SG_X" \
     --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,IpRanges=[{CidrIp=0.0.0.0/0}]" >/dev/null
   aws ec2 authorize-security-group-ingress --group-id "$SG_E" \
-    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T}]" >/dev/null
+    --ip-permissions "IpProtocol=tcp,FromPort=443,ToPort=443,UserIdGroupPairs=[{GroupId=$SG_T},{GroupId=$SG_X}]" >/dev/null
 }
 
 ENDPOINTS=(ecr.api ecr.dkr logs secretsmanager)
 
+# endpoint_policy e: the interface endpoint e's policy. Only this account's
+# callers on this account's resources; ECR's token call names no resource,
+# so on ecr.api it's allowed to this account's callers alone (the token is
+# for the caller's own registry).
+endpoint_policy() {
+  local ours="{\"aws:PrincipalAccount\":\"$ACCOUNT\",\"aws:ResourceAccount\":\"$ACCOUNT\"}"
+  local token=""
+  [[ "$1" != ecr.api ]] || token=",{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"ecr:GetAuthorizationToken\",\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:PrincipalAccount\":\"$ACCOUNT\"}}}"
+  echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"*\",\"Resource\":\"*\",\"Condition\":{\"StringEquals\":$ours}}$token]}"
+}
+
+# endpoint_id e: the VPC's interface endpoint for e, or nothing.
+endpoint_id() {
+  local id; id=$(aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values="${VPC:-none}" Name=service-name,Values="com.amazonaws.$REGION.$1" \
+    Name=vpc-endpoint-state,Values=pending,available --query 'VpcEndpoints[0].VpcEndpointId' 2>/dev/null || true)
+  [[ "$id" == None ]] && id=""
+  echo "$id"
+}
+
+# endpoint_bound id e: whether endpoint id's policy is endpoint_policy e.
+# Compared as policies, not text: AWS may hand one back re-spaced, with a
+# lone value as a list, "*" as {"AWS": "*"}, or the statements reordered.
+# Prints nothing.
+endpoint_bound() {
+  aws ec2 describe-vpc-endpoints --vpc-endpoint-ids "$1" --query 'VpcEndpoints[0].PolicyDocument' 2>/dev/null \
+    | python3 -c "$POLICY_SAME" "$(endpoint_policy "$2")"
+}
+
+# POLICY_SAME: python reading a policy on stdin, exiting 0 when it's the
+# policy in argv[1] up to AWS's equivalent spellings, 1 otherwise.
+POLICY_SAME='import json,sys
+def many(v): return sorted(v) if isinstance(v, list) else [v]
+def principal(p):
+    if isinstance(p, dict) and set(p) == {"AWS"}: p = p["AWS"]
+    return many(p) if isinstance(p, (list, str)) else p
+def statement(s):
+    return {"Effect": s.get("Effect"), "Principal": principal(s.get("Principal")),
+            "Action": many(s.get("Action")), "Resource": many(s.get("Resource")),
+            "Condition": {op: {k: many(v) for k, v in kv.items()} for op, kv in (s.get("Condition") or {}).items()},
+            "rest": sorted(k for k in s if k not in ("Sid", "Effect", "Principal", "Action", "Resource", "Condition"))}
+def policy(d):
+    st = d.get("Statement")
+    return sorted(json.dumps(statement(s), sort_keys=True) for s in (st if isinstance(st, list) else [st]))
+try: have = json.loads(sys.stdin.read())
+except ValueError: sys.exit(1)
+sys.exit(0 if isinstance(have, dict) and policy(have) == policy(json.loads(sys.argv[1])) else 1)'
+
+
 endpoints() {
-  local e have_e
+  local e id
   for e in "${ENDPOINTS[@]}"; do
-    have_e=$(aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values="${VPC:-none}" Name=service-name,Values="com.amazonaws.$REGION.$e" \
-      Name=vpc-endpoint-state,Values=pending,available --query 'VpcEndpoints[0].VpcEndpointId' 2>/dev/null || true)
-    if [[ -n "$have_e" && "$have_e" != None ]]; then have "VPC endpoint $e"; elif step "create the VPC endpoint $e (interface, private DNS, the tasks' subnet, the endpoints' group)"; then
-      aws ec2 create-vpc-endpoint --vpc-id "$VPC" --vpc-endpoint-type Interface --service-name "com.amazonaws.$REGION.$e" \
-        --subnet-ids "$PRIV" --security-group-ids "$SG_E" --private-dns-enabled \
-        --tag-specifications "$(nametag vpc-endpoint "$P-$e")" --query VpcEndpoint.State >/dev/null
+    id=$(endpoint_id "$e")
+    if [[ -z "$id" ]]; then
+      if step "create the VPC endpoint $e (interface, private DNS, the tasks' subnet, the endpoints' group, this account only)"; then
+        aws ec2 create-vpc-endpoint --vpc-id "$VPC" --vpc-endpoint-type Interface --service-name "com.amazonaws.$REGION.$e" \
+          --subnet-ids "$PRIV" --security-group-ids "$SG_E" --private-dns-enabled --policy-document "$(endpoint_policy "$e")" \
+          --tag-specifications "$(nametag vpc-endpoint "$P-$e")" --query VpcEndpoint.State >/dev/null
+      fi
+    elif endpoint_bound "$id" "$e"; then have "VPC endpoint $e (this account only)"
+    elif step "set the VPC endpoint $e's policy: this account's callers on this account's resources only"; then
+      aws ec2 modify-vpc-endpoint --vpc-endpoint-id "$id" --policy-document "$(endpoint_policy "$e")" >/dev/null
     fi
   done
 }
@@ -236,7 +295,7 @@ firewall() {
   group=$(aws route53resolver list-firewall-rule-groups --query "FirewallRuleGroups[?Name=='$P'].Id|[0]" 2>/dev/null || true)
   [[ "$allow" == None ]] && allow=""; [[ "$block" == None ]] && block=""; [[ "$group" == None ]] && group=""
   if [[ -n "$group" ]]; then have "DNS Firewall rule group $P (its allow list replaced with: $names)"; fi
-  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names; NXDOMAIN for everything else"; then return 0; fi
+  if ! step "DNS Firewall on VPC $P, failing closed: resolve only $names (and the names they redirect to); NXDOMAIN for everything else"; then return 0; fi
   [[ -n "$allow" ]] || allow=$(aws route53resolver create-firewall-domain-list --name "$P-allow" --creator-request-id "$P-allow-$(date +%s)" --query FirewallDomainList.Id)
   # shellcheck disable=SC2086
   aws route53resolver update-firewall-domains --firewall-domain-list-id "$allow" --operation REPLACE --domains $names >/dev/null
@@ -247,10 +306,16 @@ firewall() {
   if [[ -z "$group" ]]; then
     group=$(aws route53resolver create-firewall-rule-group --name "$P" --creator-request-id "$P-$(date +%s)" --query FirewallRuleGroup.Id)
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
-      --priority 100 --action ALLOW --name allow --creator-request-id "$P-r1-$(date +%s)" >/dev/null
+      --priority 100 --action ALLOW --name allow --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN \
+      --creator-request-id "$P-r1-$(date +%s)" >/dev/null
     aws route53resolver create-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$block" \
       --priority 200 --action BLOCK --block-response NXDOMAIN --name everything-else --creator-request-id "$P-r2-$(date +%s)" >/dev/null
   fi
+  # An allowed name's CNAME chain (the layer bucket's s3-r-w, Stripe's and the
+  # sites' CDNs) is resolved under that name's allow; anything not reached
+  # through an allowed name still hits the block rule.
+  aws route53resolver update-firewall-rule --firewall-rule-group-id "$group" --firewall-domain-list-id "$allow" \
+    --firewall-domain-redirection-action TRUST_REDIRECTION_DOMAIN >/dev/null
   local assoc; assoc=$(aws route53resolver list-firewall-rule-group-associations --vpc-id "$VPC" --firewall-rule-group-id "$group" \
     --query 'FirewallRuleGroupAssociations[0].Id' 2>/dev/null || true)
   if [[ -z "$assoc" || "$assoc" == None ]]; then
@@ -448,6 +513,13 @@ print(json.dumps({"Variables":v}))' "$P" "${TASK_DEF%:*}" "$PRIV" "$SG_T" \
 check() {
   VPC=$(tagged vpc "$P"); PRIV=$(tagged subnet "$P-tasks"); SG_T=$(tagged security-group "$P-task")
   [[ -n "$VPC" && -n "$PRIV" && -n "$SG_T" ]] || { say "no pay network to check: run up first"; exit 2; }
+  local e id
+  for e in "${ENDPOINTS[@]}"; do
+    id=$(endpoint_id "$e")
+    [[ -n "$id" ]] || { say "the pay network has no VPC endpoint $e: run up"; exit 1; }
+    endpoint_bound "$id" "$e" || { say "the VPC endpoint $e isn't bound to this account: run up"; exit 1; }
+  done
+  say "the four VPC endpoints admit this account only"
   say "running the pay task once with PAY_CHECK=network"
   local arn; arn=$(aws ecs run-task --cluster "$P" --task-definition "$P" --launch-type FARGATE --count 1 --started-by check \
     --network-configuration "awsvpcConfiguration={subnets=[$PRIV],securityGroups=[$SG_T],assignPublicIp=DISABLED}" \

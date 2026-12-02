@@ -84,10 +84,15 @@ func asAsset(method, kind string) bool {
 	return (method == "GET" || method == "HEAD") && assetTypes[kind]
 }
 
-// noServiceWorkerHere: no page of a session with page hosts registers a
-// service worker, whose own requests no interception sees.
+// noServiceWorkerHere: no page of a session with page hosts, or with an
+// agent, registers a service worker, whose own requests no interception
+// sees (so they'd go unsigned, and past a view act's fence). It's taken
+// from the prototype as well as the instance, so a page can't reach the
+// original through ServiceWorkerContainer.prototype.
 const noServiceWorkerHere = `(() => {
-  try { if (navigator.serviceWorker) Object.defineProperty(navigator.serviceWorker, "register", {value: () => Promise.reject(new Error("no service workers here")), configurable: false}); } catch (e) {}
+  const no = {value: () => Promise.reject(new Error("no service workers here")), configurable: false, writable: false};
+  try { if (globalThis.ServiceWorkerContainer) Object.defineProperty(ServiceWorkerContainer.prototype, "register", no); } catch (e) {}
+  try { if (navigator.serviceWorker) Object.defineProperty(navigator.serviceWorker, "register", no); } catch (e) {}
 })();`
 
 // assetFetch is the worker's own fetch of page-host assets: a proxy on

@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Ta pogled prijave je končan. Po potrebi ga znova odprite v telefonu.",
 		ViewNoBrowser:         "Brskalnik te namestitve ne more imeti pogleda prijave.",
 		ViewBrowserEnded:      "Brskalnik za tem pogledom se je končal. Znova ga odprite v telefonu; nič ni bilo ohranjeno.",
+
+		PickTitle:       "Izberite datoteke",
+		PickTitleF:      "Izberite datoteke v %s",
+		PickNoteF:       "Izberite datoteke, ki jih ta taf sme uporabljati, največ %d. Seže le do njih: do ničesar drugega v vašem računu. Potrdite jih v tafs.",
+		PickNone:        "Izbrana ni nobena datoteka. Izberite vsaj eno.",
+		PickTooManyF:    "To je preveč: izberite največ %d.",
+		PickNotOpened:   "Ene od izbranih datotek ni bilo mogoče odpreti za to povezavo. Izberite znova: nič ni bilo shranjeno.",
+		PickUnknown:     "Ta povezava za izbiro je neznana, je potekla ali je že uporabljena. Začnite znova v tafs.",
+		PickUnavailable: "Datotek trenutno ni mogoče izbrati. Nič ni bilo dodeljeno.",
+		PickedChange:    "Izbrano. Vrnite se v tafs in potrdite spremembo: do takrat se nič ne spremeni.",
 	}
 	approvals["sl"] = Approval{
 		ThisTaf:             "ta taf",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Predaj vam korak na strani",
 		TitleHandResult:     "Preberi vaš odgovor na predani korak",
 		BrowserFills:        "izpolnjuje obrazce in klika, samo v mejah Card tafa; nikoli plačila, gesla, številke kartice ali kode",
+		TitleFind:           "Najdi na strani",
+		TitleView:           "Razvrsti, filtriraj in listaj sezname",
+		BrowserViews:        "razvršča, filtrira in lista sezname na teh spletnih mestih; nikoli se ne prijavi, ne kupi in ne pošlje tega, kar ste vpisali",
 		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev",
 		BrowserTail:         "\nKo spletno mesto zahteva prijavo, se prijavite sami, v telefonu; taf nikoli ne vidi gesla, številke kartice, kode ali piškotka. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli, kar izbriše ohranjene prijave.",
 		TelegramHookF:       "Z njegovim podajanjem se webhook bota usmeri na planque in nadomesti tistega, ki ga je bot imel: sporočila, ki jih ljudje pošiljajo botu v zasebnem klepetu, in skupinska sporočila, ki ga omenjajo, gredo ob prihodu na %s. Druga sporočila se zavržejo.",

@@ -438,12 +438,31 @@ type chromeStep struct {
 	Offset int             `json:"offset,omitempty"`
 	ReadID string          `json:"read_id,omitempty"`
 	Act    json.RawMessage `json:"act,omitempty"`
+	// The structured read's (0.2.27, chrome_tree.go): read_page's subtree
+	// (Ref) or the read it goes on from (From and FromPrint, a read's
+	// next_ref and next_print), and its most elements; find's query; a
+	// view act's target, kind and option.
+	Ref         string          `json:"ref,omitempty"`
+	From        string          `json:"from,omitempty"`
+	FromPrint   string          `json:"from_print,omitempty"`
+	MaxElements int             `json:"max_elements,omitempty"`
+	Query       string          `json:"query,omitempty"`
+	View        *chromeViewStep `json:"view,omitempty"`
 	// Hand is a hand-over's (op "hand"): the taf's words, and the field or
 	// control to outline, by its ref in the read named.
 	Hand *chromeHandStep `json:"hand,omitempty"`
 	// Release is the owner's phone's release, on a sealed fill's act only,
 	// as the phone made it (chrome_sealed.go): the extension checks it.
 	Release json.RawMessage `json:"release,omitempty"`
+}
+
+// chromeViewStep is a view act's (op "view"): a node of the latest
+// structured read, the act its node carries, and for a sort or filter the
+// option to choose, by its name.
+type chromeViewStep struct {
+	Ref    string `json:"ref"`
+	Kind   string `json:"kind"`
+	Choose string `json:"choose,omitempty"`
 }
 
 type chromeHandStep struct {

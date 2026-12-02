@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Ez a bejelentkezési nézet befejeződött. Ha kell, nyisd meg újra a telefonodról.",
 		ViewNoBrowser:         "Ennek a telepítésnek a böngészője nem tud bejelentkezési nézetet tartani.",
 		ViewBrowserEnded:      "A nézet mögötti böngésző leállt. Nyisd meg újra a telefonodról; semmi nem lett megőrizve.",
+
+		PickTitle:       "Fájlok kiválasztása",
+		PickTitleF:      "Fájlok kiválasztása itt: %s",
+		PickNoteF:       "Válaszd ki azokat a fájlokat, amelyeket ez a taf használhat, legfeljebb %d darabot. Csak ezeket éri el: semmi mást a fiókodban. A tafs-ban erősíted meg őket.",
+		PickNone:        "Nem választottál fájlt. Válassz legalább egyet.",
+		PickTooManyF:    "Ez túl sok: legfeljebb %d darabot válassz.",
+		PickNotOpened:   "Az egyik kiválasztott fájlt nem sikerült megnyitni ehhez a kapcsolathoz. Válassz újra: semmi sem maradt meg.",
+		PickUnknown:     "Ez a kiválasztási hivatkozás ismeretlen, lejárt vagy már felhasználták. Kezdd újra a tafs-ból.",
+		PickUnavailable: "Most nem lehet fájlokat kiválasztani. Semmilyen hozzáférés nem lett megadva.",
+		PickedChange:    "Kiválasztva. Térj vissza a tafs-ba, és erősítsd meg a módosítást: addig semmi sem változik.",
 	}
 	approvals["hu"] = Approval{
 		ThisTaf:             "ezt a tafot",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Egy lépés átadása neked az oldalon",
 		TitleHandResult:     "A válaszod olvasása egy átadott lépésre",
 		BrowserFills:        "űrlapokat tölt ki és kattint, csak a taf Cardján belül; soha fizetést, jelszót, kártyaszámot vagy kódot",
+		TitleFind:           "Keresés egy oldalon",
+		TitleView:           "Listák rendezése, szűrése és lapozása",
+		BrowserViews:        "rendezi, szűri és lapozza a listákat ezeken az oldalakon; soha nem jelentkezik be, nem vásárol, és nem küldi el, amit beírtál",
 		BrowserPaysF:        "csak itt fizet ki egy rendelést: %s, az oldalról leolvasott végösszeggel, minden alkalommal a jóváhagyásodra visszatartva",
 		BrowserTail:         "\nHa egy oldal bejelentkezést kér, magad jelentkezel be, a telefonodon; a taf soha nem lát jelszót, kártyaszámot, kódot vagy sütit. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot, ami törli a megőrzött bejelentkezéseket.",
 		TelegramHookF:       "Ennek megadásával a bot webhookja a planque-ra mutat, felváltva azt, amelyet a bot eddig használt: az üzenetek, amelyeket az emberek privát csevegésben küldenek a botnak, és a csoportüzenetek, amelyek említik, érkezésükkor ide mennek: %s. A többi üzenet eldobásra kerül.",

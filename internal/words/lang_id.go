@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Tampilan masuk ini sudah selesai. Buka lagi dari ponsel Anda jika perlu.",
 		ViewNoBrowser:         "Peramban instalasi ini tidak bisa menahan tampilan masuk.",
 		ViewBrowserEnded:      "Peramban di balik tampilan ini sudah berhenti. Buka lagi dari ponsel Anda; tidak ada yang disimpan.",
+
+		PickTitle:       "Pilih file",
+		PickTitleF:      "Pilih file di %s",
+		PickNoteF:       "Pilih file yang boleh dipakai taf ini, paling banyak %d. Ia hanya menjangkau file itu: tidak ada yang lain di akun Anda. Anda mengonfirmasinya di tafs.",
+		PickNone:        "Tidak ada file yang dipilih. Pilih setidaknya satu.",
+		PickTooManyF:    "Itu terlalu banyak: pilih paling banyak %d.",
+		PickNotOpened:   "Salah satu file yang dipilih tidak bisa dibuka untuk koneksi ini. Pilih lagi: tidak ada yang disimpan.",
+		PickUnknown:     "Tautan pilihan ini tidak dikenal, sudah kedaluwarsa, atau sudah dipakai. Mulai lagi dari tafs.",
+		PickUnavailable: "File tidak bisa dipilih saat ini. Tidak ada yang diberikan.",
+		PickedChange:    "Sudah dipilih. Kembali ke tafs untuk mengonfirmasi perubahan: tidak ada yang berubah sebelum itu.",
 	}
 	approvals["id"] = Approval{
 		ThisTaf:             "taf ini",
@@ -103,6 +113,9 @@ func init() {
 		TitleHand:           "Serahkan satu langkah di halaman kepada Anda",
 		TitleHandResult:     "Baca jawaban Anda atas langkah yang diserahkan",
 		BrowserFills:        "mengisi formulir dan mengeklik, hanya dalam batas Card taf; tidak pernah pembayaran, kata sandi, nomor kartu, atau kode",
+		TitleFind:           "Cari di halaman",
+		TitleView:           "Urutkan, filter, dan buka halaman daftar",
+		BrowserViews:        "mengurutkan, memfilter, dan membuka halaman daftar di situs-situs ini; tidak pernah masuk, membeli, atau mengirim apa yang Anda ketik",
 		BrowserPaysF:        "membayar pesanan hanya dalam %s, dengan total yang dibaca dari halaman, ditahan untuk persetujuan Anda setiap kali",
 		BrowserTail:         "\nSaat situs meminta masuk, Anda masuk sendiri, di ponsel Anda; taf tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja, yang menghapus proses masuk yang tersimpan.",
 		TelegramHookF:       "Dengan memberikannya, webhook bot diarahkan ke planque, menggantikan yang dimiliki bot: pesan yang dikirim orang ke bot dalam obrolan pribadi, dan pesan grup yang menyebutnya, diteruskan ke %s begitu tiba. Pesan lain dibuang.",

@@ -90,6 +90,13 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 // change before planque may send something new.
 const Contract = 3
 
+// TreeContract is the worker contract that has the structured read:
+// /sessions/{id}/tree and /sessions/{id}/view. A worker that reports less
+// still serves every other call; planque answers a structured step on it
+// as the browser being unavailable, so the read rolls out with the worker,
+// not before it.
+const TreeContract = 4
+
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
 // that asks.
@@ -217,6 +224,24 @@ func (r *remote) Do(ctx context.Context, step Step) (Page, error) {
 	}
 	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", map[string]any{"step": step}, &out)
 	return out.Page, err
+}
+
+// ReadPage reads the page as a tree, or finds nodes (TreeRequest.Query).
+func (r *remote) ReadPage(ctx context.Context, in TreeRequest) (json.RawMessage, error) {
+	var out struct {
+		Answer json.RawMessage `json:"answer"`
+	}
+	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/tree", in, &out)
+	return out.Answer, err
+}
+
+// View runs a view act and answers the read after it.
+func (r *remote) View(ctx context.Context, in ViewRequest) (json.RawMessage, error) {
+	var out struct {
+		Answer json.RawMessage `json:"answer"`
+	}
+	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/view", in, &out)
+	return out.Answer, err
 }
 
 func (r *remote) Screenshot(ctx context.Context) ([]byte, error) {

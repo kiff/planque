@@ -40,6 +40,12 @@ type Browser struct {
 	// Delivery is the delivery address the checkout shows, nil for none;
 	// a test changes it between a read and a pay.
 	Delivery *browser.Address
+	// DeliveryConflict is the checkout holding an address its read doesn't
+	// show (a hidden field, two address sets).
+	DeliveryConflict bool
+	// TaxIncluded is what the checkout says of its tax: nil when it says
+	// nothing.
+	TaxIncluded *bool
 	// Sessions is how many sessions were started.
 	Sessions int
 	// PageHosts are the page hosts each session was started with.
@@ -58,6 +64,12 @@ type Browser struct {
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
 	Inputs []browser.Input
+	// Tree, when set, makes the worker one with the structured read
+	// (browser.TreeContract): a read answers Tree, a find Matches, and a
+	// view act ViewAnswer. TreeAsked and Views keep what was asked, in order.
+	Tree, Matches, ViewAnswer json.RawMessage
+	TreeAsked                 []browser.TreeRequest
+	Views                     []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
 	// handed back: a test interleaves another act there (the owner's Done
 	// while a call is still running).
@@ -118,6 +130,13 @@ func (b *Browser) ReadOf(u string) string {
 	return browser.Read(p)
 }
 
+// PageOf is the page the shop serves at u, as a session opens it: a test
+// re-renders another address with it (Pages).
+func (b *Browser) PageOf(u string) browser.Page {
+	p, _ := b.page(u)
+	return p
+}
+
 func (b *Browser) page(u string) (browser.Page, bool) {
 	if p, ok := b.Pages[u]; ok {
 		return p, true
@@ -140,7 +159,7 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 				{Ref: "cvc", Label: "Security code", Kind: "code", Value: "123"},
 				{Ref: "coupon", Label: "Coupon", Kind: "text"}},
 			Controls: []browser.Control{{Ref: "apply", Label: "Apply coupon", Submits: true}, {Ref: "place", Label: "Place order", Submits: true, PlacesOrder: true}},
-			Checkout: &browser.Checkout{Lines: lines, Total: b.Total, Currency: b.Currency, Delivery: b.Delivery}}, true
+			Checkout: &browser.Checkout{Lines: lines, Total: b.Total, Currency: b.Currency, Delivery: b.Delivery, TaxIncluded: b.TaxIncluded, DeliveryConflict: b.DeliveryConflict}}, true
 	case ShopDone:
 		return browser.Page{URL: u, Title: "Thank you", Text: "Order 1001 placed. Total " + b.Total + " " + b.Currency + "."}, true
 	case ShopLogin:
@@ -184,6 +203,8 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
+	case b.Tree != nil:
+		return browser.TreeContract, nil
 	}
 	return browser.Contract, nil
 }
@@ -466,4 +487,30 @@ func (b *Browser) Health(_ context.Context, check browser.HealthCheck) (browser.
 		rotated = string(check.State)
 	}
 	return browser.HealthResult{Verdict: browser.HealthSignedIn, State: []byte(rotated)}, nil
+}
+
+// ReadPage answers the structured read the fake was given (Browser.Tree,
+// or Matches for a find), and keeps what was asked.
+func (s *browserSession) ReadPage(_ context.Context, r browser.TreeRequest) (json.RawMessage, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if !s.opened {
+		return nil, errors.New("no page is open")
+	}
+	s.b.TreeAsked = append(s.b.TreeAsked, r)
+	if r.Query != "" {
+		return s.b.Matches, nil
+	}
+	return s.b.Tree, nil
+}
+
+// View takes a view act: it keeps it and answers Browser.ViewAnswer.
+func (s *browserSession) View(_ context.Context, v browser.ViewRequest) (json.RawMessage, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if !s.opened {
+		return nil, errors.New("no page is open")
+	}
+	s.b.Views = append(s.b.Views, v)
+	return s.b.ViewAnswer, nil
 }

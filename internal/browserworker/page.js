@@ -191,6 +191,9 @@
       const text = clean(el.textContent);
       if (text.length > 80 || !word.test(text) || totalWord.test(text)) continue;
       let c = amounts(text);
+      // An element with two different amounts in it is a whole table or
+      // block, not the row that names one: its last amount isn't the row's.
+      if (new Set(c.map(a => a.amount + a.currency)).size > 1) continue;
       if (c.length === 0 && el.nextElementSibling) c = amounts(clean(el.nextElementSibling.textContent).slice(0, 80));
       c = c.filter(a => a.currency === total.currency);
       if (c.length) vals.add(c[c.length - 1].amount);
@@ -199,6 +202,23 @@
   };
   const shipping = rowAmount(shippingWord);
   const tax = rowAmount(taxWord);
+  // Whether the total includes the tax, as the page's own words say it on a
+  // short element naming the tax or the total: "incl. VAT", "TTC", "inkl.
+  // MwSt.", "IVA incluido" / "excl. VAT", "HT", "zzgl. MwSt.", "+ VAT". Said
+  // both ways, or not at all, it's unknown (left out): never guessed.
+  const taxExcl = /\b(excl\.?|excluding|exclusive of|not included|hors taxes?|ht|exkl\.?|zzgl\.?|zuzüglich|sin iva|iva esclusa|iva escluso|exclusief|excl\. btw)\b|\+\s*(vat|tax|tva|mwst|iva|btw)\b/i;
+  const taxIncl = /\b(incl\.?|included|including|inclus|incluse|ttc|inkl\.?|inklusive|enthalten|incluido|incluida|incluidos|incluso|inclusa|inclusi|inclusief|inbegrepen)\b/i;
+  let taxIncluded = null;
+  if (total) {
+    let inc = false, exc = false;
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      if (['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(el.tagName) || !visible(el) || el.children.length > 3) continue;
+      const text = clean(el.textContent);
+      if (text.length > 80 || !(taxWord.test(text) || totalWord.test(text) || /\b(ht|ttc)\b/i.test(text))) continue;
+      if (taxExcl.test(text)) exc = true; else if (taxIncl.test(text) && taxWord.test(text) || /\bttc\b/i.test(text)) inc = true;
+    }
+    if (inc !== exc) taxIncluded = inc;
+  }
 
   // The merchant: its structured data's organization or store, else the
   // site name it gives. The country only as a two-letter code it states.
@@ -219,40 +239,112 @@
   }
   const merchant = merchantName || merchantCountry ? {name: merchantName, country: merchantCountry} : null;
 
-  // The delivery address: the page's address fields by autocomplete token,
-  // billing ones left out, else its structured address (microdata). A key
-  // with two different values (a second form) reads as none.
+  // The delivery address: the page's shipping address fields by autocomplete
+  // token (billing and card fields left out), else a structured address
+  // (microdata) inside the page's shipping part only: a shop's own address
+  // in its footer is never a delivery. Text is never read as an address.
+  // Two values for one part (a second form), or an input named for a part
+  // of the address (a hidden ship_line1 with no autocomplete token) whose
+  // value isn't the read one, is a conflict: no delivery, and
+  // delivery_conflict, so the order is refused rather than shipped
+  // somewhere the read didn't see. A two-letter country is its ISO code in
+  // capitals (a name is passed as read: KIFF maps names), the postal code in
+  // capitals with single spaces. A value is never cut: one over the cap, or
+  // holding a control or format character (U+0085, a zero-width or direction
+  // mark) or a run of combining marks, could hide more than it shows, and
+  // reads as no delivery.
   const addrKey = {'name': 'name', 'address-line1': 'line1', 'street-address': 'line1', 'address-line2': 'line2', 'postal-code': 'postal_code',
     'address-level2': 'city', 'address-level1': 'region', 'country': 'country', 'country-name': 'country'};
+  const norm = {
+    country: v => /^[A-Za-z]{2}$/.test(v) ? v.toUpperCase() : v,
+    postal_code: v => v.toUpperCase().replace(/\s+/g, ' '),
+  };
+  const same = (k, a, b) => {
+    const n = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(k === 'postal_code' ? /\s+/g : /$^/, '');
+    return n(k === 'country' ? norm.country(String(a || '').trim()) : a) === n(k === 'country' ? norm.country(String(b || '').trim()) : b);
+  };
+  const MAX_ADDR = 120;
+  const addrValue = raw => {
+    const v = String(raw || '');
+    if (/[\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/u.test(v) || /\p{M}{3,}/u.test(v)) return {unsafe: true};
+    const t = v.replace(/\s+/g, ' ').trim();
+    return t.length > MAX_ADDR ? {unsafe: true} : {v: t};
+  };
   const addr = {};
-  let mixed = false;
-  const put = (k, v) => {
-    v = clean(String(v || '')).slice(0, 120);
+  let conflict = false;
+  let unsafe = false;
+  let from = '';
+  const put = (k, raw) => {
+    const r = addrValue(raw);
+    if (r.unsafe) { unsafe = true; return; }
+    let v = r.v;
     if (!v) return;
-    if (addr[k] !== undefined && addr[k] !== v) mixed = true;
+    if (norm[k]) v = norm[k](v);
+    if (addr[k] !== undefined && !same(k, addr[k], v)) conflict = true;
     addr[k] = v;
   };
-  for (const el of document.querySelectorAll('input, select, textarea')) {
+  const valueOf = el => el.tagName === 'SELECT' ? (el.selectedOptions[0] ? el.selectedOptions[0].value : '') : el.value;
+  const isBilling = el => {
     const toks = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-    if (toks.includes('billing') || toks.some(t => t.startsWith('cc-'))) continue;
+    return toks.includes('billing') || toks.some(t => t.startsWith('cc-')) || /bill|card|\bcc|cvc|cvv/i.test((el.name || '') + ' ' + (el.id || ''));
+  };
+  const read = new Set();
+  for (const el of document.querySelectorAll('input, select, textarea')) {
+    if (isBilling(el)) continue;
+    const toks = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
     for (const t of toks) {
       if (!addrKey[t]) continue;
       if (t === 'name' && !toks.includes('shipping')) continue; // a name alone is anyone's
-      put(addrKey[t], el.tagName === 'SELECT' ? (el.selectedOptions[0] ? el.selectedOptions[0].value : '') : el.value);
+      put(addrKey[t], valueOf(el));
+      read.add(el);
+      from = 'fields';
     }
   }
   if (!addr.line1) {
+    const shipPart = /\b(shipping|delivery|deliver to|ship to|livraison|adresse de livraison|lieferadresse|lieferung|versand|envío|envio|dirección de entrega|spedizione|consegna|bezorg\w*|verzend\w*|entrega|morada de entrega|endereço de entrega|dostaw\w*|adres dostawy|wysyłk\w*)\b/i;
+    const inShipping = el => {
+      for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
+        for (const h of n.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > legend, :scope > caption, :scope > label')) {
+          if (shipPart.test(clean(h.textContent).slice(0, 80))) return true;
+        }
+        if (shipPart.test(n.getAttribute('aria-label') || '')) return true;
+      }
+      return false;
+    };
     for (const el of document.querySelectorAll('[itemtype*="PostalAddress"]')) {
+      if (!inShipping(el)) continue;
       const prop = n => { const p = el.querySelector('[itemprop="' + n + '"]'); return p ? (p.getAttribute('content') || p.textContent) : ''; };
       put('line1', prop('streetAddress')); put('postal_code', prop('postalCode')); put('city', prop('addressLocality'));
       put('region', prop('addressRegion')); put('country', prop('addressCountry'));
+      from = 'microdata';
     }
   }
-  const delivery = !mixed && addr.line1 && addr.postal_code && addr.city
+  // An input named for a part of the address, not read by its token: its
+  // value must be the read one. Only a part word counts: shipping_method or
+  // delivery_date names no part, and isn't compared.
+  const partOf = [[/line2|address2|addr2/i, 'line2'], [/postal|zip|postcode/i, 'postal_code'], [/city|town|locality/i, 'city'],
+    [/country/i, 'country'], [/line1|address1|addr1|street|address/i, 'line1']];
+  if (addr.line1) {
+    for (const el of document.querySelectorAll('input, select, textarea')) {
+      if (read.has(el) || isBilling(el)) continue;
+      const key = (el.name || '') + ' ' + (el.id || '');
+      if (/email|mail|phone|tel|coupon|promo|search|newsletter/i.test(key)) continue;
+      const part = partOf.find(([re]) => re.test(key));
+      if (!part) continue;
+      const r = addrValue(valueOf(el));
+      if (r.unsafe) { unsafe = true; continue; }
+      if (!r.v) continue;
+      if (!same(part[1], addr[part[1]] || '', r.v)) conflict = true;
+    }
+  }
+  const delivery = !conflict && !unsafe && addr.line1 && addr.postal_code && addr.city
     ? {name: addr.name || '', line1: addr.line1, line2: addr.line2 || '', postal_code: addr.postal_code, city: addr.city, region: addr.region || '', country: addr.country || ''}
     : null;
 
   const checkout = total ? {lines, total: total.amount, currency: total.currency, shipping, tax, merchant, delivery} : null;
+  if (checkout && taxIncluded !== null) checkout.tax_included = taxIncluded;
+  if (checkout && delivery) checkout.delivery_from = from;
+  if (checkout && conflict) checkout.delivery_conflict = true;
   return JSON.stringify({
     url: location.href, title: clean(document.title),
     text: (document.body ? document.body.innerText : '').slice(0, MAX_TEXT),
