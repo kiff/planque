@@ -31,6 +31,7 @@ type fakeVendor struct {
 	resource  string   // the protected resource it names
 	issuer    string   // its authorization server
 	endpoints string   // where the issuer's authorize, token and register endpoints are
+	revoke    string   // its revocation endpoint; "" when it lists none
 	scopes    []string // the scopes it lists
 }
 
@@ -38,8 +39,10 @@ var fakeVendors = []fakeVendor{
 	// Stripe's issuer has a path, so its metadata is at the path-inserted
 	// address (RFC 8414 §3.1): /.well-known/oauth-authorization-server/mcp.
 	{server: stripeServer, resource: stripeServer, issuer: "https://access.stripe.com/mcp",
-		endpoints: "https://access.stripe.com/mcp/oauth2", scopes: []string{"mcp"}},
-	// Qonto's MCP server is its own authorization server.
+		endpoints: "https://access.stripe.com/mcp/oauth2", revoke: "https://access.stripe.com/mcp/oauth2/revoke",
+		scopes: []string{"mcp"}},
+	// Qonto's MCP server is its own authorization server, and lists no
+	// revocation endpoint.
 	{server: qontoServer, resource: "https://mcp.qonto.com", issuer: "https://mcp.qonto.com",
 		endpoints: "https://mcp.qonto.com", scopes: qontoListed},
 }
@@ -65,11 +68,15 @@ func newVendorFakes(t *testing.T) *http.Client {
 				"scopes_supported": v.scopes, "bearer_methods_supported": []string{"header"}})
 		})
 		mux.HandleFunc(muxPattern("GET", oauthWellKnown(v.issuer, "oauth-authorization-server")), func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{"issuer": v.issuer,
+			doc := map[string]any{"issuer": v.issuer,
 				"authorization_endpoint": v.endpoints + "/authorize", "token_endpoint": v.endpoints + "/token",
 				"registration_endpoint": v.endpoints + "/register", "scopes_supported": v.scopes,
 				"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"},
-				"grant_types_supported": []string{"authorization_code", "refresh_token"}, "response_types_supported": []string{"code"}})
+				"grant_types_supported": []string{"authorization_code", "refresh_token"}, "response_types_supported": []string{"code"}}
+			if v.revoke != "" {
+				doc["revocation_endpoint"] = v.revoke
+			}
+			writeJSON(w, http.StatusOK, doc)
 		})
 	}
 	return &http.Client{Transport: vendorFakes{next: http.DefaultTransport, mux: mux}}
@@ -129,8 +136,8 @@ func TestTheVendorsStillSignInAsTheFakesSay(t *testing.T) {
 		if m.Authorization != v.endpoints+"/authorize" || m.Token != v.endpoints+"/token" || m.Registration != v.endpoints+"/register" {
 			t.Errorf("%s: endpoints %q, %q, %q; the fake's are under %q", v.server, m.Authorization, m.Token, m.Registration, v.endpoints)
 		}
-		if m.Revocation != "" {
-			t.Errorf("%s: a revocation endpoint %q, which the fake doesn't have", v.server, m.Revocation)
+		if m.Revocation != v.revoke {
+			t.Errorf("%s: revocation endpoint %q; the fake's is %q", v.server, m.Revocation, v.revoke)
 		}
 		for _, s := range v.scopes {
 			if !slices.Contains(m.Scopes, s) {
