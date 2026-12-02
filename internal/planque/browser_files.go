@@ -58,10 +58,6 @@ func skBrowserFileChunk(grant, id string, n int) string {
 	return fmt.Sprintf("BFILEPART#%s#%s#%04d", grant, id, n)
 }
 
-func browserFileBinding(g *Grant, id string, n int) map[string]string {
-	return blobBinding(g.Tenant, g.ID, "browser_file", id, n)
-}
-
 func blobBinding(tenant, grant, kind, id string, n int) map[string]string {
 	return map[string]string{"tenant": tenant, "grant": grant, "kind": kind, "file": id, "chunk": strconv.Itoa(n)}
 }
