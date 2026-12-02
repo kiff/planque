@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Bu oturum açma görünümü bitti. Gerekirse telefonunuzdan yeniden açın.",
 		ViewNoBrowser:         "Bu kurulumun tarayıcısı bir oturum açma görünümü tutamaz.",
 		ViewBrowserEnded:      "Bu görünümün arkasındaki tarayıcı sona erdi. Telefonunuzdan yeniden açın; hiçbir şey kaydedilmedi.",
+
+		PickTitle:       "Dosya seçin",
+		PickTitleF:      "%s içinde dosya seçin",
+		PickNoteF:       "Bu taf'ın kullanabileceği dosyaları seçin, en fazla %d. Yalnızca bunlara ulaşır: hesabınızdaki başka hiçbir şeye ulaşmaz. Onları tafs'ta onaylarsınız.",
+		PickNone:        "Hiç dosya seçilmedi. En az birini seçin.",
+		PickTooManyF:    "Bu çok fazla: en fazla %d seçin.",
+		PickNotOpened:   "Seçilen dosyalardan biri bu bağlantı için açılamadı. Yeniden seçin: hiçbir şey saklanmadı.",
+		PickUnknown:     "Bu seçim bağlantısı bilinmiyor, süresi dolmuş ya da zaten kullanılmış. tafs'tan yeniden başlayın.",
+		PickUnavailable: "Şu anda dosya seçilemiyor. Hiçbir şey verilmedi.",
+		PickedChange:    "Seçildi. Değişikliği onaylamak için tafs'a dönün: o zamana kadar hiçbir şey değişmez.",
 	}
 	approvals["tr"] = Approval{
 		ThisTaf:             "bu taf'ı",

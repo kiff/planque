@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -353,8 +354,16 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	// reconciliation to settle: the owner never reads "bought" before the
 	// money says so.
 	r := cardfill.Result{Outcome: "unknown", Confirmation: confirmation(after)}
-	if placed(after, page) && !failed(after) && confirmed(after) {
+	left, failure, confirms := placed(after, page), failed(after), confirmed(after)
+	if left && !failure && confirms {
 		r.Outcome, r.OrderRef = "ordered", orderRef(after.Text)
+	} else {
+		// Which of the three the page after didn't show, and where it is (its
+		// path only: no query, nothing of the form, no card), so an unknown
+		// outcome names its own cause (1 Dec, a test purchase: the shop's
+		// "declined" page ended unknown, and nothing in the log said why).
+		w.log().Warn("pay click: no order shown", slog.String("merchant", job.Merchant), slog.String("path", pathOf(after.URL, job.Card.Number)),
+			slog.Bool("left_checkout", left), slog.Bool("failure_named", failure), slog.Bool("order_confirmed", confirms))
 	}
 	clean, err := r.Clean(job.Card.Number)
 	if err != nil {
@@ -568,6 +577,19 @@ var (
 	confirmWords = regexp.MustCompile(`(?i)\b(thank you for your (order|purchase)|order (is )?(placed|confirmed|received|complete)|order (number |no\.? |#)?[a-z0-9-]{1,32} (is |has been )?(placed|confirmed|received|complete)|your order has been (placed|received|confirmed)|merci pour votre (commande|achat)|commande (confirmée|validée|enregistrée)|vielen dank für ihre bestellung|bestellung (ist )?(eingegangen|bestätigt|abgeschlossen)|gracias por (tu|su) (pedido|compra)|pedido (confirmado|realizado|recibido)|grazie per (il tuo|l'|il vostro) ?(ordine|acquisto)|ordine (confermato|ricevuto|completato)|obrigado pela sua (encomenda|compra)|encomenda confirmada|bedankt voor je (bestelling|aankoop)|bestelling (is )?(geplaatst|ontvangen|bevestigd)|dziękujemy za (zamówienie|zakup)|zamówienie (zostało )?(przyjęte|złożone|potwierdzone))`)
 	failWords    = regexp.MustCompile(`(?i)\b(declined|refused|failed|did not go through|didn't go through|couldn't|could not|unable|not (be )?(completed|processed)|wasn't|was not|unsuccessful|try again|error|refusée?|échoué|abgelehnt|fehlgeschlagen|rechazad[ao]|fallid[ao]|rifiutat[ao]|non riuscit[ao]|recusad[ao]|mislukt|geweigerd|odrzucon[ay]|nieudan[ay])\b`)
 )
+
+// pathOf is u's path alone: no host, query or fragment. A path the card
+// canary finds the card's number in is withheld.
+func pathOf(u, number string) string {
+	p, err := url.Parse(u)
+	if err != nil || p.Path == "" {
+		return "/"
+	}
+	if len(cardfill.Canary("pay path", p.Path, number)) > 0 {
+		return "(withheld)"
+	}
+	return p.Path
+}
 
 // confirmed says the page after the click confirms the order in words.
 func confirmed(p browser.Page) bool { return confirmWords.MatchString(p.Title + "\n" + p.Text) }

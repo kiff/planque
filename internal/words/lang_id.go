@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Tampilan masuk ini sudah selesai. Buka lagi dari ponsel Anda jika perlu.",
 		ViewNoBrowser:         "Peramban instalasi ini tidak bisa menahan tampilan masuk.",
 		ViewBrowserEnded:      "Peramban di balik tampilan ini sudah berhenti. Buka lagi dari ponsel Anda; tidak ada yang disimpan.",
+
+		PickTitle:       "Pilih file",
+		PickTitleF:      "Pilih file di %s",
+		PickNoteF:       "Pilih file yang boleh dipakai taf ini, paling banyak %d. Ia hanya menjangkau file itu: tidak ada yang lain di akun Anda. Anda mengonfirmasinya di tafs.",
+		PickNone:        "Tidak ada file yang dipilih. Pilih setidaknya satu.",
+		PickTooManyF:    "Itu terlalu banyak: pilih paling banyak %d.",
+		PickNotOpened:   "Salah satu file yang dipilih tidak bisa dibuka untuk koneksi ini. Pilih lagi: tidak ada yang disimpan.",
+		PickUnknown:     "Tautan pilihan ini tidak dikenal, sudah kedaluwarsa, atau sudah dipakai. Mulai lagi dari tafs.",
+		PickUnavailable: "File tidak bisa dipilih saat ini. Tidak ada yang diberikan.",
+		PickedChange:    "Sudah dipilih. Kembali ke tafs untuk mengonfirmasi perubahan: tidak ada yang berubah sebelum itu.",
 	}
 	approvals["id"] = Approval{
 		ThisTaf:             "taf ini",

@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Šis prisijungimo vaizdas baigtas. Prireikus atidarykite jį iš naujo iš telefono.",
 		ViewNoBrowser:         "Šio diegimo naršyklė negali išlaikyti prisijungimo vaizdo.",
 		ViewBrowserEnded:      "Naršyklė už šio vaizdo baigė darbą. Atidarykite jį iš naujo iš telefono; niekas neišsaugota.",
+
+		PickTitle:       "Pasirinkite failus",
+		PickTitleF:      "Pasirinkite failus %s",
+		PickNoteF:       "Pasirinkite failus, kuriuos šis taf gali naudoti, ne daugiau kaip %d. Jis pasiekia tik juos: nieko kito jūsų paskyroje. Juos patvirtinate tafs.",
+		PickNone:        "Nepasirinktas joks failas. Pasirinkite bent vieną.",
+		PickTooManyF:    "Per daug: pasirinkite ne daugiau kaip %d.",
+		PickNotOpened:   "Vieno iš pasirinktų failų nepavyko atidaryti šiam ryšiui. Pasirinkite dar kartą: niekas neišsaugota.",
+		PickUnknown:     "Ši pasirinkimo nuoroda nežinoma, nebegalioja arba jau panaudota. Pradėkite iš naujo tafs.",
+		PickUnavailable: "Šiuo metu failų pasirinkti negalima. Niekas nesuteikta.",
+		PickedChange:    "Pasirinkta. Grįžkite į tafs ir patvirtinkite pakeitimą: iki tol niekas nesikeičia.",
 	}
 	approvals["lt"] = Approval{
 		ThisTaf:             "šį taf",

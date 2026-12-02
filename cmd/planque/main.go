@@ -42,6 +42,21 @@
 //	                   none: with PLANQUE_BROWSER_PAY on it still pays nowhere;
 //	                   a refused entry (a suffix, a platform, not a host) means
 //	                   none at all, said in the log, and planque runs on
+//	PLANQUE_GOOGLE_PICKER_KEY a browser API key restricted to Google's Picker
+//	                   API and planque's origin, and PLANQUE_GOOGLE_PROJECT_NUMBER
+//	                   the project of the app's client: the picker where the
+//	                   owner picks the files an app that reaches only picked
+//	                   files may use. Unset, such an app's sign-in is refused
+//	                   and its token revoked
+//	PLANQUE_PICKED_FILES on turns picked files on: a new Google Sheets grant
+//	                   asks for drive.file, with the pick after its sign-in
+//	                   (and needs the two picker settings above); unset, a new
+//	                   grant asks for spreadsheets as before, with no pick. A
+//	                   grant keeps what it was approved with
+//	PLANQUE_KIFF_SWITCHES on makes planque follow KIFF's operator switches
+//	                   (GET /v1/switches, read every 10 s): the hosted browser
+//	                   stops within seconds when KIFF's hosted_browser is off,
+//	                   or can't be read; unset, they aren't read
 //	PLANQUE_QONTO_ALL_ACCOUNTS on makes Qonto available to every account; unset,
 //	                   it's the owner's only (PLANQUE_FULL_SCOPES' named
 //	                   tenants): no other account connects it, and no call is
@@ -452,7 +467,11 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
 		// Paying in the hosted browser: on only when set to on.
-		BrowserPay: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
+		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
+		PickedFiles:  strings.TrimSpace(os.Getenv("PLANQUE_PICKED_FILES")) == "on",
+		Picker: planque.PickerConfig{APIKey: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PICKER_KEY")),
+			AppID: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PROJECT_NUMBER"))},
 		// The only shops it pays at: test merchants until a real one is listed.
 		BrowserPaySites: paySites,
 		// Sessions per account in the hosted browser: 1 to 3, 1 unset.
@@ -510,6 +529,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if os.Getenv("PLANQUE_EVIDENCE") == "on" {
 		srv.Evidence = srv.SealedEvidence()
 	}
+	// Whether picked files are on, and whether the picker they need is set:
+	// on with no picker, a new Sheets sign-in is refused, never widened.
+	logger.Info("planque picked files", slog.Bool("picked_files", srv.PickedFiles),
+		slog.Bool("picker_set", srv.Picker.APIKey != "" && srv.Picker.AppID != ""))
 	return srv, nil
 }
 
