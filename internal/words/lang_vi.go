@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Màn hình đăng nhập này đã kết thúc. Hãy mở lại từ điện thoại của bạn nếu cần.",
 		ViewNoBrowser:         "Trình duyệt của bản cài đặt này không thể giữ một màn hình đăng nhập.",
 		ViewBrowserEnded:      "Trình duyệt phía sau màn hình này đã kết thúc. Hãy mở lại từ điện thoại của bạn; không có gì được lưu.",
+
+		PickTitle:       "Chọn tệp",
+		PickTitleF:      "Chọn tệp trong %s",
+		PickNoteF:       "Chọn các tệp mà taf này được dùng, tối đa %d. Nó chỉ chạm tới các tệp đó: không gì khác trong tài khoản của bạn. Bạn xác nhận chúng trong tafs.",
+		PickNone:        "Chưa chọn tệp nào. Hãy chọn ít nhất một tệp.",
+		PickTooManyF:    "Nhiều quá: hãy chọn tối đa %d.",
+		PickNotOpened:   "Một trong các tệp đã chọn không mở được cho kết nối này. Hãy chọn lại: không có gì được giữ.",
+		PickUnknown:     "Liên kết chọn này không xác định, đã hết hạn hoặc đã được dùng. Hãy bắt đầu lại từ tafs.",
+		PickUnavailable: "Hiện không thể chọn tệp. Không có gì được cấp.",
+		PickedChange:    "Đã chọn. Quay lại tafs để xác nhận thay đổi: không có gì thay đổi cho đến khi bạn xác nhận.",
 	}
 	approvals["vi"] = Approval{
 		ThisTaf:             "taf này",
