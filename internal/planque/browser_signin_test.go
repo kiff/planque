@@ -297,7 +297,8 @@ func TestBrowserCallAcrossDoneKeepsTheFreshSignIn(t *testing.T) {
 
 // The live sign-in view as the apps read it, written for tafs' contracts/ (copied there byte for byte): the phone's
 // answer to its signed ask, the refusals it can get, and what a taf's call gets while the view is open. The view's
-// one-time URL and its expiry change on every run, so they're written as a fixed example of the same shape.
+// one-time URL and its expiry change on every run, so they're written as a fixed example of the same shape, a URL a
+// strict parser reads. Every refusal carries a code and words a person reads.
 func TestTheSignInViewContracts(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
@@ -310,7 +311,7 @@ func TestTheSignInViewContracts(t *testing.T) {
 	if !strings.HasPrefix(view, e.url+"/browser/view/") || expires == "" {
 		t.Fatalf("the view: %v", out)
 	}
-	stable := map[string]string{view: "https://planque.kiff.dev/browser/view/<one-time token>", expires: "2026-12-02T20:10:00Z", g.ID: "grt_shop"}
+	stable := map[string]string{view: "https://planque.kiff.dev/browser/view/one-time-token", expires: "2026-12-02T20:10:00Z", g.ID: "grt_shop"}
 	writeContract(t, "sign-in-view.json", out, stable)
 
 	_, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
@@ -328,5 +329,43 @@ func TestTheSignInViewContracts(t *testing.T) {
 	h := e.connect()
 	st, cant := e.startView(h.ID, nil)
 	refused["no_worker_that_holds_a_view"] = map[string]any{"status": st, "answer": cant}
-	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other"})
+	e.s.Browser = e.b
+	ctx := context.Background()
+	// A taf's call holds the account's browser: try again in about N seconds.
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(42*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, busy := e.startView(g.ID, nil)
+	refused["a_taf_is_using_the_browser"] = map[string]any{"status": st, "answer": busy}
+	e.s.dropBrowserLease(ctx, l)
+	// KIFF's operators paused the hosted browser.
+	e.s.KIFFSwitches, e.kiff.SwitchesOff = true, map[string]bool{SwitchHostedBrowser: true}
+	st, paused := e.startView(g.ID, map[string]any{"url": "https://shop.example/paused"}) // each ask is its own signed body
+	refused["the_hosted_browser_is_paused"] = map[string]any{"status": st, "answer": paused}
+	e.s.KIFFSwitches, e.kiff.SwitchesOff = false, nil
+	// The hosted browser isn't offered to this account.
+	offer := e.s.BrowserOffer
+	e.s.BrowserOffer = BrowserOffer{}
+	st, notOffered := e.startView(g.ID, map[string]any{"url": "https://shop.example/off"})
+	refused["websites_not_offered"] = map[string]any{"status": st, "answer": notOffered}
+	e.s.BrowserOffer = offer
+	// A browser connection not connected yet (asked, not approved).
+	ast, asked := e.ask(map[string]any{"browser": map[string]any{"sites": []string{"shop.example"}, "currency": "EUR"}})
+	pending, _ := asked["id"].(string)
+	if ast != 201 || pending == "" {
+		t.Fatalf("an ask: %d %v", ast, asked)
+	}
+	st, notConnected := e.startView(pending, nil)
+	refused["not_connected"] = map[string]any{"status": st, "answer": notConnected}
+	for name, r := range refused {
+		a := r.(map[string]any)["answer"].(map[string]any)
+		if w, _ := a["words"].(string); a["code"] == nil || a["code"] == "" || w == "" {
+			t.Errorf("%s: no code or words a person reads: %v", name, a)
+		}
+	}
+	if busy["code"] != "browser_busy" || busy["retry_after"] == nil || paused["code"] != CodeBrowserPaused || notOffered["code"] != CodeBrowserOff || notConnected["code"] != CodeNotConnected {
+		t.Fatalf("the refusals: %v", refused)
+	}
+	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other", pending: "grt_asked"})
 }

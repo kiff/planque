@@ -36,6 +36,20 @@ const signInViewTTL = 10 * time.Minute
 // CodeSigningIn: a call refused while the owner's sign-in view is open.
 const CodeSigningIn = "signing_in"
 
+// The sign-in view's start refuses with a code and words a person reads
+// ({error, code, words}), so the app shows planque's line, never only its own.
+const (
+	CodeNoSuchGrant     = "no_such_grant"    // no connection by that id on this account
+	CodeNotABrowser     = "not_a_browser"    // a connection that isn't a browser's
+	CodeNotConnected    = "not_connected"    // a browser connection that isn't connected now
+	CodeViewUnsupported = "view_unsupported" // this installation's browser can't hold a view
+)
+
+// signInRefused answers the view's start with a refusal the person reads.
+func signInRefused(w http.ResponseWriter, status int, code, why, words string) {
+	writeJSON(w, status, map[string]string{"error": why, "code": code, "words": words})
+}
+
 // signInRecord is an open sign-in view, on the grant.
 type signInRecord struct {
 	TokenSHA256 string    `json:"token_sha256"`
@@ -121,7 +135,8 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
 	if errors.Is(err, errNotFound) {
-		writeErr(w, http.StatusNotFound, "no such grant")
+		signInRefused(w, http.StatusNotFound, CodeNoSuchGrant, "no such grant",
+			"This connection isn't on your account any more. Open the taf's Setup again.")
 		return
 	}
 	if err != nil {
@@ -129,28 +144,34 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		return
 	}
 	if g.Request.Kind != KindBrowser {
-		writeErr(w, http.StatusConflict, "this connection has no browser to sign in with")
+		signInRefused(w, http.StatusConflict, CodeNotABrowser, "this connection has no browser to sign in with",
+			"This connection doesn't use a browser, so there's no site to sign in to here.")
 		return
 	}
 	if g.Status != StatusConnected {
-		writeErr(w, http.StatusConflict, "this connection is "+g.Status+"; it takes no sign-in now")
+		signInRefused(w, http.StatusConflict, CodeNotConnected, "this connection is "+g.Status+"; it takes no sign-in now",
+			"This connection isn't connected right now, so it can't open a sign-in. Connect it again first.")
 		return
 	}
 	if why := grantSitesRefusal(g); why != "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": why, "code": CodeSitesUnsafe})
+		signInRefused(w, http.StatusConflict, CodeSitesUnsafe, why,
+			"This connection's sites can't be used safely, so no sign-in was opened. Ask Coach to set them again.")
 		return
 	}
 	if s.Browser != nil && !s.browserOnFor(g.Tenant) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "planque's hosted browser isn't offered to this account", "code": CodeBrowserOff})
+		signInRefused(w, http.StatusConflict, CodeBrowserOff, "planque's hosted browser isn't offered to this account",
+			"Websites aren't available on your account, so no sign-in was opened.")
 		return
 	}
 	if s.hostedPaused(r.Context(), g.Tenant) {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no view was opened", "code": CodeBrowserPaused})
+		signInRefused(w, http.StatusServiceUnavailable, CodeBrowserPaused, "planque's hosted browser is paused for now: no view was opened",
+			"Websites are paused for now, so no sign-in was opened. Try again later.")
 		return
 	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if s.Browser == nil || !ok {
-		writeErr(w, http.StatusServiceUnavailable, "this installation's browser can't hold a sign-in view")
+		signInRefused(w, http.StatusServiceUnavailable, CodeViewUnsupported, "this installation's browser can't hold a sign-in view",
+			"This installation can't show a live sign-in view, so none was opened.")
 		return
 	}
 	open, err := s.openSignIn(r.Context(), g)
@@ -176,7 +197,8 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	if start != "" {
 		if code, why := browser.Allowed(start, sites); code != "" {
-			writeErr(w, http.StatusBadRequest, "url: "+why)
+			signInRefused(w, http.StatusBadRequest, code, "url: "+why,
+				"That page isn't on this connection's sites, so no sign-in was opened there.")
 			return
 		}
 	}
@@ -190,8 +212,8 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	lease, left, err := s.takeBrowserLease(r.Context(), g.Tenant, s.now().Add(signInViewTTL))
 	if errors.Is(err, errBrowserBusy) {
 		secs := max(int(left.Round(time.Second)/time.Second), 1)
-		writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("A taf is using this connection's browser right now. Try again in about %d seconds.", secs),
-			"code": browser.CodeBrowserBusy, "retry_after": secs})
+		busy := fmt.Sprintf("A taf is using this connection's browser right now. Try again in about %d seconds.", secs)
+		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": busy, "retry_after": secs})
 		return
 	} else if err != nil {
 		s.fail(w, r, err)

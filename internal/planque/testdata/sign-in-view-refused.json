@@ -1,20 +1,59 @@
 {
+  "a_taf_is_using_the_browser": {
+    "answer": {
+      "code": "browser_busy",
+      "error": "A taf is using this connection's browser right now. Try again in about 42 seconds.",
+      "retry_after": 42,
+      "words": "A taf is using this connection's browser right now. Try again in about 42 seconds."
+    },
+    "status": 409
+  },
   "no_such_browser_connection": {
     "answer": {
-      "error": "no such grant"
+      "code": "no_such_grant",
+      "error": "no such grant",
+      "words": "This connection isn't on your account any more. Open the taf's Setup again."
     },
     "status": 404
   },
   "no_worker_that_holds_a_view": {
     "answer": {
-      "error": "this installation's browser can't hold a sign-in view"
+      "code": "view_unsupported",
+      "error": "this installation's browser can't hold a sign-in view",
+      "words": "This installation can't show a live sign-in view, so none was opened."
     },
     "status": 503
   },
+  "not_connected": {
+    "answer": {
+      "code": "not_connected",
+      "error": "this connection is pending; it takes no sign-in now",
+      "words": "This connection isn't connected right now, so it can't open a sign-in. Connect it again first."
+    },
+    "status": 409
+  },
   "off_the_sites": {
     "answer": {
-      "error": "url: other.example isn't one of the sites this connection may use (shop.example)"
+      "code": "site_not_listed",
+      "error": "url: other.example isn't one of the sites this connection may use (shop.example)",
+      "words": "That page isn't on this connection's sites, so no sign-in was opened there."
     },
     "status": 400
+  },
+  "the_hosted_browser_is_paused": {
+    "answer": {
+      "code": "browser_paused",
+      "error": "planque's hosted browser is paused for now: no view was opened",
+      "words": "Websites are paused for now, so no sign-in was opened. Try again later."
+    },
+    "status": 503
+  },
+  "websites_not_offered": {
+    "answer": {
+      "code": "browser_off",
+      "error": "planque's hosted browser isn't offered to this account",
+      "words": "Websites aren't available on your account, so no sign-in was opened."
+    },
+    "status": 409
   }
 }
