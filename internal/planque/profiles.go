@@ -23,9 +23,13 @@ import (
 // ProfileDigests is the phone's checked pair, under its existing request
 // signature. planque checks the profile binding; KIFF independently checks
 // both digests and the signed evidence when it applies the revision.
+// WordsLang is the language the owner read the words in, when not English:
+// signed beside their digest, so KIFF renders exactly those words to check it.
+// planque only carries it, in the signed body it hands KIFF as signed.
 type ProfileDigests struct {
 	ProfileSHA256 string `json:"profile_sha256"`
 	WordsSHA256   string `json:"words_sha256"`
+	WordsLang     string `json:"words_lang,omitempty"`
 }
 
 func profileApproval(raw json.RawMessage, approved *ProfileDigests) error {
