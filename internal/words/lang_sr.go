@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Ovaj prikaz prijave je završen. Ponovo ga otvorite sa telefona ako treba.",
 		ViewNoBrowser:         "Pregledač ove instalacije ne može da drži prikaz prijave.",
 		ViewBrowserEnded:      "Pregledač iza ovog prikaza je završio. Ponovo ga otvorite sa telefona; ništa nije sačuvano.",
+
+		PickTitle:       "Izaberite datoteke",
+		PickTitleF:      "Izaberite datoteke u %s",
+		PickNoteF:       "Izaberite datoteke koje ovaj taf sme da koristi, najviše %d. Dopire samo do njih: ni do čega drugog na vašem nalogu. Potvrđujete ih u tafs.",
+		PickNone:        "Nije izabrana nijedna datoteka. Izaberite bar jednu.",
+		PickTooManyF:    "To je previše: izaberite najviše %d.",
+		PickNotOpened:   "Jedna od izabranih datoteka nije mogla da se otvori za ovu vezu. Izaberite ponovo: ništa nije sačuvano.",
+		PickUnknown:     "Ovaj link za izbor nije poznat, istekao je ili je već iskorišćen. Počnite ponovo iz tafs.",
+		PickUnavailable: "Datoteke trenutno ne mogu da se biraju. Ništa nije dodeljeno.",
+		PickedChange:    "Izabrano. Vratite se u tafs da potvrdite promenu: do tada se ništa ne menja.",
 	}
 	approvals["sr"] = Approval{
 		ThisTaf:             "ovaj taf",
