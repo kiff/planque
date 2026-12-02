@@ -156,10 +156,6 @@ func deriveProfileFields(raw json.RawMessage, tools []ToolRequest, reviewed bool
 	return json.Marshal(p)
 }
 
-func profileTransport(raw json.RawMessage, api *APIRequest, server string) error {
-	return bindProfileTransport(raw, api, server, "")
-}
-
 func bindProfileTransport(raw json.RawMessage, api *APIRequest, server, header string) error {
 	if len(raw) == 0 {
 		return nil
