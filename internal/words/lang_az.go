@@ -49,6 +49,16 @@ func init() {
 		ViewFinished:          "Bu giriş görünüşü bitib. Lazım olsa, telefonunuzdan yenidən açın.",
 		ViewNoBrowser:         "Bu quraşdırmanın brauzeri giriş görünüşünü saxlaya bilmir.",
 		ViewBrowserEnded:      "Bu görünüşün arxasındakı brauzer işini bitirib. Telefonunuzdan yenidən açın; heç nə saxlanmadı.",
+
+		PickTitle:       "Faylları seçin",
+		PickTitleF:      "%s daxilində faylları seçin",
+		PickNoteF:       "Bu taf-ın istifadə edə biləcəyi faylları seçin, ən çoxu %d. O, yalnız bunlara çatır: hesabınızda başqa heç nəyə. Onları tafs-da təsdiq edirsiniz.",
+		PickNone:        "Heç bir fayl seçilmədi. Ən azı birini seçin.",
+		PickTooManyF:    "Bu, çox çoxdur: ən çoxu %d seçin.",
+		PickNotOpened:   "Seçilmiş fayllardan biri bu qoşulma üçün açıla bilmədi. Yenidən seçin: heç nə saxlanmadı.",
+		PickUnknown:     "Bu seçim keçidi naməlumdur, vaxtı keçib və ya artıq istifadə olunub. tafs-dan yenidən başlayın.",
+		PickUnavailable: "Hazırda fayl seçmək mümkün deyil. Heç nəyə icazə verilmədi.",
+		PickedChange:    "Seçildi. Dəyişikliyi təsdiq etmək üçün tafs-a qayıdın: o vaxta qədər heç nə dəyişmir.",
 	}
 	approvals["az"] = Approval{
 		ThisTaf:             "bu taf-ı",

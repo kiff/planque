@@ -308,6 +308,10 @@ func (s *Server) browserOnFor(tenant string) bool {
 // account the hosted browser isn't offered to (PLANQUE_BROWSER_OFFER).
 const CodeBrowserOff = "browser_off"
 
+// CodeBrowserPaused: KIFF's operators paused the hosted browser (its
+// hosted_browser switch reads off, or can't be read): nothing was opened.
+const CodeBrowserPaused = "browser_paused"
+
 // chromeOn says the owner's Chrome is offered to some account: a released
 // build is listed, and the offer names every account or some.
 func (s *Server) chromeOn() bool {
