@@ -576,7 +576,9 @@ func (s *Server) browserStateVersion(ctx context.Context, g *Grant) (int64, erro
 // in part. With from, the state is kept only if the record is still the
 // one the session started from (its version, 0 for none): a call that
 // ran across the owner's sign-in view never overwrites the fresh
-// sign-in with its older cookies. Without, it is kept as the newest.
+// sign-in with its older cookies. Without, it is kept as the newest, over
+// the record it read: a change after that read (a wipe) fails the write,
+// which then keeps nothing.
 func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, from *int64) {
 	if len(state) == 0 {
 		return
@@ -612,7 +614,9 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 			it.Ver, cond = *from+1, store.Cond{Ver: from}
 		}
 	} else if gerr == nil {
-		it.Ver = got.Ver + 1
+		it.Ver, cond = got.Ver+1, store.Cond{Ver: &got.Ver}
+	} else {
+		cond = store.Cond{NotExists: true}
 	}
 	if err := putDoc(ctx, s.KV, it, rec, cond); errors.Is(err, store.ErrCondition) {
 		s.log().InfoContext(ctx, "browser state not kept: a newer one was sealed meanwhile", slog.String("grant", g.ID))
