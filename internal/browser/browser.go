@@ -575,18 +575,21 @@ func Mask(p Page, maxText int) Page {
 var digitRun = regexp.MustCompile(`\d+(?:[ .\-/_\t]\d+)*`)
 
 // MaskText is text with every card number in it masked to its last four
-// digits. A card number is 13 to 19 digits that pass the Luhn check, with or
-// without a separator between them, found inside any run of digit groups
-// (digitRun): every stretch of whole groups that holds 13 to 19 digits is
-// checked, longest first, so a number next to an expiry, a code or an order
-// number ("4242424242424242 12/29 123", "Order 12 4242424242424242") is still
-// masked. A stretch starts and ends on a group's edge: a card number is
-// written whole or in its own groups, and checking every digit window would
-// mask far more runs of other numbers (phone numbers, addresses), which
-// typedRefusal and cardInURL then refuse. An order or phone number that does
-// pass is masked all the same, which costs only its digits here. A one-time code can't be
-// told from any other number, so the page's own masking of its field is what
-// keeps it out.
+// digits. A card number is 13 to 19 digits that pass the Luhn check, found in
+// a run of digit groups (digitRun) in either of two ways:
+//   - the whole run, with a separator between any two digits ("4242 4242 4242
+//     4242", "4 2 4 2 …", as a page might write one to slip past a check);
+//   - inside a longer run, a stretch of whole groups shaped like a card number
+//     (cardShaped), longest first, so one next to an expiry, a code or an
+//     order number ("4242424242424242 12/29 123", "Order 12 4242424242424242")
+//     is still masked, and the digits beside it stay as written.
+//
+// Only card-shaped stretches are checked inside a run: prices ("12.99 14.99"),
+// phone numbers and dates are groups of one to three digits, and checking any
+// stretch of them would mask them often, which typedRefusal and cardInURL
+// then refuse. A number that does pass is masked all the same, which costs
+// only its digits here. A one-time code can't be told from any other number,
+// so the page's own masking of its field is what keeps it out.
 func MaskText(s string) string {
 	if s == "" {
 		return s
@@ -594,11 +597,32 @@ func MaskText(s string) string {
 	return digitRun.ReplaceAllStringFunc(s, maskRun)
 }
 
+// cardShaped says digit groups of these lengths are how a card number is
+// written: one group of 13 to 19 digits, four groups of four (with a tail of
+// one to three for 17 to 19 digits), or 4-6-5 and 4-6-4.
+func cardShaped(lengths []int) bool {
+	switch n := len(lengths); {
+	case n == 1:
+		return lengths[0] >= 13 && lengths[0] <= 19
+	case n == 3:
+		return lengths[0] == 4 && lengths[1] == 6 && (lengths[2] == 5 || lengths[2] == 4)
+	case n == 4 || n == 5:
+		for _, l := range lengths[:4] {
+			if l != 4 {
+				return false
+			}
+		}
+		return n == 4 || lengths[4] >= 1 && lengths[4] <= 3
+	}
+	return false
+}
+
 // maskRun is a run of digit groups with each card number in it masked to
 // "•••• " and its last four digits, the rest as written.
 func maskRun(run string) string {
 	type group struct{ from, to int } // byte offsets of a group's digits in run
 	var groups []group
+	all := ""
 	for i := 0; i < len(run); {
 		if run[i] < '0' || run[i] > '9' {
 			i++
@@ -609,24 +633,26 @@ func maskRun(run string) string {
 			j++
 		}
 		groups = append(groups, group{i, j})
+		all += run[i:j]
 		i = j
+	}
+	if len(all) >= 13 && len(all) <= 19 && luhn(all) {
+		return "•••• " + all[len(all)-4:]
 	}
 	var b strings.Builder
 	written := 0
 	for i := 0; i < len(groups); {
-		// The stretches from group i that hold at most 19 digits: never more
-		// than 19 groups, so a long run of numbers costs a bounded check each.
-		var ends []int
-		var stretch []string
-		d := ""
-		for j := i; j < len(groups) && len(d)+groups[j].to-groups[j].from <= 19; j++ {
-			d += run[groups[j].from:groups[j].to]
-			ends, stretch = append(ends, j), append(stretch, d)
-		}
 		masked := false
-		for k := len(ends) - 1; k >= 0; k-- {
-			j, d := ends[k], stretch[k]
-			if len(d) < 13 || !luhn(d) {
+		// A card-shaped stretch is at most five groups, so each start costs a
+		// bounded check however long the run is.
+		for j := min(i+4, len(groups)-1); j >= i; j-- {
+			lengths := make([]int, 0, j-i+1)
+			d := ""
+			for _, g := range groups[i : j+1] {
+				lengths = append(lengths, g.to-g.from)
+				d += run[g.from:g.to]
+			}
+			if !cardShaped(lengths) || !luhn(d) {
 				continue
 			}
 			b.WriteString(run[written:groups[i].from])

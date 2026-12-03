@@ -163,8 +163,15 @@ func TestMaskTextFindsACardNumberWithDigitsNextToIt(t *testing.T) {
 		{"card 4242 4242 4242 4242 12/29 cvc 123", "card •••• 4242 12/29 cvc 123"},
 		{"card4242424242424242", "card•••• 4242"},
 		{"1 4242424242424242 then 4000056655665556 3", "1 •••• 4242 then •••• 5556 3"},
-		// Numbers that aren't a card number stay as written.
+		{"Amex 3782 822463 10005 exp 12/29", "Amex •••• 0005 exp 12/29"},
+		{"Amex 3782 822463 10005 1229", "Amex •••• 0005 1229"},
+		// A card number with a separator between any two digits is still the whole run, as before.
+		{"4 2 4 2 4 2 4 2 4 2 4 2 4 2 4 2", "•••• 4242"},
+		// Numbers that aren't a card number stay as written: inside a run, only a card's shape is checked.
 		{"Phone +33 6 12 34 56 78, 75001 Paris", "Phone +33 6 12 34 56 78, 75001 Paris"},
+		{"+33 6 12 34 56 78 75001", "+33 6 12 34 56 78 75001"},
+		{"12.99 14.99 9.99 19.99 24.99 7.49", "12.99 14.99 9.99 19.99 24.99 7.49"},
+		{"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"},
 		{"Order 1001 of 2026/12/03, 3 items", "Order 1001 of 2026/12/03, 3 items"},
 	} {
 		if got := MaskText(c.in); got != c.want {
