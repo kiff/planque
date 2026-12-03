@@ -18,12 +18,7 @@ import (
 // real merchant (kiff/planque#86). It keeps what each session did, so a
 // test can say nothing was sent.
 type Browser struct {
-	// CoverWhy, when set, is why the worker withholds every covered picture
-	// (look_uncovered, look_secret_text…).
-	CoverWhy string
-	// CoverPad, when set, pads every covered picture by that many bytes (a picture bigger than a watch takes).
-	CoverPad int
-	mu       sync.Mutex
+	mu sync.Mutex
 	// LineItem, when set, names the checkout's one line instead of "Blue pen".
 	LineItem string
 	// Down: the worker can't be reached; Start fails.
@@ -76,8 +71,14 @@ type Browser struct {
 	// (browser.TreeContract): a read answers Tree, a find Matches, and a
 	// view act ViewAnswer. TreeAsked and Views keep what was asked, in order.
 	Tree, Matches, ViewAnswer json.RawMessage
-	TreeAsked                 []browser.TreeRequest
-	Views                     []browser.ViewRequest
+	// Picture or PictureWhy, when set, makes the worker one that takes
+	// covered pictures (browser.PictureContract): Covered answers the JPEG,
+	// or why there's none. PicturesAsked keeps each ref asked, in order.
+	Picture       []byte
+	PictureWhy    string
+	PicturesAsked []string
+	TreeAsked     []browser.TreeRequest
+	Views         []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
 	// handed back: a test interleaves another act there (the owner's Done
 	// while a call is still running).
@@ -214,6 +215,8 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
+	case b.Picture != nil || b.PictureWhy != "":
+		return browser.PictureContract, nil
 	case b.Tree != nil:
 		return browser.TreeContract, nil
 	}
@@ -374,23 +377,6 @@ func (s *browserSession) Screenshot(context.Context) ([]byte, error) {
 	return []byte("\x89PNG " + s.page.URL), nil
 }
 
-// Covered answers a covered-picture stand-in naming the page, or CoverWhy
-// when one is set, and keeps the answer, as the worker keeps its latest in
-// memory.
-func (s *browserSession) Covered(_ context.Context, _ string, _ int) ([]byte, string, error) {
-	s.b.mu.Lock()
-	defer s.b.mu.Unlock()
-	if s.closed {
-		return nil, "", errors.New("the session is closed")
-	}
-	h := browser.Held{Why: s.b.CoverWhy, At: time.Now()}
-	if h.Why == "" {
-		h.JPEG = append([]byte("\xff\xd8COVERED "+s.page.URL), make([]byte, s.b.CoverPad)...)
-	}
-	s.covered = &h
-	return h.JPEG, h.Why, nil
-}
-
 // LastCovered answers the answer Covered kept, if any.
 func (s *browserSession) LastCovered(context.Context) (browser.Held, bool, error) {
 	s.b.mu.Lock()
@@ -405,6 +391,20 @@ func (s *browserSession) LastCovered(context.Context) (browser.Held, bool, error
 }
 
 // Frame is a JPEG stand-in naming the page.
+// Covered is the fake worker's covered picture: Picture, or PictureWhy. It
+// keeps its answer, as the worker keeps its latest in memory (LastCovered).
+func (s *browserSession) Covered(_ context.Context, ref string, _ int) ([]byte, string, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	s.b.PicturesAsked = append(s.b.PicturesAsked, ref)
+	h := browser.Held{Why: s.b.PictureWhy, At: time.Now()}
+	if h.Why == "" {
+		h.JPEG = s.b.Picture
+	}
+	s.covered = &h
+	return h.JPEG, h.Why, nil
+}
+
 func (s *browserSession) Frame(context.Context) ([]byte, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()

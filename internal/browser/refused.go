@@ -55,10 +55,14 @@ func onOrUnder(host, base string) bool {
 	return host == base || strings.HasSuffix(host, "."+base)
 }
 
+// normalHost is a host as the challenge lists compare it: lower case, without
+// a trailing dot.
+func normalHost(host string) string { return strings.TrimSuffix(strings.ToLower(host), ".") }
+
 // ChallengeHost is why a request to host is a challenge ("captcha" or
 // "bot_check"), or "": only hosts that serve nothing else.
 func ChallengeHost(host string) string {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	host = normalHost(host)
 	for _, h := range captchaHosts {
 		if onOrUnder(host, h) {
 			return RefusedCaptcha
@@ -72,21 +76,70 @@ func ChallengeHost(host string) string {
 	return ""
 }
 
+// load is a URL's host and path as the challenge lists read them, or false
+// when raw isn't an absolute URL with a host. The path is as the URL wrote
+// it (escapes kept), as a browser's URL reads it.
+func load(raw string) (host, path string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", "", false
+	}
+	return normalHost(u.Hostname()), u.EscapedPath(), true
+}
+
+// ChallengePath is why a request to raw is a challenge by its path on a host
+// that serves other things too (Google's reCAPTCHA, a site's own Cloudflare
+// challenge), or "".
+func ChallengePath(raw string) string {
+	host, path, ok := load(raw)
+	if !ok {
+		return ""
+	}
+	for _, c := range challengePaths {
+		if (c.host == "" || host == c.host) && strings.HasPrefix(path, c.path) {
+			return c.why
+		}
+	}
+	return ""
+}
+
 // ChallengeURL is why a request to raw is a challenge, by its host or, on a
 // host that serves other things too, by its path; or "".
 func ChallengeURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
+	host, _, ok := load(raw)
+	if !ok {
 		return ""
 	}
-	if why := ChallengeHost(u.Hostname()); why != "" {
+	if why := ChallengeHost(host); why != "" {
 		return why
 	}
-	host := strings.ToLower(u.Hostname())
-	for _, c := range challengePaths {
-		if (c.host == "" || host == c.host) && strings.HasPrefix(u.Path, c.path) {
-			return c.why
+	return ChallengePath(raw)
+}
+
+// RefusedOf is why a site refused a browser on one page, the same in the
+// hosted browser and the owner's Chrome (kiff/tafs vectors/page-refused.json):
+// the challenge of the first load from a challenge host; else that of the
+// first load on a challenge path; else denied for a 401, 403 or 429 to the
+// page itself; else empty for a 2xx with nothing on it; else "". status is 0
+// when it isn't known, and an unknown status is never denied or empty.
+func RefusedOf(status int, loads []string, empty bool) string {
+	for _, raw := range loads {
+		if host, _, ok := load(raw); ok {
+			if why := ChallengeHost(host); why != "" {
+				return why
+			}
 		}
+	}
+	for _, raw := range loads {
+		if why := ChallengePath(raw); why != "" {
+			return why
+		}
+	}
+	if DeniedStatus(status) {
+		return RefusedDenied
+	}
+	if status >= 200 && status < 300 && empty {
+		return RefusedEmpty
 	}
 	return ""
 }

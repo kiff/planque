@@ -97,6 +97,11 @@ const Contract = 3
 // not before it.
 const TreeContract = 4
 
+// PictureContract is the worker contract that takes a covered picture of a
+// page (/sessions/{id}/picture, look.go). planque offers browse_look only on
+// a worker that reports it.
+const PictureContract = 5
+
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
 // that asks.
@@ -200,6 +205,55 @@ func (r *remote) Downloads(ctx context.Context) ([]Download, error) {
 	}
 	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/downloads", nil, &out)
 	return out.Downloads, err
+}
+
+// Covered is the worker's covered picture of the page (Picturer): a JPEG,
+// or why there's none.
+func (r *remote) Covered(ctx context.Context, ref string, maxBytes int) ([]byte, string, error) {
+	var out struct {
+		JPEG []byte `json:"jpeg"`
+		Why  string `json:"why"`
+	}
+	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/picture", map[string]any{"ref": ref, "max_bytes": maxBytes}, &out)
+	switch {
+	case err != nil && err.Error() == ErrRefUnknown.Error():
+		return nil, "", ErrRefUnknown
+	case err != nil:
+		return nil, "", err
+	case out.Why != "":
+		if !LookReason(out.Why) {
+			out.Why = LookUncovered
+		}
+		return nil, out.Why, nil
+	case len(out.JPEG) == 0 || len(out.JPEG) > LookMaxBytes:
+		return nil, LookUncovered, nil
+	}
+	return out.JPEG, "", nil
+}
+
+// LastCovered is the worker's last covered picture of the session (Watcher),
+// read without waiting for a call that runs on it.
+func (r *remote) LastCovered(ctx context.Context) (Held, bool, error) {
+	var out struct {
+		Held *Held `json:"held"`
+	}
+	if err := r.c.do(ctx, http.MethodGet, "/sessions/"+r.id+"/picture/last", nil, &out); err != nil {
+		return Held{}, false, err
+	}
+	if out.Held == nil {
+		return Held{}, false, nil
+	}
+	h := *out.Held
+	if h.Why != "" && !LookReason(h.Why) {
+		h.Why = LookUncovered
+	}
+	if h.Why != "" || len(h.JPEG) > LookMaxBytes {
+		h.JPEG = nil
+	}
+	if h.Why == "" && len(h.JPEG) == 0 {
+		h.Why = LookUncovered
+	}
+	return h, true, nil
 }
 
 func (r *remote) Frame(ctx context.Context) ([]byte, error) {

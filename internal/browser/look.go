@@ -1,0 +1,345 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"math"
+	"math/big"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// A picture of a page for the model (browse_look): the viewport, with every
+// password, card and code field and every cross-site frame covered by an
+// opaque box painted onto the image after the capture, never in the page. No
+// picture is taken when the covers can't be trusted, of a page that takes a
+// payment, of a page with a one-time-code field, or of a page whose text
+// holds a secret a cover can't catch. The same covers serve any picture of a
+// run that leaves the worker.
+const (
+	// LookUncovered: the covers couldn't be trusted (the page was loading, a
+	// secret node couldn't be measured, or the boxes moved during the capture).
+	LookUncovered = "look_uncovered"
+	// LookPayment: the page takes a payment; it's read by its tree and its
+	// checkout read only.
+	LookPayment = "look_payment"
+	// LookCode: a one-time-code field is on the page.
+	LookCode = "look_code"
+	// LookSecretText: the page's text holds a full card number, an IBAN, a key
+	// or a credential in a link, which pixels can't be masked of.
+	LookSecretText = "look_secret_text"
+)
+
+// LookReason says why is one of the reasons a picture isn't taken.
+func LookReason(why string) bool {
+	switch why {
+	case LookUncovered, LookPayment, LookCode, LookSecretText:
+		return true
+	}
+	return false
+}
+
+// Box is a rectangle on the viewport, in CSS pixels.
+type Box struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// BoxOfQuad is the rectangle around a quad (x1,y1 … x4,y4), as
+// DOM.getContentQuads gives one.
+func BoxOfQuad(q []float64) (Box, bool) {
+	if len(q) != 8 {
+		return Box{}, false
+	}
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for i := 0; i < 8; i += 2 {
+		x, y := q[i], q[i+1]
+		if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
+			return Box{}, false
+		}
+		minX, maxX = math.Min(minX, x), math.Max(maxX, x)
+		minY, maxY = math.Min(minY, y), math.Max(maxY, y)
+	}
+	return Box{X: minX, Y: minY, W: maxX - minX, H: maxY - minY}, true
+}
+
+// SameBoxes says two measures of the covers agree: the same boxes in the same
+// order, each edge within a pixel. Anything else means the page moved during
+// the capture.
+func SameBoxes(a, b []Box) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	near := func(x, y float64) bool { return math.Abs(x-y) <= 1 }
+	for i := range a {
+		if !near(a[i].X, b[i].X) || !near(a[i].Y, b[i].Y) || !near(a[i].X+a[i].W, b[i].X+b[i].W) || !near(a[i].Y+a[i].H, b[i].Y+b[i].H) {
+			return false
+		}
+	}
+	return true
+}
+
+// SecretKind is a field's kind when it holds a secret ("password", "card" or
+// "code"), read as the worker's page read reads it (page.js kindOf), or "".
+func SecretKind(typ, autocomplete, name, id, dataElements string) string {
+	ac := strings.ToLower(autocomplete)
+	t := strings.ToLower(typ)
+	if t == "" {
+		t = "text"
+	}
+	nm := strings.ToLower(name + " " + id + " " + dataElements)
+	switch {
+	case t == "password":
+		return "password"
+	case cardAC.MatchString(ac) || cardName.MatchString(nm):
+		return "card"
+	case ac == "one-time-code" || codeName.MatchString(nm):
+		return "code"
+	}
+	return ""
+}
+
+var (
+	cardAC   = regexp.MustCompile(`cc-number|cc-csc|cc-exp`)
+	cardName = regexp.MustCompile(`card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|cc[-_]?num|pan\b`)
+	codeName = regexp.MustCompile(`\botp\b|one.?time|verification.?code|\btotp\b|\b2fa\b|\bmfa\b|sms.?code|auth.?code`)
+)
+
+// TakesPayment says a page takes a payment, so no picture of it goes to the
+// model, covered or not: it's a checkout, it embeds a payment provider's
+// frame, a control on it pays or places an order, or a card field on it
+// holds a value.
+func TakesPayment(p Page) bool {
+	if p.Checkout != nil || p.PaymentFrame {
+		return true
+	}
+	for _, c := range p.Controls {
+		if c.PlacesOrder {
+			return true
+		}
+	}
+	for _, f := range p.Fields {
+		if f.Kind == "card" && f.Filled {
+			return true
+		}
+	}
+	return false
+}
+
+// HasCodeField says a page has a one-time-code field anywhere.
+func HasCodeField(p Page) bool {
+	for _, f := range p.Fields {
+		if f.Kind == "code" {
+			return true
+		}
+	}
+	return false
+}
+
+// SecretInText says a page's text holds what pixels can't be masked of: a
+// full card number (MaskText's rule), an IBAN that passes its check, a
+// key-shaped string, or an address written out with a credential in it
+// (MaskURL's rule, or a user and password). A link's own address isn't
+// drawn, so only addresses in the text count. A false match costs only the
+// picture.
+func SecretInText(p Page) bool {
+	for _, s := range []string{p.Text, p.Title} {
+		if MaskText(s) != s || hasIBAN(s) || hasKey(s) || hasCredentialURL(s) {
+			return true
+		}
+	}
+	return false
+}
+
+var urlInText = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)
+
+func hasCredentialURL(s string) bool {
+	for _, u := range urlInText.FindAllString(s, -1) {
+		u = strings.TrimRight(u, ".,;:!?)]}")
+		if strings.Contains(strings.SplitN(strings.SplitN(u, "://", 2)[1], "/", 2)[0], "@") {
+			return true
+		}
+		https := "https://" + strings.SplitN(u, "://", 2)[1]
+		if m := MaskURL(https); m != "" && m != https {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	ibanRun = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}\b`)
+	// keyPrefix are known key and token prefixes; keyRun an unbroken run of 32
+	// or more letters, digits, _ or - that mixes letters and digits.
+	keyPrefix = regexp.MustCompile(`\b(?:sk_live_|sk_test_|rk_live_|rk_test_|whsec_|AKIA|ASIA|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|SG\.|eyJ[A-Za-z0-9_-]{8,}\.)[A-Za-z0-9_.-]{8,}`)
+	keyRun    = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
+)
+
+func hasIBAN(s string) bool {
+	for _, m := range ibanRun.FindAllString(s, -1) {
+		if ibanValid(strings.ReplaceAll(m, " ", "")) {
+			return true
+		}
+	}
+	return false
+}
+
+// ibanValid is ISO 13616's check: the first four characters moved to the end,
+// letters as 10 to 35, the number mod 97 is 1.
+func ibanValid(s string) bool {
+	if len(s) < 15 || len(s) > 34 {
+		return false
+	}
+	var d strings.Builder
+	for _, r := range s[4:] + s[:4] {
+		switch {
+		case r >= '0' && r <= '9':
+			d.WriteRune(r)
+		case r >= 'A' && r <= 'Z':
+			d.WriteString(big.NewInt(int64(r - 'A' + 10)).String())
+		default:
+			return false
+		}
+	}
+	n, ok := new(big.Int).SetString(d.String(), 10)
+	return ok && new(big.Int).Mod(n, big.NewInt(97)).Int64() == 1
+}
+
+func hasKey(s string) bool {
+	if keyPrefix.MatchString(s) {
+		return true
+	}
+	for _, m := range keyRun.FindAllString(s, -1) {
+		if strings.ContainsAny(m, "0123456789") && strings.IndexFunc(m, func(r rune) bool { return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' }) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// LookMaxWidth and LookMaxBytes bound a picture: under the runtime's limits
+// (1 MB, 3000 px a side), so it's never dropped as too big.
+const (
+	LookMaxWidth = 1280
+	LookMaxBytes = 1 << 20
+)
+
+// Covered is img with an opaque box over each of boxes, scaled from CSS
+// pixels by scale (the image's pixels per CSS pixel), each grown by a pixel
+// on every side so an edge rounded away still covers, then cut to at most
+// LookMaxWidth wide and encoded as a JPEG of at most maxBytes (LookMaxBytes
+// when 0): the quality steps down first, then the width, to no less than
+// lookMinWidth. It's drawn here, onto the decoded image, so nothing on the
+// page can move or remove a cover.
+func Covered(img image.Image, boxes []Box, scale float64, maxBytes int) ([]byte, bool) {
+	if maxBytes <= 0 || maxBytes > LookMaxBytes {
+		maxBytes = LookMaxBytes
+	}
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(out, out.Bounds(), img, b.Min, draw.Src)
+	ink := image.NewUniform(color.RGBA{0x20, 0x20, 0x20, 0xff})
+	for _, x := range boxes {
+		r := image.Rect(int(math.Floor(x.X*scale))-1, int(math.Floor(x.Y*scale))-1, int(math.Ceil((x.X+x.W)*scale))+1, int(math.Ceil((x.Y+x.H)*scale))+1)
+		draw.Draw(out, r.Intersect(out.Bounds()), ink, image.Point{}, draw.Src)
+	}
+	for w := min(out.Bounds().Dx(), LookMaxWidth); w >= lookMinWidth || w == out.Bounds().Dx(); w = w * 3 / 4 {
+		shown := out
+		if w < out.Bounds().Dx() {
+			shown = shrink(out, w)
+		}
+		for _, q := range []int{70, 55, 40, 30} {
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, shown, &jpeg.Options{Quality: q}); err != nil {
+				return nil, false
+			}
+			if buf.Len() <= maxBytes {
+				return buf.Bytes(), true
+			}
+		}
+	}
+	return nil, false
+}
+
+// PictureScale is a picture's pixels per CSS pixel, for a picture imgW by
+// imgH of a window innerW by innerH CSS pixels (its scrollbars included).
+// ok is false when either is empty or the two axes disagree by more than a
+// pixel's rounding: a cover drawn at a scale that's off misses its field's edge.
+func PictureScale(imgW, imgH int, innerW, innerH float64) (float64, bool) {
+	if imgW <= 0 || imgH <= 0 || !(innerW > 0) || !(innerH > 0) || math.IsInf(innerW, 0) || math.IsInf(innerH, 0) {
+		return 0, false
+	}
+	sx, sy := float64(imgW)/innerW, float64(imgH)/innerH
+	if math.Abs(float64(imgW)-innerW*sy) > 1 || math.Abs(float64(imgH)-innerH*sx) > 1 {
+		return 0, false
+	}
+	return sx, true
+}
+
+// lookMinWidth is the narrowest a picture is cut to fit its bytes: any
+// narrower and it's no use to read.
+const lookMinWidth = 480
+
+// shrink is img scaled to width w by averaging the source pixels each target
+// pixel covers: a cover stays a cover, never thinned to nothing.
+func shrink(img *image.RGBA, w int) *image.RGBA {
+	sb := img.Bounds()
+	h := int(math.Round(float64(sb.Dy()) * float64(w) / float64(sb.Dx())))
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	fx, fy := float64(sb.Dx())/float64(w), float64(sb.Dy())/float64(h)
+	for y := 0; y < h; y++ {
+		y0, y1 := int(float64(y)*fy), int(math.Ceil(float64(y+1)*fy))
+		for x := 0; x < w; x++ {
+			x0, x1 := int(float64(x)*fx), int(math.Ceil(float64(x+1)*fx))
+			var r, g, bl, n uint32
+			for yy := y0; yy < y1 && yy < sb.Dy(); yy++ {
+				for xx := x0; xx < x1 && xx < sb.Dx(); xx++ {
+					c := img.RGBAAt(xx, yy)
+					r, g, bl, n = r+uint32(c.R), g+uint32(c.G), bl+uint32(c.B), n+1
+				}
+			}
+			if n > 0 {
+				out.SetRGBA(x, y, color.RGBA{uint8(r / n), uint8(g / n), uint8(bl / n), 0xff})
+			}
+		}
+	}
+	return out
+}
+
+// ErrRefUnknown is a picture asked of a ref the page doesn't have.
+var ErrRefUnknown = errors.New("ref_unknown")
+
+// LookRef is a ref a picture scrolls to: a field, control or link of the
+// page read (page.js's refs).
+var LookRef = regexp.MustCompile(`^[fcl][0-9]{1,6}$`)
+
+// Picturer is a session that takes a covered picture of its page: a JPEG of
+// at most maxBytes, or why there's none (one of the Look reasons).
+type Picturer interface {
+	Covered(ctx context.Context, ref string, maxBytes int) ([]byte, string, error)
+}
+
+// Held is a session's last covered picture as Covered answered it (a JPEG,
+// or why there's none), and when.
+type Held struct {
+	JPEG []byte    `json:"jpeg,omitempty"`
+	Why  string    `json:"why,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+// Watcher is a Picturer that keeps its last answer, in the worker's memory
+// only, for the owner's watch of a run: LastCovered reads it without
+// touching the page or waiting for a step that runs, and ok is false before
+// any picture or once the session is gone.
+type Watcher interface {
+	Picturer
+	LastCovered(ctx context.Context) (h Held, ok bool, err error)
+}

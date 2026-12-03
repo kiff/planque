@@ -26,6 +26,8 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
 	ctx := context.Background()
+	// A worker that takes covered pictures (contract 5).
+	e.b.Picture = []byte("\xff\xd8COVERED shop.example")
 
 	// Off by default: no watch.
 	if st, _ := e.watchStart(g); st != 404 {
@@ -70,7 +72,7 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 		t.Fatalf("a picture is in the table: %s", it.Doc)
 	}
 	st, ct, raw := poll()
-	if st != 200 || ct != "image/jpeg" || !strings.Contains(string(raw), "COVERED "+fakes.ShopItem) {
+	if st != 200 || ct != "image/jpeg" || string(raw) != string(e.b.Picture) || len(e.b.PicturesAsked) != 1 || e.b.PicturesAsked[0] != "" {
 		t.Fatalf("frame: %d %s %q", st, ct, raw)
 	}
 	_, h, _ := e.view("GET", link+"/frame", nil)
@@ -79,20 +81,21 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 	}
 
 	// The worker withholds its picture (the boxes moved): the why, no picture.
-	e.b.CoverWhy = "look_uncovered"
+	keep := e.b.Picture
+	e.b.Picture, e.b.PictureWhy = nil, "look_uncovered"
 	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
 	if st, ct, raw := poll(); st != 200 || ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"look_uncovered"`) {
 		t.Fatalf("held: %d %s %s", st, ct, raw)
 	}
-	e.b.CoverWhy = ""
+	e.b.Picture, e.b.PictureWhy = keep, ""
 
 	// A picture past the watch's size (browse_look's, up to 1 MB) is never served: held.
-	e.b.CoverPad = watchMaxBytes
+	e.b.Picture = append(append([]byte{}, keep...), make([]byte, watchMaxBytes)...)
 	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
 	if st, ct, raw := poll(); st != 200 || ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"look_too_big"`) {
 		t.Fatalf("too big: %d %s %.80s", st, ct, raw)
 	}
-	e.b.CoverPad = 0
+	e.b.Picture = keep
 
 	// A page that takes a payment is never pictured.
 	pay, err := sess.Open(ctx, fakes.ShopCheckout)

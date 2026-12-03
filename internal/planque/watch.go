@@ -77,6 +77,10 @@ func (s *Server) noteWatch(ctx context.Context, g *Grant, run string, sess brows
 	if !ok {
 		return
 	}
+	// A worker before covered pictures (contract 5) answers none: nothing to watch.
+	if _, n := s.workerState(ctx); n < browser.PictureContract {
+		return
+	}
 	item := watchItem{Run: run, Session: sess.ID(), Step: step, At: s.now()}
 	if browser.Payment(page) {
 		// The worker refuses a payment page too; planque doesn't even ask.

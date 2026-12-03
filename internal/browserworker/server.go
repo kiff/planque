@@ -64,7 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the structured read's.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.TreeContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.PictureContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/input", s.keyed(s.input))
 	mux.HandleFunc("POST /sessions/{id}/frame", s.keyed(s.frame))
 	mux.HandleFunc("POST /sessions/{id}/page", s.keyed(s.look))
+	mux.HandleFunc("POST /sessions/{id}/picture", s.keyed(s.picture))
+	mux.HandleFunc("GET /sessions/{id}/picture/last", s.keyed(s.lastPicture))
 	mux.HandleFunc("POST /sessions/{id}/downloads", s.keyed(s.downloads))
 	mux.HandleFunc("DELETE /sessions/{id}", s.keyed(s.close))
 	return mux
@@ -388,6 +390,67 @@ func (s *Server) look(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"page": p})
+}
+
+// picture is a covered picture of the page as shown (browser.Picturer), or
+// why there's none.
+func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Ref      string `json:"ref"`
+		MaxBytes int    `json:"max_bytes"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	p, ok := h.sess.(browser.Picturer)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this session can't take a picture")
+		return
+	}
+	jpeg, why, err := p.Covered(r.Context(), in.Ref, in.MaxBytes)
+	switch {
+	case errors.Is(err, browser.ErrRefUnknown):
+		writeErr(w, http.StatusNotFound, "ref_unknown")
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, err.Error())
+	case why != "":
+		writeJSON(w, http.StatusOK, map[string]any{"why": why})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"jpeg": jpeg})
+	}
+}
+
+// lastPicture is the session's last covered picture (browser.Watcher), for
+// the owner's watch. It doesn't take the session: it never waits behind a
+// step that runs, and a poll never keeps an idle session alive.
+func (s *Server) lastPicture(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	h, ok := s.sessions[r.PathValue("id")]
+	s.mu.Unlock()
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no such session")
+		return
+	}
+	wt, ok := h.sess.(browser.Watcher)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this session keeps no picture")
+		return
+	}
+	held, ok, err := wt.LastCovered(r.Context())
+	switch {
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, err.Error())
+	case !ok:
+		writeJSON(w, http.StatusOK, map[string]any{"held": nil})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"held": held})
+	}
 }
 
 // downloads hands over the files the session's pages gave since the last
