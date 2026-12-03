@@ -512,12 +512,19 @@ func chromeFailed(err error, ran int) map[string]any {
 		}
 		res := browserRefusal(r.Code, why, ran > 0)
 		if dontRoute[r.Code] {
-			res["content"] = []map[string]string{{"type": "text", "text": res["content"].([]map[string]string)[0]["text"] + " " + notAnotherWay}}
+			res = notRouted(res)
 		}
 		return res
 	default:
 		return browserRefusal(browser.CodeBrowserDown, "the owner's Chrome didn't answer this step in time; a read changes nothing on the page", ran > 0)
 	}
+}
+
+// notRouted is a refusal with notAnotherWay added to its words: the Chrome's
+// refusals in dontRoute, and planque's own that mean the same.
+func notRouted(res map[string]any) map[string]any {
+	res["content"] = []map[string]string{{"type": "text", "text": res["content"].([]map[string]string)[0]["text"] + " " + notAnotherWay}}
+	return res
 }
 
 // notAnotherWay is planque's, never a page's or the Chrome's: a refusal by

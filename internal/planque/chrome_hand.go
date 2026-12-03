@@ -253,7 +253,7 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	// A Chrome before 0.2.31 would send a paying page's whole text back on Done, and on every read after it (a hand-over can
 	// begin on the cart and end on the payment page): nothing is handed to it, on any page, until the extension is updated.
 	if !versionAtLeast(sess.version, handPaymentVersion) {
-		return OpNotSent, browserRefusal(codeExtensionUpdate, chromeWhy[codeExtensionUpdate], false)
+		return OpNotSent, notRouted(browserRefusal(codeExtensionUpdate, chromeWhy[codeExtensionUpdate], false))
 	}
 	st := chromeStep{Op: "hand", ReadID: sess.readID, Hand: &chromeHandStep{Words: a.Words, Ref: a.Ref}}
 	// The id the step goes out with is the hand-over's: kept before it is sent,

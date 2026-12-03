@@ -343,7 +343,7 @@ func TestAnOlderChromeIsNeverHandedAStep(t *testing.T) {
 	c, g, read := handRig(t)
 	c.chromeVersion(t, "0.2.30")
 	out, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
-	if code(sc) != codeExtensionUpdate || !strings.Contains(out, "update the tafs extension") {
+	if code(sc) != codeExtensionUpdate || !strings.Contains(out, "update the tafs extension") || !strings.Contains(out, notAnotherWay) {
 		t.Fatalf("an older Chrome on a paying page: %s", out)
 	}
 	// A page that takes no payment (the cart, a sign-in) is refused all the same.
