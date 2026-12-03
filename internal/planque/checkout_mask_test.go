@@ -94,3 +94,22 @@ func TestAPaysAnswerIsMaskedByPlanque(t *testing.T) {
 		t.Fatalf("the pay's answer shows what planque masks: %s", out)
 	}
 }
+
+// An address that isn't https is still named in an answer, without anything that could carry a credential; an https one keeps
+// its path and query with credential values masked.
+func TestAnAnsweredAddressIsNamedAndMasked(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://shop.example/thanks?order=1001&token=abc123def456": "https://shop.example/thanks?order=1001&token=%5Bmasked%5D",
+		"http://shop.example/thanks?order=1001&token=abc123def456#x": "http://shop.example/thanks",
+		"http://user:pw@shop.example/confirm":                        "http://shop.example/confirm",
+		"about:blank":                                                "about:blank",
+	} {
+		got := answerURL(raw)
+		if strings.Contains(got, "abc123def456") || strings.Contains(got, "pw@") {
+			t.Errorf("%s: %q shows a credential", raw, got)
+		}
+		if !strings.HasPrefix(got, strings.Split(want, "?")[0]) || got == "" {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -896,7 +897,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 				return OpNotSent, treeFailed(err, false)
 			}
 		}
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": browser.MaskURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
 		if err != nil {
@@ -954,7 +955,7 @@ func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session,
 func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, page browser.Page) (string, any) {
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": browser.MaskURL(page.URL), "title": browser.MaskText(page.Title), "checkout": nil,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "checkout": nil,
 			"why": "no checkout with a total and a currency could be read on this page"})
 	}
 	currency := ""
@@ -962,14 +963,14 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 		currency = g.Request.Browser.Currency
 	}
 	if co.Currency != currency {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": browser.MaskURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
 			"why": "the checkout is in " + co.Currency + "; this connection pays in " + currency + " only, so no total is given"})
 	}
 	// A checkout whose pay ended unknown stays marked when it is read again: a new read of the same lines, total
 	// and currency never makes it payable (a different cart is a new checkout, and replaces it).
 	var held checkoutRecord
 	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skCheckout(g.ID, u), &held); err == nil && !held.UnknownAt.IsZero() && co.Same(held.Checkout) {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": browser.MaskURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
 			"why": "an earlier pay on this checkout ended without a known outcome, so it is not given a total again: check the account before a new call"})
 	}
 	// The seller's Stripe profile, from its own site, for a token purchase.
@@ -989,7 +990,7 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 // name and the delivery address itself, as it masks a read's text, whatever
 // the worker that read them runs.
 func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
-	a := map[string]any{"site": site, "url": browser.MaskURL(u), "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency}
+	a := map[string]any{"site": site, "url": answerURL(u), "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency}
 	if co.Shipping != "" {
 		a["shipping"] = co.Shipping
 	}
@@ -1008,6 +1009,22 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 		a["stripe_profile"], a["stripe_profile_from"] = co.StripeProfile, co.StripeProfileFrom
 	}
 	return a
+}
+
+// answerURL is a page's address as answered: an https address with its
+// credential values masked (browser.MaskURL); any other (an http
+// confirmation page, about:blank after a click) without its user info, query
+// and fragment, so it is still named and carries nothing to mask.
+func answerURL(raw string) string {
+	if m := browser.MaskURL(raw); m != "" {
+		return m
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String()
 }
 
 // maskedLines is a checkout's lines as answered: each item's name with a
@@ -1067,7 +1084,7 @@ type pageNote struct {
 }
 
 func noteOf(p browser.Page) pageNote {
-	return pageNote{URL: browser.MaskURL(p.URL), Title: browser.MaskText(p.Title), Text: browser.Mask(p, maxEvidenceText).Text}
+	return pageNote{URL: answerURL(p.URL), Title: browser.MaskText(p.Title), Text: browser.Mask(p, maxEvidenceText).Text}
 }
 
 // keepEvidence is the write's evidence: the pages, and a screenshot of
