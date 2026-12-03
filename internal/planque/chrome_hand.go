@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,52 @@ import (
 // a click), the extension shows it, and the step is answered at once as
 // handed. The person's Done or Not now comes back later as its own signed
 // message, kept here until the taf reads it.
+
+// noteHandOutcome writes what became of a hand-over onto its call's record
+// (OP#<grant>#<op>, the browse_hand call's own operation). Best effort: the record is evidence beside the
+// taf's own read, and a write that fails is logged, never retried into the
+// person's answer.
+func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
+	if h.Tenant == "" || h.Grant == "" || h.Op == "" {
+		return
+	}
+	// Only what reads as it should is recorded: the two page_says values, a decimal total and a three-letter currency,
+	// each total with its own currency. Anything else the extension sent is left out.
+	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, At: s.now().UTC()}
+	if recordedAmount(h.Total, h.Currency) {
+		line.TotalAtHand, line.CurrencyAtHand = h.Total, h.Currency
+	}
+	if h.Page != nil {
+		if h.Page.PageSays == "order_confirmed" || h.Page.PageSays == "not_seen" {
+			line.PageSays = h.Page.PageSays
+		}
+		if c := h.Page.Checkout; c != nil && recordedAmount(c.Total, c.Currency) {
+			line.TotalAtDone, line.CurrencyAtDone = c.Total, c.Currency
+		}
+	}
+	var op operation
+	it, err := getDoc(ctx, s.KV, tenantPK(h.Tenant), skOp(h.Grant, h.Op), &op)
+	if err != nil {
+		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), slog.String("err", err.Error()))
+		return
+	}
+	op.Hand = line
+	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver}); err != nil {
+		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), slog.String("err", err.Error()))
+		return
+	}
+	s.log().InfoContext(ctx, "chrome hand: outcome recorded", slog.String("grant", h.Grant), slog.String("outcome", h.Outcome), slog.String("page_says", line.PageSays))
+}
+
+var (
+	recordedTotal    = regexp.MustCompile(`^\d{1,12}(\.\d{1,3})?$`)
+	recordedCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+// recordedAmount is whether a total and its currency read as a decimal amount and an ISO 4217 code.
+func recordedAmount(total, currency string) bool {
+	return recordedTotal.MatchString(total) && recordedCurrency.MatchString(currency)
+}
 
 // handOpenFor is how long a hand-over waits for the person; handKeptFor is
 // how long its item lives at all, so a taf that never asks leaves nothing.
@@ -82,7 +129,7 @@ func (s *Server) handOpenOn(ctx context.Context, grant string) (bool, error) {
 // them from 0.2.31: its address, title, checkout and payment frame, with no
 // text, fields, controls or links.
 func checkoutFacts(p browser.Page) browser.Page {
-	return browser.Page{URL: p.URL, Title: p.Title, Checkout: p.Checkout, PaymentFrame: p.PaymentFrame, CheckoutOnly: true}
+	return browser.Page{URL: p.URL, Title: p.Title, Checkout: p.Checkout, PaymentFrame: p.PaymentFrame, CheckoutOnly: true, PageSays: p.PageSays}
 }
 
 // handPaymentVersion is the first extension version that keeps a paying
@@ -105,6 +152,15 @@ type chromeHand struct {
 	Opened  time.Time     `json:"opened"`
 	Outcome string        `json:"outcome,omitempty"`
 	Page    *browser.Page `json:"page,omitempty"`
+	// Op is the browse_hand call's own operation (its permit's op), whose
+	// record gets the hand-over's line (noteHandOutcome); Run is the Chrome
+	// session's, which may be an earlier call's.
+	Op string `json:"op,omitempty"`
+	// Site and the checkout's total and currency when the hand-over was
+	// made, for its line in the call's record (noteHandOutcome).
+	Site     string `json:"site,omitempty"`
+	Total    string `json:"total,omitempty"`
+	Currency string `json:"currency,omitempty"`
 }
 
 var (
@@ -197,7 +253,12 @@ func (s *Server) answerHandAt(ctx context.Context, pk, outcome string, page *bro
 		}
 		h.Page = &blank
 	}
-	return putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, h, store.Cond{Ver: &it.Ver})
+	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, h, store.Cond{Ver: &it.Ver}); err != nil {
+		return err
+	}
+	// Kept: its line goes onto the call's record too, once.
+	s.noteHandOutcome(ctx, h)
+	return nil
 }
 
 // readHand is what the taf reads of hand, for its grant only: waiting,
@@ -223,6 +284,7 @@ func (s *Server) readHandAt(ctx context.Context, pk, grant string, openFor time.
 	case s.now().Sub(h.Opened) >= openFor:
 		_, _, _ = s.KV.Delete(ctx, it.PK, it.SK)
 		h.Outcome = handExpired
+		s.noteHandOutcome(ctx, h)
 		return h, nil
 	default:
 		h.Outcome = handWaiting
@@ -235,7 +297,7 @@ func (s *Server) readHandAt(ctx context.Context, pk, grant string, openFor time.
 // then a signed "hand" step. The extension answers it at once as handed; the
 // run stays open for the person, and the taf gets the hand-over's id. prev is
 // the grant's latest read before this call opened the page again.
-func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, a browserArgs, page browser.Page, prev *chromeRead) (string, any) {
+func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, a browserArgs, page browser.Page, prev *chromeRead, op string) (string, any) {
 	if why := handWordsRefusal(a.Words); why != "" {
 		return OpNotSent, browserRefusal(CodeBadArguments, why, false)
 	}
@@ -260,7 +322,11 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	// so an answer can never come for a hand-over planque doesn't know.
 	id := chromeStepID(sess.run, sess.n+1)
 	opened := s.now()
-	if err := s.keepHand(ctx, sess.chrome, id, chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Words: a.Words, Ref: a.Ref, Opened: opened}); err != nil {
+	kept := chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Op: op, Words: a.Words, Ref: a.Ref, Opened: opened, Site: browser.Site(page.URL)}
+	if page.Checkout != nil {
+		kept.Total, kept.Currency = page.Checkout.Total, page.Checkout.Currency
+	}
+	if err := s.keepHand(ctx, sess.chrome, id, kept); err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
 	// Until the person answers, the grant's other calls are refused (hand_open): a hand-over whose note can't be kept isn't
@@ -331,6 +397,15 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 	if h.Page != nil {
 		tag := fenceTag()
 		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), browser.Read(*h.Page), browser.Mask(*h.Page, maxPageText)
+		// What the page said of the order after Done: the page's claim, which a page can fake, never a purchase.
+		switch h.Page.PageSays {
+		case "order_confirmed":
+			out["page_says"] = "order_confirmed"
+			out["page_says_why"] = "The shop's page says the order is placed. That's the page's own claim, which a page can fake: say it as the page's words, never as bought, and never count it as a spend."
+		case "not_seen":
+			out["page_says"] = "not_seen"
+			out["page_says_why"] = "No order confirmation was seen on the page after the person's Done. That says nothing either way: don't say it's bought, and don't say it failed. Say the shop's order email or its site will confirm it."
+		}
 		if h.Page.CheckoutOnly {
 			out["checkout_only"] = true
 			out["checkout_only_why"] = "The person's step was on a page that takes a payment, so only its checkout's facts came back (the address, lines, total and currency), never its text. Its reads stay that way until the page moves on, such as to the shop's confirmation."

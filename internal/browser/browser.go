@@ -41,6 +41,10 @@ type Page struct {
 	// address, title, lines, total and currency), never its text, because the
 	// page takes a payment and may show what the person typed (0.2.31).
 	CheckoutOnly bool `json:"checkout_only,omitempty"`
+	// PageSays is what the owner's Chrome (0.2.32) read of the order on the
+	// page after the person's Done: "order_confirmed" or "not_seen". It's the
+	// page's own claim, never a purchase.
+	PageSays string `json:"page_says,omitempty"`
 	// Truncated is what the owner's Chrome cut to send a page too large
 	// whole: "text", "options" (a select's past its tenth) or "links" (past
 	// the fiftieth). Mask keeps only those words.
@@ -562,6 +566,9 @@ func Mask(p Page, maxText int) Page {
 	if !RefusedReason(out.Refused) {
 		out.Refused = ""
 	}
+	// What the page said of the order goes to the taf only as the hand-over's own field, with its line, never inside
+	// the page as sent.
+	out.PageSays = ""
 	out.Truncated = nil
 	for _, t := range p.Truncated {
 		if (t == "text" || t == "options" || t == "links") && !slices.Contains(out.Truncated, t) {
