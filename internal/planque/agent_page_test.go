@@ -49,7 +49,7 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 		"never reads a password",
 		"support@kiff.dev", "security@kiff.dev", "Kiff Agents OÜ",
 		"KIFF-User/1 (+https://agent.example)", "User-agent: KIFF-User",
-		"Only that header says it", "server error or not at all", "no robots.txt allows every page",
+		"Only that header says it", "a server error, a rate limit or not at all", "no robots.txt allows every page",
 		"reached by a link or a redirect",
 	} {
 		if !strings.Contains(body, want) {
