@@ -108,7 +108,7 @@ func TestATreeIsDecodedStrictly(t *testing.T) {
 	link := findRef(tree, "e1.1.1")
 	text := findRef(tree, "e1.1t0")
 	sel := findRef(tree, "e3")
-	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?q=tv&token=%5Bmasked%5D" {
+	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?token=%5Bmasked%5D&q=tv" {
 		t.Fatalf("the link: %+v", link)
 	}
 	if text == nil || text[2].Act != "" || text[2].Name != "Saved card •••• 4242" {
@@ -172,5 +172,25 @@ func TestAViewStepIsCheckedAgainstTheLatestRead(t *testing.T) {
 	}
 	if got, _ := CheckView(latest, "e1.1.1", ViewLink, "", nil); got != CodeOffSite {
 		t.Errorf("a link with no sites: %q", got)
+	}
+}
+
+// The extension and planque mask an address the same way, case for case: kiff/tafs's vectors/url-mask.json, copied
+// byte for byte.
+func TestMaskURLAnswersTheSharedVector(t *testing.T) {
+	raw, err := os.ReadFile("testdata/url-mask.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct{ Name, In, Out string } `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Cases) == 0 {
+		t.Fatalf("the vector: %v", err)
+	}
+	for _, c := range v.Cases {
+		if got := MaskURL(c.In); got != c.Out {
+			t.Errorf("%s: MaskURL(%q) = %q, want %q", c.Name, c.In, got, c.Out)
+		}
 	}
 }

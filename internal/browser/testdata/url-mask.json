@@ -1,0 +1,23 @@
+{
+  "about": "A link's or a page's address as the taf may read it: planque's browser.MaskURL and the extension's TafsMask.maskURL answer each case the same. Credential parameters are masked by name (exact names, and credential words anywhere in a name, compared after percent-decoding) in the query and in a fragment that holds parameters; pairs split on & and on ;; every other pair is kept as written, in its order; a name that doesn't decode is masked; a fragment with a token is dropped; user info is removed; an address that isn't https is \"\". Written by hand; planque keeps a byte-for-byte copy (internal/browser/testdata/url-mask.json).",
+  "cases": [
+    {"name": "a token among other parameters", "in": "https://shop.example/p/1?q=tv&token=SECRET", "out": "https://shop.example/p/1?q=tv&token=%5Bmasked%5D"},
+    {"name": "the order as written", "in": "https://shop.example/p/1?token=SECRET&q=tv", "out": "https://shop.example/p/1?token=%5Bmasked%5D&q=tv"},
+    {"name": "a ; between pairs", "in": "https://shop.example/p?x=1;token=SECRET", "out": "https://shop.example/p?x=1;token=%5Bmasked%5D"},
+    {"name": "; and & mixed", "in": "https://shop.example/p?a=1;session=S&b=2", "out": "https://shop.example/p?a=1;session=%5Bmasked%5D&b=2"},
+    {"name": "the same name twice", "in": "https://shop.example/p?token=A&token=B", "out": "https://shop.example/p?token=%5Bmasked%5D&token=%5Bmasked%5D"},
+    {"name": "a credential word inside a name", "in": "https://shop.example/r?reset_token=A&client_secret=B&x_api_key=C&jwt=D&q=1", "out": "https://shop.example/r?reset_token=%5Bmasked%5D&client_secret=%5Bmasked%5D&x_api_key=%5Bmasked%5D&jwt=%5Bmasked%5D&q=1"},
+    {"name": "names a first list missed", "in": "https://shop.example/cb?auth_key=A&private_key=B&code_verifier=C&oauth_verifier=D&auth_code=E&ticket=F&SAMLResponse=G&credential=H&nonce=I&login_hash=J&pw=K&page=2", "out": "https://shop.example/cb?auth_key=%5Bmasked%5D&private_key=%5Bmasked%5D&code_verifier=%5Bmasked%5D&oauth_verifier=%5Bmasked%5D&auth_code=%5Bmasked%5D&ticket=%5Bmasked%5D&SAMLResponse=%5Bmasked%5D&credential=%5Bmasked%5D&nonce=%5Bmasked%5D&login_hash=%5Bmasked%5D&pw=%5Bmasked%5D&page=2"},
+    {"name": "a percent-encoded name", "in": "https://shop.example/p?%74oken=SECRET&q=1", "out": "https://shop.example/p?%74oken=%5Bmasked%5D&q=1"},
+    {"name": "a name that doesn't decode", "in": "https://shop.example/p?%zz=SECRET&q=1", "out": "https://shop.example/p?%zz=%5Bmasked%5D&q=1"},
+    {"name": "a name with no value", "in": "https://shop.example/p?token&q=1", "out": "https://shop.example/p?token&q=1"},
+    {"name": "a fragment route with a query", "in": "https://shop.example/#/reset?key=SECRET&lang=fr", "out": "https://shop.example/#/reset?key=%5Bmasked%5D&lang=fr"},
+    {"name": "a fragment of parameters", "in": "https://shop.example/p#state=S&view=1", "out": "https://shop.example/p#state=%5Bmasked%5D&view=1"},
+    {"name": "a fragment with a token is dropped", "in": "https://shop.example/cb#access_token=T&x=1", "out": "https://shop.example/cb"},
+    {"name": "a plain fragment is kept", "in": "https://shop.example/p#reviews", "out": "https://shop.example/p#reviews"},
+    {"name": "user info is removed", "in": "https://u:p@shop.example/p/1?token=abc123&q=tv#access_token=zz", "out": "https://shop.example/p/1?token=%5Bmasked%5D&q=tv"},
+    {"name": "nothing to mask", "in": "https://shop.example/p/1?q=tv&page=2", "out": "https://shop.example/p/1?q=tv&page=2"},
+    {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
+    {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
+  ]
+}

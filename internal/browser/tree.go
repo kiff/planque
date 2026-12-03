@@ -155,43 +155,71 @@ const maskedValue = "[masked]"
 
 // credentialParams are the URL parameters whose values MaskURL removes: the
 // extension's list (chrome/src/mask.js).
-var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|pw|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
 
 // credentialInName is a parameter whose name carries a credential word anywhere in it (reset_token, jwt, x_api_key,
-// client_secret), beside the exact names above: the extension's mask.js matches the same.
-var credentialInName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|jwt|api[_-]?key|signature|session|otp)`)
+// client_secret, code_verifier, SAMLResponse), beside the exact names above: the extension's mask.js matches the same.
+var credentialInName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|jwt|api[_-]?key|auth[_-]?(key|code)|private[_-]?key|verifier|ticket|saml|credential|nonce|login[_-]?hash|signature|session|otp)`)
 
 // credentialFragment is a fragment that carries a token.
 var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
 
 // MaskURL is a link's address with any user info removed, each credential
-// parameter's value masked, and a fragment carrying a token dropped; "" when
-// it isn't https.
+// parameter's value masked, in the query and in a fragment that holds
+// parameters (`#/reset?key=…`, `#state=…`), and a fragment carrying a token
+// dropped; "" when it isn't https. The extension's maskURL answers the same,
+// case for case (testdata/url-mask.json, a copy of kiff/tafs's
+// vectors/url-mask.json).
 func MaskURL(raw string) string {
-	u, err := url.Parse(raw)
+	base, frag, hasFrag := strings.Cut(raw, "#")
+	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return ""
 	}
 	u.User = nil
 	if u.RawQuery != "" {
-		q := u.Query()
-		changed := false
-		for name := range q {
-			if credentialParams.MatchString(name) || credentialInName.MatchString(name) {
-				for i := range q[name] {
-					q[name][i] = maskedValue
-				}
-				changed = true
+		u.RawQuery = maskQuery(u.RawQuery)
+	}
+	out := u.String()
+	switch {
+	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
+	case strings.Contains(frag, "="):
+		route, query, routed := strings.Cut(frag, "?")
+		if routed {
+			out += "#" + route + "?" + maskQuery(query)
+		} else {
+			out += "#" + maskQuery(frag)
+		}
+	default:
+		out += "#" + frag
+	}
+	return out
+}
+
+// maskQuery is a raw query with each credential parameter's value masked,
+// every pair split on & and on ; (which some servers read as &), and every
+// other pair kept as written. A name that doesn't decode is masked too.
+func maskQuery(raw string) string {
+	var b strings.Builder
+	for raw != "" {
+		end := strings.IndexAny(raw, "&;")
+		pair, sep := raw, ""
+		if end >= 0 {
+			pair, sep, raw = raw[:end], raw[end:end+1], raw[end+1:]
+		} else {
+			raw = ""
+		}
+		name, _, valued := strings.Cut(pair, "=")
+		if valued {
+			plain, err := url.QueryUnescape(name)
+			if err != nil || credentialParams.MatchString(plain) || credentialInName.MatchString(plain) {
+				pair = name + "=" + url.QueryEscape(maskedValue)
 			}
 		}
-		if changed {
-			u.RawQuery = q.Encode()
-		}
+		b.WriteString(pair)
+		b.WriteString(sep)
 	}
-	if u.Fragment != "" && credentialFragment.MatchString(u.Fragment) {
-		u.Fragment, u.RawFragment = "", ""
-	}
-	return u.String()
+	return b.String()
 }
 
 // refusedWords are the words that make a target no view act's, in the
