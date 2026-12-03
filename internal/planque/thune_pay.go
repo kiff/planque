@@ -155,13 +155,15 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		}
 		return err
 	}
-	// Known to have clicked nothing: the case's single-use card can never be
-	// used now, so it's canceled at once (3 Dec, a test purchase: a pay ended
-	// not_ordered when its checkout differed, and its card stayed active until
-	// the sweep found it past its window), and the checkout can be read and
-	// paid again. A card that couldn't be canceled is logged, and the window's
-	// sweep cancels it. Only not_ordered: after ordered, issuer_check or
-	// unknown the order or the card's hold may exist.
+	// Known to have clicked nothing: the case's single-use card is canceled
+	// at once (3 Dec, a test purchase: a pay ended not_ordered when its
+	// checkout differed, and its card stayed active until the sweep found it
+	// past its window), so no later call of the case starts a pay on it
+	// (caseCardRefusal), and the checkout's mark is cleared, so it can be read
+	// again and paid under a case approved again. A card that couldn't be
+	// canceled is logged, and the window's sweep cancels it. Only not_ordered:
+	// after ordered, issuer_check or unknown the order or the card's hold may
+	// exist.
 	if r.Outcome == "not_ordered" {
 		l := rec.Lease
 		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotOrdered)
@@ -220,8 +222,9 @@ func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, 
 // caseCardRefusal says why pa's card isn't the single-use card planque made
 // for its lease's case version, or "": the record issue_card kept, by
 // tenant, case and version, naming exactly this card, for this account and
-// case, and not past its case's window. A card planque didn't make, or made
-// for another case or version, is refused, and nothing is armed or started.
+// case, not past its case's window, and not canceled by planque. A card
+// planque didn't make, made for another case or version, or ended, is
+// refused, and nothing is armed or started.
 func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCard, string) {
 	var card issuedCard
 	_, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(pa.Lease.Tenant, pa.Lease.Case, pa.Lease.Version), &card)
@@ -239,6 +242,11 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 		return card, "the case's card has no window: nothing was paid"
 	case s.now().After(card.Ends):
 		return card, "the case's card is past its window: nothing was paid"
+	// Canceled by planque (a pay that clicked nothing, one never started, a
+	// refusal for good, or its window): no pay is started on it, so the
+	// checkout isn't armed for a pay that can't be paid.
+	case !card.EndedAt.IsZero():
+		return card, "the case's card was canceled: nothing was paid. A new pay needs the case approved again"
 	}
 	return card, ""
 }

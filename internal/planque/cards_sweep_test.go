@@ -58,7 +58,7 @@ type logs struct {
 }
 
 func (l *logs) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
-func (l *logs) String() string             { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+func (l *logs) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
 
 // failingSweepRecord is a store whose write of the cards' sweep record fails
 // (not on its condition), and every other call is the store's own.

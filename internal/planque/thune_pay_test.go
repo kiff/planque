@@ -1138,6 +1138,21 @@ func TestANotOrderedPayEndsItsCard(t *testing.T) {
 		if out, err := s.purchaseResult(ctx, g, id, lease.Holder); err != nil || out["outcome"] != "not_ordered" {
 			t.Fatalf("the pull: %v %v", out, err)
 		}
+		// The case's pay sent again, on the checkout read again: refused, and
+		// nothing is armed or started on the canceled card.
+		var again checkoutRecord
+		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skCheckout(g.ID, u), &again)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := s.Pay.(*countRunner)
+		op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: &purchaseArg{Lease: lease, Checkout: co, CardID: "ic_1"}}, again, it.Ver)
+		if _, sc := textOf(out); op != OpNotSent || code(sc) != CodeBadArguments || len(runner.ids) != 1 {
+			t.Fatalf("a pay on the canceled card: op %s, %v, started %v", op, out, runner.ids)
+		}
+		if after := kept(t, s); !after.UnknownAt.IsZero() || stripeCalls(f) != before+1 {
+			t.Fatalf("a pay on the canceled card armed the checkout (%+v) or reached Stripe (%d calls)", after, stripeCalls(f)-before)
+		}
 	})
 	for _, outcome := range []string{"ordered", "issuer_check", "unknown"} {
 		t.Run(outcome+" keeps it", func(t *testing.T) {
