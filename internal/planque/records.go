@@ -593,6 +593,24 @@ type operation struct {
 	// Pinned is what planque set on the arguments after the permit, as
 	// sent: a Qonto client invoice's status draft (qontoDraftOnly).
 	Pinned map[string]any `json:"pinned,omitempty"`
+	// Hand is what became of a step handed to the person in the owner's
+	// Chrome (browse_hand), written onto that call's record when the person
+	// answers or the half hour ends: its outcome, the page's site, the
+	// checkout's total when the hand-over was made and at Done, and what the
+	// page said of the order (the page's claim, never a purchase).
+	Hand *handOutcome `json:"hand,omitempty"`
+}
+
+// handOutcome is a hand-over's line in its call's record. No field value,
+// no page text: only the outcome and the checkout's facts.
+type handOutcome struct {
+	Outcome     string    `json:"outcome"`
+	Site        string    `json:"site,omitempty"`
+	TotalAtHand string    `json:"total_at_hand,omitempty"`
+	TotalAtDone string    `json:"total_at_done,omitempty"`
+	Currency    string    `json:"currency,omitempty"`
+	PageSays    string    `json:"page_says,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 func tenantPK(t string) string { return "TENANT#" + t }

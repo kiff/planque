@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -393,5 +394,42 @@ func TestADonesPageSaysReachesTheTafAsThePagesClaim(t *testing.T) {
 		if says == "order_confirmed" && !strings.Contains(out, "never as bought") {
 			t.Fatalf("not said as the page's claim: %s", out)
 		}
+	}
+}
+
+// Invariant: what became of a hand-over is written onto its own browse_hand call's record (outcome, site, the checkout's totals, what the page said), never a field's value
+func TestAHandOversOutcomeIsWrittenOntoItsCallsRecord(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	done := map[string]any{"read_id": "rd_2", "url": "https://shop.example/thanks", "title": "Thank you", "text": "Order 4471 placed", "page_says": "order_confirmed",
+		"fields": []any{map[string]any{"ref": "f1", "label": "Card", "kind": "card", "value": "4242424242424242"}}, "controls": []any{},
+		"checkout": map[string]any{"lines": []any{}, "total": "49.00", "currency": "EUR"}}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, done); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	items, err := c.s.KV.Query(context.Background(), tenantPK(g.Tenant), "OP#"+g.ID+"#")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line *handOutcome
+	for _, it := range items {
+		var op operation
+		if json.Unmarshal(it.Doc, &op) == nil && op.Hand != nil {
+			if line != nil {
+				t.Fatal("written onto more than one call's record")
+			}
+			line = op.Hand
+			if op.Tool != browseHand && !strings.HasSuffix(op.Tool, browseHand) {
+				t.Fatalf("written onto %s's record, not browse_hand's", op.Tool)
+			}
+			if strings.Contains(string(it.Doc), "4242424242424242") {
+				t.Fatalf("a field's value is in the record: %s", it.Doc)
+			}
+		}
+	}
+	if line == nil || line.Outcome != handDone || line.Site != "shop.example" || line.PageSays != "order_confirmed" || line.TotalAtDone != "49.00" || line.Currency != "EUR" {
+		t.Fatalf("the record's line: %+v", line)
 	}
 }
