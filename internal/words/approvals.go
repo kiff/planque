@@ -72,6 +72,8 @@ var approvals = map[string]Approval{
 		TitleFind:       "Find on a page",
 		TitleView:       "Sort, filter and page lists",
 		BrowserViews:    "sorts, filters and pages lists on these sites; never signs in, buys or sends what you typed",
+		TitleLook:       "See a page as shown",
+		BrowserLooks:    "sends the AI a picture of a page as it's shown, with password, card and code fields covered; never of a page that takes a payment",
 		BrowserPaysF:    "pays a checkout in %s only, with the total read from the page, held for your approval each time",
 		BrowserTail: "\nWhen a site needs a sign-in, you sign in yourself, on your phone; the taf never sees a password, a card number, a code or a cookie. " +
 			"Each call is sent only with KIFF's permit for that exact call. You can disconnect at any time, which deletes the kept sign-ins.",

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"image/png"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -17,11 +16,6 @@ import (
 // maxCovered is the most secret nodes and frames a picture covers: a page
 // with more is refused uncovered rather than half covered.
 const maxCovered = 400
-
-// errRefUnknown is a picture asked of a ref the page no longer has.
-var errRefUnknown = errors.New("ref_unknown")
-
-var lookRef = regexp.MustCompile(`^[fcl][0-9]{1,6}$`)
 
 // Covered is a JPEG of the page as shown, of at most maxBytes (0: the
 // model's limit), or why there's none (browser.LookUncovered, LookPayment,
@@ -34,35 +28,28 @@ var lookRef = regexp.MustCompile(`^[fcl][0-9]{1,6}$`)
 func (s *session) Covered(ctx context.Context, ref string, maxBytes int) ([]byte, string, error) {
 	jpg, why, err := s.covered(ctx, ref, maxBytes)
 	if err == nil {
-		s.held.Store(&Held{JPEG: jpg, Why: why, At: time.Now()})
+		s.held.Store(&browser.Held{JPEG: jpg, Why: why, At: time.Now()})
 	}
 	return jpg, why, err
-}
-
-// Held is a session's last covered picture, or why there was none, and when.
-type Held struct {
-	JPEG []byte
-	Why  string
-	At   time.Time
 }
 
 // LastCovered is the session's last covered picture, as Covered answered it,
 // without touching the page: the phone's watch reads it while a step runs.
 // ok is false when none was taken yet.
-func (s *session) LastCovered() (Held, bool) {
+func (s *session) LastCovered(context.Context) (browser.Held, bool, error) {
 	h := s.held.Load()
 	if h == nil {
-		return Held{}, false
+		return browser.Held{}, false, nil
 	}
-	return *h, true
+	return *h, true, nil
 }
 
 func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte, string, error) {
 	if s.closed {
 		return nil, "", errors.New("the session is closed")
 	}
-	if ref != "" && !lookRef.MatchString(ref) {
-		return nil, "", errRefUnknown
+	if ref != "" && !browser.LookRef.MatchString(ref) {
+		return nil, "", browser.ErrRefUnknown
 	}
 	if !s.loadedNow(ctx) {
 		return nil, browser.LookUncovered, nil
@@ -90,7 +77,7 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 			return nil, "", err
 		}
 		if !ev.Result.Value {
-			return nil, "", errRefUnknown
+			return nil, "", browser.ErrRefUnknown
 		}
 		select {
 		case <-time.After(150 * time.Millisecond):

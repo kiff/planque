@@ -75,8 +75,10 @@ func treeArgsRefusal(tool string, a browserArgs) string {
 		return "query goes with " + browseFind
 	case (a.Kind != "" || a.Choose != "") && tool != browseView:
 		return "kind and choose go with " + browseView
-	case a.Ref != "" && tool != browseRead && tool != browseView && tool != browsePay && tool != browseHand:
+	case a.Ref != "" && tool != browseRead && tool != browseView && tool != browsePay && tool != browseHand && tool != browseLook:
 		return "ref isn't an argument of " + tool
+	case tool == browseLook && a.Ref != "" && !browser.LookRef.MatchString(a.Ref):
+		return "ref is a field, control or link of browse_open's page, such as c12"
 	}
 	switch tool {
 	case browseRead:

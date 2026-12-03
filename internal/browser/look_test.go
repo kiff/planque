@@ -54,7 +54,8 @@ func TestAPageThatTakesAPaymentOrHasACodeFieldIsKnown(t *testing.T) {
 }
 
 // What pixels can't be masked of keeps the picture back: a full card number,
-// an IBAN, a key, a credential in a link. Prices, dates and short ids don't.
+// an IBAN, a key, an address written out with a credential. Prices, dates,
+// short ids and a link's own address (never drawn) don't.
 func TestASecretInThePagesTextKeepsThePictureBack(t *testing.T) {
 	for _, s := range []string{
 		"Card 4242 4242 4242 4242 on file",
@@ -64,15 +65,17 @@ func TestASecretInThePagesTextKeepsThePictureBack(t *testing.T) {
 		"token ghp_abcdefghijklmnop1234",
 		"AKIAIOSFODNN7EXAMPLE",
 		"session 9f8e7d6c5b4a39281706f5e4d3c2b1a0aa",
+		"Reset it at https://shop.example/reset?token=abc123 today.",
+		"Mirror: http://user:hunter2@files.example/x",
 	} {
 		if !SecretInText(Page{Text: s}) {
 			t.Errorf("not caught: %q", s)
 		}
 	}
-	if !SecretInText(Page{Links: []Link{{URL: "https://shop.example/reset?token=abc123def456ghi789"}}}) {
-		t.Error("a credential in a link")
+	if SecretInText(Page{Text: "Buy two blue pens", Links: []Link{{URL: "http://127.0.0.1:41967/pay"}, {URL: "https://shop.example/reset?token=abc"}}}) {
+		t.Error("a link's address, which isn't drawn, kept the picture back")
 	}
-	for _, s := range []string{"Total 12.99 EUR, 14 Dec 2026", "Order 12345678", "Ref XY12 ABCD", "Blue pen, 3 for 9.99", "product-name-that-is-very-long-but-has-no-digits"} {
+	for _, s := range []string{"Total 12.99 EUR, 14 Dec 2026", "Order 12345678", "Ref XY12 ABCD", "Blue pen, 3 for 9.99", "product-name-that-is-very-long-but-has-no-digits", "See https://shop.example/pens?color=blue."} {
 		if SecretInText(Page{Text: s}) {
 			t.Errorf("caught: %q", s)
 		}

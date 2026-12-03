@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -11,6 +12,7 @@ import (
 	"math/big"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // A picture of a page for the model (browse_look): the viewport, with every
@@ -142,21 +144,31 @@ func HasCodeField(p Page) bool {
 	return false
 }
 
-// SecretInText says a page's text or links hold what pixels can't be masked
-// of: a full card number (MaskText's rule), an IBAN that passes its check, a
-// key-shaped string, or a credential in a link (MaskURL's rule). A false
-// match costs only the picture.
+// SecretInText says a page's text holds what pixels can't be masked of: a
+// full card number (MaskText's rule), an IBAN that passes its check, a
+// key-shaped string, or an address written out with a credential in it
+// (MaskURL's rule, or a user and password). A link's own address isn't
+// drawn, so only addresses in the text count. A false match costs only the
+// picture.
 func SecretInText(p Page) bool {
-	if MaskText(p.Text) != p.Text || MaskText(p.Title) != p.Title {
-		return true
-	}
-	for _, l := range p.Links {
-		if MaskURL(l.URL) != l.URL {
+	for _, s := range []string{p.Text, p.Title} {
+		if MaskText(s) != s || hasIBAN(s) || hasKey(s) || hasCredentialURL(s) {
 			return true
 		}
 	}
-	for _, s := range []string{p.Text, p.Title} {
-		if hasIBAN(s) || hasKey(s) {
+	return false
+}
+
+var urlInText = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)
+
+func hasCredentialURL(s string) bool {
+	for _, u := range urlInText.FindAllString(s, -1) {
+		u = strings.TrimRight(u, ".,;:!?)]}")
+		if strings.Contains(strings.SplitN(strings.SplitN(u, "://", 2)[1], "/", 2)[0], "@") {
+			return true
+		}
+		https := "https://" + strings.SplitN(u, "://", 2)[1]
+		if m := MaskURL(https); m != "" && m != https {
 			return true
 		}
 	}
@@ -287,8 +299,32 @@ func shrink(img *image.RGBA, w int) *image.RGBA {
 	return out
 }
 
+// ErrRefUnknown is a picture asked of a ref the page doesn't have.
+var ErrRefUnknown = errors.New("ref_unknown")
+
+// LookRef is a ref a picture scrolls to: a field, control or link of the
+// page read (page.js's refs).
+var LookRef = regexp.MustCompile(`^[fcl][0-9]{1,6}$`)
+
 // Picturer is a session that takes a covered picture of its page: a JPEG of
 // at most maxBytes, or why there's none (one of the Look reasons).
 type Picturer interface {
 	Covered(ctx context.Context, ref string, maxBytes int) ([]byte, string, error)
+}
+
+// Held is a session's last covered picture as Covered answered it (a JPEG,
+// or why there's none), and when.
+type Held struct {
+	JPEG []byte    `json:"jpeg,omitempty"`
+	Why  string    `json:"why,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+// Watcher is a Picturer that keeps its last answer, in the worker's memory
+// only, for the owner's watch of a run: LastCovered reads it without
+// touching the page or waiting for a step that runs, and ok is false before
+// any picture or once the session is gone.
+type Watcher interface {
+	Picturer
+	LastCovered(ctx context.Context) (h Held, ok bool, err error)
 }

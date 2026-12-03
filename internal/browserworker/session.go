@@ -225,7 +225,7 @@ type session struct {
 	fetch  *assetFetch
 	// held is the session's last covered picture (covers.go), for the
 	// phone's watch: in memory only, gone when the session is.
-	held atomic.Pointer[Held]
+	held atomic.Pointer[browser.Held]
 	// agent signs the session's requests (agent.go), ua is the User-Agent
 	// it launched with, and robots each host's robots.txt for the session.
 	agent         *Agent

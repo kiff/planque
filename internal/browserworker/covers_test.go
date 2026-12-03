@@ -3,9 +3,13 @@ package browserworker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"image"
 	"image/jpeg"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -131,16 +135,72 @@ func TestAPictureFitsItsBytes(t *testing.T) {
 // a picture, then a refusal in its place.
 func TestTheLastPictureIsHeld(t *testing.T) {
 	r := newViewRig(t)
-	if _, ok := r.sess.LastCovered(); ok {
+	if _, ok, _ := r.sess.LastCovered(context.Background()); ok {
 		t.Fatal("a picture held before any was taken")
 	}
 	r.picture(t, coverStyle+`<p>A page</p>`)
-	h, ok := r.sess.LastCovered()
+	h, ok, _ := r.sess.LastCovered(context.Background())
 	if !ok || len(h.JPEG) == 0 || h.Why != "" || h.At.IsZero() {
 		t.Fatalf("after a picture: %v %d %q", ok, len(h.JPEG), h.Why)
 	}
 	r.picture(t, `<input autocomplete=one-time-code>`)
-	if h, _ := r.sess.LastCovered(); h.JPEG != nil || h.Why != browser.LookCode {
+	if h, _, _ := r.sess.LastCovered(context.Background()); h.JPEG != nil || h.Why != browser.LookCode {
 		t.Fatalf("after a refusal: %d bytes, %q", len(h.JPEG), h.Why)
+	}
+}
+
+// Over the worker's API, the last picture is read while a call holds the
+// session (a step running), and reading it doesn't keep the session alive.
+func TestTheLastPictureIsReadWhileAStepRuns(t *testing.T) {
+	w, s := worker(t), shop(t)
+	sum := sha256.Sum256([]byte("worker-key"))
+	srv := &Server{Local: w, KeySHA256: hex.EncodeToString(sum[:]), Idle: time.Minute}
+	api := httptest.NewServer(srv.Handler())
+	defer api.Close()
+	defer srv.Shutdown(context.Background())
+	ctx := context.Background()
+	c := &browser.Client{URL: api.URL, Key: "worker-key"}
+	sess, err := c.Start(ctx, browser.Start{Grant: "grt_x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := sess.(browser.Watcher)
+	if _, ok, err := wt.LastCovered(ctx); ok || err != nil {
+		t.Fatalf("before any picture: %v %v", ok, err)
+	}
+	if _, err := sess.Open(ctx, s.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	jpg, why, err := wt.Covered(ctx, "", 300<<10)
+	if err != nil || why != "" || len(jpg) == 0 {
+		t.Fatalf("a picture: %d bytes, %q, %v", len(jpg), why, err)
+	}
+	srv.mu.Lock()
+	h := srv.sessions[sess.ID()]
+	srv.mu.Unlock()
+	h.mu.Lock() // a step runs
+	srv.mu.Lock()
+	last := h.last
+	srv.mu.Unlock()
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	got, ok, err := wt.LastCovered(short)
+	cancel()
+	srv.mu.Lock()
+	still := h.last
+	srv.mu.Unlock()
+	h.mu.Unlock()
+	if err != nil || !ok || !bytes.Equal(got.JPEG, jpg) || got.Why != "" {
+		t.Fatalf("read while a step runs: %v %v %d bytes", err, ok, len(got.JPEG))
+	}
+	if !still.Equal(last) {
+		t.Fatal("reading the last picture kept the session alive")
+	}
+	resumed, _ := c.Resume(ctx, sess.ID())
+	if again, ok, _ := resumed.(browser.Watcher).LastCovered(ctx); !ok || !bytes.Equal(again.JPEG, jpg) {
+		t.Fatal("a resumed session doesn't read the last picture")
+	}
+	_, _ = sess.Close(ctx)
+	if _, ok, err := wt.LastCovered(ctx); ok || err == nil {
+		t.Fatalf("after the session closed: %v %v", ok, err)
 	}
 }

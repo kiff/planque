@@ -145,6 +145,12 @@ type Server struct {
 	// new connections ("Your turn" through the live view, hosted_hand.go).
 	// Off unless PLANQUE_HOSTED_HAND=on (cmd/planque).
 	HostedHand bool
+	// Look offers browse_look (look.go), a covered picture of a page for
+	// the model, on the hosted browser's new connections whose ask carries
+	// browser.look: tafs cloud asks for it only for an account whose AI
+	// consent covers pictures, and the owner signs it with the grant. Off
+	// unless PLANQUE_LOOK=on (cmd/planque).
+	Look bool
 	// SealedFill takes a sealed fill in the owner's Chrome: the gateway's
 	// describe of it, and its act with the phone's release (chrome_sealed.go).
 	// Off unless PLANQUE_SEALED_FILL=on (cmd/planque); off, every sealed step
