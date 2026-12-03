@@ -525,7 +525,7 @@ func chromeFailed(err error, ran int) map[string]any {
 const notAnotherWay = "Don't try to reach the same result another way: the owner decides it."
 
 // dontRoute are the refusals the owner made, or their Chrome made for them.
-var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true}
+var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true, codeExtensionUpdate: true}
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
