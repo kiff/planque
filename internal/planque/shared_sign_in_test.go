@@ -54,7 +54,9 @@ func TestARowNamesTheOtherLiveGrantsOnItsSignIn(t *testing.T) {
 			t.Fatalf("a shared sign-in shows %q: %v", k, entries[0])
 		}
 	}
-	if s := strings.ToLower(mustJSONString(entries)); strings.Contains(s, "tok") {
+	// The ids are random letters, which can spell "tok": they're taken out
+	// before the words are read.
+	if s := strings.ToLower(strings.ReplaceAll(mustJSONString(entries), second, "")); strings.Contains(s, "tok") {
 		t.Fatalf("a shared sign-in names a token: %s", s)
 	}
 	if ids, _, ok := sharesOf(t, listRow(t, e, second, "")); !ok || len(ids) != 1 || ids[0] != first.ID {
