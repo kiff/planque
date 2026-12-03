@@ -198,7 +198,8 @@ func MaskURL(raw string) string {
 
 // maskQuery is a raw query with each credential parameter's value masked,
 // every pair split on & and on ; (which some servers read as &), and every
-// other pair kept as written. A name that doesn't decode is masked too.
+// other pair kept as written. A name that doesn't decode, or isn't UTF-8
+// once decoded, is masked too.
 func maskQuery(raw string) string {
 	var b strings.Builder
 	for raw != "" {
@@ -212,7 +213,7 @@ func maskQuery(raw string) string {
 		name, _, valued := strings.Cut(pair, "=")
 		if valued {
 			plain, err := url.QueryUnescape(name)
-			if err != nil || credentialParams.MatchString(plain) || credentialInName.MatchString(plain) {
+			if err != nil || !utf8.ValidString(plain) || credentialParams.MatchString(plain) || credentialInName.MatchString(plain) {
 				pair = name + "=" + url.QueryEscape(maskedValue)
 			}
 		}

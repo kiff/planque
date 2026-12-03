@@ -10,6 +10,7 @@
     {"name": "names a first list missed", "in": "https://shop.example/cb?auth_key=A&private_key=B&code_verifier=C&oauth_verifier=D&auth_code=E&ticket=F&SAMLResponse=G&credential=H&nonce=I&login_hash=J&pw=K&page=2", "out": "https://shop.example/cb?auth_key=%5Bmasked%5D&private_key=%5Bmasked%5D&code_verifier=%5Bmasked%5D&oauth_verifier=%5Bmasked%5D&auth_code=%5Bmasked%5D&ticket=%5Bmasked%5D&SAMLResponse=%5Bmasked%5D&credential=%5Bmasked%5D&nonce=%5Bmasked%5D&login_hash=%5Bmasked%5D&pw=%5Bmasked%5D&page=2"},
     {"name": "a percent-encoded name", "in": "https://shop.example/p?%74oken=SECRET&q=1", "out": "https://shop.example/p?%74oken=%5Bmasked%5D&q=1"},
     {"name": "a name that doesn't decode", "in": "https://shop.example/p?%zz=SECRET&q=1", "out": "https://shop.example/p?%zz=%5Bmasked%5D&q=1"},
+    {"name": "a name that isn't UTF-8 once decoded", "in": "https://shop.example/p?%ff=SECRET&q=1", "out": "https://shop.example/p?%ff=%5Bmasked%5D&q=1"},
     {"name": "a name with no value", "in": "https://shop.example/p?token&q=1", "out": "https://shop.example/p?token&q=1"},
     {"name": "a fragment route with a query", "in": "https://shop.example/#/reset?key=SECRET&lang=fr", "out": "https://shop.example/#/reset?key=%5Bmasked%5D&lang=fr"},
     {"name": "a fragment of parameters", "in": "https://shop.example/p#state=S&view=1", "out": "https://shop.example/p#state=%5Bmasked%5D&view=1"},
