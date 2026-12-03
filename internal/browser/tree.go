@@ -192,6 +192,12 @@ func MaskURL(raw string) string {
 			u.Path, u.RawPath = r.Path, r.RawPath
 		}
 	}
+	if u.Opaque == "" {
+		if raw := maskPath(u.EscapedPath()); raw != u.EscapedPath() {
+			u.Path, _ = url.PathUnescape(raw)
+			u.RawPath = raw
+		}
+	}
 	if u.RawQuery != "" {
 		u.RawQuery = maskQuery(u.RawQuery)
 	}
@@ -209,6 +215,54 @@ func MaskURL(raw string) string {
 		out += "#" + frag
 	}
 	return out
+}
+
+// A path segment that reads as a key is masked whole, at the thresholds the text mask uses for one: 32 or more hex
+// characters, or 32 or more base64url characters with a digit in them that aren't a UUID; a JSON web token; or, after a
+// segment that names a one-time link (/reset/, /magic/, /verify/…), 16 or more such characters with a digit.
+var (
+	pathHex      = regexp.MustCompile(`^[A-Fa-f0-9]{32,}$`)
+	pathBase64   = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}={0,2}$`)
+	pathShortKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
+	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
+	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	pathOneTime  = regexp.MustCompile(`(?i)^(reset|magic|verify|verification|confirm|activate|invite|token|login|password)$`)
+	pathDigit    = regexp.MustCompile(`[0-9]`)
+)
+
+// maskPath is a raw path with each segment that reads as a key masked whole, and each credential matrix parameter's
+// value masked (/p;jsessionid=…), as a query's is.
+func maskPath(raw string) string {
+	segs := strings.Split(raw, "/")
+	prev := ""
+	for i, seg := range segs {
+		name, params, matrix := strings.Cut(seg, ";")
+		plain, err := url.PathUnescape(name)
+		switch {
+		case err != nil || !utf8.ValidString(plain):
+			name = url.PathEscape(maskedValue)
+		case pathKey(plain, prev):
+			name = url.PathEscape(maskedValue)
+		}
+		if matrix {
+			name += ";" + maskQuery(params)
+		}
+		segs[i] = name
+		prev = plain
+	}
+	return strings.Join(segs, "/")
+}
+
+func pathKey(seg, prev string) bool {
+	switch {
+	case pathJWT.MatchString(seg), pathHex.MatchString(seg):
+		return true
+	case pathUUID.MatchString(seg) || !pathDigit.MatchString(seg):
+		return false
+	case pathBase64.MatchString(seg):
+		return true
+	}
+	return pathOneTime.MatchString(prev) && pathShortKey.MatchString(seg)
 }
 
 func isASCII(s string) bool {
