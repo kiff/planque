@@ -237,11 +237,14 @@ type session struct {
 	// site whose crawl-delay is longer than the agent honours.
 	paceWait   atomic.Int64
 	paceClosed atomic.Bool
-	// docStatus is the status the main frame's document last answered, and
-	// pathChallenge why a request since its navigation was a challenge by its
-	// path (browser.ChallengeURL); with the proxy's Challenge, they're how
-	// the page read says a site refused the browser (refusedNow).
+	// docStatus is the status the main frame's document last answered;
+	// hostChallenge and pathChallenge why the first request since its
+	// navigation from a challenge host, and the first on a challenge path,
+	// was a challenge (browser.ChallengeHost, browser.ChallengePath). With the
+	// proxy's Challenge, they're how the page read says a site refused the
+	// browser (refusedNow), in browser.RefusedOf's order.
 	docStatus     atomic.Int64
+	hostChallenge atomic.Value
 	pathChallenge atomic.Value
 	// callUntil is the running call's deadline (unix ns; 0 between calls):
 	// the request handler measures a site's pause against it, so a pause the
@@ -830,11 +833,19 @@ func (s *session) watchRefusals(m cdpMessage) {
 		}
 		if p.Type == "Document" && p.FrameID == s.target {
 			s.docStatus.Store(0)
+			s.hostChallenge.Store("")
 			s.pathChallenge.Store("")
 			s.proxy.ResetChallenge()
 		}
-		if why := browser.ChallengeURL(p.Request.URL); why != "" {
-			s.pathChallenge.Store(why)
+		// The first of each names it (browser.RefusedOf): a later one doesn't
+		// change what the page already said.
+		if u, err := url.Parse(p.Request.URL); err == nil {
+			if why := browser.ChallengeHost(u.Hostname()); why != "" && u.Host != "" {
+				firstChallenge(&s.hostChallenge, why)
+			}
+		}
+		if why := browser.ChallengePath(p.Request.URL); why != "" {
+			firstChallenge(&s.pathChallenge, why)
 		}
 	case "Network.responseReceived":
 		var p struct {
@@ -850,10 +861,22 @@ func (s *session) watchRefusals(m cdpMessage) {
 	}
 }
 
-// refusedNow is why the site refused the browser on page p, or "": a
-// challenge it loaded (by host at the proxy, or by path), a 401, 403 or 429
-// to the page itself, or a page that answered 2xx with nothing on it.
+// firstChallenge keeps why in v unless v already holds one.
+func firstChallenge(v *atomic.Value, why string) {
+	if cur, _ := v.Load().(string); cur == "" {
+		v.Store(why)
+	}
+}
+
+// refusedNow is why the site refused the browser on page p, or "", in
+// browser.RefusedOf's order (kiff/tafs vectors/page-refused.json): the first
+// challenge host it loaded (as the page asked for it, else as the proxy
+// refused it), the first challenge path, a 401, 403 or 429 to the page
+// itself, or a page that answered 2xx with nothing on it.
 func (s *session) refusedNow(p browser.Page) string {
+	if why, _ := s.hostChallenge.Load().(string); why != "" {
+		return why
+	}
 	if why := s.proxy.Challenge(); why != "" {
 		return why
 	}

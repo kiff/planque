@@ -80,8 +80,8 @@ type Proxy struct {
 	// refused counts what the proxy refused, for tests and the log: read
 	// it with Refused, under the lock its writer holds.
 	refused int
-	// challenge is why the last host refused was a captcha's or a bot
-	// check's (browser.ChallengeHost), "" when none was since ResetChallenge:
+	// challenge is why the first host refused since ResetChallenge was a
+	// captcha's or a bot check's (browser.ChallengeHost), "" when none was:
 	// a page that loads one is being challenged, and the hosted browser stops.
 	challenge atomic.Value
 }
@@ -205,7 +205,10 @@ func (p *Proxy) serve(c net.Conn) {
 	}
 	if why != "" {
 		if kind := browser.ChallengeHost(host); kind != "" {
-			p.challenge.Store(kind)
+			// The first names it, as browser.RefusedOf reads a page's loads.
+			if !p.challenge.CompareAndSwap(nil, kind) {
+				p.challenge.CompareAndSwap("", kind)
+			}
 		}
 		p.log().Info("egress refused", slog.String("host", host), slog.String("why", why))
 		p.refuse(c, http.StatusForbidden, why)
