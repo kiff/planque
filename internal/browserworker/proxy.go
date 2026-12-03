@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/kiff/planque/internal/browser"
 	"io"
 	"log/slog"
 	"net"
@@ -79,6 +80,10 @@ type Proxy struct {
 	// refused counts what the proxy refused, for tests and the log: read
 	// it with Refused, under the lock its writer holds.
 	refused int
+	// challenge is why the last host refused was a captcha's or a bot
+	// check's (browser.ChallengeHost), "" when none was since ResetChallenge:
+	// a page that loads one is being challenged, and the hosted browser stops.
+	challenge atomic.Value
 }
 
 // Refused is how many connections the proxy refused so far.
@@ -199,6 +204,9 @@ func (p *Proxy) serve(c net.Conn) {
 		}
 	}
 	if why != "" {
+		if kind := browser.ChallengeHost(host); kind != "" {
+			p.challenge.Store(kind)
+		}
 		p.log().Info("egress refused", slog.String("host", host), slog.String("why", why))
 		p.refuse(c, http.StatusForbidden, why)
 		return
@@ -388,3 +396,13 @@ const ownHeader = "X-Worker-Own"
 // Own is the header the worker's own requests through this proxy carry on
 // their CONNECT, so a view act's hold doesn't refuse them.
 func (p *Proxy) Own() http.Header { return http.Header{ownHeader: {p.own}} }
+
+// Challenge is why a host the proxy refused since ResetChallenge was a
+// captcha's or a bot check's, or "".
+func (p *Proxy) Challenge() string {
+	v, _ := p.challenge.Load().(string)
+	return v
+}
+
+// ResetChallenge forgets the challenges seen: a new page starts clean.
+func (p *Proxy) ResetChallenge() { p.challenge.Store("") }

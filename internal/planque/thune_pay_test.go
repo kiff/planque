@@ -693,6 +693,26 @@ func TestAPurchasesCardAccountComesFromPlanquesRecord(t *testing.T) {
 	}
 }
 
+// A purchase at a site that refused the hosted browser starts nothing, with
+// the owner's approval and a card for it: the site's answer stands.
+func TestAPurchaseAtARefusedSiteStartsNothing(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://www.shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1", BrowserRefused: []RefusedSite{{Site: "shop.example", At: now, Why: browser.RefusedBotCheck}}}
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	rec := checkoutRecord{Site: "www.shop.example", Checkout: co, ReadAt: now}
+	approved := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+	pa := &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "www.shop.example"}, Checkout: co, CardID: "ic_1"}
+	op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: pa}, rec, 1)
+	if _, sc := textOf(out); op != OpNotSent || len(runner.ids) != 0 || code(sc) != browser.CodeSiteRefused {
+		t.Fatalf("op %s, started %v, %v", op, runner.ids, out)
+	}
+}
+
 // A case's pay runs under KIFF's op for the case, "<holder>:pay", and the
 // holder is the invocation the gateway described the pay under: its describe
 // is the one kept under the holder (30 Nov, a test purchase: the owner
