@@ -2,6 +2,7 @@ package browserworker
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -97,5 +98,77 @@ func TestTheWorkerReadsWhetherASiteRefusedIt(t *testing.T) {
 	ev("S", "Network.responseReceived", map[string]any{"type": "Document", "frameId": "child", "response": map[string]any{"status": 403}})
 	if got := s.refusedNow(full); got != "" {
 		t.Fatalf("another session's or frame's answer counted: %q", got)
+	}
+}
+
+// The first challenge the proxy refused since a page started names it, as
+// browser.RefusedOf reads a page's loads.
+func TestTheProxyKeepsTheFirstChallenge(t *testing.T) {
+	p := &Proxy{Sites: []string{"shop.example"}}
+	addr, err := p.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	connect(t, addr, "js.datadome.co:443")
+	connect(t, addr, "newassets.hcaptcha.com:443")
+	if got := p.Challenge(); got != browser.RefusedBotCheck {
+		t.Fatalf("first a bot check, then a captcha: %q", got)
+	}
+	p.ResetChallenge()
+	connect(t, addr, "newassets.hcaptcha.com:443")
+	if got := p.Challenge(); got != browser.RefusedCaptcha {
+		t.Fatalf("after a reset: %q", got)
+	}
+}
+
+// The hosted browser's own walk of kiff/tafs vectors/page-refused.json (the
+// copy in internal/browser/testdata, whose hash that package checks): each
+// page, its loads as requests in order after the document, reads as refused
+// exactly as the vector says.
+func TestTheWorkerReadsEachPageOfTheVector(t *testing.T) {
+	raw, err := os.ReadFile("../browser/testdata/page-refused.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct {
+			Name string `json:"name"`
+			Page struct {
+				Status int      `json:"status"`
+				Loads  []string `json:"loads"`
+				Empty  bool     `json:"empty"`
+			} `json:"page"`
+			Expect struct {
+				Refused string `json:"refused"`
+			} `json:"expect"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Cases) == 0 {
+		t.Fatalf("the vector: %v, %d cases", err, len(v.Cases))
+	}
+	s := &session{sid: "S", target: "T", proxy: &Proxy{}}
+	ev := func(method string, params map[string]any) {
+		b, _ := json.Marshal(params)
+		s.watchRefusals(cdpMessage{SessionID: "S", Method: method, Params: b})
+	}
+	for _, c := range v.Cases {
+		for i, u := range c.Page.Loads {
+			kind := "Script"
+			if i == 0 {
+				kind = "Document"
+			}
+			ev("Network.requestWillBeSent", map[string]any{"type": kind, "frameId": "T", "request": map[string]any{"url": u}})
+			if i == 0 && c.Page.Status != 0 {
+				ev("Network.responseReceived", map[string]any{"type": "Document", "frameId": "T", "response": map[string]any{"status": c.Page.Status}})
+			}
+		}
+		page := browser.Page{URL: "https://shop.example/", Text: "Blue pen"}
+		if c.Page.Empty {
+			page = browser.Page{URL: "https://shop.example/"}
+		}
+		if got := s.refusedNow(page); got != c.Expect.Refused {
+			t.Errorf("%s: %q, want %q", c.Name, got, c.Expect.Refused)
+		}
 	}
 }

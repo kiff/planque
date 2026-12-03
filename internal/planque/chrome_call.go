@@ -502,6 +502,8 @@ func chromeFailed(err error, ran int) map[string]any {
 		return browserRefusal(CodeChromeOffline, "the owner's Chrome isn't reachable (closed, or the computer is asleep); this step can run when it is", ran > 0)
 	case errors.Is(err, errPageDropped):
 		return browserRefusal("page_too_large", chromeWhy["page_too_large"], ran > 0)
+	case errors.As(err, &r) && r.Code == browser.CodeSiteRefused:
+		return chromeSiteRefused(r.Why, ran > 0)
 	case errors.As(err, &r):
 		why, ok := chromeWhy[r.Code]
 		if !ok {
@@ -518,6 +520,22 @@ func chromeFailed(err error, ran int) map[string]any {
 	default:
 		return browserRefusal(browser.CodeBrowserDown, "the owner's Chrome didn't answer this step in time; a read changes nothing on the page", ran > 0)
 	}
+}
+
+// chromeSiteRefused answers a step the site refused in the owner's Chrome as
+// the hosted browser answers one (refusedBySite): the site's answer stands,
+// the taf stops, and nothing moves it to another browser to get past it. why
+// is one of browser.RefusedReason's four, or "" when the Chrome named none.
+func chromeSiteRefused(why string, sent bool) map[string]any {
+	words := "the site refused automated browsing in the owner's Chrome"
+	if why != "" {
+		words += " (" + why + ")"
+	}
+	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way", sent)
+	if why != "" {
+		res["structuredContent"].(map[string]any)["why"] = why
+	}
+	return res
 }
 
 // notRouted is a refusal with notAnotherWay added to its words: the Chrome's
@@ -561,6 +579,7 @@ var chromeWhy = map[string]string{
 	"no_page":               "the run's tab is gone: closed, or given back to the person",
 	"no_back":               "the tab has no earlier page of this run's to go back to",
 	codeExtensionUpdate:     "update the tafs extension to hand a step to the person: the owner's Chrome runs a version before 0.2.31, which could send back what the person types on a page that takes a payment. Nothing was handed over",
+	"site_refused":          "the site refused automated browsing in the owner's Chrome",
 	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
 	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.

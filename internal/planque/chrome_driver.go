@@ -89,6 +89,9 @@ type chromeRefusal struct {
 	Code   string
 	Detail string
 	Dialog *chromeDialog
+	// Why is a site_refused answer's reason, one of browser.RefusedReason's
+	// four, or "" when the Chrome sent none or another.
+	Why string
 }
 
 func (r *chromeRefusal) Error() string {
@@ -438,12 +441,18 @@ func readChromeResult(body map[string]json.RawMessage) (chromePage, error) {
 		var e struct {
 			Code   string `json:"code"`
 			Detail string `json:"detail"`
+			Why    string `json:"why"`
 		}
 		_ = json.Unmarshal(body["error"], &e)
 		if !chromeCodeRe.MatchString(e.Code) {
 			e.Code = browser.CodeBrowserDown
 		}
 		r := &chromeRefusal{Code: e.Code, Detail: e.Detail}
+		// A site's refusal names why from the closed list the hosted browser
+		// uses, or nothing: the Chrome's own words never reach the taf.
+		if e.Code == browser.CodeSiteRefused && browser.RefusedReason(e.Why) {
+			r.Why = e.Why
+		}
 		if e.Code == "dialog_open" {
 			var p chromePage
 			if json.Unmarshal(body["page"], &p) == nil && p.Dialog != nil {

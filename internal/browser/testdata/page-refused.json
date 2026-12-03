@@ -1,0 +1,558 @@
+{
+  "about": "Why a site refused a taf's browser (`refused`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): a refusal is the site's answer, so the taf stops there with `site_refused` and is never moved to another browser to get past it. `hosts.captcha` and `hosts.bot_check` serve nothing but a captcha or a bot check: a load from one, or from a subdomain of one (the host compared in lower case, without a trailing dot), is that challenge. `paths` are a challenge served from a host that serves other things too: a load whose host is `host` (any host where it's empty) and whose path starts with `path`. Each case is one page as its browser saw it: `page.status` is the HTTP status of the page's own document (0 when it isn't known), `page.loads` every address the tab loaded for this page in order (the document, its frames, scripts and fetches), and `page.empty` whether it has nothing to read or act on (no text, field, control, link, payment frame or checkout). `expect.refused` is, in this order: the challenge of the first load whose host is a challenge host; else the challenge of the first load on a challenge path (`captcha` or `bot_check`); else `denied` when the status is 401, 403 or 429; else `empty` when the status is 2xx and the page is empty; else \"\", not refused. A browser that can't see a page's loads or status still never guesses one: an unknown status is never denied or empty. Only `refused` leaves the browser, never the loads.",
+  "hosts": {
+    "captcha": [
+      "hcaptcha.com",
+      "recaptcha.net",
+      "arkoselabs.com",
+      "funcaptcha.com",
+      "friendlycaptcha.com",
+      "mtcaptcha.com",
+      "geetest.com"
+    ],
+    "bot_check": [
+      "challenges.cloudflare.com",
+      "captcha-delivery.com",
+      "perimeterx.net",
+      "px-cdn.net",
+      "px-cloud.net",
+      "datadome.co",
+      "kasada.io",
+      "awswaf.com"
+    ]
+  },
+  "paths": [
+    {
+      "host": "www.google.com",
+      "path": "/recaptcha/",
+      "why": "captcha"
+    },
+    {
+      "host": "www.gstatic.com",
+      "path": "/recaptcha/",
+      "why": "captcha"
+    },
+    {
+      "host": "",
+      "path": "/cdn-cgi/challenge-platform/",
+      "why": "bot_check"
+    }
+  ],
+  "cases": [
+    {
+      "name": "A shop's page, answered 200, loading its own and a CDN's files: not refused",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/app.js",
+          "https://cdn.example.net/img/42.webp"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Cloudflare Turnstile in a frame: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv/abc/0x4AAA/auto/fbE/new/normal/auto/"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "hCaptcha's frame, from a subdomain: a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html#frame=checkbox"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "Google's reCAPTCHA frame on www.google.com: a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6Lc&co=aHR0cHM6"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "reCAPTCHA's script from www.gstatic.com: a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://www.gstatic.com/recaptcha/releases/abc/recaptcha__en.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "recaptcha.net, reCAPTCHA's other host: a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://www.recaptcha.net/recaptcha/api.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "A map from www.google.com is not a challenge: only its /recaptcha/ path is",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://www.google.com/maps/embed?pb=1"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Fonts from www.gstatic.com are not a challenge",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://www.gstatic.com/fonts/roboto.woff2"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "A site's own Cloudflare challenge path, on its own host: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=8e"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "Cloudflare's other /cdn-cgi/ paths are not a challenge",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/cdn-cgi/image/width=400/img/42.webp",
+          "https://shop.example/cdn-cgi/rum?"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Cloudflare's 'Just a moment' page: answered 403 with its challenge path, a bot check (the challenge is named before the status)",
+      "page": {
+        "status": 403,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=8e"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "DataDome's frame: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://geo.captcha-delivery.com/captcha/?initialCid=abc&hash=def"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "DataDome's script on its own host: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://js.datadome.co/tags.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "PerimeterX's script: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://client.px-cloud.net/PXabc/main.min.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "HUMAN (PerimeterX) on px-cdn.net: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://client.px-cdn.net/PXabc/main.min.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "Kasada: a bot check",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://ips.kasada.io/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/fp"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "AWS WAF's challenge: a bot check",
+      "page": {
+        "status": 202,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://abc.token.awswaf.com/abc/def/challenge.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "Arkose Labs (FunCaptcha): a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://client-api.arkoselabs.com/v2/api.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "GeeTest: a captcha",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://static.geetest.com/v4/gt4.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "A challenge host in capitals with a trailing dot is the same host",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://CHALLENGES.CLOUDFLARE.COM./turnstile/v0/api.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "A host that only ends with a challenge host's name is not it",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://notdatadome.co/x.js",
+          "https://datadome.co.shop.example/x.js",
+          "https://myhcaptcha.com/x.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "A challenge host's name in the path or query is not a load from it",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/search?q=hcaptcha.com",
+          "https://shop.example/blog/challenges.cloudflare.com"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Answered 403: denied",
+      "page": {
+        "status": 403,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "denied"
+      }
+    },
+    {
+      "name": "Answered 401: denied",
+      "page": {
+        "status": 401,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "denied"
+      }
+    },
+    {
+      "name": "Answered 429: denied",
+      "page": {
+        "status": 429,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "denied"
+      }
+    },
+    {
+      "name": "Answered 404: not refused, the taf reads what the site says",
+      "page": {
+        "status": 404,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Answered 500: not refused",
+      "page": {
+        "status": 500,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Answered 200 with nothing on it: empty",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": true
+      },
+      "expect": {
+        "refused": "empty"
+      }
+    },
+    {
+      "name": "Answered 204 with nothing on it: empty",
+      "page": {
+        "status": 204,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": true
+      },
+      "expect": {
+        "refused": "empty"
+      }
+    },
+    {
+      "name": "Answered 403 with nothing on it: denied, the status before emptiness",
+      "page": {
+        "status": 403,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": true
+      },
+      "expect": {
+        "refused": "denied"
+      }
+    },
+    {
+      "name": "Answered 404 with nothing on it: not refused, emptiness counts only on a 2xx",
+      "page": {
+        "status": 404,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": true
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "The status unknown (0) with nothing on it: not refused, never a guess",
+      "page": {
+        "status": 0,
+        "loads": [
+          "https://shop.example/product/42"
+        ],
+        "empty": true
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "The status unknown (0) with a challenge frame: still the challenge",
+      "page": {
+        "status": 0,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "Two challenges: the first loaded names it",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://js.datadome.co/tags.js",
+          "https://newassets.hcaptcha.com/captcha/v1/x.html"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "A challenge path loaded before a challenge host: the host names it, as hosts are checked first",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "https://shop.example/cdn-cgi/challenge-platform/h/b/scripts/jsd/main.js",
+          "https://newassets.hcaptcha.com/captcha/v1/x.html"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "captcha"
+      }
+    },
+    {
+      "name": "A page loaded from a challenge host itself: the challenge",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://geo.captcha-delivery.com/interstitial/?initialCid=abc"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "An address that isn't a URL among the loads is skipped",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/product/42",
+          "not a url",
+          "https://shop.example/app.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    }
+  ]
+}
