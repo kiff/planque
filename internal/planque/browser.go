@@ -985,8 +985,9 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 // checkoutAnswer is a read checkout as answered, and as KIFF builds a
 // purchase case from it: the lines and total, and the shipping, tax,
 // merchant and delivery address the page states (each left out when it
-// states none). planque masks its address and its lines' names itself, as it
-// masks a read's text, whatever the worker that read them runs.
+// states none). planque masks its address, its lines' names and the
+// merchant's name itself, as it masks a read's text, whatever the worker that
+// read them runs.
 func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 	a := map[string]any{"site": site, "url": browser.MaskURL(u), "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency}
 	if co.Shipping != "" {
@@ -996,7 +997,9 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 		a["tax"] = co.Tax
 	}
 	if co.Merchant != nil {
-		a["merchant"] = co.Merchant
+		m := *co.Merchant
+		m.Name = browser.MaskText(m.Name)
+		a["merchant"] = &m
 	}
 	if co.Delivery != nil {
 		a["delivery"] = co.Delivery
