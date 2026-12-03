@@ -233,6 +233,7 @@ var (
 	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	pathOneTime  = regexp.MustCompile(`(?i)^(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download)$`)
 	pathWord     = regexp.MustCompile(`^(?:[A-Z]?[a-z]*|[0-9]+|[A-Z]+|[0-9]+[A-Za-z]{1,3}|[A-Z]{1,4}[0-9]{1,4})$`)
+	pathCamel    = regexp.MustCompile(`([a-z])([A-Z])`)
 	pathExt      = regexp.MustCompile(`^(.+?)(?:\.[A-Za-z0-9]{1,5}){1,2}$`)
 	pathDigit    = regexp.MustCompile(`[0-9]`)
 	pathUpper    = regexp.MustCompile(`[A-Z]`)
@@ -271,7 +272,8 @@ func pathKey(seg, prev string) bool {
 		seg = m[1]
 	}
 	oneTime := false
-	for _, part := range strings.FieldsFunc(prev, func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+	// The segment before, split into its words: on -, _ and ., and where a small letter meets a capital (ResetPassword).
+	for _, part := range strings.FieldsFunc(pathCamel.ReplaceAllString(prev, "$1-$2"), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
 		oneTime = oneTime || pathOneTime.MatchString(part)
 	}
 	switch {
