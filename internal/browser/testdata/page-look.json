@@ -1,0 +1,894 @@
+{
+  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password or its autocomplete matches `kinds.password_autocomplete`; `card` when its autocomplete matches `kinds.card_autocomplete` or its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`; `code` when its autocomplete matches `kinds.code_autocomplete` or those match `kinds.code_names`; else none. Every pattern here is matched without regard to case. These rules are for sight only, and are each browser's page-read rules joined, so that anything either browser reads as secret stays secret; a false match costs only the picture. `texts` are strings and whether they hold a secret (planque's `SecretInText`).",
+  "why": [
+    "look_hidden",
+    "look_sensitive",
+    "look_uncovered",
+    "look_payment",
+    "look_code",
+    "look_secret_text"
+  ],
+  "sensitive": "chrome-sensitive.json",
+  "kinds": {
+    "password_autocomplete": "current-password|new-password",
+    "card_autocomplete": "cc-number|cc-csc|cc-exp",
+    "card_names": "card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\\b",
+    "code_autocomplete": "one-time-code",
+    "code_names": "otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\\b"
+  },
+  "payment_frames": "stripe|paypal|adyen|braintree|checkout\\.com|klarna|mollie|squareup|worldpay|payment|card|pay\\.google\\.com|apple\\.com/apple-pay",
+  "fields": [
+    {
+      "name": "A password",
+      "attrs": {
+        "type": "password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A text field the page marks current-password",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "current-password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A card number by autocomplete",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "cc-number"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A card number by name",
+      "attrs": {
+        "type": "tel",
+        "name": "cardNumber"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A CVC by id",
+      "attrs": {
+        "type": "text",
+        "id": "cvc"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A security code reads as a card's",
+      "attrs": {
+        "type": "text",
+        "name": "security_code"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "An expiry by name",
+      "attrs": {
+        "type": "text",
+        "name": "expiry"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A Stripe element by data-elements",
+      "attrs": {
+        "type": "text",
+        "data-elements": "cardNumber"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A card field named only by its aria-label",
+      "attrs": {
+        "type": "text",
+        "aria-label": "Card number"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A one-time code by autocomplete",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "one-time-code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "An OTP by name",
+      "attrs": {
+        "type": "text",
+        "name": "otp"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A PIN",
+      "attrs": {
+        "type": "tel",
+        "name": "pin"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A verification code by id",
+      "attrs": {
+        "type": "text",
+        "id": "verification-code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A password wins over a card name",
+      "attrs": {
+        "type": "password",
+        "name": "card_pin"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "An email",
+      "attrs": {
+        "type": "email",
+        "name": "email"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A shipping name",
+      "attrs": {
+        "type": "text",
+        "name": "shipping_name"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A search box",
+      "attrs": {
+        "type": "search",
+        "name": "q"
+      },
+      "expect": {
+        "kind": ""
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "Stripe's card element",
+      "frame": {
+        "src": "https://js.stripe.com/v3/elements-inner-card.html"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "PayPal's buttons",
+      "frame": {
+        "src": "https://www.paypal.com/smart/buttons"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "Google Pay",
+      "frame": {
+        "src": "https://pay.google.com/gp/p/ui/pay"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "A frame titled for payment",
+      "frame": {
+        "src": "https://shop.example/embed",
+        "title": "Secure payment"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "A video",
+      "frame": {
+        "src": "https://www.youtube-nocookie.com/embed/abc"
+      },
+      "expect": {
+        "payment": false
+      }
+    },
+    {
+      "name": "A map",
+      "frame": {
+        "src": "https://maps.example/embed",
+        "title": "Store map"
+      },
+      "expect": {
+        "payment": false
+      }
+    }
+  ],
+  "texts": [
+    {
+      "name": "Prices and a date",
+      "text": "Total 12.99 EUR, delivered 04/12/2026",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A phone number",
+      "text": "Call us on +33 1 23 45 67 89",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A card's last four only",
+      "text": "Visa ending 4242",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A card number written in groups",
+      "text": "Card 4242 4242 4242 4242",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A card number beside an expiry and a code",
+      "text": "4242424242424242 12/29 123",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A 16-digit order number that fails the Luhn check",
+      "text": "Order 1234567812345678",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "An IBAN that passes its check",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN-shaped string that fails its check",
+      "text": "Ref FR76 3000 6000 0112 3456 7890 188",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A Stripe secret key",
+      "text": "key: sk_live_51Habcdefghijklmnop",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A long token mixing letters and digits",
+      "text": "token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A credential in an address",
+      "text": "Open https://user:hunter2@files.example/report",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A plain address",
+      "text": "See https://shop.example/help",
+      "expect": {
+        "secret": false
+      }
+    }
+  ],
+  "pages": [
+    {
+      "name": "A product page with nothing secret: a picture, nothing covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "search",
+              "name": "q"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": []
+      }
+    },
+    {
+      "name": "A sign-in page: the password covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "email",
+              "name": "email"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "password",
+              "name": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f2"
+        ]
+      }
+    },
+    {
+      "name": "Another site's frame covered whole, the page's own frame read inside",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://ads.example/slot",
+            "same_origin": false
+          },
+          {
+            "ref": "x2",
+            "src": "https://shop.example/reviews",
+            "same_origin": true
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "x1"
+        ]
+      }
+    },
+    {
+      "name": "A password and another site's frame, both covered in the page's order",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://www.youtube-nocookie.com/embed/abc",
+            "same_origin": false
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f1",
+          "x1"
+        ]
+      }
+    },
+    {
+      "name": "An empty card field on screen: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "cc-number"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A card expiry alone: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "exp-date"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A checkout read: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": true,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A place-order button: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": true,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "Stripe's frame: a payment page, never just covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://js.stripe.com/v3/elements-inner-card.html",
+            "same_origin": false
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A one-time code field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "one-time-code"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A PIN field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "tel",
+              "name": "pin"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A card number in the page's text",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": true,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_secret_text"
+      }
+    },
+    {
+      "name": "A tab that isn't shown: never brought forward",
+      "page": {
+        "host": "shop.example",
+        "hidden": true,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_hidden"
+      }
+    },
+    {
+      "name": "A hidden tab outranks a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": true,
+        "loaded": true,
+        "checkout": true,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_hidden"
+      }
+    },
+    {
+      "name": "A sensitive site by its list",
+      "page": {
+        "host": "www.paypal.com",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A sensitive site by its label",
+      "page": {
+        "host": "online-banking.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A host that only looks like a bank's is not sensitive",
+      "page": {
+        "host": "bankside.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": []
+      }
+    },
+    {
+      "name": "A sensitive site outranks a page still loading",
+      "page": {
+        "host": "impots.gouv.fr",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A page still loading",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "A loading page outranks its card field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "cardnumber"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "A payment page outranks a code field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "one-time-code"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "cc-csc"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A code field outranks secret text",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "otp"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": true,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A password whose box moved between the two measures",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": false
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "Secret text outranks a cover that can't be measured",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": true,
+        "measured": false
+      },
+      "expect": {
+        "look": "look_secret_text"
+      }
+    }
+  ]
+}

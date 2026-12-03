@@ -3,6 +3,8 @@ package browser
 import (
 	"bytes"
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -16,11 +18,12 @@ import (
 )
 
 // A picture of a page for the model (browse_look): the viewport, with every
-// password, card and code field and every cross-site frame covered by an
-// opaque box painted onto the image after the capture, never in the page. No
-// picture is taken when the covers can't be trusted, of a page that takes a
-// payment, of a page with a one-time-code field, or of a page whose text
-// holds a secret a cover can't catch. The same covers serve any picture of a
+// password field and every cross-site frame covered by an opaque box painted
+// onto the image after the capture, never in the page. No picture is taken
+// (LookWhy, in tafs' vectors/page-look.json order) of a tab that isn't shown,
+// of a sensitive site, when the covers can't be trusted, of a page that takes
+// a payment or shows a card field, of a page with a one-time-code field, or
+// of a page whose text holds a secret a cover can't catch. The same covers serve any picture of a
 // run that leaves the worker.
 const (
 	// LookUncovered: the covers couldn't be trusted (the page was loading, a
@@ -34,15 +37,57 @@ const (
 	// LookSecretText: the page's text holds a full card number, an IBAN, a key
 	// or a credential in a link, which pixels can't be masked of.
 	LookSecretText = "look_secret_text"
+	// LookHidden: the tab isn't shown; it's never brought forward for one.
+	LookHidden = "look_hidden"
+	// LookSensitive: the page is on a sensitive site (chrome-sensitive.json),
+	// whatever the grant allows.
+	LookSensitive = "look_sensitive"
 )
 
 // LookReason says why is one of the reasons a picture isn't taken.
 func LookReason(why string) bool {
 	switch why {
-	case LookUncovered, LookPayment, LookCode, LookSecretText:
+	case LookUncovered, LookPayment, LookCode, LookSecretText, LookHidden, LookSensitive:
 		return true
 	}
 	return false
+}
+
+// LookFacts are what decides whether a page may be pictured, as both
+// browsers read them (tafs' vectors/page-look.json). The zero value is a page
+// that may be.
+type LookFacts struct {
+	Hidden    bool // the tab isn't shown
+	Sensitive bool // SensitiveHost of the page's address
+	Loading   bool // the page hasn't finished loading
+	// Payment: a checkout, a control that pays or places an order, a frame
+	// PaymentFrameOf matches, or any drawn card field, filled or empty.
+	Payment    bool
+	Code       bool // a drawn code field
+	SecretText bool // SecretInText of what the page shows, read unmasked
+	Unmeasured bool // a cover couldn't be measured, or moved between the two measures
+}
+
+// LookWhy is why no picture is taken, the first that holds in the vector's
+// order, or "" when one may be.
+func LookWhy(f LookFacts) string {
+	switch {
+	case f.Hidden:
+		return LookHidden
+	case f.Sensitive:
+		return LookSensitive
+	case f.Loading:
+		return LookUncovered
+	case f.Payment:
+		return LookPayment
+	case f.Code:
+		return LookCode
+	case f.SecretText:
+		return LookSecretText
+	case f.Unmeasured:
+		return LookUncovered
+	}
+	return ""
 }
 
 // Box is a rectangle on the viewport, in CSS pixels.
@@ -87,31 +132,86 @@ func SameBoxes(a, b []Box) bool {
 	return true
 }
 
-// SecretKind is a field's kind when it holds a secret ("password", "card" or
-// "code"), read as the worker's page read reads it (page.js kindOf), or "".
-func SecretKind(typ, autocomplete, name, id, dataElements string) string {
-	ac := strings.ToLower(autocomplete)
-	t := strings.ToLower(typ)
-	if t == "" {
-		t = "text"
-	}
-	nm := strings.ToLower(name + " " + id + " " + dataElements)
+// SecretKind is a field's kind for sight ("password", "card" or "code"), or
+// "": both browsers' page-read rules joined (tafs' vectors/page-look.json),
+// so anything either reads as secret stays secret. A password is covered on a
+// picture; a drawn card or code field means no picture at all.
+func SecretKind(typ, autocomplete, name, id, ariaLabel, dataElements string) string {
+	ac := autocomplete
+	nm := name + " " + id + " " + ariaLabel + " " + dataElements
 	switch {
-	case t == "password":
+	case strings.EqualFold(typ, "password") || lookPasswordAC.MatchString(ac):
 		return "password"
-	case cardAC.MatchString(ac) || cardName.MatchString(nm):
+	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm):
 		return "card"
-	case ac == "one-time-code" || codeName.MatchString(nm):
+	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm):
 		return "code"
 	}
 	return ""
 }
 
-var (
-	cardAC   = regexp.MustCompile(`cc-number|cc-csc|cc-exp`)
-	cardName = regexp.MustCompile(`card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|cc[-_]?num|pan\b`)
-	codeName = regexp.MustCompile(`\botp\b|one.?time|verification.?code|\btotp\b|\b2fa\b|\bmfa\b|sms.?code|auth.?code`)
+// The vector's patterns, word for word (its test holds them equal), each
+// matched without regard to case.
+const (
+	lookPasswordACSrc = `current-password|new-password`
+	lookCardACSrc     = `cc-number|cc-csc|cc-exp`
+	lookCardNamesSrc  = `card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b`
+	lookCodeACSrc     = `one-time-code`
+	lookCodeNamesSrc  = `otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b`
+	lookPayFramesSrc  = `stripe|paypal|adyen|braintree|checkout\.com|klarna|mollie|squareup|worldpay|payment|card|pay\.google\.com|apple\.com/apple-pay`
 )
+
+var (
+	lookPasswordAC = regexp.MustCompile(`(?i)` + lookPasswordACSrc)
+	lookCardAC     = regexp.MustCompile(`(?i)` + lookCardACSrc)
+	lookCardNames  = regexp.MustCompile(`(?i)` + lookCardNamesSrc)
+	lookCodeAC     = regexp.MustCompile(`(?i)` + lookCodeACSrc)
+	lookCodeNames  = regexp.MustCompile(`(?i)` + lookCodeNamesSrc)
+	lookPayFrames  = regexp.MustCompile(`(?i)` + lookPayFramesSrc)
+)
+
+// PaymentFrameOf says a frame is a payment provider's, by its src, name and
+// title joined: a page that embeds one takes a payment.
+func PaymentFrameOf(src, name, title string) bool {
+	return lookPayFrames.MatchString(src + " " + name + " " + title)
+}
+
+//go:embed chrome-sensitive.json
+var sensitiveJSON []byte
+
+var sensitive = func() struct {
+	sites  []string
+	labels *regexp.Regexp
+} {
+	var v struct {
+		Sites  []string `json:"sites"`
+		Labels string   `json:"labels"`
+	}
+	if err := json.Unmarshal(sensitiveJSON, &v); err != nil || len(v.Sites) == 0 || v.Labels == "" {
+		panic("browser: chrome-sensitive.json can't be read")
+	}
+	return struct {
+		sites  []string
+		labels *regexp.Regexp
+	}{v.Sites, regexp.MustCompile(`(?i)` + v.Labels)}
+}()
+
+// SensitiveHost says a host is a sensitive site, as the owner's Chrome reads
+// it (tafs' vectors/chrome-sensitive.json, copied byte for byte): one of its
+// sites or their subdomains, or a host with one of its labels. No picture of
+// one is taken, whatever the grant allows.
+func SensitiveHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	if h == "" {
+		return false
+	}
+	for _, s := range sensitive.sites {
+		if h == s || strings.HasSuffix(h, "."+s) {
+			return true
+		}
+	}
+	return sensitive.labels.MatchString(h)
+}
 
 // TakesPayment says a page takes a payment, so no picture of it goes to the
 // model, covered or not: it's a checkout, it embeds a payment provider's

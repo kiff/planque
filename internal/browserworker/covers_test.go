@@ -59,16 +59,15 @@ func red(img image.Image, x, y int) bool {
 
 const coverStyle = `<style>body{margin:0;background:#fff} .s{position:absolute;width:200px;height:40px;background:#f00;border:0}</style>`
 
-// Every secret field shows only as the cover: a password, a card number, one
-// inside a closed shadow root, one in a modal dialog; a frame from another
-// site is covered whole; the rest of the page shows.
+// Every password shows only as the cover: one in the page, one inside a
+// closed shadow root, one in a modal dialog; a frame from another site is
+// covered whole; the rest of the page shows.
 func TestAPictureCoversEverySecretField(t *testing.T) {
 	r := newViewRig(t)
 	img, why := r.picture(t, coverStyle+`
 <div class=s style="left:600px;top:20px" id=plain>Shown</div>
 <form><input type=hidden name=csrf value="a8f3k2m9q7w1e5r4t6y8u0i2o4p6s8d0"></form>
 <input class=s type=password style="left:20px;top:20px" value="hunter2">
-<form><input class=s autocomplete=cc-number style="left:20px;top:100px"></form>
 <div id=host style="position:absolute;left:20px;top:180px"></div>
 <iframe src="https://other.example/x" style="position:absolute;left:300px;top:100px;width:200px;height:100px;border:0;background:#f00"></iframe>
 <dialog id=d style="position:fixed;left:900px;top:300px;margin:0;padding:0;border:0"><input class=s type=password style="position:static;display:block"></dialog>
@@ -83,7 +82,7 @@ document.getElementById('d').showModal();
 	for _, p := range []struct {
 		name string
 		x, y int
-	}{{"the password", 120, 40}, {"the card number", 120, 120}, {"the closed shadow root's password", 120, 200}, {"the other site's frame", 400, 150}, {"the dialog's password", 1000, 320}} {
+	}{{"the password", 120, 40}, {"the closed shadow root's password", 120, 200}, {"the other site's frame", 400, 150}, {"the dialog's password", 1000, 320}} {
 		if !covered(img, p.x, p.y) {
 			r, g, b, _ := img.At(p.x, p.y).RGBA()
 			t.Errorf("%s isn't covered: %02x%02x%02x", p.name, r>>8, g>>8, b>>8)
@@ -118,8 +117,9 @@ func TestAPictureOfAScrollingPageCoversToTheEdge(t *testing.T) {
 	}
 }
 
-// No picture of a page whose covers can't be trusted, that takes a payment,
-// with a one-time-code field, or whose text holds a card number.
+// No picture of a page whose covers can't be trusted, that takes a payment or
+// shows a card field (filled or empty, anywhere the walk reaches), with a
+// code field, or whose text holds a card number: tafs' vectors/page-look.json.
 func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 	r := newViewRig(t)
 	for _, c := range []struct{ name, html, want string }{
@@ -127,6 +127,14 @@ func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 		{"a checkout", `<form action="/checkout/place"><input name=email><button>Place order</button></form>`, browser.LookPayment},
 		{"a one-time-code field", `<input autocomplete=one-time-code>`, browser.LookCode},
 		{"a card expiry's select (always filled)", `<select autocomplete=cc-exp-month><option>04</option></select>`, browser.LookPayment},
+		{"an empty card number field", `<form><input autocomplete=cc-number></form>`, browser.LookPayment},
+		{"a card field known only by its aria-label", `<input aria-label="Card number">`, browser.LookPayment},
+		{"an empty card field below the fold", `<div style="height:3000px"></div><input name=cvc>`, browser.LookPayment},
+		{"a card field with visibility: hidden still counts", `<input name=cardnumber style="visibility:hidden">`, browser.LookPayment},
+		{"a card field in a closed shadow root", `<div id=h></div><script>document.getElementById('h').attachShadow({mode: 'closed'}).innerHTML = '<input autocomplete=cc-number>';</script>`, browser.LookPayment},
+		{"a payment provider's frame, by its title", `<iframe src="https://other.example/x" title="Secure payment"></iframe>`, browser.LookPayment},
+		{"a PIN field", `<input type=tel name=pin>`, browser.LookCode},
+		{"a card field outranks a code field", `<input autocomplete=one-time-code><input name=cvv>`, browser.LookPayment},
 		{"a card number in the text", `<p>Your card 4242 4242 4242 4242 is saved</p>`, browser.LookSecretText},
 		{"a card number split across elements", `<p>Card <span>4242</span><span>4242</span> 4242 <b>4242</b></p>`, browser.LookSecretText},
 		{"a card number in a shown field", `<input name=note value="4242424242424242">`, browser.LookSecretText},
@@ -145,6 +153,21 @@ func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 // A secret set into a shown field after the page loaded, as a step's typing
 // sets it (Runtime.evaluate), is read from the field's live value: no picture.
 // That the walk sees the live value is Chromium's behaviour, pinned here.
+// A card or code field that isn't drawn (display: none) shows nothing, so it
+// doesn't keep the picture back; a password next to it is still covered.
+func TestAFieldThatIsntDrawnDoesntRefuse(t *testing.T) {
+	r := newViewRig(t)
+	img, why := r.picture(t, coverStyle+`
+<input autocomplete=cc-number style="display:none"><input name=otp style="display:none">
+<input class=s type=password style="left:20px;top:20px">`)
+	if why != "" {
+		t.Fatalf("no picture: %s", why)
+	}
+	if !covered(img, 120, 40) {
+		t.Error("the password isn't covered")
+	}
+}
+
 func TestAPictureReadsAFieldsLiveValue(t *testing.T) {
 	r := newViewRig(t)
 	ctx := context.Background()

@@ -52,20 +52,15 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 	if ref != "" && !browser.LookRef.MatchString(ref) {
 		return nil, "", browser.ErrRefUnknown
 	}
-	if !s.loadedNow(ctx) {
-		return nil, browser.LookUncovered, nil
+	// A tab not shown, a sensitive site and a page still loading are refused
+	// before the page is read.
+	first := browser.LookFacts{Hidden: s.hiddenNow(ctx), Sensitive: s.sensitiveNow(ctx), Loading: !s.loadedNow(ctx)}
+	if why := browser.LookWhy(first); why != "" {
+		return nil, why, nil
 	}
 	p, err := s.page(ctx)
 	if err != nil {
 		return nil, "", err
-	}
-	switch {
-	case browser.TakesPayment(p):
-		return nil, browser.LookPayment, nil
-	case browser.HasCodeField(p):
-		return nil, browser.LookCode, nil
-	case browser.SecretInText(browser.Page{Title: p.Title, Links: p.Links}):
-		return nil, browser.LookSecretText, nil
 	}
 	if ref != "" {
 		var ev struct {
@@ -88,15 +83,12 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 	}
 	// The page read's text is masked already; the picture isn't, so the
 	// text is read again, unmasked, from the same walk as the covers.
-	before, text, ok, err := s.secretBoxes(ctx)
+	before, err := s.walkCovers(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	if !ok {
-		return nil, browser.LookUncovered, nil
-	}
-	if browser.SecretInText(browser.Page{Text: text}) {
-		return nil, browser.LookSecretText, nil
+	if why := browser.LookWhy(lookFacts(p, before, true)); why != "" {
+		return nil, why, nil
 	}
 	var shot struct {
 		Data string `json:"data"`
@@ -104,15 +96,13 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 	if err := s.c.call(ctx, s.sid, "Page.captureScreenshot", map[string]any{"format": "png", "captureBeyondViewport": false}, &shot); err != nil {
 		return nil, browser.LookUncovered, nil
 	}
-	after, text, ok, err := s.secretBoxes(ctx)
+	after, err := s.walkCovers(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	if !ok || !browser.SameBoxes(before, after) || !s.loadedNow(ctx) {
-		return nil, browser.LookUncovered, nil
-	}
-	if browser.SecretInText(browser.Page{Text: text}) {
-		return nil, browser.LookSecretText, nil
+	still := browser.SameBoxes(before.boxes, after.boxes) && s.loadedNow(ctx) && !s.hiddenNow(ctx)
+	if why := browser.LookWhy(lookFacts(p, after, still)); why != "" {
+		return nil, why, nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(shot.Data)
 	if err != nil {
@@ -127,12 +117,60 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 		return nil, browser.LookUncovered, nil
 	}
 	// Both measures are covered: a box that moved by a pixel still sits under one.
-	boxes := append(append([]browser.Box{}, before...), after...)
+	boxes := append(append([]browser.Box{}, before.boxes...), after.boxes...)
 	jpg, ok := browser.Covered(img, boxes, scale, maxBytes)
 	if !ok {
 		return nil, browser.LookUncovered, nil
 	}
 	return jpg, "", nil
+}
+
+// lookFacts are the page's facts after a walk: its read's payment and code
+// signs, joined with the walk's (a drawn card or code field, a payment
+// frame, anywhere the walk reaches), and secret text in its title, links
+// and the walk's unmasked text. still is false when the page changed since
+// the first walk.
+func lookFacts(p browser.Page, w walked, still bool) browser.LookFacts {
+	return browser.LookFacts{
+		Payment:    browser.TakesPayment(p) || w.card || w.payFrame,
+		Code:       browser.HasCodeField(p) || w.code,
+		SecretText: browser.SecretInText(browser.Page{Title: p.Title, Links: p.Links}) || browser.SecretInText(browser.Page{Text: w.text}),
+		Unmeasured: !w.measured || !still,
+	}
+}
+
+// hiddenNow says the tab isn't shown, read in the worker's isolated world,
+// where the page can't redefine it. It's never brought forward for a
+// picture. Anything but "visible", or a failed read, is hidden.
+func (s *session) hiddenNow(ctx context.Context) bool {
+	id, err := s.treeContext(ctx)
+	if err != nil {
+		return true
+	}
+	raw, err := s.treeEval(ctx, id, "document.visibilityState")
+	if err != nil {
+		return true
+	}
+	var v string
+	return json.Unmarshal(raw, &v) != nil || v != "visible"
+}
+
+// sensitiveNow says the page is on a sensitive site, by its document's
+// address as CDP gives it. An address that can't be read is sensitive.
+func (s *session) sensitiveNow(ctx context.Context) bool {
+	var doc struct {
+		Root struct {
+			DocumentURL string `json:"documentURL"`
+		} `json:"root"`
+	}
+	if err := s.c.call(ctx, s.sid, "DOM.getDocument", map[string]any{"depth": 0}, &doc); err != nil {
+		return true
+	}
+	u, err := url.Parse(doc.Root.DocumentURL)
+	if err != nil {
+		return true
+	}
+	return browser.SensitiveHost(u.Hostname())
 }
 
 // pictureScale is the picture's pixels per CSS pixel. The screenshot is the
@@ -209,27 +247,46 @@ func originOf(raw string) string {
 	return strings.ToLower(u.Scheme + "://" + u.Host)
 }
 
-// secretBoxes is every box a picture covers, in document order: each password,
-// card and code field (the page read's own rule, browser.SecretKind), in every
-// shadow root, open or closed, and every same-origin frame; and every other
-// frame whole. text is everything those same parts of the page could show,
-// unmasked: every text node outside scripts and styles, and every shown
-// field's value attribute, joined by spaces (a number split across elements still
-// reads as one). ok is false when a box can't be measured, or there are too
-// many.
-func (s *session) secretBoxes(ctx context.Context) ([]browser.Box, string, bool, error) {
+// walked is one walk of the page for a picture: the boxes it covers (each
+// drawn password field, and every frame of another origin, whole), in
+// document order; everything those same parts of the page could show,
+// unmasked (every text node outside scripts and styles, and every shown
+// field's value, joined by spaces, so a number split across elements still
+// reads as one); whether a drawn card or code field, or a payment frame, is
+// anywhere it reaches; and measured, false when a cover can't be measured or
+// there are too many.
+type walked struct {
+	boxes      []browser.Box
+	text       string
+	measured   bool
+	card, code bool
+	payFrame   bool
+}
+
+// notField are the input types that aren't fields a picture could show a
+// secret in.
+var notField = map[string]bool{"hidden": true, "submit": true, "button": true, "image": true, "reset": true, "file": true}
+
+// walkCovers walks the page as tafs' vectors/page-look.json reads it: every
+// input, select and textarea, in every shadow root, open or closed, and every
+// same-origin frame; any other frame is covered whole and never read inside.
+// A field's kind is browser.SecretKind's. A card or code field counts when
+// it's drawn, and one that can't be measured counts too.
+func (s *session) walkCovers(ctx context.Context) (walked, error) {
 	var doc struct {
 		Root *domNode `json:"root"`
 	}
 	if err := s.c.call(ctx, s.sid, "DOM.getDocument", map[string]any{"depth": -1, "pierce": true}, &doc); err != nil || doc.Root == nil {
-		return nil, "", false, nil
+		return walked{}, nil
 	}
 	top := originOf(doc.Root.DocumentURL)
-	var nodes []int
+	var w walked
+	var covers, secrets []int // secrets: card and code fields, which refuse the picture when drawn
+	var kinds []string
 	var text strings.Builder
-	var walk func(n *domNode, origin string)
-	walk = func(n *domNode, origin string) {
-		if n == nil || len(nodes) > maxCovered {
+	var walk func(n *domNode)
+	walk = func(n *domNode) {
+		if n == nil || len(covers)+len(secrets) > maxCovered {
 			return
 		}
 		if n.NodeType == 3 && n.NodeValue != "" {
@@ -237,42 +294,69 @@ func (s *session) secretBoxes(ctx context.Context) ([]browser.Box, string, bool,
 			text.WriteByte(' ')
 		}
 		if n.NodeType == 1 {
+			kind := ""
+			switch n.LocalName {
+			case "input", "select", "textarea":
+				if !notField[strings.ToLower(n.attr("type"))] {
+					kind = browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("aria-label"), n.attr("data-elements"))
+				}
+			}
 			// A shown field's value shows; a hidden one's (a form's token)
-			// and a secret field's (covered) don't.
-			if v := n.attr("value"); v != "" && !strings.EqualFold(n.attr("type"), "hidden") && browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("data-elements")) == "" {
+			// and a secret field's don't.
+			if v := n.attr("value"); v != "" && !strings.EqualFold(n.attr("type"), "hidden") && kind == "" {
 				text.WriteString(v)
 				text.WriteByte(' ')
 			}
 			switch n.LocalName {
 			case "script", "style", "template", "noscript":
 				return
-			case "input", "textarea":
-				if browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("data-elements")) != "" {
-					nodes = append(nodes, n.BackendNodeID)
+			case "input", "select", "textarea":
+				switch kind {
+				case "password":
+					covers = append(covers, n.BackendNodeID)
+				case "card", "code":
+					secrets = append(secrets, n.BackendNodeID)
+					kinds = append(kinds, kind)
 				}
 			case "iframe", "frame", "object", "embed", "portal", "fencedframe":
+				src := n.attr("src")
+				if src == "" {
+					src = n.attr("data")
+				}
+				if browser.PaymentFrameOf(src, n.attr("name"), n.attr("title")) {
+					w.payFrame = true
+				}
 				// A frame from the page's own origin is read inside; any other is covered whole.
 				if n.ContentDocument != nil && top != "" && originOf(n.ContentDocument.DocumentURL) == top {
-					walk(n.ContentDocument, top)
+					walk(n.ContentDocument)
 				} else {
-					nodes = append(nodes, n.BackendNodeID)
+					covers = append(covers, n.BackendNodeID)
 				}
 				return
 			}
 		}
 		for _, c := range n.ShadowRoots {
-			walk(c, origin)
+			walk(c)
 		}
 		for _, c := range n.Children {
-			walk(c, origin)
+			walk(c)
 		}
 	}
-	walk(doc.Root, top)
-	if len(nodes) > maxCovered {
-		return nil, "", false, nil
+	walk(doc.Root)
+	w.text = strings.Join(strings.Fields(text.String()), " ")
+	if len(covers)+len(secrets) > maxCovered {
+		return w, nil
 	}
-	var boxes []browser.Box
-	for _, id := range nodes {
+	for i, id := range secrets {
+		if s.drawnOrUnknown(ctx, id) {
+			if kinds[i] == "card" {
+				w.card = true
+			} else {
+				w.code = true
+			}
+		}
+	}
+	for _, id := range covers {
 		var q struct {
 			Quads [][]float64 `json:"quads"`
 		}
@@ -281,19 +365,34 @@ func (s *session) secretBoxes(ctx context.Context) ([]browser.Box, string, bool,
 			// rendered tree): nothing of it shows. Any other failure is a
 			// node that can't be measured.
 			if drawn, err := s.drawn(ctx, id); err != nil || drawn {
-				return nil, "", false, nil
+				return w, nil
 			}
 			continue
 		}
 		for _, quad := range q.Quads {
 			b, ok := browser.BoxOfQuad(quad)
 			if !ok {
-				return nil, "", false, nil
+				return w, nil
 			}
-			boxes = append(boxes, b)
+			w.boxes = append(w.boxes, b)
 		}
 	}
-	return boxes, strings.Join(strings.Fields(text.String()), " "), true, nil
+	w.measured = true
+	return w, nil
+}
+
+// drawnOrUnknown says a node has a box (CDP's own measure, which the page
+// can't redefine), or might: it's false only for a node CDP finds no box for
+// and that has no client rects either.
+func (s *session) drawnOrUnknown(ctx context.Context, backendNodeID int) bool {
+	var q struct {
+		Quads [][]float64 `json:"quads"`
+	}
+	if err := s.c.call(ctx, s.sid, "DOM.getContentQuads", map[string]any{"backendNodeId": backendNodeID}, &q); err == nil {
+		return len(q.Quads) > 0
+	}
+	drawn, err := s.drawn(ctx, backendNodeID)
+	return err != nil || drawn
 }
 
 // drawn says a node has a box on the page at all (getClientRects).
