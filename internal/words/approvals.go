@@ -78,7 +78,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s may use these sites, in your own Chrome \"%[3]s\", in a tab group of its own that you can see, pause or stop: %[2]s. No other site, and never your other tabs.\n\n%[1]s may:\n",
 		ChromeTailF:   "\nIt works with the sign-ins already in that Chrome, and never sees a password, a card number, a code or a cookie. %s Each step is sent only with KIFF's permit for that exact call. Disconnecting, or unpairing that Chrome, stops it at once.",
 		ChromeNoShots: "It takes no screenshots.",
-		ChromeShots:   "For each step that acts, it takes one screenshot of the page just before, with password, card and code fields hidden, and never on a bank, payment or other sensitive site. KIFF keeps it for 30 days, shows it under that step in the taf's Activity, and never sends it to the AI.",
+		ChromeShots:   "For each step that acts, it takes one screenshot of the page just before, with password, card and code fields hidden, and none on a bank, payment or other sensitive site. KIFF keeps it for 30 days under that step in the taf's Activity. To work on a page, the AI may also see a screenshot of it, with the same fields hidden and none on those sites.",
 
 		TelegramHookF: "Giving it points the bot's webhook at planque, replacing any the bot had: messages people send the bot in a private chat, " +
 			"and group messages that mention it, go to %s as they arrive. Other messages are dropped.",
@@ -181,7 +181,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s darf diese Seiten nutzen, in deinem eigenen Chrome „%[3]s“, in einer eigenen Tab-Gruppe, die du sehen, anhalten oder beenden kannst: %[2]s. Keine andere Seite, und nie deine anderen Tabs.\n\n%[1]s darf:\n",
 		ChromeTailF:   "\nEr arbeitet mit den Anmeldungen, die in diesem Chrome schon bestehen, und sieht nie ein Passwort, eine Kartennummer, einen Code oder ein Cookie. %s Jeder Schritt wird nur mit KIFFs Erlaubnis für genau diesen Aufruf gesendet. Trennen oder das Entkoppeln dieses Chrome beendet ihn sofort.",
 		ChromeNoShots: "Er macht keine Screenshots.",
-		ChromeShots:   "Für jeden Schritt, der etwas tut, macht er kurz davor einen Screenshot der Seite, mit verborgenen Passwort-, Karten- und Codefeldern, und nie auf einer Bank-, Zahlungs- oder anderen sensiblen Seite. KIFF bewahrt ihn 30 Tage auf, zeigt ihn unter diesem Schritt in der Aktivität des taf und schickt ihn nie an die KI.",
+		ChromeShots:   "Für jeden Schritt, der etwas tut, macht er kurz davor einen Screenshot der Seite, mit verborgenen Passwort-, Karten- und Codefeldern, und nie auf einer Bank-, Zahlungs- oder anderen sensiblen Seite. KIFF bewahrt ihn 30 Tage unter diesem Schritt in der Aktivität des taf auf. Um auf einer Seite zu arbeiten, kann die KI auch einen Screenshot davon sehen, mit denselben verborgenen Feldern und nie auf diesen Seiten.",
 
 		TelegramHookF: "Damit zeigt der Webhook des Bots auf planque und ersetzt einen, den der Bot hatte: Nachrichten, die Leute dem Bot privat schicken, " +
 			"und Gruppennachrichten, die ihn erwähnen, gehen an %s, sobald sie ankommen. Andere Nachrichten werden verworfen.",
@@ -284,7 +284,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s pourra utiliser ces sites, dans votre propre Chrome « %[3]s », dans un groupe d'onglets à lui que vous pouvez voir, mettre en pause ou arrêter : %[2]s. Aucun autre site, et jamais vos autres onglets.\n\n%[1]s pourra :\n",
 		ChromeTailF:   "\nIl utilise les connexions déjà présentes dans ce Chrome et ne voit jamais un mot de passe, un numéro de carte, un code ou un cookie. %s Chaque étape n'est envoyée qu'avec l'autorisation de KIFF pour cet appel précis. Déconnecter, ou dissocier ce Chrome, l'arrête aussitôt.",
 		ChromeNoShots: "Il ne fait aucune capture d'écran.",
-		ChromeShots:   "Pour chaque étape qui agit, il prend juste avant une capture d'écran de la page, avec les champs de mot de passe, de carte et de code masqués, et jamais sur un site de banque, de paiement ou un autre site sensible. KIFF la conserve 30 jours, l'affiche sous cette étape dans l'Activité du taf et ne l'envoie jamais à l'IA.",
+		ChromeShots:   "Pour chaque étape qui agit, il prend juste avant une capture d'écran de la page, avec les champs de mot de passe, de carte et de code masqués, et jamais sur un site de banque, de paiement ou un autre site sensible. KIFF la conserve 30 jours sous cette étape dans l'Activité du taf. Pour travailler sur une page, l'IA peut aussi en voir une capture d'écran, avec les mêmes champs masqués et jamais sur ces sites.",
 
 		TelegramHookF: "Le donner fait pointer le webhook du bot vers planque, en remplaçant celui que le bot avait : les messages qu'on envoie au bot en privé, " +
 			"et les messages de groupe qui le mentionnent, vont à %s dès leur arrivée. Les autres messages sont ignorés.",
@@ -387,7 +387,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s podrá usar estos sitios, en tu propio Chrome «%[3]s», en un grupo de pestañas propio que puedes ver, pausar o detener: %[2]s. Ningún otro sitio, y nunca tus otras pestañas.\n\n%[1]s podrá:\n",
 		ChromeTailF:   "\nUsa las sesiones ya iniciadas en ese Chrome y nunca ve una contraseña, un número de tarjeta, un código ni una cookie. %s Cada paso se envía solo con el permiso de KIFF para esa llamada exacta. Desconectar, o desvincular ese Chrome, lo detiene al instante.",
 		ChromeNoShots: "No hace capturas de pantalla.",
-		ChromeShots:   "Por cada paso que actúa, toma justo antes una captura de pantalla de la página, con los campos de contraseña, tarjeta y código ocultos, y nunca en un sitio de banco, de pagos u otro sitio sensible. KIFF la guarda 30 días, la muestra bajo ese paso en la Actividad del taf y nunca la envía a la IA.",
+		ChromeShots:   "Por cada paso que actúa, toma justo antes una captura de pantalla de la página, con los campos de contraseña, tarjeta y código ocultos, y nunca en un sitio de banco, de pagos u otro sitio sensible. KIFF la guarda 30 días bajo ese paso en la Actividad del taf. Para trabajar en una página, la IA también puede ver una captura de pantalla de ella, con los mismos campos ocultos y nunca en esos sitios.",
 
 		TelegramHookF: "Darlo apunta el webhook del bot a planque, en lugar del que tuviera: los mensajes que la gente envía al bot en un chat privado, " +
 			"y los mensajes de grupo que lo mencionan, van a %s en cuanto llegan. Los demás mensajes se descartan.",
@@ -490,7 +490,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s potrà usare questi siti, nel tuo Chrome «%[3]s», in un gruppo di schede suo che puoi vedere, mettere in pausa o fermare: %[2]s. Nessun altro sito, e mai le tue altre schede.\n\n%[1]s potrà:\n",
 		ChromeTailF:   "\nUsa gli accessi già presenti in quel Chrome e non vede mai una password, un numero di carta, un codice o un cookie. %s Ogni passo è inviato solo con il permesso di KIFF per quella chiamata esatta. Disconnettere, o scollegare quel Chrome, lo ferma subito.",
 		ChromeNoShots: "Non fa screenshot.",
-		ChromeShots:   "Per ogni passo che agisce, scatta subito prima uno screenshot della pagina, con i campi password, carta e codice nascosti, e mai su un sito di banca, di pagamenti o un altro sito sensibile. KIFF lo conserva per 30 giorni, lo mostra sotto quel passo nell'Attività del taf e non lo invia mai all'IA.",
+		ChromeShots:   "Per ogni passo che agisce, scatta subito prima uno screenshot della pagina, con i campi password, carta e codice nascosti, e mai su un sito di banca, di pagamenti o un altro sito sensibile. KIFF lo conserva per 30 giorni sotto quel passo nell'Attività del taf. Per lavorare su una pagina, l'IA può anche vederne uno screenshot, con gli stessi campi nascosti e mai su quei siti.",
 
 		TelegramHookF: "Darlo punta il webhook del bot su planque, sostituendo quello che il bot aveva: i messaggi che le persone inviano al bot in una chat privata, " +
 			"e i messaggi di gruppo che lo menzionano, vanno a %s appena arrivano. Gli altri messaggi vengono scartati.",
@@ -593,7 +593,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s poderá usar estes sites, no seu próprio Chrome «%[3]s», num grupo de separadores próprio que pode ver, pausar ou parar: %[2]s. Nenhum outro site, e nunca os seus outros separadores.\n\n%[1]s poderá:\n",
 		ChromeTailF:   "\nUsa as sessões já iniciadas nesse Chrome e nunca vê uma palavra-passe, um número de cartão, um código ou um cookie. %s Cada passo só é enviado com a autorização da KIFF para essa chamada exata. Desligar, ou desemparelhar esse Chrome, para-o de imediato.",
 		ChromeNoShots: "Não faz capturas de ecrã.",
-		ChromeShots:   "Por cada passo que age, tira mesmo antes uma captura de ecrã da página, com os campos de palavra-passe, cartão e código ocultos, e nunca num site de banco, de pagamentos ou outro site sensível. A KIFF guarda-a durante 30 dias, mostra-a sob esse passo na Atividade do taf e nunca a envia à IA.",
+		ChromeShots:   "Por cada passo que age, tira mesmo antes uma captura de ecrã da página, com os campos de palavra-passe, cartão e código ocultos, e nunca num site de banco, de pagamentos ou outro site sensível. A KIFF guarda-a durante 30 dias sob esse passo na Atividade do taf. Para trabalhar numa página, a IA pode também ver uma captura de ecrã dela, com os mesmos campos ocultos e nunca nesses sites.",
 
 		TelegramHookF: "Dá-lo aponta o webhook do bot para planque, substituindo o que o bot tinha: as mensagens que as pessoas enviam ao bot num chat privado, " +
 			"e as mensagens de grupo que o mencionam, vão para %s assim que chegam. As outras mensagens são descartadas.",
@@ -696,7 +696,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s mag deze sites gebruiken, in je eigen Chrome \"%[3]s\", in een eigen tabbladgroep die je kunt zien, pauzeren of stoppen: %[2]s. Geen andere site, en nooit je andere tabbladen.\n\n%[1]s mag:\n",
 		ChromeTailF:   "\nHij werkt met de aanmeldingen die al in die Chrome staan en ziet nooit een wachtwoord, kaartnummer, code of cookie. %s Elke stap wordt alleen verstuurd met KIFF's toestemming voor precies die aanroep. Loskoppelen, of die Chrome ontkoppelen, stopt hem meteen.",
 		ChromeNoShots: "Hij maakt geen schermafbeeldingen.",
-		ChromeShots:   "Voor elke stap die iets doet, maakt hij vlak ervoor één screenshot van de pagina, met wachtwoord-, kaart- en codevelden verborgen, en nooit op een bank-, betaal- of andere gevoelige site. KIFF bewaart die 30 dagen, toont hem onder die stap in de Activiteit van de taf en stuurt hem nooit naar de AI.",
+		ChromeShots:   "Voor elke stap die iets doet, maakt hij vlak ervoor één screenshot van de pagina, met wachtwoord-, kaart- en codevelden verborgen, en nooit op een bank-, betaal- of andere gevoelige site. KIFF bewaart hem 30 dagen onder die stap in de Activiteit van de taf. Om op een pagina te werken, kan de AI er ook een screenshot van zien, met dezelfde velden verborgen en nooit op die sites.",
 
 		TelegramHookF: "Daarmee wijst de webhook van de bot naar planque, in plaats van een die de bot had: berichten die mensen de bot in een privéchat sturen, " +
 			"en groepsberichten die hem noemen, gaan naar %s zodra ze binnenkomen. Andere berichten worden genegeerd.",
@@ -799,7 +799,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s może korzystać z tych stron, w Twoim własnym Chrome „%[3]s”, we własnej grupie kart, którą możesz widzieć, wstrzymać lub zatrzymać: %[2]s. Żadnej innej strony i nigdy Twoich pozostałych kart.\n\n%[1]s może:\n",
 		ChromeTailF:   "\nKorzysta z logowań, które już są w tym Chrome, i nigdy nie widzi hasła, numeru karty, kodu ani pliku cookie. %s Każdy krok jest wysyłany tylko z pozwoleniem KIFF na dokładnie to wywołanie. Rozłączenie albo odparowanie tego Chrome zatrzymuje go od razu.",
 		ChromeNoShots: "Nie robi zrzutów ekranu.",
-		ChromeShots:   "Dla każdego kroku, który działa, robi tuż przed nim jeden zrzut ekranu strony, z ukrytymi polami hasła, karty i kodu, i nigdy na stronie banku, płatności ani innej wrażliwej stronie. KIFF przechowuje go przez 30 dni, pokazuje pod tym krokiem w Aktywności tafa i nigdy nie wysyła go do AI.",
+		ChromeShots:   "Dla każdego kroku, który działa, robi tuż przed nim jeden zrzut ekranu strony, z ukrytymi polami hasła, karty i kodu, i nigdy na stronie banku, płatności ani innej wrażliwej stronie. KIFF przechowuje go przez 30 dni pod tym krokiem w Aktywności tafa. Aby pracować na stronie, AI może też zobaczyć jej zrzut ekranu, z tymi samymi polami ukrytymi i nigdy na tych stronach.",
 
 		TelegramHookF: "Podanie go kieruje webhook bota do planque, zastępując ten, który bot miał: wiadomości, które ludzie wysyłają botowi na czacie prywatnym, " +
 			"i wiadomości grupowe, które go wspominają, trafiają do %s, gdy tylko dotrą. Inne wiadomości są odrzucane.",

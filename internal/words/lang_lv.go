@@ -142,7 +142,7 @@ func init() {
 		ChromeSitesF:        "%[1]s drīkst izmantot šīs vietnes tavā paša Chrome „%[3]s“, savā cilņu grupā, ko vari redzēt, iepauzēt vai apturēt: %[2]s. Neviena cita vietne un nekad tavas citas cilnes.\n\n%[1]s drīkst:\n",
 		ChromeTailF:         "\nTas strādā ar pierakstīšanās, kas šajā Chrome jau ir, un nekad neredz paroli, kartes numuru, kodu vai sīkdatni. %s Katrs solis tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Atvienošana vai šī Chrome atsaiste to aptur uzreiz.",
 		ChromeNoShots:       "Tas neveido ekrānuzņēmumus.",
-		ChromeShots:         "Pirms katra soļa, kas veic darbību, tas uzņem vienu lapas ekrānuzņēmumu ar paslēptiem paroles, kartes un koda laukiem un nekad bankas, maksājumu vai citā sensitīvā vietnē. KIFF to glabā 30 dienas, rāda tafa aktivitātē zem šī soļa un nekad nesūta mākslīgajam intelektam.",
+		ChromeShots:         "Pirms katra soļa, kas veic darbību, tas uzņem vienu lapas ekrānuzņēmumu ar paslēptiem paroles, kartes un koda laukiem un nekad bankas, maksājumu vai citā sensitīvā vietnē. KIFF to glabā 30 dienas zem šī soļa tafa aktivitātē. Lai strādātu lapā, mākslīgais intelekts var redzēt arī tās ekrānuzņēmumu ar tiem pašiem paslēptajiem laukiem un nekad šajās vietnēs.",
 	}
 	connections["lv"] = Connections{
 		SignInAgain:      "Pierakstīties vēlreiz",

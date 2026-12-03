@@ -142,7 +142,7 @@ func init() {
 		ChromeSitesF:        "%[1]s bu saytlardan öz Chrome-unuzda “%[3]s”, sizin görə, fasilə verə və ya dayandıra biləcəyiniz öz tab qrupunda istifadə edə bilər: %[2]s. Başqa sayt yoxdur və digər tablarınıza heç vaxt toxunmur.\n\n%[1]s bunları edə bilər:\n",
 		ChromeTailF:         "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. %s Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
 		ChromeNoShots:       "Ekran görüntüsü çəkmir.",
-		ChromeShots:         "Hərəkət edən hər addımdan dərhal əvvəl səhifənin bir ekran görüntüsünü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu 30 gün saxlayır, tafın Fəaliyyət bölməsində həmin addımın altında göstərir və heç vaxt süni intellektə göndərmir.",
+		ChromeShots:         "Hərəkət edən hər addımdan dərhal əvvəl səhifənin bir ekran görüntüsünü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır. Səhifədə işləmək üçün süni intellekt onun ekran görüntüsünü də görə bilər; eyni sahələr gizlədilir və o saytlarda heç vaxt.",
 	}
 	connections["az"] = Connections{
 		SignInAgain:      "Yenidən daxil ol",

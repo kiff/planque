@@ -142,7 +142,7 @@ func init() {
 		ChromeSitesF:        "%[1]s gali naudoti šias svetaines, jūsų paties Chrome „%[3]s“, savoje skirtukų grupėje, kurią galite matyti, pristabdyti ar sustabdyti: %[2]s. Jokios kitos svetainės ir niekada jūsų kiti skirtukai.\n\n%[1]s gali:\n",
 		ChromeTailF:         "\nJis dirba su prisijungimais, kurie tame Chrome jau yra, ir niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. %s Kiekvienas žingsnis siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Atjungimas arba to Chrome susiejimo nutraukimas jį sustabdo iš karto.",
 		ChromeNoShots:       "Ekrano nuotraukų nedaro.",
-		ChromeShots:         "Prieš kiekvieną veiksmą atliekantį žingsnį jis padaro vieną puslapio ekrano nuotrauką, paslėpęs slaptažodžio, kortelės ir kodo laukus, ir niekada banko, mokėjimų ar kitoje jautrioje svetainėje. KIFF ją saugo 30 dienų, rodo tafo veikloje po tuo žingsniu ir niekada nesiunčia dirbtiniam intelektui.",
+		ChromeShots:         "Prieš kiekvieną veiksmą atliekantį žingsnį jis padaro vieną puslapio ekrano nuotrauką, paslėpęs slaptažodžio, kortelės ir kodo laukus, ir niekada banko, mokėjimų ar kitoje jautrioje svetainėje. KIFF ją saugo 30 dienų po tuo žingsniu tafo veikloje. Kad dirbtų puslapyje, dirbtinis intelektas taip pat gali matyti jo ekrano nuotrauką, su tais pačiais paslėptais laukais ir niekada tose svetainėse.",
 	}
 	connections["lt"] = Connections{
 		SignInAgain:      "Prisijungti dar kartą",
