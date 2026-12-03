@@ -566,6 +566,9 @@ func Mask(p Page, maxText int) Page {
 	if !RefusedReason(out.Refused) {
 		out.Refused = ""
 	}
+	// What the page said of the order goes to the taf only as the hand-over's own field, with its line, never inside
+	// the page as sent.
+	out.PageSays = ""
 	out.Truncated = nil
 	for _, t := range p.Truncated {
 		if (t == "text" || t == "options" || t == "links") && !slices.Contains(out.Truncated, t) {

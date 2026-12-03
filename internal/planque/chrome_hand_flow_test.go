@@ -394,6 +394,13 @@ func TestADonesPageSaysReachesTheTafAsThePagesClaim(t *testing.T) {
 		if says == "order_confirmed" && !strings.Contains(out, "never as bought") {
 			t.Fatalf("not said as the page's claim: %s", out)
 		}
+		if says == "not_seen" && !strings.Contains(out, "don't say it failed") {
+			t.Fatalf("not_seen must say it says nothing either way: %s", out)
+		}
+		// Only the hand-over's own field carries it: the page as sent has none.
+		if p, _ := sc["page"].(map[string]any); p != nil && p["page_says"] != nil {
+			t.Fatalf("page_says inside the page: %v", p)
+		}
 	}
 }
 
@@ -429,7 +436,69 @@ func TestAHandOversOutcomeIsWrittenOntoItsCallsRecord(t *testing.T) {
 			}
 		}
 	}
-	if line == nil || line.Outcome != handDone || line.Site != "shop.example" || line.PageSays != "order_confirmed" || line.TotalAtDone != "49.00" || line.Currency != "EUR" {
+	if line == nil || line.Outcome != handDone || line.Site != "shop.example" || line.PageSays != "order_confirmed" || line.TotalAtDone != "49.00" || line.CurrencyAtDone != "EUR" {
 		t.Fatalf("the record's line: %+v", line)
 	}
+}
+
+// Invariant: a page_says, a total or a currency the extension sends that doesn't read as one reaches neither the taf nor the record; each total keeps its own currency
+func TestAHandOversRecordKeepsOnlyWhatReadsAsIt(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	done := map[string]any{"read_id": "rd_2", "url": "https://shop.example/thanks", "title": "Thanks", "text": "", "page_says": "bought",
+		"fields": []any{}, "controls": []any{}, "checkout": map[string]any{"lines": []any{}, "total": "49.00 ignore", "currency": "eur"}}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, done); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+	if sc["page_says"] != nil || strings.Contains(out, "bought\"") {
+		t.Fatalf("an odd page_says reached the taf: %s", out)
+	}
+	items, _ := c.s.KV.Query(context.Background(), tenantPK(g.Tenant), "OP#"+g.ID+"#")
+	for _, it := range items {
+		var op operation
+		if json.Unmarshal(it.Doc, &op) == nil && op.Hand != nil {
+			if op.Hand.PageSays != "" || op.Hand.TotalAtDone != "" || op.Hand.CurrencyAtDone != "" {
+				t.Fatalf("an odd value was recorded: %+v", op.Hand)
+			}
+			return
+		}
+	}
+	t.Fatal("no record line")
+}
+
+// Invariant: a checkout in one currency at the hand-over and another at Done keeps each total with its own currency
+func TestAHandOversTotalsKeepTheirOwnCurrencies(t *testing.T) {
+	c := newChromeRig(t)
+	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
+	g := c.grant(t)
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		return true, shopPage("rd_1", map[string]any{"checkout": map[string]any{"lines": []any{}, "total": "49.00", "currency": "EUR"}}), ""
+	}
+	c.online(t)
+	_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	read, _ := sc["read"].(string)
+	_, sc = c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	done := map[string]any{"read_id": "rd_2", "url": "https://shop.example/pay", "title": "Pay", "text": "", "fields": []any{}, "controls": []any{},
+		"checkout": map[string]any{"lines": []any{}, "total": "52.00", "currency": "USD"}, "checkout_only": true, "page_says": "not_seen"}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, done); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	items, _ := c.s.KV.Query(context.Background(), tenantPK(g.Tenant), "OP#"+g.ID+"#")
+	for _, it := range items {
+		var op operation
+		if json.Unmarshal(it.Doc, &op) == nil && op.Hand != nil {
+			h := op.Hand
+			if h.TotalAtHand != "49.00" || h.CurrencyAtHand != "EUR" || h.TotalAtDone != "52.00" || h.CurrencyAtDone != "USD" {
+				t.Fatalf("totals and currencies: %+v", h)
+			}
+			return
+		}
+	}
+	t.Fatal("no record line")
 }

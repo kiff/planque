@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -29,14 +30,18 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	if h.Tenant == "" || h.Grant == "" || h.Op == "" {
 		return
 	}
-	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, TotalAtHand: h.Total, Currency: h.Currency, At: s.now().UTC()}
+	// Only what reads as it should is recorded: the two page_says values, a decimal total and a three-letter currency,
+	// each total with its own currency. Anything else the extension sent is left out.
+	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, At: s.now().UTC()}
+	if recordedAmount(h.Total, h.Currency) {
+		line.TotalAtHand, line.CurrencyAtHand = h.Total, h.Currency
+	}
 	if h.Page != nil {
-		line.PageSays = h.Page.PageSays
-		if h.Page.Checkout != nil {
-			line.TotalAtDone = h.Page.Checkout.Total
-			if line.Currency == "" {
-				line.Currency = h.Page.Checkout.Currency
-			}
+		if h.Page.PageSays == "order_confirmed" || h.Page.PageSays == "not_seen" {
+			line.PageSays = h.Page.PageSays
+		}
+		if c := h.Page.Checkout; c != nil && recordedAmount(c.Total, c.Currency) {
+			line.TotalAtDone, line.CurrencyAtDone = c.Total, c.Currency
 		}
 	}
 	var op operation
@@ -51,6 +56,16 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 		return
 	}
 	s.log().InfoContext(ctx, "chrome hand: outcome recorded", slog.String("grant", h.Grant), slog.String("outcome", h.Outcome), slog.String("page_says", line.PageSays))
+}
+
+var (
+	recordedTotal    = regexp.MustCompile(`^\d{1,12}(\.\d{1,3})?$`)
+	recordedCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+// recordedAmount is whether a total and its currency read as a decimal amount and an ISO 4217 code.
+func recordedAmount(total, currency string) bool {
+	return recordedTotal.MatchString(total) && recordedCurrency.MatchString(currency)
 }
 
 // handOpenFor is how long a hand-over waits for the person; handKeptFor is
@@ -389,7 +404,7 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 			out["page_says_why"] = "The shop's page says the order is placed. That's the page's own claim, which a page can fake: say it as the page's words, never as bought, and never count it as a spend."
 		case "not_seen":
 			out["page_says"] = "not_seen"
-			out["page_says_why"] = "No order confirmation is on the page after the person's Done. Don't say it's bought."
+			out["page_says_why"] = "No order confirmation was seen on the page after the person's Done. That says nothing either way: don't say it's bought, and don't say it failed. Say the shop's order email or its site will confirm it."
 		}
 		if h.Page.CheckoutOnly {
 			out["checkout_only"] = true
