@@ -76,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/input", s.keyed(s.input))
 	mux.HandleFunc("POST /sessions/{id}/frame", s.keyed(s.frame))
 	mux.HandleFunc("POST /sessions/{id}/page", s.keyed(s.look))
+	mux.HandleFunc("POST /sessions/{id}/picture", s.keyed(s.picture))
 	mux.HandleFunc("POST /sessions/{id}/downloads", s.keyed(s.downloads))
 	mux.HandleFunc("DELETE /sessions/{id}", s.keyed(s.close))
 	return mux
@@ -388,6 +389,40 @@ func (s *Server) look(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"page": p})
+}
+
+// picture is a covered picture of the page as shown (browser.Picturer), or
+// why there's none.
+func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Ref      string `json:"ref"`
+		MaxBytes int    `json:"max_bytes"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	p, ok := h.sess.(browser.Picturer)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this session can't take a picture")
+		return
+	}
+	jpeg, why, err := p.Covered(r.Context(), in.Ref, in.MaxBytes)
+	switch {
+	case errors.Is(err, errRefUnknown):
+		writeErr(w, http.StatusNotFound, "ref_unknown")
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, err.Error())
+	case why != "":
+		writeJSON(w, http.StatusOK, map[string]any{"why": why})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"jpeg": jpeg})
+	}
 }
 
 // downloads hands over the files the session's pages gave since the last
