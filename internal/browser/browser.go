@@ -467,8 +467,8 @@ func (in Input) Check() error {
 }
 
 // Evidence keeps a screenshot with an operation's record, encrypted at
-// rest, for as long as the call records: deleted with the grant and the
-// account. Put returns a reference the record keeps.
+// rest, for 30 days: deleted sooner with the grant and the account. Put
+// returns a reference the record keeps.
 type Evidence interface {
 	Put(ctx context.Context, tenant, grant, op string, png []byte) (string, error)
 	Drop(ctx context.Context, tenant, grant string) error

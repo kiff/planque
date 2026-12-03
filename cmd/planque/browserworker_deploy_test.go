@@ -356,7 +356,8 @@ func TestTheWorkerImageIsBuiltFromACleanTreeOnly(t *testing.T) {
 			fn, "image",
 		}, "\n")
 		cmd := exec.Command("bash", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf)
+		// The local build, by choice: the press otherwise takes the image built on AWS (the next test).
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_LOCAL_BUILD=1")
 		o, err := cmd.CombinedOutput()
 		b, _ := os.ReadFile(logf)
 		return string(b), string(o), err
@@ -375,5 +376,96 @@ func TestTheWorkerImageIsBuiltFromACleanTreeOnly(t *testing.T) {
 		if err == nil || strings.Contains(log, "docker") || strings.Contains(log, "get-login-password") || !strings.Contains(out, "commit them") {
 			t.Fatalf("%s: %v\n%s\n%s", what, err, out, log)
 		}
+	}
+}
+
+// By default the press builds nothing: it takes the worker's image built on AWS
+// from this exact commit, by digest, once deploy/planque-images' verify has
+// checked its build. A tree with changes the commit doesn't hold, and a commit
+// with no checked build, are refused before anything is read or pushed.
+func TestTheWorkerImageIsTheOneBuiltOnAWSByDigest(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is unavailable")
+	}
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^image\(\) \{.*?^\}`).FindString(string(raw))
+	if fn == "" {
+		t.Fatal("function image missing")
+	}
+	const digest = "000000000000.dkr.ecr.eu-west-1.amazonaws.com/planque-browser@sha256:" +
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	run := func(verify string, dirty bool) (log, out string, err error) {
+		t.Helper()
+		dir, root := t.TempDir(), t.TempDir()
+		git := func(args ...string) {
+			c := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+			if o, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, o)
+			}
+		}
+		git("init", "-q")
+		// A stand-in for deploy/planque-images/aws.sh: it logs what it's asked and answers verify as given.
+		if err := os.MkdirAll(filepath.Join(root, "deploy", "planque-images"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "deploy", "planque-images", "aws.sh"),
+			[]byte("echo \"images $*\" >> \"$AWS_LOG\"\n"+verify+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-q", "-m", "x")
+		if dirty {
+			_ = os.WriteFile(filepath.Join(root, "extra.go"), []byte("package main\n"), 0o644)
+		}
+		fake := "#!/usr/bin/env bash\necho \"$(basename \"$0\") $*\" >> \"$AWS_LOG\"\n"
+		for _, name := range []string{"aws", "docker"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		logf := filepath.Join(dir, "log")
+		script := strings.Join([]string{
+			"set -euo pipefail",
+			`REGION=eu-west-1 ACCOUNT=000000000000 W=planque-browser ROOT=` + root,
+			`aws() ( command aws --region "$REGION" --output text "$@" )`,
+			`say() { :; }; have() { echo "have $*"; }; step() { return 0; }`,
+			fn, "image", `echo "IMAGE=$IMAGE"`,
+		}, "\n")
+		cmd := exec.Command("bash", "-c", script)
+		env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "AWS_LOG=" + logf}
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, "PLANQUE_LOCAL_BUILD=") && !strings.HasPrefix(kv, "BROWSER_IMAGE_TAG=") && !strings.HasPrefix(kv, "PATH=") {
+				env = append(env, kv)
+			}
+		}
+		cmd.Env = env
+		o, err := cmd.CombinedOutput()
+		b, _ := os.ReadFile(logf)
+		return string(b), string(o), err
+	}
+
+	// Checked: the image is the build's digest, and nothing is built or pushed.
+	log, out, err := run(`[ "$1" = verify ] && echo "browser `+digest+` chromium=156.0.8078.114 build=planque-images:1"`, false)
+	if err != nil || !strings.Contains(out, "IMAGE="+digest) || !regexp.MustCompile(`images verify [0-9a-f]{40}\b`).MatchString(log) ||
+		strings.Contains(log, "docker") || strings.Contains(log, "get-login-password") {
+		t.Fatalf("a checked build: %v\n%s\n%s", err, out, log)
+	}
+	// No checked build of the commit (verify refuses, or names no worker image): refused, nothing built.
+	for what, verify := range map[string]string{
+		"verify refuses":  `echo "no build of planque-images yet" >&2; exit 1`,
+		"no worker image": `echo "pay-task x chromium=1 build=b"`,
+	} {
+		log, out, err := run(verify, false)
+		if err == nil || strings.Contains(out, "IMAGE=") || strings.Contains(log, "docker") || !strings.Contains(out, "no checked image of") {
+			t.Fatalf("%s: %v\n%s\n%s", what, err, out, log)
+		}
+	}
+	// A tree with changes: refused before verify is asked.
+	log, out, err = run(`echo "browser `+digest+` chromium=1 build=b"`, true)
+	if err == nil || strings.Contains(log, "images verify") || strings.Contains(out, "IMAGE=") || !strings.Contains(out, "changes that aren't in") {
+		t.Fatalf("a tree with changes: %v\n%s\n%s", err, out, log)
 	}
 }

@@ -132,14 +132,6 @@ func DecodeNames(raw []byte, fold func(string) string) (map[string]bool, error) 
 	return out, nil
 }
 
-func mustDecodeNames(raw []byte, file string, fold func(string) string) map[string]bool {
-	m, err := DecodeNames(raw, fold)
-	if err != nil {
-		panic(file + ": " + err.Error())
-	}
-	return m
-}
-
 // managedAllowed: tenant may start a managed connection to toolkit. The
 // toolkit's slug is matched by its folded form to a folded published name
 // ("googlesheets" to "Google Sheets"); an app whose slug isn't its name

@@ -202,16 +202,15 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 }
 
 type session struct {
-	id      string
-	owner   *Local
-	c       *chrome
-	proxy   *Proxy
-	target  string
-	sid     string
-	wait    time.Duration
-	closed  bool
-	grantID string
-	logger  *slog.Logger
+	id     string
+	owner  *Local
+	c      *chrome
+	proxy  *Proxy
+	target string
+	sid    string
+	wait   time.Duration
+	closed bool
+	logger *slog.Logger
 	// dl holds the files the session's pages gave, when downloads are on.
 	dl *downloads
 	// health: a sign-in health check's session (health.go). blocked counts

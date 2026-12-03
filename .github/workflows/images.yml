@@ -1,0 +1,28 @@
+name: images
+# Each week, the browser worker's and the pay task's images built again from main on AWS (deploy/planque-images/
+# aws.sh), so Debian's Chromium security releases land without a code change. It builds and pushes; the press deploys
+# by digest. A push that changes either part builds them too (ci.yml, images). Off until PLANQUE_IMAGES=on.
+on:
+  schedule:
+    - cron: "17 3 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          # The account id stays out of this public repository.
+          role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+      - name: Start the build of main's images
+        run: |
+          aws codebuild start-build --project-name planque-images \
+            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text

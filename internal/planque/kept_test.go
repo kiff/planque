@@ -153,3 +153,42 @@ func TestTheSweepLeavesALiveGrantsOwnSignIn(t *testing.T) {
 		t.Fatal("the entry for a live grant stayed")
 	}
 }
+
+// A kept sign-in whose vendor answers its revocation 400 invalid_token (a
+// token already revoked or expired there, as Google's endpoint answers) is
+// settled: the sweep counts it revoked, drops the token and the entry, and
+// never asks again. Before, every sweep asked again and warned, for good.
+func TestTheSweepSettlesASignInTheVendorSaysNoLongerWorks(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	first := e.connect()
+	e.kiff.Cards["k_taf"]["list_charges_b"] = 0
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+		"tools": []map[string]any{{"tool": "list_charges", "title": "List charges b", "name": "list_charges_b", "read_only": true}}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("reuse: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, ""); st != 200 || out["status"] != StatusConnected {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	if st, _ := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, e.phone, ""); st != 200 {
+		t.Fatal("disconnect the first")
+	}
+	endWithoutRevoking(t, e, id)
+	// The vendor answers both revocations (access and refresh) 400
+	// invalid_token: the sign-in no longer works there.
+	e.vendor.RevokeInvalid = 2
+	if n, err := e.s.SweepKept(ctx); err != nil || n == 0 {
+		t.Fatalf("sweep, the vendor saying the token no longer works: %d, %v", n, err)
+	}
+	if mustHave(mustQuery(t, e), skToken(first.ID)) || keptEntries(t, e) != 0 {
+		t.Fatal("the token or its entry outlived a revocation the vendor says is done")
+	}
+	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); !strings.Contains(g.Events[len(g.Events)-1].What, "no connection uses it now") {
+		t.Fatalf("the first's record: %+v", g.Events[len(g.Events)-1])
+	}
+	if n, err := e.s.SweepKept(ctx); err != nil || n != 0 {
+		t.Fatalf("a second sweep asked again: %d, %v", n, err)
+	}
+}

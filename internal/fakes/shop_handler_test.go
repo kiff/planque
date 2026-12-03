@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -60,7 +61,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 	_, h := NewShopHandler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/"} {
+	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/nowhere", "/pay/"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +71,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 			t.Errorf("GET %s: %d, want 404", path, res.StatusCode)
 		}
 	}
-	for _, path := range []string{"/pay", "/pay/done", "/pay/failed"} {
+	for _, path := range []string{"/", "/pay", "/pay/done", "/pay/failed"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +80,48 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("GET %s: %d, want 200", path, res.StatusCode)
 		}
+	}
+}
+
+// The deployed shop's address opens on a home page whose one link is the
+// plain checkout, which it serves: a visitor finds the checkout from the
+// shop's address alone, and never a hostile one by following links.
+func TestShopHomePageLeadsToThePayCheckout(t *testing.T) {
+	s, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Security-Policy") != shopPolicy {
+		t.Fatalf("GET /: %d, policy %q", res.StatusCode, res.Header.Get("Content-Security-Policy"))
+	}
+	links := regexp.MustCompile(`href=([^ >]+)`).FindAllStringSubmatch(string(body), -1)
+	if len(links) != 1 || links[0][1] != "/pay" || !strings.Contains(string(body), "Test Pens") || !strings.Contains(string(body), s.Total) {
+		t.Fatalf("the home page: %s", body)
+	}
+	pay, err := http.Get(srv.URL + links[0][1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pay.Body.Close()
+	if pay.StatusCode != http.StatusOK {
+		t.Fatalf("the home page's link: %d", pay.StatusCode)
+	}
+	// The tests' shop has the home page at its root alone, not on every
+	// path it doesn't serve.
+	shop := NewShop()
+	defer shop.Close()
+	res, err = http.Get(shop.URL + "/nowhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("the tests' shop at /nowhere: %d, want 404", res.StatusCode)
 	}
 }
 

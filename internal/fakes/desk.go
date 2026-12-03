@@ -169,22 +169,6 @@ func deskTicket(workspace, id string) (map[string]any, bool) {
 	return nil, false
 }
 
-// DeskCallsSoFar is every write the desk recorded, across its instances.
-func (v *Vendor) DeskCallsSoFar(r *http.Request) ([]VendorCall, error) {
-	its, err := v.KV.Query(r.Context(), kvDesk, "")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]VendorCall, 0, len(its))
-	for _, it := range its {
-		var c VendorCall
-		if json.Unmarshal(it.Doc, &c) == nil {
-			out = append(out, c)
-		}
-	}
-	return out, nil
-}
-
 // deskOpenAPI is the desk's description, as planque reads one: JSON,
 // OpenAPI 3.0, one server, the key in a header.
 const deskOpenAPI = `{

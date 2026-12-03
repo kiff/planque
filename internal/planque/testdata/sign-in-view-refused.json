@@ -1,0 +1,20 @@
+{
+  "no_such_browser_connection": {
+    "answer": {
+      "error": "no such grant"
+    },
+    "status": 404
+  },
+  "no_worker_that_holds_a_view": {
+    "answer": {
+      "error": "this installation's browser can't hold a sign-in view"
+    },
+    "status": 503
+  },
+  "off_the_sites": {
+    "answer": {
+      "error": "url: other.example isn't one of the sites this connection may use (shop.example)"
+    },
+    "status": 400
+  }
+}
