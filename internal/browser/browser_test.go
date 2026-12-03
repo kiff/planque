@@ -149,6 +149,34 @@ func TestMaskTextHidesCardNumbersInText(t *testing.T) {
 	}
 }
 
+// Invariant: a card number with other digits next to it (an expiry, a code, an order number) is masked all the same
+// Category: privacy
+// Attack: digits written beside the card number, so the whole run fails the Luhn check and is let through
+// Refused: none; the card number's own digits are masked, the digits beside it stay
+func TestMaskTextFindsACardNumberWithDigitsNextToIt(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"4242424242424242 12/29 123", "•••• 4242 12/29 123"},
+		{"4242424242424242 1", "•••• 4242 1"},
+		{"Order 12 4242424242424242", "Order 12 •••• 4242"},
+		{"4242 4242 4242 4242 exp 12/29", "•••• 4242 exp 12/29"},
+		{"card 4242 4242 4242 4242 12/29 cvc 123", "card •••• 4242 12/29 cvc 123"},
+		{"card4242424242424242", "card•••• 4242"},
+		{"1 4242424242424242 then 4000056655665556 3", "1 •••• 4242 then •••• 5556 3"},
+		// Numbers that aren't a card number stay as written.
+		{"Phone +33 6 12 34 56 78, 75001 Paris", "Phone +33 6 12 34 56 78, 75001 Paris"},
+		{"Order 1001 of 2026/12/03, 3 items", "Order 1001 of 2026/12/03, 3 items"},
+	} {
+		if got := MaskText(c.in); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+	// A long run of numbers is checked in bounded steps, and a card number deep inside it is still found.
+	long := strings.Repeat("7 ", 20000) + "4242424242424242" + strings.Repeat(" 7", 20000)
+	if got := MaskText(long); strings.Contains(got, "4242424242424242") || !strings.Contains(got, "•••• 4242") {
+		t.Errorf("the card number in a long run shows")
+	}
+}
+
 // A secret's value never reaches an agent, whatever the worker sent.
 func TestMaskHidesSecretsAndCutsText(t *testing.T) {
 	m := Mask(checkoutPage(), 0)

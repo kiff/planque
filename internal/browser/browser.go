@@ -567,33 +567,82 @@ func Mask(p Page, maxText int) Page {
 	return out
 }
 
-// cardRun is a run of 13 to 19 digits, one separator allowed between any
-// two: a space, dot or dash as a card number is written, or a tab, slash or
-// underscore, as it might be rewritten to slip past a check.
-var cardRun = regexp.MustCompile(`\b(?:\d[ .\-/_\t]?){12,18}\d\b`)
+// digitRun is a run of digit groups, one separator between two groups: a
+// space, dot or dash as a card number is written, or a tab, slash or
+// underscore, as it might be rewritten to slip past a check. It has no
+// length limit and no word boundary, so a card number with other digits or
+// letters next to it is still inside one run (MaskText).
+var digitRun = regexp.MustCompile(`\d+(?:[ .\-/_\t]\d+)*`)
 
 // MaskText is text with every card number in it masked to its last four
-// digits: a run of 13 to 19 digits that passes the Luhn check, with or
-// without a separator between them (cardRun). An order number or a phone number doesn't
-// pass, as a rule; one that does is masked all the same, which costs
-// nothing. A one-time code can't be told from any other number, so the
-// page's own masking of its field is what keeps it out.
+// digits. A card number is 13 to 19 digits that pass the Luhn check, with or
+// without a separator between them, found inside any run of digit groups
+// (digitRun): every stretch of whole groups that holds 13 to 19 digits is
+// checked, longest first, so a number next to an expiry, a code or an order
+// number ("4242424242424242 12/29 123", "Order 12 4242424242424242") is still
+// masked. A stretch starts and ends on a group's edge: a card number is
+// written whole or in its own groups, and checking every digit window would
+// mask far more runs of other numbers (phone numbers, addresses), which
+// typedRefusal and cardInURL then refuse. An order or phone number that does
+// pass is masked all the same, which costs only its digits here. A one-time code can't be
+// told from any other number, so the page's own masking of its field is what
+// keeps it out.
 func MaskText(s string) string {
 	if s == "" {
 		return s
 	}
-	return cardRun.ReplaceAllStringFunc(s, func(run string) string {
-		digits := strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' {
-				return r
-			}
-			return -1
-		}, run)
-		if len(digits) < 13 || len(digits) > 19 || !luhn(digits) {
-			return run
+	return digitRun.ReplaceAllStringFunc(s, maskRun)
+}
+
+// maskRun is a run of digit groups with each card number in it masked to
+// "•••• " and its last four digits, the rest as written.
+func maskRun(run string) string {
+	type group struct{ from, to int } // byte offsets of a group's digits in run
+	var groups []group
+	for i := 0; i < len(run); {
+		if run[i] < '0' || run[i] > '9' {
+			i++
+			continue
 		}
-		return "•••• " + digits[len(digits)-4:]
-	})
+		j := i
+		for j < len(run) && run[j] >= '0' && run[j] <= '9' {
+			j++
+		}
+		groups = append(groups, group{i, j})
+		i = j
+	}
+	var b strings.Builder
+	written := 0
+	for i := 0; i < len(groups); {
+		// The stretches from group i that hold at most 19 digits: never more
+		// than 19 groups, so a long run of numbers costs a bounded check each.
+		var ends []int
+		var stretch []string
+		d := ""
+		for j := i; j < len(groups) && len(d)+groups[j].to-groups[j].from <= 19; j++ {
+			d += run[groups[j].from:groups[j].to]
+			ends, stretch = append(ends, j), append(stretch, d)
+		}
+		masked := false
+		for k := len(ends) - 1; k >= 0; k-- {
+			j, d := ends[k], stretch[k]
+			if len(d) < 13 || !luhn(d) {
+				continue
+			}
+			b.WriteString(run[written:groups[i].from])
+			b.WriteString("•••• " + d[len(d)-4:])
+			written, i, masked = groups[j].to, j+1, true
+			break
+		}
+		if !masked {
+			i++
+		}
+	}
+	if written == 0 {
+		return run
+	}
+	b.WriteString(run[written:])
+	return b.String()
 }
 
 // luhn says digits pass the Luhn check, as every card number does.

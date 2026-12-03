@@ -414,7 +414,7 @@ the owner taps through the shop's checkout with what the shop already holds
   code field, a payment frame, or a control that places an order), and on
   any page, in any view, when it holds a card number (13 to 19 digits, one
   space, dot, dash, tab, slash or underscore allowed between any two,
-  passing Luhn); a URL the person goes to is checked the same way, as
+  passing Luhn, also with other digits or letters next to it); a URL the person goes to is checked the same way, as
   written and as its query decodes, decoded again while it changes (a URL
   encoded twice). Taps, Enter, Backspace and scroll
   still go. The refused text is in no log line and no answer. In the
