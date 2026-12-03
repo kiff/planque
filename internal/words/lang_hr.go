@@ -147,7 +147,7 @@ func init() {
 		Remove:           "Ukloni pristup",
 		RemoveUnfinished: "Ukloni nedovršenu vezu",
 		UseAnotherChrome: "Koristite drugi Chrome",
-		Ending:           "Pristup zaustavljen. Uklanjanje nije dovršeno.", KIFFKeptF: "Pristup je zaustavljen, ali KIFF još nije mogao ukloniti %[1]s. Ponovno dodirnite „%[2]s” da biste završili.", ListSep: ", ",
+		Ending:           "Pristup zaustavljen. Uklanjanje nije dovršeno.", KIFFKeptF: "Pristup je zaustavljen, ali KIFF još nije mogao ukloniti %[1]s. Ponovno dodirnite „%[2]s“ da biste završili.", ListSep: ", ",
 		StopsF:           "%s će prestati koristiti %s.",
 		NothingStops:     "Nijedan taf je ne koristi, pa se ništa ne zaustavlja.",
 		WorkingLastF:     "Radi · zadnje korištenje %s",
