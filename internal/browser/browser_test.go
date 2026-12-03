@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A checkout page as a worker reads it: a card field, a security code,
@@ -146,6 +147,48 @@ func TestMaskTextHidesCardNumbersInText(t *testing.T) {
 		Fields: []Field{{Ref: "f1", Label: "Note", Kind: "text", Value: "paid with 4242424242424242"}}}, 0)
 	if strings.Contains(mustJSON(p), "4242 4242") || strings.Contains(mustJSON(p), "4242424242424242") {
 		t.Errorf("the card number shows: %s", mustJSON(p))
+	}
+}
+
+// Invariant: a card number with other digits next to it (an expiry, a code, an order number) is masked all the same
+// Category: privacy
+// Attack: digits written beside the card number, so the whole run fails the Luhn check and is let through
+// Refused: none; the card number's own digits are masked, the digits beside it stay
+func TestMaskTextFindsACardNumberWithDigitsNextToIt(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"4242424242424242 12/29 123", "•••• 4242 12/29 123"},
+		{"4242424242424242 1", "•••• 4242 1"},
+		{"Order 12 4242424242424242", "Order 12 •••• 4242"},
+		{"4242 4242 4242 4242 exp 12/29", "•••• 4242 exp 12/29"},
+		{"4242 4242 4242 4242 1229", "•••• 4242 1229"},
+		{"card 4242 4242 4242 4242 12/29 cvc 123", "card •••• 4242 12/29 cvc 123"},
+		{"card4242424242424242", "card•••• 4242"},
+		{"1 4242424242424242 then 4000056655665556 3", "1 •••• 4242 then •••• 5556 3"},
+		{"Amex 3782 822463 10005 exp 12/29", "Amex •••• 0005 exp 12/29"},
+		{"Amex 3782 822463 10005 1229", "Amex •••• 0005 1229"},
+		// A card number with a separator between any two digits is still the whole run, as before.
+		{"4 2 4 2 4 2 4 2 4 2 4 2 4 2 4 2", "•••• 4242"},
+		// Numbers that aren't a card number stay as written: inside a run, only a card's shape is checked.
+		{"Phone +33 6 12 34 56 78, 75001 Paris", "Phone +33 6 12 34 56 78, 75001 Paris"},
+		{"+33 6 12 34 56 78 75001", "+33 6 12 34 56 78 75001"},
+		{"12.99 14.99 9.99 19.99 24.99 7.49", "12.99 14.99 9.99 19.99 24.99 7.49"},
+		{"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"},
+		{"https://shop.example/2026/12/03/1234567890", "https://shop.example/2026/12/03/1234567890"},
+		{"Order 1001 of 2026/12/03, 3 items", "Order 1001 of 2026/12/03, 3 items"},
+	} {
+		if got := MaskText(c.in); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+	// A long run of numbers is checked in bounded steps, and a card number deep inside it is still found.
+	long := strings.Repeat("7 ", 100000) + "4242424242424242" + strings.Repeat(" 7", 100000)
+	if got := MaskText(long); strings.Contains(got, "4242424242424242") || !strings.Contains(got, "•••• 4242") {
+		t.Errorf("the card number in a long run shows")
+	}
+	start := time.Now()
+	_ = MaskText(long)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a run of 200,000 groups took %v: it should be linear", took)
 	}
 }
 
