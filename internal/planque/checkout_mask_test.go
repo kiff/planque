@@ -105,13 +105,19 @@ func TestAnAnsweredAddressIsNamedAndMasked(t *testing.T) {
 		"about:blank":                                                "about:blank",
 		"data:text/html,Card 4242424242424242 token=abc123def456":    "data:",
 		"about:secret-4242424242424242":                              "about:",
+		"data:/text/html,Card 4242424242424242":                      "data:",
+		"javascript://x/%0apay(4242424242424242)":                    "javascript:",
+		"file:///home/u/4242424242424242":                            "file:",
+		"http://shop.example/pay/4242424242424242":                   "http://shop.example/pay/•••• 4242",
+		"https://shop.example/pay/4242424242424242?order=1001":       "https://shop.example/pay/•••• 4242?order=1001",
+		"https://shop.example/orders/2026-12-03/1001":                "https://shop.example/orders/2026-12-03/1001",
 		"javascript:pay('4242424242424242')":                         "javascript:",
 	} {
 		got := answerURL(raw)
-		if strings.Contains(got, "abc123def456") || strings.Contains(got, "pw@") || strings.Contains(got, "4242") {
+		if strings.Contains(got, "abc123def456") || strings.Contains(got, "pw@") || strings.Contains(got, "42424242") {
 			t.Errorf("%s: %q shows a credential", raw, got)
 		}
-		if !strings.HasPrefix(got, strings.Split(want, "?")[0]) || got == "" || (!strings.Contains(want, "/") && got != want) {
+		if got != want {
 			t.Errorf("%s: %q, want %q", raw, got, want)
 		}
 	}

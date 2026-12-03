@@ -1011,30 +1011,29 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 	return a
 }
 
-// answerURL is a page's address as answered: an https address with its
-// credential values masked (browser.MaskURL); any other (an http
-// confirmation page) without its user info, query and fragment, so it is still
-// named and carries nothing to mask; an opaque one (data:, javascript:) as its
-// scheme alone, and about:blank whole.
+// answerURL is a page's address as answered, named by its scheme: an https
+// address with its credential values masked (browser.MaskURL); an http one
+// (a confirmation page) without its user info, query and fragment;
+// about:blank, the page a click can leave, whole; any other scheme (data:,
+// javascript:, file:, …) as the scheme alone, since what follows can carry
+// anything. What's kept has any card number cut to its last four digits
+// (browser.MaskText), in the path too.
 func answerURL(raw string) string {
 	if m := browser.MaskURL(raw); m != "" {
-		return m
+		return browser.MaskText(m)
 	}
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.Scheme == "" {
 		return ""
 	}
-	if u.Opaque != "" {
-		// data:, javascript:, mailto: and their like carry what they say in the
-		// address itself: only the scheme is named. about:blank, the page a
-		// click can leave, is named whole.
-		if u.Scheme == "about" && u.Opaque == "blank" {
-			return "about:blank"
-		}
-		return u.Scheme + ":"
+	switch {
+	case u.Scheme == "about" && u.Opaque == "blank":
+		return "about:blank"
+	case u.Scheme == "http" && u.Opaque == "":
+		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+		return browser.MaskText(u.String())
 	}
-	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-	return u.String()
+	return u.Scheme + ":"
 }
 
 // maskedLines is a checkout's lines as answered: each item's name with a
