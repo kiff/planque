@@ -39,8 +39,15 @@ const (
 	watchMaxBytes = 300 << 10
 )
 
-func pkWatch(grant string) string    { return "WATCH#" + grant }
-func pkWatchToken(sha string) string { return "WATCHTOKEN#" + sha }
+func pkWatch(grant string) string     { return "WATCH#" + grant }
+func pkWatchToken(sha string) string  { return "WATCHTOKEN#" + sha }
+func pkWatchView(grant string) string { return "WATCHVIEW#" + grant }
+
+// watchView is the grant's one watch link: its token's hash. A second ask
+// replaces it, and the first link answers ended.
+type watchView struct {
+	TokenSHA256 string `json:"token_sha256"`
+}
 
 // watchItem is the grant's running call as its watch may see it: the
 // session to ask for the picture, and the step's words. Never a picture.
@@ -120,12 +127,37 @@ func (s *Server) startWatch(w http.ResponseWriter, r *http.Request, sr signedReq
 		writeErr(w, http.StatusConflict, "only a run in the hosted browser can be watched here")
 		return
 	}
+	if s.hostedPaused(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no watch was opened", "code": CodeBrowserPaused})
+		return
+	}
 	token := rand.Text()
 	expires := s.now().Add(watchViewTTL)
-	it := store.Item{PK: pkWatchToken(tokenHash(token)), SK: "-", Ver: 1, TTL: expires.Add(time.Minute).Unix()}
+	ttl := expires.Add(time.Minute).Unix()
+	var cur watchView
+	vit, err := getDoc(r.Context(), s.KV, pkWatchView(g.ID), "-", &cur)
+	cond := store.Cond{NotExists: true}
+	ver := int64(1)
+	if err == nil {
+		cond = store.Cond{Ver: &vit.Ver}
+		ver = vit.Ver + 1
+	} else if !errors.Is(err, errNotFound) {
+		s.fail(w, r, err)
+		return
+	}
+	old := cur.TokenSHA256
+	cur.TokenSHA256 = tokenHash(token)
+	if err := putDoc(r.Context(), s.KV, store.Item{PK: pkWatchView(g.ID), SK: "-", Ver: ver, TTL: ttl}, cur, cond); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	it := store.Item{PK: pkWatchToken(cur.TokenSHA256), SK: "-", Ver: 1, TTL: ttl}
 	if err := putDoc(r.Context(), s.KV, it, watchToken{Tenant: g.Tenant, Grant: g.ID, Expires: expires}, store.Cond{NotExists: true}); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if old != "" {
+		_, _, _ = s.KV.Delete(r.Context(), pkWatchToken(old), "-")
 	}
 	g.event(s.now(), "the watch of its runs was opened "+sr.approval.Who())
 	_ = s.saveGrant(r.Context(), g)
@@ -138,14 +170,26 @@ func (s *Server) startWatch(w http.ResponseWriter, r *http.Request, sr signedReq
 // {idle} when no call is running, {ended} when the link is no longer good.
 func (s *Server) watchNow(w http.ResponseWriter, r *http.Request) {
 	viewHeaders(w)
+	sha := tokenHash(r.PathValue("token"))
 	var tok watchToken
-	if _, err := getDoc(r.Context(), s.KV, pkWatchToken(tokenHash(r.PathValue("token"))), "-", &tok); err != nil || !s.now().Before(tok.Expires) {
+	if _, err := getDoc(r.Context(), s.KV, pkWatchToken(sha), "-", &tok); err != nil || !s.now().Before(tok.Expires) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ended": true})
+		return
+	}
+	// Only the grant's latest link: a second ask ended this one.
+	var cur watchView
+	if _, err := getDoc(r.Context(), s.KV, pkWatchView(tok.Grant), "-", &cur); err != nil || cur.TokenSHA256 != sha {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ended": true})
 		return
 	}
 	g, err := s.loadGrant(r.Context(), tok.Tenant, tok.Grant)
 	if err != nil || g.Status != StatusConnected {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ended": true})
+		return
+	}
+	// KIFF's switch paused the hosted browser: the watch ends with it.
+	if s.hostedPaused(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ended": true, "code": CodeBrowserPaused})
 		return
 	}
 	var item watchItem

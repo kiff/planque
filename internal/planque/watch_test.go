@@ -110,6 +110,30 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 		t.Fatalf("an expired item: %d %s", st, raw)
 	}
 
+	// A second ask ends the first link.
+	st, v = e.watchStart(g)
+	second, _ := v["watch"].(string)
+	if st != 200 || second == link {
+		t.Fatalf("second watch: %d %v", st, v)
+	}
+	if st, _, raw := poll(); st != 404 || !strings.Contains(string(raw), `"ended":true`) {
+		t.Fatalf("the first link after a second ask: %d %s", st, raw)
+	}
+	link = second
+	if st, _, raw := poll(); st != 200 || !strings.Contains(string(raw), `"idle":true`) {
+		t.Fatalf("the second link: %d %s", st, raw)
+	}
+
+	// KIFF's switch pauses the hosted browser: no watch opens, and the open one ends.
+	e.s.KIFFSwitches = true
+	e.kiff.SwitchesOff = map[string]bool{SwitchHostedBrowser: true}
+	if st, v := e.watchStart(g); st != 503 || v["code"] != CodeBrowserPaused {
+		t.Fatalf("watch while paused: %d %v", st, v)
+	}
+	if st, _, raw := poll(); st != 404 || !strings.Contains(string(raw), CodeBrowserPaused) {
+		t.Fatalf("the link while paused: %d %s", st, raw)
+	}
+
 	// A link nobody was given, or one past its time, answers nothing.
 	if st, _, raw := e.view("GET", e.url+"/browser/watch/not-a-token/frame", nil); st != 404 || !strings.Contains(string(raw), `"ended":true`) {
 		t.Fatalf("another token: %d %s", st, raw)
