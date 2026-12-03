@@ -147,6 +147,7 @@ func init() {
 		Remove:           "アクセスを削除",
 		RemoveUnfinished: "未完了の接続を削除",
 		UseAnotherChrome: "別のChromeを使う",
+		Ending:           "アクセスを停止しました。削除は完了していません。", KIFFKeptF: "アクセスは停止していますが、KIFF はまだ %[1]s を削除できていません。完了するにはもう一度「%[2]s」をタップしてください。", ListSep: "、",
 		StopsF:           "%sは%sを使わなくなります。",
 		NothingStops:     "使っているtafはないので、止まるものはありません。",
 		WorkingLastF:     "動作中・最後の使用 %s",

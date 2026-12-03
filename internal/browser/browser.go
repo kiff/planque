@@ -41,6 +41,11 @@ type Page struct {
 	// whole: "text", "options" (a select's past its tenth) or "links" (past
 	// the fiftieth). Mask keeps only those words.
 	Truncated []string `json:"truncated,omitempty"`
+	// Refused is why the site refused the hosted browser on this page (a
+	// captcha, a bot check, a denied answer or an empty page), as the worker
+	// read it from what the page loaded and answered: never from the page's
+	// own script. Empty when it didn't.
+	Refused string `json:"refused,omitempty"`
 }
 
 // Field is a form field, with a stable ref the agent names it by.
@@ -488,6 +493,7 @@ const (
 	CodeLabelMismatch    = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
 	CodePayNotApproved   = "pay_not_approved"    // a pay's permit names no approval by its owner
 	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
+	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
 )
 
 // Read is a page read's fingerprint: its address and title, and every
@@ -548,6 +554,9 @@ func Mask(p Page, maxText int) Page {
 	}
 	if maxText > 0 && len(out.Text) > maxText {
 		out.Text = out.Text[:maxText] + "\n(cut)"
+	}
+	if !RefusedReason(out.Refused) {
+		out.Refused = ""
 	}
 	out.Truncated = nil
 	for _, t := range p.Truncated {

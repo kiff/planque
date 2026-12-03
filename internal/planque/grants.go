@@ -1053,7 +1053,7 @@ func (s *Server) connectSetupReads(ctx context.Context, g *Grant, access string)
 		why := ""
 		switch {
 		case i < 0:
-			why = hostOf(g.Request.Server) + " lists no tool named " + name
+			why = serverOf(g) + " lists no tool named " + name
 		case !g.Catalog[i].ReadOnly:
 			why = notReadOnly(g, name)
 		}
@@ -1412,6 +1412,9 @@ type grantView struct {
 	// GrantedScopes are the scope names the vendor granted the sign-in,
 	// when its token answer named them (names only, never the token).
 	GrantedScopes []string `json:"granted_scopes,omitempty"`
+	// BrowserRefused are the sites that refused the hosted browser: tafs
+	// cloud offers no move to the owner's Chrome for them.
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
 	// Picked are the files an app that reaches only picked files may act
 	// on, by their vendor's titles; Picking, a pick waiting to be signed.
 	Picked  []PickedFile `json:"picked,omitempty"`
@@ -1493,6 +1496,10 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	if g.registering() {
 		v.Status = StatusConnecting
 	}
+	// Disconnected, with tools KIFF kept: the owner's list shows it as ending.
+	if g.Status == StatusDisconnected && len(g.KIFFKept) > 0 {
+		v.Status = StatusEnding
+	}
 	if c := g.Request.Connector; c != nil {
 		v.Provider = c.Provider
 		v.Custody = CustodyProvider
@@ -1547,6 +1554,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.Reconnect = "fresh"
 		}
 	}
+	v.BrowserRefused = slices.Clone(g.BrowserRefused)
 	if picked(g) != nil {
 		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
 	}
@@ -1709,7 +1717,7 @@ func (s *Server) currentCatalog(w http.ResponseWriter, r *http.Request, g *Grant
 	}
 	if err := s.relistCatalog(r.Context(), g, access); err != nil {
 		s.log().WarnContext(r.Context(), "catalog not listed again", slog.String("grant", g.ID), slog.String("error", err.Error()))
-		writeErr(w, http.StatusServiceUnavailable, "this grant's tools couldn't be read again from "+hostOf(g.Request.Server)+" since what planque serves there changed; try again")
+		writeErr(w, http.StatusServiceUnavailable, "this grant's tools couldn't be read again from "+serverOf(g)+" since what planque serves there changed; try again")
 		return false
 	}
 	return true
@@ -1758,7 +1766,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed, _, err := s.MCP.ListTools(r.Context(), g.Request.Server, access)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+serverOf(g)+": "+err.Error())
 		return
 	}
 	listed = s.servedFor(g.Tenant, g.Request.Server, listed)
@@ -1787,7 +1795,7 @@ func serverToolsCheck(g *Grant, listed []mcpTool, tools []ToolRequest) *toolRefu
 	for _, t := range tools {
 		if !slices.Contains(names, t.Tool) {
 			return &toolRefusal{Code: refNotListed, Tool: refTool(t), Field: "tool", Want: strings.Join(names, ", "),
-				Msg: hostOf(g.Request.Server) + " has no tool named " + t.Tool + " now; it lists: " + strings.Join(names, ", ") + ". Read grant " + g.ID + "'s catalog and take a name from it"}
+				Msg: serverOf(g) + " has no tool named " + t.Tool + " now; it lists: " + strings.Join(names, ", ") + ". Read grant " + g.ID + "'s catalog and take a name from it"}
 		}
 	}
 	return nil
@@ -1969,7 +1977,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	for i := range req.Tools {
 		j := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == req.Tools[i].Tool })
 		if j < 0 {
-			writeErr(w, http.StatusBadRequest, hostOf(g.Request.Server)+" lists no tool named "+req.Tools[i].Tool)
+			writeErr(w, http.StatusBadRequest, serverOf(g)+" lists no tool named "+req.Tools[i].Tool)
 			return
 		}
 		// Read-only is the vendor's word, never the asking agent's: the owner
@@ -3168,7 +3176,7 @@ func destructiveHint(t mcpTool) bool {
 }
 
 func notReadOnly(g *Grant, tool string) string {
-	return tool + " isn't read-only at " + hostOf(g.Request.Server) + ": the vendor doesn't mark it so, or it can change things (a GraphQL or custom document, a raw request), so it can't be granted as a read"
+	return tool + " isn't read-only at " + serverOf(g) + ": the vendor doesn't mark it so, or it can change things (a GraphQL or custom document, a raw request), so it can't be granted as a read"
 }
 
 // list reads the vendor's tools into the grant's catalog, with the token
@@ -3177,12 +3185,12 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 	listed, server, err := s.vendorTools(ctx, g, access)
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	g.VendorName = s.serverVendorName(g, server)
 	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
-	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), hostOf(g.Request.Server)))
+	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
 }
 
@@ -3205,7 +3213,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	if n := s.serverVendorName(g, server); n != "" {
 		g.VendorName = n
@@ -3262,7 +3270,7 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
 		for _, l := range listed {
 			names = append(names, l.Name)
 		}
-		return GrantedTool{}, hostOf(g.Request.Server) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
+		return GrantedTool{}, serverOf(g) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
 	}
 	// A tool asked for as read-only connects only if the vendor marks it
 	// so (kiff/agents#139); the owner approved "reads only".
@@ -3369,7 +3377,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 		// took the addition back), so nothing here may write it back.
 		return err
 	} else if err != nil {
-		return back(nil, "Couldn't list the tools at "+hostOf(g.Request.Server)+": "+err.Error())
+		return back(nil, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	var added []GrantedTool
 	for _, t := range g.Request.Tools[len(had):] {
@@ -3817,14 +3825,97 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, sr signedReq
 		return
 	}
 	if g.Status == StatusDisconnected {
-		writeJSON(w, http.StatusOK, s.view(r, g))
+		// Removed already. With tools KIFF kept, this signed retry ends them.
+		if len(g.KIFFKept) > 0 {
+			if err := s.finishEnding(r.Context(), g, sr.approval.Who()); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
+		s.answerEnded(w, r, g)
 		return
 	}
 	if err := s.endGrant(r.Context(), g, "disconnected "+sr.approval.Who(), "the owner's signed disconnect"); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.view(r, g))
+	s.answerEnded(w, r, g)
+}
+
+// answerEnded is a removal's answer: the grant as it is now, or, while KIFF
+// keeps any of its tools (KIFFKept), 502 kiff_kept naming them, never 200,
+// so no app reads a partly ended connection as removed. Access has stopped
+// either way: the grant is disconnected, so planque serves no call on it.
+func (s *Server) answerEnded(w http.ResponseWriter, r *http.Request, g *Grant) {
+	if len(g.KIFFKept) == 0 {
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
+	lang := words.Pick("", r.Header.Get("Accept-Language"))
+	c := words.Connection(lang)
+	writeJSON(w, http.StatusBadGateway, map[string]any{
+		"error": "the connection is disconnected, but KIFF kept " + strings.Join(g.KIFFKept, ", ") + ": remove it again to finish",
+		"code":  "kiff_kept",
+		"kept":  g.KIFFKept,
+		"words": fmt.Sprintf(c.KIFFKeptF, c.List(keptTitles(g)), c.Remove),
+	})
+}
+
+// keptTitles are the tools KIFF kept, each by its title as the owner's Card
+// shows it, else its name.
+func keptTitles(g *Grant) []string {
+	out := make([]string, 0, len(g.KIFFKept))
+	for _, name := range g.KIFFKept {
+		title := name
+		for _, t := range append(slices.Clone(g.Tools), g.Pending...) {
+			if t.Name != name {
+				continue
+			}
+			if t.Title != "" {
+				title = t.Title
+			} else if t.ToolRequest.Title != "" {
+				title = t.ToolRequest.Title
+			}
+			break
+		}
+		out = append(out, title)
+	}
+	return out
+}
+
+// finishEnding retries, on a disconnected grant, the KIFF deletes it kept:
+// each tool KIFF now deletes (or no longer knows) comes off KIFFKept, and
+// what's left stays for the next signed retry. Only the owner's own act runs
+// it, never a sweep: there's nothing left to revoke, and nothing calls
+// through the grant meanwhile.
+func (s *Server) finishEnding(ctx context.Context, g *Grant, who string) error {
+	left, problems := s.kiffDelete(ctx, g.Tenant, g.KIFFKept)
+	g.KIFFKept = left
+	if len(left) == 0 {
+		g.event(s.now(), "removal finished "+who+": KIFF removed its tools")
+	} else {
+		g.event(s.now(), "removal tried again "+who+": "+strings.Join(problems, "; "))
+	}
+	return s.saveGrant(ctx, g)
+}
+
+// kiffDelete deletes the named tools in KIFF, and answers those it kept and
+// why. A connector key that won't open keeps them all.
+func (s *Server) kiffDelete(ctx context.Context, tenant string, names []string) (kept, problems []string) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	key, err := s.connectorKey(ctx, tenant)
+	if err != nil {
+		return slices.Clone(names), []string{"the KIFF connector key could not be opened"}
+	}
+	for _, name := range names {
+		if err := s.KIFF.Disconnect(ctx, key, name); err != nil {
+			kept = append(kept, name)
+			problems = append(problems, "KIFF kept "+name+": "+err.Error())
+		}
+	}
+	return kept, problems
 }
 
 // endGrant disconnects g as the owner's disconnect does: KIFF's tools for
@@ -3832,16 +3923,15 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, sr signedReq
 // record says so. said begins its event ("disconnected by …"); by is why it
 // ended, for the log.
 func (s *Server) endGrant(ctx context.Context, g *Grant, said, by string) error {
-	var problems []string
-	if key, err := s.connectorKey(ctx, g.Tenant); err != nil {
-		problems = append(problems, "the KIFF connector key could not be opened")
-	} else {
-		for _, t := range g.inKIFF() {
-			if err := s.KIFF.Disconnect(ctx, key, t.Name); err != nil {
-				problems = append(problems, "KIFF kept "+t.Name+": "+err.Error())
-			}
-		}
+	names := make([]string, 0, len(g.inKIFF()))
+	for _, t := range g.inKIFF() {
+		names = append(names, t.Name)
 	}
+	// What KIFF keeps is kept on the grant (KIFFKept): it's disconnected all
+	// the same, so nothing calls through it, and the owner's list shows it as
+	// ending until a signed retry ends the rest (finishEnding).
+	kept, problems := s.kiffDelete(ctx, g.Tenant, names)
+	g.KIFFKept = kept
 	problems = append(problems, s.revoke(ctx, g)...)
 	from := g.Status
 	g.Status, g.Transport, g.Transports, g.Connected, g.Declared = StatusDisconnected, "", nil, nil, false
@@ -4367,6 +4457,16 @@ func signInEnded(g *Grant, held bool) string {
 	return ""
 }
 
+// serverOf names where a grant's tools are, in words people and agents read (record lines, refusals, results): a
+// browser grant's sites ("Websites" with none), never its worker's host, an address of planque's own infrastructure;
+// any other grant's server host.
+func serverOf(g *Grant) string {
+	if g.Request.Browser != nil || g.Request.Kind == KindBrowser {
+		return browserVendorName(g.Request.Browser)
+	}
+	return hostOf(g.Request.Server)
+}
+
 // vendorName is the vendor as the owner reads it: its own name, else the
 // host of its server.
 func vendorName(g *Grant) string {
@@ -4387,7 +4487,7 @@ func vendorName(g *Grant) string {
 	if g.VendorName != "" {
 		return g.VendorName
 	}
-	return hostOf(g.Request.Server)
+	return serverOf(g)
 }
 
 // Events written before #16 named who signed by ids: "by user_… on device

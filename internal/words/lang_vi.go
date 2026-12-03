@@ -147,6 +147,7 @@ func init() {
 		Remove:           "Gỡ quyền truy cập",
 		RemoveUnfinished: "Gỡ kết nối chưa hoàn tất",
 		UseAnotherChrome: "Dùng Chrome khác",
+		Ending:           "Đã dừng quyền truy cập. Chưa gỡ xong.", KIFFKeptF: "Quyền truy cập đã dừng, nhưng KIFF chưa thể gỡ %[1]s. Chạm lại “%[2]s” để hoàn tất.", ListSep: ", ",
 		StopsF:           "%s sẽ ngừng dùng %s.",
 		NothingStops:     "Không taf nào dùng nó, nên không có gì dừng lại.",
 		WorkingLastF:     "Đang hoạt động · dùng lần cuối %s",

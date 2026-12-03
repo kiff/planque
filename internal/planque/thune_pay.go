@@ -611,6 +611,10 @@ type purchaseArg struct {
 // pulls. It answers submitted, as unknown: the pay may now happen.
 func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, rec checkoutRecord, ver int64) (string, any) {
 	pa := a.Purchase
+	// A site that refused the hosted browser is never paid at, whoever calls.
+	if r := refusedSite(g, a.URL); r != nil {
+		return OpNotSent, refusedBySite(*r, false)
+	}
 	switch {
 	case p.Approval == "":
 		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)

@@ -237,6 +237,12 @@ type session struct {
 	// site whose crawl-delay is longer than the agent honours.
 	paceWait   atomic.Int64
 	paceClosed atomic.Bool
+	// docStatus is the status the main frame's document last answered, and
+	// pathChallenge why a request since its navigation was a challenge by its
+	// path (browser.ChallengeURL); with the proxy's Challenge, they're how
+	// the page read says a site refused the browser (refusedNow).
+	docStatus     atomic.Int64
+	pathChallenge atomic.Value
 	// callUntil is the running call's deadline (unix ns; 0 between calls):
 	// the request handler measures a site's pause against it, so a pause the
 	// call can't wait out is answered at once.
@@ -276,6 +282,7 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 		return err
 	}
 	s.sid = attached.SessionID
+	s.c.handle(s.watchRefusals)
 	for _, m := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
 		if err := s.c.call(ctx, s.sid, m, nil, nil); err != nil {
 			return err
@@ -582,6 +589,9 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	if err := json.Unmarshal([]byte(ev.Result.Value), &p); err != nil {
 		return browser.Page{}, errors.New("the page couldn't be read")
 	}
+	// Whether the site refused the browser is the worker's own reading,
+	// never what the page's script said.
+	p.Refused = s.refusedNow(p)
 	// A plain-http address is never a site's page: the proxy refused it, and the
 	// browser shows a proxy's answer to an http request as the page itself, at
 	// the address refused (a redirect to http://169.254.170.2/ read as a page).
@@ -796,4 +806,66 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 		return s.settle(ctx)
 	}
 	return nil
+}
+
+// watchRefusals keeps what says a site refused the browser: the main
+// frame's document status, and a request that is a challenge by its path (a
+// site's own Cloudflare challenge, Google's reCAPTCHA). A new main document
+// starts clean, the proxy's challenge included.
+func (s *session) watchRefusals(m cdpMessage) {
+	if m.SessionID != s.sid {
+		return
+	}
+	switch m.Method {
+	case "Network.requestWillBeSent":
+		var p struct {
+			Type    string `json:"type"`
+			FrameID string `json:"frameId"`
+			Request struct {
+				URL string `json:"url"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil {
+			return
+		}
+		if p.Type == "Document" && p.FrameID == s.target {
+			s.docStatus.Store(0)
+			s.pathChallenge.Store("")
+			s.proxy.ResetChallenge()
+		}
+		if why := browser.ChallengeURL(p.Request.URL); why != "" {
+			s.pathChallenge.Store(why)
+		}
+	case "Network.responseReceived":
+		var p struct {
+			Type     string `json:"type"`
+			FrameID  string `json:"frameId"`
+			Response struct {
+				Status int64 `json:"status"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil && p.Type == "Document" && p.FrameID == s.target {
+			s.docStatus.Store(p.Response.Status)
+		}
+	}
+}
+
+// refusedNow is why the site refused the browser on page p, or "": a
+// challenge it loaded (by host at the proxy, or by path), a 401, 403 or 429
+// to the page itself, or a page that answered 2xx with nothing on it.
+func (s *session) refusedNow(p browser.Page) string {
+	if why := s.proxy.Challenge(); why != "" {
+		return why
+	}
+	if why, _ := s.pathChallenge.Load().(string); why != "" {
+		return why
+	}
+	status := s.docStatus.Load()
+	if browser.DeniedStatus(int(status)) {
+		return browser.RefusedDenied
+	}
+	if status >= 200 && status < 300 && p.Empty() {
+		return browser.RefusedEmpty
+	}
+	return ""
 }

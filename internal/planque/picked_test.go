@@ -58,7 +58,7 @@ func newSheets(t *testing.T) *sheets {
 	if e.s.CatalogEntries, err = DecodeCatalog(raw, e.s.Applications); err != nil {
 		t.Fatal(err)
 	}
-	sh := &sheets{env: e, titles: map[string]string{sheetOne: "Orders 2026", sheetTwo: "Stock‮ gnirts", sheetOther: "Payroll"}}
+	sh := &sheets{env: e, titles: map[string]string{sheetOne: "Orders 2026", sheetTwo: "Stock\u202e gnirts", sheetOther: "Payroll"}}
 	transport := applicationTransport(func(r *http.Request) (*http.Response, error) {
 		sh.mu.Lock()
 		defer sh.mu.Unlock()
@@ -430,12 +430,12 @@ func TestChangingThePickedSheetsTakesTheOwnersSignature(t *testing.T) {
 // Titles are one short line, with no control or direction characters.
 func TestAPickedTitleIsMadeSafeToShow(t *testing.T) {
 	for in, want := range map[string]string{
-		"Orders 2026":            "Orders 2026",
-		"a\nb\tc":                "a b c",
-		"‮evil⁦x​":               "evilx",
-		"  spaced   out  ":       "spaced out",
-		"\x00\x07":               "",
-		strings.Repeat("é", 250): strings.Repeat("é", 200),
+		"Orders 2026":             "Orders 2026",
+		"a\nb\tc":                 "a b c",
+		"\u202eevil\u2066x\u200b": "evilx",
+		"  spaced   out  ":        "spaced out",
+		"\x00\x07":                "",
+		strings.Repeat("é", 250):  strings.Repeat("é", 200),
 	} {
 		if got := pickedTitle(in); got != want {
 			t.Errorf("pickedTitle(%q) = %q, want %q", in, got, want)

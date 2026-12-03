@@ -35,6 +35,9 @@ type KIFF struct {
 	// Cards: agent key → action → the most one call may move. An action
 	// missing from a Card is refused.
 	Cards map[string]map[string]int64
+	// KeepOnRemove names the tools a DELETE /v1/connections/{name} refuses
+	// (502), as a KIFF that couldn't remove them answers; KIFF still lists them.
+	KeepOnRemove map[string]bool
 	// Devices: the devices people approve with, by KIFF's id,
 	// checked at /v1/devices/verify.
 	Devices map[string]Device
@@ -528,6 +531,10 @@ func (k *KIFF) remove(w http.ResponseWriter, r *http.Request) {
 	key := me.TenantID + "/" + r.PathValue("name")
 	if _, ok := k.conns[key]; !ok {
 		writeJSON(w, 404, map[string]string{"error": "no such tool"})
+		return
+	}
+	if k.KeepOnRemove[r.PathValue("name")] {
+		writeJSON(w, 502, map[string]string{"error": "the connection could not be removed now"})
 		return
 	}
 	delete(k.conns, key)

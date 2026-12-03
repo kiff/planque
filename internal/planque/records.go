@@ -300,6 +300,10 @@ const (
 	StatusListed       = "listed"
 	StatusFailed       = "failed"       // see Reason
 	StatusDisconnected = "disconnected" // token deleted, tools removed
+	// StatusEnding is a disconnected grant whose tools KIFF kept (KIFFKept),
+	// as the owner's list reads it: a view only, never stored, so every check
+	// that refuses a disconnected grant refuses it.
+	StatusEnding = "ending"
 	// StatusNeedsReconnect: a connected grant whose sign-in the vendor
 	// ended (it refused the refresh). Its tools stay in KIFF and its calls
 	// are refused, saying so, until the owner signs in again (Reconnect).
@@ -317,6 +321,11 @@ type Grant struct {
 	// would get KIFF's "Unknown tool". Cleared once the last tool and the profile
 	// are in KIFF, or by a failure.
 	Registering bool `json:"registering,omitempty"`
+	// KIFFKept is the tools KIFF kept when the connection was removed
+	// (endGrant): the grant is disconnected, so nothing calls through it, but
+	// KIFF still lists them. The owner's list shows it as ending, and only the
+	// owner's signed retry (disconnect) or the next unpair ends what's left.
+	KIFFKept []string `json:"kiff_kept,omitempty"`
 	// RegisterBy is when a registration under way (Registering) must have
 	// finished: past it, planque was cut off mid-way (its run timed out or
 	// stopped), and the sweep, or the grant's next read, undoes what was
@@ -450,6 +459,11 @@ type Grant struct {
 	TriggerIDs  []string  `json:"trigger_ids,omitempty"`
 	ConfirmHash string    `json:"confirm_hash,omitempty"`
 	ConfirmBy   time.Time `json:"confirm_by,omitzero"`
+	// BrowserRefused are the sites that refused this grant's hosted browser
+	// (browser.Page.Refused), each once, with when and why: that route stops
+	// there, and no call opens the site again in the hosted browser. A site's
+	// own recorded permission is what clears one (not yet: none clears now).
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
 	// Picked are the files an app that reaches only picked files may act on
 	// (appconfig.Picked): those the owner picked in the vendor's picker and
 	// the approving device signed. Every call names one, or it isn't sent.
@@ -878,6 +892,14 @@ func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, e
 		}
 	}
 	return out, nil
+}
+
+// RefusedSite is a site that refused the hosted browser: when, and why
+// (captcha, bot_check, denied or empty).
+type RefusedSite struct {
+	Site string    `json:"site"`
+	At   time.Time `json:"at"`
+	Why  string    `json:"why"`
 }
 
 // PickedFile is one file the owner picked: its id at the vendor, and its

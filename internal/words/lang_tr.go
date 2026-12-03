@@ -147,6 +147,7 @@ func init() {
 		Remove:           "Erişimi kaldır",
 		RemoveUnfinished: "Tamamlanmamış bağlantıyı kaldır",
 		UseAnotherChrome: "Başka bir Chrome kullanın",
+		Ending:           "Erişim durduruldu. Kaldırma tamamlanmadı.", KIFFKeptF: "Erişim durduruldu, ancak KIFF henüz %[1]s öğesini kaldıramadı. Tamamlamak için “%[2]s” seçeneğine yeniden dokunun.", ListSep: ", ",
 		StopsF:           "%s artık %s hizmetini kullanmayacak.",
 		NothingStops:     "Hiçbir taf onu kullanmıyor, bu yüzden hiçbir şey durmaz.",
 		WorkingLastF:     "Çalışıyor · son kullanım %s",

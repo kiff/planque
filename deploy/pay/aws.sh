@@ -56,17 +56,18 @@
 #     definition, passing its two roles to ECS and nothing else.
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
-# planque), PAY_VPC_CIDR (default 10.43.0.0/16), PAY_NAMESPACE (default
+# planque), PAY_VPC_CIDR (default 10.45.0.0/16), PAY_NAMESPACE (default
 # pay.internal), PAY_STRIPE_TEST_KEY (up, first run only: the task's own
 # Stripe test key, rk_test_ or sk_test_, held in its secret; never printed),
-# PAY_IMAGE_TAG (default the commit and the ISO week). Building the images
-# needs docker with buildx (linux/arm64).
+# PAY_IMAGE_TAG (default the commit and the ISO week). The images are the ones
+# built on AWS from this commit (deploy/planque-images), taken by digest;
+# building them here instead (PLANQUE_LOCAL_BUILD=1) needs docker with buildx.
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
 NAME=${PLANQUE_NAME:-planque}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-CIDR=${PAY_VPC_CIDR:-10.43.0.0/16}
+CIDR=${PAY_VPC_CIDR:-10.45.0.0/16}
 NS=${PAY_NAMESPACE:-pay.internal}
 P=$NAME-pay
 FN=$NAME
@@ -399,8 +400,16 @@ secret() {
 
 # --- images, the proxy, the task -----------------------------------------
 
-image() { # image repo dockerfile
+TASK_IMAGE="" PROXY_IMAGE=""
+
+# An image taken from deploy/planque-images by its digest is tagged live-<time> once a task names it, so that
+# repository's lifecycle keeps it. One built here is tagged by its commit and week, as before.
+live() { if [[ "$1" == *@sha256:* ]]; then PLANQUE_IMAGES_REGION=$REGION bash "$ROOT/deploy/planque-images/aws.sh" live "$1"; fi; }
+
+image() { # image repo dockerfile name(task|proxy): sets TASK_IMAGE or PROXY_IMAGE
   local host=$ACCOUNT.dkr.ecr.$REGION.amazonaws.com
+  local var; var=$(tr a-z A-Z <<<"$3")_IMAGE
+  printf -v "$var" '%s' "$host/$1:$TAG"
   if aws ecr describe-repositories --repository-names "$1" --query 'repositories[0].repositoryName' >/dev/null 2>&1; then
     have "image repository $1"
   elif step "create image repository $1 (scan on push, tags immutable, 5 kept)"; then
@@ -408,6 +417,24 @@ image() { # image repo dockerfile
       --image-tag-mutability IMMUTABLE --query repository.repositoryName >/dev/null
     aws ecr put-lifecycle-policy --repository-name "$1" --lifecycle-policy-text \
       '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}' >/dev/null
+  fi
+  # The image built on AWS from this commit (deploy/planque-images), taken by its digest once its build is read and
+  # checked: a build that ran other than as defined, or a task image with no Chromium version, is refused. Built here
+  # only with PLANQUE_LOCAL_BUILD=1, or with PAY_IMAGE_TAG naming an image.
+  if [[ -z "${PLANQUE_LOCAL_BUILD:-}" && -z "${PAY_IMAGE_TAG:-}" ]]; then
+    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+      echo "the tree has changes that aren't in $(git -C "$ROOT" rev-parse --short=12 HEAD): the image built on AWS is that commit's alone" >&2
+      return 1
+    fi
+    local sha line
+    sha=$(git -C "$ROOT" rev-parse HEAD)
+    if ! line=$(PLANQUE_IMAGES_REGION=$REGION bash "$ROOT/deploy/planque-images/aws.sh" verify "$sha" | awk -v n="pay-$3" '$1 == n') || [[ -z "$line" ]]; then
+      echo "no checked $3 image of $sha: build it (bash deploy/planque-images/aws.sh start $sha), or set PLANQUE_LOCAL_BUILD=1" >&2
+      return 1
+    fi
+    printf -v "$var" '%s' "$(awk '{print $2}' <<<"$line")"
+    have "image ${!var}, $(awk '{print $3 ", " $4}' <<<"$line")"
+    return
   fi
   if aws ecr describe-images --repository-name "$1" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageTags[0]' >/dev/null 2>&1; then
     have "image $1:$TAG"
@@ -457,10 +484,11 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   "portMappings":[{"containerPort":int(port),"protocol":"tcp"}],
   "environment":[{"name":"PAY_CLUSTER","value":cluster},{"name":"PLANQUE_PAY_URL","value":url},{"name":"AWS_REGION","value":region}],
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"proxy"}}}]}))' \
-      "$ACCOUNT.dkr.ecr.$REGION.amazonaws.com/$P-proxy:$TAG" "$LOGS" "$REGION" \
+      "$PROXY_IMAGE" "$LOGS" "$REGION" \
       "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$(aws iam get-role --role-name "$PROXY_ROLE" --query Role.Arn)" \
       "$P-proxy" "$P" "https://$PAY_HOST" "$PROXY_PORT")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
+    live "$PROXY_IMAGE"
   fi
   local net="awsvpcConfiguration={subnets=[$PUB],securityGroups=[$SG_X],assignPublicIp=ENABLED}"
   if [[ "$(aws ecs describe-services --cluster "$P" --services payproxy --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then
@@ -487,10 +515,11 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
  "containerDefinitions":[{"name":"pay","image":img,"essential":True,"stopTimeout":5,
   "environment":[{"name":k,"value":v} for k,v in sorted(env.items())],
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"pay"}}}]}))' \
-    "$ACCOUNT.dkr.ecr.$REGION.amazonaws.com/$P-task:$TAG" "$LOGS" "$REGION" \
+    "$TASK_IMAGE" "$LOGS" "$REGION" \
     "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$(aws iam get-role --role-name "$TASK_ROLE" --query Role.Arn)" \
     "$P" "https://$PAY_HOST" "$SITES" "payproxy.$NS:$PROXY_PORT" "$SECRET")
   TASK_DEF=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
+  live "$TASK_IMAGE"
 }
 
 # --- planque -------------------------------------------------------------
@@ -559,8 +588,8 @@ payurl
 firewall
 roles
 secret
-image "$P-task" deploy/pay/Dockerfile.task
-image "$P-proxy" deploy/pay/Dockerfile.proxy
+image "$P-task" deploy/pay/Dockerfile.task task
+image "$P-proxy" deploy/pay/Dockerfile.proxy proxy
 cluster
 proxy
 task

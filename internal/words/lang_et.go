@@ -147,6 +147,7 @@ func init() {
 		Remove:           "Eemalda juurdepääs",
 		RemoveUnfinished: "Eemalda lõpetamata ühendus",
 		UseAnotherChrome: "Kasuta teist Chrome'i",
+		Ending:           "Juurdepääs peatatud. Eemaldamine pole lõpetatud.", KIFFKeptF: "Juurdepääs on peatatud, kuid KIFF ei saanud veel eemaldada: %[1]s. Lõpetamiseks puuduta uuesti „%[2]s“.", ListSep: ", ",
 		StopsF:           "%s lõpetab teenuse %s kasutamise.",
 		NothingStops:     "Ükski taf ei kasuta seda, nii et miski ei peatu.",
 		WorkingLastF:     "Töötab · viimati kasutatud %s",
