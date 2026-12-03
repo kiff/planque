@@ -79,8 +79,10 @@ type signInRecord struct {
 	// sign-in view. Its view has no token until the phone asks for it.
 	Hand  string `json:"hand,omitempty"`
 	Words string `json:"words,omitempty"`
-	// From is the version of the sealed sign-ins the session opened with:
-	// Done seals over that version only, never over a newer one.
+	// From is the version of the sealed sign-ins the session opened with. A
+	// hand-over's Done seals over that version only, never over a newer one;
+	// the owner's own view seals over a newer sign-in, never over a wipe
+	// newer than it (keepViewState).
 	From int64 `json:"from,omitempty"`
 	// Paid: the owner's own view reached a page that takes a payment
 	// (owner_pays.go). The grant's sealed sign-ins were deleted then, and
@@ -215,7 +217,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 			return
 		}
 	}
-	state, _, err := s.openBrowserState(r.Context(), g)
+	state, from, err := s.openBrowserState(r.Context(), g)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -249,7 +251,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	token := rand.Text()
 	now := s.now()
-	rec := signInRecord{TokenSHA256: tokenHash(token), Session: sess.ID(), Site: browser.Site(start), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), Lease: lease}
+	rec := signInRecord{TokenSHA256: tokenHash(token), Session: sess.ID(), Site: browser.Site(start), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), Lease: lease, From: from}
 	ttl := rec.Expires.Add(time.Minute).Unix()
 	if err := putDoc(r.Context(), s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID), Ver: 1, TTL: ttl}, rec, store.Cond{}); err != nil {
 		_, _ = sess.Close(r.Context())
@@ -534,7 +536,18 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": l.DoneWords})
 		return
 	}
-	s.keepBrowserState(r.Context(), g, state, nil)
+	if kept, err := s.keepViewState(r.Context(), g, state, rec.From); err == nil && !kept {
+		// Disconnected (or its sign-ins deleted) while the view was open:
+		// nothing of it is sealed for a grant that no longer holds any.
+		g.event(s.now(), "the owner's view was closed after the connection's sign-ins were deleted; nothing from it was sealed")
+		_ = s.saveGrant(r.Context(), g)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": wipedDoneWords})
+		return
+	} else if err != nil {
+		s.log().WarnContext(r.Context(), "the owner's view's sign-in not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		writeErr(w, http.StatusBadGateway, l.NotHandedBack)
+		return
+	}
 	what := "the sign-in view was closed; what the site kept is sealed for the taf's calls"
 	if rec.Site != "" {
 		what = "signed in at " + rec.Site + " on the phone; what the site kept is sealed for the taf's calls"

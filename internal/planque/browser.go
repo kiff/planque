@@ -593,6 +593,46 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	}
 }
 
+// keepViewState seals the state the owner's own sign-in view ended with,
+// as the newest: over a sign-in a taf's call sealed while the view was
+// open, never over a wipe (wipeBrowserState) that came after the view
+// opened at version from. kept is false when such a wipe holds, or when
+// there was nothing to keep; a seal that loses a race reads again.
+func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from int64) (kept bool, err error) {
+	if len(state) == 0 {
+		return false, nil
+	}
+	if len(state) > maxBrowserState {
+		s.log().WarnContext(ctx, "browser state not kept: too large", slog.String("grant", g.ID), slog.Int("bytes", len(state)))
+		return false, nil
+	}
+	sealed, err := s.Sealer.Seal(ctx, state, browserStateBinding(g))
+	if err != nil {
+		return false, err
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}
+		cond := store.Cond{NotExists: true}
+		var cur browserStateRecord
+		got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
+		switch {
+		case gerr == nil && len(cur.Sealed) == 0 && got.Ver > from:
+			s.log().InfoContext(ctx, "browser state not kept: the grant's sign-ins were deleted while the view was open", slog.String("grant", g.ID))
+			return false, nil
+		case gerr == nil:
+			it.Ver, cond = got.Ver+1, store.Cond{Ver: &got.Ver}
+		case !errors.Is(gerr, errNotFound):
+			return false, gerr
+		}
+		if err = putDoc(ctx, s.KV, it, browserStateRecord{Sealed: sealed}, cond); err == nil {
+			return true, nil
+		} else if !errors.Is(err, store.ErrCondition) {
+			return false, err
+		}
+	}
+	return false, err
+}
+
 // dropBrowser deletes what the browser kept for g: its sign-ins, its read
 // checkouts, its sign-in checks' verdicts and its screenshots. problems names what didn't go.
 func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
