@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // Invariant: a checkout's answer carries no card number and no credential in its address, whatever the worker that read it masked
@@ -18,7 +19,8 @@ func TestACheckoutAnswerIsMaskedByPlanqueItself(t *testing.T) {
 		{Item: "Blue pen", Quantity: 2, Price: "1.25"},
 	}
 	merchant := &browser.Merchant{Name: "Shop 4242424242424242", Country: "FR"}
-	co := browser.Checkout{Lines: lines, Total: "27.50", Currency: "EUR", Merchant: merchant}
+	delivery := &browser.Address{Name: "Ana", Line1: "12 rue des Lilas", Line2: "card 4242 4242 4242 4242", PostalCode: "69003", City: "Lyon", Country: "FR"}
+	co := browser.Checkout{Lines: lines, Total: "27.50", Currency: "EUR", Merchant: merchant, Delivery: delivery}
 	a := checkoutAnswer("shop.example", "https://shop.example/checkout?token=abc123def456&step=pay", co)
 	b, err := json.Marshal(a)
 	if err != nil {
@@ -38,8 +40,11 @@ func TestACheckoutAnswerIsMaskedByPlanqueItself(t *testing.T) {
 	if m, _ := a["merchant"].(*browser.Merchant); m == nil || m.Name != "Shop •••• 4242" || m.Country != "FR" {
 		t.Fatalf("merchant: %+v", a["merchant"])
 	}
+	if d, _ := a["delivery"].(*browser.Address); d == nil || d.Line2 != "card •••• 4242" || d.Line1 != "12 rue des Lilas" || d.PostalCode != "69003" || d.City != "Lyon" {
+		t.Fatalf("delivery: %+v", a["delivery"])
+	}
 	// The lines kept for the pay are the page's own, so a new read is compared with what it showed.
-	if lines[0].Item != "Gift card 4242424242424242 12/29" || co.Lines[0].Item != lines[0].Item || merchant.Name != "Shop 4242424242424242" {
+	if lines[0].Item != "Gift card 4242424242424242 12/29" || co.Lines[0].Item != lines[0].Item || merchant.Name != "Shop 4242424242424242" || delivery.Line2 != "card 4242 4242 4242 4242" {
 		t.Fatalf("the kept lines changed: %+v", co.Lines)
 	}
 }
@@ -67,5 +72,25 @@ func TestAChromeTextReadsTitleAndAddressAreMaskedByPlanque(t *testing.T) {
 	}
 	if u, _ := sc["url"].(string); !strings.HasPrefix(u, "https://shop.example/?token=") {
 		t.Fatalf("url: %q", u)
+	}
+}
+
+// Invariant: a pay's answer shows the checkout's lines and the confirmation page masked by planque
+// Category: privacy
+// Attack: a line's name, or the confirmation page's title, carries a card number the worker didn't mask
+// Refused: the answer shows the card's last four digits; the pay itself is the same
+func TestAPaysAnswerIsMaskedByPlanque(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.b.LineItem = "Gift card 4242424242424242"
+	if out, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" || strings.Contains(out, "4242424242424242") {
+		t.Fatalf("checkout: %s", out)
+	}
+	out, sc := e.call(g, "browse_pay", map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+	if code(sc) != "" || len(e.b.Orders) != 1 {
+		t.Fatalf("pay: %s", out)
+	}
+	if strings.Contains(out, "4242424242424242") || !strings.Contains(out, "Gift card •••• 4242") {
+		t.Fatalf("the pay's answer shows what planque masks: %s", out)
 	}
 }

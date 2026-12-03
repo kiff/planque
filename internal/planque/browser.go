@@ -985,9 +985,9 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 // checkoutAnswer is a read checkout as answered, and as KIFF builds a
 // purchase case from it: the lines and total, and the shipping, tax,
 // merchant and delivery address the page states (each left out when it
-// states none). planque masks its address, its lines' names and the
-// merchant's name itself, as it masks a read's text, whatever the worker that
-// read them runs.
+// states none). planque masks its address, its lines' names, the merchant's
+// name and the delivery address itself, as it masks a read's text, whatever
+// the worker that read them runs.
 func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 	a := map[string]any{"site": site, "url": browser.MaskURL(u), "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency}
 	if co.Shipping != "" {
@@ -1002,7 +1002,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 		a["merchant"] = &m
 	}
 	if co.Delivery != nil {
-		a["delivery"] = co.Delivery
+		a["delivery"] = maskedAddress(*co.Delivery)
 	}
 	if co.StripeProfile != "" {
 		a["stripe_profile"], a["stripe_profile_from"] = co.StripeProfile, co.StripeProfileFrom
@@ -1020,6 +1020,16 @@ func maskedLines(lines []browser.Line) []browser.Line {
 		out[i] = l
 	}
 	return out
+}
+
+// maskedAddress is a delivery address as answered: each part with a card
+// number cut to its last four digits (browser.MaskText), as a form's field
+// is in a read. The address kept for the pay stays as read.
+func maskedAddress(d browser.Address) *browser.Address {
+	for _, f := range []*string{&d.Name, &d.Line1, &d.Line2, &d.PostalCode, &d.City, &d.Region, &d.Country} {
+		*f = browser.MaskText(*f)
+	}
+	return &d
 }
 
 // armPay marks the checkout unknown for unknownKept, as a conditional write on
@@ -1057,7 +1067,7 @@ type pageNote struct {
 }
 
 func noteOf(p browser.Page) pageNote {
-	return pageNote{URL: p.URL, Title: p.Title, Text: browser.Mask(p, maxEvidenceText).Text}
+	return pageNote{URL: browser.MaskURL(p.URL), Title: browser.MaskText(p.Title), Text: browser.Mask(p, maxEvidenceText).Text}
 }
 
 // keepEvidence is the write's evidence: the pages, and a screenshot of
@@ -1401,7 +1411,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)
 	}
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
-	return OpDone, browserAnswer(map[string]any{"site": rec.Site, "lines": co.Lines, "total": co.Total, "currency": co.Currency,
+	return OpDone, browserAnswer(map[string]any{"site": rec.Site, "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency,
 		"confirmation": noteOf(after), "evidence": s.keepEvidence(ctx, g, p.Op, sess, page, after)})
 }
 
