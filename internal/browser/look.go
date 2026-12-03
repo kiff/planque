@@ -269,6 +269,21 @@ func Covered(img image.Image, boxes []Box, scale float64, maxBytes int) ([]byte,
 	return nil, false
 }
 
+// PictureScale is a picture's pixels per CSS pixel, for a picture imgW by
+// imgH of a window innerW by innerH CSS pixels (its scrollbars included).
+// ok is false when either is empty or the two axes disagree by more than a
+// pixel's rounding: a cover drawn at a scale that's off misses its field's edge.
+func PictureScale(imgW, imgH int, innerW, innerH float64) (float64, bool) {
+	if imgW <= 0 || imgH <= 0 || !(innerW > 0) || !(innerH > 0) || math.IsInf(innerW, 0) || math.IsInf(innerH, 0) {
+		return 0, false
+	}
+	sx, sy := float64(imgW)/innerW, float64(imgH)/innerH
+	if math.Abs(float64(imgW)-innerW*sy) > 1 || math.Abs(float64(imgH)-innerH*sx) > 1 {
+		return 0, false
+	}
+	return sx, true
+}
+
 // lookMinWidth is the narrowest a picture is cut to fit its bytes: any
 // narrower and it's no use to read.
 const lookMinWidth = 480

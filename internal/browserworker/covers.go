@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"image/png"
 	"net/url"
@@ -121,22 +122,49 @@ func (s *session) covered(ctx context.Context, ref string, maxBytes int) ([]byte
 	if err != nil {
 		return nil, browser.LookUncovered, nil
 	}
-	var m struct {
-		CSS struct {
-			ClientWidth float64 `json:"clientWidth"`
-		} `json:"cssVisualViewport"`
-	}
-	if err := s.c.call(ctx, s.sid, "Page.getLayoutMetrics", nil, &m); err != nil || m.CSS.ClientWidth <= 0 {
+	scale, ok := s.pictureScale(ctx, img.Bounds().Dx(), img.Bounds().Dy())
+	if !ok {
 		return nil, browser.LookUncovered, nil
 	}
 	// Both measures are covered: a box that moved by a pixel still sits under one.
 	boxes := append(append([]browser.Box{}, before...), after...)
-	scale := float64(img.Bounds().Dx()) / m.CSS.ClientWidth
 	jpg, ok := browser.Covered(img, boxes, scale, maxBytes)
 	if !ok {
 		return nil, browser.LookUncovered, nil
 	}
 	return jpg, "", nil
+}
+
+// pictureScale is the picture's pixels per CSS pixel. The screenshot is the
+// whole window, a scrollbar included where one shows, so it's measured
+// against the window's innerWidth and innerHeight, never the page's
+// clientWidth, which leaves the scrollbar out. They're read in the worker's
+// isolated world, where the page can't redefine them, and the page must
+// not be pinch-zoomed: ok is false otherwise, or when the two axes disagree.
+func (s *session) pictureScale(ctx context.Context, imgW, imgH int) (float64, bool) {
+	var m struct {
+		Visual struct {
+			Scale   float64 `json:"scale"`
+			OffsetX float64 `json:"offsetX"`
+			OffsetY float64 `json:"offsetY"`
+		} `json:"cssVisualViewport"`
+	}
+	if err := s.c.call(ctx, s.sid, "Page.getLayoutMetrics", nil, &m); err != nil || m.Visual.Scale != 1 || m.Visual.OffsetX != 0 || m.Visual.OffsetY != 0 {
+		return 0, false
+	}
+	id, err := s.treeContext(ctx)
+	if err != nil {
+		return 0, false
+	}
+	raw, err := s.treeEval(ctx, id, "[window.innerWidth, window.innerHeight]")
+	if err != nil {
+		return 0, false
+	}
+	var wh []float64
+	if json.Unmarshal(raw, &wh) != nil || len(wh) != 2 {
+		return 0, false
+	}
+	return browser.PictureScale(imgW, imgH, wh[0], wh[1])
 }
 
 // loadedNow says the page has finished loading: a picture of a page still

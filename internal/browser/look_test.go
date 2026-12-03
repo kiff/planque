@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"math"
 	"testing"
 )
 
@@ -116,5 +117,31 @@ func TestACoverIsPaintedOverItsBoxOnTheImage(t *testing.T) {
 	}
 	if b, ok := BoxOfQuad([]float64{10, 20, 50, 20, 50, 40, 10, 40}); !ok || b != (Box{10, 20, 40, 20}) {
 		t.Errorf("BoxOfQuad: %+v", b)
+	}
+}
+
+// A picture's scale is the window's, scrollbar included, and both axes agree.
+func TestPictureScale(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		imgW, imgH   int
+		innerW, innH float64
+		want         float64
+		ok           bool
+	}{
+		{"one to one", 1280, 757, 1280, 757, 1, true},
+		{"a 2x screen", 2560, 1514, 1280, 757, 2, true},
+		{"a scrollbar shown: innerWidth holds it", 1280, 900, 1280, 900, 1, true},
+		{"measured without the scrollbar (clientWidth 1265)", 1280, 900, 1265, 900, 0, false},
+		{"a page that lied about its height", 1280, 757, 1280, 400, 0, false},
+		{"no window", 1280, 757, 0, 757, 0, false},
+		{"no picture", 0, 0, 1280, 757, 0, false},
+		{"not a number", 1280, 757, math.NaN(), 757, 0, false},
+		{"infinite", 1280, 757, math.Inf(1), 757, 0, false},
+	} {
+		got, ok := PictureScale(c.imgW, c.imgH, c.innerW, c.innH)
+		if ok != c.ok || (ok && math.Abs(got-c.want) > 1e-9) {
+			t.Errorf("%s: %v %v, want %v %v", c.name, got, ok, c.want, c.ok)
+		}
 	}
 }

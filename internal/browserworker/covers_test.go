@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -93,6 +94,30 @@ document.getElementById('d').showModal();
 	}
 }
 
+// On a page that scrolls, the covers sit where the fields are, to their left
+// edge: the picture is scaled by the window's width, scrollbar and all (where
+// a Chromium shows one: browser.PictureScale's test holds that case).
+func TestAPictureOfAScrollingPageCoversToTheEdge(t *testing.T) {
+	r := newViewRig(t)
+	// The page also redefines its own innerWidth: the scale is read where it can't.
+	img, why := r.picture(t, coverStyle+`
+<div style="height:3000px"></div>
+<input class=s type=password style="left:1060px;top:600px" value="hunter2">
+<script>Object.defineProperty(window, 'innerWidth', {get: () => 1265}); Object.defineProperty(window, 'innerHeight', {get: () => 400});</script>`)
+	if why != "" {
+		t.Fatalf("no picture: %s", why)
+	}
+	for _, x := range []int{1061, 1064, 1160, 1250} {
+		if !covered(img, x, 620) {
+			r, g, b, _ := img.At(x, 620).RGBA()
+			t.Errorf("the password isn't covered at x=%d: %02x%02x%02x", x, r>>8, g>>8, b>>8)
+		}
+	}
+	if covered(img, 1050, 620) {
+		t.Errorf("the cover starts left of the field")
+	}
+}
+
 // No picture of a page whose covers can't be trusted, that takes a payment,
 // with a one-time-code field, or whose text holds a card number.
 func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
@@ -101,14 +126,46 @@ func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 		{"a password field that keeps moving", coverStyle + `<input class=s type=password id=p style="left:0;top:0"><script>let x = 0; setInterval(() => { x = (x + 7) % 900; document.getElementById('p').style.left = x + 'px'; }, 4);</script>`, browser.LookUncovered},
 		{"a checkout", `<form action="/checkout/place"><input name=email><button>Place order</button></form>`, browser.LookPayment},
 		{"a one-time-code field", `<input autocomplete=one-time-code>`, browser.LookCode},
+		{"a card expiry's select (always filled)", `<select autocomplete=cc-exp-month><option>04</option></select>`, browser.LookPayment},
 		{"a card number in the text", `<p>Your card 4242 4242 4242 4242 is saved</p>`, browser.LookSecretText},
 		{"a card number split across elements", `<p>Card <span>4242</span><span>4242</span> 4242 <b>4242</b></p>`, browser.LookSecretText},
 		{"a card number in a shown field", `<input name=note value="4242424242424242">`, browser.LookSecretText},
+		{"a card number scripted into a field", `<input name=note id=n><script>document.getElementById('n').value = '4242424242424242';</script>`, browser.LookSecretText},
+		{"a key scripted into a textarea", `<textarea id=n></textarea><script>document.getElementById('n').value = 'sk_live_51Habcdefghijklmnop';</script>`, browser.LookSecretText},
+		{"a card number scripted over a field's default", `<input name=note id=n value="hello"><script>document.getElementById('n').value = '4242 4242 4242 4242';</script>`, browser.LookSecretText},
 		{"a key in a closed shadow root", `<div id=h></div><script>document.getElementById('h').attachShadow({mode: 'closed'}).innerHTML = '<code>sk_live_51Habcdefghijklmnop</code>';</script>`, browser.LookSecretText},
 		{"an IBAN in the text", `<p>Pay to GB82 WEST 1234 5698 7654 32</p>`, browser.LookSecretText},
 	} {
 		if _, why := r.picture(t, c.html); why != c.want {
 			t.Errorf("%s: %q, want %q", c.name, why, c.want)
+		}
+	}
+}
+
+// A secret set into a shown field after the page loaded, as a step's typing
+// sets it (Runtime.evaluate), is read from the field's live value: no picture.
+// That the walk sees the live value is Chromium's behaviour, pinned here.
+func TestAPictureReadsAFieldsLiveValue(t *testing.T) {
+	r := newViewRig(t)
+	ctx := context.Background()
+	for _, c := range []struct{ name, html, value string }{
+		{"a card number typed into a field", `<input name=note id=n>`, "4242424242424242"},
+		{"a key typed into a textarea", `<textarea id=n></textarea>`, "sk_live_51Habcdefghijklmnop"},
+		{"a card number typed over a field's default", `<input name=note id=n value="hello">`, "4242 4242 4242 4242"},
+	} {
+		r.page.Store(c.html)
+		if _, err := r.sess.Open(ctx, "https://shop.example/tv"); err != nil {
+			t.Fatal(err)
+		}
+		if _, why, err := r.sess.Covered(ctx, "", 0); err != nil || why != "" {
+			t.Fatalf("%s: before typing, %v %q", c.name, err, why)
+		}
+		js := `(() => { const e = document.getElementById('n'); e.focus(); e.value = ` + strconv.Quote(c.value) + `; e.dispatchEvent(new Event('input', {bubbles: true})); })()`
+		if err := r.sess.c.call(ctx, r.sess.sid, "Runtime.evaluate", map[string]any{"expression": js}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, why, err := r.sess.Covered(ctx, "", 0); err != nil || why != browser.LookSecretText {
+			t.Errorf("%s: %v %q, want %q", c.name, err, why, browser.LookSecretText)
 		}
 	}
 }
