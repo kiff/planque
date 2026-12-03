@@ -146,6 +146,13 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 	if subtle.ConstantTimeCompare([]byte(hashOf(token)), []byte(rec.TokenHash)) != 1 {
 		return ErrReportToken
 	}
+	// Why it didn't order, only as a step's name on the list and only on
+	// not_ordered: anything else is dropped and logged without its value, so
+	// a report never carries page or error text toward KIFF and the taf.
+	if r.Ended != "" && (r.Outcome != "not_ordered" || !payjob.Ended[r.Ended]) {
+		s.log().WarnContext(ctx, "pay: a report's ended isn't a step on the list, dropped", slog.String("outcome", r.Outcome), slog.String("ended", ":x"))
+		r.Ended = ""
+	}
 	rec.Result = &r
 	ver := it.Ver
 	it.Ver = ver + 1
@@ -688,8 +695,12 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
 
-// paySubmittedWords is what a handed-over pay answers: sent, not bought.
-const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
+// paySubmittedWords is what a handed-over pay answers: handed over, not sent
+// and not bought. The pay step opens the page after this answer and may
+// still stop there, the checkout changed (3 Dec, a test purchase: the taf
+// passed on "Sent" for a pay the step then ended not_ordered), so the taf
+// never says it went to the shop.
+const paySubmittedWords = "Handed to the pay step. Nothing is bought until the shop's page confirms the order, and the pay step may still stop if the checkout changed. The result comes later: don't tell the owner it's sent or bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
@@ -701,8 +712,9 @@ var errOutcomeNotFound = errors.New("no such purchase for this lease")
 // before a report, what planque knows: not_started when no task claimed it
 // within assignmentLife (it can't be claimed after, so nothing was paid),
 // unknown when the task that claimed it ran past payTaskLife without a
-// report, submitted otherwise. Only the outcome, last four and order reference:
-// never a card id, key, number or page text. It reads, and starts nothing.
+// report, submitted otherwise. Only the outcome, last four, order reference
+// and, on not_ordered, the step it ended at (payjob.Ended): never a card id,
+// key, number or page text. It reads, and starts nothing.
 func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holder string) (map[string]string, error) {
 	if assignment == "" || holder == "" {
 		return nil, errOutcomeNotFound
@@ -754,6 +766,12 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 	}
 	if rec.Result.OrderRef != "" {
 		out["order_ref"] = rec.Result.OrderRef
+	}
+	// The step a not_ordered pay ended at, as kept (reportPay keeps only a
+	// step on the list), checked again here: KIFF and the taf may say why
+	// nothing was bought ("the checkout changed"), never more.
+	if e := rec.Result.Ended; e != "" && rec.Result.Outcome == "not_ordered" && payjob.Ended[e] {
+		out["ended"] = e
 	}
 	return out, nil
 }
