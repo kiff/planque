@@ -19,11 +19,13 @@ import (
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
 // The evidence pictures, kept sealed: a write's picture is kept under the
-// grant with the operation, read back as a PNG with the account's key, and
+// grant with the operation, read back as a PNG by the account's person who
+// manages its tafs (never a taf's key, Setup's or an API key), and
 // gone after 30 days and with the grant; a picture that isn't a PNG isn't
 // kept.
 func TestEvidencePicturesAreKeptSealed(t *testing.T) {
 	e := newBrowserEnv(t)
+	e.people()
 	e.s.Evidence = e.s.SealedEvidence()
 	var pic bytes.Buffer
 	_ = png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 4, 4)))
@@ -45,9 +47,11 @@ func TestEvidencePicturesAreKeptSealed(t *testing.T) {
 			t.Fatal("a picture's part in the clear, or with no TTL")
 		}
 	}
-	get := func(path string) (int, []byte, http.Header) {
+	getAs := func(key, path string) (int, []byte, http.Header) {
 		req, _ := http.NewRequest("GET", e.url+"/v1/accounts/"+tenant+"/grants/"+g.ID+path, nil)
-		req.Header.Set("Authorization", "Bearer k_setup")
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 		res, err := e.client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -55,6 +59,14 @@ func TestEvidencePicturesAreKeptSealed(t *testing.T) {
 		defer res.Body.Close()
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, b, res.Header
+	}
+	get := func(path string) (int, []byte, http.Header) { return getAs("s_owner", path) }
+	// Only the account's person who manages its tafs opens a picture: what the browser saw never reaches a taf's key,
+	// so never a model, by refusal.
+	for _, key := range []string{"k_setup", "k_taf", "k_admin", "s_viewer", "s_agent_manager", "s_other_owner", "k_other", ""} {
+		if st, body, _ := getAs(key, "/evidence/"+ref); st == 200 || bytes.Equal(body, pic.Bytes()) {
+			t.Errorf("%q read the picture: %d", key, st)
+		}
 	}
 	st, body, hdr := get("/evidence/" + ref)
 	if st != 200 || !bytes.Equal(body, pic.Bytes()) || hdr.Get("Content-Type") != browser.TypePNG || hdr.Get("Cache-Control") != "no-store" {

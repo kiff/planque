@@ -477,13 +477,30 @@ func (c *Client) Revoke(ctx context.Context, m Metadata, clientID, token, hint s
 	if err != nil {
 		return err
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("revocation endpoint: status %d", resp.StatusCode)
+	if resp.StatusCode == http.StatusOK {
+		return nil
 	}
-	return nil
+	// RFC 7009 answers 200 for a token that's already invalid, but some
+	// vendors answer 400 invalid_token (or invalid_grant) instead: the token
+	// no longer works, which is what the revocation was for. Any other answer
+	// is a failure, tried again.
+	if resp.StatusCode == http.StatusBadRequest {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &e) == nil && (e.Error == "invalid_token" || e.Error == "invalid_grant") {
+			return ErrAlreadyRevoked
+		}
+	}
+	return fmt.Errorf("revocation endpoint: status %d", resp.StatusCode)
 }
+
+// ErrAlreadyRevoked is a vendor's 400 invalid_token (or invalid_grant) to a
+// revocation: the token was already revoked or had expired, so it no longer
+// works. Callers count it as revoked, never retry it.
+var ErrAlreadyRevoked = errors.New("oauth: the vendor says the token no longer works")
 
 // RegistrationError is an authorization server's refusal of planque's
 // client: its HTTP status and its OAuth error code (RFC 7591 §3.2.2), never

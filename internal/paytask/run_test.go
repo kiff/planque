@@ -3,6 +3,7 @@ package paytask
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/browserworker"
@@ -15,6 +16,7 @@ type rig struct {
 	card     cardfill.Card
 	cardErr  error
 	payRes   cardfill.Result
+	payErr   error
 	paid     int
 	reported []payjob.PayResult
 	job      browserworker.PayJob
@@ -38,7 +40,7 @@ func (r *rig) steps() Steps {
 		Pay: func(_ context.Context, j browserworker.PayJob) (cardfill.Result, error) {
 			r.paid++
 			r.job = j
-			return r.payRes, nil
+			return r.payRes, r.payErr
 		},
 		Report: func(_ context.Context, tok string, p payjob.PayResult) error {
 			if tok != "tok" {
@@ -110,5 +112,59 @@ func TestTheTaskReadsTheCardOnItsAssignmentsAccount(t *testing.T) {
 	_, _ = Run(context.Background(), r.steps())
 	if r.account != "acct_tenant1" {
 		t.Fatalf("the card was read on %q", r.account)
+	}
+}
+
+// Why a payment ended without an order is never dropped (30 Nov, a test
+// purchase: not_ordered in 200 ms, its reason gone): the step the worker
+// names goes in the result's ended, and the step and its fixed sentence to
+// the log, never the step's own error (a URL with its query, a command
+// line, an issuer's message). An unknown outcome is logged with its own fixed
+// sentence and names no step; an order logs nothing.
+func TestTheTaskReportsAndLogsWhyNoOrder(t *testing.T) {
+	type line struct{ outcome, class, reason string }
+	run := func(res cardfill.Result, err error) (payjob.PayResult, []line) {
+		r := &rig{card: ownCard(), payRes: res, payErr: err}
+		var logged []line
+		st := r.steps()
+		st.Log = func(outcome, class, reason string) { logged = append(logged, line{outcome, class, reason}) }
+		out, runErr := Run(context.Background(), st)
+		if runErr != nil || len(r.reported) != 1 || r.reported[0] != out {
+			t.Fatalf("run: %+v, %v, reported %v", out, runErr, r.reported)
+		}
+		return out, logged
+	}
+	capped := &browserworker.NotOrdered{Class: "case_not_fillable", Err: cardfill.ErrCardOutsideCap}
+	out, logged := run(cardfill.Result{Outcome: "not_ordered"}, capped)
+	if out.Ended != "case_not_fillable" || len(logged) != 1 || logged[0] != (line{"not_ordered", "case_not_fillable", browserworker.NotOrderedSentence(capped)}) {
+		t.Fatalf("a capped card: %+v, logged %v", out, logged)
+	}
+	// A step's own words never reach the log: not the card's number, a URL's query, nor any digit run.
+	leaky := &browserworker.NotOrdered{Class: "fill", Err: errors.New("field rejected 4000009990001234 at https://shop.example/pay?session=s3cr3t&cart=99887766554433")}
+	out, logged = run(cardfill.Result{Outcome: "not_ordered"}, leaky)
+	if out.Ended != "fill" || len(logged) != 1 || logged[0].reason != browserworker.NotOrderedSentence(leaky) {
+		t.Fatalf("a step's words: %+v, logged %v", out, logged)
+	}
+	for _, secret := range []string{"4000009990001234", "1234", "session", "s3cr3t", "99887766554433", "shop.example"} {
+		if strings.Contains(logged[0].class+" "+logged[0].reason, secret) {
+			t.Errorf("the log carries %q: %v", secret, logged[0])
+		}
+	}
+	// An error naming no step: a fixed sentence, still never its words.
+	if _, logged := run(cardfill.Result{Outcome: "not_ordered"}, errors.New("https://shop.example/pay?token=abc")); len(logged) != 1 || strings.Contains(logged[0].reason, "token") || logged[0].class != "" {
+		t.Fatalf("no step: logged %v", logged)
+	}
+	// Unknown: logged with its own sentence, no step in ended (the order may exist).
+	if out, logged := run(cardfill.Result{Outcome: "unknown"}, errors.New("the order was placed at https://shop.example/thanks?order=55, but what the site did with it isn't known")); out.Ended != "" || len(logged) != 1 || logged[0] != (line{"unknown", "", unknownSentence}) {
+		t.Fatalf("unknown: %+v, logged %v", out, logged)
+	}
+	// Ordered: nothing logged, no ended.
+	if out, logged := run(cardfill.Result{Outcome: "ordered", OrderRef: "A-1"}, nil); out.Ended != "" || len(logged) != 0 {
+		t.Fatalf("ordered: %+v, logged %v", out, logged)
+	}
+	// No Log set: it still reports the step.
+	r := &rig{card: ownCard(), payRes: cardfill.Result{Outcome: "not_ordered"}, payErr: capped}
+	if out, err := Run(context.Background(), r.steps()); err != nil || out.Ended != "case_not_fillable" {
+		t.Fatalf("no log: %+v, %v", out, err)
 	}
 }

@@ -294,3 +294,39 @@ func TestBrowserCallAcrossDoneKeepsTheFreshSignIn(t *testing.T) {
 		t.Errorf("the older state overwrote the fresh sign-in: %s", last)
 	}
 }
+
+// The live sign-in view as the apps read it, written for tafs' contracts/ (copied there byte for byte): the phone's
+// answer to its signed ask, the refusals it can get, and what a taf's call gets while the view is open. The view's
+// one-time URL and its expiry change on every run, so they're written as a fixed example of the same shape.
+func TestTheSignInViewContracts(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 200 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	view, _ := out["view"].(string)
+	expires, _ := out["expires"].(string)
+	if !strings.HasPrefix(view, e.url+"/browser/view/") || expires == "" {
+		t.Fatalf("the view: %v", out)
+	}
+	stable := map[string]string{view: "https://planque.kiff.dev/browser/view/<one-time token>", expires: "2026-12-02T20:10:00Z", g.ID: "grt_shop"}
+	writeContract(t, "sign-in-view.json", out, stable)
+
+	_, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
+	if code(sc) != CodeSigningIn {
+		t.Fatalf("a call during the sign-in: %v", sc)
+	}
+	writeContract(t, "sign-in-view-signing-in.json", sc, stable)
+
+	refused := map[string]any{}
+	st, off := e.startView(g.ID, map[string]any{"url": fakes.OtherSite})
+	refused["off_the_sites"] = map[string]any{"status": st, "answer": off}
+	st, none := e.do("POST", "/v1/accounts/"+tenant+"/grants/grt_none/sign-in", nil, e.phone, "")
+	refused["no_such_browser_connection"] = map[string]any{"status": st, "answer": none}
+	e.s.Browser = noResume{e.b}
+	h := e.connect()
+	st, cant := e.startView(h.ID, nil)
+	refused["no_worker_that_holds_a_view"] = map[string]any{"status": st, "answer": cant}
+	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other"})
+}

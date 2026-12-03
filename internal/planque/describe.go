@@ -299,7 +299,7 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 		}
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("couldn't read %s's fields at %s: %w", op, hostOf(g.Request.Server), err)
+		return nil, "", fmt.Errorf("couldn't read %s's fields at %s: %w", op, serverOf(g), err)
 	}
 	var out struct {
 		Content []struct {
@@ -309,7 +309,7 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 		IsError bool `json:"isError"`
 	}
 	if err := json.Unmarshal(res, &out); err != nil {
-		return nil, "", fmt.Errorf("%s's description of %s isn't an MCP result: %w", hostOf(g.Request.Server), op, err)
+		return nil, "", fmt.Errorf("%s's description of %s isn't an MCP result: %w", serverOf(g), op, err)
 	}
 	var text strings.Builder
 	for _, c := range out.Content {
@@ -317,9 +317,9 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 			text.WriteString(c.Text)
 		}
 	}
-	g.event(s.now(), fmt.Sprintf("read %s's fields with %s at %s, to check the tools asked for", op, d.Tool, hostOf(g.Request.Server)))
+	g.event(s.now(), fmt.Sprintf("read %s's fields with %s at %s, to check the tools asked for", op, d.Tool, serverOf(g)))
 	if out.IsError {
-		return nil, fmt.Sprintf("%s doesn't describe %s: %s", hostOf(g.Request.Server), op, strings.TrimSpace(text.String())), nil
+		return nil, fmt.Sprintf("%s doesn't describe %s: %s", serverOf(g), op, strings.TrimSpace(text.String())), nil
 	}
 	return parseFields(text.String()), "", nil
 }

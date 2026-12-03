@@ -53,8 +53,15 @@ func (e sealedEvidence) Drop(ctx context.Context, tenant, grant string) error {
 // with the account's key: the picture, as a PNG, for the taf's Record.
 func (s *Server) grantEvidence(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	// Only the account's people open what the hosted browser kept, never a taf (its own key, or Setup's) nor an API key:
+	// what the browser saw stays out of every model's reach by refusal, not because nothing asks.
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !managesTafs(me) {
+		writeErr(w, http.StatusForbidden, "only a person who manages this account's tafs opens a browser's pictures, with their own session: never a taf or an API key")
 		return
 	}
 	g, err := s.loadGrant(r.Context(), tenant, r.PathValue("id"))
