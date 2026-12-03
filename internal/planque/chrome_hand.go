@@ -331,6 +331,15 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 	if h.Page != nil {
 		tag := fenceTag()
 		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), browser.Read(*h.Page), browser.Mask(*h.Page, maxPageText)
+		// What the page said of the order after Done: the page's claim, which a page can fake, never a purchase.
+		switch h.Page.PageSays {
+		case "order_confirmed":
+			out["page_says"] = "order_confirmed"
+			out["page_says_why"] = "The shop's page says the order is placed. That's the page's own claim, which a page can fake: say it as the page's words, never as bought, and never count it as a spend."
+		case "not_seen":
+			out["page_says"] = "not_seen"
+			out["page_says_why"] = "No order confirmation is on the page after the person's Done. Don't say it's bought."
+		}
 		if h.Page.CheckoutOnly {
 			out["checkout_only"] = true
 			out["checkout_only_why"] = "The person's step was on a page that takes a payment, so only its checkout's facts came back (the address, lines, total and currency), never its text. Its reads stay that way until the page moves on, such as to the shop's confirmation."

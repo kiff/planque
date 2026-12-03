@@ -374,3 +374,24 @@ func TestADoneWithAPayingPagesTextIsCutToItsFactsByPlanque(t *testing.T) {
 		t.Fatalf("the paying page's text reached the taf: %s", out)
 	}
 }
+
+// Invariant: what the owner's Chrome read of the order after Done reaches the taf as the page's claim, never as a purchase
+func TestADonesPageSaysReachesTheTafAsThePagesClaim(t *testing.T) {
+	for _, says := range []string{"order_confirmed", "not_seen"} {
+		c, g, read := handRig(t)
+		_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay, then tap Done"})
+		hand, _ := sc["hand"].(string)
+		waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+		page := map[string]any{"read_id": "rd_2", "url": "https://shop.example/thanks", "title": "Thank you", "text": "Order 4471 placed", "fields": []any{}, "controls": []any{}, "page_says": says}
+		if m := c.answerHandAs(c.r.ext, hand, handDone, page); m["type"] != "hand_kept" {
+			t.Fatalf("%s: the answer: %v", says, m)
+		}
+		out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+		if sc["page_says"] != says || !strings.Contains(out, "page_says_why") {
+			t.Fatalf("%s: not passed on: %s", says, out)
+		}
+		if says == "order_confirmed" && !strings.Contains(out, "never as bought") {
+			t.Fatalf("not said as the page's claim: %s", out)
+		}
+	}
+}
