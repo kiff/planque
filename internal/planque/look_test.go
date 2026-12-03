@@ -106,6 +106,14 @@ func TestBrowseLookRelaysThePictureOrWhyNot(t *testing.T) {
 	if m.Structured["site"] != "shop.example" || len(e.b.PicturesAsked) != 1 || e.b.PicturesAsked[0] != "c3" {
 		t.Fatalf("structured %v, asked %v", m.Structured, e.b.PicturesAsked)
 	}
+	// The picture is only the image block: KIFF keeps a copy of the result
+	// without its image blocks, and keeps structuredContent and the text whole.
+	pic := base64.StdEncoding.EncodeToString(jpg)
+	for name, part := range map[string]string{"structuredContent": string(mustJSON(m.Structured)), "the text": m.Content[0].Text} {
+		if strings.Contains(part, pic) || strings.Contains(part, pic[:12]) || strings.Contains(part, "\xff\xd8") || strings.Contains(part, `"data"`) {
+			t.Fatalf("%s carries the picture: %s", name, part)
+		}
+	}
 
 	for _, why := range []string{browser.LookPayment, browser.LookCode, browser.LookSecretText, browser.LookUncovered} {
 		e.b.Picture, e.b.PictureWhy = nil, why
