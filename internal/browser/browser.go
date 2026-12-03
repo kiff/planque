@@ -551,6 +551,16 @@ func Mask(p Page, maxText int) Page {
 	out := p
 	out.Title = MaskText(p.Title)
 	out.Text = MaskText(p.Text)
+	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
+	// token= or key= never reaches the taf whole.
+	out.URL = maskAddress(p.URL)
+	if p.Links != nil {
+		out.Links = make([]Link, len(p.Links))
+		for i, l := range p.Links {
+			l.URL = maskAddress(l.URL)
+			out.Links[i] = l
+		}
+	}
 	out.Fields = make([]Field, len(p.Fields))
 	for i, f := range p.Fields {
 		if Secret(f) {
@@ -576,6 +586,16 @@ func Mask(p Page, maxText int) Page {
 		}
 	}
 	return out
+}
+
+// maskAddress is an address with its credentials masked (MaskURL) and any card number in it masked (MaskText). An
+// address MaskURL doesn't take (not https, or not an address) is kept as it is, so a page on http or about:blank still
+// says where it is.
+func maskAddress(raw string) string {
+	if m := MaskURL(raw); m != "" {
+		return MaskText(m)
+	}
+	return raw
 }
 
 // digitRun is a run of digit groups, one separator between two groups: a
