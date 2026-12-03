@@ -100,7 +100,14 @@
   // never a part of one. It starts after no digit or separator and ends
   // before no digit, so "€1299" is 1299, never 129 or 299, and "1,299.5" is
   // no figure.
-  const figure = "(?<![\\d.,'’])(\\d{1,3}(?:[.,\\s'’]\\d{3})+(?:[.,]\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d)";
+  // A space (plain, no-break or narrow) groups thousands only where the
+  // decimal mark is a comma or there is none ("1 299,00", "12 000"), and
+  // never right after a quantity's x, × or word ("x2 149 EUR", "Qty 3
+  // 149,00 €"): "x2 149.00" is a quantity and a price, never 2149. A figure
+  // right after a digit and a space isn't read at all, nor one followed by
+  // a space and three digits ("EUR 2 149.00"): such a line gives no figure
+  // rather than a wrong one.
+  const figure = "(?<![\\d.,'’]|\\d\\s)(\\d{1,3}(?:[.,'’]\\d{3})+(?:[.,]\\d{2})?|(?<!(?:(?:^|[^A-Za-z])[xX×]|\\b(?:[Qq]ty|QTY|[Qq]té|[Mm]enge|[Aa]nzahl|[Qq]uantity|[Qq]uantité|[Qq]uantità|[Cc]antidad|[Aa]antal)\\.?:?)\\s?)\\d{1,3}(?:\\s\\d{3})+(?:,\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d|\\s\\d{3}(?!\\d))";
   const money = new RegExp('(?:(' + codes + ')|([€$£]))\\s?' + figure + '|' + figure + '\\s?(?:(' + codes + ')|([€$£]))', 'g');
   const symbol = {'€': 'EUR', '$': 'USD', '£': 'GBP'};
   // Each amount is written at its currency's ISO 4217 exponent, as planque

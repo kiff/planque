@@ -266,6 +266,12 @@ func TestWorkerReadsTheWholeFigure(t *testing.T) {
 		"JPY 15000": "15000 JPY", "€1,299.00": "1299.00 EUR", "1.299,00 €": "1299.00 EUR", "1 299,00 €": "1299.00 EUR",
 		"CHF 1'299.00": "1299.00 CHF", "€84.20": "84.20 EUR", "$1999.99": "1999.99 USD", "1,299.5 €": "",
 		"€1.299": "1299.00 EUR", "€ 1299.-": "1299.00 EUR", "2 × €1299": "1299.00 EUR", "€12999.00": "12999.00 EUR",
+		// A space groups thousands only with a comma decimal or none, never
+		// after a quantity: a quantity and a price give no figure, never
+		// their digits run together.
+		"x2 149.00 EUR": "", "Qty 3 149.00 EUR": "", "x2 149 EUR": "", "Qty 3 149,00 €": "", "EUR 2 149.00": "",
+		"12 000 JPY": "12000 JPY", "12000 JPY": "12000 JPY", "1 234 567,00 €": "1234567.00 EUR", "3 149,00 €": "3149.00 EUR",
+		"€1234.50": "1234.50 EUR", "1234.50 EUR": "1234.50 EUR",
 	} {
 		p, err := sess.Open(ctx, s.URL+"/total?t="+url.QueryEscape(written))
 		if err != nil {
