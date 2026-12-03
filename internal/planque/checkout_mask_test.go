@@ -102,8 +102,9 @@ func TestAnAnsweredAddressIsNamedAndMasked(t *testing.T) {
 		"https://shop.example/thanks?order=1001&token=abc123def456":  "https://shop.example/thanks?order=1001&token=%5Bmasked%5D",
 		"http://shop.example/thanks?order=1001&token=abc123def456#x": "http://shop.example/thanks",
 		"http://user:pw@shop.example/confirm":                        "http://shop.example/confirm",
-		"about:blank":                                                "about:",
+		"about:blank":                                                "about:blank",
 		"data:text/html,Card 4242424242424242 token=abc123def456":    "data:",
+		"about:secret-4242424242424242":                              "about:",
 		"javascript:pay('4242424242424242')":                         "javascript:",
 	} {
 		got := answerURL(raw)
