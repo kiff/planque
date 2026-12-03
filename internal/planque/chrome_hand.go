@@ -39,6 +39,37 @@ const (
 
 func pkChromeHand(chrome, hand string) string { return "CHROMEHAND#" + chrome + "#" + hand }
 
+// pkChromeHandOpen is the grant's latest hand-over in the owner's Chrome: the
+// key of its kept item, so a call can tell whether it's still open
+// (handOpenOn) without listing the Chrome's hand-overs.
+func pkChromeHandOpen(grant string) string { return "CHROMEHANDOPEN#" + grant }
+
+type handOpenNote struct {
+	Hand string `json:"hand"`
+}
+
+// noteHandOpen marks pk as the grant's open hand-over until its half hour ends.
+func (s *Server) noteHandOpen(ctx context.Context, grant, pk string, opened time.Time) error {
+	it := store.Item{PK: pkChromeHandOpen(grant), SK: "-", TTL: opened.Add(handOpenFor).Unix()}
+	return putDoc(ctx, s.KV, it, handOpenNote{Hand: pk}, store.Cond{})
+}
+
+// handOpenOn is whether the grant's latest hand-over is still waiting for the
+// person: kept, this grant's, unanswered and inside its half hour. A record
+// that can't be read counts as none: the extension (0.2.31 on) refuses on its
+// own as well.
+func (s *Server) handOpenOn(ctx context.Context, grant string) bool {
+	var n handOpenNote
+	if _, err := getDoc(ctx, s.KV, pkChromeHandOpen(grant), "-", &n); err != nil || n.Hand == "" {
+		return false
+	}
+	var h chromeHand
+	if _, err := getDoc(ctx, s.KV, n.Hand, "-", &h); err != nil {
+		return false
+	}
+	return h.Grant == grant && h.Outcome == "" && s.now().Sub(h.Opened) < handOpenFor
+}
+
 // chromeHand is one hand-over: whose it is, what the taf asked, and once the
 // person answered, how, and the page after (values blanked).
 type chromeHand struct {
@@ -194,9 +225,13 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	// The id the step goes out with is the hand-over's: kept before it is sent,
 	// so an answer can never come for a hand-over planque doesn't know.
 	id := chromeStepID(sess.run, sess.n+1)
-	if err := s.keepHand(ctx, sess.chrome, id, chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Words: a.Words, Ref: a.Ref, Opened: s.now()}); err != nil {
+	opened := s.now()
+	if err := s.keepHand(ctx, sess.chrome, id, chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Words: a.Words, Ref: a.Ref, Opened: opened}); err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
+	// Until the person answers, the grant's other calls are refused (hand_open): a note that can't be kept leaves the
+	// extension's own refusal.
+	_ = s.noteHandOpen(ctx, g.ID, pkChromeHand(sess.chrome, id), opened)
 	if _, err := sess.stepPage(ctx, st); err != nil {
 		_, _, _ = s.KV.Delete(ctx, pkChromeHand(sess.chrome, id), "-")
 		return OpNotSent, chromeFailed(err, 0)

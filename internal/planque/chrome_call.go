@@ -119,6 +119,12 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this connection's latest read", false)
 	}
+	// A step handed to the person is theirs until they answer: nothing else of this grant's reaches their Chrome meanwhile,
+	// whatever the extension's version (one before 0.2.31 doesn't refuse it itself). A new hand-over and its result still go.
+	if tool.Tool != browseHand && tool.Tool != browseHandResult && s.handOpenOn(ctx, g.ID) {
+		s.noteChromeRefusal(ctx, g, tool.Tool, "hand_open", a.URL)
+		return OpNotSent, browserRefusal("hand_open", chromeWhy["hand_open"], false)
+	}
 	if code, why := chromeURLRead(g, a.URL, latest); code != "" {
 		s.noteChromeRefusal(ctx, g, tool.Tool, code, a.URL)
 		return OpNotSent, browserRefusal(code, why, false)

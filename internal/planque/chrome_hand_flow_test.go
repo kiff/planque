@@ -274,3 +274,31 @@ func TestAHandOverRefusedForItsReadSaysTheReadToNameAndTheOpenToolTheTafHas(t *t
 		t.Fatalf("a hand-over naming the read it was told: %v", sc)
 	}
 }
+
+// Invariant: while a hand-over waits for the person, planque refuses the grant's other calls itself (hand_open), before anything reaches the Chrome, whatever its version; the hand-over's result still reads, and after the answer the grant works again
+func TestWhileAHandOverWaitsPlanqueSendsNothingElseToTheChrome(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	if hand == "" {
+		t.Fatalf("hand: %v", sc)
+	}
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	before := len(c.sent())
+	out, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/"})
+	if code(sc) != "hand_open" || !strings.Contains(out, chromeWhy["hand_open"]) {
+		t.Fatalf("a read while the hand-over waits: %s", out)
+	}
+	if len(c.sent()) != before {
+		t.Fatalf("a step reached the Chrome while the hand-over waits: %v", c.ops())
+	}
+	if _, sc := c.call(g, browseHandResult, map[string]any{"hand": hand}); sc["state"] != handWaiting {
+		t.Fatalf("the result while waiting: %v", sc)
+	}
+	if m := c.answerHandAs(c.r.ext, hand, handDeclined, nil); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	if _, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/"}); code(sc) == "hand_open" {
+		t.Fatalf("still refused after the person answered: %v", sc)
+	}
+}
