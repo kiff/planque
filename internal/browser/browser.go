@@ -37,6 +37,10 @@ type Page struct {
 	// Checkout is what the worker reads on a checkout page: the lines, the
 	// total and its currency. Nil when the page isn't one it can read.
 	Checkout *Checkout `json:"checkout,omitempty"`
+	// CheckoutOnly: the owner's Chrome sent only the checkout's facts (its
+	// address, title, lines, total and currency), never its text, because the
+	// page takes a payment and may show what the person typed (0.2.31).
+	CheckoutOnly bool `json:"checkout_only,omitempty"`
 	// Truncated is what the owner's Chrome cut to send a page too large
 	// whole: "text", "options" (a select's past its tenth) or "links" (past
 	// the fiftieth). Mask keeps only those words.

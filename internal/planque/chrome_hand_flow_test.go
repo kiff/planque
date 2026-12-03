@@ -13,6 +13,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/stepkey"
+	"github.com/kiff/planque/internal/store"
 )
 
 // The hand-over's tools are offered only while ChromeHand is on, and only with
@@ -51,6 +52,7 @@ func handRig(t *testing.T) (*chromeRig, *Grant, string) {
 	t.Helper()
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	g := c.grant(t)
 	c.answer = func(step map[string]any) (bool, map[string]any, string) {
 		return true, shopPage("rd_1", nil), ""
@@ -232,6 +234,7 @@ func TestAHandOverLandsOnAPageWhoseReadChangedButNotOnAnotherElement(t *testing.
 func TestAHandOverRefusedForItsReadSaysTheReadToNameAndTheOpenToolTheTafHas(t *testing.T) {
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	// One taf, one Chrome: its open and act on one connection, its hand-over on another, sharing their reads.
 	opens := c.grantAs(t, "agt_wiki", browseOpen, browseAct)
 	hands := c.grantAs(t, "agt_wiki", browseHand, browseHandResult)
@@ -272,5 +275,102 @@ func TestAHandOverRefusedForItsReadSaysTheReadToNameAndTheOpenToolTheTafHas(t *t
 	// Named as told, it lands, though the page loaded differently again.
 	if _, sc := c.call(hands, browseHand, map[string]any{"url": "https://shop.example/", "read": latest.Read, "words": "Type your search, then tap Done", "ref": "f1"}); code(sc) != "" || sc["state"] != "handed" {
 		t.Fatalf("a hand-over naming the read it was told: %v", sc)
+	}
+}
+
+// Invariant: while a hand-over waits for the person, planque refuses the grant's other calls itself (hand_open), before anything reaches the Chrome, whatever its version; the hand-over's result still reads, and after the answer the grant works again
+func TestWhileAHandOverWaitsPlanqueSendsNothingElseToTheChrome(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	if hand == "" {
+		t.Fatalf("hand: %v", sc)
+	}
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	before := len(c.sent())
+	out, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/"})
+	if code(sc) != "hand_open" || !strings.Contains(out, chromeWhy["hand_open"]) {
+		t.Fatalf("a read while the hand-over waits: %s", out)
+	}
+	if len(c.sent()) != before {
+		t.Fatalf("a step reached the Chrome while the hand-over waits: %v", c.ops())
+	}
+	if _, sc := c.call(g, browseHandResult, map[string]any{"hand": hand}); sc["state"] != handWaiting {
+		t.Fatalf("the result while waiting: %v", sc)
+	}
+	if m := c.answerHandAs(c.r.ext, hand, handDeclined, nil); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	if _, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/"}); code(sc) == "hand_open" {
+		t.Fatalf("still refused after the person answered: %v", sc)
+	}
+}
+
+// Invariant: a Done the Chrome sent as the checkout's facts only reaches the taf flagged, with words saying why there's no text
+func TestADoneWithTheCheckoutsFactsOnlySaysSo(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	facts := map[string]any{"read_id": "rd_2", "url": "https://shop.example/pay", "title": "Pay", "text": "", "fields": []any{}, "controls": []any{},
+		"checkout": map[string]any{"total": "49.00", "currency": "EUR", "lines": []any{}}, "checkout_only": true}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, facts); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+	if sc["state"] != handDone || sc["checkout_only"] != true || !strings.Contains(out, "only its checkout's facts came back") {
+		t.Fatalf("the answer read: %s\n%v", out, sc)
+	}
+}
+
+// chromeVersion sets the rig's paired Chrome's extension version, as it paired.
+func (c *chromeRig) chromeVersion(t *testing.T, v string) {
+	t.Helper()
+	ctx := context.Background()
+	var ch Chrome
+	it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.Version = v
+	if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK}, ch, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Invariant: a Chrome before 0.2.31 is never handed a step, on any page (one begun on the cart can end on the payment page): nothing is sent, and the taf is told to have the extension updated
+func TestAnOlderChromeIsNeverHandedAStep(t *testing.T) {
+	c, g, read := handRig(t)
+	c.chromeVersion(t, "0.2.30")
+	out, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	if code(sc) != codeExtensionUpdate || !strings.Contains(out, "update the tafs extension") || !strings.Contains(out, notAnotherWay) {
+		t.Fatalf("an older Chrome on a paying page: %s", out)
+	}
+	// A page that takes no payment (the cart, a sign-in) is refused all the same.
+	c.answer = func(step map[string]any) (bool, map[string]any, string) { return true, plainPage("rd_p"), "" }
+	_, sc = c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	plain, _ := sc["read"].(string)
+	if _, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": plain, "words": "Sign in, then tap Done"}); code(sc) != codeExtensionUpdate {
+		t.Fatalf("an older Chrome on a plain page: %v", sc)
+	}
+	if slices.Contains(c.ops(), "hand") {
+		t.Fatalf("a hand step reached the older Chrome: %v", c.ops())
+	}
+}
+
+// Invariant: a Done on a page that takes a payment that came with its text (from a Chrome before 0.2.31) is cut to the checkout's facts by planque itself
+func TestADoneWithAPayingPagesTextIsCutToItsFactsByPlanque(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	paying := map[string]any{"read_id": "rd_2", "url": "https://shop.example/pay", "title": "Pay", "text": "Card expires 12/29, security code 123",
+		"fields": []any{map[string]any{"ref": "f1", "label": "Card number", "kind": "card"}}, "controls": []any{}}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, paying); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+	if strings.Contains(out, "12/29") || strings.Contains(out, "security code 123") || sc["checkout_only"] != true {
+		t.Fatalf("the paying page's text reached the taf: %s", out)
 	}
 }

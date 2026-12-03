@@ -77,6 +77,8 @@ var chromeNotRun = map[string]bool{
 	"option_unknown": true, "disabled": true, "no_page": true, "no_back": true, "given_back": true,
 	// A step handed to the person is open: the extension reads and does nothing in the run until they answer.
 	"hand_open": true,
+	// After the person's Done on a page that takes a payment, the extension reads no structure of it until it moves on.
+	"payment_page": true,
 	// The extension never runs a step whose turn came after planque stopped waiting.
 	"step_expired": true,
 }
