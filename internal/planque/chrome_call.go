@@ -119,6 +119,16 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this connection's latest read", false)
 	}
+	// A step handed to the person is theirs until they answer: nothing else of this grant's reaches their Chrome meanwhile,
+	// whatever the extension's version (one before 0.2.31 doesn't refuse it itself). A new hand-over and its result still go.
+	if tool.Tool != browseHand && tool.Tool != browseHandResult {
+		if open, err := s.handOpenOn(ctx, g.ID); err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read whether a step is handed to the person", false)
+		} else if open {
+			s.noteChromeRefusal(ctx, g, tool.Tool, "hand_open", a.URL)
+			return OpNotSent, browserRefusal("hand_open", chromeWhy["hand_open"], false)
+		}
+	}
 	if code, why := chromeURLRead(g, a.URL, latest); code != "" {
 		s.noteChromeRefusal(ctx, g, tool.Tool, code, a.URL)
 		return OpNotSent, browserRefusal(code, why, false)
@@ -502,7 +512,7 @@ func chromeFailed(err error, ran int) map[string]any {
 		}
 		res := browserRefusal(r.Code, why, ran > 0)
 		if dontRoute[r.Code] {
-			res["content"] = []map[string]string{{"type": "text", "text": res["content"].([]map[string]string)[0]["text"] + " " + notAnotherWay}}
+			res = notRouted(res)
 		}
 		return res
 	default:
@@ -510,12 +520,19 @@ func chromeFailed(err error, ran int) map[string]any {
 	}
 }
 
+// notRouted is a refusal with notAnotherWay added to its words: the Chrome's
+// refusals in dontRoute, and planque's own that mean the same.
+func notRouted(res map[string]any) map[string]any {
+	res["content"] = []map[string]string{{"type": "text", "text": res["content"].([]map[string]string)[0]["text"] + " " + notAnotherWay}}
+	return res
+}
+
 // notAnotherWay is planque's, never a page's or the Chrome's: a refusal by
 // the owner or their Chrome isn't to be worked around.
 const notAnotherWay = "Don't try to reach the same result another way: the owner decides it."
 
 // dontRoute are the refusals the owner made, or their Chrome made for them.
-var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true}
+var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true, codeExtensionUpdate: true}
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
@@ -543,6 +560,8 @@ var chromeWhy = map[string]string{
 	"disabled":              "that control is turned off on the page",
 	"no_page":               "the run's tab is gone: closed, or given back to the person",
 	"no_back":               "the tab has no earlier page of this run's to go back to",
+	codeExtensionUpdate:     "update the tafs extension to hand a step to the person: the owner's Chrome runs a version before 0.2.31, which could send back what the person types on a page that takes a payment. Nothing was handed over",
+	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
 	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.
 	"given_back": "the person moved to another page in their own tab, so the taf stopped working in that tab, which is theirs again. " +

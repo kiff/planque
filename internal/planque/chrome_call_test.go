@@ -1145,6 +1145,7 @@ func toolOf(g *Grant, tool string) string {
 func TestATafsConnectionsOnOneChromeShareItsLatestRead(t *testing.T) {
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	reads := c.grant(t, browseOpen, browseRead)
 	hands := c.grant(t, browseHand, browseHandResult)
 	other := c.grantAs(t, "agt_other", browseHand, browseHandResult)

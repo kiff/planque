@@ -59,7 +59,8 @@ func TestAHandOverKeepsTheFirstAnswerAndIsReadOnceByItsGrant(t *testing.T) {
 	if _, err := r.e.s.readHand(ctx, r.chrome, "st_h1", "g2"); !errors.Is(err, errHandUnknown) {
 		t.Fatalf("another grant read it: %v", err)
 	}
-	page := &browser.Page{URL: "https://shop.example/pay", Fields: []browser.Field{{Ref: "f1", Kind: "card", Value: "4242"}}}
+	// A page that takes no payment keeps its fields, blanked (a paying one is cut to its facts: chrome_hand_flow_test.go).
+	page := &browser.Page{URL: "https://shop.example/contact", Fields: []browser.Field{{Ref: "f1", Kind: "text", Value: "Ana Pérez"}}}
 	if err := r.e.s.answerHand(ctx, r.chrome, "st_h1", handDone, page); err != nil {
 		t.Fatal(err)
 	}

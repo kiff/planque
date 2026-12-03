@@ -39,6 +39,61 @@ const (
 
 func pkChromeHand(chrome, hand string) string { return "CHROMEHAND#" + chrome + "#" + hand }
 
+// pkChromeHandOpen is the grant's latest hand-over in the owner's Chrome: the
+// key of its kept item, so a call can tell whether it's still open
+// (handOpenOn) without listing the Chrome's hand-overs.
+func pkChromeHandOpen(grant string) string { return "CHROMEHANDOPEN#" + grant }
+
+type handOpenNote struct {
+	Hand string `json:"hand"`
+}
+
+// noteHandOpen marks pk as the grant's open hand-over until its half hour ends.
+func (s *Server) noteHandOpen(ctx context.Context, grant, pk string, opened time.Time) error {
+	it := store.Item{PK: pkChromeHandOpen(grant), SK: "-", TTL: opened.Add(handOpenFor).Unix()}
+	return putDoc(ctx, s.KV, it, handOpenNote{Hand: pk}, store.Cond{})
+}
+
+// handOpenOn is whether the grant's latest hand-over is still waiting for the
+// person: kept, this grant's, unanswered and inside its half hour. Only a
+// note or a hand-over that isn't there means none; any other store error is
+// returned, and the call is refused for it (fail closed), so a Chrome before
+// 0.2.31 is never read mid-hand-over while the store can't say.
+func (s *Server) handOpenOn(ctx context.Context, grant string) (bool, error) {
+	var n handOpenNote
+	if _, err := getDoc(ctx, s.KV, pkChromeHandOpen(grant), "-", &n); errors.Is(err, errNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if n.Hand == "" {
+		return false, nil
+	}
+	var h chromeHand
+	if _, err := getDoc(ctx, s.KV, n.Hand, "-", &h); errors.Is(err, errNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return h.Grant == grant && h.Outcome == "" && s.now().Sub(h.Opened) < handOpenFor, nil
+}
+
+// checkoutFacts is a paying page's facts only, as the owner's Chrome sends
+// them from 0.2.31: its address, title, checkout and payment frame, with no
+// text, fields, controls or links.
+func checkoutFacts(p browser.Page) browser.Page {
+	return browser.Page{URL: p.URL, Title: p.Title, Checkout: p.Checkout, PaymentFrame: p.PaymentFrame, CheckoutOnly: true}
+}
+
+// handPaymentVersion is the first extension version that keeps a paying
+// page's Done and the reads after it to the checkout's facts (tafs#2668): an
+// older Chrome is never handed a step at all.
+const handPaymentVersion = "0.2.31"
+
+// codeExtensionUpdate refuses a hand-over to a Chrome before
+// handPaymentVersion.
+const codeExtensionUpdate = "extension_update"
+
 // chromeHand is one hand-over: whose it is, what the taf asked, and once the
 // person answered, how, and the page after (values blanked).
 type chromeHand struct {
@@ -135,6 +190,11 @@ func (s *Server) answerHandAt(ctx context.Context, pk, outcome string, page *bro
 	h.Outcome = outcome
 	if page != nil && outcome == handDone {
 		blank := blankFields(*page)
+		// A page that takes a payment, sent with its text (a Chrome before 0.2.31, or a hand-over begun on the cart that
+		// ended on the payment page): planque keeps its facts only, never what a card preview mirrored of what was typed.
+		if !blank.CheckoutOnly && (browser.Payment(blank) || blank.Checkout != nil) {
+			blank = checkoutFacts(blank)
+		}
 		h.Page = &blank
 	}
 	return putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, h, store.Cond{Ver: &it.Ver})
@@ -190,11 +250,23 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	if a.Ref != "" && !pageHasRef(page, a.Ref) {
 		return OpNotSent, s.withPage(ctx, g, sess, browserRefusal(CodeBadArguments, "ref "+a.Ref+" isn't a field or control of that read", false), page)
 	}
+	// A Chrome before 0.2.31 would send a paying page's whole text back on Done, and on every read after it (a hand-over can
+	// begin on the cart and end on the payment page): nothing is handed to it, on any page, until the extension is updated.
+	if !versionAtLeast(sess.version, handPaymentVersion) {
+		return OpNotSent, notRouted(browserRefusal(codeExtensionUpdate, chromeWhy[codeExtensionUpdate], false))
+	}
 	st := chromeStep{Op: "hand", ReadID: sess.readID, Hand: &chromeHandStep{Words: a.Words, Ref: a.Ref}}
 	// The id the step goes out with is the hand-over's: kept before it is sent,
 	// so an answer can never come for a hand-over planque doesn't know.
 	id := chromeStepID(sess.run, sess.n+1)
-	if err := s.keepHand(ctx, sess.chrome, id, chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Words: a.Words, Ref: a.Ref, Opened: s.now()}); err != nil {
+	opened := s.now()
+	if err := s.keepHand(ctx, sess.chrome, id, chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Words: a.Words, Ref: a.Ref, Opened: opened}); err != nil {
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
+	}
+	// Until the person answers, the grant's other calls are refused (hand_open): a hand-over whose note can't be kept isn't
+	// sent, so no Chrome is ever handed a step planque can't hold the grant for.
+	if err := s.noteHandOpen(ctx, g.ID, pkChromeHand(sess.chrome, id), opened); err != nil {
+		_, _, _ = s.KV.Delete(ctx, pkChromeHand(sess.chrome, id), "-")
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
 	if _, err := sess.stepPage(ctx, st); err != nil {
@@ -259,6 +331,10 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 	if h.Page != nil {
 		tag := fenceTag()
 		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), browser.Read(*h.Page), browser.Mask(*h.Page, maxPageText)
+		if h.Page.CheckoutOnly {
+			out["checkout_only"] = true
+			out["checkout_only_why"] = "The person's step was on a page that takes a payment, so only its checkout's facts came back (the address, lines, total and currency), never its text. Its reads stay that way until the page moves on, such as to the shop's confirmation."
+		}
 		return OpDone, fencedAnswer(out, tag)
 	}
 	return OpDone, browserAnswer(out)
