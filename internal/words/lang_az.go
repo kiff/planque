@@ -147,6 +147,7 @@ func init() {
 		Remove:           "Girişi sil",
 		RemoveUnfinished: "Yarımçıq qoşulmanı sil",
 		UseAnotherChrome: "Başqa Chrome istifadə edin",
+		Ending:           "Giriş dayandırıldı. Silmə tamamlanmayıb.", KIFFKeptF: "Giriş dayandırılıb, lakin KIFF hələ %[1]s silə bilməyib. Tamamlamaq üçün yenidən «%[2]s» düyməsinə toxunun.", ListSep: ", ",
 		StopsF:           "%s artıq %s xidmətindən istifadə etməyəcək.",
 		NothingStops:     "Heç bir taf ondan istifadə etmir, ona görə heç nə dayanmır.",
 		WorkingLastF:     "İşləyir · son istifadə %s",

@@ -147,6 +147,7 @@ func init() {
 		Remove:           "Treu l'accés",
 		RemoveUnfinished: "Treu la connexió sense acabar",
 		UseAnotherChrome: "Fes servir un altre Chrome",
+		Ending:           "Accés aturat. Retirada sense acabar.", KIFFKeptF: "L'accés està aturat, però KIFF encara no ha pogut treure %[1]s. Torna a tocar «%[2]s» per acabar.", ListSep: ", ",
 		StopsF:           "%s deixarà de fer servir %s.",
 		NothingStops:     "Cap taf no la fa servir, així que no s'atura res.",
 		WorkingLastF:     "Funciona · últim ús %s",

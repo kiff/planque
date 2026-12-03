@@ -86,6 +86,7 @@ func TestEveryLanguageHasEveryConnectionWord(t *testing.T) {
 			"ExpiredF": {c.ExpiredF, en.ExpiredF}, "UnfinishedOnF": {c.UnfinishedOnF, en.UnfinishedOnF}, "Unfinished": {c.Unfinished, en.Unfinished},
 			"DayMonthF": {c.DayMonthF, en.DayMonthF}, "OtherAccountF": {c.OtherAccountF, en.OtherAccountF},
 			"OtherAccountAnyF": {c.OtherAccountAnyF, en.OtherAccountAnyF}, "CantSignInAgainF": {c.CantSignInAgainF, en.CantSignInAgainF},
+			"Ending": {c.Ending, en.Ending}, "KIFFKeptF": {c.KIFFKeptF, en.KIFFKeptF}, "ListSep": {c.ListSep, en.ListSep},
 		} {
 			if pair[0] == "" || strings.Count(pair[0], "%") != strings.Count(pair[1], "%") {
 				t.Errorf("%s %s: %q", lang, name, pair[0])
