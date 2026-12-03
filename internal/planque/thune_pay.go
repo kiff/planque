@@ -155,8 +155,16 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		}
 		return err
 	}
-	// Known to have clicked nothing: the checkout can be read and paid again.
+	// Known to have clicked nothing: the case's single-use card can never be
+	// used now, so it's canceled at once (3 Dec, a test purchase: a pay ended
+	// not_ordered when its checkout differed, and its card stayed active until
+	// the sweep found it past its window), and the checkout can be read and
+	// paid again. A card that couldn't be canceled is logged, and the window's
+	// sweep cancels it. Only not_ordered: after ordered, issuer_check or
+	// unknown the order or the card's hold may exist.
 	if r.Outcome == "not_ordered" {
+		l := rec.Lease
+		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotOrdered)
 		s.unarm(ctx, rec)
 	}
 	return nil
@@ -266,6 +274,7 @@ func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
 const (
 	cardEndedNotStarted = "pay_not_started" // its assignment was never claimed in time
 	cardEndedRefused    = "pay_refused"     // its case's pay was refused for good before planque-pay started
+	cardEndedNotOrdered = "pay_not_ordered" // its case's pay task reported it clicked nothing (reportPay)
 	cardEndedWindow     = "window_passed"   // its case's window passed (sweepCards)
 )
 
