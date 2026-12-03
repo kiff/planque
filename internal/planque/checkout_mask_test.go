@@ -99,16 +99,18 @@ func TestAPaysAnswerIsMaskedByPlanque(t *testing.T) {
 // its path and query with credential values masked.
 func TestAnAnsweredAddressIsNamedAndMasked(t *testing.T) {
 	for raw, want := range map[string]string{
-		"https://shop.example/thanks?order=1001&token=abc123def456": "https://shop.example/thanks?order=1001&token=%5Bmasked%5D",
+		"https://shop.example/thanks?order=1001&token=abc123def456":  "https://shop.example/thanks?order=1001&token=%5Bmasked%5D",
 		"http://shop.example/thanks?order=1001&token=abc123def456#x": "http://shop.example/thanks",
 		"http://user:pw@shop.example/confirm":                        "http://shop.example/confirm",
-		"about:blank":                                                "about:blank",
+		"about:blank":                                                "about:",
+		"data:text/html,Card 4242424242424242 token=abc123def456":    "data:",
+		"javascript:pay('4242424242424242')":                         "javascript:",
 	} {
 		got := answerURL(raw)
-		if strings.Contains(got, "abc123def456") || strings.Contains(got, "pw@") {
+		if strings.Contains(got, "abc123def456") || strings.Contains(got, "pw@") || strings.Contains(got, "4242") {
 			t.Errorf("%s: %q shows a credential", raw, got)
 		}
-		if !strings.HasPrefix(got, strings.Split(want, "?")[0]) || got == "" {
+		if !strings.HasPrefix(got, strings.Split(want, "?")[0]) || got == "" || (!strings.Contains(want, "/") && got != want) {
 			t.Errorf("%s: %q, want %q", raw, got, want)
 		}
 	}

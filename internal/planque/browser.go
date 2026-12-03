@@ -1013,8 +1013,9 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 
 // answerURL is a page's address as answered: an https address with its
 // credential values masked (browser.MaskURL); any other (an http
-// confirmation page, about:blank after a click) without its user info, query
-// and fragment, so it is still named and carries nothing to mask.
+// confirmation page) without its user info, query and fragment, so it is still
+// named and carries nothing to mask; an opaque one (about:blank after a click,
+// data:, javascript:) as its scheme alone.
 func answerURL(raw string) string {
 	if m := browser.MaskURL(raw); m != "" {
 		return m
@@ -1022,6 +1023,10 @@ func answerURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
+	}
+	if u.Opaque != "" {
+		// data:, javascript:, mailto: and their like carry what they say in the address itself: only the scheme is named.
+		return u.Scheme + ":"
 	}
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	return u.String()
