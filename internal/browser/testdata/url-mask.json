@@ -37,6 +37,15 @@
     {"name": "a UUID is an id", "in": "https://shop.example/orders/123e4567-e89b-12d3-a456-426614174000", "out": "https://shop.example/orders/123e4567-e89b-12d3-a456-426614174000"},
     {"name": "a long product slug stays", "in": "https://shop.example/p/mens-blue-wool-sweater-size-m-2024-winter", "out": "https://shop.example/p/mens-blue-wool-sweater-size-m-2024-winter"},
     {"name": "a short code after /reset/ stays", "in": "https://shop.example/reset/fr", "out": "https://shop.example/reset/fr"},
+    {"name": "a title-case product slug stays", "in": "https://shop.example/p/Blue-Pen-Set-12-Pack-Assorted-Colors-Fine-Tip", "out": "https://shop.example/p/Blue-Pen-Set-12-Pack-Assorted-Colors-Fine-Tip"},
+    {"name": "a key in a hash route", "in": "https://app.example/#/reset/a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6", "out": "https://app.example/#/reset/%5Bmasked%5D"},
+    {"name": "a key in a hash route with a query", "in": "https://app.example/#/s/a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6?ref=7&lang=fr", "out": "https://app.example/#/s/%5Bmasked%5D?ref=7&lang=fr"},
+    {"name": "a key after reset-password", "in": "https://shop.example/reset-password/Ab3dEf6hIj9kLm2nOp5q", "out": "https://shop.example/reset-password/%5Bmasked%5D"},
+    {"name": "a key after magic-link", "in": "https://shop.example/magic-link/Ab3dEf6hIj9kLm2nOp5q", "out": "https://shop.example/magic-link/%5Bmasked%5D"},
+    {"name": "a key with a file's extension", "in": "https://files.example/d/0123456789abcdef0123456789abcdef.pdf", "out": "https://files.example/d/%5Bmasked%5D"},
+    {"name": "a Google Docs id is masked, as anyone with the link may open it", "in": "https://docs.example/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit", "out": "https://docs.example/document/d/%5Bmasked%5D/edit"},
+    {"name": "a commit hash is masked, being long hex", "in": "https://code.example/org/repo/commit/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "out": "https://code.example/org/repo/commit/%5Bmasked%5D"},
+    {"name": "a Notion page id is masked, with its title", "in": "https://notes.example/Plans-0123456789abcdef0123456789abcdef", "out": "https://notes.example/%5Bmasked%5D"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]

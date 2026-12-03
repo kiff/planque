@@ -199,17 +199,19 @@ func MaskURL(raw string) string {
 		u.RawQuery = maskQuery(u.RawQuery)
 	}
 	out := u.String()
+	// A fragment route (#/reset/<key>?x=…) is masked as a path, and its query as a query.
+	route, query, routed := strings.Cut(frag, "?")
+	if strings.HasPrefix(route, "/") {
+		route = maskPath(route)
+	}
 	switch {
 	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
-	case strings.Contains(frag, "="):
-		route, query, routed := strings.Cut(frag, "?")
-		if routed {
-			out += "#" + route + "?" + maskQuery(query)
-		} else {
-			out += "#" + maskQuery(frag)
-		}
+	case routed:
+		out += "#" + route + "?" + maskQuery(query)
+	case strings.Contains(frag, "=") && !strings.HasPrefix(frag, "/"):
+		out += "#" + maskQuery(frag)
 	default:
-		out += "#" + frag
+		out += "#" + route
 	}
 	return out
 }
@@ -224,7 +226,9 @@ var (
 	pathShortKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
 	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
 	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	pathOneTime  = regexp.MustCompile(`(?i)^(reset|magic|verify|verification|confirm|activate|invite|token|login|password)$`)
+	pathOneTime  = regexp.MustCompile(`(?i)(reset|magic|verify|confirm|activate|invite|token|login|password)`)
+	pathRun      = regexp.MustCompile(`[A-Za-z0-9]{20,}`)
+	pathExt      = regexp.MustCompile(`^(.+)\.[A-Za-z0-9]{1,5}$`)
 	pathDigit    = regexp.MustCompile(`[0-9]`)
 	pathUpper    = regexp.MustCompile(`[A-Z]`)
 	pathLower    = regexp.MustCompile(`[a-z]`)
@@ -254,12 +258,21 @@ func maskPath(raw string) string {
 }
 
 func pathKey(seg, prev string) bool {
+	if pathJWT.MatchString(seg) {
+		return true
+	}
+	// A key with a file's extension (<key>.pdf) is still a key.
+	if m := pathExt.FindStringSubmatch(seg); m != nil {
+		seg = m[1]
+	}
 	switch {
-	case pathJWT.MatchString(seg), pathHex.MatchString(seg):
+	case pathHex.MatchString(seg):
 		return true
 	case pathUUID.MatchString(seg) || !pathDigit.MatchString(seg):
 		return false
-	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg):
+	// A long base64url run with both cases, unbroken for 20 or more: a title-case slug (Blue-Pen-Set-12-Pack) has
+	// none that long.
+	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg) && pathRun.MatchString(seg):
 		return true
 	}
 	return pathOneTime.MatchString(prev) && pathShortKey.MatchString(seg)
