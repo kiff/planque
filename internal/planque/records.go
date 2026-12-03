@@ -459,6 +459,11 @@ type Grant struct {
 	TriggerIDs  []string  `json:"trigger_ids,omitempty"`
 	ConfirmHash string    `json:"confirm_hash,omitempty"`
 	ConfirmBy   time.Time `json:"confirm_by,omitzero"`
+	// BrowserRefused are the sites that refused this grant's hosted browser
+	// (browser.Page.Refused), each once, with when and why: that route stops
+	// there, and no call opens the site again in the hosted browser. A site's
+	// own recorded permission is what clears one (not yet: none clears now).
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
 	// Picked are the files an app that reaches only picked files may act on
 	// (appconfig.Picked): those the owner picked in the vendor's picker and
 	// the approving device signed. Every call names one, or it isn't sent.
@@ -887,6 +892,14 @@ func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, e
 		}
 	}
 	return out, nil
+}
+
+// RefusedSite is a site that refused the hosted browser: when, and why
+// (captcha, bot_check, denied or empty).
+type RefusedSite struct {
+	Site string    `json:"site"`
+	At   time.Time `json:"at"`
+	Why  string    `json:"why"`
 }
 
 // PickedFile is one file the owner picked: its id at the vendor, and its

@@ -1412,6 +1412,9 @@ type grantView struct {
 	// GrantedScopes are the scope names the vendor granted the sign-in,
 	// when its token answer named them (names only, never the token).
 	GrantedScopes []string `json:"granted_scopes,omitempty"`
+	// BrowserRefused are the sites that refused the hosted browser: tafs
+	// cloud offers no move to the owner's Chrome for them.
+	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
 	// Picked are the files an app that reaches only picked files may act
 	// on, by their vendor's titles; Picking, a pick waiting to be signed.
 	Picked  []PickedFile `json:"picked,omitempty"`
@@ -1551,6 +1554,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.Reconnect = "fresh"
 		}
 	}
+	v.BrowserRefused = slices.Clone(g.BrowserRefused)
 	if picked(g) != nil {
 		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
 	}

@@ -56,7 +56,7 @@
 #     definition, passing its two roles to ECS and nothing else.
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
-# planque), PAY_VPC_CIDR (default 10.43.0.0/16), PAY_NAMESPACE (default
+# planque), PAY_VPC_CIDR (default 10.45.0.0/16), PAY_NAMESPACE (default
 # pay.internal), PAY_STRIPE_TEST_KEY (up, first run only: the task's own
 # Stripe test key, rk_test_ or sk_test_, held in its secret; never printed),
 # PAY_IMAGE_TAG (default the commit and the ISO week). The images are the ones
@@ -67,7 +67,7 @@ set -euo pipefail
 REGION=${AWS_REGION:-eu-west-1}
 NAME=${PLANQUE_NAME:-planque}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-CIDR=${PAY_VPC_CIDR:-10.43.0.0/16}
+CIDR=${PAY_VPC_CIDR:-10.45.0.0/16}
 NS=${PAY_NAMESPACE:-pay.internal}
 P=$NAME-pay
 FN=$NAME

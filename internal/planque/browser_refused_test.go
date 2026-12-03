@@ -1,0 +1,169 @@
+package planque
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/stepkey"
+)
+
+// A site that refuses the hosted browser (a captcha, a bot check, a denied or
+// empty page, as the worker reads it) stops the route there: the call is
+// refused with site_refused, the grant records the site with when and why,
+// its view lists it, and no later call opens that site again in the hosted
+// browser. A site that doesn't refuse is opened as before.
+func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("a site that doesn't refuse: %s", out)
+	}
+	item := e.b.PageOf(fakes.ShopItem)
+	item.Refused = browser.RefusedCaptcha
+	e.b.Pages = map[string]browser.Page{fakes.ShopItem: item}
+	out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedCaptcha || !strings.Contains(out, "refused automated browsing") {
+		t.Fatalf("a captcha: %s", out)
+	}
+	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
+	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != browser.Site(fakes.ShopItem) || now.BrowserRefused[0].Why != browser.RefusedCaptcha || now.BrowserRefused[0].At.IsZero() {
+		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
+	}
+	if v := e.s.view(nil, now); len(v.BrowserRefused) != 1 {
+		t.Fatalf("the view: %+v", v.BrowserRefused)
+	}
+	// Refused before the browser starts, even once the page no longer says it.
+	e.b.Pages = nil
+	opened := e.b.Sent()
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCart}); code(sc) != browser.CodeSiteRefused {
+		t.Fatalf("the refused site opened again: %s", out)
+	}
+	if e.b.Sent() != opened {
+		t.Fatal("the browser ran for a refused site")
+	}
+	now, _ = e.s.loadGrant(ctx, tenant, g.ID)
+	if len(now.BrowserRefused) != 1 {
+		t.Fatalf("recorded twice: %+v", now.BrowserRefused)
+	}
+}
+
+// A step whose page the site refuses stops the steps there: the steps before
+// it ran, and the site is recorded.
+func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	cart := e.b.PageOf(fakes.ShopCart)
+	cart.Refused = browser.RefusedBotCheck
+	e.b.Pages = map[string]browser.Page{fakes.ShopCart: cart}
+	out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}, {"click": "add", "label": "Add to cart", "submits": true}}})
+	if code(sc) != browser.CodeSiteRefused || sc["steps_run"] != float64(1) || !strings.Contains(out, "The steps before it ran") {
+		t.Fatalf("a refused step: %s", out)
+	}
+	now, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Why != browser.RefusedBotCheck {
+		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
+	}
+}
+
+// A refusal is recorded as the site the grant lists, not the host the page
+// ended on: a captcha on www.shop.example, for a grant listing shop.example,
+// is shop.example's, and stops shop.example and every host under it.
+func TestARefusalIsTheListedSites(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	www := "https://www.shop.example/item/pen"
+	item := e.b.PageOf(fakes.ShopItem)
+	item.URL, item.Refused = www, browser.RefusedCaptcha
+	e.b.Pages = map[string]browser.Page{www: item}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": www}); code(sc) != browser.CodeSiteRefused || sc["site"] != "shop.example" {
+		t.Fatalf("a refusal on www.: %s", out)
+	}
+	now, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != "shop.example" {
+		t.Fatalf("recorded as %+v, want the listed shop.example", now.BrowserRefused)
+	}
+	e.b.Pages = nil
+	opened := e.b.Sent()
+	for _, u := range []string{fakes.ShopCart, "https://checkout.shop.example/pay", "https://WWW.Shop.Example./item/pen"} {
+		if out, sc := e.call(g, browseOpen, map[string]any{"url": u}); code(sc) != browser.CodeSiteRefused {
+			t.Errorf("%s opened after the refusal: %s", u, out)
+		}
+	}
+	if e.b.Sent() != opened {
+		t.Error("the browser ran for a refused site")
+	}
+}
+
+// A refusal on one listed site doesn't stop another the grant lists, nor a
+// site whose name only ends the same way.
+func TestARefusalStopsOnlyItsOwnSite(t *testing.T) {
+	yes := func(g *Grant, raw string) bool { return refusedSite(g, raw) != nil }
+	g := &Grant{Request: Request{Browser: &BrowserRequest{Sites: []string{"shop.example", "pay.shop.example", "other.example"}}}}
+	if got := listedSite(g, "https://a.pay.shop.example/x"); got != "shop.example" {
+		t.Errorf("listed site of a.pay.shop.example: %s, want the broadest, shop.example", got)
+	}
+	if got := listedSite(g, "https://WWW.Shop.Example./x"); got != "shop.example" {
+		t.Errorf("listed site of WWW.Shop.Example.: %s", got)
+	}
+	g.BrowserRefused = []RefusedSite{{Site: listedSite(g, "https://www.shop.example/")}}
+	for raw, want := range map[string]bool{
+		"https://shop.example/":         true,
+		"https://pay.shop.example/":     true,
+		"https://other.example/":        false,
+		"https://notshop.example/":      false,
+		"https://shop.example.evil.io/": false,
+	} {
+		if yes(g, raw) != want {
+			t.Errorf("%s refused: %v, want %v", raw, !want, want)
+		}
+	}
+	// A record from before (a raw host) still stops that host and its own.
+	g.BrowserRefused = []RefusedSite{{Site: "www.other.example"}}
+	if !yes(g, "https://www.other.example/a") || !yes(g, "https://other.example/") || yes(g, "https://shop.example/") {
+		t.Error("an older host record")
+	}
+}
+
+// refuse records on the grant that shop.example refused the hosted browser.
+func (e *browserEnv) refuse(g *Grant) {
+	e.t.Helper()
+	now, err := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	now.BrowserRefused = []RefusedSite{{Site: "shop.example", At: time.Now().UTC(), Why: browser.RefusedCaptcha}}
+	if err := e.s.saveGrant(context.Background(), now); err != nil {
+		e.t.Fatal(err)
+	}
+	*g = *now
+}
+
+// No tool opens a refused site in the hosted browser again: a pay (read
+// before the refusal), its describe, and a hand-over are refused before any
+// session starts, and nothing is ordered.
+func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.s.ChromeSigner = stepkey.Local{Key: mustKey(t)}
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("read: %v", sc)
+	}
+	e.refuse(g)
+	sessions := e.b.Sessions
+	if out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused {
+		t.Errorf("a pay at a refused site: %s", out)
+	}
+	if _, sc := e.describePay(g, "op_r", "op_r:describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused || sc["browser_block"] != nil {
+		t.Errorf("a describe at a refused site: %v", sc)
+	}
+	if out, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"}); code(sc) != browser.CodeSiteRefused {
+		t.Errorf("a hand-over at a refused site: %s", out)
+	}
+	if e.b.Sessions != sessions || len(e.b.Orders) != 0 {
+		t.Errorf("sessions %d → %d, orders %v", sessions, e.b.Sessions, e.b.Orders)
+	}
+}
