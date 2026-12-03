@@ -17,9 +17,12 @@
 #   only variable it takes.
 # - Its role, `planque-images-build`: it writes its own log group, and pushes to the three image repositories, nothing
 #   else. It can't delete an image or change a repository's policy, and holds no ECS, IAM or secret right.
-# - The role `planque-images-start`, for CI: only this repository's main branch may assume it (GitHub's OIDC token,
-#   `sub` repo:kiff/planque:ref:refs/heads/main, matched exactly), and it may only start builds of this project. A
-#   branch's copy of the workflow can't start a build.
+# - The role `planque-images-start`, for CI: only this repository's main branch may assume it (GitHub's OIDC token's
+#   `sub` for a push to main, matched exactly), and it may only start builds of this project. A branch's copy of the
+#   workflow can't start a build. The repository sends GitHub's immutable subject (its owner and name each with their
+#   numeric id), not `repo:kiff/planque:ref:refs/heads/main`, so the `sub` is copied from the trust of the role CI's
+#   deploy already assumes (`planque-github-deploy`), or given as PLANQUE_IMAGES_OIDC_SUB. Either way it must name
+#   kiff/planque's main branch, or nothing is written.
 # - The image repositories planque-browser, planque-pay-task and planque-pay-proxy (already made by the press): tags
 #   immutable, scanned on push. Their lifecycle never expires what's live: an image the press deployed carries a
 #   live-<time> tag, and the newest 10 so tagged are kept whatever else happens (ECR lets no lower rule expire an image
@@ -48,7 +51,8 @@ BUILD_ROLE=planque-images-build
 START_ROLE=planque-images-start
 LOGS=/aws/codebuild/planque-images
 OIDC_HOST=token.actions.githubusercontent.com
-OIDC_SUB=repo:kiff/planque:ref:refs/heads/main
+OIDC_SUB=${PLANQUE_IMAGES_OIDC_SUB:-}
+DEPLOY_ROLE=planque-github-deploy
 TAG="Key=Purpose,Value=$PROJECT"
 IMAGE=aws/codebuild/amazonlinux-aarch64-standard:3.0
 COMPUTE=BUILD_GENERAL1_LARGE
@@ -129,8 +133,24 @@ repos_arns() { # acct: the three repositories' ARNs, as a JSON list
   echo "$IMAGES" | awk -v a="$acct" -v r="$REGION" 'BEGIN{printf "["} {printf "%s\"arn:aws:ecr:%s:%s:repository/%s\"", (NR>1?",":""), r, a, $2} END{printf "]"}'
 }
 
+# The `sub` main's CI sends: PLANQUE_IMAGES_OIDC_SUB, else the one the deploy role trusts, which CI assumes on every
+# push to main. Only kiff/planque's main branch, in either form, is taken.
+oidc_sub() {
+  local sub=$OIDC_SUB
+  if [ -z "$sub" ]; then
+    sub=$(aws iam get-role --role-name $DEPLOY_ROLE --output text \
+      --query "Role.AssumeRolePolicyDocument.Statement[].Condition.StringEquals.\"$OIDC_HOST:sub\"" 2>/dev/null) ||
+      die "can't read $DEPLOY_ROLE's trust: give the sub as PLANQUE_IMAGES_OIDC_SUB"
+  fi
+  [[ "$sub" =~ ^repo:kiff(@[0-9]+)?/planque(@[0-9]+)?:ref:refs/heads/main$ ]] ||
+    die "the OIDC sub '$sub' isn't kiff/planque's main branch: refused"
+  echo "$sub"
+}
+
 roles() {
   local acct=$1
+  local sub
+  sub=$(oidc_sub)
   local build_trust="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"codebuild.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"aws:SourceAccount\":\"$acct\"}}}]}"
   if ! aws iam get-role --role-name $BUILD_ROLE >/dev/null 2>&1; then
     do_ aws iam create-role --role-name $BUILD_ROLE --tags "$TAG" --assume-role-policy-document "$build_trust" >/dev/null
@@ -150,7 +170,7 @@ roles() {
   if ! aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$provider" >/dev/null 2>&1; then
     do_ aws iam create-open-id-connect-provider --url "https://$OIDC_HOST" --client-id-list sts.amazonaws.com >/dev/null
   fi
-  local start_trust="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"$provider\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"$OIDC_HOST:aud\":\"sts.amazonaws.com\",\"$OIDC_HOST:sub\":\"$OIDC_SUB\"}}}]}"
+  local start_trust="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"$provider\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"$OIDC_HOST:aud\":\"sts.amazonaws.com\",\"$OIDC_HOST:sub\":\"$sub\"}}}]}"
   if aws iam get-role --role-name $START_ROLE >/dev/null 2>&1; then
     do_ aws iam update-assume-role-policy --role-name $START_ROLE --policy-document "$start_trust"
   else
@@ -161,7 +181,7 @@ roles() {
     \"Statement\": [{\"Effect\": \"Allow\", \"Action\": \"codebuild:StartBuild\",
       \"Resource\": \"arn:aws:codebuild:$REGION:$acct:project/$PROJECT\"}]
   }"
-  log "roles $BUILD_ROLE (logs, push to 3 repositories) and $START_ROLE (main's CI, StartBuild on $PROJECT)"
+  log "roles $BUILD_ROLE (logs, push to 3 repositories) and $START_ROLE (main's CI as $sub, StartBuild on $PROJECT)"
 }
 
 # The lifecycle: live-tagged images kept (the newest 10), untagged gone after 7 days, the rest by count (30).

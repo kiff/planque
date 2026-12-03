@@ -101,7 +101,7 @@ func TestADisconnectDuringTheOwnersViewLeavesNoSignIn(t *testing.T) {
 		}
 	}
 	st, _, raw := e.view("POST", viewURL+"/done", nil)
-	if st != 200 || !strings.Contains(string(raw), "nothing from this view was kept") {
+	if st != 200 || !strings.Contains(string(raw), wipedDoneWords) {
 		t.Fatalf("done: %d %s", st, raw)
 	}
 	if held, err := e.s.holdsBrowserState(context.Background(), g); err != nil || held {
@@ -129,7 +129,7 @@ func TestTheOwnersViewSealsOverACallsNewerSignIn(t *testing.T) {
 			t.Fatalf("input: %d %s", st, raw)
 		}
 	}
-	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || strings.Contains(string(raw), "nothing from this view was kept") {
+	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || strings.Contains(string(raw), wipedDoneWords) {
 		t.Fatalf("done: %d %s", st, raw)
 	}
 	state, ver, err := e.s.openBrowserState(ctx, g)
@@ -166,7 +166,7 @@ func TestASealOverAWipeDoesntHideItFromTheOwnersView(t *testing.T) {
 	if held, _ := e.s.holdsBrowserState(ctx, g); !held {
 		t.Fatal("the later session's sign-in wasn't sealed")
 	}
-	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || !strings.Contains(string(raw), "nothing from this view was kept") {
+	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || !strings.Contains(string(raw), wipedDoneWords) {
 		t.Fatalf("done: %d %s", st, raw)
 	}
 	state, _, err := e.s.openBrowserState(ctx, g)
