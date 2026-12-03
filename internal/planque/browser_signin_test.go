@@ -297,7 +297,8 @@ func TestBrowserCallAcrossDoneKeepsTheFreshSignIn(t *testing.T) {
 
 // The live sign-in view as the apps read it, written for tafs' contracts/ (copied there byte for byte): the phone's
 // answer to its signed ask, the refusals it can get, and what a taf's call gets while the view is open. The view's
-// one-time URL and its expiry change on every run, so they're written as a fixed example of the same shape.
+// one-time URL and its expiry change on every run, so they're written as a fixed example of the same shape, a URL a
+// strict parser reads. Every refusal carries a code and words a person reads.
 func TestTheSignInViewContracts(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
@@ -310,7 +311,7 @@ func TestTheSignInViewContracts(t *testing.T) {
 	if !strings.HasPrefix(view, e.url+"/browser/view/") || expires == "" {
 		t.Fatalf("the view: %v", out)
 	}
-	stable := map[string]string{view: "https://planque.kiff.dev/browser/view/<one-time token>", expires: "2026-12-02T20:10:00Z", g.ID: "grt_shop"}
+	stable := map[string]string{view: "https://planque.kiff.dev/browser/view/one-time-token", expires: "2026-12-02T20:10:00Z", g.ID: "grt_shop"}
 	writeContract(t, "sign-in-view.json", out, stable)
 
 	_, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
@@ -328,5 +329,70 @@ func TestTheSignInViewContracts(t *testing.T) {
 	h := e.connect()
 	st, cant := e.startView(h.ID, nil)
 	refused["no_worker_that_holds_a_view"] = map[string]any{"status": st, "answer": cant}
-	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other"})
+	e.s.Browser = e.b
+	ctx := context.Background()
+	// A taf's call holds the account's browser: try again in about N seconds.
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(42*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, busy := e.startView(g.ID, nil)
+	refused["a_taf_is_using_the_browser"] = map[string]any{"status": st, "answer": busy}
+	e.s.dropBrowserLease(ctx, l)
+	// KIFF's operators paused the hosted browser.
+	e.s.KIFFSwitches, e.kiff.SwitchesOff = true, map[string]bool{SwitchHostedBrowser: true}
+	st, paused := e.startView(g.ID, map[string]any{"url": "https://shop.example/paused"}) // each ask is its own signed body
+	refused["the_hosted_browser_is_paused"] = map[string]any{"status": st, "answer": paused}
+	e.s.KIFFSwitches, e.kiff.SwitchesOff = false, nil
+	// The hosted browser isn't offered to this account.
+	offer := e.s.BrowserOffer
+	e.s.BrowserOffer = BrowserOffer{}
+	st, notOffered := e.startView(g.ID, map[string]any{"url": "https://shop.example/off"})
+	refused["websites_not_offered"] = map[string]any{"status": st, "answer": notOffered}
+	e.s.BrowserOffer = offer
+	// A browser connection not connected yet (asked, not approved).
+	ast, asked := e.ask(map[string]any{"browser": map[string]any{"sites": []string{"shop.example"}, "currency": "EUR"}})
+	pending, _ := asked["id"].(string)
+	if ast != 201 || pending == "" {
+		t.Fatalf("an ask: %d %v", ast, asked)
+	}
+	st, notConnected := e.startView(pending, nil)
+	refused["not_connected"] = map[string]any{"status": st, "answer": notConnected}
+	// A start URL refused for what it is, not where it is: its own words, never the off-site line.
+	for name, url := range map[string]string{"not_https": "http://shop.example/login", "an_address": "https://127.0.0.1/login"} {
+		st, a := e.startView(g.ID, map[string]any{"url": url})
+		refused["url_"+name] = map[string]any{"status": st, "answer": a}
+	}
+	if w, _ := refused["url_not_https"].(map[string]any)["answer"].(map[string]any)["words"].(string); strings.Contains(w, "isn't on this connection's sites") {
+		t.Errorf("an http page is told it's off the sites: %q", w)
+	}
+	// A connection that isn't a browser's (a vendor sign-in's, as stored).
+	api := e.connectSites("shop.example")
+	api.Request.Kind = KindVendorSignIn
+	if err := e.s.saveGrant(ctx, api); err != nil {
+		t.Fatal(err)
+	}
+	st, notBrowser := e.startView(api.ID, map[string]any{"url": "https://shop.example/api"})
+	refused["not_a_browser"] = map[string]any{"status": st, "answer": notBrowser}
+	// A browser connection whose sites can't be used safely (one from before the site checks).
+	u := e.connectSites("shop.example")
+	u.Request.Browser.Sites = []string{"co.uk"}
+	if err := e.s.saveGrant(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	st, unsafe := e.startView(u.ID, map[string]any{"url": "https://shop.example/unsafe"})
+	refused["sites_unsafe"] = map[string]any{"status": st, "answer": unsafe}
+	if notBrowser["code"] != CodeNotABrowser || unsafe["code"] != CodeSitesUnsafe {
+		t.Fatalf("not a browser: %v; unsafe sites: %v", notBrowser, unsafe)
+	}
+	for name, r := range refused {
+		a := r.(map[string]any)["answer"].(map[string]any)
+		if w, _ := a["words"].(string); a["code"] == nil || a["code"] == "" || w == "" {
+			t.Errorf("%s: no code or words a person reads: %v", name, a)
+		}
+	}
+	if busy["code"] != "browser_busy" || busy["retry_after"] == nil || paused["code"] != CodeBrowserPaused || notOffered["code"] != CodeBrowserOff || notConnected["code"] != CodeNotConnected {
+		t.Fatalf("the refusals: %v", refused)
+	}
+	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other", pending: "grt_asked", api.ID: "grt_api", u.ID: "grt_unsafe"})
 }
