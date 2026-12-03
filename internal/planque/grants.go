@@ -1496,6 +1496,10 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	if g.registering() {
 		v.Status = StatusConnecting
 	}
+	// Disconnected, with tools KIFF kept: the owner's list shows it as ending.
+	if g.Status == StatusDisconnected && len(g.KIFFKept) > 0 {
+		v.Status = StatusEnding
+	}
 	if c := g.Request.Connector; c != nil {
 		v.Provider = c.Provider
 		v.Custody = CustodyProvider
@@ -3821,14 +3825,97 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, sr signedReq
 		return
 	}
 	if g.Status == StatusDisconnected {
-		writeJSON(w, http.StatusOK, s.view(r, g))
+		// Removed already. With tools KIFF kept, this signed retry ends them.
+		if len(g.KIFFKept) > 0 {
+			if err := s.finishEnding(r.Context(), g, sr.approval.Who()); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
+		s.answerEnded(w, r, g)
 		return
 	}
 	if err := s.endGrant(r.Context(), g, "disconnected "+sr.approval.Who(), "the owner's signed disconnect"); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.view(r, g))
+	s.answerEnded(w, r, g)
+}
+
+// answerEnded is a removal's answer: the grant as it is now, or, while KIFF
+// keeps any of its tools (KIFFKept), 502 kiff_kept naming them, never 200,
+// so no app reads a partly ended connection as removed. Access has stopped
+// either way: the grant is disconnected, so planque serves no call on it.
+func (s *Server) answerEnded(w http.ResponseWriter, r *http.Request, g *Grant) {
+	if len(g.KIFFKept) == 0 {
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
+	lang := words.Pick("", r.Header.Get("Accept-Language"))
+	c := words.Connection(lang)
+	writeJSON(w, http.StatusBadGateway, map[string]any{
+		"error": "the connection is disconnected, but KIFF kept " + strings.Join(g.KIFFKept, ", ") + ": remove it again to finish",
+		"code":  "kiff_kept",
+		"kept":  g.KIFFKept,
+		"words": fmt.Sprintf(c.KIFFKeptF, c.List(keptTitles(g)), c.Remove),
+	})
+}
+
+// keptTitles are the tools KIFF kept, each by its title as the owner's Card
+// shows it, else its name.
+func keptTitles(g *Grant) []string {
+	out := make([]string, 0, len(g.KIFFKept))
+	for _, name := range g.KIFFKept {
+		title := name
+		for _, t := range append(slices.Clone(g.Tools), g.Pending...) {
+			if t.Name != name {
+				continue
+			}
+			if t.Title != "" {
+				title = t.Title
+			} else if t.ToolRequest.Title != "" {
+				title = t.ToolRequest.Title
+			}
+			break
+		}
+		out = append(out, title)
+	}
+	return out
+}
+
+// finishEnding retries, on a disconnected grant, the KIFF deletes it kept:
+// each tool KIFF now deletes (or no longer knows) comes off KIFFKept, and
+// what's left stays for the next signed retry. Only the owner's own act runs
+// it, never a sweep: there's nothing left to revoke, and nothing calls
+// through the grant meanwhile.
+func (s *Server) finishEnding(ctx context.Context, g *Grant, who string) error {
+	left, problems := s.kiffDelete(ctx, g.Tenant, g.KIFFKept)
+	g.KIFFKept = left
+	if len(left) == 0 {
+		g.event(s.now(), "removal finished "+who+": KIFF removed its tools")
+	} else {
+		g.event(s.now(), "removal tried again "+who+": "+strings.Join(problems, "; "))
+	}
+	return s.saveGrant(ctx, g)
+}
+
+// kiffDelete deletes the named tools in KIFF, and answers those it kept and
+// why. A connector key that won't open keeps them all.
+func (s *Server) kiffDelete(ctx context.Context, tenant string, names []string) (kept, problems []string) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	key, err := s.connectorKey(ctx, tenant)
+	if err != nil {
+		return slices.Clone(names), []string{"the KIFF connector key could not be opened"}
+	}
+	for _, name := range names {
+		if err := s.KIFF.Disconnect(ctx, key, name); err != nil {
+			kept = append(kept, name)
+			problems = append(problems, "KIFF kept "+name+": "+err.Error())
+		}
+	}
+	return kept, problems
 }
 
 // endGrant disconnects g as the owner's disconnect does: KIFF's tools for
@@ -3836,16 +3923,15 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, sr signedReq
 // record says so. said begins its event ("disconnected by …"); by is why it
 // ended, for the log.
 func (s *Server) endGrant(ctx context.Context, g *Grant, said, by string) error {
-	var problems []string
-	if key, err := s.connectorKey(ctx, g.Tenant); err != nil {
-		problems = append(problems, "the KIFF connector key could not be opened")
-	} else {
-		for _, t := range g.inKIFF() {
-			if err := s.KIFF.Disconnect(ctx, key, t.Name); err != nil {
-				problems = append(problems, "KIFF kept "+t.Name+": "+err.Error())
-			}
-		}
+	names := make([]string, 0, len(g.inKIFF()))
+	for _, t := range g.inKIFF() {
+		names = append(names, t.Name)
 	}
+	// What KIFF keeps is kept on the grant (KIFFKept): it's disconnected all
+	// the same, so nothing calls through it, and the owner's list shows it as
+	// ending until a signed retry ends the rest (finishEnding).
+	kept, problems := s.kiffDelete(ctx, g.Tenant, names)
+	g.KIFFKept = kept
 	problems = append(problems, s.revoke(ctx, g)...)
 	from := g.Status
 	g.Status, g.Transport, g.Transports, g.Connected, g.Declared = StatusDisconnected, "", nil, nil, false

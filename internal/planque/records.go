@@ -300,6 +300,10 @@ const (
 	StatusListed       = "listed"
 	StatusFailed       = "failed"       // see Reason
 	StatusDisconnected = "disconnected" // token deleted, tools removed
+	// StatusEnding is a disconnected grant whose tools KIFF kept (KIFFKept),
+	// as the owner's list reads it: a view only, never stored, so every check
+	// that refuses a disconnected grant refuses it.
+	StatusEnding = "ending"
 	// StatusNeedsReconnect: a connected grant whose sign-in the vendor
 	// ended (it refused the refresh). Its tools stay in KIFF and its calls
 	// are refused, saying so, until the owner signs in again (Reconnect).
@@ -317,6 +321,11 @@ type Grant struct {
 	// would get KIFF's "Unknown tool". Cleared once the last tool and the profile
 	// are in KIFF, or by a failure.
 	Registering bool `json:"registering,omitempty"`
+	// KIFFKept is the tools KIFF kept when the connection was removed
+	// (endGrant): the grant is disconnected, so nothing calls through it, but
+	// KIFF still lists them. The owner's list shows it as ending, and only the
+	// owner's signed retry (disconnect) or the next unpair ends what's left.
+	KIFFKept []string `json:"kiff_kept,omitempty"`
 	// RegisterBy is when a registration under way (Registering) must have
 	// finished: past it, planque was cut off mid-way (its run timed out or
 	// stopped), and the sweep, or the grant's next read, undoes what was
