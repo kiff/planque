@@ -13,6 +13,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/stepkey"
+	"github.com/kiff/planque/internal/store"
 )
 
 // The hand-over's tools are offered only while ChromeHand is on, and only with
@@ -51,6 +52,7 @@ func handRig(t *testing.T) (*chromeRig, *Grant, string) {
 	t.Helper()
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	g := c.grant(t)
 	c.answer = func(step map[string]any) (bool, map[string]any, string) {
 		return true, shopPage("rd_1", nil), ""
@@ -232,6 +234,7 @@ func TestAHandOverLandsOnAPageWhoseReadChangedButNotOnAnotherElement(t *testing.
 func TestAHandOverRefusedForItsReadSaysTheReadToNameAndTheOpenToolTheTafHas(t *testing.T) {
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	// One taf, one Chrome: its open and act on one connection, its hand-over on another, sharing their reads.
 	opens := c.grantAs(t, "agt_wiki", browseOpen, browseAct)
 	hands := c.grantAs(t, "agt_wiki", browseHand, browseHandResult)
@@ -317,5 +320,50 @@ func TestADoneWithTheCheckoutsFactsOnlySaysSo(t *testing.T) {
 	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
 	if sc["state"] != handDone || sc["checkout_only"] != true || !strings.Contains(out, "only its checkout's facts came back") {
 		t.Fatalf("the answer read: %s\n%v", out, sc)
+	}
+}
+
+// chromeVersion sets the rig's paired Chrome's extension version, as it paired.
+func (c *chromeRig) chromeVersion(t *testing.T, v string) {
+	t.Helper()
+	ctx := context.Background()
+	var ch Chrome
+	it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.Version = v
+	if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK}, ch, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Invariant: a Chrome before 0.2.31 is never handed a step on a page that takes a payment: nothing is sent, and the taf is told to have the extension updated
+func TestAnOlderChromeIsNeverHandedAPayingPage(t *testing.T) {
+	c, g, read := handRig(t)
+	c.chromeVersion(t, "0.2.30")
+	out, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	if code(sc) != codeExtensionUpdate || !strings.Contains(out, "update the tafs extension") {
+		t.Fatalf("an older Chrome on a paying page: %s", out)
+	}
+	if slices.Contains(c.ops(), "hand") {
+		t.Fatalf("a hand step reached the older Chrome: %v", c.ops())
+	}
+}
+
+// Invariant: a Done on a page that takes a payment that came with its text (from a Chrome before 0.2.31) is cut to the checkout's facts by planque itself
+func TestADoneWithAPayingPagesTextIsCutToItsFactsByPlanque(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	paying := map[string]any{"read_id": "rd_2", "url": "https://shop.example/pay", "title": "Pay", "text": "Card expires 12/29, security code 123",
+		"fields": []any{map[string]any{"ref": "f1", "label": "Card number", "kind": "card"}}, "controls": []any{}}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, paying); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+	if strings.Contains(out, "12/29") || strings.Contains(out, "security code 123") || sc["checkout_only"] != true {
+		t.Fatalf("the paying page's text reached the taf: %s", out)
 	}
 }

@@ -121,9 +121,13 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	}
 	// A step handed to the person is theirs until they answer: nothing else of this grant's reaches their Chrome meanwhile,
 	// whatever the extension's version (one before 0.2.31 doesn't refuse it itself). A new hand-over and its result still go.
-	if tool.Tool != browseHand && tool.Tool != browseHandResult && s.handOpenOn(ctx, g.ID) {
-		s.noteChromeRefusal(ctx, g, tool.Tool, "hand_open", a.URL)
-		return OpNotSent, browserRefusal("hand_open", chromeWhy["hand_open"], false)
+	if tool.Tool != browseHand && tool.Tool != browseHandResult {
+		if open, err := s.handOpenOn(ctx, g.ID); err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read whether a step is handed to the person", false)
+		} else if open {
+			s.noteChromeRefusal(ctx, g, tool.Tool, "hand_open", a.URL)
+			return OpNotSent, browserRefusal("hand_open", chromeWhy["hand_open"], false)
+		}
 	}
 	if code, why := chromeURLRead(g, a.URL, latest); code != "" {
 		s.noteChromeRefusal(ctx, g, tool.Tool, code, a.URL)
@@ -549,6 +553,7 @@ var chromeWhy = map[string]string{
 	"disabled":              "that control is turned off on the page",
 	"no_page":               "the run's tab is gone: closed, or given back to the person",
 	"no_back":               "the tab has no earlier page of this run's to go back to",
+	codeExtensionUpdate:     "update the tafs extension to hand this checkout over: the owner's Chrome runs a version before 0.2.31, which would send back what the person types on a page that takes a payment. Nothing was handed over",
 	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
 	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.

@@ -16,6 +16,7 @@ func navRig(t *testing.T) (*chromeRig, *Grant) {
 	t.Helper()
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	g := c.grant(t)
 	// No control places an order: a page with one is a checkout, where a taf follows no link.
 	searchOnly := []any{map[string]any{"ref": "c1", "label": "Search"}}
