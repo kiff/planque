@@ -43,7 +43,7 @@ const (
 	paidNotForgotWords  = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
 	paidStillThereWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
 	uncheckedDoneWords  = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
-	wipedDoneWords      = "Done. This connection's sign-ins were deleted while the view was open, so nothing from it was kept: connect again and sign in if a taf needs it."
+	wipedDoneWords      = "Done. This connection's saved sign-in was deleted while the view was open, so nothing from this view was kept: sign in again if a taf needs it."
 	whyNotForgotEnded   = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
 	whyStillThereEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
 )
