@@ -18,6 +18,8 @@ import (
 // test can say nothing was sent.
 type Browser struct {
 	mu sync.Mutex
+	// LineItem, when set, names the checkout's one line instead of "Blue pen".
+	LineItem string
 	// Down: the worker can't be reached; Start fails.
 	Down bool
 	// LookDown: a session's page can't be read (Look fails).
@@ -142,6 +144,9 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 		return p, true
 	}
 	lines := []browser.Line{{Item: "Blue pen", Quantity: 2, Price: "1.25"}}
+	if b.LineItem != "" {
+		lines[0].Item = b.LineItem
+	}
 	switch u {
 	case ShopItem:
 		return browser.Page{URL: u, Title: "Blue pen", Text: "Blue pen. 1.25 EUR each. In stock.",

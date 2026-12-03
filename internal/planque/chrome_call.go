@@ -287,7 +287,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 				return OpNotSent, treeFailed(err, true)
 			}
 		}
-		v := map[string]any{"site": site, "url": page.URL, "title": page.Title, "read": browser.Read(page), "text": browser.Mask(page, maxReadText).Text}
+		v := map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "read": browser.Read(page), "text": browser.Mask(page, maxReadText).Text}
 		if more {
 			v["more"], v["next_offset"] = true, next
 		}
