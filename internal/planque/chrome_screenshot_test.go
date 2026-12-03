@@ -52,7 +52,7 @@ func TestAnActsImageIsKeptOnceAndReadByTheOwner(t *testing.T) {
 	c.phone.Now = func() time.Time { tick++; return now.Add(time.Duration(tick) * time.Second) }
 	send := func(id, op string) {
 		t.Helper()
-		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: g.ID, Sites: []string{"shop.example"}, Op: op}); err != nil {
+		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: g.ID, Sites: []string{"shop.example"}, Op: op}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestAKeptImageIsSealedToItsAccountAndStepAndExpires(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	c.s.Now = func() time.Time { return now }
-	if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: "stp_seal", ChromeID: c.r.chrome, Run: "run_seal", Grant: "grt_x", Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+	if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: "stp_seal", ChromeID: c.r.chrome, Run: "run_seal", Grant: "grt_x", Sites: []string{"shop.example"}, Op: "act"}); err != nil {
 		t.Fatal(err)
 	}
 	img := webp(640, 10<<10)
@@ -243,7 +243,7 @@ func TestImagesGoWithTheirChromeAndTheirConnection(t *testing.T) {
 	c.phone.Now = func() time.Time { tick++; return now.Add(time.Duration(tick) * time.Second) }
 	keep := func(id, grant string) {
 		t.Helper()
-		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: grant, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: grant, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
 			t.Fatal(err)
 		}
 		img := webp(800, 20<<10)
@@ -302,7 +302,7 @@ func TestAnOperationsImagesAreListedForItsActivityRow(t *testing.T) {
 	keep := func(op string, n int) string {
 		t.Helper()
 		id := chromeStepID(op, n)
-		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: id, ChromeID: c.r.chrome, Run: op, Grant: g.ID, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: id, ChromeID: c.r.chrome, Run: op, Grant: g.ID, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(img)
@@ -426,7 +426,7 @@ func TestAnEndedChromesImagesAreUnreadAtOnceAndACleanupThatFailsFinishesAtTheSwe
 	c.phone.Now = func() time.Time { tick++; return now.Add(time.Duration(tick) * time.Second) }
 	keep := func(id, grant string) {
 		t.Helper()
-		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: id, ChromeID: c.r.chrome, Run: strings.Split(id, ".")[0], Grant: grant, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: id, ChromeID: c.r.chrome, Run: strings.Split(id, ".")[0], Grant: grant, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
 			t.Fatal(err)
 		}
 		img := webp(800, 20<<10)
@@ -526,7 +526,7 @@ func TestADisconnectWhoseImagesCantBeDeletedSaysSoAndNothingReadsThem(t *testing
 	c.s.Now = func() time.Time { return now }
 	c.phone.Now = func() time.Time { tick++; return now.Add(time.Duration(tick) * time.Second) }
 	g := c.grant(t, browseOpen, browseAct)
-	if err := c.s.sendChromeStep(ctx, tenant, chromeStep{ID: "stp_d", ChromeID: c.r.chrome, Run: "op_d", Grant: g.ID, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+	if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: "stp_d", ChromeID: c.r.chrome, Run: "op_d", Grant: g.ID, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
 		t.Fatal(err)
 	}
 	img := webp(800, 20<<10)

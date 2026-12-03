@@ -140,7 +140,9 @@ func init() {
 		NotConnected:        "未連接",
 		Disconnected:        "已中斷連線",
 		ChromeSitesF:        "%[1]s 可以使用這些網站，在您自己的 Chrome「%[3]s」中，於它自己的分頁群組裡，您可以查看、暫停或停止：%[2]s。沒有其他網站，也絕不碰您的其他分頁。\n\n%[1]s 可以：\n",
-		ChromeTail:          "\n它使用該 Chrome 中已有的登入，絕不會看到密碼、卡號、驗證碼或 Cookie。它不截圖。每個步驟只會附上 KIFF 針對該次呼叫核發的許可。中斷連線，或解除該 Chrome 的配對，會立即停止它。",
+		ChromeTailF:         "\n它使用該 Chrome 中已有的登入，絕不會看到密碼、卡號、驗證碼或 Cookie。%s每個步驟只會附上 KIFF 針對該次呼叫核發的許可。中斷連線，或解除該 Chrome 的配對，會立即停止它。",
+		ChromeNoShots:       "它不截圖。",
+		ChromeShots:         "每個執行動作的步驟，它都會在動作前一刻拍下一張該頁面的螢幕截圖，並隱藏密碼、卡片和代碼欄位；在銀行、付款或其他敏感網站上從不拍攝。KIFF 會保存 30 天，在 taf 的活動中於該步驟下顯示，且絕不傳給 AI。",
 	}
 	connections["zh"] = Connections{
 		SignInAgain:      "重新登入",

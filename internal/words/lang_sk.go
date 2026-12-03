@@ -140,7 +140,9 @@ func init() {
 		NotConnected:        "Nepripojené",
 		Disconnected:        "Odpojené",
 		ChromeSitesF:        "%[1]s smie používať tieto weby, vo vašom vlastnom Chrome „%[3]s“, vo vlastnej skupine kariet, ktorú môžete vidieť, pozastaviť alebo zastaviť: %[2]s. Žiadny iný web a nikdy vaše ostatné karty.\n\n%[1]s smie:\n",
-		ChromeTail:          "\nPracuje s prihláseniami, ktoré v tom Chrome už sú, a nikdy nevidí heslo, číslo karty, kód ani cookie. Nerobí snímky obrazovky. Každý krok sa posiela len s povolením KIFF pre práve to volanie. Odpojenie alebo zrušenie spárovania toho Chrome ho okamžite zastaví.",
+		ChromeTailF:         "\nPracuje s prihláseniami, ktoré v tom Chrome už sú, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok sa posiela len s povolením KIFF pre práve to volanie. Odpojenie alebo zrušenie spárovania toho Chrome ho okamžite zastaví.",
+		ChromeNoShots:       "Nerobí snímky obrazovky.",
+		ChromeShots:         "Pri každom kroku, ktorý niečo robí, urobí tesne pred ním jeden snímok obrazovky stránky so skrytými poľami hesla, karty a kódu, a nikdy na webe banky, platieb ani inom citlivom webe. KIFF ho uchováva 30 dní, ukazuje ho pod tým krokom v Aktivite tafu a nikdy ho neposiela AI.",
 	}
 	connections["sk"] = Connections{
 		SignInAgain:      "Prihlásiť sa znova",

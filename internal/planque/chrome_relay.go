@@ -413,6 +413,9 @@ func (s *Server) relayClose(ctx context.Context, connID string, code int, reason
 
 // chromeStep is one signed step, as the extension checks it.
 type chromeStep struct {
+	// Shots is planque's own (chromeSession.shots), never sent or signed:
+	// whether this step's act may be pictured (allowChromeShot).
+	Shots    bool     `json:"-"`
 	ID       string   `json:"id"`
 	Nonce    string   `json:"nonce"`
 	Exp      int64    `json:"exp"` // ms since the epoch, at most 30 s ahead

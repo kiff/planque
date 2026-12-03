@@ -140,7 +140,9 @@ func init() {
 		NotConnected:        "Ühendamata",
 		Disconnected:        "Lahti ühendatud",
 		ChromeSitesF:        "%[1]s tohib kasutada neid lehti, sinu enda Chrome'is „%[3]s“, oma vahekaardirühmas, mida saad näha, pausile panna või peatada: %[2]s. Ühtegi teist lehte ega kunagi sinu teisi vahekaarte.\n\n%[1]s tohib:\n",
-		ChromeTail:          "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Ekraanipilte ta ei tee. Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
+		ChromeTailF:         "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. %s Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
+		ChromeNoShots:       "Ekraanipilte ta ei tee.",
+		ChromeShots:         "Iga tegutseva sammu eel teeb see lehest ühe ekraanipildi, parooli-, kaardi- ja koodiväljad peidetud, ning mitte kunagi panga-, makse- ega muul tundlikul saidil. KIFF hoiab seda 30 päeva, näitab seda tafi tegevuses selle sammu all ega saada seda kunagi tehisintellektile.",
 	}
 	connections["et"] = Connections{
 		SignInAgain:      "Logi uuesti sisse",
