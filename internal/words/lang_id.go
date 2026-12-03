@@ -147,7 +147,7 @@ func init() {
 		Remove:           "Hapus akses",
 		RemoveUnfinished: "Hapus koneksi yang belum selesai",
 		UseAnotherChrome: "Gunakan Chrome lain",
-		Ending:           "Akses dihentikan. Penghapusan belum selesai.", KIFFKeptF: "Akses sudah dihentikan, tetapi KIFF belum bisa menghapus %[1]s. Ketuk «%[2]s» lagi untuk menyelesaikan.", ListSep: ", ",
+		Ending:           "Akses dihentikan. Penghapusan belum selesai.", KIFFKeptF: "Akses sudah dihentikan, tetapi KIFF belum bisa menghapus %[1]s. Ketuk “%[2]s” lagi untuk menyelesaikan.", ListSep: ", ",
 		StopsF:           "%s akan berhenti memakai %s.",
 		NothingStops:     "Tidak ada taf yang memakainya, jadi tidak ada yang berhenti.",
 		WorkingLastF:     "Berfungsi · terakhir dipakai %s",

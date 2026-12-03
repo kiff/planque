@@ -147,7 +147,7 @@ func init() {
 		Remove:           "접근 권한 삭제",
 		RemoveUnfinished: "미완료 연결 삭제",
 		UseAnotherChrome: "다른 Chrome 사용",
-		Ending:           "접근이 중지되었습니다. 삭제가 완료되지 않았습니다.", KIFFKeptF: "접근은 중지되었지만 KIFF가 아직 %[1]s을(를) 삭제하지 못했습니다. 완료하려면 '%[2]s'을(를) 다시 탭하세요.", ListSep: ", ",
+		Ending:           "접근이 중지되었습니다. 삭제가 완료되지 않았습니다.", KIFFKeptF: "접근은 중지되었지만 KIFF가 아직 %[1]s을(를) 삭제하지 못했습니다. 완료하려면 “%[2]s”을(를) 다시 탭하세요.", ListSep: ", ",
 		StopsF:           "%s이(가) %s을(를) 더 이상 쓰지 않습니다.",
 		NothingStops:     "이를 쓰는 taf가 없으므로 멈추는 것은 없습니다.",
 		WorkingLastF:     "작동 중 · 마지막 사용 %s",
