@@ -730,7 +730,7 @@ func TestBrowserSignInIsSealedAndDeletedOnDisconnect(t *testing.T) {
 	if st != 200 || out["status"] != StatusDisconnected || !strings.Contains(mustJSONString(out["events"]), "sign-ins and screenshots deleted") {
 		t.Fatalf("disconnect: %d %v", st, out)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Error("the sign-in stayed")
 	}
 	if len(e.ev.Refs(tenant, g.ID)) != 0 {

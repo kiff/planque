@@ -43,6 +43,7 @@ const (
 	paidNotForgotWords  = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
 	paidStillThereWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
 	uncheckedDoneWords  = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
+	wipedDoneWords      = "Done. This connection's sign-ins were deleted while the view was open, so nothing from it was kept: connect again and sign in if a taf needs it."
 	whyNotForgotEnded   = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
 	whyStillThereEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
 )
@@ -191,7 +192,7 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 // whyViewEnded answers a view ended by ownerViewPays: the words say what
 // was and wasn't done.
 func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
-	if _, ok, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil || ok {
+	if held, err := s.holdsBrowserState(ctx, g); err != nil || held {
 		// Still there: "won't start with it" only when the mark holds the next session.
 		if _, marked, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err == nil && marked {
 			return whyNotForgotEnded
@@ -210,7 +211,7 @@ func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
 func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) (forgot, held bool) {
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		if _, _, err = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err == nil {
+		if err = s.wipeBrowserState(ctx, g); err == nil {
 			s.log().InfoContext(ctx, "browser sign-ins forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site))
 			return true, false
 		}
@@ -244,7 +245,7 @@ func (s *Server) forgetPending(ctx context.Context, g *Grant) error {
 	if !ok {
 		return nil
 	}
-	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
+	if err := s.wipeBrowserState(ctx, g); err != nil {
 		s.log().WarnContext(ctx, "browser sign-ins still not forgotten: no session starts", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return errSignInsNotForgotten
 	}

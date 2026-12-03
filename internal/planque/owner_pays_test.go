@@ -61,7 +61,7 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 		t.Fatalf("a frame of the checkout: %d %s", st, raw)
 	}
 	// The first payment page deleted the grant's sealed sign-ins.
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("the sealed sign-in outlived the payment page")
 	}
 	// The taf waits: its calls are refused while the owner has the view.
@@ -97,7 +97,7 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	if st != 200 || !strings.Contains(string(raw), "forgot the site's sign-in") {
 		t.Fatalf("done: %d %s", st, raw)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("Done sealed the shop's session after a payment page")
 	}
 	// The taf's next session starts signed out, and the net is back: its
@@ -145,7 +145,7 @@ func TestAPaymentPageFirstSeenAtDoneForgetsTheSignInsThere(t *testing.T) {
 	if st != 200 || !strings.Contains(string(raw), "forgot the site's sign-in") {
 		t.Fatalf("done: %d %s", st, raw)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("Done kept the sealed sign-in after a payment page it was the first to see")
 	}
 	if n := strings.Count(logs.String(), "browser sign-ins forgotten after a payment page"); n != 1 {
@@ -170,13 +170,13 @@ func TestAnOwnersViewThatPaidKeepsNothingWhenReplaced(t *testing.T) {
 	if st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopItem}); st != 200 {
 		t.Fatalf("another view: %d %v", st, out)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("the sealed sign-in outlived the payment page")
 	}
 	if st, _, _ := e.view("POST", viewURL+"/done", nil); st != 404 {
 		t.Fatalf("the replaced view's Done: %d", st)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("something was sealed")
 	}
 }
@@ -270,7 +270,7 @@ func TestAnOwnersViewWhosePaymentCantBeRecordedEnds(t *testing.T) {
 	if st, _, _ := e.view("POST", viewURL+"/done", nil); st != 404 {
 		t.Fatalf("Done after the view ended: %d", st)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Fatal("the shop's session was kept")
 	}
 	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
@@ -343,8 +343,21 @@ func TestACardNumberInAURLIsNeverSent(t *testing.T) {
 	}
 }
 
-// stateDeleteFailKV refuses to delete a grant's sealed sign-ins.
+// isWipe is the write that deletes a grant's sealed sign-ins: the empty
+// record wipeBrowserState puts over them.
+func isWipe(it store.Item) bool {
+	return strings.HasPrefix(it.SK, "BROWSER#") && !strings.Contains(string(it.Doc), `"sealed":"`)
+}
+
+// stateDeleteFailKV refuses to delete or wipe a grant's sealed sign-ins.
 type stateDeleteFailKV struct{ store.KV }
+
+func (k stateDeleteFailKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if isWipe(it) {
+		return errors.New("synthetic delete failure")
+	}
+	return k.KV.Put(ctx, it, c)
+}
 
 func (k stateDeleteFailKV) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
 	if strings.HasPrefix(sk, "BROWSER#") { // the sealed sign-ins (skBrowserState), not BROWSER_SIGNIN#
@@ -398,11 +411,19 @@ func TestAReplacedViewsMarkLeavesTheNewViewOpen(t *testing.T) {
 	}
 }
 
-// flakyStateDeleteKV refuses to delete a grant's sealed sign-ins the first
+// flakyStateDeleteKV refuses to delete or wipe a grant's sealed sign-ins the first
 // fails times, then deletes them.
 type flakyStateDeleteKV struct {
 	store.KV
 	fails *int
+}
+
+func (k flakyStateDeleteKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if isWipe(it) && *k.fails > 0 {
+		*k.fails--
+		return errors.New("synthetic delete failure")
+	}
+	return k.KV.Put(ctx, it, c)
 }
 
 func (k flakyStateDeleteKV) Delete(ctx context.Context, pk, sk string) (store.Item, bool, error) {
@@ -444,7 +465,7 @@ func TestSignInsAPaymentPageCouldntDeleteNeverStartASession(t *testing.T) {
 	}
 }
 
-// failForgetKV refuses to delete a grant's sealed sign-ins and to write the
+// failForgetKV refuses to delete or wipe a grant's sealed sign-ins and to write the
 // mark that would hold its next session.
 type failForgetKV struct{ store.KV }
 
@@ -456,6 +477,9 @@ func (k failForgetKV) Delete(ctx context.Context, pk, sk string) (store.Item, bo
 }
 
 func (k failForgetKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if isWipe(it) {
+		return errors.New("synthetic delete failure")
+	}
 	if strings.HasPrefix(it.SK, "BROWSER_FORGET#") {
 		return errors.New("synthetic write failure")
 	}
