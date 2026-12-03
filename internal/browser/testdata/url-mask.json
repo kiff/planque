@@ -1,5 +1,5 @@
 {
-  "about": "A link's or a page's address as the taf may read it: planque's browser.MaskURL and the extension's TafsMask.maskURL answer each case the same. Credential parameters are masked by name (exact names, and credential words anywhere in a name, compared after percent-decoding) in the query and in a fragment that holds parameters; pairs split on & and on ;; every other pair is kept as written, in its order; a name that doesn't decode is masked; a fragment with a token is dropped; user info is removed; an address that isn't https is \"\". Written by hand; planque keeps a byte-for-byte copy (internal/browser/testdata/url-mask.json).",
+  "about": "A link's or a page's address as the taf may read it: planque's browser.MaskURL and the extension's TafsMask.maskURL answer each case the same, the address written as a browser writes it (an ASCII host in lower case, an empty path as /, dot segments resolved). A host that isn't ASCII is masked the same but written differently (the browser's punycode, planque's percent-encoding), so no case here has one. Credential parameters are masked by name (exact names, and credential words anywhere in a name, compared after percent-decoding) in the query and in a fragment that holds parameters; pairs split on & and on ;; every other pair is kept as written, in its order; a name that doesn't decode is masked; a fragment with a token is dropped; user info is removed; an address that isn't https is \"\". Written by hand; planque keeps a byte-for-byte copy (internal/browser/testdata/url-mask.json).",
   "cases": [
     {"name": "a token among other parameters", "in": "https://shop.example/p/1?q=tv&token=SECRET", "out": "https://shop.example/p/1?q=tv&token=%5Bmasked%5D"},
     {"name": "the order as written", "in": "https://shop.example/p/1?token=SECRET&q=tv", "out": "https://shop.example/p/1?token=%5Bmasked%5D&q=tv"},
@@ -18,6 +18,11 @@
     {"name": "a plain fragment is kept", "in": "https://shop.example/p#reviews", "out": "https://shop.example/p#reviews"},
     {"name": "user info is removed", "in": "https://u:p@shop.example/p/1?token=abc123&q=tv#access_token=zz", "out": "https://shop.example/p/1?token=%5Bmasked%5D&q=tv"},
     {"name": "nothing to mask", "in": "https://shop.example/p/1?q=tv&page=2", "out": "https://shop.example/p/1?q=tv&page=2"},
+    {"name": "an empty path is written /", "in": "https://shop.example?token=SECRET", "out": "https://shop.example/?token=%5Bmasked%5D"},
+    {"name": "no path and no query", "in": "https://shop.example", "out": "https://shop.example/"},
+    {"name": "a host in upper case", "in": "https://SHOP.Example/P?q=1", "out": "https://shop.example/P?q=1"},
+    {"name": "dot segments are resolved", "in": "https://shop.example/a/../b/./c?token=1", "out": "https://shop.example/b/c?token=%5Bmasked%5D"},
+    {"name": "dot segments written %2e", "in": "https://shop.example/a/%2e%2e/b?q=1", "out": "https://shop.example/b?q=1"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]

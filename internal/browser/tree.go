@@ -169,7 +169,8 @@ var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|co
 // parameters (`#/reset?key=…`, `#state=…`), and a fragment carrying a token
 // dropped; "" when it isn't https. The extension's maskURL answers the same,
 // case for case (testdata/url-mask.json, a copy of kiff/tafs's
-// vectors/url-mask.json).
+// vectors/url-mask.json), but for a host that isn't ASCII, which the
+// browser writes in punycode: masked the same, written differently.
 func MaskURL(raw string) string {
 	base, frag, hasFrag := strings.Cut(raw, "#")
 	u, err := url.Parse(base)
@@ -177,6 +178,20 @@ func MaskURL(raw string) string {
 		return ""
 	}
 	u.User = nil
+	// The address written as a browser writes it (WHATWG URL), so the two masks answer the same address: an ASCII host
+	// in lower case, an empty path as "/", and dot segments (also written %2e) resolved. A host that isn't ASCII is
+	// written as net/url writes it; the browser's punycode needs a library planque doesn't take.
+	if isASCII(u.Host) {
+		u.Host = strings.ToLower(u.Host)
+	}
+	if u.Opaque == "" {
+		if u.Path == "" {
+			u.Path, u.RawPath = "/", ""
+		} else if strings.Contains(u.Path, "/.") {
+			r := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}).ResolveReference(&url.URL{Path: u.Path})
+			u.Path, u.RawPath = r.Path, r.RawPath
+		}
+	}
 	if u.RawQuery != "" {
 		u.RawQuery = maskQuery(u.RawQuery)
 	}
@@ -194,6 +209,15 @@ func MaskURL(raw string) string {
 		out += "#" + frag
 	}
 	return out
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // maskQuery is a raw query with each credential parameter's value masked,
