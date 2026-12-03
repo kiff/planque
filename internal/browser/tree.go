@@ -227,7 +227,7 @@ var (
 	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
 	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	pathOneTime  = regexp.MustCompile(`(?i)(reset|magic|verify|confirm|activate|invite|token|login|password)`)
-	pathRun      = regexp.MustCompile(`[A-Za-z0-9]{20,}`)
+	pathWord     = regexp.MustCompile(`^(?:[A-Z]?[a-z]*|[0-9]+|[A-Z]+|[0-9]+[A-Za-z]{1,3}|[A-Z]{1,4}[0-9]{1,4})$`)
 	pathExt      = regexp.MustCompile(`^(.+)\.[A-Za-z0-9]{1,5}$`)
 	pathDigit    = regexp.MustCompile(`[0-9]`)
 	pathUpper    = regexp.MustCompile(`[A-Z]`)
@@ -270,9 +270,9 @@ func pathKey(seg, prev string) bool {
 		return true
 	case pathUUID.MatchString(seg) || !pathDigit.MatchString(seg):
 		return false
-	// A long base64url run with both cases, unbroken for 20 or more: a title-case slug (Blue-Pen-Set-12-Pack) has
-	// none that long.
-	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg) && pathRun.MatchString(seg):
+	// Long base64url with both cases, unless it's a slug: every part between - and _ shaped as a word (Blue, 12, QLED,
+	// 4K, PS5). A random key's parts mix cases and digits.
+	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg) && !slug(seg):
 		return true
 	}
 	return pathOneTime.MatchString(prev) && pathShortKey.MatchString(seg)
@@ -305,6 +305,16 @@ func dotSegments(raw string) string {
 		}
 	}
 	return "/" + strings.Join(out, "/")
+}
+
+// slug says every part of a segment, between - and _, is shaped as a word.
+func slug(seg string) bool {
+	for _, part := range strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' }) {
+		if !pathWord.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func isASCII(s string) bool {

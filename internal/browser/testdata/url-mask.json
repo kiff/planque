@@ -46,6 +46,8 @@
     {"name": "a Google Docs id is masked, as anyone with the link may open it", "in": "https://docs.example/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit", "out": "https://docs.example/document/d/%5Bmasked%5D/edit"},
     {"name": "a commit hash is masked, being long hex", "in": "https://code.example/org/repo/commit/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "out": "https://code.example/org/repo/commit/%5Bmasked%5D"},
     {"name": "a Notion page id is masked, with its title", "in": "https://notes.example/Plans-0123456789abcdef0123456789abcdef", "out": "https://notes.example/%5Bmasked%5D"},
+    {"name": "a random key with - in it", "in": "https://files.example/d/Zk3mQ9xL-p2Rt7Vw8-Yb4Nc6Hd-Qa1Ws2Ed3Rf", "out": "https://files.example/d/%5Bmasked%5D"},
+    {"name": "a slug with units and model names stays", "in": "https://shop.example/p/Samsung-55-Inch-QLED-4K-Smart-TV-2024", "out": "https://shop.example/p/Samsung-55-Inch-QLED-4K-Smart-TV-2024"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]
