@@ -474,6 +474,21 @@ func browserStateBinding(g *Grant) map[string]string {
 
 type browserStateRecord struct {
 	Sealed []byte `json:"sealed"`
+	// WipedAt is the version of the latest wipe (wipeBrowserState) in this
+	// record's history: written by the wipe and carried by every seal after
+	// it, so a seal over it doesn't hide it from the owner's view
+	// (keepViewState), whose session may have opened before it.
+	WipedAt int64 `json:"wiped_at,omitempty"`
+}
+
+// lastWipe is the version of the latest wipe a record at version ver
+// carries: its WipedAt, or ver itself for an empty record a wipe wrote
+// before WipedAt was kept.
+func (r browserStateRecord) lastWipe(ver int64) int64 {
+	if r.WipedAt == 0 && len(r.Sealed) == 0 {
+		return ver
+	}
+	return r.WipedAt
 }
 
 // openBrowserState is the grant's storage state, or nil when none is
@@ -535,7 +550,7 @@ func (s *Server) wipeBrowserState(ctx context.Context, g *Grant) error {
 		} else if ok {
 			it.Ver, cond = cur.Ver+1, store.Cond{Ver: &cur.Ver}
 		}
-		if err = putDoc(ctx, s.KV, it, browserStateRecord{}, cond); !errors.Is(err, store.ErrCondition) {
+		if err = putDoc(ctx, s.KV, it, browserStateRecord{WipedAt: it.Ver}, cond); !errors.Is(err, store.ErrCondition) {
 			return err
 		}
 	}
@@ -577,16 +592,29 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}
 	cond := store.Cond{}
+	rec := browserStateRecord{Sealed: sealed}
+	// The record it replaces, read for the wipe it carries on (WipedAt);
+	// the write is still held to the version, so a change after this read
+	// fails it.
+	var cur browserStateRecord
+	got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
+	if gerr != nil && !errors.Is(gerr, errNotFound) {
+		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), slog.String("err", gerr.Error()))
+		return
+	}
+	if gerr == nil {
+		rec.WipedAt = cur.lastWipe(got.Ver)
+	}
 	if from != nil {
 		if *from == 0 {
 			cond = store.Cond{NotExists: true}
 		} else {
 			it.Ver, cond = *from+1, store.Cond{Ver: from}
 		}
-	} else if cur, ok, err := s.KV.Get(ctx, it.PK, it.SK); err == nil && ok {
-		it.Ver = cur.Ver + 1
+	} else if gerr == nil {
+		it.Ver = got.Ver + 1
 	}
-	if err := putDoc(ctx, s.KV, it, browserStateRecord{Sealed: sealed}, cond); errors.Is(err, store.ErrCondition) {
+	if err := putDoc(ctx, s.KV, it, rec, cond); errors.Is(err, store.ErrCondition) {
 		s.log().InfoContext(ctx, "browser state not kept: a newer one was sealed meanwhile", slog.String("grant", g.ID))
 	} else if err != nil {
 		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
@@ -616,7 +644,7 @@ func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from
 		var cur browserStateRecord
 		got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
 		switch {
-		case gerr == nil && len(cur.Sealed) == 0 && got.Ver > from:
+		case gerr == nil && cur.lastWipe(got.Ver) > from:
 			s.log().InfoContext(ctx, "browser state not kept: the grant's sign-ins were deleted while the view was open", slog.String("grant", g.ID))
 			return false, nil
 		case gerr == nil:
@@ -624,7 +652,11 @@ func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from
 		case !errors.Is(gerr, errNotFound):
 			return false, gerr
 		}
-		if err = putDoc(ctx, s.KV, it, browserStateRecord{Sealed: sealed}, cond); err == nil {
+		rec := browserStateRecord{Sealed: sealed}
+		if gerr == nil {
+			rec.WipedAt = cur.lastWipe(got.Ver)
+		}
+		if err = putDoc(ctx, s.KV, it, rec, cond); err == nil {
 			return true, nil
 		} else if !errors.Is(err, store.ErrCondition) {
 			return false, err

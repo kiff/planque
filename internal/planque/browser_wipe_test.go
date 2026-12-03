@@ -137,3 +137,40 @@ func TestTheOwnersViewSealsOverACallsNewerSignIn(t *testing.T) {
 		t.Fatalf("the view's sign-in isn't the newest: v%d %s (%v)", ver, state, err)
 	}
 }
+
+// A wipe while the owner's view is open, then a sign-in sealed over it by a
+// session that started after the wipe: the wipe still counts for the view,
+// whose session opened before it, so its Done seals nothing (wiped_at).
+func TestASealOverAWipeDoesntHideItFromTheOwnersView(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 200 {
+		t.Fatalf("start: %d %v", st, out)
+	}
+	viewURL := out["view"].(string)
+	for _, in := range []map[string]any{{"kind": "type", "text": "hunter2"}, {"kind": "key", "key": "Enter"}} {
+		if st, _, raw := e.view("POST", viewURL+"/input", in); st != 200 {
+			t.Fatalf("input: %d %s", st, raw)
+		}
+	}
+	if err := e.s.wipeBrowserState(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	_, ver, err := e.s.openBrowserState(ctx, g)
+	if err != nil || ver == 0 {
+		t.Fatalf("the wipe: v%d (%v)", ver, err)
+	}
+	e.s.keepBrowserState(ctx, g, []byte(`{"cookies":[{"name":"after"}]}`), &ver)
+	if held, _ := e.s.holdsBrowserState(ctx, g); !held {
+		t.Fatal("the later session's sign-in wasn't sealed")
+	}
+	if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || !strings.Contains(string(raw), "nothing from it was kept") {
+		t.Fatalf("done: %d %s", st, raw)
+	}
+	state, _, err := e.s.openBrowserState(ctx, g)
+	if err != nil || !strings.Contains(string(state), `"after"`) {
+		t.Fatalf("the view's pre-wipe sign-in was sealed over the later one: %s (%v)", state, err)
+	}
+}
