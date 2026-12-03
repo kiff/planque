@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Tìm trên một trang",
 		TitleView:           "Sắp xếp, lọc và chuyển trang danh sách",
 		BrowserViews:        "sắp xếp, lọc và chuyển trang danh sách trên các trang web này; không bao giờ đăng nhập, mua hay gửi những gì bạn đã nhập",
+		TitleLook:           "Xem một trang như nó hiển thị",
+		BrowserLooks:        "gửi cho AI ảnh của một trang như nó hiển thị, với các ô mật khẩu, thẻ và mã được che; không bao giờ là trang nhận thanh toán",
 		BrowserPaysF:        "thanh toán một đơn hàng chỉ bằng %s, với tổng số tiền đọc từ trang, mỗi lần đều được giữ lại chờ bạn phê duyệt",
 		BrowserTail:         "\nKhi một trang yêu cầu đăng nhập, bạn tự đăng nhập, trên điện thoại của bạn; taf không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào, việc này xóa các đăng nhập đã lưu.",
 		TelegramHookF:       "Khi đưa nó, webhook của bot được trỏ về planque, thay cho webhook bot đã có: tin nhắn mọi người gửi cho bot trong cuộc trò chuyện riêng, và tin nhắn nhóm nhắc đến bot, đi đến %s ngay khi chúng đến. Các tin nhắn khác bị bỏ.",

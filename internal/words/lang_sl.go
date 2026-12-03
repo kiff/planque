@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Najdi na strani",
 		TitleView:           "Razvrsti, filtriraj in listaj sezname",
 		BrowserViews:        "razvršča, filtrira in lista sezname na teh spletnih mestih; nikoli se ne prijavi, ne kupi in ne pošlje tega, kar ste vpisali",
+		TitleLook:           "Oglej si stran, kot je prikazana",
+		BrowserLooks:        "pošlje AI sliko strani, kot je prikazana, s prekritimi polji za gesla, kartice in kode; nikoli strani, ki sprejema plačilo",
 		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev",
 		BrowserTail:         "\nKo spletno mesto zahteva prijavo, se prijavite sami, v telefonu; taf nikoli ne vidi gesla, številke kartice, kode ali piškotka. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli, kar izbriše ohranjene prijave.",
 		TelegramHookF:       "Z njegovim podajanjem se webhook bota usmeri na planque in nadomesti tistega, ki ga je bot imel: sporočila, ki jih ljudje pošiljajo botu v zasebnem klepetu, in skupinska sporočila, ki ga omenjajo, gredo ob prihodu na %s. Druga sporočila se zavržejo.",

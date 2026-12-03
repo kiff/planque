@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Nájsť na stránke",
 		TitleView:           "Zoraďovať, filtrovať a listovať zoznamy",
 		BrowserViews:        "zoraďuje, filtruje a listuje zoznamy na týchto weboch; nikdy sa neprihlasuje, nenakupuje ani neodosiela, čo ste napísali",
+		TitleLook:           "Vidieť stránku tak, ako sa zobrazuje",
+		BrowserLooks:        "posiela AI obrázok stránky tak, ako sa zobrazuje, so zakrytými poľami pre heslá, karty a kódy; nikdy nie stránky, ktorá prijíma platbu",
 		BrowserPaysF:        "platí objednávku len v %s, s celkovou sumou prečítanou zo stránky, vždy zadržanou na vaše schválenie",
 		BrowserTail:         "\nKeď web vyžaduje prihlásenie, prihlásite sa sami, v telefóne; taf nikdy nevidí heslo, číslo karty, kód ani cookie. Každé volanie sa posiela len s povolením KIFF pre práve toto volanie. Odpojiť sa môžete kedykoľvek, čím sa uchované prihlásenia zmažú.",
 		TelegramHookF:       "Jeho daním sa webhook bota nasmeruje na planque a nahradí ten, ktorý bot mal: správy, ktoré ľudia posielajú botovi v súkromnom chate, a skupinové správy, ktoré ho spomínajú, idú pri príchode do %s. Ostatné správy sa zahodia.",

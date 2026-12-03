@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Atrast lapā",
 		TitleView:           "Kārtot, filtrēt un šķirt sarakstus",
 		BrowserViews:        "kārto, filtrē un šķir sarakstu lapas šajās vietnēs; nekad nepierakstās, nepērk un nesūta to, ko ierakstīji",
+		TitleLook:           "Redzēt lapu tā, kā tā tiek rādīta",
+		BrowserLooks:        "nosūta MI attēlu ar lapu tā, kā tā tiek rādīta, ar aizsegtiem paroļu, karšu un kodu laukiem; nekad ar lapu, kas pieņem maksājumu",
 		BrowserPaysF:        "apmaksā pasūtījumu tikai valūtā %s, ar kopsummu, kas nolasīta no lapas, katru reizi aizturētu tavam apstiprinājumam",
 		BrowserTail:         "\nKad vietne prasa pierakstīšanos, tu pierakstīsies pats, tālrunī; taf nekad neredz paroli, kartes numuru, kodu vai sīkdatni. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā, un tas dzēš saglabātās pierakstīšanās.",
 		TelegramHookF:       "Dodot to, bota webhook tiek norādīts uz planque, aizstājot to, kas botam bija: ziņas, ko cilvēki sūta botam privātā tērzēšanā, un grupas ziņas, kas to piemin, nonāk pie %s, tiklīdz tās pienāk. Citas ziņas tiek atmestas.",
