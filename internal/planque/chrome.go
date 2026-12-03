@@ -973,13 +973,20 @@ func (s *Server) endChromesGrants(ctx context.Context, tenant, id string) {
 	}
 	for _, it := range items {
 		var g Grant
-		if json.Unmarshal(it.Doc, &g) != nil || g.ID == "" || skGrant(g.ID) != it.SK || g.Status == StatusDisconnected {
+		// A disconnected one whose tools KIFF kept ends the rest now.
+		if json.Unmarshal(it.Doc, &g) != nil || g.ID == "" || skGrant(g.ID) != it.SK || (g.Status == StatusDisconnected && len(g.KIFFKept) == 0) {
 			continue
 		}
 		if b := g.Request.Browser; b == nil || b.Driver != DriverExtension || b.Chrome != id {
 			continue
 		}
 		g.ver = it.Ver
+		if g.Status == StatusDisconnected {
+			if err := s.finishEnding(ctx, &g, "as its Chrome was unpaired"); err != nil {
+				s.log().ErrorContext(ctx, "an unpaired Chrome's removal didn't finish", slog.String("tenant", tenant), slog.String("grant", g.ID), slog.String("err", err.Error()))
+			}
+			continue
+		}
 		if err := s.endGrant(ctx, &g, "disconnected: its Chrome was unpaired", "its Chrome was unpaired"); err != nil {
 			s.log().ErrorContext(ctx, "an unpaired Chrome's connection didn't end", slog.String("tenant", tenant), slog.String("grant", g.ID), slog.String("err", err.Error()))
 		}

@@ -147,6 +147,7 @@ func init() {
 		Remove:           "ลบสิทธิ์เข้าถึง",
 		RemoveUnfinished: "ลบการเชื่อมต่อที่ยังไม่เสร็จ",
 		UseAnotherChrome: "ใช้ Chrome อื่น",
+		Ending:           "หยุดการเข้าถึงแล้ว ยังลบไม่เสร็จ", KIFFKeptF: "หยุดการเข้าถึงแล้ว แต่ KIFF ยังลบ %[1]s ไม่ได้ แตะ «%[2]s» อีกครั้งเพื่อให้เสร็จ", ListSep: ", ",
 		StopsF:           "%s จะเลิกใช้ %s",
 		NothingStops:     "ไม่มี taf ใดใช้อยู่ จึงไม่มีอะไรหยุด",
 		WorkingLastF:     "ใช้งานได้ · ใช้ล่าสุด %s",
