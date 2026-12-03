@@ -16,8 +16,9 @@ import (
 
 // The agent's public page says only what the code does: its token and
 // origin as configured, its directory, the longest crawl-delay the hosted
-// browser honours, and none of the rules not yet enforced here (a page
-// budget, robots.txt in the owner's Chrome). With no agent there's none.
+// browser honours, the owner's Chrome's KIFF-User token and its robots.txt
+// rule, and none of the rules not yet enforced here (a page budget). With
+// no agent there's none.
 func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 	e := newEnv(t)
 	get := func() (int, string, string) {
@@ -47,12 +48,14 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 		"including its Crawl-delay",
 		"never reads a password",
 		"support@kiff.dev", "security@kiff.dev", "Kiff Agents OÜ",
+		"KIFF-User/1 (+https://agent.example)", "User-agent: KIFF-User",
+		"Only that header says it", "server error or not at all", "no robots.txt allows every page",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	for _, not := range []string{"KIFF-User", "20 pages", "3 seconds", "never sees a password", "never saves"} {
+	for _, not := range []string{"isn't marked as this agent", "on every request", "20 pages", "3 seconds", "never sees a password", "never saves"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page says %q, which the code doesn't do yet", not)
 		}
