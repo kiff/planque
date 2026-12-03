@@ -89,13 +89,13 @@ func TestMaskTextMatchesTheSharedVector(t *testing.T) {
 // under a second, for each kind of digit and of separator.
 func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 	for _, unit := range []string{
-		"4 ", "4  ", "4242 ", "4.", "4\n\n\n", // ASCII digits: space, no-break space, dot, line feed
-		"４　",          // fullwidth, ideographic space (Zs)
-		"٤ ",          // Arabic-Indic, line separator (Zl)
-		"४–—",         // Devanagari, en and em dash (Pd)
-		"\U0001d7d2​", // mathematical bold, zero width space (Cf)
-		"4́️⃝",        // combining marks (Mn, Me)
-		"4​​​​",       // four in a row: no run spans them
+		"4 ", "4\u00a0\u00a0", "4242 ", "4.", "4\n\n\n", // ASCII digits: space, no-break space, dot, line feed
+		"\uff14\u3000",              // fullwidth, ideographic space (Zs)
+		"\u0664\u2028",              // Arabic-Indic, line separator (Zl)
+		"\u096a\u2013\u2014",        // Devanagari, en and em dash (Pd)
+		"\U0001d7d2\u200b",          // mathematical bold, zero width space (Cf)
+		"4\u0301\ufe0f\u20dd",       // combining marks (Mn, Me)
+		"4\u200b\u200b\u200b\u200b", // four in a row: no run spans them
 	} {
 		long := strings.Repeat(unit, 1_000_000/len([]rune(unit)))
 		start := time.Now()
