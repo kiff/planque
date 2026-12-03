@@ -28,6 +28,7 @@
     {"name": "a trailing dot segment", "in": "https://shop.example/a/b/..", "out": "https://shop.example/a/"},
     {"name": "https's own port", "in": "https://shop.example:443/p?token=SECRET", "out": "https://shop.example/p?token=%5Bmasked%5D"},
     {"name": "another port is kept", "in": "https://shop.example:8443/p", "out": "https://shop.example:8443/p"},
+    {"name": "key as a word, magic, bearer, refresh, hmac, hash and pin", "in": "https://shop.example/cb?access_key=A&key_id=B&magic_link=C&bearer=D&refresh=E&hmac=F&hash=G&pin=H&keyword=shoes&monkey=1", "out": "https://shop.example/cb?access_key=%5Bmasked%5D&key_id=%5Bmasked%5D&magic_link=%5Bmasked%5D&bearer=%5Bmasked%5D&refresh=%5Bmasked%5D&hmac=%5Bmasked%5D&hash=%5Bmasked%5D&pin=%5Bmasked%5D&keyword=shoes&monkey=1"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]
