@@ -588,14 +588,37 @@ func Mask(p Page, maxText int) Page {
 	return out
 }
 
-// maskAddress is an address with its credentials masked (MaskURL) and any card number in it masked (MaskText). An
-// address MaskURL doesn't take (not https, or not an address) is kept as it is, so a page on http or about:blank still
-// says where it is.
-func maskAddress(raw string) string {
+// AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
+// number in it masked (MaskText); about:blank as it is; an http one with no user info, query or fragment; any other
+// scheme (javascript:, data:, file:) only as its scheme; and "" for one that doesn't read as an address.
+func AnswerURL(raw string) string {
 	if m := MaskURL(raw); m != "" {
 		return MaskText(m)
 	}
-	return raw
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return ""
+	}
+	switch {
+	case u.Scheme == "about" && u.Opaque == "blank":
+		return "about:blank"
+	case u.Scheme == "http" && u.Opaque == "":
+		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+		return MaskText(u.String())
+	}
+	return u.Scheme + ":"
+}
+
+// maskAddress is a page's or a link's address as Mask answers it (AnswerURL), and maskedValue for one that doesn't read
+// as an address, such as https://…/%zz?token=…, so nothing of it reaches the taf whole.
+func maskAddress(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if a := AnswerURL(raw); a != "" {
+		return a
+	}
+	return maskedValue
 }
 
 // digitRun is a run of digit groups, one separator between two groups: a

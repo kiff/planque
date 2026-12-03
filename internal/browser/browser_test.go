@@ -613,8 +613,26 @@ func TestMaskHidesCredentialsInThePagesAndLinksAddresses(t *testing.T) {
 	if m.Links[1].URL != "https://shop.example/orders?page=2" {
 		t.Errorf("an address with nothing to mask is kept: %q", m.Links[1].URL)
 	}
-	if m.Links[2].URL != "http://shop.example/?token=x" {
-		t.Errorf("an address that isn't https is kept as it is: %q", m.Links[2].URL)
+	if m.Links[2].URL != "http://shop.example/" {
+		t.Errorf("an http address keeps its scheme, host and path only: %q", m.Links[2].URL)
+	}
+	// The reviewers' probes: an address that doesn't parse, other schemes, and credential words inside a parameter's name.
+	for raw, want := range map[string]string{
+		"https://shop.example/%zz?token=SECRET":      "[masked]",
+		"http://shop.example/a?reset_token=SECRET#x": "http://shop.example/a",
+		"javascript:alert('SECRET')":                 "javascript:",
+		"data:text/html,SECRET":                      "data:",
+		"about:blank":                                "about:blank",
+		"":                                           "",
+	} {
+		if got := Mask(Page{URL: raw}, 0).URL; got != want {
+			t.Errorf("%q answered as %q, want %q", raw, got, want)
+		}
+	}
+	for _, raw := range []string{"https://shop.example/r?reset_token=SECRET", "https://shop.example/r?jwt=SECRET", "https://shop.example/r?x_api_key=SECRET", "https://shop.example/r?client_secret=SECRET"} {
+		if got := Mask(Page{URL: raw}, 0).URL; strings.Contains(got, "SECRET") {
+			t.Errorf("%q answered with its credential: %q", raw, got)
+		}
 	}
 	if m.Links[0].Ref != "l1" || m.Links[0].Label != "Sign in" {
 		t.Errorf("a link's ref and label stay: %+v", m.Links[0])

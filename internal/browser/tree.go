@@ -157,6 +157,10 @@ const maskedValue = "[masked]"
 // extension's list (chrome/src/mask.js).
 var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
 
+// credentialInName is a parameter whose name carries a credential word anywhere in it (reset_token, jwt, x_api_key,
+// client_secret), beside the exact names above: the extension's mask.js matches the same.
+var credentialInName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|jwt|api[_-]?key|signature|session|otp)`)
+
 // credentialFragment is a fragment that carries a token.
 var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
 
@@ -173,7 +177,7 @@ func MaskURL(raw string) string {
 		q := u.Query()
 		changed := false
 		for name := range q {
-			if credentialParams.MatchString(name) {
+			if credentialParams.MatchString(name) || credentialInName.MatchString(name) {
 				for i := range q[name] {
 					q[name][i] = maskedValue
 				}

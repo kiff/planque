@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -1141,23 +1140,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // javascript:, file:, …) as the scheme alone, since what follows can carry
 // anything. What's kept has any card number cut to its last four digits
 // (browser.MaskText), in the path too.
-func answerURL(raw string) string {
-	if m := browser.MaskURL(raw); m != "" {
-		return browser.MaskText(m)
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" {
-		return ""
-	}
-	switch {
-	case u.Scheme == "about" && u.Opaque == "blank":
-		return "about:blank"
-	case u.Scheme == "http" && u.Opaque == "":
-		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-		return browser.MaskText(u.String())
-	}
-	return u.Scheme + ":"
-}
+func answerURL(raw string) string { return browser.AnswerURL(raw) }
 
 // maskedLines is a checkout's lines as answered: each item's name with a
 // card number cut to its last four digits (browser.MaskText). The lines kept
