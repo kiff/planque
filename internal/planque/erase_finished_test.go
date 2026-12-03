@@ -240,7 +240,7 @@ func TestDeletingFinishedBrowserGrantsLeavesNoOrphanedState(t *testing.T) {
 		return g
 	}
 	row := func(sk string) {
-		if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: sk, Ver: 1}, map[string]string{"sealed": "x"}, store.Cond{}); err != nil {
+		if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: sk, Ver: 1}, map[string]string{"sealed": "eA=="}, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
 	}

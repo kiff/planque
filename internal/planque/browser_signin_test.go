@@ -154,7 +154,7 @@ func TestBrowserSignInViewRefusals(t *testing.T) {
 	if st, _, _ := e.view("POST", viewURL+"/done", nil); st != 404 {
 		t.Errorf("done on a lapsed view: %d", st)
 	}
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Error("a lapsed view kept a state")
 	}
 	// The lapsed record stays until its TTL: the taf's calls still see
@@ -234,7 +234,7 @@ func TestBrowserSignInViewAnotherAskReplacesTheOpenOne(t *testing.T) {
 		t.Error("the replaced view's browser is still running")
 	}
 	// Nothing was kept from it.
-	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skBrowserState(g.ID)); ok {
+	if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
 		t.Error("the replaced view's state was kept")
 	}
 	// The new one works to the end.

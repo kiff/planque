@@ -491,8 +491,55 @@ func (s *Server) openBrowserState(ctx context.Context, g *Grant) ([]byte, int64,
 	} else if err != nil {
 		return nil, 0, err
 	}
+	if len(rec.Sealed) == 0 {
+		// Wiped (wipeBrowserState): no sign-in, at the wipe's version.
+		return nil, it.Ver, nil
+	}
 	state, err := s.Sealer.Open(ctx, rec.Sealed, browserStateBinding(g))
 	return state, it.Ver, err
+}
+
+// holdsBrowserState says whether the grant keeps a sealed sign-in: a wiped
+// record (wipeBrowserState) holds none.
+func (s *Server) holdsBrowserState(ctx context.Context, g *Grant) (bool, error) {
+	var rec browserStateRecord
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserState(g.ID), &rec); errors.Is(err, errNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return len(rec.Sealed) > 0, nil
+}
+
+// browserWipeKept is how long a wiped sign-in's empty record stays: longer
+// than any session that could have started before the wipe (a call's lease,
+// a view's ten minutes, a hand-over's), so none of them seals after it.
+const browserWipeKept = 24 * time.Hour
+
+// wipeBrowserState deletes the grant's sealed sign-ins by writing an empty
+// record over them, one version on, kept browserWipeKept. A delete would let
+// a session that started with no sign-in (version 0) seal its cookies after
+// a Disconnect or a payment page, since its write asks only that none
+// exists; over the empty record, every session that started before the wipe
+// finds the version moved and seals nothing. Tried again only when a seal
+// raced it; any other error is the caller's to retry and say.
+func (s *Server) wipeBrowserState(ctx context.Context, g *Grant) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1, TTL: s.now().Add(browserWipeKept).Unix()}
+		cond := store.Cond{NotExists: true}
+		var cur store.Item
+		var ok bool
+		if cur, ok, err = s.KV.Get(ctx, it.PK, it.SK); err != nil {
+			return err
+		} else if ok {
+			it.Ver, cond = cur.Ver+1, store.Cond{Ver: &cur.Ver}
+		}
+		if err = putDoc(ctx, s.KV, it, browserStateRecord{}, cond); !errors.Is(err, store.ErrCondition) {
+			return err
+		}
+	}
+	return err
 }
 
 // browserStateVersion is the saved sign-in's version (0 for none) without
@@ -554,7 +601,7 @@ func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
 	}
 	var problems []string
 	s.dropSignIn(ctx, g)
-	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserState(g.ID)); err != nil {
+	if err := s.wipeBrowserState(ctx, g); err != nil {
 		problems = append(problems, "the browser's sign-ins weren't deleted: "+err.Error())
 	} else if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err != nil {
 		problems = append(problems, "the browser's mark of sign-ins to forget wasn't deleted: "+err.Error())
