@@ -222,6 +222,7 @@ func TestARefusalNamesTheOpenToolOfTheTafsOwnToolSet(t *testing.T) {
 func TestAHandOverAndItsWaitingAnswerTellTheTafToEndItsTurn(t *testing.T) {
 	c := newChromeRig(t)
 	c.s.ChromeHand = true
+	c.chromeVersion(t, handPaymentVersion)
 	opens := c.grantAs(t, "agt_wiki", browseOpen, browseAct)
 	hands := c.grantAs(t, "agt_wiki", browseHand, browseHandResult)
 	resultName := grantToolName(hands, browseHandResult)

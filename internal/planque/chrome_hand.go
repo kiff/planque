@@ -87,10 +87,10 @@ func checkoutFacts(p browser.Page) browser.Page {
 
 // handPaymentVersion is the first extension version that keeps a paying
 // page's Done and the reads after it to the checkout's facts (tafs#2668): an
-// older Chrome is never handed a step on a page that takes a payment.
+// older Chrome is never handed a step at all.
 const handPaymentVersion = "0.2.31"
 
-// codeExtensionUpdate refuses a hand-over on a paying page to a Chrome before
+// codeExtensionUpdate refuses a hand-over to a Chrome before
 // handPaymentVersion.
 const codeExtensionUpdate = "extension_update"
 
@@ -250,9 +250,9 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	if a.Ref != "" && !pageHasRef(page, a.Ref) {
 		return OpNotSent, s.withPage(ctx, g, sess, browserRefusal(CodeBadArguments, "ref "+a.Ref+" isn't a field or control of that read", false), page)
 	}
-	// A Chrome before 0.2.31 would send the page's whole text back on Done, a card preview's expiry and code included: on a
-	// page that takes a payment, nothing is handed to it until the extension is updated.
-	if (browser.Payment(page) || page.Checkout != nil) && !versionAtLeast(sess.version, handPaymentVersion) {
+	// A Chrome before 0.2.31 would send a paying page's whole text back on Done, and on every read after it (a hand-over can
+	// begin on the cart and end on the payment page): nothing is handed to it, on any page, until the extension is updated.
+	if !versionAtLeast(sess.version, handPaymentVersion) {
 		return OpNotSent, browserRefusal(codeExtensionUpdate, chromeWhy[codeExtensionUpdate], false)
 	}
 	st := chromeStep{Op: "hand", ReadID: sess.readID, Hand: &chromeHandStep{Words: a.Words, Ref: a.Ref}}

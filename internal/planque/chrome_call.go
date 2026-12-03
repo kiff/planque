@@ -553,7 +553,7 @@ var chromeWhy = map[string]string{
 	"disabled":              "that control is turned off on the page",
 	"no_page":               "the run's tab is gone: closed, or given back to the person",
 	"no_back":               "the tab has no earlier page of this run's to go back to",
-	codeExtensionUpdate:     "update the tafs extension to hand this checkout over: the owner's Chrome runs a version before 0.2.31, which would send back what the person types on a page that takes a payment. Nothing was handed over",
+	codeExtensionUpdate:     "update the tafs extension to hand a step to the person: the owner's Chrome runs a version before 0.2.31, which could send back what the person types on a page that takes a payment. Nothing was handed over",
 	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
 	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.

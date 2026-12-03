@@ -338,13 +338,20 @@ func (c *chromeRig) chromeVersion(t *testing.T, v string) {
 	}
 }
 
-// Invariant: a Chrome before 0.2.31 is never handed a step on a page that takes a payment: nothing is sent, and the taf is told to have the extension updated
-func TestAnOlderChromeIsNeverHandedAPayingPage(t *testing.T) {
+// Invariant: a Chrome before 0.2.31 is never handed a step, on any page (one begun on the cart can end on the payment page): nothing is sent, and the taf is told to have the extension updated
+func TestAnOlderChromeIsNeverHandedAStep(t *testing.T) {
 	c, g, read := handRig(t)
 	c.chromeVersion(t, "0.2.30")
 	out, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
 	if code(sc) != codeExtensionUpdate || !strings.Contains(out, "update the tafs extension") {
 		t.Fatalf("an older Chrome on a paying page: %s", out)
+	}
+	// A page that takes no payment (the cart, a sign-in) is refused all the same.
+	c.answer = func(step map[string]any) (bool, map[string]any, string) { return true, plainPage("rd_p"), "" }
+	_, sc = c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	plain, _ := sc["read"].(string)
+	if _, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": plain, "words": "Sign in, then tap Done"}); code(sc) != codeExtensionUpdate {
+		t.Fatalf("an older Chrome on a plain page: %v", sc)
 	}
 	if slices.Contains(c.ops(), "hand") {
 		t.Fatalf("a hand step reached the older Chrome: %v", c.ops())
