@@ -93,3 +93,31 @@ func TestATabGivenBackEndsTheRunsWorkThereInPlainWords(t *testing.T) {
 		t.Fatalf("read again after the tab was given back: %v", ops)
 	}
 }
+
+// Invariant: while a step is handed to the person, the extension's hand_open is a step not run, said in planque's words, with no page and no other way tried
+func TestAStepWhileAHandOverIsOpenIsNotRunAndSaysToWait(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t, browseOpen, browseAct)
+	var ops []string
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		ops = append(ops, fmt.Sprint(step["op"]))
+		if step["op"] == "act" {
+			return false, nil, "hand_open"
+		}
+		return true, pageN(1), ""
+	}
+	c.online(t)
+	_, opened := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	ops = nil
+	state, res := c.callState(g, browseAct, map[string]any{"url": "https://shop.example/", "read": opened["read"], "steps": []any{map[string]any{"click": "c1", "label": "Search 1"}}})
+	out, sc := textOf(res)
+	if state != OpNotSent || code(sc) != "hand_open" || sc["sent"] != false {
+		t.Fatalf("hand open: %s %s", state, out)
+	}
+	if !strings.Contains(out, chromeWhy["hand_open"]) {
+		t.Fatalf("not planque's words: %s", out)
+	}
+	if strings.Join(ops, ",") != "read,act" {
+		t.Fatalf("tried again or elsewhere while the hand-over is open: %v", ops)
+	}
+}
