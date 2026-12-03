@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -580,24 +581,41 @@ func Mask(p Page, maxText int) Page {
 }
 
 // digitRun is a run of digit groups, with one to three separators between
-// two groups: a space, dot or dash as a card number is written, a no-break,
-// narrow no-break, thin, figure or ideographic space as French and other
-// typesetting writes one, or a tab, slash or underscore, as it might be
-// rewritten to slip past a check. A digit is an ASCII or a fullwidth one
-// (０-９). It has no length limit and no word boundary, so a card number with
-// other digits or letters next to it is still inside one run (MaskText). The
-// separators are bounded, so a run is read in one pass. The owner's Chrome
-// reads the same runs (kiff/tafs chrome/src/mask.js, DIGIT_RUN), and both are
-// checked against vectors/card-mask.json.
-var digitRun = regexp.MustCompile(`[0-9\x{FF10}-\x{FF19}]+(?:[ .\-/_\t\x{00A0}\x{2007}\x{2009}\x{202F}\x{3000}]{1,3}[0-9\x{FF10}-\x{FF19}]+)*`)
+// two groups (separatorRanges: a space, dot or dash as a card number is
+// written; a no-break, narrow no-break, thin or ideographic space as French
+// and other typesetting writes one; a line break, a zero-width or bidi
+// character, a soft hyphen, any dash, or a combining mark, as a page might
+// write one to slip past a check). A digit is any of Unicode's decimal digits
+// (digitZeros: ASCII, fullwidth, Arabic-Indic, Devanagari and the rest). It
+// has no length limit and no word boundary, so a card number with other
+// digits or letters next to it is still inside one run (MaskText). The
+// separators are bounded and never a digit, so a run is read in one pass.
+// The owner's Chrome reads the same runs (kiff/tafs chrome/src/mask.js,
+// DIGIT_RUN), and both are checked against vectors/card-mask.json.
+var digitRun = regexp.MustCompile(runPattern())
 
-// digitOf is r's value when it's an ASCII or fullwidth digit, else -1.
+// runPattern is digitRun's pattern, from the two tables.
+func runPattern() string {
+	var digits, seps strings.Builder
+	for _, z := range digitZeros {
+		fmt.Fprintf(&digits, `\x{%X}-\x{%X}`, z, z+9)
+	}
+	for _, r := range separatorRanges {
+		fmt.Fprintf(&seps, `\x{%X}-\x{%X}`, r[0], r[1])
+	}
+	d := "[" + digits.String() + "]"
+	return d + "+(?:[" + seps.String() + "]{1,3}" + d + "+)*"
+}
+
+// digitOf is r's value when it's a decimal digit (digitZeros), else -1.
 func digitOf(r rune) int {
-	switch {
-	case r >= '0' && r <= '9':
+	if r >= '0' && r <= '9' {
 		return int(r - '0')
-	case r >= '\uFF10' && r <= '\uFF19':
-		return int(r - '\uFF10')
+	}
+	// The last block whose zero is at or before r.
+	i := sort.Search(len(digitZeros), func(i int) bool { return digitZeros[i] > r }) - 1
+	if i >= 0 && r-digitZeros[i] <= 9 {
+		return int(r - digitZeros[i])
 	}
 	return -1
 }
