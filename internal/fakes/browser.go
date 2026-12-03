@@ -21,6 +21,8 @@ type Browser struct {
 	// CoverWhy, when set, is why the worker withholds every covered picture
 	// (look_uncovered, look_secret_text…).
 	CoverWhy string
+	// CoverPad, when set, pads every covered picture by that many bytes (a picture bigger than a watch takes).
+	CoverPad int
 	mu       sync.Mutex
 	// LineItem, when set, names the checkout's one line instead of "Blue pen".
 	LineItem string
@@ -383,7 +385,7 @@ func (s *browserSession) Covered(_ context.Context, _ string, _ int) ([]byte, st
 	}
 	h := browser.Held{Why: s.b.CoverWhy, At: time.Now()}
 	if h.Why == "" {
-		h.JPEG = []byte("\xff\xd8COVERED " + s.page.URL)
+		h.JPEG = append([]byte("\xff\xd8COVERED "+s.page.URL), make([]byte, s.b.CoverPad)...)
 	}
 	s.covered = &h
 	return h.JPEG, h.Why, nil

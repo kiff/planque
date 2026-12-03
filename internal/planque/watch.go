@@ -227,6 +227,10 @@ func (s *Server) watchNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"idle": true})
 	case last.Why != "" || len(last.JPEG) == 0:
 		held(last.Why)
+	case len(last.JPEG) > watchMaxBytes:
+		// The session's last covered picture is another tool's (browse_look's, up to 1 MB), not a step's: never
+		// served past the watch's size.
+		held("look_too_big")
 	default:
 		jpeg := last.JPEG
 		w.Header().Set("Content-Type", "image/jpeg")

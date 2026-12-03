@@ -86,6 +86,14 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 	}
 	e.b.CoverWhy = ""
 
+	// A picture past the watch's size (browse_look's, up to 1 MB) is never served: held.
+	e.b.CoverPad = watchMaxBytes
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
+	if st, ct, raw := poll(); st != 200 || ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"look_too_big"`) {
+		t.Fatalf("too big: %d %s %.80s", st, ct, raw)
+	}
+	e.b.CoverPad = 0
+
 	// A page that takes a payment is never pictured.
 	pay, err := sess.Open(ctx, fakes.ShopCheckout)
 	if err != nil {
