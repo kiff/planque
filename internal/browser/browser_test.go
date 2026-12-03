@@ -172,6 +172,7 @@ func TestMaskTextFindsACardNumberWithDigitsNextToIt(t *testing.T) {
 		{"+33 6 12 34 56 78 75001", "+33 6 12 34 56 78 75001"},
 		{"12.99 14.99 9.99 19.99 24.99 7.49", "12.99 14.99 9.99 19.99 24.99 7.49"},
 		{"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"},
+		{"https://shop.example/2026/12/03/1234567890", "https://shop.example/2026/12/03/1234567890"},
 		{"Order 1001 of 2026/12/03, 3 items", "Order 1001 of 2026/12/03, 3 items"},
 	} {
 		if got := MaskText(c.in); got != c.want {
