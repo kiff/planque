@@ -188,8 +188,9 @@ func MaskURL(raw string) string {
 	if port := u.Port(); port == "443" || (port == "" && strings.HasSuffix(u.Host, ":")) {
 		u.Host = strings.TrimSuffix(strings.TrimSuffix(u.Host, port), ":")
 	}
+	// Then each path segment that reads as a key, and each credential matrix parameter, masked (maskPath).
 	if u.Opaque == "" {
-		if raw := dotSegments(u.EscapedPath()); raw != u.EscapedPath() || u.Path == "" {
+		if raw := maskPath(dotSegments(u.EscapedPath())); raw != u.EscapedPath() || u.Path == "" {
 			u.Path, _ = url.PathUnescape(raw)
 			u.RawPath = raw
 		}
@@ -198,19 +199,100 @@ func MaskURL(raw string) string {
 		u.RawQuery = maskQuery(u.RawQuery)
 	}
 	out := u.String()
+	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
+	route, query, routed := strings.Cut(frag, "?")
+	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
+	if isRoute {
+		if bang, ok := strings.CutPrefix(route, "!"); ok {
+			route = "!" + maskPath(bang)
+		} else {
+			route = maskPath(route)
+		}
+	}
 	switch {
 	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
-	case strings.Contains(frag, "="):
-		route, query, routed := strings.Cut(frag, "?")
-		if routed {
-			out += "#" + route + "?" + maskQuery(query)
-		} else {
-			out += "#" + maskQuery(frag)
-		}
+	case routed:
+		out += "#" + route + "?" + maskQuery(query)
+	case strings.Contains(frag, "=") && !isRoute:
+		out += "#" + maskQuery(frag)
 	default:
-		out += "#" + frag
+		out += "#" + route
 	}
 	return out
+}
+
+// A path segment that reads as a key is masked whole: 32 or more hex characters; 32 or more base64url characters with a
+// digit, a capital and a small letter (a product's slug, in small letters, stays); a JSON web token; or, after a segment
+// that names a one-time link (/reset/, /magic/, /verify/…), 16 or more base64url characters with a digit. A UUID is an
+// id, never masked. The extension's mask.js reads a path the same way.
+var (
+	pathHex      = regexp.MustCompile(`^[A-Fa-f0-9]{32,}$`)
+	pathBase64   = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}={0,2}$`)
+	pathShortKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
+	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
+	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	pathOneTime  = regexp.MustCompile(`(?i)(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download)`)
+	pathJoined   = regexp.MustCompile(`(?i)^(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download|email|account|forgot|new|set|change|user|link)+$`)
+	pathWord     = regexp.MustCompile(`^(?:[A-Z]?[a-z]*|[0-9]+|[A-Z]+|[0-9]+[A-Za-z]{1,3}|[A-Z]{1,4}[0-9]{1,4})$`)
+	pathCamel    = regexp.MustCompile(`([a-z])([A-Z])`)
+	pathExt      = regexp.MustCompile(`^(.+?)(?:\.[A-Za-z0-9]{1,5}){1,2}$`)
+	pathDigit    = regexp.MustCompile(`[0-9]`)
+	pathUpper    = regexp.MustCompile(`[A-Z]`)
+	pathLower    = regexp.MustCompile(`[a-z]`)
+)
+
+// maskPath is a raw path with each segment that reads as a key masked whole, and each credential matrix parameter's
+// value masked (/p;jsessionid=…), as a query's is.
+func maskPath(raw string) string {
+	segs := strings.Split(raw, "/")
+	prev := ""
+	for i, seg := range segs {
+		name, params, matrix := strings.Cut(seg, ";")
+		plain, err := url.PathUnescape(name)
+		switch {
+		case err != nil || !utf8.ValidString(plain):
+			name = url.PathEscape(maskedValue)
+		case pathKey(plain, prev):
+			name = url.PathEscape(maskedValue)
+		}
+		if matrix {
+			name += ";" + maskQuery(params)
+		}
+		segs[i] = name
+		prev = plain
+	}
+	return strings.Join(segs, "/")
+}
+
+func pathKey(seg, prev string) bool {
+	if pathJWT.MatchString(seg) {
+		return true
+	}
+	// A key with a file's extension (<key>.pdf) is still a key.
+	if m := pathExt.FindStringSubmatch(seg); m != nil {
+		seg = m[1]
+	}
+	oneTime := false
+	// The segment before, split into its words: on -, _ and ., and where a small letter meets a capital (ResetPassword).
+	for _, part := range strings.FieldsFunc(pathCamel.ReplaceAllString(prev, "$1-$2"), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+		// A word part made only of these words run together (resetpassword, magiclink, verifyemail), one of them
+		// a one-time word.
+		oneTime = oneTime || (pathJoined.MatchString(part) && pathOneTime.MatchString(part))
+	}
+	switch {
+	case pathHex.MatchString(seg):
+		return true
+	// A UUID is an id, but after a one-time word (/reset/<uuid>) it's the link's key.
+	case pathUUID.MatchString(seg):
+		return oneTime
+	case !pathDigit.MatchString(seg):
+		return false
+	// Long base64url with both cases, unless it's a slug: every part between - and _ shaped as a word (Blue, 12, QLED,
+	// 4K, PS5). A random key's parts mix cases and digits.
+	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg) && !slug(seg):
+		return true
+	}
+	return oneTime && pathShortKey.MatchString(seg)
 }
 
 // dotSegments is a raw path with its dot segments resolved as a browser resolves them (WHATWG URL): on the path as
@@ -240,6 +322,16 @@ func dotSegments(raw string) string {
 		}
 	}
 	return "/" + strings.Join(out, "/")
+}
+
+// slug says every part of a segment, between - and _, is shaped as a word.
+func slug(seg string) bool {
+	for _, part := range strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' }) {
+		if !pathWord.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func isASCII(s string) bool {
