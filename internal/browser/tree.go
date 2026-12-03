@@ -201,7 +201,7 @@ func MaskURL(raw string) string {
 	out := u.String()
 	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
 	route, query, routed := strings.Cut(frag, "?")
-	isRoute := strings.Contains(route, "/")
+	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
 	if isRoute {
 		if bang, ok := strings.CutPrefix(route, "!"); ok {
 			route = "!" + maskPath(bang)
@@ -231,7 +231,8 @@ var (
 	pathShortKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
 	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
 	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	pathOneTime  = regexp.MustCompile(`(?i)^(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download)$`)
+	pathOneTime  = regexp.MustCompile(`(?i)(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download)`)
+	pathJoined   = regexp.MustCompile(`(?i)^(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download|email|account|forgot|new|set|change|user|link)+$`)
 	pathWord     = regexp.MustCompile(`^(?:[A-Z]?[a-z]*|[0-9]+|[A-Z]+|[0-9]+[A-Za-z]{1,3}|[A-Z]{1,4}[0-9]{1,4})$`)
 	pathCamel    = regexp.MustCompile(`([a-z])([A-Z])`)
 	pathExt      = regexp.MustCompile(`^(.+?)(?:\.[A-Za-z0-9]{1,5}){1,2}$`)
@@ -274,7 +275,9 @@ func pathKey(seg, prev string) bool {
 	oneTime := false
 	// The segment before, split into its words: on -, _ and ., and where a small letter meets a capital (ResetPassword).
 	for _, part := range strings.FieldsFunc(pathCamel.ReplaceAllString(prev, "$1-$2"), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
-		oneTime = oneTime || pathOneTime.MatchString(part)
+		// A word part made only of these words run together (resetpassword, magiclink, verifyemail), one of them
+		// a one-time word.
+		oneTime = oneTime || (pathJoined.MatchString(part) && pathOneTime.MatchString(part))
 	}
 	switch {
 	case pathHex.MatchString(seg):

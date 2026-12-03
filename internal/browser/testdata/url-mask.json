@@ -58,6 +58,11 @@
     {"name": "an author's slug isn't after auth", "in": "https://blog.example/authors/jane-smith-2024-essays-on-trains", "out": "https://blog.example/authors/jane-smith-2024-essays-on-trains"},
     {"name": "a short numeric code after verify stays (an order number after confirm would read the same)", "in": "https://shop.example/verify/482913", "out": "https://shop.example/verify/482913"},
     {"name": "a key after a camel-case word", "in": "https://shop.example/ResetPassword/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/ResetPassword/%5Bmasked%5D"},
+    {"name": "a fragment of parameters whose value holds a /", "in": "https://app.example/#redirect=/home&key=SECRET", "out": "https://app.example/#redirect=/home&key=%5Bmasked%5D"},
+    {"name": "one-time words run together", "in": "https://shop.example/resetpassword/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/resetpassword/%5Bmasked%5D"},
+    {"name": "magiclink", "in": "https://shop.example/magiclink/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/magiclink/%5Bmasked%5D"},
+    {"name": "a UUID after passwordreset", "in": "https://shop.example/passwordreset/123e4567-e89b-12d3-a456-426614174000", "out": "https://shop.example/passwordreset/%5Bmasked%5D"},
+    {"name": "a user's id isn't after a one-time word", "in": "https://shop.example/user/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/user/Ab3dEf7hIj9kLm2nOp"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]
