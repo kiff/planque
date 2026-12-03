@@ -413,11 +413,11 @@ type Session interface {
 // latest answer in its own memory only, for the owner's watch of a run
 // (planque's watch.go). Covered takes the picture now, at most maxBytes (0 is
 // 1 MB), or why there's none (look_payment, look_uncovered…); ref "" is the
-// whole page. LastCovered answers the answer kept, without touching the page,
-// so it can be read while a step runs. It's gone when the session closes.
+// whole page. LastCovered answers the answer kept, without touching the page
+// or taking the session, so it can be read while a step runs. It's gone when the session closes.
 type Watcher interface {
 	Covered(ctx context.Context, ref string, maxBytes int) (jpeg []byte, why string, err error)
-	LastCovered() (Held, bool)
+	LastCovered(ctx context.Context) (Held, bool, error)
 }
 
 // Held is a covered picture the worker keeps, or why it has none.

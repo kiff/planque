@@ -390,13 +390,16 @@ func (s *browserSession) Covered(_ context.Context, _ string, _ int) ([]byte, st
 }
 
 // LastCovered answers the answer Covered kept, if any.
-func (s *browserSession) LastCovered() (browser.Held, bool) {
+func (s *browserSession) LastCovered(context.Context) (browser.Held, bool, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
-	if s.closed || s.covered == nil {
-		return browser.Held{}, false
+	if s.closed {
+		return browser.Held{}, false, errors.New("the session is closed")
 	}
-	return *s.covered, true
+	if s.covered == nil {
+		return browser.Held{}, false, nil
+	}
+	return *s.covered, true, nil
 }
 
 // Frame is a JPEG stand-in naming the page.

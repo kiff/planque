@@ -221,9 +221,9 @@ func (s *Server) watchNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"idle": true})
 		return
 	}
-	last, ok := wt.LastCovered()
+	last, ok, err := wt.LastCovered(r.Context())
 	switch {
-	case !ok:
+	case err != nil || !ok:
 		writeJSON(w, http.StatusOK, map[string]any{"idle": true})
 	case last.Why != "" || len(last.JPEG) == 0:
 		held(last.Why)
