@@ -622,7 +622,7 @@ func cardShaped(lengths []int) bool {
 func maskRun(run string) string {
 	type group struct{ from, to int } // byte offsets of a group's digits in run
 	var groups []group
-	all := ""
+	count := 0 // the run's digits, counted: the whole run is read as one number only when it can be a card's
 	for i := 0; i < len(run); {
 		if run[i] < '0' || run[i] > '9' {
 			i++
@@ -633,11 +633,17 @@ func maskRun(run string) string {
 			j++
 		}
 		groups = append(groups, group{i, j})
-		all += run[i:j]
+		count += j - i
 		i = j
 	}
-	if len(all) >= 13 && len(all) <= 19 && luhn(all) {
-		return "•••• " + all[len(all)-4:]
+	if count >= 13 && count <= 19 {
+		var all strings.Builder
+		for _, g := range groups {
+			all.WriteString(run[g.from:g.to])
+		}
+		if d := all.String(); luhn(d) {
+			return "•••• " + d[len(d)-4:]
+		}
 	}
 	var b strings.Builder
 	written := 0

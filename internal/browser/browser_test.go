@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A checkout page as a worker reads it: a card field, a security code,
@@ -180,9 +181,14 @@ func TestMaskTextFindsACardNumberWithDigitsNextToIt(t *testing.T) {
 		}
 	}
 	// A long run of numbers is checked in bounded steps, and a card number deep inside it is still found.
-	long := strings.Repeat("7 ", 20000) + "4242424242424242" + strings.Repeat(" 7", 20000)
+	long := strings.Repeat("7 ", 100000) + "4242424242424242" + strings.Repeat(" 7", 100000)
 	if got := MaskText(long); strings.Contains(got, "4242424242424242") || !strings.Contains(got, "•••• 4242") {
 		t.Errorf("the card number in a long run shows")
+	}
+	start := time.Now()
+	_ = MaskText(long)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a run of 200,000 groups took %v: it should be linear", took)
 	}
 }
 
