@@ -121,3 +121,28 @@ func TestAStepWhileAHandOverIsOpenIsNotRunAndSaysToWait(t *testing.T) {
 		t.Fatalf("tried again or elsewhere while the hand-over is open: %v", ops)
 	}
 }
+
+// Invariant: after the person's Done on a page that takes a payment, the extension's payment_page is a step not run, said in planque's words, routed nowhere else
+func TestAStructuredReadOfAPageStillTakingAPaymentIsNotRun(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t, browseOpen, browseAct)
+	var ops []string
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		ops = append(ops, fmt.Sprint(step["op"]))
+		if step["op"] == "act" {
+			return false, nil, "payment_page"
+		}
+		return true, pageN(1), ""
+	}
+	c.online(t)
+	_, opened := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	ops = nil
+	state, res := c.callState(g, browseAct, map[string]any{"url": "https://shop.example/", "read": opened["read"], "steps": []any{map[string]any{"click": "c1", "label": "Search 1"}}})
+	out, sc := textOf(res)
+	if state != OpNotSent || code(sc) != "payment_page" || !strings.Contains(out, chromeWhy["payment_page"]) {
+		t.Fatalf("payment page: %s %s", state, out)
+	}
+	if strings.Join(ops, ",") != "read,act" {
+		t.Fatalf("tried again or elsewhere: %v", ops)
+	}
+}

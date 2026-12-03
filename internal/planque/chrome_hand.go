@@ -294,6 +294,10 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 	if h.Page != nil {
 		tag := fenceTag()
 		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), browser.Read(*h.Page), browser.Mask(*h.Page, maxPageText)
+		if h.Page.CheckoutOnly {
+			out["checkout_only"] = true
+			out["checkout_only_why"] = "The person's step was on a page that takes a payment, so only its checkout's facts came back (the address, lines, total and currency), never its text. Its reads stay that way until the page moves on, such as to the shop's confirmation."
+		}
 		return OpDone, fencedAnswer(out, tag)
 	}
 	return OpDone, browserAnswer(out)

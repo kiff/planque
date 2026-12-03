@@ -521,7 +521,7 @@ func chromeFailed(err error, ran int) map[string]any {
 const notAnotherWay = "Don't try to reach the same result another way: the owner decides it."
 
 // dontRoute are the refusals the owner made, or their Chrome made for them.
-var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true}
+var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true}
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
@@ -549,6 +549,7 @@ var chromeWhy = map[string]string{
 	"disabled":              "that control is turned off on the page",
 	"no_page":               "the run's tab is gone: closed, or given back to the person",
 	"no_back":               "the tab has no earlier page of this run's to go back to",
+	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
 	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.
 	"given_back": "the person moved to another page in their own tab, so the taf stopped working in that tab, which is theirs again. " +

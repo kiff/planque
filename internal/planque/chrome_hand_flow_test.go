@@ -302,3 +302,20 @@ func TestWhileAHandOverWaitsPlanqueSendsNothingElseToTheChrome(t *testing.T) {
 		t.Fatalf("still refused after the person answered: %v", sc)
 	}
 }
+
+// Invariant: a Done the Chrome sent as the checkout's facts only reaches the taf flagged, with words saying why there's no text
+func TestADoneWithTheCheckoutsFactsOnlySaysSo(t *testing.T) {
+	c, g, read := handRig(t)
+	_, sc := c.call(g, browseHand, map[string]any{"url": "https://shop.example/", "read": read, "words": "Pay with your card, then tap Done"})
+	hand, _ := sc["hand"].(string)
+	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
+	facts := map[string]any{"read_id": "rd_2", "url": "https://shop.example/pay", "title": "Pay", "text": "", "fields": []any{}, "controls": []any{},
+		"checkout": map[string]any{"total": "49.00", "currency": "EUR", "lines": []any{}}, "checkout_only": true}
+	if m := c.answerHandAs(c.r.ext, hand, handDone, facts); m["type"] != "hand_kept" {
+		t.Fatalf("the answer: %v", m)
+	}
+	out, sc := c.call(g, browseHandResult, map[string]any{"hand": hand})
+	if sc["state"] != handDone || sc["checkout_only"] != true || !strings.Contains(out, "only its checkout's facts came back") {
+		t.Fatalf("the answer read: %s\n%v", out, sc)
+	}
+}
