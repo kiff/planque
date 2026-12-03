@@ -1545,6 +1545,11 @@
       "masked": "\u2022\u2022\u2022\u2022 4242"
     },
     {
+      "name": "mathematical bold digits in 3-5-8 groups: counted as digits, not UTF-16 units",
+      "text": "\ud835\udfd2\ud835\udfd0\ud835\udfd2 \ud835\udfd0\ud835\udfd2\ud835\udfd0\ud835\udfd2\ud835\udfd0 \ud835\udfd2\ud835\udfd0\ud835\udfd2\ud835\udfd0\ud835\udfd2\ud835\udfd0\ud835\udfd2\ud835\udfd0",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
       "name": "zero-width spaces (U+200B)",
       "text": "4242\u200b4242\u200b4242\u200b4242",
       "masked": "\u2022\u2022\u2022\u2022 4242"

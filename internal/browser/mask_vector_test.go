@@ -20,7 +20,7 @@ const (
 	cardMaskVectorPath = "testdata/card-mask.json"
 	// cardMaskVectorSHA256 is the vendored file's hash: a copy edited here,
 	// not taken again from kiff/tafs, fails.
-	cardMaskVectorSHA256 = "d6e5a2e02be990fec050f09d18f556006ecf1dba5d005a87598ee2d417bea37f"
+	cardMaskVectorSHA256 = "5929660918a84b132515c71ec381be8c580dd825af2089ba481e9854cbff59f6"
 )
 
 func TestMaskTextMatchesTheSharedVector(t *testing.T) {
@@ -84,9 +84,14 @@ func TestMaskTextMatchesTheSharedVector(t *testing.T) {
 	}
 }
 
-// The runs are read in one pass: a million characters of digits and
-// separators, the shape that would make a looser pattern slow, take well
-// under a second, for each kind of digit and of separator.
+// The runs are read in one pass: for each kind of digit and of separator, a
+// million characters of digits and separators (the shape that would make a
+// looser pattern slow) take about ten times what a hundred thousand take: a
+// pass that rereads a run takes ×100 for ten times the text. The ratio holds
+// in every build; the time bound (a million characters under two seconds)
+// only without the race detector, which slows MaskText about five times, so
+// it's the bound for the build planque runs.
+// Each size's fastest of a few tries is kept, so one pause doesn't either.
 func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 	for _, unit := range []string{
 		"4 ", "4\u00a0\u00a0", "4242 ", "4.", "4\n\n\n", // ASCII digits: space, no-break space, dot, line feed
@@ -97,13 +102,29 @@ func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 		"4\u0301\ufe0f\u20dd",       // combining marks (Mn, Me)
 		"4\u200b\u200b\u200b\u200b", // four in a row: no run spans them
 	} {
-		long := strings.Repeat(unit, 1_000_000/len([]rune(unit)))
-		start := time.Now()
-		MaskText(long)
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("%q repeated: %v", unit, took)
-		} else {
-			t.Logf("%q repeated to 1M characters: %v", unit, took)
+		var took [2]time.Duration
+		for i, n := range []int{100_000, 1_000_000} {
+			long := strings.Repeat(unit, n/len([]rune(unit)))
+			for try := 0; try < []int{3, 2}[i]; try++ {
+				start := time.Now()
+				MaskText(long)
+				if d := time.Since(start); try == 0 || d < took[i] {
+					took[i] = d
+				}
+			}
+		}
+		ratio := float64(took[1]) / float64(took[0])
+		switch {
+		case ratio > maskLinearRatio:
+			t.Errorf("%q repeated: 100k characters %v, 1M %v: ×%.1f, more than ×%v", unit, took[0], took[1], ratio, maskLinearRatio)
+		case !raceBuild && took[1] > 2*time.Second:
+			t.Errorf("%q repeated to 1M characters: %v, more than 2s", unit, took[1])
+		default:
+			t.Logf("%q repeated: 100k characters %v, 1M %v: ×%.1f", unit, took[0], took[1], ratio)
 		}
 	}
 }
+
+// maskLinearRatio is the most a million characters may take against a
+// hundred thousand: ten for one pass, with room for the machine's noise.
+const maskLinearRatio = 15
