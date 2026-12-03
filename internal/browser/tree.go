@@ -184,16 +184,13 @@ func MaskURL(raw string) string {
 	if isASCII(u.Host) {
 		u.Host = strings.ToLower(u.Host)
 	}
-	if u.Opaque == "" {
-		if u.Path == "" {
-			u.Path, u.RawPath = "/", ""
-		} else if strings.Contains(u.Path, "/.") {
-			r := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}).ResolveReference(&url.URL{Path: u.Path})
-			u.Path, u.RawPath = r.Path, r.RawPath
-		}
+	// https's own port is never written, nor an empty one.
+	if port := u.Port(); port == "443" || (port == "" && strings.HasSuffix(u.Host, ":")) {
+		u.Host = strings.TrimSuffix(strings.TrimSuffix(u.Host, port), ":")
 	}
+	// Then each path segment that reads as a key, and each credential matrix parameter, masked (maskPath).
 	if u.Opaque == "" {
-		if raw := maskPath(u.EscapedPath()); raw != u.EscapedPath() {
+		if raw := maskPath(dotSegments(u.EscapedPath())); raw != u.EscapedPath() || u.Path == "" {
 			u.Path, _ = url.PathUnescape(raw)
 			u.RawPath = raw
 		}
@@ -217,9 +214,10 @@ func MaskURL(raw string) string {
 	return out
 }
 
-// A path segment that reads as a key is masked whole, at the thresholds the text mask uses for one: 32 or more hex
-// characters, or 32 or more base64url characters with a digit in them that aren't a UUID; a JSON web token; or, after a
-// segment that names a one-time link (/reset/, /magic/, /verify/…), 16 or more such characters with a digit.
+// A path segment that reads as a key is masked whole: 32 or more hex characters; 32 or more base64url characters with a
+// digit, a capital and a small letter (a product's slug, in small letters, stays); a JSON web token; or, after a segment
+// that names a one-time link (/reset/, /magic/, /verify/…), 16 or more base64url characters with a digit. A UUID is an
+// id, never masked. The extension's mask.js reads a path the same way.
 var (
 	pathHex      = regexp.MustCompile(`^[A-Fa-f0-9]{32,}$`)
 	pathBase64   = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}={0,2}$`)
@@ -228,6 +226,8 @@ var (
 	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	pathOneTime  = regexp.MustCompile(`(?i)^(reset|magic|verify|verification|confirm|activate|invite|token|login|password)$`)
 	pathDigit    = regexp.MustCompile(`[0-9]`)
+	pathUpper    = regexp.MustCompile(`[A-Z]`)
+	pathLower    = regexp.MustCompile(`[a-z]`)
 )
 
 // maskPath is a raw path with each segment that reads as a key masked whole, and each credential matrix parameter's
@@ -259,10 +259,39 @@ func pathKey(seg, prev string) bool {
 		return true
 	case pathUUID.MatchString(seg) || !pathDigit.MatchString(seg):
 		return false
-	case pathBase64.MatchString(seg):
+	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg):
 		return true
 	}
 	return pathOneTime.MatchString(prev) && pathShortKey.MatchString(seg)
+}
+
+// dotSegments is a raw path with its dot segments resolved as a browser resolves them (WHATWG URL): on the path as
+// written, so %2F is never a separator, and with %2e read as a dot; an empty path is "/".
+func dotSegments(raw string) string {
+	if raw == "" {
+		return "/"
+	}
+	segs := strings.Split(strings.TrimPrefix(raw, "/"), "/")
+	out := make([]string, 0, len(segs))
+	for i, seg := range segs {
+		last := i == len(segs)-1
+		switch strings.ToLower(seg) {
+		case "..", ".%2e", "%2e.", "%2e%2e":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			if last {
+				out = append(out, "")
+			}
+		case ".", "%2e":
+			if last {
+				out = append(out, "")
+			}
+		default:
+			out = append(out, seg)
+		}
+	}
+	return "/" + strings.Join(out, "/")
 }
 
 func isASCII(s string) bool {

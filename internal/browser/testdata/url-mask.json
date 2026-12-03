@@ -1,5 +1,5 @@
 {
-  "about": "A link's or a page's address as the taf may read it: planque's browser.MaskURL and the extension's TafsMask.maskURL answer each case the same, the address written as a browser writes it (an ASCII host in lower case, an empty path as /, dot segments resolved). A host that isn't ASCII is masked the same but written differently (the browser's punycode, planque's percent-encoding), so no case here has one. Credential parameters are masked by name (exact names, and credential words anywhere in a name, compared after percent-decoding) in the query and in a fragment that holds parameters; pairs split on & and on ;; every other pair is kept as written, in its order; a name that doesn't decode is masked; a fragment with a token is dropped; user info is removed; an address that isn't https is \"\". Written by hand; planque keeps a byte-for-byte copy (internal/browser/testdata/url-mask.json).",
+  "about": "A link's or a page's address as the taf may read it: planque's browser.MaskURL and the extension's TafsMask.maskURL answer each case the same, the address written as a browser writes it (an ASCII host in lower case, an empty path as /, dot segments resolved). A host that isn't ASCII is masked the same but written differently (the browser's punycode, planque's percent-encoding), so no case here has one. Credential parameters are masked by name (exact names, and credential words anywhere in a name, compared after percent-decoding) in the query, in a fragment that holds parameters and in a path's matrix parameters; a path segment that reads as a key (32+ hex; 32+ base64url with a digit, a capital and a small letter; a JSON web token; 16+ base64url with a digit after /reset/, /magic/, /verify/ and the like; never a UUID) masked whole; pairs split on & and on ;; every other pair is kept as written, in its order; a name that doesn't decode is masked; a fragment with a token is dropped; user info is removed; an address that isn't https is \"\". Written by hand; planque keeps a byte-for-byte copy (internal/browser/testdata/url-mask.json).",
   "cases": [
     {"name": "a token among other parameters", "in": "https://shop.example/p/1?q=tv&token=SECRET", "out": "https://shop.example/p/1?q=tv&token=%5Bmasked%5D"},
     {"name": "the order as written", "in": "https://shop.example/p/1?token=SECRET&q=tv", "out": "https://shop.example/p/1?token=%5Bmasked%5D&q=tv"},
@@ -23,6 +23,20 @@
     {"name": "a host in upper case", "in": "https://SHOP.Example/P?q=1", "out": "https://shop.example/P?q=1"},
     {"name": "dot segments are resolved", "in": "https://shop.example/a/../b/./c?token=1", "out": "https://shop.example/b/c?token=%5Bmasked%5D"},
     {"name": "dot segments written %2e", "in": "https://shop.example/a/%2e%2e/b?q=1", "out": "https://shop.example/b?q=1"},
+    {"name": "an escaped slash is no separator", "in": "https://shop.example/a/./b%2Fc?q=1", "out": "https://shop.example/a/b%2Fc?q=1"},
+    {"name": "dots before an escaped slash are no segment", "in": "https://shop.example/a/..%2fb", "out": "https://shop.example/a/..%2fb"},
+    {"name": "a trailing dot segment", "in": "https://shop.example/a/b/..", "out": "https://shop.example/a/"},
+    {"name": "https's own port", "in": "https://shop.example:443/p?token=SECRET", "out": "https://shop.example/p?token=%5Bmasked%5D"},
+    {"name": "another port is kept", "in": "https://shop.example:8443/p", "out": "https://shop.example:8443/p"},
+    {"name": "a token after /reset/", "in": "https://shop.example/reset/Ab3dEf6hIj9kLm2nOp5q?lang=fr", "out": "https://shop.example/reset/%5Bmasked%5D?lang=fr"},
+    {"name": "a long key in the path", "in": "https://shop.example/s/a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8/view", "out": "https://shop.example/s/%5Bmasked%5D/view"},
+    {"name": "a long hex key in the path", "in": "https://shop.example/download/0123456789abcdef0123456789abcdef/file.pdf", "out": "https://shop.example/download/%5Bmasked%5D/file.pdf"},
+    {"name": "a JSON web token in the path", "in": "https://shop.example/magic/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnMTIzNDU2", "out": "https://shop.example/magic/%5Bmasked%5D"},
+    {"name": "a matrix parameter", "in": "https://shop.example/p;jsessionid=SECRET", "out": "https://shop.example/p;jsessionid=%5Bmasked%5D"},
+    {"name": "a matrix parameter that isn't a credential", "in": "https://shop.example/cart;q=1/items", "out": "https://shop.example/cart;q=1/items"},
+    {"name": "a UUID is an id", "in": "https://shop.example/orders/123e4567-e89b-12d3-a456-426614174000", "out": "https://shop.example/orders/123e4567-e89b-12d3-a456-426614174000"},
+    {"name": "a long product slug stays", "in": "https://shop.example/p/mens-blue-wool-sweater-size-m-2024-winter", "out": "https://shop.example/p/mens-blue-wool-sweater-size-m-2024-winter"},
+    {"name": "a short code after /reset/ stays", "in": "https://shop.example/reset/fr", "out": "https://shop.example/reset/fr"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]
