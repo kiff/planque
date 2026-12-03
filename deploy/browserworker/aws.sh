@@ -58,8 +58,9 @@
 # (default planque.internal), BROWSER_CPU / BROWSER_MEMORY (default 1024 /
 # 2048), BROWSER_MAX_SESSIONS (default 1; see above), BROWSER_TASKS (how
 # many tasks run, default 1), BROWSER_IMAGE_TAG (default the commit and the
-# ISO week, e.g. 1e0c04c12345-202648). Building the image needs
-# docker with buildx (linux/arm64).
+# ISO week, e.g. 1e0c04c12345-202648). The image is the one built on AWS
+# from this commit (deploy/planque-images), taken by its digest; building it
+# here instead (PLANQUE_LOCAL_BUILD=1) needs docker with buildx (linux/arm64).
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
@@ -297,6 +298,10 @@ for r in json.load(sys.stdin)["SecurityGroupRules"]:
 
 IMAGE=""
 
+# An image taken from deploy/planque-images by its digest is tagged live-<time> once a task names it, so that
+# repository's lifecycle keeps it. One built here is tagged by its commit and week, as before.
+live() { if [[ "$1" == *@sha256:* ]]; then PLANQUE_IMAGES_REGION=$REGION bash "$ROOT/deploy/planque-images/aws.sh" live "$1"; fi; }
+
 image() {
   local repo=$W tag=${BROWSER_IMAGE_TAG:-$(git -C "$ROOT" rev-parse --short=12 HEAD)-$(date -u +%G%V)}
   local host=$ACCOUNT.dkr.ecr.$REGION.amazonaws.com
@@ -308,6 +313,24 @@ image() {
       --image-tag-mutability IMMUTABLE --query repository.repositoryName >/dev/null
     aws ecr put-lifecycle-policy --repository-name "$repo" --lifecycle-policy-text \
       '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}' >/dev/null
+  fi
+  # The image built on AWS from this commit (deploy/planque-images), taken by its digest once its build is read and
+  # checked: a build that ran other than as defined, or whose image has no Chromium version, is refused. Built here
+  # only with PLANQUE_LOCAL_BUILD=1, or with BROWSER_IMAGE_TAG naming an image.
+  if [[ -z "${PLANQUE_LOCAL_BUILD:-}" && -z "${BROWSER_IMAGE_TAG:-}" ]]; then
+    if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+      echo "the tree has changes that aren't in $(git -C "$ROOT" rev-parse --short=12 HEAD): the image built on AWS is that commit's alone" >&2
+      return 1
+    fi
+    local sha line
+    sha=$(git -C "$ROOT" rev-parse HEAD)
+    if ! line=$(PLANQUE_IMAGES_REGION=$REGION bash "$ROOT/deploy/planque-images/aws.sh" verify "$sha" | awk '$1 == "browser"') || [[ -z "$line" ]]; then
+      echo "no checked image of $sha: build it (bash deploy/planque-images/aws.sh start $sha), or set PLANQUE_LOCAL_BUILD=1" >&2
+      return 1
+    fi
+    IMAGE=$(awk '{print $2}' <<<"$line")
+    have "image $IMAGE, $(awk '{print $3 ", " $4}' <<<"$line")"
+    return
   fi
   if aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$tag" --query 'imageDetails[0].imageTags[0]' >/dev/null 2>&1; then
     have "image $repo:$tag"
@@ -418,6 +441,7 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
       "$IMAGE" "$LOGS" "$REGION" "$CPU" "$MEM" "$PORT" "$KEY_SUM" \
       "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$HEALTH" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
+    live "$IMAGE"
   fi
   local net="awsvpcConfiguration={subnets=[$PRIV_A,$PRIV_B],securityGroups=[$SG_W],assignPublicIp=DISABLED}"
   if [[ "$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then

@@ -58,10 +58,6 @@ func skBrowserFileChunk(grant, id string, n int) string {
 	return fmt.Sprintf("BFILEPART#%s#%s#%04d", grant, id, n)
 }
 
-func browserFileBinding(g *Grant, id string, n int) map[string]string {
-	return blobBinding(g.Tenant, g.ID, "browser_file", id, n)
-}
-
 func blobBinding(tenant, grant, kind, id string, n int) map[string]string {
 	return map[string]string{"tenant": tenant, "grant": grant, "kind": kind, "file": id, "chunk": strconv.Itoa(n)}
 }
@@ -216,8 +212,15 @@ func (s *Server) openBlob(ctx context.Context, g *Grant, id, kind string) (brows
 // to run (attachment, no sniffing, no-store).
 func (s *Server) grantFile(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	// Only the account's people open what the hosted browser kept, never a taf (its own key, or Setup's) nor an API key:
+	// what the browser saw stays out of every model's reach by refusal, not because nothing asks.
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !managesTafs(me) {
+		writeErr(w, http.StatusForbidden, "only a person who manages this account's tafs opens a browser's downloads, with their own session: never a taf or an API key")
 		return
 	}
 	g, err := s.loadGrant(r.Context(), tenant, r.PathValue("id"))
