@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/egress"
 )
@@ -578,12 +579,28 @@ func Mask(p Page, maxText int) Page {
 	return out
 }
 
-// digitRun is a run of digit groups, one separator between two groups: a
-// space, dot or dash as a card number is written, or a tab, slash or
-// underscore, as it might be rewritten to slip past a check. It has no
-// length limit and no word boundary, so a card number with other digits or
-// letters next to it is still inside one run (MaskText).
-var digitRun = regexp.MustCompile(`\d+(?:[ .\-/_\t]\d+)*`)
+// digitRun is a run of digit groups, with one to three separators between
+// two groups: a space, dot or dash as a card number is written, a no-break,
+// narrow no-break, thin, figure or ideographic space as French and other
+// typesetting writes one, or a tab, slash or underscore, as it might be
+// rewritten to slip past a check. A digit is an ASCII or a fullwidth one
+// (０-９). It has no length limit and no word boundary, so a card number with
+// other digits or letters next to it is still inside one run (MaskText). The
+// separators are bounded, so a run is read in one pass. The owner's Chrome
+// reads the same runs (kiff/tafs chrome/src/mask.js, DIGIT_RUN), and both are
+// checked against vectors/card-mask.json.
+var digitRun = regexp.MustCompile(`[0-9\x{FF10}-\x{FF19}]+(?:[ .\-/_\t\x{00A0}\x{2007}\x{2009}\x{202F}\x{3000}]{1,3}[0-9\x{FF10}-\x{FF19}]+)*`)
+
+// digitOf is r's value when it's an ASCII or fullwidth digit, else -1.
+func digitOf(r rune) int {
+	switch {
+	case r >= '0' && r <= '9':
+		return int(r - '0')
+	case r >= '\uFF10' && r <= '\uFF19':
+		return int(r - '\uFF10')
+	}
+	return -1
+}
 
 // MaskText is text with every card number in it masked to its last four
 // digits. A card number is 13 to 19 digits that pass the Luhn check, found in
@@ -629,28 +646,42 @@ func cardShaped(lengths []int) bool {
 }
 
 // maskRun is a run of digit groups with each card number in it masked to
-// "•••• " and its last four digits, the rest as written.
+// "•••• " and its last four digits (as ASCII digits, however the page wrote
+// them), the rest as written.
 func maskRun(run string) string {
-	type group struct{ from, to int } // byte offsets of a group's digits in run
+	// A group's digits as byte offsets in run, and as ASCII digits: a
+	// fullwidth digit is three bytes, so a group's length is its digits.
+	type group struct {
+		from, to int
+		digits   string
+	}
 	var groups []group
 	count := 0 // the run's digits, counted: the whole run is read as one number only when it can be a card's
 	for i := 0; i < len(run); {
-		if run[i] < '0' || run[i] > '9' {
-			i++
+		r, size := utf8.DecodeRuneInString(run[i:])
+		if digitOf(r) < 0 {
+			i += size
 			continue
 		}
-		j := i
-		for j < len(run) && run[j] >= '0' && run[j] <= '9' {
-			j++
+		g := group{from: i}
+		var d strings.Builder
+		for i < len(run) {
+			r, size := utf8.DecodeRuneInString(run[i:])
+			v := digitOf(r)
+			if v < 0 {
+				break
+			}
+			d.WriteByte(byte('0' + v))
+			i += size
 		}
-		groups = append(groups, group{i, j})
-		count += j - i
-		i = j
+		g.to, g.digits = i, d.String()
+		groups = append(groups, g)
+		count += len(g.digits)
 	}
 	if count >= 13 && count <= 19 {
 		var all strings.Builder
 		for _, g := range groups {
-			all.WriteString(run[g.from:g.to])
+			all.WriteString(g.digits)
 		}
 		if d := all.String(); luhn(d) {
 			return "•••• " + d[len(d)-4:]
@@ -666,8 +697,8 @@ func maskRun(run string) string {
 			lengths := make([]int, 0, j-i+1)
 			d := ""
 			for _, g := range groups[i : j+1] {
-				lengths = append(lengths, g.to-g.from)
-				d += run[g.from:g.to]
+				lengths = append(lengths, len(g.digits))
+				d += g.digits
 			}
 			if !cardShaped(lengths) || !luhn(d) {
 				continue

@@ -1,0 +1,114 @@
+{
+  "about": "planque's MaskText (internal/browser) and the extension's maskText (chrome/src/mask.js): a card number written with any of these separators, one to three between two groups, or in fullwidth digits, is masked to its last four digits as ASCII; the text around it, and any run that isn't a card number, stays as written.",
+  "separators": [
+    " ",
+    ".",
+    "-",
+    "/",
+    "_",
+    "\t",
+    "\u00a0",
+    "\u2007",
+    "\u2009",
+    "\u202f",
+    "\u3000"
+  ],
+  "digits": "0-9 and fullwidth \uff10-\uff19",
+  "cases": [
+    {
+      "name": "spaces, as before",
+      "text": "card 4242 4242 4242 4242 ok",
+      "masked": "card \u2022\u2022\u2022\u2022 4242 ok"
+    },
+    {
+      "name": "no-break spaces (U+00A0), as French writes one",
+      "text": "Carte : 4242\u00a04242\u00a04242\u00a04242, exp. 12/29",
+      "masked": "Carte : \u2022\u2022\u2022\u2022 4242, exp. 12/29"
+    },
+    {
+      "name": "narrow no-break spaces (U+202F)",
+      "text": "4242\u202f4242\u202f4242\u202f4242",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "thin spaces (U+2009)",
+      "text": "5555\u20095555\u20095555\u20094444",
+      "masked": "\u2022\u2022\u2022\u2022 4444"
+    },
+    {
+      "name": "figure spaces (U+2007)",
+      "text": "5555\u20075555\u20075555\u20074444",
+      "masked": "\u2022\u2022\u2022\u2022 4444"
+    },
+    {
+      "name": "double spaces",
+      "text": "4242  4242  4242  4242",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "three separators, mixed",
+      "text": "4242 \u00a0 4242 -.4242/_ 4242",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "four separators don't join a group",
+      "text": "4242    4242    4242    4242",
+      "masked": "4242    4242    4242    4242"
+    },
+    {
+      "name": "fullwidth digits, one group",
+      "text": "\uff14\uff12\uff14\uff12\uff14\uff12\uff14\uff12\uff14\uff12\uff14\uff12\uff14\uff12\uff14\uff12",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "fullwidth digits with ideographic spaces (U+3000)",
+      "text": "\u30ab\u30fc\u30c9 \uff14\uff12\uff14\uff12\u3000\uff14\uff12\uff14\uff12\u3000\uff14\uff12\uff14\uff12\u3000\uff14\uff12\uff14\uff12",
+      "masked": "\u30ab\u30fc\u30c9 \u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "fullwidth and ASCII digits mixed",
+      "text": "\uff14\uff12\uff14\uff12 4242 \uff14\uff12\uff14\uff12 4242",
+      "masked": "\u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "4-6-5 with no-break spaces",
+      "text": "Amex 3782\u00a0822463\u00a010005",
+      "masked": "Amex \u2022\u2022\u2022\u2022 0005"
+    },
+    {
+      "name": "next to an expiry and a code, with no-break spaces",
+      "text": "4242\u00a04242\u00a04242\u00a04242\u00a012/29\u00a0123",
+      "masked": "\u2022\u2022\u2022\u2022 4242\u00a012/29\u00a0123"
+    },
+    {
+      "name": "an order number before it, with double spaces",
+      "text": "Order 12  4242  4242  4242  4242",
+      "masked": "Order 12  \u2022\u2022\u2022\u2022 4242"
+    },
+    {
+      "name": "fails Luhn, with no-break spaces",
+      "text": "4242\u00a04242\u00a04242\u00a04241",
+      "masked": "4242\u00a04242\u00a04242\u00a04241"
+    },
+    {
+      "name": "a French price stays",
+      "text": "Total : 1\u00a0299,00\u00a0\u20ac et 12\u00a0000\u00a0JPY",
+      "masked": "Total : 1\u00a0299,00\u00a0\u20ac et 12\u00a0000\u00a0JPY"
+    },
+    {
+      "name": "a phone number with double spaces stays",
+      "text": "+33 6  12  34  56  78",
+      "masked": "+33 6  12  34  56  78"
+    },
+    {
+      "name": "a date and a time stay",
+      "text": "03/12/2026\u202f23:03",
+      "masked": "03/12/2026\u202f23:03"
+    },
+    {
+      "name": "fullwidth price stays",
+      "text": "\uff11,\uff12\uff19\uff19\u5186",
+      "masked": "\uff11,\uff12\uff19\uff19\u5186"
+    }
+  ]
+}
