@@ -184,12 +184,14 @@ func MaskURL(raw string) string {
 	if isASCII(u.Host) {
 		u.Host = strings.ToLower(u.Host)
 	}
+	// https's own port is never written, nor an empty one.
+	if port := u.Port(); port == "443" || (port == "" && strings.HasSuffix(u.Host, ":")) {
+		u.Host = strings.TrimSuffix(strings.TrimSuffix(u.Host, port), ":")
+	}
 	if u.Opaque == "" {
-		if u.Path == "" {
-			u.Path, u.RawPath = "/", ""
-		} else if strings.Contains(u.Path, "/.") {
-			r := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}).ResolveReference(&url.URL{Path: u.Path})
-			u.Path, u.RawPath = r.Path, r.RawPath
+		if raw := dotSegments(u.EscapedPath()); raw != u.EscapedPath() || u.Path == "" {
+			u.Path, _ = url.PathUnescape(raw)
+			u.RawPath = raw
 		}
 	}
 	if u.RawQuery != "" {
@@ -209,6 +211,35 @@ func MaskURL(raw string) string {
 		out += "#" + frag
 	}
 	return out
+}
+
+// dotSegments is a raw path with its dot segments resolved as a browser resolves them (WHATWG URL): on the path as
+// written, so %2F is never a separator, and with %2e read as a dot; an empty path is "/".
+func dotSegments(raw string) string {
+	if raw == "" {
+		return "/"
+	}
+	segs := strings.Split(strings.TrimPrefix(raw, "/"), "/")
+	out := make([]string, 0, len(segs))
+	for i, seg := range segs {
+		last := i == len(segs)-1
+		switch strings.ToLower(seg) {
+		case "..", ".%2e", "%2e.", "%2e%2e":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			if last {
+				out = append(out, "")
+			}
+		case ".", "%2e":
+			if last {
+				out = append(out, "")
+			}
+		default:
+			out = append(out, seg)
+		}
+	}
+	return "/" + strings.Join(out, "/")
 }
 
 func isASCII(s string) bool {

@@ -23,6 +23,11 @@
     {"name": "a host in upper case", "in": "https://SHOP.Example/P?q=1", "out": "https://shop.example/P?q=1"},
     {"name": "dot segments are resolved", "in": "https://shop.example/a/../b/./c?token=1", "out": "https://shop.example/b/c?token=%5Bmasked%5D"},
     {"name": "dot segments written %2e", "in": "https://shop.example/a/%2e%2e/b?q=1", "out": "https://shop.example/b?q=1"},
+    {"name": "an escaped slash is no separator", "in": "https://shop.example/a/./b%2Fc?q=1", "out": "https://shop.example/a/b%2Fc?q=1"},
+    {"name": "dots before an escaped slash are no segment", "in": "https://shop.example/a/..%2fb", "out": "https://shop.example/a/..%2fb"},
+    {"name": "a trailing dot segment", "in": "https://shop.example/a/b/..", "out": "https://shop.example/a/"},
+    {"name": "https's own port", "in": "https://shop.example:443/p?token=SECRET", "out": "https://shop.example/p?token=%5Bmasked%5D"},
+    {"name": "another port is kept", "in": "https://shop.example:8443/p", "out": "https://shop.example:8443/p"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]
