@@ -107,7 +107,7 @@
   // right after a digit and a space isn't read at all, nor one followed by
   // a space and three digits ("EUR 2 149.00"): such a line gives no figure
   // rather than a wrong one.
-  const figure = "(?<![\\d.,'’]|\\d\\s)(\\d{1,3}(?:[.,'’]\\d{3})+(?:[.,]\\d{2})?|(?<!(?:(?:^|[^A-Za-z])[xX×]|\\b(?:[Qq]ty|QTY|[Qq]té|[Mm]enge|[Aa]nzahl|[Qq]uantity|[Qq]uantité|[Qq]uantità|[Cc]antidad|[Aa]antal)\\.?:?)\\s?)\\d{1,3}(?:\\s\\d{3})+(?:,\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d|\\s\\d{3}(?!\\d))";
+  const figure = "(?<![\\d.,'’]|\\d\\s)(\\d{1,3}(?:[.,'’]\\d{3})+(?:[.,]\\d{2})?|(?<!(?:(?:^|[^A-Za-z])[xX×]|\\b(?:[Qq]ty|QTY|[Qq]té|[Mm]enge|[Aa]nzahl|[Qq]uantity|[Qq]uantité|[Qq]uantità|[Cc]antidad|[Cc]ant|[Aa]a?ntall?|[Qq]uantidade|[Qq]td|[Ii]lość|[Ss]tk|[Ss]tück)\\.?:?)\\s?)\\d{1,3}(?:\\s\\d{3})+(?:,\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d|\\s\\d{3}(?!\\d))";
   const money = new RegExp('(?:(' + codes + ')|([€$£]))\\s?' + figure + '|' + figure + '\\s?(?:(' + codes + ')|([€$£]))', 'g');
   const symbol = {'€': 'EUR', '$': 'USD', '£': 'GBP'};
   // Each amount is written at its currency's ISO 4217 exponent, as planque

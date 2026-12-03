@@ -273,6 +273,9 @@ func TestWorkerReadsTheWholeFigure(t *testing.T) {
 		"12 000 JPY": "12000 JPY", "12000 JPY": "12000 JPY", "1 234 567,00 €": "1234567.00 EUR", "3 149,00 €": "3149.00 EUR",
 		"€1234.50": "1234.50 EUR", "1234.50 EUR": "1234.50 EUR",
 		"1 299 €": "1299.00 EUR", "Qté 2 149 €": "", "2 × 149,00 €": "149.00 EUR", "1 234.50 EUR": "",
+		"Antal 2 149 SEK": "", "Antall 2 149 NOK": "", "Aantal 2 149 €": "", "Quantidade 2 149 €": "", "Qtd. 2 149 €": "",
+		"Ilość 2 149 PLN": "", "Cant. 2 149 €": "", "Menge: 2 149 €": "", "Antal: 2 149,00 SEK": "",
+		"Antal 2 149,00 DKK": "", "Stk. 2 149,00 €": "", "Stück 2 149 €": "", "Stk: 2 149,00 €": "",
 	} {
 		p, err := sess.Open(ctx, s.URL+"/total?t="+url.QueryEscape(written))
 		if err != nil {
