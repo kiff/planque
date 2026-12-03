@@ -143,6 +143,12 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 	if p, ok := b.Pages[u]; ok {
 		return p, true
 	}
+	// The checkout with its session in its address, as some shops write it.
+	if strings.HasPrefix(u, ShopCheckout+"?checkout_session_id=") {
+		p, _ := b.page(ShopCheckout)
+		p.URL = u
+		return p, true
+	}
 	lines := []browser.Line{{Item: "Blue pen", Quantity: 2, Price: "1.25"}}
 	if b.LineItem != "" {
 		lines[0].Item = b.LineItem

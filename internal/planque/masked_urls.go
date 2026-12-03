@@ -1,0 +1,141 @@
+package planque
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/store"
+)
+
+// A masked address the taf passes back. An answer masks every address it
+// carries (browser.AnswerURL): the page's url and its links'. A checkout
+// whose address holds its session (?checkout_session_id=…) would then be
+// reopened without it, and a pay would fail. So planque keeps, sealed, which
+// real address each masked one it answered to a grant stands for, for
+// maskedKept, and swaps it back in when that grant's taf passes the masked
+// one. The taf never sees the real address. A masked address planque didn't
+// answer to this grant within the hour is refused (masked_address), never
+// opened as written.
+
+const (
+	// maskedKept is how long a masked address answered to a grant resolves.
+	maskedKept = time.Hour
+	// maskedPerAnswer is the most addresses one answer keeps.
+	maskedPerAnswer = 50
+	// maskedPerGrant is the most a grant keeps: past it, the oldest is dropped.
+	maskedPerGrant = 200
+	// CodeMaskedAddress refuses a masked address planque can't resolve.
+	CodeMaskedAddress = "masked_address"
+)
+
+func maskedPrefix(grant string) string { return "MASKED#" + grant + "#" }
+
+func skMasked(grant, masked string) string {
+	sum := sha256.Sum256([]byte(masked))
+	return maskedPrefix(grant) + hex.EncodeToString(sum[:12])
+}
+
+func maskedBinding(g *Grant, masked string) map[string]string {
+	return map[string]string{"kind": "masked_url", "tenant": g.Tenant, "grant": g.ID, "masked": masked}
+}
+
+// isMasked says an address holds a masked value: one an answer wrote.
+func isMasked(u string) bool {
+	return strings.Contains(u, "%5Bmasked%5D") || strings.Contains(u, "[masked]")
+}
+
+type maskedRecord struct {
+	Sealed []byte `json:"sealed,omitempty"`
+	// Ambiguous: two different real addresses masked to this one within the
+	// hour. It resolves to neither.
+	Ambiguous bool `json:"ambiguous,omitempty"`
+}
+
+// keepMasked keeps, for g, the real address behind each of page's addresses
+// that its answer masks: the page's own and its links'. Best effort: a miss
+// only means the taf can't pass that address back.
+func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
+	if s.Sealer == nil {
+		return
+	}
+	raws := []string{page.URL}
+	for _, l := range page.Links {
+		raws = append(raws, l.URL)
+	}
+	kept := 0
+	for _, raw := range raws {
+		masked := answerURL(raw)
+		if masked == raw || !isMasked(masked) || kept >= maskedPerAnswer {
+			continue
+		}
+		sealed, err := s.Sealer.Seal(ctx, []byte(raw), maskedBinding(g, masked))
+		if err != nil {
+			continue
+		}
+		rec := maskedRecord{Sealed: sealed}
+		var cur maskedRecord
+		if prev, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skMasked(g.ID, masked), &cur); err == nil && prev.TTL >= s.now().Unix() {
+			// The same masked address for another real one: neither resolves.
+			if old, err := s.Sealer.Open(ctx, cur.Sealed, maskedBinding(g, masked)); cur.Ambiguous || err != nil || string(old) != raw {
+				rec = maskedRecord{Ambiguous: true}
+			}
+		} else {
+			s.capMasked(ctx, g)
+		}
+		it := store.Item{PK: tenantPK(g.Tenant), SK: skMasked(g.ID, masked), Ver: 1, TTL: s.now().Add(maskedKept).Unix()}
+		_ = putDoc(ctx, s.KV, it, rec, store.Cond{})
+		kept++
+	}
+}
+
+// capMasked makes room for one more of g's masked addresses: past
+// maskedPerGrant, the one that ends soonest is dropped.
+func (s *Server) capMasked(ctx context.Context, g *Grant) {
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), maskedPrefix(g.ID))
+	for err == nil && len(items) >= maskedPerGrant {
+		oldest := 0
+		for i, it := range items {
+			if it.TTL < items[oldest].TTL {
+				oldest = i
+			}
+		}
+		_, _, _ = s.KV.Delete(ctx, items[oldest].PK, items[oldest].SK)
+		items = append(items[:oldest], items[oldest+1:]...)
+	}
+}
+
+// dropMasked forgets every masked address g was answered: with its sign-ins.
+func (s *Server) dropMasked(ctx context.Context, g *Grant) {
+	if items, err := s.KV.Query(ctx, tenantPK(g.Tenant), maskedPrefix(g.ID)); err == nil {
+		for _, it := range items {
+			_, _, _ = s.KV.Delete(ctx, it.PK, it.SK)
+		}
+	}
+}
+
+// unmaskURL is the address to open for u: u itself when nothing in it is
+// masked; the real address behind it when planque answered it to g within
+// maskedKept; else ok is false, and nothing is opened.
+func (s *Server) unmaskURL(ctx context.Context, g *Grant, u string) (string, bool) {
+	if !isMasked(u) {
+		return u, true
+	}
+	if s.Sealer == nil {
+		return "", false
+	}
+	var rec maskedRecord
+	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skMasked(g.ID, u), &rec)
+	// The table may keep an expired item a while: its time is checked here.
+	if err != nil || it.TTL < s.now().Unix() || rec.Ambiguous {
+		return "", false
+	}
+	raw, err := s.Sealer.Open(ctx, rec.Sealed, maskedBinding(g, u))
+	if err != nil || answerURL(string(raw)) != u {
+		return "", false
+	}
+	return string(raw), true
+}

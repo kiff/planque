@@ -550,6 +550,10 @@ func (s *Server) wipeBrowserState(ctx context.Context, g *Grant) error {
 			it.Ver, cond = cur.Ver+1, store.Cond{Ver: &cur.Ver}
 		}
 		if err = putDoc(ctx, s.KV, it, browserStateRecord{WipedAt: it.Ver}, cond); !errors.Is(err, store.ErrCondition) {
+			if err == nil {
+				// The masked addresses go with the sign-ins (masked_urls.go).
+				s.dropMasked(ctx, g)
+			}
 			return err
 		}
 	}
@@ -681,7 +685,7 @@ func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
 	} else if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err != nil {
 		problems = append(problems, "the browser's mark of sign-ins to forget wasn't deleted: "+err.Error())
 	}
-	for _, prefix := range []string{"CHECKOUT#" + g.ID + "#", "HEALTH#" + g.ID + "#"} {
+	for _, prefix := range []string{"CHECKOUT#" + g.ID + "#", "HEALTH#" + g.ID + "#", maskedPrefix(g.ID)} {
 		if items, err := s.KV.Query(ctx, tenantPK(g.Tenant), prefix); err == nil {
 			for _, it := range items {
 				_, _, _ = s.KV.Delete(ctx, it.PK, it.SK)
@@ -831,6 +835,14 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&a); err != nil {
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
+	}
+	// A masked address the taf passes back (masked_urls.go) is the real one
+	// planque answered to this grant, swapped in before any check; any other
+	// masked address is refused, never opened as written.
+	if real, ok := s.unmaskURL(ctx, g, a.URL); !ok {
+		return OpNotSent, browserRefusal(CodeMaskedAddress, "this address has a masked part planque didn't answer to this connection in the last hour: pass the address from a recent read", false)
+	} else {
+		a.URL = real
 	}
 	// A describe's argument without the gateway's describe header is never
 	// run: not as a pay, not as anything else.
@@ -996,6 +1008,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	site := browser.Site(page.URL)
 	switch tool.Tool {
 	case browseOpen:
+		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
@@ -1019,6 +1032,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 				return OpNotSent, treeFailed(err, false)
 			}
 		}
+		s.keepMasked(ctx, g, page)
 		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
@@ -1371,6 +1385,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 			return OpDone, res
 		}
 	}
+	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	// The files the steps' pages gave, kept in the grant's store, listed as
