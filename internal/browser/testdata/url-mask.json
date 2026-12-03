@@ -63,6 +63,7 @@
     {"name": "magiclink", "in": "https://shop.example/magiclink/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/magiclink/%5Bmasked%5D"},
     {"name": "a UUID after passwordreset", "in": "https://shop.example/passwordreset/123e4567-e89b-12d3-a456-426614174000", "out": "https://shop.example/passwordreset/%5Bmasked%5D"},
     {"name": "a user's id isn't after a one-time word", "in": "https://shop.example/user/Ab3dEf7hIj9kLm2nOp", "out": "https://shop.example/user/Ab3dEf7hIj9kLm2nOp"},
+    {"name": "key as a word, magic, bearer, refresh, hmac, hash and pin", "in": "https://shop.example/cb?access_key=A&key_id=B&magic_link=C&bearer=D&refresh=E&hmac=F&hash=G&pin=H&keyword=shoes&monkey=1", "out": "https://shop.example/cb?access_key=%5Bmasked%5D&key_id=%5Bmasked%5D&magic_link=%5Bmasked%5D&bearer=%5Bmasked%5D&refresh=%5Bmasked%5D&hmac=%5Bmasked%5D&hash=%5Bmasked%5D&pin=%5Bmasked%5D&keyword=shoes&monkey=1"},
     {"name": "not https", "in": "http://shop.example/p?token=SECRET", "out": ""},
     {"name": "not an address", "in": "javascript:alert(1)", "out": ""}
   ]

@@ -155,11 +155,11 @@ const maskedValue = "[masked]"
 
 // credentialParams are the URL parameters whose values MaskURL removes: the
 // extension's list (chrome/src/mask.js).
-var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|pw|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|pw|pin|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
 
 // credentialInName is a parameter whose name carries a credential word anywhere in it (reset_token, jwt, x_api_key,
 // client_secret, code_verifier, SAMLResponse), beside the exact names above: the extension's mask.js matches the same.
-var credentialInName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|jwt|api[_-]?key|auth[_-]?(key|code)|private[_-]?key|verifier|ticket|saml|credential|nonce|login[_-]?hash|signature|session|otp)`)
+var credentialInName = regexp.MustCompile(`(?i)((?:^|[_-])key(?:$|[_-])|magic|bearer|refresh|hmac|hash|token|secret|passw(or)?d|jwt|api[_-]?key|auth[_-]?(key|code)|private[_-]?key|verifier|ticket|saml|credential|nonce|login[_-]?hash|signature|session|otp)`)
 
 // credentialFragment is a fragment that carries a token.
 var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
