@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kiff/planque/internal/egress"
 )
@@ -405,6 +406,25 @@ type Session interface {
 	// Frame is the page as shown, JPEG, for the live view.
 	Frame(ctx context.Context) ([]byte, error)
 	Close(ctx context.Context) ([]byte, error)
+}
+
+// Watcher is a session whose worker covers the page it shows (every password,
+// card and code field and every other site's frame covered) and keeps its
+// latest answer in its own memory only, for the owner's watch of a run
+// (planque's watch.go). Covered takes the picture now, at most maxBytes (0 is
+// 1 MB), or why there's none (look_payment, look_uncovered…); ref "" is the
+// whole page. LastCovered answers the answer kept, without touching the page,
+// so it can be read while a step runs. It's gone when the session closes.
+type Watcher interface {
+	Covered(ctx context.Context, ref string, maxBytes int) (jpeg []byte, why string, err error)
+	LastCovered() (Held, bool)
+}
+
+// Held is a covered picture the worker keeps, or why it has none.
+type Held struct {
+	JPEG []byte
+	Why  string
+	At   time.Time
 }
 
 // Looker is a session that reads the page it shows now, without acting:

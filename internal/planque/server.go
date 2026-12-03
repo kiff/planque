@@ -145,6 +145,9 @@ type Server struct {
 	// new connections ("Your turn" through the live view, hosted_hand.go).
 	// Off unless PLANQUE_HOSTED_HAND=on (cmd/planque).
 	HostedHand bool
+	// Watch lets the owner watch a hosted run on the phone: a covered picture
+	// of each step's page (watch.go). Off unless PLANQUE_WATCH=on (cmd/planque).
+	Watch bool
 	// SealedFill takes a sealed fill in the owner's Chrome: the gateway's
 	// describe of it, and its act with the phone's release (chrome_sealed.go).
 	// Off unless PLANQUE_SEALED_FILL=on (cmd/planque); off, every sealed step
@@ -455,6 +458,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/watch", s.signed(s.startWatch))
+	mux.HandleFunc("GET /browser/watch/{token}/frame", s.watchNow)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signed(s.declineHand))
 	mux.HandleFunc("GET /browser/view/{token}", s.browserView)
 	mux.HandleFunc("POST /browser/view/{token}/frame", s.browserViewFrame)

@@ -677,6 +677,7 @@ func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
 	}
 	var problems []string
 	s.dropSignIn(ctx, g)
+	s.endWatch(ctx, g)
 	if err := s.wipeBrowserState(ctx, g); err != nil {
 		problems = append(problems, "the browser's sign-ins weren't deleted: "+err.Error())
 	} else if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err != nil {
@@ -1064,6 +1065,8 @@ func checkoutName(g *Grant) string {
 // endSession closes the session and seals the sign-ins it ended with,
 // over the state it started from (from), never over a newer one.
 func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session, from int64) {
+	// The call's end: its watch goes with its session.
+	s.endWatch(ctx, g)
 	state, err := sess.Close(ctx)
 	if err != nil {
 		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), slog.String("err", err.Error()))
@@ -1374,6 +1377,8 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 		}
 		ran++
 		page = next
+		// The owner's watch: the page this step ended on, covered (watch.go).
+		s.noteWatch(ctx, g, p.Run, sess, page, watchStep(ran, len(a.Steps), page))
 		if code, why := browser.Allowed(page.URL, sites); code != "" {
 			// A step took the browser off the grant's sites: it stops
 			// there, and the page reached is not read.

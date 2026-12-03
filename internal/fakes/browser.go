@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -17,7 +18,10 @@ import (
 // real merchant (kiff/planque#86). It keeps what each session did, so a
 // test can say nothing was sent.
 type Browser struct {
-	mu sync.Mutex
+	// CoverWhy, when set, is why the worker withholds every covered picture
+	// (look_uncovered, look_secret_text…).
+	CoverWhy string
+	mu       sync.Mutex
 	// LineItem, when set, names the checkout's one line instead of "Blue pen".
 	LineItem string
 	// Down: the worker can't be reached; Start fails.
@@ -257,6 +261,8 @@ type browserSession struct {
 	closed        bool
 	typedPassword bool
 	downloads     bool
+	// covered is Covered's latest answer, in the worker's memory only.
+	covered *browser.Held
 }
 
 func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error) {
@@ -364,6 +370,33 @@ func (s *browserSession) Screenshot(context.Context) ([]byte, error) {
 		return s.b.ScreenshotPNG, nil
 	}
 	return []byte("\x89PNG " + s.page.URL), nil
+}
+
+// Covered answers a covered-picture stand-in naming the page, or CoverWhy
+// when one is set, and keeps the answer, as the worker keeps its latest in
+// memory.
+func (s *browserSession) Covered(_ context.Context, _ string, _ int) ([]byte, string, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.closed {
+		return nil, "", errors.New("the session is closed")
+	}
+	h := browser.Held{Why: s.b.CoverWhy, At: time.Now()}
+	if h.Why == "" {
+		h.JPEG = []byte("\xff\xd8COVERED " + s.page.URL)
+	}
+	s.covered = &h
+	return h.JPEG, h.Why, nil
+}
+
+// LastCovered answers the answer Covered kept, if any.
+func (s *browserSession) LastCovered() (browser.Held, bool) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.closed || s.covered == nil {
+		return browser.Held{}, false
+	}
+	return *s.covered, true
 }
 
 // Frame is a JPEG stand-in naming the page.

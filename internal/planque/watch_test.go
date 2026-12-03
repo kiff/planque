@@ -1,0 +1,117 @@
+package planque
+
+import (
+	"context"
+	"encoding/base64"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
+)
+
+// watchStart is the phone's signed ask to watch the grant's runs.
+func (e *browserEnv) watchStart(g *Grant) (int, map[string]any) {
+	e.t.Helper()
+	return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/watch", map[string]any{"nonce": randomSuffix()}, e.phone, "")
+}
+
+// Coach step 4b: the owner watches a hosted run. The worker keeps the latest
+// step's covered picture in its memory; planque's table holds only which
+// session and step, never a picture; the phone's poll gets the picture from
+// the worker, a held step's why, idle between calls, or ended.
+func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+
+	// Off by default: no watch.
+	if st, _ := e.watchStart(g); st != 404 {
+		t.Fatalf("watch while off: %d", st)
+	}
+	e.s.Watch = true
+	// Unsigned is refused.
+	if st, _ := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/watch", nil, nil, "k_setup"); st != 401 {
+		t.Fatalf("unsigned watch: %d", st)
+	}
+	st, v := e.watchStart(g)
+	link, _ := v["watch"].(string)
+	if st != 200 || !strings.HasPrefix(link, e.url+"/browser/watch/") || v["expires"] == "" {
+		t.Fatalf("watch: %d %v", st, v)
+	}
+	poll := func() (int, string, []byte) {
+		st, h, raw := e.view("GET", link+"/frame", nil)
+		return st, h.Get("Content-Type"), raw
+	}
+	// No call running: idle.
+	if st, _, raw := poll(); st != 200 || !strings.Contains(string(raw), `"idle":true`) {
+		t.Fatalf("idle: %d %s", st, raw)
+	}
+
+	// A call's step ends on a page: the worker keeps its covered picture.
+	sess, err := e.b.Start(ctx, browser.Start{Grant: g.ID, Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := sess.Open(ctx, fakes.ShopItem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
+	// The table holds the session and the step, never a picture.
+	var item map[string]any
+	it, err := getDoc(ctx, e.kv, pkWatch(g.ID), "-", &item)
+	if err != nil || item["session"] != sess.ID() || item["jpeg"] != nil {
+		t.Fatalf("the table's item: %v %s", err, it.Doc)
+	}
+	if strings.Contains(string(it.Doc), "COVERED") {
+		t.Fatalf("a picture is in the table: %s", it.Doc)
+	}
+	st, ct, raw := poll()
+	if st != 200 || ct != "image/jpeg" || !strings.Contains(string(raw), "COVERED "+fakes.ShopItem) {
+		t.Fatalf("frame: %d %s %q", st, ct, raw)
+	}
+	_, h, _ := e.view("GET", link+"/frame", nil)
+	if step, _ := base64.StdEncoding.DecodeString(h.Get("Watch-Step")); !strings.HasPrefix(string(step), "step 1 of 2: https://shop.example/") {
+		t.Fatalf("the step: %q", step)
+	}
+
+	// The worker withholds its picture (the boxes moved): the why, no picture.
+	e.b.CoverWhy = "look_uncovered"
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
+	if st, ct, raw := poll(); st != 200 || ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"look_uncovered"`) {
+		t.Fatalf("held: %d %s %s", st, ct, raw)
+	}
+	e.b.CoverWhy = ""
+
+	// A page that takes a payment is never pictured.
+	pay, err := sess.Open(ctx, fakes.ShopCheckout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !browser.Payment(pay) {
+		t.Fatalf("the shop's checkout doesn't read as taking a payment: %+v", pay)
+	}
+	e.s.noteWatch(ctx, g, "run_1", sess, pay, watchStep(2, 2, pay))
+	if st, ct, raw := poll(); st != 200 || ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"look_payment"`) {
+		t.Fatalf("payment page: %d %s %s", st, ct, raw)
+	}
+
+	// The call's end deletes the item at once: idle, whatever the TTL.
+	e.s.endWatch(ctx, g)
+	if st, _, raw := poll(); st != 200 || !strings.Contains(string(raw), `"idle":true`) {
+		t.Fatalf("after the call: %d %s", st, raw)
+	}
+	// An item the table still holds past its time is idle too.
+	_ = putDoc(ctx, e.kv, store.Item{PK: pkWatch(g.ID), SK: "-", Ver: 1, TTL: time.Now().Add(-time.Minute).Unix()}, watchItem{Session: sess.ID(), Step: "old", At: time.Now()}, store.Cond{})
+	if st, _, raw := poll(); st != 200 || !strings.Contains(string(raw), `"idle":true`) || strings.Contains(string(raw), "old") {
+		t.Fatalf("an expired item: %d %s", st, raw)
+	}
+
+	// A link nobody was given, or one past its time, answers nothing.
+	if st, _, raw := e.view("GET", e.url+"/browser/watch/not-a-token/frame", nil); st != 404 || !strings.Contains(string(raw), `"ended":true`) {
+		t.Fatalf("another token: %d %s", st, raw)
+	}
+}

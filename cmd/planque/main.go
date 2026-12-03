@@ -466,6 +466,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
+		Watch:      os.Getenv("PLANQUE_WATCH") == "on",
 		// Paying in the hosted browser: on only when set to on.
 		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
 		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
