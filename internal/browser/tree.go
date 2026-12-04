@@ -166,7 +166,8 @@ var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|co
 
 // MaskURL is a link's address with any user info removed, each credential
 // parameter's value masked, in the query and in a fragment that holds
-// parameters (`#/reset?key=…`, `#state=…`), and a fragment carrying a token
+// parameters (`#/reset?key=…`, `#state=…`), a plain fragment's pieces that read as keys masked (`#<key>`,
+// `#!<id>!<key>`), and a fragment carrying a token
 // dropped; "" when it isn't https. The extension's maskURL answers the same,
 // case for case (testdata/url-mask.json, a copy of kiff/tafs's
 // vectors/url-mask.json), but for a host that isn't ASCII, which the
@@ -208,6 +209,16 @@ func MaskURL(raw string) string {
 		} else {
 			route = maskPath(route)
 		}
+	} else if !strings.Contains(route, "=") {
+		// A plain fragment (no route, no parameters): each piece between ! that reads as a key is masked whole, so a file
+		// share's #<key> or #!<id>!<key> never reaches the taf, and #reviews stays.
+		pieces := strings.Split(route, "!")
+		for i, p := range pieces {
+			if fragmentKey(p) {
+				pieces[i] = url.PathEscape(maskedValue)
+			}
+		}
+		route = strings.Join(pieces, "!")
 	}
 	switch {
 	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
@@ -325,6 +336,26 @@ func dotSegments(raw string) string {
 }
 
 // slug says every part of a segment, between - and _, is shaped as a word.
+// A plain fragment's piece that reads as a key: a path segment's key with no segment before it, or 16 or more base64url
+// characters with both cases that are neither a slug nor a run of whole words (#ProductDetails). The extension's
+// fragmentKey matches.
+var fragmentWords = regexp.MustCompile(`^[a-z]*(?:[A-Z][a-z]{2,})+$`)
+
+func fragmentKey(piece string) bool {
+	if piece == "" {
+		return false
+	}
+	plain, err := url.PathUnescape(piece)
+	if err != nil || !utf8.ValidString(plain) {
+		return true
+	}
+	if pathKey(plain, "") {
+		return true
+	}
+	return pathShortKey.MatchString(plain) && strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+		strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") && !slug(plain) && !fragmentWords.MatchString(plain)
+}
+
 func slug(seg string) bool {
 	for _, part := range strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' }) {
 		if !pathWord.MatchString(part) {
