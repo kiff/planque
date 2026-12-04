@@ -201,9 +201,11 @@ func TestTheFakeShopsRefusedPagesReadAsRefused(t *testing.T) {
 }
 
 // The deployed fake shop's shown-password sign-in, in a real browser under
-// the shop's own policy: its button really turns the field to text, and the
-// read after it still gives no value and no password in the page's text.
-// It's the page a live read of the hosted browser opens.
+// the shop's own policy: its button really turns both fields to text, and
+// the read after it still gives neither value, nor either in the page's
+// text. "Memorable word" has no password word in its id, name or label, so
+// only the mark of a field once drawn as a password hides it. It's the page
+// a live read of the hosted browser opens.
 func TestTheFakeShopsShownPasswordIsNeverRead(t *testing.T) {
 	w := worker(t)
 	_, h := fakes.NewShopHandler()
@@ -219,9 +221,9 @@ func TestTheFakeShopsShownPasswordIsNeverRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, show := find(p.Fields, "Password"), find(p.Controls, "Show password")
-	if f == nil || show == nil || f.Kind != "password" || f.Value != "" {
-		t.Fatalf("before: field %+v, button %+v", f, show)
+	f, m, show := find(p.Fields, "Password"), find(p.Fields, "Memorable word"), find(p.Controls, "Show password")
+	if f == nil || m == nil || show == nil || f.Kind != "password" || f.Value != "" || m.Kind != "password" || m.Value != "" {
+		t.Fatalf("before: fields %+v %+v, button %+v", f, m, show)
 	}
 	if p, err = sess.Do(ctx, browser.Step{Click: show.Ref}); err != nil {
 		t.Fatal(err)
@@ -233,17 +235,19 @@ func TestTheFakeShopsShownPasswordIsNeverRead(t *testing.T) {
 		} `json:"result"`
 	}
 	s := sess.(*session)
-	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": `document.getElementById("pass").type`, "returnByValue": true}, &ev); err != nil || ev.Result.Value != "text" {
-		t.Fatalf("the button didn't show the password: type %q, %v", ev.Result.Value, err)
+	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": `document.getElementById("pass").type + " " + document.getElementById("memo").type`, "returnByValue": true}, &ev); err != nil || ev.Result.Value != "text text" {
+		t.Fatalf("the button didn't show both fields: types %q, %v", ev.Result.Value, err)
 	}
-	f = find(p.Fields, "Password")
-	if f == nil || f.Kind != "password" || f.Value != "" || strings.Contains(p.Text, "hunter2") {
-		t.Fatalf("after: field %+v, text %q", f, p.Text)
+	f, m = find(p.Fields, "Password"), find(p.Fields, "Memorable word")
+	if f == nil || m == nil || f.Kind != "password" || f.Value != "" || m.Kind != "password" || m.Value != "" ||
+		strings.Contains(p.Text, "hunter2") || strings.Contains(p.Text, "bluepen7") {
+		t.Fatalf("after: fields %+v %+v, text %q", f, m, p.Text)
 	}
 	if p, err = s.Look(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f = find(p.Fields, "Password"); f == nil || f.Value != "" || strings.Contains(p.Text, "hunter2") {
-		t.Fatalf("a look after: field %+v, text %q", f, p.Text)
+	f, m = find(p.Fields, "Password"), find(p.Fields, "Memorable word")
+	if f == nil || m == nil || f.Value != "" || m.Value != "" || strings.Contains(p.Text, "hunter2") || strings.Contains(p.Text, "bluepen7") {
+		t.Fatalf("a look after: fields %+v %+v, text %q", f, m, p.Text)
 	}
 }

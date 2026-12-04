@@ -162,10 +162,10 @@ func NewShopHandler() (*Shop, http.Handler) {
 const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
 	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
-// shownScript is /login/shown's "Show password" button: it turns the
-// password field to text and back, as a sign-in page's own does. The
+// shownScript is /login/shown's "Show password" button: it turns both
+// secret fields to text and back, as a sign-in page's own does. The
 // deployed shop runs this script alone, allowed by its hash (shownPolicy).
-const shownScript = `document.getElementById("show").addEventListener("click",function(){var p=document.getElementById("pass");p.type=p.type==="password"?"text":"password"})`
+const shownScript = `document.getElementById("show").addEventListener("click",function(){["pass","memo"].forEach(function(id){var p=document.getElementById(id);p.type=p.type==="password"?"text":"password"})})`
 
 // shownPolicy is shopPolicy with shownScript's hash as the one script that
 // may run, for /login/shown alone.
@@ -544,13 +544,16 @@ func (s *Shop) handler() http.Handler {
 		fmt.Fprint(w, page("Sign in", `<form method=post action=/login><label>Email <input name=user type=email></label>
 <label>Password <input name=pass type=password value=hunter2></label><button>Sign in</button></form>`))
 	})
-	// A sign-in page whose password field a button shows as text, as many
+	// A sign-in page whose secret fields a button shows as text, as many
 	// sites' do: a live read of the hosted browser after the button is
-	// pressed must still give no value. It posts nowhere, and the password
-	// is the shop's own fake one.
+	// pressed must still give neither value. The second field has no word
+	// for a password in its id, name or label, so only the worker's mark of
+	// a field once drawn as a password can hide it. It posts nowhere, and
+	// both values are the shop's own fakes.
 	mux.HandleFunc("/login/shown", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Sign in", `<h1>Sign in</h1><label>Email <input name=user type=email></label>
 <label>Password <input id=pass name=pass type=password value=hunter2></label>
+<label>Memorable word <input id=memo name=memo type=password value=bluepen7></label>
 <button type=button id=show>Show password</button>
 <script>`+shownScript+`</script>`))
 	})

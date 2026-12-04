@@ -207,7 +207,7 @@ func TestShopHandlerServesTheShownPasswordSignIn(t *testing.T) {
 	if i < 0 || j < i || scriptHash(page[i+len("<script>"):j]) != scriptHash(shownScript) || strings.Count(page, "<script") != 1 {
 		t.Fatalf("the page's script isn't the one its policy allows: %s", page)
 	}
-	if !strings.Contains(page, `type=password value=hunter2`) || !strings.Contains(page, `id=show>Show password`) || strings.Contains(page, "<form") {
+	if !strings.Contains(page, `type=password value=hunter2`) || !strings.Contains(page, `Memorable word <input id=memo name=memo type=password value=bluepen7>`) || !strings.Contains(page, `id=show>Show password`) || strings.Contains(page, "<form") {
 		t.Fatalf("the page isn't a sign-in with a show-password button that posts nowhere: %s", page)
 	}
 	for _, path := range []string{"/", "/pay", "/refused/empty"} {
