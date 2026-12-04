@@ -18,7 +18,7 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "47aa726f66f66db0461044a43ef1b14623e7351589dc5b2b103e80b8b62c0c2f"
+	textSecretVectorSHA256 = "c67d516815b31fbe936ad9521873100a3cc46a9ad38b4e1a8ee86db95532a108"
 )
 
 type textSecretVector struct {

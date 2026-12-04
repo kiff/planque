@@ -184,10 +184,13 @@ var (
 	// before a space, a quote or <>: a generated one carries / and +, and a page shows it unencoded.
 	schemeUserInfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/?#@"'<>:]*:[^\s"'<>]*)@`)
 	// labelledValue is a credential's value after its name and : or =, as a settings page, a .env file or a
-	// connection string shows it (group 2). The name is one of the words, alone or ending an env-style name with _
-	// between its parts; pass counts only so (DB_PASS). It starts the text or follows anything but a letter, a digit
-	// or _ (group 1 is that character), so spin= or Spin: isn't one.
-	labelledValue = regexp.MustCompile(`(?i)(^|[^a-z0-9_])(?:(?:[a-z0-9]+_)*(?:password|passwd|pwd|passcode|pin|secret[_ -]?access[_ -]?key|secret|client[_ -]?secret|secret[_ -]?key|private[_ -]?key|api[_ -]?key|access[_ -]?key|access[_ -]?token|refresh[_ -]?token|auth[_ -]?token|token|cookie|session[_ -]?id)|(?:[a-z0-9]+_)+pass)\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`)
+	// connection string shows it (group 2). The name is one of labelWords: alone, ending an env-style name with _
+	// between its parts (an empty part too: .NET's Authentication__Google__ClientSecret, _PASSWORD), or ending a
+	// camelCase one (dbPassword, myDBPassword, apiToken: the word's first letter upper case, after a start that has a
+	// lower case letter).
+	// pass counts only after _ (DB_PASS). It starts the text or follows anything but a letter, a digit or _ (group 1
+	// is that character), so spin=, SPIN= or Spin: isn't one.
+	labelledValue = regexp.MustCompile(labelledPattern())
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
 	// space, dot or dash between any two. ibanIn finds the IBAN in it.
 	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
@@ -195,6 +198,23 @@ var (
 	// between them doesn't break it.
 	textRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
 )
+
+// labelWords are the credential names labelledValue reads, as patterns: a space, _ or - may join a name's words.
+var labelWords = []string{"password", "passwd", "pwd", "passcode", "pin", `secret[_ -]?access[_ -]?key`, "secret", `client[_ -]?secret`,
+	`secret[_ -]?key`, `private[_ -]?key`, `api[_ -]?key`, `access[_ -]?key`, `access[_ -]?token`, `refresh[_ -]?token`, `auth[_ -]?token`,
+	"token", "cookie", `session[_ -]?id`}
+
+// labelledPattern is labelledValue's pattern, from labelWords: each word alone or after env-style parts, or after a
+// camelCase start (one with a lower case letter in it), where the word's first letter is upper case.
+func labelledPattern() string {
+	camel := make([]string, len(labelWords))
+	for i, w := range labelWords {
+		camel[i] = "(?-i:" + strings.ToUpper(w[:1]) + ")" + w[1:]
+	}
+	return `(?i)(^|[^a-z0-9_])(?:(?:[a-z0-9]*_)*(?:` + strings.Join(labelWords, "|") +
+		`|(?-i:[A-Za-z0-9]*[a-z][A-Z0-9]*)(?:` + strings.Join(camel, "|") + `))|(?:[a-z0-9]*_)+pass)` +
+		`\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`
+}
 
 // answerAddress is an http or https address u that carries a credential as a taf reads it: as AnswerURL answers it,
 // its user info removed. A password with / ? # or @ in it (schemeUserInfo reads it to the last @) would be read by
