@@ -138,14 +138,25 @@ func utf16Len(rs []rune) int {
 	return n
 }
 
-// foldWord is a word as the text is read for it: lower case, without format characters (Cf) or marks (M).
+// foldWord is a word as the text is read for it: lower case, without format characters (Cf) or marks (M), a final
+// sigma as σ.
 func foldWord(w string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r) {
 			return -1
 		}
-		return r
+		return sigma(r)
 	}, strings.ToLower(w))
+}
+
+// sigma is r, with Greek's final sigma ς as σ: JavaScript lower-cases a word in capitals (ΚΩΔΙΚΟΣ) with ς at its
+// end, and one character alone with σ, so both are read as σ, in the words and in the text. ς and σ are as long in
+// UTF-8 and UTF-16, so no offset moves.
+func sigma(r rune) rune {
+	if r == 'ς' {
+		return 'σ'
+	}
+	return r
 }
 
 const (
@@ -165,12 +176,12 @@ func statedValueRune(r rune) bool {
 }
 
 // loweredRune is r in lower case when that is as long (in UTF-16, as the extension counts), else r: the text is
-// lower-cased one character for one. (İ is i, its dot being a mark.)
+// lower-cased one character for one. (İ is i, its dot being a mark; ς is σ.)
 func loweredRune(r rune) rune {
 	if l := unicode.ToLower(r); l != r && utf16.RuneLen(l) == utf16.RuneLen(r) {
-		return l
+		return sigma(l)
 	}
-	return r
+	return sigma(r)
 }
 
 // statedPasswords are the passwords stated in prose in the view v ("Your temporary password is Xy7kq2Lm", "Mot de
