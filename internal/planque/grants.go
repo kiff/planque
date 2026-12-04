@@ -388,6 +388,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "a browser grant takes agent, tools and browser {sites, currency}: its profile is planque's")
 			return
 		}
+		if req.Browser != nil && req.Browser.Look && !s.Look {
+			writeErr(w, http.StatusBadRequest, "browser.look: pictures of pages aren't offered yet")
+			return
+		}
 		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.browserPays())
 		if msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
