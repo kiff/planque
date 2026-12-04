@@ -10,6 +10,7 @@ import (
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/store"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -72,6 +73,13 @@ func (s *Server) connectorWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !route.Active {
+		w.WriteHeader(202)
+		return
+	}
+	// A gated connector's event for a tenant it isn't open to is dropped,
+	// never matched to a call.
+	if !s.connectorOpenTo(provider, route.Tenant) {
+		s.log().WarnContext(r.Context(), "event dropped: the connector isn't open to the route's tenant", slog.String("provider", provider), slog.String("trigger", route.ID))
 		w.WriteHeader(202)
 		return
 	}
@@ -226,7 +234,7 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 	} else if _, err := getDoc(ctx, s.KV, triggerPK(delivery.Provider, delivery.Trigger), "-", &route); err != nil {
 		return true, err
 	} else {
-		closed = !route.Active || route.Tenant != g.Tenant || route.Grant != g.ID || g.Status == StatusDisconnected || g.Status == StatusFailed || g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g)
+		closed = !route.Active || !s.connectorOpenTo(delivery.Provider, g.Tenant) || route.Tenant != g.Tenant || route.Grant != g.ID || g.Status == StatusDisconnected || g.Status == StatusFailed || g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g)
 	}
 	if closed {
 		delivery.State = "dropped"

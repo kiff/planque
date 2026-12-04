@@ -350,20 +350,13 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	providerID := r.URL.Query().Get("provider")
 	if providerID == "" {
-		ids := make([]string, 0, len(s.Connectors))
-		for id := range s.Connectors {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		if len(ids) > 0 {
-			providerID = ids[0]
-		}
+		providerID = s.defaultProvider()
 	}
 	next := ""
 	skipped := 0
 	partial := false
 	if providerID != "" {
-		provider := s.Connectors[providerID]
+		provider := s.connectorFor(providerID, tenant)
 		if provider == nil {
 			writeErr(w, http.StatusBadRequest, "no such catalog provider")
 			return

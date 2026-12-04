@@ -60,6 +60,13 @@ type Vendor struct {
 	// DeskKey is the API key the desk takes (desk.go); without one the desk
 	// refuses every call.
 	DeskKey string
+	// ConnectKey is the key the connect API takes (connect.go); without one
+	// it refuses every call. Callbacks are the URL prefixes it sends a
+	// person or an event to: none, and it sends nowhere. EventClient posts
+	// its events (nil: a client with a timeout).
+	ConnectKey  string
+	Callbacks   []string
+	EventClient *http.Client
 
 	mu    sync.Mutex
 	Calls []VendorCall // this instance's
@@ -67,6 +74,8 @@ type Vendor struct {
 	// a read changes nothing, so it's never one of Calls.
 	Reads     []VendorCall
 	DeskCalls []VendorCall // this instance's desk writes
+	// ConnectCalls are this instance's connect API writes (connect.go).
+	ConnectCalls []VendorCall
 	// BillingCalls are this instance's billing writes (billing.go).
 	BillingCalls []VendorCall
 	// MailCalls and SheetCalls are this instance's writes to the mailbox
@@ -134,6 +143,7 @@ func NewVendorAt(base string) (*Vendor, http.Handler) {
 	mux.HandleFunc("POST /as/revoke", v.revoke)
 	mux.HandleFunc("POST /mcp", v.mcp)
 	v.deskRoutes(mux)
+	v.connectRoutes(mux)
 	v.billingRoutes(mux)
 	v.billingDocsRoutes(mux)
 	v.mailRoutes(mux)

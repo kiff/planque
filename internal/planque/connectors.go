@@ -341,7 +341,7 @@ func (s *Server) provider(g *Grant) (connector.Provider, error) {
 	if g.Request.Connector == nil {
 		return nil, connector.ErrDefinition
 	}
-	p := s.Connectors[g.Request.Connector.Provider]
+	p := s.connectorFor(g.Request.Connector.Provider, g.Tenant)
 	if p == nil || p.Platform().URL != g.Request.Server {
 		return nil, connector.ErrUnavailable
 	}
@@ -411,7 +411,7 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		writeErr(w, http.StatusConflict, "the owner's phone is not enrolled with planque for this account yet")
 		return
 	}
-	p := s.Connectors[providerID]
+	p := s.connectorFor(providerID, tenant)
 	if p == nil {
 		writeErr(w, http.StatusNotFound, "no such catalog provider")
 		return
@@ -1416,7 +1416,7 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		// a sign-in granted less isn't reused for a tool it can't serve.
 		if len(asked) > 0 && (untrusted || len(g.Connector.Granted) > 0) {
 			if definitions == nil {
-				if definitions, err = s.toolDefinitions(ctx, providerID, toolkit, asked); err != nil {
+				if definitions, err = s.toolDefinitions(ctx, tenant, providerID, toolkit, asked); err != nil {
 					return nil, err
 				}
 			}
@@ -1492,8 +1492,8 @@ var neverUseGrantRe = regexp.MustCompile(`^grt_[A-Za-z0-9_-]{16}$`)
 // toolDefinitions are the provider's definitions of the app's tools named,
 // by slug, read from its tool list (at most ten pages); one it doesn't list
 // is left out.
-func (s *Server) toolDefinitions(ctx context.Context, providerID, toolkit string, slugs []string) (map[string]connector.Tool, error) {
-	p := s.Connectors[providerID]
+func (s *Server) toolDefinitions(ctx context.Context, tenant, providerID, toolkit string, slugs []string) (map[string]connector.Tool, error) {
+	p := s.connectorFor(providerID, tenant)
 	if p == nil {
 		return nil, connector.ErrUnavailable
 	}
@@ -1823,7 +1823,7 @@ func (s *Server) livenessRead(ctx context.Context, g *Grant) (connector.Tool, bo
 	if !ok {
 		return connector.Tool{}, false
 	}
-	defs, err := s.toolDefinitions(ctx, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
+	defs, err := s.toolDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
 	if err != nil {
 		return connector.Tool{}, false
 	}

@@ -34,7 +34,7 @@ func (s *Server) signInState(w http.ResponseWriter, r *http.Request) {
 	}
 	entry := r.PathValue("entry")
 	providerID, toolkit, ok := connectorEntry(entry)
-	p := s.Connectors[providerID]
+	p := s.connectorFor(providerID, "")
 	if !ok || p == nil || !appSlug.MatchString(toolkit) {
 		writeErr(w, http.StatusNotFound, "that isn't an app of the managed sign-in's catalog")
 		return

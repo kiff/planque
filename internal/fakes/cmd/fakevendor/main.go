@@ -13,6 +13,12 @@
 //	FAKEVENDOR_REDIRECTS  the redirect URIs a client may register, comma-
 //	                  separated: planque's callback. It consents on its own,
 //	                  so it never sends anyone anywhere else.
+//	FAKEVENDOR_CONNECT_KEY  the key the connect API takes (its X-Connect-Key):
+//	                  the fake as a managed connector, for the slow-tools
+//	                  Eval (connect.go); it refuses every call without one
+//	FAKEVENDOR_CONNECT_CALLBACKS  the URL prefixes, comma-separated, the
+//	                  connect API sends a person (sign-in) or an event
+//	                  (webhook) to: planque's. None, and it sends nowhere.
 package main
 
 import (
@@ -49,6 +55,14 @@ func main() {
 	// The desk (an API-key vendor, kiff/agents#293) and billing answer only
 	// with a key.
 	v.DeskKey = os.Getenv("FAKEVENDOR_DESK_KEY")
+	// The connect API (the slow-tools Eval's managed connector) answers only
+	// with its key, and sends only to planque.
+	v.ConnectKey = os.Getenv("FAKEVENDOR_CONNECT_KEY")
+	for _, c := range strings.Split(os.Getenv("FAKEVENDOR_CONNECT_CALLBACKS"), ",") {
+		if c = strings.TrimSpace(c); strings.HasPrefix(c, "https://") {
+			v.Callbacks = append(v.Callbacks, c)
+		}
+	}
 	if t := os.Getenv("FAKEVENDOR_TABLE"); t != "" {
 		v.KV = &store.Dynamo{Table: t, API: &awsapi.Client{Service: "dynamodb", Region: cmp.Or(os.Getenv("AWS_REGION"), "eu-west-1"),
 			Target: "DynamoDB_20120810", JSONType: "application/x-amz-json-1.0", Creds: awsapi.FromEnv}}
