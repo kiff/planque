@@ -13,10 +13,12 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // A taf's acting steps in the owner's own Chrome are kept as images, for the
@@ -96,12 +98,31 @@ func chromeShotBinding(tenant, step string) map[string]string {
 // image. Recorded only with screenshots on; a failure to record it leaves
 // the step without an image, never without its act.
 func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chromeStep) {
-	if !s.ChromeScreenshots || step.Op != "act" {
+	// Only for a grant approved with the pictures sentence: one approved
+	// while the words said "no screenshots" is never pictured.
+	if !s.ChromeScreenshots || step.Op != "act" || !step.Shots {
 		return
 	}
 	ttl := time.UnixMilli(step.Exp).Add(chromeShotAfter).Unix() + 1
 	_ = putDoc(ctx, s.KV, store.Item{PK: pkChromeShotAllowed(step.ChromeID, step.ID), SK: "-", TTL: ttl},
 		chromeShotAllowed{Tenant: tenant, Grant: step.Grant, Run: step.Run}, store.Cond{NotExists: true})
+}
+
+// signedShots is whether g's owner approved pictures: its request says
+// so (BrowserRequest.Shots, which only planque sets, and which both digests
+// cover, so the phone signed it), it has an approval, and when that approval
+// carries the words it was shown (digest_v 2), they hold ChromeShots. A grant
+// approved while the words said "no screenshots" is never pictured: it stays
+// that way until the owner approves a new connection that says so.
+func signedShots(g *Grant) bool {
+	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil {
+		return false
+	}
+	if g.Approval.Text == "" {
+		return true
+	}
+	shots := words.Approve(g.Approval.Lang).ChromeShots
+	return shots != "" && strings.Contains(g.Approval.Text, shots)
 }
 
 // webpSize is a WebP image's width and height in pixels, read from its

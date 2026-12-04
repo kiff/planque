@@ -175,6 +175,9 @@ type chromeSession struct {
 	// agentRun is the call's permit's run (Permit.Run): each step it sends
 	// carries it (chromeStep.AgentRun).
 	agentRun string
+	// shots is whether the grant was approved with the pictures sentence
+	// (BrowserRequest.Shots): an act is pictured only then.
+	shots    bool
 	signed   chromeSitesSigned
 	deadline time.Time
 	n        int
@@ -225,7 +228,7 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	if g.ChromeSitesSig == "" && !carried {
 		return nil, CodeSitesUnsigned, "the owner's phone hasn't signed this connection's sites, so the Chrome would run nothing"
 	}
-	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: c.Version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent,
+	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: c.Version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedShots(g),
 		signed: chromeSitesSigned{Sites: b.Sites, Sig: g.ChromeSitesSig, Carried: carried}, deadline: time.Now().Add(chromeCallBudget)}, "", ""
 }
 
@@ -263,10 +266,10 @@ func (c *chromeSession) Do(ctx context.Context, st browser.Step) (browser.Page, 
 	return c.step(ctx, chromeStep{Op: "act", ReadID: c.readID, Act: raw})
 }
 
-// Screenshot: the owner's Chrome sends none, in v1 (tafs Privacy: "it takes
-// no screenshots").
+// Screenshot: the owner's Chrome sends none on request. Its pictures of its
+// acts come from the extension itself (chrome_screenshot.go).
 func (c *chromeSession) Screenshot(context.Context) ([]byte, error) {
-	return nil, errors.New("the owner's Chrome sends no screenshots")
+	return nil, errors.New("the owner's Chrome sends no screenshots on request")
 }
 
 // Input and Frame are the hosted sign-in view's: in the owner's Chrome, the
@@ -298,6 +301,7 @@ func (c *chromeSession) Close(ctx context.Context) ([]byte, error) {
 func (c *chromeSession) base(st chromeStep) chromeStep {
 	st.ID = chromeStepID(c.run, c.n)
 	st.ChromeID, st.Run, st.Taf, st.Grant, st.Sites, st.AgentRun = c.chrome, c.run, c.taf, c.grant, c.sites, c.agentRun
+	st.Shots = c.shots
 	signed := c.signed
 	st.SitesSigned = &signed
 	return st
