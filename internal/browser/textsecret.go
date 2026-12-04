@@ -106,6 +106,10 @@ func MaskSecrets(s, label string) string {
 			add(from, to, "•••• "+last)
 		}
 	}
+	// A password stated in prose, after a password word in any of the apps' languages (stated.go).
+	for _, m := range statedPasswords(v) {
+		add(m[0], m[1], maskedValue)
+	}
 	near := nearWords(v, label)
 	for _, m := range textRun.FindAllStringIndex(v, -1) {
 		run := v[m[0]:m[1]]

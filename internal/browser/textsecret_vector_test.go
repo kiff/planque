@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,13 +19,15 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "986d4732d0f2d33252e509e9ffa0ff23619f98abe4c15fd4a90c783b4538bb19"
+	textSecretVectorSHA256 = "f8adbd4cfa0067b7c3fe8f2b46278ed38a816f1f4a1b8813817b71bdc52bd6f2"
 )
 
 type textSecretVector struct {
 	Mask            string              `json:"mask"`
 	CredentialWords map[string][]string `json:"credential_words"`
 	JoinedLanguages []string            `json:"joined_languages"`
+	PasswordWords   orderedLists        `json:"password_words"`
+	PasswordIs      orderedLists        `json:"password_is"`
 	Cases           []struct {
 		Name   string `json:"name"`
 		Text   string `json:"text"`
@@ -60,6 +63,19 @@ func TestMaskSecretsMatchesTheSharedVector(t *testing.T) {
 	joined := slices.Sorted(maps.Keys(credentialJoined))
 	if !slices.Equal(joined, slices.Sorted(slices.Values(v.JoinedLanguages))) {
 		t.Errorf("credentialJoined %v isn't the vector's joined_languages %v", joined, v.JoinedLanguages)
+	}
+	// The stated-password words, language by language in the vector's order, which decides which is tried first.
+	if len(v.PasswordWords) != len(statedLangs) || len(v.PasswordIs) != len(statedLangs) {
+		t.Errorf("statedLangs has %d languages, the vector's password_words %d and password_is %d", len(statedLangs), len(v.PasswordWords), len(v.PasswordIs))
+	}
+	for i, l := range statedLangs {
+		if i >= len(v.PasswordWords) || i >= len(v.PasswordIs) {
+			break
+		}
+		w, is := v.PasswordWords[i], v.PasswordIs[i]
+		if w.key != l.Lang || is.key != l.Lang || !slices.Equal(w.list, l.Words) || !slices.Equal(is.list, l.Is) {
+			t.Errorf("statedLangs[%d] = %s %q %q, the vector's %s %q and %s %q", i, l.Lang, l.Words, l.Is, w.key, w.list, is.key, is.list)
+		}
 	}
 	masked, kept := 0, 0
 	for _, c := range v.Cases {
@@ -162,6 +178,8 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		"DB_PASS=hunter2pass ",                    // labelled values
 		`dbPassword: "ab`,                         // a quoted value that never closes
 		"apiToken = ",                             // a name with no value after it
+		"password is Xy7kq2Lm ",                   // a password stated in prose, over and over
+		"パスワードは ",                                 // a joined language's password word, with no value
 		"A_B_C_D_E_F_G_H_",                        // an env-style name that never ends
 		"x://a:b/c",                               // user info that never reaches its @
 	} {
@@ -199,4 +217,33 @@ func TestAnyAddressWithAPasswordKeepsThePictureAway(t *testing.T) {
 	if SecretInText(Page{Text: "git clone ssh://git@github.com/acme/repo.git"}) {
 		t.Errorf("a user with no password keeps the picture away")
 	}
+}
+
+// orderedLists is a JSON object of string lists, read in its order.
+type orderedLists []struct {
+	key  string
+	list []string
+}
+
+func (o *orderedLists) UnmarshalJSON(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var list []string
+		if err := dec.Decode(&list); err != nil {
+			return err
+		}
+		*o = append(*o, struct {
+			key  string
+			list []string
+		}{k.(string), list})
+	}
+	_, err := dec.Token()
+	return err
 }

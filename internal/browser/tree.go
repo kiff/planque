@@ -454,6 +454,27 @@ func credentialName(name string) bool {
 	return false
 }
 
+// holdsCredential says a parameter's value, as written or percent-decoded up to three times, holds a credential
+// parameter: a piece at its start or after ? # & or ; whose name, before its =, is a credential's
+// (next=%2Freset%3Ftoken%3D…, a return address carrying a code). The extension's holdsCredential matches: a value that
+// doesn't decode, or isn't UTF-8 once decoded, is read no further.
+func holdsCredential(value string) bool {
+	d := value
+	for range 4 {
+		for _, piece := range strings.FieldsFunc(d, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
+			if eq := strings.IndexByte(piece, '='); eq > 0 && credentialName(piece[:eq]) {
+				return true
+			}
+		}
+		next, err := url.PathUnescape(d)
+		if err != nil || !utf8.ValidString(next) || next == d {
+			return false
+		}
+		d = next
+	}
+	return false
+}
+
 // maskQuery is a raw query with each credential parameter's value masked,
 // every pair split on & and on ; (which some servers read as &), and every
 // other pair kept as written. A name that doesn't decode, or isn't UTF-8
@@ -477,7 +498,7 @@ func maskQuery(raw string) string {
 			pair = url.PathEscape(maskedValue)
 		case valued:
 			plain, err := url.QueryUnescape(name)
-			if err != nil || !utf8.ValidString(plain) || credentialName(plain) {
+			if err != nil || !utf8.ValidString(plain) || credentialName(plain) || holdsCredential(pair[len(name)+1:]) {
 				pair = name + "=" + url.QueryEscape(maskedValue)
 			}
 		}
