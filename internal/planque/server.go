@@ -212,7 +212,10 @@ type Server struct {
 	// (PLANQUE_DESCRIBER_SERVERS): the Eval's vendor, on a host we run.
 	DescriberServers map[string][]string
 	Connectors       map[string]connector.Provider
-	DoorSink         door.Sink
+	// GatedConnectors are connectors only the tenants named reach, by id
+	// (gated_connectors.go): the Eval's fake connector is one.
+	GatedConnectors map[string]map[string]bool
+	DoorSink        door.Sink
 	// EventSink takes app events for tafs (planque.event.v1); nil, no app
 	// event can be approved.
 	EventSink door.EventSink

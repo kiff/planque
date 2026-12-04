@@ -21,6 +21,12 @@
 //	PLANQUE_EVENT_URL fixed HTTPS receiver for approved app events, signed
 //	                   with PLANQUE_DOOR_SECRET; unset, no app event can be approved
 //	PLANQUE_COMPOSIO_SECRET optional Secrets Manager reference for {api_key}
+//	PLANQUE_EVAL_CONNECTOR_URL the fake vendor's origin (https) for the
+//	                   slow-tools Eval's fake managed connector; only with
+//	                   PLANQUE_EVAL_CONNECTOR_TENANTS (tenants:<id>[,<id>]),
+//	                   the only accounts that reach it, or planque won't start.
+//	                   Its key: the one secret's eval_connector_key, else
+//	                   PLANQUE_EVAL_CONNECTOR_SECRET's {key}. Unset, no fake.
 //	PLANQUE_ADDR       listen address outside Lambda, default :8080
 //	PLANQUE_APPS_FILE  optional credential-free registered app definitions
 //	PLANQUE_APP_SECRETS optional JSON map of app ids to secret references
@@ -120,8 +126,6 @@ import (
 	"github.com/kiff/planque/internal/appcredentials"
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browser"
-	"github.com/kiff/planque/internal/connector"
-	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/egress"
 	"github.com/kiff/planque/internal/issuing"
@@ -282,18 +286,11 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	// they are reached only at public addresses.
 	hc := &http.Client{Timeout: 30 * time.Second}
 	vendors := egress.Client(30 * time.Second)
-	connectors := map[string]connector.Provider{}
-	// Composio is on with its own secret named, or with the one secret
-	// (whose composio_api_key it reads first).
-	if reference := strings.TrimSpace(os.Getenv("PLANQUE_COMPOSIO_SECRET")); reference != "" || bundle != nil {
-		read := bundle.Or("composio_api_key", own(reference, "api_key"))
-		connectors["composio"] = &composio.Client{HTTP: vendors, Secret: func(ctx context.Context) (string, error) {
-			v, err := read(ctx)
-			if err != nil {
-				return "", connector.ErrUnavailable
-			}
-			return v, nil
-		}}
+	connectors, gated, err := buildConnectors(os.Getenv, func(name, reference, field string) func(context.Context) (string, error) {
+		return bundle.Or(name, own(reference, field))
+	}, bundle != nil, vendors)
+	if err != nil {
+		return nil, err
 	}
 	var doorSink door.Sink
 	doorURL, doorSecret := strings.TrimSpace(os.Getenv("PLANQUE_DOOR_URL")), strings.TrimSpace(os.Getenv("PLANQUE_DOOR_SECRET"))
@@ -463,7 +460,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	// The secrets the settings name, each checked hourly that it can still
 	// be read (checkSecrets): a deleted one shows within the hour.
 	secretChecks := map[string]func(context.Context) error{}
-	for _, name := range []string{"PLANQUE_SECRET", "PLANQUE_COMPOSIO_SECRET", "PLANQUE_DOOR_SECRET", "PLANQUE_KIFF_EVENT_SECRET", "PLANQUE_PICTURES_KEY"} {
+	for _, name := range []string{"PLANQUE_SECRET", "PLANQUE_COMPOSIO_SECRET", "PLANQUE_DOOR_SECRET", "PLANQUE_KIFF_EVENT_SECRET", "PLANQUE_PICTURES_KEY", "PLANQUE_EVAL_CONNECTOR_SECRET"} {
 		if reference := strings.TrimSpace(os.Getenv(name)); reference != "" {
 			secretChecks[name] = secretstore.Readable(secretsAPI, reference)
 		}
@@ -536,6 +533,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		StripeRefunds:        os.Getenv("PLANQUE_STRIPE_REFUNDS") == "on",
 		StripeRefundsTenants: refundTenants(os.Getenv("PLANQUE_STRIPE_REFUNDS")),
 		Connectors:           connectors,
+		GatedConnectors:      gated,
 		BaseURL:              base,
 		AppReturn:            appReturn,
 		SignInReader:         signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),

@@ -67,7 +67,7 @@ func (s *Server) nameAccount(ctx context.Context, g *Grant) {
 		skip("provider")
 		return
 	}
-	defs, err := s.toolDefinitions(ctx, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
+	defs, err := s.toolDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
 	if err != nil {
 		skip("definition")
 		return

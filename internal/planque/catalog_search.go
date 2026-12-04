@@ -146,7 +146,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	if providerID == "" {
 		providerID = s.defaultProvider()
 	}
-	provider := s.Connectors[providerID]
+	provider := s.connectorFor(providerID, tenant)
 	if provider == nil {
 		writeErr(w, http.StatusBadRequest, "no such catalog provider")
 		return
@@ -296,7 +296,7 @@ func (s *Server) catalogEvents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "only a connection provider's app has events to list")
 		return
 	}
-	provider := s.Connectors[providerID]
+	provider := s.connectorFor(providerID, tenant)
 	if provider == nil {
 		writeErr(w, http.StatusNotFound, "no such catalog provider")
 		return
@@ -349,13 +349,8 @@ func (s *Server) writeEvents(w http.ResponseWriter, r *http.Request, p connector
 // defaultProvider is the catalog provider a read names when it names none:
 // the first by id, as the catalog read picks it.
 func (s *Server) defaultProvider() string {
-	ids := make([]string, 0, len(s.Connectors))
-	for id := range s.Connectors {
-		ids = append(ids, id)
+	if ids := s.openProviderIDs(); len(ids) > 0 {
+		return ids[0]
 	}
-	sort.Strings(ids)
-	if len(ids) == 0 {
-		return ""
-	}
-	return ids[0]
+	return ""
 }
