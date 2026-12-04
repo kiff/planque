@@ -19,7 +19,7 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "02b4e939e0e6c10de34025d1da21c6013d04297acdf4b887b930836f02d8e982"
+	textSecretVectorSHA256 = "7e874785195ca2b0b370860fdd5e8e260cd86c6fae0f64b828af43bba99c67eb"
 )
 
 type textSecretVector struct {
@@ -197,6 +197,9 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		"Your PIN is 4821 ",                       // a PIN stated in prose
 		"A_B_C_D_E_F_G_H_",                        // an env-style name that never ends
 		"x://a:b/c",                               // user info that never reaches its @
+
+		"api_key: x!https://a.example/?token=abc123def456 ", // labelled values that run into addresses with a credential
+		`password="Xy7kq2Lm"4821`,                           // quoted values with characters glued to them
 	} {
 		var took [2]time.Duration
 		for i, n := range []int{100_000, 1_000_000} {

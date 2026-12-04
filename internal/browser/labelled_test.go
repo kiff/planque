@@ -9,8 +9,11 @@ import (
 )
 
 // labelledValueReference is the labelled value as one regular expression, labelledName's name with its : or = and
-// then the value (group 2): what labelledSpans reads, a stretch at a time.
-var labelledValueReference = regexp.MustCompile(labelledNamePattern() + `\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`)
+// then the value (group 2), a quoted value with what is glued to its closing quote: what labelledSpans reads, a stretch at a time.
+var labelledValueReference = regexp.MustCompile(labelledNamePattern() + jsSpaceClass + `*[:=]` + jsSpaceClass + `*("[^"\n]{4,}"` + valueRunClass + `*|'[^'\n]{4,}'` + valueRunClass + `*|` + valueRunClass + `{4,})`)
+
+// valueRunClass is a character an unquoted value, or what is glued to a quoted one's closing quote, is made of.
+const valueRunClass = `[^\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}"',;<>]`
 
 func referenceSpans(v string) [][2]int {
 	var spans [][2]int
@@ -74,4 +77,35 @@ func FuzzLabelledSpans(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, v string) { checkLabelledSpans(t, v) })
+}
+
+// What a page shows, and what a picture's text is masked to, give the browser extension's answers where a labelled
+// value runs into an address that carries a credential, where a quoted value is followed by more text, where white
+// space other than ASCII sits around a labelled value, and where a value's characters are outside the BMP.
+func TestShownLabelledValues(t *testing.T) {
+	for in, want := range map[string]string{
+		"api_key: hunter2!https://x.test/a?next=%2Freset%3Ftoken%3DAbC123def456":    "api_key: [masked]",
+		"password=\"Xy7kq2Lm\"48219375":                                             "password=[masked]",
+		"password=Xy7kq2Lm\u2029next line":                                          "password=[masked]\u2029next line",
+		"password=Xy7kq2Lm\u2028next line":                                          "password=[masked]\u2028next line",
+		"password:\u00a0Xy7kq2Lm ok":                                                "password:\u00a0[masked] ok",
+		"password=\u3000Xy7kq2Lm ok":                                                "password=\u3000[masked] ok",
+		"password=\vXy7kq2Lm ok":                                                    "password=\v[masked] ok",
+		"pin\u2028=!PIN:":                                                           "pin\u2028=[masked]",
+		"secret\u00a0: Xy7kq2Lm":                                                    "secret\u00a0: [masked]",
+		"password=\"abcd\u2028efgh\" ok":                                            "password=[masked] ok",
+		"password=abcd1234 pin=55667788 see https://x.test/a?token=AbC123def456 ok": "password=[masked] pin=[masked] see https://x.test/a?token=%5Bmasked%5D ok",
+		"password=abcd1234 pin=55667788 api_key: hunter2!https://x.test/a?token=AbC123def456 ok": "password=[masked] pin=[masked] api_key: [masked] ok",
+		"password=\U0001F600\U0001F600 ok":     "password=[masked] ok",
+		"password=\"\U0001F600\U0001F600\" ok": "password=[masked] ok",
+		"password=\U0001F600a ok":              "password=\U0001F600a ok",
+		"see https://x.test/a?next=b ok":       "see https://x.test/a?next=b ok",
+	} {
+		if got := MaskSecrets(in, ""); got != want {
+			t.Errorf("MaskSecrets(%q) = %q, want %q", in, got, want)
+		}
+		if got := MaskShown(in, ""); got != want {
+			t.Errorf("MaskShown(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
