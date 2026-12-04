@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -271,6 +272,8 @@ type browserSession struct {
 	closed        bool
 	typedPassword bool
 	downloads     bool
+	// covered is Covered's latest answer, in the worker's memory only.
+	covered *browser.Held
 }
 
 func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error) {
@@ -385,16 +388,32 @@ func (s *browserSession) Screenshot(context.Context) ([]byte, error) {
 	return []byte("\x89PNG " + s.page.URL), nil
 }
 
+// LastCovered answers the answer Covered kept, if any.
+func (s *browserSession) LastCovered(context.Context) (browser.Held, bool, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.closed {
+		return browser.Held{}, false, errors.New("the session is closed")
+	}
+	if s.covered == nil {
+		return browser.Held{}, false, nil
+	}
+	return *s.covered, true, nil
+}
+
 // Frame is a JPEG stand-in naming the page.
-// Covered is the fake worker's covered picture: Picture, or PictureWhy.
+// Covered is the fake worker's covered picture: Picture, or PictureWhy. It
+// keeps its answer, as the worker keeps its latest in memory (LastCovered).
 func (s *browserSession) Covered(_ context.Context, ref string, _ int) ([]byte, string, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	s.b.PicturesAsked = append(s.b.PicturesAsked, ref)
-	if s.b.PictureWhy != "" {
-		return nil, s.b.PictureWhy, nil
+	h := browser.Held{Why: s.b.PictureWhy, At: time.Now()}
+	if h.Why == "" {
+		h.JPEG = s.b.Picture
 	}
-	return s.b.Picture, "", nil
+	s.covered = &h
+	return h.JPEG, h.Why, nil
 }
 
 func (s *browserSession) Frame(context.Context) ([]byte, error) {

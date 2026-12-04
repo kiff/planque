@@ -494,6 +494,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
+		Watch:      os.Getenv("PLANQUE_WATCH") == "on",
 		// browse_look, pictures of a page for the model: on only when set to
 		// on, and then only on a grant the owner signed with browser.look.
 		Look: strings.TrimSpace(os.Getenv("PLANQUE_LOOK")) == "on",
