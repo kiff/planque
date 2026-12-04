@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // The secrets a page shows, each of a shape MaskSecrets masks wherever it is, or near a credential word.
@@ -102,5 +103,22 @@ func TestAHostedPagesSecretsAreMaskedOnAnOpenAndARead(t *testing.T) {
 			}
 			checkSecretsMasked(t, op, out)
 		})
+	}
+}
+
+// Invariant: a checkout's answer shows its lines, merchant and delivery address as page text is shown, secrets masked
+// Category: privacy
+// Attack: a line's name on a checkout page carries a token a taf could copy out
+// Refused: the answer shows it masked; the pay is compared with the lines as read
+func TestACheckoutsLinesShowNoSecret(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.b.LineItem = "Gift card ghp_16C7e42F292c6912E7710c838347Ae178B4a"
+	out, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout})
+	if code(sc) != "" {
+		t.Fatalf("checkout: %s", out)
+	}
+	if strings.Contains(out, "ghp_16C7e42F292c6912E7710c838347Ae178B4a") || !strings.Contains(out, "Gift card [masked]") {
+		t.Fatalf("the checkout's answer shows what planque masks: %s", out)
 	}
 }

@@ -1188,7 +1188,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 	}
 	if co.Merchant != nil {
 		m := *co.Merchant
-		m.Name = browser.MaskText(m.Name)
+		m.Name = browser.MaskShown(m.Name, "")
 		a["merchant"] = &m
 	}
 	if co.Delivery != nil {
@@ -1209,24 +1209,24 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // (browser.MaskText), in the path too.
 func answerURL(raw string) string { return browser.AnswerURL(raw) }
 
-// maskedLines is a checkout's lines as answered: each item's name with a
-// card number cut to its last four digits (browser.MaskText). The lines kept
+// maskedLines is a checkout's lines as answered: each item's name as page
+// text is (browser.MaskShown: a card number cut to its last four digits, a
+// key, token, IBAN or credential address masked). The lines kept
 // for the pay stay as read, so a new read is compared with what the page showed.
 func maskedLines(lines []browser.Line) []browser.Line {
 	out := make([]browser.Line, len(lines))
 	for i, l := range lines {
-		l.Item = browser.MaskText(l.Item)
+		l.Item = browser.MaskShown(l.Item, "")
 		out[i] = l
 	}
 	return out
 }
 
-// maskedAddress is a delivery address as answered: each part with a card
-// number cut to its last four digits (browser.MaskText), as a form's field
-// is in a read. The address kept for the pay stays as read.
+// maskedAddress is a delivery address as answered: each part as page text
+// is (browser.MaskShown), as a form's field is in a read. The address kept for the pay stays as read.
 func maskedAddress(d browser.Address) *browser.Address {
 	for _, f := range []*string{&d.Name, &d.Line1, &d.Line2, &d.PostalCode, &d.City, &d.Region, &d.Country} {
-		*f = browser.MaskText(*f)
+		*f = browser.MaskShown(*f, "")
 	}
 	return &d
 }

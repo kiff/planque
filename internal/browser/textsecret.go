@@ -19,16 +19,20 @@ func MaskShown(s, label string) string {
 
 // MaskSecrets is s with each secret in it masked, as the owner's Chrome masks
 // it too: kiff/tafs vectors/text-secret-mask.json, vendored byte for byte
-// (testdata/text-secret-mask.json). Always masked, wherever it is:
-//   - a private key's PEM block, to its END line, or to the end of s when the
-//     text was cut before it;
-//   - an address that carries a credential: user info, or a credential
-//     parameter or path or fragment key MaskURL masks (it reads as AnswerURL
-//     answers it);
-//   - a known key or token prefix (keyPrefix: sk_live_, ghp_, AKIA, …) and a
-//     JWT;
-//   - the value after Bearer or Basic, when it's shaped as a token (a digit, a
-//     trailing =, or both cases), so "Basic plan" stays as written;
+// (testdata/text-secret-mask.json). Every rule reads s as secretView folds it
+// (a format character or a mark dropped, a fullwidth letter or any decimal
+// digit as its ASCII one, any space as a space), so a zero-width space or a
+// soft hyphen slipped into a key doesn't hide it; what's masked is the stretch
+// of s itself. Always masked, wherever it is:
+//   - a private key's PEM block (PGP's too), to its END line, or to the end of
+//     s when the text was cut before it;
+//   - an address that carries a credential: an http or https one as AnswerURL
+//     answers it (user info, or what MaskURL masks), and the user info of any
+//     other scheme's (postgres://user:pass@, redis://:pass@);
+//   - a known key or token prefix (keyPrefix: sk_live_, ghp_, AKIA, sk-ant-,
+//     npm_, …) and a JWT;
+//   - the value after Bearer, Basic or Token, when it's shaped as a token (a
+//     digit, a trailing =, or both cases), so "Basic plan" stays as written;
 //   - an IBAN that passes its check, down to its last four.
 //
 // A bare run of 32 or more letters, digits, _ or - that mixes letters and
@@ -41,13 +45,14 @@ func MaskSecrets(s, label string) string {
 	if s == "" {
 		return s
 	}
-	// A span is kept only where no earlier one is: the shapes are read in the order below. covered marks each kept
-	// span's bytes, so checking a match costs its own length, and a long text with many secrets reads in one pass.
+	v, back := secretView(s)
+	// A span of v is kept only where no earlier one is: the shapes are read in the order below. covered marks each
+	// kept span's bytes, so checking a match costs its own length, and a long text with many secrets reads in one pass.
 	var spans []secretSpan
 	var covered []bool
 	add := func(from, to int, with string) {
 		if covered == nil {
-			covered = make([]bool, len(s))
+			covered = make([]bool, len(v))
 		}
 		for i := from; i < to; i++ {
 			if covered[i] {
@@ -59,11 +64,11 @@ func MaskSecrets(s, label string) string {
 		}
 		spans = append(spans, secretSpan{from, to, with})
 	}
-	for _, m := range pemBlock.FindAllStringIndex(s, -1) {
+	for _, m := range pemBlock.FindAllStringIndex(v, -1) {
 		add(m[0], m[1], maskedValue)
 	}
-	for _, m := range urlInText.FindAllStringIndex(s, -1) {
-		u := strings.TrimRight(s[m[0]:m[1]], ".,;:!?)]}")
+	for _, m := range urlInText.FindAllStringIndex(v, -1) {
+		u := strings.TrimRight(v[m[0]:m[1]], ".,;:!?)]}")
 		if !hasCredentialURL(u) {
 			continue
 		}
@@ -73,31 +78,29 @@ func MaskSecrets(s, label string) string {
 		}
 		add(m[0], m[0]+len(u), with)
 	}
+	for _, m := range schemeUserInfo.FindAllStringSubmatchIndex(v, -1) {
+		add(m[2], m[3], maskedValue)
+	}
 	for _, re := range []*regexp.Regexp{keyPrefix, jwtText} {
-		for _, m := range re.FindAllStringIndex(s, -1) {
+		for _, m := range re.FindAllStringIndex(v, -1) {
 			add(m[0], m[1], maskedValue)
 		}
 	}
-	for _, m := range authValue.FindAllStringSubmatchIndex(s, -1) {
-		if tokenShaped(s[m[2]:m[3]]) {
+	for _, m := range authValue.FindAllStringSubmatchIndex(v, -1) {
+		if tokenShaped(v[m[2]:m[3]]) {
 			add(m[2], m[3], maskedValue)
 		}
 	}
-	for _, m := range ibanLoose.FindAllStringIndex(s, -1) {
-		if from, to, last, ok := ibanIn(s, m[0], m[1]); ok {
+	for _, m := range ibanLoose.FindAllStringIndex(v, -1) {
+		if from, to, last, ok := ibanIn(v, m[0], m[1]); ok {
 			add(from, to, "•••• "+last)
 		}
 	}
-	near := nearWords(s, label)
-	for _, m := range textRun.FindAllStringIndex(s, -1) {
-		plain := strings.Map(func(r rune) rune {
-			if unicode.Is(unicode.Cf, r) {
-				return -1
-			}
-			return r
-		}, s[m[0]:m[1]])
-		if len(plain) < 32 || pathUUID.MatchString(plain) || !strings.ContainsAny(plain, "0123456789") ||
-			strings.IndexFunc(plain, func(r rune) bool { return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' }) < 0 {
+	near := nearWords(v, label)
+	for _, m := range textRun.FindAllStringIndex(v, -1) {
+		run := v[m[0]:m[1]]
+		if pathUUID.MatchString(run) || !strings.ContainsAny(run, "0123456789") ||
+			strings.IndexFunc(run, func(r rune) bool { return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' }) < 0 {
 			continue
 		}
 		if near(m[0], m[1]) {
@@ -111,12 +114,49 @@ func MaskSecrets(s, label string) string {
 	var b strings.Builder
 	at := 0
 	for _, sp := range spans {
-		b.WriteString(s[at:sp.from])
+		// The span's stretch of s: from its first byte's rune to the end of its last byte's, with whatever v dropped
+		// between them (a zero-width space inside a key goes with the key).
+		from := back[sp.from]
+		last := back[sp.to-1]
+		_, size := utf8.DecodeRuneInString(s[last:])
+		b.WriteString(s[at:from])
 		b.WriteString(sp.with)
-		at = sp.to
+		at = last + size
 	}
 	b.WriteString(s[at:])
 	return b.String()
+}
+
+// secretView is s as MaskSecrets reads it, and for each of its bytes the offset in s of the rune it came from: a
+// format character (Cf: a zero-width space, a soft hyphen, a word joiner, a bidi control) or a mark (M) is dropped; a
+// fullwidth letter and any decimal digit (Nd) are their ASCII ones; any space separator (Zs: a no-break space) is a
+// space. Line breaks stay, so a line is still a line. It only drops or folds one rune to one, so it's linear in s.
+func secretView(s string) (string, []int) {
+	var b strings.Builder
+	b.Grow(len(s))
+	back := make([]int, 0, len(s))
+	for i, r := range s {
+		switch {
+		case r < 0x80:
+		case unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r):
+			continue
+		case r >= 0xFF21 && r <= 0xFF3A:
+			r = 'A' + r - 0xFF21
+		case r >= 0xFF41 && r <= 0xFF5A:
+			r = 'a' + r - 0xFF41
+		case unicode.Is(unicode.Zs, r):
+			r = ' '
+		default:
+			if d := digitOf(r); d >= 0 {
+				r = '0' + rune(d)
+			}
+		}
+		n, _ := b.WriteRune(r)
+		for range n {
+			back = append(back, i)
+		}
+	}
+	return b.String(), back
 }
 
 type secretSpan struct {
@@ -125,18 +165,21 @@ type secretSpan struct {
 }
 
 var (
-	// pemBlock is a private key written out, to its END line or to the end of the text.
-	pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
+	// pemBlock is a private key written out (PGP's private key block too), to its END line or to the end of the text.
+	pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)
 	// jwtText is a JWT: a JSON header in base64url, a payload and a signature, dot-separated.
 	jwtText = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`)
-	// authValue is an Authorization header's value as a page shows it.
-	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic)[ \t]+([A-Za-z0-9._~+/-]{8,}=*)`)
+	// authValue is an Authorization header's value as a page shows it: after Bearer, Basic or Token, and any spaces.
+	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)[\p{Zs}\t]+([A-Za-z0-9._~+/-]{8,}=*)`)
+	// schemeUserInfo is the user info of an address in any scheme (RFC 3986's), with a password: a database's
+	// connection string, a cache's, a file server's.
+	schemeUserInfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/?#@"'<>]*:[^\s/?#@"'<>]*)@`)
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
 	// space, dot or dash between any two. ibanIn finds the IBAN in it.
 	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
-	// textRun is a run of 32 or more letters, digits, _ or -, with invisible format characters (zero-width, soft
-	// hyphen, bidi) between them allowed, as a page might slip in to break a run.
-	textRun = regexp.MustCompile(`[A-Za-z0-9_-](?:\p{Cf}*[A-Za-z0-9_-]){31,}`)
+	// textRun is a run of 32 or more letters, digits, _ or -, read on secretView, so a format character slipped
+	// between them doesn't break it.
+	textRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
 )
 
 // tokenShaped says a Bearer or Basic value reads as a token, not as a word.

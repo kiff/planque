@@ -18,7 +18,7 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "8314b1f3f40f0c979806eb44af5e0e2c3e94c722dca5daa6a8ee38a285744f32"
+	textSecretVectorSHA256 = "85bd39b97291f3f659901f1a16b9fc81dd7a6017431db16e5bb58870a2a14df2"
 )
 
 type textSecretVector struct {
@@ -180,5 +180,18 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		default:
 			t.Logf("%q repeated: 100k characters %v, 1M %v: ×%.1f", unit, took[0], took[1], ratio)
 		}
+	}
+}
+
+// A page whose text shows an address with a password, in any scheme, has no picture: its text is masked, and pixels
+// can't be.
+func TestAnyAddressWithAPasswordKeepsThePictureAway(t *testing.T) {
+	for _, text := range []string{"DATABASE_URL=postgres://app:s3cretPass@db.example.com:5432/app", "redis://:hunter2pass@cache.example.com:6379/0"} {
+		if !SecretInText(Page{Text: text}) {
+			t.Errorf("SecretInText(%q) = false", text)
+		}
+	}
+	if SecretInText(Page{Text: "git clone ssh://git@github.com/acme/repo.git"}) {
+		t.Errorf("a user with no password keeps the picture away")
 	}
 }
