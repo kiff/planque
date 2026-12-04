@@ -1082,7 +1082,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			}
 		}
 		s.keepMasked(ctx, g, page)
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text})
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
 		if err != nil {
@@ -1144,7 +1144,7 @@ func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session,
 func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, page browser.Page) (string, any) {
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "checkout": nil,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
 			"why": "no checkout with a total and a currency could be read on this page"})
 	}
 	currency := ""
@@ -1188,7 +1188,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 	}
 	if co.Merchant != nil {
 		m := *co.Merchant
-		m.Name = browser.MaskText(m.Name)
+		m.Name = browser.MaskShown(m.Name, "")
 		a["merchant"] = &m
 	}
 	if co.Delivery != nil {
@@ -1209,24 +1209,24 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // (browser.MaskText), in the path too.
 func answerURL(raw string) string { return browser.AnswerURL(raw) }
 
-// maskedLines is a checkout's lines as answered: each item's name with a
-// card number cut to its last four digits (browser.MaskText). The lines kept
+// maskedLines is a checkout's lines as answered: each item's name as page
+// text is (browser.MaskShown: a card number cut to its last four digits, a
+// key, token, IBAN or credential address masked). The lines kept
 // for the pay stay as read, so a new read is compared with what the page showed.
 func maskedLines(lines []browser.Line) []browser.Line {
 	out := make([]browser.Line, len(lines))
 	for i, l := range lines {
-		l.Item = browser.MaskText(l.Item)
+		l.Item = browser.MaskShown(l.Item, "")
 		out[i] = l
 	}
 	return out
 }
 
-// maskedAddress is a delivery address as answered: each part with a card
-// number cut to its last four digits (browser.MaskText), as a form's field
-// is in a read. The address kept for the pay stays as read.
+// maskedAddress is a delivery address as answered: each part as page text
+// is (browser.MaskShown), as a form's field is in a read. The address kept for the pay stays as read.
 func maskedAddress(d browser.Address) *browser.Address {
 	for _, f := range []*string{&d.Name, &d.Line1, &d.Line2, &d.PostalCode, &d.City, &d.Region, &d.Country} {
-		*f = browser.MaskText(*f)
+		*f = browser.MaskShown(*f, "")
 	}
 	return &d
 }
@@ -1266,7 +1266,7 @@ type pageNote struct {
 }
 
 func noteOf(p browser.Page) pageNote {
-	return pageNote{URL: answerURL(p.URL), Title: browser.MaskText(p.Title), Text: browser.Mask(p, maxEvidenceText).Text}
+	return pageNote{URL: answerURL(p.URL), Title: browser.MaskShown(p.Title, ""), Text: browser.Mask(p, maxEvidenceText).Text}
 }
 
 // keepEvidence is the write's evidence: the pages, and a screenshot of

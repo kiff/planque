@@ -113,7 +113,7 @@ func decodeNode(raw json.RawMessage, depth int, count *int) (Node, bool) {
 		return Node{}, false
 	}
 	*count++
-	out := Node{Ref: node.Ref, Role: node.Role, Name: MaskText(cut(node.Name, nameMax))}
+	out := Node{Ref: node.Ref, Role: node.Role, Name: MaskShown(cut(node.Name, nameMax), "")}
 	if node.URL != "" && len(node.URL) <= urlMax {
 		out.URL = MaskURL(node.URL)
 	}

@@ -488,6 +488,10 @@ func ibanText(s string) string {
 var urlInText = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)
 
 func hasCredentialURL(s string) bool {
+	// Any scheme's address with a password in its user info: postgres://user:pass@, redis://:pass@ (MaskSecrets).
+	if schemeUserInfo.MatchString(s) {
+		return true
+	}
 	for _, u := range urlInText.FindAllString(s, -1) {
 		u = strings.TrimRight(u, ".,;:!?)]}")
 		if strings.Contains(strings.SplitN(strings.SplitN(u, "://", 2)[1], "/", 2)[0], "@") {
@@ -505,8 +509,12 @@ var (
 	ibanRun = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}\b`)
 	// keyPrefix are known key and token prefixes; keyRun an unbroken run of 32
 	// or more letters, digits, _ or - that mixes letters and digits.
-	keyPrefix = regexp.MustCompile(`\b(?:sk_live_|sk_test_|rk_live_|rk_test_|whsec_|AKIA|ASIA|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|SG\.|eyJ[A-Za-z0-9_-]{8,}\.)[A-Za-z0-9_.-]{8,}`)
-	keyRun    = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
+	// The second group are prefixes common enough as words or names (npm_config_cache) that each needs its own
+	// token's length: Anthropic's and OpenAI's keys, npm's, PyPI's, Hugging Face's, Slack's app tokens and Shopify's.
+	keyPrefix = regexp.MustCompile(`\b(?:(?:sk_live_|sk_test_|rk_live_|rk_test_|whsec_|AKIA|ASIA|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|SG\.|eyJ[A-Za-z0-9_-]{8,}\.)[A-Za-z0-9_.-]{8,}` +
+		`|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{40,}|npm_[A-Za-z0-9]{36,}|pypi-[A-Za-z0-9_-]{50,}` +
+		`|hf_[A-Za-z0-9]{30,}|xapp-[0-9]-[A-Za-z0-9-]{20,}|shp(?:at|ss|ca|pa)_[A-Fa-f0-9]{32})`)
+	keyRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
 )
 
 func hasIBAN(s string) bool {

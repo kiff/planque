@@ -546,13 +546,16 @@ func Secret(f Field) bool {
 }
 
 // Mask is p with every secret field's value removed and said masked, a
-// card number shown anywhere in its text or a field's value replaced by
-// its last four digits, and its text cut at a size. The worker masks too;
+// card number shown anywhere in its title, text, a field's value or a link's
+// or control's label replaced by its last four digits, each secret there
+// masked (MaskShown: keys, tokens, IBANs, credential addresses; a bare
+// key-shaped run near a credential word, a field's label counting), and its
+// text cut at a size. The worker masks too;
 // this holds whatever it sent.
 func Mask(p Page, maxText int) Page {
 	out := p
-	out.Title = MaskText(p.Title)
-	out.Text = MaskText(p.Text)
+	out.Title = MaskShown(p.Title, "")
+	out.Text = MaskShown(p.Text, "")
 	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
 	// token= or key= never reaches the taf whole.
 	out.URL = maskAddress(p.URL)
@@ -560,7 +563,15 @@ func Mask(p Page, maxText int) Page {
 		out.Links = make([]Link, len(p.Links))
 		for i, l := range p.Links {
 			l.URL = maskAddress(l.URL)
+			l.Label = MaskShown(l.Label, "")
 			out.Links[i] = l
+		}
+	}
+	if p.Controls != nil {
+		out.Controls = make([]Control, len(p.Controls))
+		for i, c := range p.Controls {
+			c.Label = MaskShown(c.Label, "")
+			out.Controls[i] = c
 		}
 	}
 	out.Fields = make([]Field, len(p.Fields))
@@ -568,7 +579,7 @@ func Mask(p Page, maxText int) Page {
 		if Secret(f) {
 			f.Value, f.Masked = "", true
 		} else {
-			f.Value = MaskText(f.Value)
+			f.Value = MaskShown(f.Value, f.Label)
 		}
 		out.Fields[i] = f
 	}
