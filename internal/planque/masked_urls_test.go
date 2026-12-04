@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -126,5 +127,27 @@ func TestRacingMaskedAddressesAreAmbiguous(t *testing.T) {
 		if got, ok := e.s.unmaskURL(ctx, g, answerURL(one)); ok {
 			t.Fatalf("run %d: two racing answers left %q resolvable", run, got)
 		}
+	}
+}
+
+// An answer past the per-answer cap keeps nothing new, and an address kept
+// before under the same masked one no longer resolves.
+func TestAMaskedAddressPastTheCapDoesntResolveToAnOlderOne(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := t.Context()
+	old := fakes.ShopCheckout + "?checkout_session_id=cs_OLD"
+	e.s.keepMasked(ctx, g, browser.Page{URL: old})
+	if _, ok := e.s.unmaskURL(ctx, g, answerURL(old)); !ok {
+		t.Fatal("kept")
+	}
+	page := browser.Page{URL: "https://shop.example/list"}
+	for i := 0; i < maskedPerAnswer; i++ {
+		page.Links = append(page.Links, browser.Link{URL: fmt.Sprintf("https://shop.example/p%d?token=t%d", i, i)})
+	}
+	page.Links = append(page.Links, browser.Link{URL: fakes.ShopCheckout + "?checkout_session_id=cs_NEW"})
+	e.s.keepMasked(ctx, g, page)
+	if _, ok := e.s.unmaskURL(ctx, g, answerURL(old)); ok {
+		t.Fatal("past the cap, the older real address still resolves for the newer link")
 	}
 }

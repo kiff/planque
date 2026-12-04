@@ -70,11 +70,18 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	kept := 0
 	for _, raw := range raws {
 		masked := answerURL(raw)
-		if masked == raw || !isMasked(masked) || kept >= maskedPerAnswer {
+		if masked == raw || !isMasked(masked) {
+			continue
+		}
+		// Past the cap, or unsealable: this answer's real address isn't kept, so one kept before under the same masked
+		// address mustn't stand for it either.
+		if kept >= maskedPerAnswer {
+			s.ambiguousIfKept(ctx, g, masked)
 			continue
 		}
 		sealed, err := s.Sealer.Seal(ctx, []byte(raw), maskedBinding(g, masked))
 		if err != nil {
+			s.markAmbiguous(ctx, g, masked)
 			continue
 		}
 		s.putMasked(ctx, g, masked, raw, sealed)
@@ -98,6 +105,7 @@ func (s *Server) putMasked(ctx context.Context, g *Grant, masked, raw string, se
 			s.capMasked(ctx, g)
 			err = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: 1, TTL: ttl}, maskedRecord{Sealed: sealed}, store.Cond{NotExists: true})
 		case err != nil:
+			s.markAmbiguous(ctx, g, masked)
 			return
 		default:
 			rec := maskedRecord{Sealed: sealed}
@@ -110,18 +118,41 @@ func (s *Server) putMasked(ctx context.Context, g *Grant, masked, raw string, se
 			ver := prev.Ver
 			err = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: ver + 1, TTL: ttl}, rec, store.Cond{Ver: &ver})
 		}
+		if err == nil {
+			return
+		}
 		if !errors.Is(err, store.ErrCondition) {
+			// A write that failed for another reason: whatever stands mustn't resolve.
+			s.markAmbiguous(ctx, g, masked)
 			return
 		}
 		// Another answer wrote first: read it again, and decide against it.
 	}
 	// Still losing after every try: the address resolves to nothing, whatever landed.
+	s.markAmbiguous(ctx, g, masked)
+}
+
+// markAmbiguous makes g's masked address resolve to nothing for maskedKept,
+// whatever stands, with no condition: every path that couldn't record an
+// answer's real address ends here.
+func (s *Server) markAmbiguous(ctx context.Context, g *Grant, masked string) {
+	pk, sk := tenantPK(g.Tenant), skMasked(g.ID, masked)
 	var cur maskedRecord
 	ver := int64(0)
 	if prev, err := getDoc(ctx, s.KV, pk, sk, &cur); err == nil {
 		ver = prev.Ver
 	}
-	_ = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: ver + 1, TTL: ttl}, maskedRecord{Ambiguous: true}, store.Cond{})
+	_ = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: ver + 1, TTL: s.now().Add(maskedKept).Unix()}, maskedRecord{Ambiguous: true}, store.Cond{})
+}
+
+// ambiguousIfKept is markAmbiguous only where a record stands, so an answer
+// past the cap writes nothing for addresses never kept.
+func (s *Server) ambiguousIfKept(ctx context.Context, g *Grant, masked string) {
+	var cur maskedRecord
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skMasked(g.ID, masked), &cur); errors.Is(err, errNotFound) {
+		return
+	}
+	s.markAmbiguous(ctx, g, masked)
 }
 
 // capMasked makes room for one more of g's masked addresses: past
