@@ -589,3 +589,56 @@ func TestPicturedFollowsT32(t *testing.T) {
 		t.Error("an ordinary page wasn't pictured")
 	}
 }
+
+// A page's own address and its links' are answered with their credentials masked, as the tree read masks links: a
+// sign-in, reset or magic link's token= or key= never reaches the taf whole. An address that isn't https is kept as it is.
+func TestMaskHidesCredentialsInThePagesAndLinksAddresses(t *testing.T) {
+	p := Page{
+		URL: "https://shop.example/reset?token=abc123secret&next=/home",
+		Links: []Link{
+			{Ref: "l1", Label: "Sign in", URL: "https://shop.example/magic?key=k-777&lang=en"},
+			{Ref: "l2", Label: "Plain", URL: "https://shop.example/orders?page=2"},
+			{Ref: "l3", Label: "Old", URL: "http://shop.example/?token=x"},
+		},
+	}
+	m := Mask(p, 0)
+	for _, u := range []string{m.URL, m.Links[0].URL} {
+		if strings.Contains(u, "abc123secret") || strings.Contains(u, "k-777") {
+			t.Fatalf("a credential reached the answer: %q", u)
+		}
+	}
+	if !strings.Contains(m.URL, "next=%2Fhome") && !strings.Contains(m.URL, "next=/home") {
+		t.Errorf("the address's other parameters stay: %q", m.URL)
+	}
+	if m.Links[1].URL != "https://shop.example/orders?page=2" {
+		t.Errorf("an address with nothing to mask is kept: %q", m.Links[1].URL)
+	}
+	if m.Links[2].URL != "http://shop.example/" {
+		t.Errorf("an http address keeps its scheme, host and path only: %q", m.Links[2].URL)
+	}
+	// The reviewers' probes: an address that doesn't parse, other schemes, and credential words inside a parameter's name.
+	for raw, want := range map[string]string{
+		"https://shop.example/%zz?token=SECRET":      "[masked]",
+		"http://shop.example/a?reset_token=SECRET#x": "http://shop.example/a",
+		"javascript:alert('SECRET')":                 "javascript:",
+		"data:text/html,SECRET":                      "data:",
+		"about:blank":                                "about:blank",
+		"":                                           "",
+	} {
+		if got := Mask(Page{URL: raw}, 0).URL; got != want {
+			t.Errorf("%q answered as %q, want %q", raw, got, want)
+		}
+	}
+	for _, raw := range []string{"https://shop.example/r?reset_token=SECRET", "https://shop.example/r?jwt=SECRET", "https://shop.example/r?x_api_key=SECRET", "https://shop.example/r?client_secret=SECRET"} {
+		if got := Mask(Page{URL: raw}, 0).URL; strings.Contains(got, "SECRET") {
+			t.Errorf("%q answered with its credential: %q", raw, got)
+		}
+	}
+	if m.Links[0].Ref != "l1" || m.Links[0].Label != "Sign in" {
+		t.Errorf("a link's ref and label stay: %+v", m.Links[0])
+	}
+	// The page as read keeps its own: Mask works on a copy.
+	if p.URL != "https://shop.example/reset?token=abc123secret&next=/home" || p.Links[0].URL != "https://shop.example/magic?key=k-777&lang=en" {
+		t.Errorf("Mask changed the page it was given: %+v", p)
+	}
+}

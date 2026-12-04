@@ -155,39 +155,247 @@ const maskedValue = "[masked]"
 
 // credentialParams are the URL parameters whose values MaskURL removes: the
 // extension's list (chrome/src/mask.js).
-var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|passcode|pwd|pw|pin|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+
+// credentialInName is a parameter whose name carries a credential word anywhere in it (reset_token, jwt, x_api_key,
+// client_secret, code_verifier, SAMLResponse), beside the exact names above: the extension's mask.js matches the same.
+var credentialInName = regexp.MustCompile(`(?i)((?:^|[_-])key(?:$|[_-])|magic|bearer|refresh|hmac|hash|token|secret|passw(or)?d|jwt|api[_-]?key|auth[_-]?(key|code)|private[_-]?key|verifier|ticket|saml|credential|nonce|login[_-]?hash|signature|session|otp)`)
 
 // credentialFragment is a fragment that carries a token.
 var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
 
 // MaskURL is a link's address with any user info removed, each credential
-// parameter's value masked, and a fragment carrying a token dropped; "" when
-// it isn't https.
+// parameter's value masked, in the query and in a fragment that holds
+// parameters (`#/reset?key=…`, `#state=…`), and a fragment carrying a token
+// dropped; "" when it isn't https. The extension's maskURL answers the same,
+// case for case (testdata/url-mask.json, a copy of kiff/tafs's
+// vectors/url-mask.json), but for a host that isn't ASCII, which the
+// browser writes in punycode: masked the same, written differently.
 func MaskURL(raw string) string {
-	u, err := url.Parse(raw)
+	base, frag, hasFrag := strings.Cut(raw, "#")
+	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return ""
 	}
 	u.User = nil
+	// The address written as a browser writes it (WHATWG URL), so the two masks answer the same address: an ASCII host
+	// in lower case, an empty path as "/", and dot segments (also written %2e) resolved. A host that isn't ASCII is
+	// written as net/url writes it; the browser's punycode needs a library planque doesn't take.
+	if isASCII(u.Host) {
+		u.Host = strings.ToLower(u.Host)
+	}
+	// https's own port is never written, nor an empty one.
+	if port := u.Port(); port == "443" || (port == "" && strings.HasSuffix(u.Host, ":")) {
+		u.Host = strings.TrimSuffix(strings.TrimSuffix(u.Host, port), ":")
+	}
+	// Then each path segment that reads as a key, and each credential matrix parameter, masked (maskPath).
+	if u.Opaque == "" {
+		if raw := maskPath(dotSegments(u.EscapedPath())); raw != u.EscapedPath() || u.Path == "" {
+			u.Path, _ = url.PathUnescape(raw)
+			u.RawPath = raw
+		}
+	}
 	if u.RawQuery != "" {
-		q := u.Query()
-		changed := false
-		for name := range q {
-			if credentialParams.MatchString(name) {
-				for i := range q[name] {
-					q[name][i] = maskedValue
-				}
-				changed = true
+		u.RawQuery = maskQuery(u.RawQuery)
+	}
+	out := u.String()
+	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
+	route, query, routed := strings.Cut(frag, "?")
+	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
+	if isRoute {
+		if bang, ok := strings.CutPrefix(route, "!"); ok {
+			route = "!" + maskPath(bang)
+		} else {
+			route = maskPath(route)
+		}
+	}
+	switch {
+	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
+	case routed:
+		out += "#" + route + "?" + maskQuery(query)
+	case strings.Contains(frag, "=") && !isRoute:
+		out += "#" + maskQuery(frag)
+	default:
+		out += "#" + route
+	}
+	return out
+}
+
+// A path segment that reads as a key is masked whole: 32 or more hex characters; 32 or more base64url characters with a
+// digit, a capital and a small letter (a product's slug, in small letters, stays); a JSON web token; or, after a segment
+// that names a one-time link (/reset/, /magic/, /verify/…), 16 or more base64url characters with a digit. A UUID is an
+// id, never masked. The extension's mask.js reads a path the same way.
+var (
+	pathHex      = regexp.MustCompile(`^[A-Fa-f0-9]{32,}$`)
+	pathBase64   = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}={0,2}$`)
+	pathShortKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
+	pathJWT      = regexp.MustCompile(`^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$`)
+	pathUUID     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	pathOneTime  = regexp.MustCompile(`(?i)(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download)`)
+	pathJoined   = regexp.MustCompile(`(?i)^(?:reset|magic|verify|verification|confirm|activate|activation|invite|token|login|signin|password|unsubscribe|auth|sso|callback|share|download|email|account|forgot|new|set|change|user|link)+$`)
+	pathWord     = regexp.MustCompile(`^(?:[A-Z]?[a-z]*|[0-9]+|[A-Z]+|[0-9]+[A-Za-z]{1,3}|[A-Z]{1,4}[0-9]{1,4})$`)
+	pathCamel    = regexp.MustCompile(`([a-z])([A-Z])`)
+	pathExt      = regexp.MustCompile(`^(.+?)(?:\.[A-Za-z0-9]{1,5}){1,2}$`)
+	pathDigit    = regexp.MustCompile(`[0-9]`)
+	pathUpper    = regexp.MustCompile(`[A-Z]`)
+	pathLower    = regexp.MustCompile(`[a-z]`)
+)
+
+// maskPath is a raw path with each segment that reads as a key masked whole, and each credential matrix parameter's
+// value masked (/p;jsessionid=…), as a query's is.
+func maskPath(raw string) string {
+	segs := strings.Split(raw, "/")
+	prev := ""
+	for i, seg := range segs {
+		name, params, matrix := strings.Cut(seg, ";")
+		plain, err := url.PathUnescape(name)
+		switch {
+		case err != nil || !utf8.ValidString(plain):
+			name = url.PathEscape(maskedValue)
+		case pathKey(plain, prev):
+			name = url.PathEscape(maskedValue)
+		}
+		if matrix {
+			name += ";" + maskQuery(params)
+		}
+		segs[i] = name
+		prev = plain
+	}
+	return strings.Join(segs, "/")
+}
+
+func pathKey(seg, prev string) bool {
+	if pathJWT.MatchString(seg) {
+		return true
+	}
+	// A key with a file's extension (<key>.pdf) is still a key.
+	if m := pathExt.FindStringSubmatch(seg); m != nil {
+		seg = m[1]
+	}
+	oneTime := false
+	// The segment before, split into its words: on -, _ and ., and where a small letter meets a capital (ResetPassword).
+	for _, part := range strings.FieldsFunc(pathCamel.ReplaceAllString(prev, "$1-$2"), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+		// A word part made only of these words run together (resetpassword, magiclink, verifyemail), one of them
+		// a one-time word.
+		oneTime = oneTime || (pathJoined.MatchString(part) && pathOneTime.MatchString(part))
+	}
+	switch {
+	case pathHex.MatchString(seg):
+		return true
+	// A UUID is an id, but after a one-time word (/reset/<uuid>) it's the link's key.
+	case pathUUID.MatchString(seg):
+		return oneTime
+	case !pathDigit.MatchString(seg):
+		return false
+	// Long base64url with both cases, unless it's a slug: every part between - and _ shaped as a word (Blue, 12, QLED,
+	// 4K, PS5). A random key's parts mix cases and digits.
+	case pathBase64.MatchString(seg) && pathUpper.MatchString(seg) && pathLower.MatchString(seg) && !slug(seg):
+		return true
+	}
+	return oneTime && pathShortKey.MatchString(seg)
+}
+
+// dotSegments is a raw path with its dot segments resolved as a browser resolves them (WHATWG URL): on the path as
+// written, so %2F is never a separator, and with %2e read as a dot; an empty path is "/".
+func dotSegments(raw string) string {
+	if raw == "" {
+		return "/"
+	}
+	segs := strings.Split(strings.TrimPrefix(raw, "/"), "/")
+	out := make([]string, 0, len(segs))
+	for i, seg := range segs {
+		last := i == len(segs)-1
+		switch strings.ToLower(seg) {
+		case "..", ".%2e", "%2e.", "%2e%2e":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			if last {
+				out = append(out, "")
+			}
+		case ".", "%2e":
+			if last {
+				out = append(out, "")
+			}
+		default:
+			out = append(out, seg)
+		}
+	}
+	return "/" + strings.Join(out, "/")
+}
+
+// slug says every part of a segment, between - and _, is shaped as a word.
+func slug(seg string) bool {
+	for _, part := range strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' }) {
+		if !pathWord.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// nameCamel, nameAcronym, nameDigits and nameSplit read a parameter's name
+// as words: where a small letter or a digit meets a capital (accessKey), where
+// an acronym meets a word (SSHKey), where a letter meets a digit (key2), and
+// on anything but a letter or a digit.
+var (
+	nameCamel   = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	nameAcronym = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
+	nameDigits  = regexp.MustCompile(`([A-Za-z])([0-9])`)
+	nameSplit   = regexp.MustCompile(`[^A-Za-z0-9]+`)
+)
+
+// credentialName says a parameter's name is a credential's: the whole name,
+// or any one of its words (client.key, data[key], accessKey, resetCode), is
+// one of the exact names, or a credential word is anywhere in it. The
+// extension's mask.js reads a name the same way.
+func credentialName(name string) bool {
+	if credentialParams.MatchString(name) || credentialInName.MatchString(name) {
+		return true
+	}
+	spaced := nameDigits.ReplaceAllString(nameAcronym.ReplaceAllString(nameCamel.ReplaceAllString(name, "$1 $2"), "$1 $2"), "$1 $2")
+	for _, word := range nameSplit.Split(spaced, -1) {
+		if word != "" && credentialParams.MatchString(word) {
+			return true
+		}
+	}
+	return false
+}
+
+// maskQuery is a raw query with each credential parameter's value masked,
+// every pair split on & and on ; (which some servers read as &), and every
+// other pair kept as written. A name that doesn't decode, or isn't UTF-8
+// once decoded, is masked too.
+func maskQuery(raw string) string {
+	var b strings.Builder
+	for raw != "" {
+		end := strings.IndexAny(raw, "&;")
+		pair, sep := raw, ""
+		if end >= 0 {
+			pair, sep, raw = raw[:end], raw[end:end+1], raw[end+1:]
+		} else {
+			raw = ""
+		}
+		name, _, valued := strings.Cut(pair, "=")
+		if valued {
+			plain, err := url.QueryUnescape(name)
+			if err != nil || !utf8.ValidString(plain) || credentialName(plain) {
+				pair = name + "=" + url.QueryEscape(maskedValue)
 			}
 		}
-		if changed {
-			u.RawQuery = q.Encode()
-		}
+		b.WriteString(pair)
+		b.WriteString(sep)
 	}
-	if u.Fragment != "" && credentialFragment.MatchString(u.Fragment) {
-		u.Fragment, u.RawFragment = "", ""
-	}
-	return u.String()
+	return b.String()
 }
 
 // refusedWords are the words that make a target no view act's, in the

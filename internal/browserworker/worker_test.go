@@ -103,7 +103,9 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "Your cart" || !strings.Contains(p.Text, "× 2") || !strings.HasSuffix(p.URL, "/cart?qty=2") {
+	// The shop is served over http, so its address reaches the taf as the mask keeps one: scheme, host and path, with no
+	// query (browser.Mask), never the "?qty=2" it was opened with.
+	if p.Title != "Your cart" || !strings.Contains(p.Text, "× 2") || !strings.HasSuffix(p.URL, "/cart") || strings.Contains(p.URL, "?") {
 		t.Fatalf("after add to cart: %+v", p)
 	}
 	p, err = sess.Do(ctx, stepClick(mustLink(t, p, "Checkout")))

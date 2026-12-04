@@ -553,6 +553,16 @@ func Mask(p Page, maxText int) Page {
 	out := p
 	out.Title = MaskText(p.Title)
 	out.Text = MaskText(p.Text)
+	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
+	// token= or key= never reaches the taf whole.
+	out.URL = maskAddress(p.URL)
+	if p.Links != nil {
+		out.Links = make([]Link, len(p.Links))
+		for i, l := range p.Links {
+			l.URL = maskAddress(l.URL)
+			out.Links[i] = l
+		}
+	}
 	out.Fields = make([]Field, len(p.Fields))
 	for i, f := range p.Fields {
 		if Secret(f) {
@@ -578,6 +588,39 @@ func Mask(p Page, maxText int) Page {
 		}
 	}
 	return out
+}
+
+// AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
+// number in it masked (MaskText); about:blank as it is; an http one with no user info, query or fragment; any other
+// scheme (javascript:, data:, file:) only as its scheme; and "" for one that doesn't read as an address.
+func AnswerURL(raw string) string {
+	if m := MaskURL(raw); m != "" {
+		return MaskText(m)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return ""
+	}
+	switch {
+	case u.Scheme == "about" && u.Opaque == "blank":
+		return "about:blank"
+	case u.Scheme == "http" && u.Opaque == "":
+		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+		return MaskText(u.String())
+	}
+	return u.Scheme + ":"
+}
+
+// maskAddress is a page's or a link's address as Mask answers it (AnswerURL), and maskedValue for one that doesn't read
+// as an address, such as https://…/%zz?token=…, so nothing of it reaches the taf whole.
+func maskAddress(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if a := AnswerURL(raw); a != "" {
+		return a
+	}
+	return maskedValue
 }
 
 // digitRun is a run of digit groups, with one to three separators between
