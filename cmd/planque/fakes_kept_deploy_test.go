@@ -104,10 +104,15 @@ echo "ENV $(function_env https://fake.example)"
 		}
 	}
 
-	// The vendor keeps its token, read on stdin, and its desk key.
-	out, err = run("vendor", `{"FAKEVENDOR_TOKEN":"tok_never_an_argument","FAKEVENDOR_DESK_KEY":"desk"}`, "")
-	if err != nil || !strings.Contains(out, `"FAKEVENDOR_TOKEN": "tok_never_an_argument"`) || !strings.Contains(out, `"FAKEVENDOR_DESK_KEY": "desk"`) {
-		t.Fatalf("a bare rerun dropped the vendor's token: %v\n%s", err, out)
+	// The vendor keeps its token, read on stdin, its redirects and its desk key.
+	out, err = run("vendor", `{"FAKEVENDOR_TOKEN":"tok_never_an_argument","FAKEVENDOR_REDIRECTS":"https://other.example/cb","FAKEVENDOR_DESK_KEY":"desk"}`, "")
+	if err != nil || !strings.Contains(out, `"FAKEVENDOR_TOKEN": "tok_never_an_argument"`) || !strings.Contains(out, `"FAKEVENDOR_REDIRECTS": "https://other.example/cb"`) || !strings.Contains(out, `"FAKEVENDOR_DESK_KEY": "desk"`) {
+		t.Fatalf("a bare rerun dropped the vendor's settings: %v\n%s", err, out)
+	}
+	// None kept: the redirects are the default.
+	out, err = run("vendor", `{"FAKEVENDOR_TOKEN":"tok_never_an_argument"}`, "")
+	if err != nil || !strings.Contains(out, `"FAKEVENDOR_REDIRECTS": "https://planque.kiff.dev/oauth/callback"`) {
+		t.Fatalf("the vendor's default redirects: %v\n%s", err, out)
 	}
 	// One given wins.
 	out, err = run("vendor", `{"FAKEVENDOR_TOKEN":"tok_never_an_argument"}`, "export FAKEVENDOR_TOKEN=tok_new")

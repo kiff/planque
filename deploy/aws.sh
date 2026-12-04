@@ -108,8 +108,9 @@
 # FAKEVENDOR=1 deploys the fake vendor (an MCP server behind its own OAuth,
 # which consents on its own) for the live check and kiff/agents' nightly
 # test, named $PLANQUE_NAME-fakevendor; FAKEVENDOR_TOKEN guards /fake/calls.
-# FAKEVENDOR_TOKEN and FAKEVENDOR_DESK_KEY, the desk's and billing's key, are
-# kept from the function when not given; a first deploy needs the token.
+# FAKEVENDOR_TOKEN, FAKEVENDOR_REDIRECTS and FAKEVENDOR_DESK_KEY, the desk's
+# and billing's key, are kept from the function when not given; a first
+# deploy needs the token.
 # Its state is in its own table of that name, so any instance answers.
 # FAKEVENDOR_REDIRECTS (default https://planque.kiff.dev/oauth/callback) is
 # the only redirect a client may register: it consents on its own.
@@ -688,8 +689,8 @@ schedule() {
 # fake vendor keep theirs the same way: the shop's charge
 # (FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS, kept together only
 # when neither is given; both "off" stops it) and the vendor's
-# FAKEVENDOR_TOKEN, so FAKESHOP=1 or FAKEVENDOR=1 alone redeploys either one
-# as it is.
+# FAKEVENDOR_TOKEN and FAKEVENDOR_REDIRECTS, so FAKESHOP=1 or FAKEVENDOR=1
+# alone redeploys either one as it is.
 kept_settings() {
   # A function that isn't there yet keeps nothing. One that is, but whose
   # settings can't be read, stops the run before anything is written: read
@@ -709,7 +710,7 @@ kept_settings() {
   exports=$(printf '%s' "$now" | python3 -c '
 import json,os,shlex,sys
 now=json.loads(sys.stdin.read() or "{}") or {}
-names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN",)}.get(sys.argv[1],
+names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN","FAKEVENDOR_REDIRECTS")}.get(sys.argv[1],
     ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET"))
 kept={n: now.get(n) for n in names}
 if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
