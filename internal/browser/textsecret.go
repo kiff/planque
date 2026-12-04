@@ -28,11 +28,18 @@ func MaskShown(s, label string) string {
 //     s when the text was cut before it;
 //   - an address that carries a credential: an http or https one as AnswerURL
 //     answers it (user info, or what MaskURL masks), and the user info of any
-//     other scheme's (postgres://user:pass@, redis://:pass@);
+//     other scheme's (postgres://user:pass@, redis://:pass@). The password runs
+//     to the last @ before a space, a quote or <>, so one with / # ? or @ in
+//     it, as generated passwords have, is masked whole;
 //   - a known key or token prefix (keyPrefix: sk_live_, ghp_, AKIA, sk-ant-,
 //     npm_, …) and a JWT;
 //   - the value after Bearer, Basic or Token, when it's shaped as a token (a
 //     digit, a trailing =, or both cases), so "Basic plan" stays as written;
+//   - a labelled value (labelledValue): 4 or more characters, or a quoted
+//     value, after a credential name and : or = (password=…, Password: …,
+//     client_secret=…), the name alone or ending an env-style one with _
+//     between its parts (AWS_SECRET_ACCESS_KEY=…, DB_PASS=…); an address as
+//     the value is left to the address rule;
 //   - an IBAN that passes its check, down to its last four.
 //
 // A bare run of 32 or more letters, digits, _ or - that mixes letters and
@@ -72,11 +79,7 @@ func MaskSecrets(s, label string) string {
 		if !hasCredentialURL(u) {
 			continue
 		}
-		with := AnswerURL(u)
-		if with == "" || with == u {
-			with = maskedValue
-		}
-		add(m[0], m[0]+len(u), with)
+		add(m[0], m[0]+len(u), answerAddress(u))
 	}
 	for _, m := range schemeUserInfo.FindAllStringSubmatchIndex(v, -1) {
 		add(m[2], m[3], maskedValue)
@@ -89,6 +92,11 @@ func MaskSecrets(s, label string) string {
 	for _, m := range authValue.FindAllStringSubmatchIndex(v, -1) {
 		if tokenShaped(v[m[2]:m[3]]) {
 			add(m[2], m[3], maskedValue)
+		}
+	}
+	for _, m := range labelledValue.FindAllStringSubmatchIndex(v, -1) {
+		if value := v[m[4]:m[5]]; !strings.HasPrefix(strings.ToLower(value), "http://") && !strings.HasPrefix(strings.ToLower(value), "https://") {
+			add(m[4], m[5], maskedValue)
 		}
 	}
 	for _, m := range ibanLoose.FindAllStringIndex(v, -1) {
@@ -172,8 +180,14 @@ var (
 	// authValue is an Authorization header's value as a page shows it: after Bearer, Basic or Token, and any spaces.
 	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)[\p{Zs}\t]+([A-Za-z0-9._~+/-]{8,}=*)`)
 	// schemeUserInfo is the user info of an address in any scheme (RFC 3986's), with a password: a database's
-	// connection string, a cache's, a file server's.
-	schemeUserInfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/?#@"'<>]*:[^\s/?#@"'<>]*)@`)
+	// connection string, a cache's, a file server's. The user has no / ? # @ or :, and the password runs to the last @
+	// before a space, a quote or <>: a generated one carries / and +, and a page shows it unencoded.
+	schemeUserInfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/?#@"'<>:]*:[^\s"'<>]*)@`)
+	// labelledValue is a credential's value after its name and : or =, as a settings page, a .env file or a
+	// connection string shows it (group 2). The name is one of the words, alone or ending an env-style name with _
+	// between its parts; pass counts only so (DB_PASS). It starts the text or follows anything but a letter, a digit
+	// or _ (group 1 is that character), so spin= or Spin: isn't one.
+	labelledValue = regexp.MustCompile(`(?i)(^|[^a-z0-9_])(?:(?:[a-z0-9]+_)*(?:password|passwd|pwd|passcode|pin|secret[_ -]?access[_ -]?key|secret|client[_ -]?secret|secret[_ -]?key|private[_ -]?key|api[_ -]?key|access[_ -]?key|access[_ -]?token|refresh[_ -]?token|auth[_ -]?token|token|cookie|session[_ -]?id)|(?:[a-z0-9]+_)+pass)\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`)
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
 	// space, dot or dash between any two. ibanIn finds the IBAN in it.
 	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
@@ -181,6 +195,23 @@ var (
 	// between them doesn't break it.
 	textRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
 )
+
+// answerAddress is an http or https address u that carries a credential as a taf reads it: as AnswerURL answers it,
+// its user info removed. A password with / ? # or @ in it (schemeUserInfo reads it to the last @) would be read by
+// an address's parser as a path or a host, so the user info is cut here first, and the rest answered.
+func answerAddress(u string) string {
+	if m := schemeUserInfo.FindStringSubmatchIndex(u); m != nil && m[0] == 0 && strings.ContainsAny(u[m[2]:m[3]], "/?#@") {
+		rest := u[:m[2]] + u[m[1]:]
+		if !hasCredentialURL(rest) {
+			return rest
+		}
+		u = rest
+	}
+	if with := AnswerURL(u); with != "" && with != u {
+		return with
+	}
+	return maskedValue
+}
 
 // tokenShaped says a Bearer or Basic value reads as a token, not as a word.
 func tokenShaped(v string) bool {
