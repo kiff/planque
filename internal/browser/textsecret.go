@@ -2,11 +2,13 @@ package browser
 
 import (
 	"bytes"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -15,9 +17,41 @@ import (
 // link's or a control's label and an accessibility node's name all go through
 // it. Secrets are masked first, so an IBAN's digits are read as an IBAN before
 // any stretch of them could read as a card number.
+//
+// Then, as the owner's Chrome does (mask.js maskText), each labelled value is
+// read again on what that left and masked whole unless it's an address or
+// already a mask: a value that ran into a masked address
+// (api_key: hunter2!https://…?token=%5Bmasked%5D), or a quoted one with more
+// after it (password="…"48219375), goes as one.
 func MaskShown(s, label string) string {
-	return MaskText(MaskSecrets(s, label))
+	out := MaskText(MaskSecrets(s, label))
+	spans := labelledSpans(out)
+	if len(spans) == 0 {
+		return out
+	}
+	var b strings.Builder
+	at := 0
+	for _, m := range spans {
+		if addressValue(out[m[0]:m[1]]) {
+			continue
+		}
+		b.WriteString(out[at:m[0]])
+		b.WriteString(maskedValue)
+		at = m[1]
+	}
+	b.WriteString(out[at:])
+	return b.String()
 }
+
+// addressValue says a labelled value is an address, or a mask already, and so isn't the secret: an address's
+// credential is masked by the address rule, as written ("Reset your password: https://…").
+func addressValue(v string) bool {
+	l := strings.ToLower(v)
+	return v == maskedValue || strings.HasPrefix(v, maskedInAddress) || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
+}
+
+// maskedInAddress is the mask as an address writes it, escaped.
+var maskedInAddress = url.PathEscape(maskedValue)
 
 // MaskSecrets is s with each secret in it masked, as the owner's Chrome masks
 // it too: kiff/tafs vectors/text-secret-mask.json, vendored byte for byte
@@ -76,9 +110,27 @@ func MaskSecrets(s, label string) string {
 	for _, m := range pemBlock.FindAllStringIndex(v, -1) {
 		add(m[0], m[1], maskedValue)
 	}
+	// Labelled values, read once; an address after the label isn't the secret.
+	var labels [][2]int
+	for _, m := range labelledSpans(v) {
+		if !addressValue(v[m[0]:m[1]]) {
+			labels = append(labels, m)
+		}
+	}
+	next := 0 // the first labelled value that doesn't end before the address: addresses are found in order
 	for _, m := range urlInText.FindAllStringIndex(v, -1) {
 		u := strings.TrimRight(v[m[0]:m[1]], ".,;:!?)]}")
 		if !hasCredentialURL(u) {
+			continue
+		}
+		// A labelled value that runs into this address (api_key: hunter2!https://…?token=…) goes whole, through the
+		// address's end: the address's own masking would leave the value before it showing.
+		for next < len(labels) && labels[next][1] <= m[0] {
+			next++
+		}
+		if next < len(labels) && labels[next][0] < m[0] {
+			l := labels[next]
+			add(l[0], max(l[1], m[0]+len(u)), maskedValue)
 			continue
 		}
 		add(m[0], m[0]+len(u), answerAddress(u))
@@ -96,15 +148,17 @@ func MaskSecrets(s, label string) string {
 			add(m[2], m[3], maskedValue)
 		}
 	}
-	for _, m := range labelledSpans(v) {
-		if value := v[m[0]:m[1]]; !strings.HasPrefix(strings.ToLower(value), "http://") && !strings.HasPrefix(strings.ToLower(value), "https://") {
-			add(m[0], m[1], maskedValue)
-		}
+	for _, m := range labels {
+		add(m[0], m[1], maskedValue)
 	}
 	for _, m := range ibanLoose.FindAllStringIndex(v, -1) {
 		if from, to, last, ok := ibanIn(v, m[0], m[1]); ok {
 			add(from, to, "•••• "+last)
 		}
+	}
+	// A password stated in prose, after a password word in any of the apps' languages (stated.go).
+	for _, m := range statedPasswords(v) {
+		add(m[0], m[1], maskedValue)
 	}
 	near := nearWords(v, label)
 	for _, m := range textRun.FindAllStringIndex(v, -1) {
@@ -140,14 +194,22 @@ func MaskSecrets(s, label string) string {
 // secretView is s as MaskSecrets reads it, and for each of its bytes the offset in s of the rune it came from: a
 // format character (Cf: a zero-width space, a soft hyphen, a word joiner, a bidi control) or a mark (M) is dropped; a
 // fullwidth letter and any decimal digit (Nd) are their ASCII ones; any space separator (Zs: a no-break space) is a
-// space. Line breaks stay, so a line is still a line. It only drops or folds one rune to one, so it's linear in s.
+// space. Line breaks stay, so a line is still a line: U+2028 and U+2029 read as \r and a vertical tab as \f, which
+// RE2's \s and the line rules read as the extension's \s and line breaks read the originals (\r, as they, ends a line
+// but not a quoted value). It only drops or folds one rune to one, so it's linear in s.
 func secretView(s string) (string, []int) {
 	var b strings.Builder
 	b.Grow(len(s))
 	back := make([]int, 0, len(s))
 	for i, r := range s {
 		switch {
+		case r == '\v':
+			// A vertical tab is white space to the extension's \s and ends no line: \f reads the same in RE2.
+			r = '\f'
 		case r < 0x80:
+		case r == '\u2028' || r == '\u2029':
+			// Unicode's line and paragraph separators end a line and are white space, as \r is, and end no quoted value.
+			r = '\r'
 		case unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r):
 			continue
 		case r >= 0xFF21 && r <= 0xFF3A:
@@ -192,7 +254,7 @@ var (
 	// DBPassword, JWTSecret, IDToken: the word's first letter upper case, after letters and digits). Before pin and
 	// pwd, that start needs a lower case letter (MaxPin, dbPwd), so SPIN= isn't S and PIN. pass counts only after _
 	// (DB_PASS). It starts the text or follows anything but a letter, a digit or _, so spin=, SPIN= or Spin: isn't one.
-	labelledName = regexp.MustCompile(labelledNamePattern() + `\s*[:=]$`)
+	labelledName = regexp.MustCompile(labelledNamePattern() + jsSpaceClass + `*[:=]$`)
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
 	// space, dot or dash between any two. ibanIn finds the IBAN in it.
 	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
@@ -277,9 +339,9 @@ func labelStart(v string, pos, sep int) (int, bool) {
 	if j == 0 {
 		return 0, true
 	}
-	for k := pos; k < sep; k++ {
-		if labelGap(rune(v[k])) {
-			return k, true
+	for k, r := range v[pos:sep] {
+		if labelGap(r) {
+			return pos + k, true
 		}
 	}
 	return 0, false
@@ -292,9 +354,22 @@ func labelRune(r rune) bool {
 }
 
 // labelGap is a character between a name's words, or between a name and its : or =: a space or - (labelWords), or
-// what \s matches.
+// white space (jsSpace).
 func labelGap(r rune) bool {
-	return r == ' ' || r == '-' || r == '\t' || r == '\n' || r == '\f' || r == '\r'
+	return r == '-' || jsSpace(r)
+}
+
+// jsSpaceClass is the white space JavaScript's \s matches, as a class: the labelled rule reads the text MaskShown
+// already masked too, unfolded, as the extension's maskText reads it.
+const jsSpaceClass = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
+
+// jsSpace says r is white space as JavaScript's \s reads it (jsSpaceClass).
+func jsSpace(r rune) bool {
+	switch r {
+	case '\t', '\n', '\v', '\f', '\r', ' ', '\u00a0', '\u1680', '\u2028', '\u2029', '\u202f', '\u205f', '\u3000', '\ufeff':
+		return true
+	}
+	return r >= '\u2000' && r <= '\u200a'
 }
 
 // hasLabelStem says whether s, in lower case, holds one of labelStems: the Kelvin sign and long s read as k and s,
@@ -323,11 +398,16 @@ func hasLabelStem(s string) bool {
 	return false
 }
 
-// labelledValueAt is the value after a name's : or = at at, past any \s: a quoted one of 4 or more characters with
-// no newline, its quotes included, or 4 or more characters that aren't \s, a quote, a comma, a semicolon or <>.
+// labelledValueAt is the value after a name's : or = at at, past any white space (jsSpace): a quoted one of 4 or more
+// characters with no newline, its quotes included, or 4 or more characters that aren't white space, a quote, a comma,
+// a semicolon or <>. Characters are counted as the extension counts them, in UTF-16 units (an emoji is two).
 func labelledValueAt(v string, at int) (from, to int, ok bool) {
-	for at < len(v) && strings.IndexByte(" \t\n\f\r", v[at]) >= 0 {
-		at++
+	for at < len(v) {
+		r, size := utf8.DecodeRuneInString(v[at:])
+		if !jsSpace(r) {
+			break
+		}
+		at += size
 	}
 	if at >= len(v) {
 		return 0, 0, false
@@ -337,24 +417,33 @@ func labelledValueAt(v string, at int) (from, to int, ok bool) {
 		for j, r := range v[at+1:] {
 			switch r {
 			case rune(q):
-				return at, at + 1 + j + 1, n >= 4
+				// Characters glued to the closing quote ("Xy7kq2Lm"48219375) are the value's too, to the next stop.
+				return at, valueRunEnd(v, at+1+j+1), n >= 4
 			case '\n':
 				return 0, 0, false
 			}
-			n++
+			n += utf16.RuneLen(r)
 		}
 		return 0, 0, false
 	}
-	n, j := 0, at
-	for j < len(v) {
-		r, size := utf8.DecodeRuneInString(v[j:])
-		if strings.ContainsRune(" \t\n\f\r\"',;<>", r) {
-			break
-		}
-		n++
-		j += size
+	j := valueRunEnd(v, at)
+	n := 0
+	for _, r := range v[at:j] {
+		n += utf16.RuneLen(r)
 	}
 	return at, j, n >= 4
+}
+
+// valueRunEnd is where an unquoted labelled value starting at at ends: at white space, a quote, , ; or <>.
+func valueRunEnd(v string, at int) int {
+	for at < len(v) {
+		r, size := utf8.DecodeRuneInString(v[at:])
+		if jsSpace(r) || strings.ContainsRune("\"',;<>", r) {
+			break
+		}
+		at += size
+	}
+	return at
 }
 
 // answerAddress is an http or https address u that carries a credential as a taf reads it: as AnswerURL answers it,
@@ -421,6 +510,30 @@ func isAlnum(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// isLineBreak says r ends a line: LF, CR (alone, or before LF, which then reads as a blank line), or Unicode's line
+// and paragraph separators, as mail and pasted text write them. The extension's mask.js reads the same.
+func isLineBreak(r rune) bool {
+	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
+}
+
+// lineBreakFrom is where the first line break at or after at in s is, and its length in bytes, or len(s) and 0.
+func lineBreakFrom(s string, at int) (int, int) {
+	for i := at; i < len(s); {
+		switch c := s[i]; {
+		case c == '\n' || c == '\r':
+			return i, 1
+		case c == 0xe2 && strings.HasPrefix(s[i:], "\u2028"), c == 0xe2 && strings.HasPrefix(s[i:], "\u2029"):
+			return i, 3
+		case c < utf8.RuneSelf:
+			i++
+		default:
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+	}
+	return len(s), 0
+}
+
 // nearWords answers, for a run at s[from:to], whether a credential word is near it: in label, in the run's own line,
 // or in the last line before it with anything on it. Each line of s is read for words once, however many runs it
 // holds, so a long text reads in one pass.
@@ -433,12 +546,7 @@ func nearWords(s, label string) func(from, to int) bool {
 	var lines []line
 	prev := -1
 	for at := 0; ; {
-		end := strings.IndexByte(s[at:], '\n')
-		if end < 0 {
-			end = len(s)
-		} else {
-			end += at
-		}
+		end, width := lineBreakFrom(s, at)
 		lines = append(lines, line{at, end, prev})
 		if strings.TrimSpace(s[at:end]) != "" {
 			prev = len(lines) - 1
@@ -446,7 +554,7 @@ func nearWords(s, label string) func(from, to int) bool {
 		if end == len(s) {
 			break
 		}
-		at = end + 1
+		at = end + width
 	}
 	has := make([]int8, len(lines)) // 0 unread, 1 a word, -1 none
 	words := func(i int) bool {

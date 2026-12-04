@@ -36,8 +36,10 @@ case "$shard" in
   rest)
     pkgs=$(go list ./... | grep -vxF -e "$planque" -e "$worker")
     if [[ -n "$list" ]]; then printf '%s\n' "$pkgs"; exit 0; fi
+    # internal/browser's linear tests mask million-character pages under -race, and the package takes about eight
+    # minutes there, so go test's default of ten leaves too little room: a package that hangs still stops at twenty.
     # shellcheck disable=SC2086 # one package a word
-    go test -race $pkgs
+    go test -race -timeout 20m $pkgs
     ;;
   *)
     echo "usage: tools/test-shard.sh [--list] planque/<i>/<n>|browserworker|rest" >&2; exit 2 ;;

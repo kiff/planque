@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,13 +19,17 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "986d4732d0f2d33252e509e9ffa0ff23619f98abe4c15fd4a90c783b4538bb19"
+	textSecretVectorSHA256 = "7e874785195ca2b0b370860fdd5e8e260cd86c6fae0f64b828af43bba99c67eb"
 )
 
 type textSecretVector struct {
 	Mask            string              `json:"mask"`
 	CredentialWords map[string][]string `json:"credential_words"`
 	JoinedLanguages []string            `json:"joined_languages"`
+	PasswordWords   orderedLists        `json:"password_words"`
+	PasswordIs      orderedLists        `json:"password_is"`
+	PinWords        orderedLists        `json:"pin_words"`
+	PinIs           orderedLists        `json:"pin_is"`
 	Cases           []struct {
 		Name   string `json:"name"`
 		Text   string `json:"text"`
@@ -60,6 +65,30 @@ func TestMaskSecretsMatchesTheSharedVector(t *testing.T) {
 	joined := slices.Sorted(maps.Keys(credentialJoined))
 	if !slices.Equal(joined, slices.Sorted(slices.Values(v.JoinedLanguages))) {
 		t.Errorf("credentialJoined %v isn't the vector's joined_languages %v", joined, v.JoinedLanguages)
+	}
+	// The stated-password and PIN words, language by language in the vector's order, which decides which is tried
+	// first.
+	for _, lists := range []struct {
+		name  string
+		lists orderedLists
+		of    func(statedLang) []string
+	}{
+		{"password_words", v.PasswordWords, func(l statedLang) []string { return l.Words }},
+		{"password_is", v.PasswordIs, func(l statedLang) []string { return l.Is }},
+		{"pin_words", v.PinWords, func(l statedLang) []string { return l.PinWords }},
+		{"pin_is", v.PinIs, func(l statedLang) []string { return l.PinIs }},
+	} {
+		if len(lists.lists) != len(statedLangs) {
+			t.Errorf("statedLangs has %d languages, the vector's %s %d", len(statedLangs), lists.name, len(lists.lists))
+		}
+		for i, l := range statedLangs {
+			if i >= len(lists.lists) {
+				break
+			}
+			if w := lists.lists[i]; w.key != l.Lang || !slices.Equal(w.list, lists.of(l)) {
+				t.Errorf("statedLangs[%d] %s = %s %q, the vector's %s %q", i, lists.name, l.Lang, lists.of(l), w.key, w.list)
+			}
+		}
 	}
 	masked, kept := 0, 0
 	for _, c := range v.Cases {
@@ -162,8 +191,15 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		"DB_PASS=hunter2pass ",                    // labelled values
 		`dbPassword: "ab`,                         // a quoted value that never closes
 		"apiToken = ",                             // a name with no value after it
+		"password is Xy7kq2Lm ",                   // a password stated in prose, over and over
+		"パスワードは ",                                 // a joined language's password word, with no value
+		"password is:\n\n",                        // an is word whose value would be on a later line, over and over
+		"Your PIN is 4821 ",                       // a PIN stated in prose
 		"A_B_C_D_E_F_G_H_",                        // an env-style name that never ends
 		"x://a:b/c",                               // user info that never reaches its @
+
+		"api_key: x!https://a.example/?token=abc123def456 ", // labelled values that run into addresses with a credential
+		`password="Xy7kq2Lm"4821`,                           // quoted values with characters glued to them
 	} {
 		var took [2]time.Duration
 		for i, n := range []int{100_000, 1_000_000} {
@@ -199,4 +235,33 @@ func TestAnyAddressWithAPasswordKeepsThePictureAway(t *testing.T) {
 	if SecretInText(Page{Text: "git clone ssh://git@github.com/acme/repo.git"}) {
 		t.Errorf("a user with no password keeps the picture away")
 	}
+}
+
+// orderedLists is a JSON object of string lists, read in its order.
+type orderedLists []struct {
+	key  string
+	list []string
+}
+
+func (o *orderedLists) UnmarshalJSON(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var list []string
+		if err := dec.Decode(&list); err != nil {
+			return err
+		}
+		*o = append(*o, struct {
+			key  string
+			list []string
+		}{k.(string), list})
+	}
+	_, err := dec.Token()
+	return err
 }
