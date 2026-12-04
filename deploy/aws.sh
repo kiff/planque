@@ -108,8 +108,8 @@
 # FAKEVENDOR=1 deploys the fake vendor (an MCP server behind its own OAuth,
 # which consents on its own) for the live check and kiff/agents' nightly
 # test, named $PLANQUE_NAME-fakevendor; FAKEVENDOR_TOKEN guards /fake/calls.
-# FAKEVENDOR_DESK_KEY, the desk's and billing's key, is kept from the
-# function when not given.
+# FAKEVENDOR_TOKEN and FAKEVENDOR_DESK_KEY, the desk's and billing's key, are
+# kept from the function when not given; a first deploy needs the token.
 # Its state is in its own table of that name, so any instance answers.
 # FAKEVENDOR_REDIRECTS (default https://planque.kiff.dev/oauth/callback) is
 # the only redirect a client may register: it consents on its own.
@@ -124,7 +124,8 @@
 # platform's own Issuing; then "Place order" charges through Stripe's test
 # helpers. The secret is
 # given by name or ARN, never its value, and the shop's role may read that
-# one secret alone. Set again on every deploy, or the charge goes off.
+# one secret alone. Both are kept from the function when neither is given;
+# set both to "off" to turn the charge off.
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
@@ -683,7 +684,12 @@ schedule() {
 # rerun without one never turns a connector, a receiver or its secret off,
 # nor moves planque's public address (PLANQUE_PUBLIC_URL, kept from
 # PLANQUE_BASE_URL). Set one to "off" to turn it off. The role's grants
-# follow, since they're read from the same variables.
+# follow, since they're read from the same variables. The test shop and the
+# fake vendor keep theirs the same way: the shop's charge
+# (FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS, kept together only
+# when neither is given; both "off" stops it) and the vendor's
+# FAKEVENDOR_TOKEN, so FAKESHOP=1 or FAKEVENDOR=1 alone redeploys either one
+# as it is.
 kept_settings() {
   # A function that isn't there yet keeps nothing. One that is, but whose
   # settings can't be read, stops the run before anything is written: read
@@ -703,19 +709,27 @@ kept_settings() {
   exports=$(printf '%s' "$now" | python3 -c '
 import json,os,shlex,sys
 now=json.loads(sys.stdin.read() or "{}") or {}
-kept={n: now.get(n) for n in ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET")}
-kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
+names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN",)}.get(sys.argv[1],
+    ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET"))
+kept={n: now.get(n) for n in names}
+if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
+# The shop'"'"'s secret and accounts are one setting: either given, neither is kept.
+if sys.argv[1]=="shop" and any(os.environ.get(n) for n in names): kept={n: None for n in names}
 for n,v in kept.items():
     given=os.environ.get(n)
     if given=="off": print("unset %s" % n)
     elif not given and v: print("export %s=%s" % (n, shlex.quote(v)))
-') || { echo "the function's settings couldn't be parsed; nothing was changed" >&2; exit 1; }
+' "$FAKE") || { echo "the function's settings couldn't be parsed; nothing was changed" >&2; exit 1; }
   eval "$exports"
+  if [[ "$FAKE" == vendor && -z "${FAKEVENDOR_TOKEN:-}" ]]; then
+    # Refused before anything changes: without it /fake/calls is unguarded.
+    echo "FAKEVENDOR_TOKEN is needed: the function has none to keep; nothing was changed" >&2; exit 2
+  fi
 }
 
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
-  if [[ -z "$FAKE" ]]; then kept_settings; fi
+  if [[ -z "$FAKE" || "$FAKE" == shop || "$FAKE" == vendor ]]; then kept_settings; fi
   if [[ -z "$FAKE" ]]; then table; kmskey; fi
   if [[ "$RELAY" == on ]]; then stepkey; wsapi; fi
   if [[ "$FAKE" == vendor ]]; then table; fi
