@@ -146,6 +146,13 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 	if subtle.ConstantTimeCompare([]byte(hashOf(token)), []byte(rec.TokenHash)) != 1 {
 		return ErrReportToken
 	}
+	// Why it didn't order, only as a step's name on the list and only on
+	// not_ordered: anything else is dropped and logged without its value, so
+	// a report never carries page or error text toward KIFF and the taf.
+	if r.Ended != "" && (r.Outcome != "not_ordered" || !payjob.Ended[r.Ended]) {
+		s.log().WarnContext(ctx, "pay: a report's ended isn't a step on the list, dropped", slog.String("outcome", r.Outcome), slog.String("ended", ":x"))
+		r.Ended = ""
+	}
 	rec.Result = &r
 	ver := it.Ver
 	it.Ver = ver + 1
@@ -155,8 +162,18 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		}
 		return err
 	}
-	// Known to have clicked nothing: the checkout can be read and paid again.
+	// Known to have clicked nothing: the case's single-use card is canceled
+	// at once (3 Dec, a test purchase: a pay ended not_ordered when its
+	// checkout differed, and its card stayed active until the sweep found it
+	// past its window), so no later call of the case starts a pay on it
+	// (caseCardRefusal), and the checkout's mark is cleared, so it can be read
+	// again and paid under a case approved again. A card that couldn't be
+	// canceled is logged, and the window's sweep cancels it. Only not_ordered:
+	// after ordered, issuer_check or unknown the order or the card's hold may
+	// exist.
 	if r.Outcome == "not_ordered" {
+		l := rec.Lease
+		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotOrdered)
 		s.unarm(ctx, rec)
 	}
 	return nil
@@ -212,8 +229,9 @@ func (s *Server) payResultOf(ctx context.Context, id string) (payjob.PayResult, 
 // caseCardRefusal says why pa's card isn't the single-use card planque made
 // for its lease's case version, or "": the record issue_card kept, by
 // tenant, case and version, naming exactly this card, for this account and
-// case, and not past its case's window. A card planque didn't make, or made
-// for another case or version, is refused, and nothing is armed or started.
+// case, not past its case's window, and not canceled by planque. A card
+// planque didn't make, made for another case or version, or ended, is
+// refused, and nothing is armed or started.
 func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCard, string) {
 	var card issuedCard
 	_, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(pa.Lease.Tenant, pa.Lease.Case, pa.Lease.Version), &card)
@@ -231,6 +249,11 @@ func (s *Server) caseCardRefusal(ctx context.Context, pa *purchaseArg) (issuedCa
 		return card, "the case's card has no window: nothing was paid"
 	case s.now().After(card.Ends):
 		return card, "the case's card is past its window: nothing was paid"
+	// Canceled by planque (a pay that clicked nothing, one never started, a
+	// refusal for good, or its window): no pay is started on it, so the
+	// checkout isn't armed for a pay that can't be paid.
+	case !card.EndedAt.IsZero():
+		return card, "the case's card was canceled: nothing was paid. A new pay needs the case approved again"
 	}
 	return card, ""
 }
@@ -266,6 +289,7 @@ func (s *Server) cancelCaseCard(ctx context.Context, l payjob.Lease) bool {
 const (
 	cardEndedNotStarted = "pay_not_started" // its assignment was never claimed in time
 	cardEndedRefused    = "pay_refused"     // its case's pay was refused for good before planque-pay started
+	cardEndedNotOrdered = "pay_not_ordered" // its case's pay task reported it clicked nothing (reportPay)
 	cardEndedWindow     = "window_passed"   // its case's window passed (sweepCards)
 )
 
@@ -671,8 +695,12 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		"assignment": id, "site": rec.Site, "total": pa.Checkout.Total, "currency": pa.Checkout.Currency})
 }
 
-// paySubmittedWords is what a handed-over pay answers: sent, not bought.
-const paySubmittedWords = "Sent for payment. Nothing is bought until the shop's page confirms the order, and the result comes later. Don't tell the owner it's bought."
+// paySubmittedWords is what a handed-over pay answers: handed over, not sent
+// and not bought. The pay step opens the page after this answer and may
+// still stop there, the checkout changed (3 Dec, a test purchase: the taf
+// passed on "Sent" for a pay the step then ended not_ordered), so the taf
+// never says it went to the shop.
+const paySubmittedWords = "Handed to the pay step. Nothing is bought until the shop's page confirms the order, and the pay step may still stop if the checkout changed. The result comes later: don't tell the owner it's sent or bought."
 
 // errOutcomeNotFound answers every purchase_result that doesn't match: an
 // unknown assignment, another grant's or account's, another holder. All look
@@ -684,8 +712,9 @@ var errOutcomeNotFound = errors.New("no such purchase for this lease")
 // before a report, what planque knows: not_started when no task claimed it
 // within assignmentLife (it can't be claimed after, so nothing was paid),
 // unknown when the task that claimed it ran past payTaskLife without a
-// report, submitted otherwise. Only the outcome, last four and order reference:
-// never a card id, key, number or page text. It reads, and starts nothing.
+// report, submitted otherwise. Only the outcome, last four, order reference
+// and, on not_ordered, the step it ended at (payjob.Ended): never a card id,
+// key, number or page text. It reads, and starts nothing.
 func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holder string) (map[string]string, error) {
 	if assignment == "" || holder == "" {
 		return nil, errOutcomeNotFound
@@ -737,6 +766,12 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 	}
 	if rec.Result.OrderRef != "" {
 		out["order_ref"] = rec.Result.OrderRef
+	}
+	// The step a not_ordered pay ended at, as kept (reportPay keeps only a
+	// step on the list), checked again here: KIFF and the taf may say why
+	// nothing was bought ("the checkout changed"), never more.
+	if e := rec.Result.Ended; e != "" && rec.Result.Outcome == "not_ordered" && payjob.Ended[e] {
+		out["ended"] = e
 	}
 	return out, nil
 }
