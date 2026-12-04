@@ -183,3 +183,41 @@ func TestShopHandlerSendsItsPolicy(t *testing.T) {
 		}
 	}
 }
+
+// The deployed shop's shown-password sign-in: served, under a policy that
+// lets its one script run by that script's hash and nothing else, while
+// every other page keeps no script at all.
+func TestShopHandlerServesTheShownPasswordSignIn(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/login/shown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	policy := res.Header.Get("Content-Security-Policy")
+	if res.StatusCode != http.StatusOK || policy != strings.Replace(shopPolicy, "script-src 'none'", "script-src 'sha256-"+scriptHash(shownScript)+"'", 1) {
+		t.Fatalf("GET /login/shown: %d, policy %q", res.StatusCode, policy)
+	}
+	// The script on the page is the one the policy names, byte for byte.
+	page := string(body)
+	i, j := strings.Index(page, "<script>"), strings.Index(page, "</script>")
+	if i < 0 || j < i || scriptHash(page[i+len("<script>"):j]) != scriptHash(shownScript) || strings.Count(page, "<script") != 1 {
+		t.Fatalf("the page's script isn't the one its policy allows: %s", page)
+	}
+	if !strings.Contains(page, `type=password value=hunter2`) || !strings.Contains(page, `id=show>Show password`) || strings.Contains(page, "<form") {
+		t.Fatalf("the page isn't a sign-in with a show-password button that posts nowhere: %s", page)
+	}
+	for _, path := range []string{"/", "/pay", "/refused/empty"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.Header.Get("Content-Security-Policy") != shopPolicy {
+			t.Errorf("GET %s: the policy isn't the shop's own: %q", path, res.Header.Get("Content-Security-Policy"))
+		}
+	}
+}

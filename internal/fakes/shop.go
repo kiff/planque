@@ -2,6 +2,8 @@ package fakes
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"html"
 	"log/slog"
@@ -132,16 +134,22 @@ func NewTLSShop() *Shop {
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
 // It serves its home page and the pay checkout alone (/, /pay, /pay/place and
-// the pages after it): the shop's other pages frame a URL a visitor gives and
+// the pages after it), its two refused pages and its shown-password sign-in
+// (/login/shown): the shop's other pages frame a URL a visitor gives and
 // echo what they type, which a public host the hosted browser may pay at must
 // never do.
 func NewShopHandler() (*Shop, http.Handler) {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
 	all := s.handler()
 	return s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// No script runs on it, it frames only itself and the payment frame
-		// host, and its form posts only to itself.
-		w.Header().Set("Content-Security-Policy", shopPolicy)
+		// No script runs on it but the shown-password page's one, by its
+		// hash; it frames only itself and the payment frame host, and its
+		// form posts only to itself.
+		policy := shopPolicy
+		if r.URL.Path == "/login/shown" {
+			policy = shownPolicy
+		}
+		w.Header().Set("Content-Security-Policy", policy)
 		if !payPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
@@ -154,13 +162,28 @@ func NewShopHandler() (*Shop, http.Handler) {
 const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
 	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
+// shownScript is /login/shown's "Show password" button: it turns the
+// password field to text and back, as a sign-in page's own does. The
+// deployed shop runs this script alone, allowed by its hash (shownPolicy).
+const shownScript = `document.getElementById("show").addEventListener("click",function(){var p=document.getElementById("pass");p.type=p.type==="password"?"text":"password"})`
+
+// shownPolicy is shopPolicy with shownScript's hash as the one script that
+// may run, for /login/shown alone.
+var shownPolicy = strings.Replace(shopPolicy, "script-src 'none'", "script-src 'sha256-"+scriptHash(shownScript)+"'", 1)
+
+// scriptHash is an inline script's hash as a Content-Security-Policy names it.
+func scriptHash(script string) string {
+	sum := sha256.Sum256([]byte(script))
+	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
 // payPath says whether the deployed shop serves path: its home page, the
-// pay checkout and the pages after it, and its two refused pages, nothing
-// else.
+// pay checkout and the pages after it, its two refused pages and its
+// shown-password sign-in, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done",
-		"/refused", "/refused/empty":
+		"/refused", "/refused/empty", "/login/shown":
 		return true
 	}
 	return false
@@ -520,6 +543,16 @@ func (s *Shop) handler() http.Handler {
 		}
 		fmt.Fprint(w, page("Sign in", `<form method=post action=/login><label>Email <input name=user type=email></label>
 <label>Password <input name=pass type=password value=hunter2></label><button>Sign in</button></form>`))
+	})
+	// A sign-in page whose password field a button shows as text, as many
+	// sites' do: a live read of the hosted browser after the button is
+	// pressed must still give no value. It posts nowhere, and the password
+	// is the shop's own fake one.
+	mux.HandleFunc("/login/shown", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Sign in", `<h1>Sign in</h1><label>Email <input name=user type=email></label>
+<label>Password <input id=pass name=pass type=password value=hunter2></label>
+<button type=button id=show>Show password</button>
+<script>`+shownScript+`</script>`))
 	})
 	mux.HandleFunc("/einklick", func(w http.ResponseWriter, r *http.Request) {
 		// A one-click buy with no words on it: an icon in a form that posts

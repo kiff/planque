@@ -3,6 +3,7 @@ package browserworker
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -196,5 +197,53 @@ func TestTheFakeShopsRefusedPagesReadAsRefused(t *testing.T) {
 		if p.Refused != want {
 			t.Errorf("%s: refused %q, want %q", path, p.Refused, want)
 		}
+	}
+}
+
+// The deployed fake shop's shown-password sign-in, in a real browser under
+// the shop's own policy: its button really turns the field to text, and the
+// read after it still gives no value and no password in the page's text.
+// It's the page a live read of the hosted browser opens.
+func TestTheFakeShopsShownPasswordIsNeverRead(t *testing.T) {
+	w := worker(t)
+	_, h := fakes.NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, srv.URL+"/login/shown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, show := find(p.Fields, "Password"), find(p.Controls, "Show password")
+	if f == nil || show == nil || f.Kind != "password" || f.Value != "" {
+		t.Fatalf("before: field %+v, button %+v", f, show)
+	}
+	if p, err = sess.Do(ctx, browser.Step{Click: show.Ref}); err != nil {
+		t.Fatal(err)
+	}
+	// The button ran under the policy: the field is text now.
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	s := sess.(*session)
+	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": `document.getElementById("pass").type`, "returnByValue": true}, &ev); err != nil || ev.Result.Value != "text" {
+		t.Fatalf("the button didn't show the password: type %q, %v", ev.Result.Value, err)
+	}
+	f = find(p.Fields, "Password")
+	if f == nil || f.Kind != "password" || f.Value != "" || strings.Contains(p.Text, "hunter2") {
+		t.Fatalf("after: field %+v, text %q", f, p.Text)
+	}
+	if p, err = s.Look(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f = find(p.Fields, "Password"); f == nil || f.Value != "" || strings.Contains(p.Text, "hunter2") {
+		t.Fatalf("a look after: field %+v, text %q", f, p.Text)
 	}
 }
