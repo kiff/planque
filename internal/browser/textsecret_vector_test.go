@@ -19,7 +19,7 @@ import (
 const (
 	textSecretVectorPath = "testdata/text-secret-mask.json"
 	// textSecretVectorSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	textSecretVectorSHA256 = "f8adbd4cfa0067b7c3fe8f2b46278ed38a816f1f4a1b8813817b71bdc52bd6f2"
+	textSecretVectorSHA256 = "a725c0bcdd91af7a6a4fd8b5a57707b41f838272e9d577654ba7a38920f38602"
 )
 
 type textSecretVector struct {
@@ -28,6 +28,8 @@ type textSecretVector struct {
 	JoinedLanguages []string            `json:"joined_languages"`
 	PasswordWords   orderedLists        `json:"password_words"`
 	PasswordIs      orderedLists        `json:"password_is"`
+	PinWords        orderedLists        `json:"pin_words"`
+	PinIs           orderedLists        `json:"pin_is"`
 	Cases           []struct {
 		Name   string `json:"name"`
 		Text   string `json:"text"`
@@ -64,17 +66,28 @@ func TestMaskSecretsMatchesTheSharedVector(t *testing.T) {
 	if !slices.Equal(joined, slices.Sorted(slices.Values(v.JoinedLanguages))) {
 		t.Errorf("credentialJoined %v isn't the vector's joined_languages %v", joined, v.JoinedLanguages)
 	}
-	// The stated-password words, language by language in the vector's order, which decides which is tried first.
-	if len(v.PasswordWords) != len(statedLangs) || len(v.PasswordIs) != len(statedLangs) {
-		t.Errorf("statedLangs has %d languages, the vector's password_words %d and password_is %d", len(statedLangs), len(v.PasswordWords), len(v.PasswordIs))
-	}
-	for i, l := range statedLangs {
-		if i >= len(v.PasswordWords) || i >= len(v.PasswordIs) {
-			break
+	// The stated-password and PIN words, language by language in the vector's order, which decides which is tried
+	// first.
+	for _, lists := range []struct {
+		name  string
+		lists orderedLists
+		of    func(statedLang) []string
+	}{
+		{"password_words", v.PasswordWords, func(l statedLang) []string { return l.Words }},
+		{"password_is", v.PasswordIs, func(l statedLang) []string { return l.Is }},
+		{"pin_words", v.PinWords, func(l statedLang) []string { return l.PinWords }},
+		{"pin_is", v.PinIs, func(l statedLang) []string { return l.PinIs }},
+	} {
+		if len(lists.lists) != len(statedLangs) {
+			t.Errorf("statedLangs has %d languages, the vector's %s %d", len(statedLangs), lists.name, len(lists.lists))
 		}
-		w, is := v.PasswordWords[i], v.PasswordIs[i]
-		if w.key != l.Lang || is.key != l.Lang || !slices.Equal(w.list, l.Words) || !slices.Equal(is.list, l.Is) {
-			t.Errorf("statedLangs[%d] = %s %q %q, the vector's %s %q and %s %q", i, l.Lang, l.Words, l.Is, w.key, w.list, is.key, is.list)
+		for i, l := range statedLangs {
+			if i >= len(lists.lists) {
+				break
+			}
+			if w := lists.lists[i]; w.key != l.Lang || !slices.Equal(w.list, lists.of(l)) {
+				t.Errorf("statedLangs[%d] %s = %s %q, the vector's %s %q", i, lists.name, l.Lang, lists.of(l), w.key, w.list)
+			}
 		}
 	}
 	masked, kept := 0, 0
@@ -180,6 +193,8 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		"apiToken = ",                             // a name with no value after it
 		"password is Xy7kq2Lm ",                   // a password stated in prose, over and over
 		"パスワードは ",                                 // a joined language's password word, with no value
+		"password is:\n\n",                        // an is word whose value would be on a later line, over and over
+		"Your PIN is 4821 ",                       // a PIN stated in prose
 		"A_B_C_D_E_F_G_H_",                        // an env-style name that never ends
 		"x://a:b/c",                               // user info that never reaches its @
 	} {

@@ -8,105 +8,135 @@ import (
 	"unicode/utf8"
 )
 
-// statedLang is one language's words for password, and its words that say "is" between one and its value, in the
-// order kiff/tafs vectors/text-secret-mask.json lists them (password_words, password_is); a test holds the two the same.
+// statedLang is one language's words for password, its words that say "is" between one and its value, its words for
+// a PIN, and the is words it adds after a PIN word, in the order kiff/tafs vectors/text-secret-mask.json lists them
+// (password_words, password_is, pin_words, pin_is); a test holds the two the same.
 type statedLang struct {
-	Lang  string
-	Words []string
-	Is    []string
+	Lang     string
+	Words    []string
+	Is       []string
+	PinWords []string
+	PinIs    []string
 }
 
 // statedLangs are the languages the tafs apps ship in, in the vector's order: the order decides which word and which
 // is word is tried first.
 var statedLangs = []statedLang{
-	{"en", []string{"password", "passphrase", "passcode"}, []string{"is", "was", "will be"}},
-	{"ar", []string{"كلمة المرور", "كلمة السر"}, []string{"هي", "هو", "ستكون"}},
-	{"az", []string{"şifrə", "sifre", "parol", "şifrəniz", "parolunuz"}, nil},
-	{"bg", []string{"парола"}, []string{"е", "гласи"}},
-	{"bn", []string{"পাসওয়ার্ড"}, []string{"হল", "হলো"}},
-	{"ca", []string{"contrasenya"}, []string{"és", "es", "serà"}},
-	{"cs", []string{"heslo"}, []string{"je", "zní", "zni"}},
-	{"de", []string{"passwort", "kennwort"}, []string{"ist", "lautet"}},
-	{"es", []string{"contraseña", "contrasena"}, []string{"es", "será"}},
-	{"et", []string{"parool", "salasõna", "salasona"}, []string{"on"}},
-	{"fr", []string{"mot de passe"}, []string{"est", "sera"}},
-	{"he", []string{"סיסמה", "סיסמא"}, []string{"היא", "הוא", "הינה"}},
-	{"hi", []string{"पासवर्ड"}, nil},
-	{"hr", []string{"lozinka"}, []string{"je", "glasi"}},
-	{"hu", []string{"jelszó", "jelszo", "jelszava", "jelszavad", "jelszavát"}, nil},
-	{"hy", []string{"գաղտնաբառ", "գաղտնաբառը", "գաղտնաբառն"}, []string{"է"}},
-	{"id", []string{"kata sandi"}, []string{"adalah", "ialah"}},
-	{"it", []string{"password"}, []string{"è", "e", "sarà"}},
-	{"ja", []string{"パスワード"}, []string{"は", "が"}},
-	{"ka", []string{"პაროლი", "პაროლია"}, []string{"არის"}},
-	{"km", []string{"ពាក្យសម្ងាត់"}, []string{"គឺ"}},
-	{"ko", []string{"비밀번호", "암호"}, []string{"는", "은", "가", "이"}},
-	{"lo", []string{"ລະຫັດຜ່ານ"}, []string{"ແມ່ນ", "ຄື"}},
-	{"lt", []string{"slaptažodis", "slaptazodis", "slaptažodį"}, []string{"yra"}},
-	{"lv", []string{"parole"}, []string{"ir"}},
-	{"mk", []string{"лозинка"}, []string{"е", "гласи"}},
-	{"mn", []string{"нууц үг"}, []string{"бол"}},
-	{"ne", []string{"पासवर्ड"}, nil},
-	{"nl", []string{"wachtwoord"}, []string{"is", "luidt"}},
-	{"pl", []string{"hasło", "haslo"}, []string{"to", "jest", "brzmi"}},
-	{"pt", []string{"senha", "palavra-passe"}, []string{"é", "e", "será"}},
-	{"pt-BR", []string{"senha"}, []string{"é", "e", "será"}},
-	{"ro", []string{"parolă", "parola"}, []string{"este", "e", "va fi"}},
-	{"sk", []string{"heslo"}, []string{"je", "znie"}},
-	{"sl", []string{"geslo"}, []string{"je", "se glasi", "glasi"}},
-	{"sq", []string{"fjalëkalim", "fjalekalim"}, []string{"është", "eshte", "do të jetë", "do te jete"}},
-	{"sr-Latn", []string{"lozinka"}, []string{"je", "glasi"}},
-	{"th", []string{"รหัสผ่าน"}, []string{"คือ"}},
-	{"tk", []string{"parol", "parolyňyz"}, nil},
-	{"tr", []string{"şifre", "sifre", "parola", "şifreniz", "şifren", "parolanız"}, nil},
-	{"ur", []string{"پاس ورڈ"}, nil},
-	{"vi", []string{"mật khẩu", "mat khau"}, []string{"là", "la"}},
-	{"zh-Hans", []string{"密码"}, []string{"是", "为"}},
-	{"zh-Hant", []string{"密碼"}, []string{"是", "為"}},
+	{"en", []string{"password", "passphrase", "passcode"}, []string{"is", "was", "will be", "has been reset to", "was reset to", "has been changed to", "was changed to", "has been set to", "was set to", "has been updated to", "is now"}, []string{"PIN", "PIN code"}, []string{"is", "was"}},
+	{"ar", []string{"كلمة المرور", "كلمة السر"}, []string{"هي", "هو", "ستكون", "تمت إعادة تعيينها إلى", "تم تغييرها إلى", "أصبحت", "هي الآن", "الآن هي"}, []string{"رمز PIN", "الرقم السري"}, []string{"هو", "هي"}},
+	{"az", []string{"şifrə", "sifre", "parol", "şifrəniz", "parolunuz"}, []string{"artıq"}, []string{"PIN", "PIN kod", "PIN kodunuz"}, nil},
+	{"bg", []string{"парола"}, []string{"е", "гласи", "е нулирана на", "е сменена на", "е променена на", "вече е", "сега е"}, []string{"ПИН", "PIN", "ПИН код"}, []string{"е"}},
+	{"bn", []string{"পাসওয়ার্ড"}, []string{"হল", "হলো", "এখন", "রিসেট করে", "পরিবর্তন করে"}, []string{"PIN", "পিন", "পিন কোড"}, []string{"হল", "হলো"}},
+	{"ca", []string{"contrasenya"}, []string{"és", "es", "serà", "s'ha restablert a", "s'ha canviat a", "ara és", "és ara"}, []string{"PIN", "codi PIN"}, []string{"és"}},
+	{"cs", []string{"heslo"}, []string{"je", "zní", "zni", "bylo obnoveno na", "bylo resetováno na", "bylo změněno na", "je nyní", "je teď", "nyní zní"}, []string{"PIN", "PIN kód"}, []string{"je", "zní"}},
+	{"de", []string{"passwort", "kennwort"}, []string{"ist", "lautet", "wurde auf", "wurde zurückgesetzt auf", "wurde geändert in", "wurde geändert auf", "lautet jetzt", "lautet nun", "ist jetzt", "ist nun"}, []string{"PIN", "PIN-Code", "Geheimzahl"}, []string{"ist", "lautet"}},
+	{"es", []string{"contraseña", "contrasena"}, []string{"es", "será", "se ha restablecido a", "ha sido restablecida a", "se cambió a", "ha cambiado a", "ahora es", "es ahora"}, []string{"PIN", "código PIN", "NIP"}, []string{"es"}},
+	{"et", []string{"parool", "salasõna", "salasona"}, []string{"on", "on nüüd", "on nüüdsest"}, []string{"PIN", "PIN-kood"}, []string{"on"}},
+	{"fr", []string{"mot de passe"}, []string{"est", "sera", "a été réinitialisé à", "a été changé en", "a été modifié en", "est désormais", "est maintenant", "est à présent"}, []string{"PIN", "code PIN", "code confidentiel"}, []string{"est"}},
+	{"he", []string{"סיסמה", "סיסמא"}, []string{"היא", "הוא", "הינה", "אופסה ל-", "אופסה ל", "שונתה ל-", "שונתה ל", "היא עכשיו", "עכשיו היא", "כעת היא"}, []string{"קוד PIN"}, []string{"הוא", "היא"}},
+	{"hi", []string{"पासवर्ड"}, []string{"अब", "बदलकर", "रीसेट करके"}, []string{"PIN", "पिन", "पिन कोड"}, nil},
+	{"hr", []string{"lozinka"}, []string{"je", "glasi", "je resetirana na", "je promijenjena u", "je sada", "sada glasi"}, []string{"PIN"}, []string{"je", "glasi"}},
+	{"hu", []string{"jelszó", "jelszo", "jelszava", "jelszavad", "jelszavát"}, []string{"mostantól", "ezentúl"}, []string{"PIN", "PIN-kód", "PIN-kódja", "PIN-kódod"}, nil},
+	{"hy", []string{"գաղտնաբառ", "գաղտնաբառը", "գաղտնաբառն"}, []string{"է", "այժմ", "այժմ է"}, []string{"PIN", "PIN կոդ", "PIN կոդը"}, []string{"է"}},
+	{"id", []string{"kata sandi"}, []string{"adalah", "ialah", "telah diatur ulang menjadi", "telah direset menjadi", "telah diubah menjadi", "diubah menjadi", "sekarang adalah", "sekarang", "menjadi"}, []string{"PIN", "kode PIN"}, []string{"adalah"}},
+	{"it", []string{"password"}, []string{"è", "e", "sarà", "è stata reimpostata su", "è stata reimpostata a", "è stata cambiata in", "è stata modificata in", "ora è", "è ora", "adesso è"}, []string{"PIN", "codice PIN"}, []string{"è"}},
+	{"ja", []string{"パスワード"}, []string{"は", "が"}, []string{"PINコード", "暗証番号"}, []string{"は", "が"}},
+	{"ka", []string{"პაროლი", "პაროლია"}, []string{"არის", "ახლა", "ახლა არის"}, []string{"PIN", "PIN კოდი", "პინ კოდი"}, []string{"არის"}},
+	{"km", []string{"ពាក្យសម្ងាត់"}, []string{"គឺ", "ត្រូវបានកំណត់ឡើងវិញទៅ", "ត្រូវបានប្តូរទៅ", "ឥឡូវនេះគឺ"}, []string{"លេខកូដ PIN"}, []string{"គឺ"}},
+	{"ko", []string{"비밀번호", "암호"}, []string{"는", "은", "가", "이", "는 이제", "은 이제", "가 이제"}, []string{"PIN 번호", "핀 번호"}, []string{"는", "은", "가", "이"}},
+	{"lo", []string{"ລະຫັດຜ່ານ"}, []string{"ແມ່ນ", "ຄື", "ຖືກຣີເຊັດເປັນ", "ຖືກປ່ຽນເປັນ", "ຕອນນີ້ແມ່ນ"}, []string{"ລະຫັດ PIN"}, []string{"ແມ່ນ", "ຄື"}},
+	{"lt", []string{"slaptažodis", "slaptazodis", "slaptažodį"}, []string{"yra", "buvo pakeistas į", "pakeistas į", "atkurtas į", "dabar yra"}, []string{"PIN", "PIN kodas"}, []string{"yra"}},
+	{"lv", []string{"parole"}, []string{"ir", "ir atiestatīta uz", "ir nomainīta uz", "tagad ir"}, []string{"PIN", "PIN kods"}, []string{"ir"}},
+	{"mk", []string{"лозинка"}, []string{"е", "гласи", "е ресетирана на", "е променета во", "сега е", "сега гласи"}, []string{"PIN", "ПИН"}, []string{"е", "гласи"}},
+	{"mn", []string{"нууц үг"}, []string{"бол", "одоо", "одоо бол"}, []string{"PIN", "ПИН", "ПИН код"}, []string{"бол"}},
+	{"ne", []string{"पासवर्ड"}, []string{"अब"}, []string{"PIN", "पिन", "पिन कोड"}, nil},
+	{"nl", []string{"wachtwoord"}, []string{"is", "luidt", "is gewijzigd in", "is gewijzigd naar", "is gereset naar", "is nu", "luidt nu"}, []string{"pincode", "PIN"}, []string{"is", "luidt"}},
+	{"pl", []string{"hasło", "haslo"}, []string{"to", "jest", "brzmi", "zostało zresetowane na", "zostało zmienione na", "to teraz", "jest teraz", "brzmi teraz"}, []string{"PIN", "kod PIN"}, []string{"to", "jest", "brzmi"}},
+	{"pt", []string{"senha", "palavra-passe"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "foi reposta para", "é agora", "agora é", "passa a ser"}, []string{"PIN", "código PIN"}, []string{"é"}},
+	{"pt-BR", []string{"senha"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "agora é", "é agora", "passou a ser"}, []string{"PIN", "código PIN"}, []string{"é"}},
+	{"ro", []string{"parolă", "parola"}, []string{"este", "e", "va fi", "a fost resetată la", "a fost schimbată în", "a fost modificată în", "este acum", "e acum", "acum este"}, []string{"PIN", "cod PIN", "codul PIN"}, []string{"este", "e"}},
+	{"sk", []string{"heslo"}, []string{"je", "znie", "bolo obnovené na", "bolo resetované na", "bolo zmenené na", "je teraz", "teraz znie"}, []string{"PIN", "PIN kód"}, []string{"je", "znie"}},
+	{"sl", []string{"geslo"}, []string{"je", "se glasi", "glasi", "je bilo ponastavljeno na", "je bilo spremenjeno v", "je zdaj", "se zdaj glasi"}, []string{"PIN", "koda PIN"}, []string{"je", "se glasi"}},
+	{"sq", []string{"fjalëkalim", "fjalekalim"}, []string{"është", "eshte", "do të jetë", "do te jete", "u rivendos në", "u ndryshua në", "tani është", "është tani"}, []string{"PIN", "kodi PIN"}, []string{"është"}},
+	{"sr-Latn", []string{"lozinka"}, []string{"je", "glasi", "je resetovana na", "je promenjena u", "je sada", "sada glasi"}, []string{"PIN"}, []string{"je", "glasi"}},
+	{"th", []string{"รหัสผ่าน"}, []string{"คือ", "ถูกรีเซ็ตเป็น", "ถูกเปลี่ยนเป็น", "เปลี่ยนเป็น", "ตอนนี้คือ", "ใหม่คือ"}, []string{"รหัส PIN"}, []string{"คือ"}},
+	{"tk", []string{"parol", "parolyňyz"}, []string{"indi"}, []string{"PIN", "PIN kody"}, nil},
+	{"tr", []string{"şifre", "sifre", "parola", "şifreniz", "şifren", "parolanız"}, []string{"artık"}, []string{"PIN", "PIN kodu", "PIN kodunuz"}, nil},
+	{"ur", []string{"پاس ورڈ"}, []string{"اب"}, []string{"پن کوڈ"}, nil},
+	{"vi", []string{"mật khẩu", "mat khau"}, []string{"là", "la", "đã được đặt lại thành", "đã được đổi thành", "đã được thay đổi thành", "bây giờ là", "hiện là", "giờ là"}, []string{"mã PIN", "PIN"}, []string{"là"}},
+	{"zh-Hans", []string{"密码"}, []string{"是", "为", "已重置为", "已更改为", "已改为", "重置为", "现在是"}, []string{"PIN码"}, []string{"是", "为"}},
+	{"zh-Hant", []string{"密碼"}, []string{"是", "為", "已重設為", "已變更為", "已改為", "現在是"}, []string{"PIN碼"}, []string{"是", "為"}},
 }
 
-// statedWord is a password word, folded, with the is words of every language that lists it (folded, each once, in the
-// languages' order), and whether one of those languages is joined (credentialJoined).
+// statedWord is a password or PIN word, folded, with the is words of every language that lists it (folded, each once,
+// the languages' order kept among words of one length, then longest first so "is now" is tried before "is"; a PIN
+// word's language adds its PIN is words after its password ones), whether one of those languages is joined
+// (credentialJoined), and whether it's a PIN word.
 type statedWord struct {
 	word   string
 	joined bool
+	pin    bool
 	is     [][]rune
 }
 
-// statedWords are statedLangs' words, folded, each once, in the order first listed.
-var statedWords = func() []statedWord {
+// statedWords are statedLangs' password words, then their PIN words, folded, each once in its kind, in the order first
+// listed.
+var statedWords = append(statedEntries(false), statedEntries(true)...)
+
+func statedEntries(pin bool) []statedWord {
+	wordsOf := func(l statedLang) []string {
+		if pin {
+			return l.PinWords
+		}
+		return l.Words
+	}
 	var out []statedWord
 	seen := map[string]bool{}
 	for _, l := range statedLangs {
-		for _, w := range l.Words {
+		for _, w := range wordsOf(l) {
 			f := foldWord(w)
 			if seen[f] {
 				continue
 			}
 			seen[f] = true
-			sw := statedWord{word: f}
+			sw := statedWord{word: f, pin: pin}
 			isSeen := map[string]bool{}
 			for _, other := range statedLangs {
 				lists := false
-				for _, x := range other.Words {
+				for _, x := range wordsOf(other) {
 					lists = lists || foldWord(x) == f
 				}
 				if !lists {
 					continue
 				}
 				sw.joined = sw.joined || credentialJoined[other.Lang]
-				for _, is := range other.Is {
-					if fi := foldWord(is); !isSeen[fi] {
+				is := other.Is
+				if pin {
+					is = append(append([]string(nil), other.Is...), other.PinIs...)
+				}
+				for _, x := range is {
+					if fi := foldWord(x); !isSeen[fi] {
 						isSeen[fi] = true
 						sw.is = append(sw.is, []rune(fi))
 					}
 				}
 			}
+			// Longest first, counted as the extension counts (UTF-16), the order kept among equals.
+			sort.SliceStable(sw.is, func(i, j int) bool { return utf16Len(sw.is[i]) > utf16Len(sw.is[j]) })
 			out = append(out, sw)
 		}
 	}
 	return out
-}()
+}
+
+// utf16Len is how long rs is in UTF-16.
+func utf16Len(rs []rune) int {
+	n := 0
+	for _, r := range rs {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
 
 // foldWord is a word as the text is read for it: lower case, without format characters (Cf) or marks (M).
 func foldWord(w string) string {
@@ -144,13 +174,15 @@ func loweredRune(r rune) rune {
 }
 
 // statedPasswords are the passwords stated in prose in the view v ("Your temporary password is Xy7kq2Lm", "Mot de
-// passe : …", "パスワードは … です", or "Password" with the value alone on the next line), as byte offsets [from, to) in
-// v, in order. After each password word (not after or before a letter, unless its language is joined), its joiners
-// are tried in the vector's order and the first whose value is password-shaped is read: a punctuation joiner, with
-// zero to three words of letters before it; an is word, the same way; spaces alone; or the word ending its line and
-// the value all of the next line with anything on it. A value is password-shaped when it is 6 or more characters with
-// a digit, or 8 or more with a small letter and two capitals after its first, and not an address. The extension's
-// mask.js reads the same (statedPasswords).
+// passe : …", "パスワードは … です", "Your password has been reset to …", or "Password" or "is:" with the value alone on
+// a later line), and each PIN ("Your PIN is 4821"), as byte offsets [from, to) in v, in order. After each word (not
+// after or before a letter, unless its language is joined), its joiners are tried in the vector's order and the first
+// whose value is shaped is read: a punctuation joiner, with zero to three words of letters before it; an is word
+// (longest first), the same way; each of these with its value on the same line, or alone on a later one when its line
+// ends there; spaces alone; or the word ending its line and the value all of the next line with anything on it. A
+// password's value is shaped when it is 6 or more characters with a digit, or 8 or more with a small letter and two
+// capitals after its first, and not an address; a PIN's when it is 4 to 8 digits. The extension's mask.js reads the
+// same (statedPasswords).
 func statedPasswords(v string) [][2]int {
 	vr := []rune(v)
 	n := len(vr)
@@ -219,6 +251,8 @@ func statedPasswords(v string) [][2]int {
 			}
 		}
 	}
+	// pin is whether the word being read is a PIN word: its value is then 4 to 8 digits.
+	pin := false
 	quote := func(i int) bool { return i < n && strings.ContainsRune(statedQuotes, vr[i]) }
 	value := func(q int, line bool) (int, int, bool) {
 		if quote(q) {
@@ -236,7 +270,12 @@ func statedPasswords(v string) [][2]int {
 			to--
 		}
 		a, b := q, to
-		shaped := b-a >= 6 && digits[b] > digits[a] || b-a >= 8 && lowers[b] > lowers[a] && uppers[b]-uppers[a+1] >= 2
+		var shaped bool
+		if pin {
+			shaped = b-a >= 4 && b-a <= 8 && int(digits[b]-digits[a]) == b-a
+		} else {
+			shaped = b-a >= 6 && digits[b] > digits[a] || b-a >= 8 && lowers[b] > lowers[a] && uppers[b]-uppers[a+1] >= 2
+		}
 		if !shaped || hasPrefix(q, []rune("//")) || hasPrefix(q, []rune("http://")) || hasPrefix(q, []rune("https://")) {
 			return 0, 0, false
 		}
@@ -254,9 +293,27 @@ func statedPasswords(v string) [][2]int {
 		}
 		return a, b, true
 	}
+	// lineValue is, when a line ends at q, the value alone on the next line that isn't blank.
+	lineValue := func(q int) (int, int, bool) {
+		if !(q < n && lv[q] == '\n') {
+			return 0, 0, false
+		}
+		r := spaces(q + 1)
+		for r < n && lv[r] == '\n' {
+			r = spaces(r + 1)
+		}
+		return value(r, true)
+	}
+	// valueOrLine is the value at q, or on the next line when q's line ends there.
+	valueOrLine := func(q int) (int, int, bool) {
+		if a, b, ok := value(q, false); ok {
+			return a, b, true
+		}
+		return lineValue(q)
+	}
 	punct := func(q int) (int, int, bool) {
 		if q < n && strings.ContainsRune(statedPunct, lv[q]) {
-			return value(spaces(q+1), false)
+			return valueOrLine(spaces(q + 1))
 		}
 		return 0, 0, false
 	}
@@ -266,19 +323,20 @@ func statedPasswords(v string) [][2]int {
 				continue
 			}
 			r := q + len(w)
-			if !joined && !(r < n && (isSpace(lv[r]) || strings.ContainsRune(statedColons, lv[r]))) {
+			if !joined && !(r < n && (isSpace(lv[r]) || lv[r] == '\n' || strings.ContainsRune(statedColons, lv[r]))) {
 				continue
 			}
 			r = spaces(r)
 			if r < n && strings.ContainsRune(statedColons, lv[r]) {
 				r = spaces(r + 1)
 			}
-			return value(r, false)
+			return valueOrLine(r)
 		}
 		return 0, 0, false
 	}
 	var found [][2]int
 	for _, sw := range statedWords {
+		pin = sw.pin
 		word := []rune(sw.word)
 		for from := 0; ; {
 			off := strings.Index(lvs[from:], sw.word)
@@ -325,13 +383,7 @@ func statedPasswords(v string) [][2]int {
 				if q < n && strings.ContainsRune(linePunct, lv[q]) {
 					q = spaces(q + 1)
 				}
-				if q < n && lv[q] == '\n' {
-					r := spaces(q + 1)
-					for r < n && lv[r] == '\n' {
-						r = spaces(r + 1)
-					}
-					a, b, got = value(r, true)
-				}
+				a, b, got = lineValue(q)
 			}
 			if got {
 				found = append(found, [2]int{a, b})
