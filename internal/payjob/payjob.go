@@ -46,3 +46,20 @@ type PayResult struct {
 	OrderRef string `json:"order_ref,omitempty"`
 	Ended    string `json:"ended,omitempty"`
 }
+
+// Ended is every word a not_ordered result's Ended may be: the step the
+// payment ended at before anything was clicked (the browser worker's
+// NotOrdered classes) and the task's own two, before the worker runs.
+// planque keeps and answers only these: any other value is dropped, never
+// passed on, so KIFF and the taf read a step's name and never a page's or
+// an error's words.
+var Ended = map[string]bool{
+	// The task's own, before the worker runs.
+	"card_unread": true, "card_not_this_case": true,
+	// The worker's steps (browserworker's stepSentences).
+	"busy": true, "case_not_fillable": true, "no_pay_guard": true, "not_approved": true, "egress": true, "off_site": true,
+	"chrome_missing": true, "profile_dir": true, "profile_sweep": true, "proxy": true, "core_dumps": true,
+	"chrome_start": true, "attach": true, "open": true, "redirected": true, "checkout_differs": true, "address": true,
+	"pay_control": true, "payment_frame": true, "fill": true, "read_again": true, "checkout_changed": true,
+	"address_after_fill": true, "pay_control_changed": true, "arm": true,
+}
