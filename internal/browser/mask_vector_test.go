@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // A card number written in any decimal digits, with the separators pages and
@@ -20,7 +22,7 @@ const (
 	cardMaskVectorPath = "testdata/card-mask.json"
 	// cardMaskVectorSHA256 is the vendored file's hash: a copy edited here,
 	// not taken again from kiff/tafs, fails.
-	cardMaskVectorSHA256 = "5929660918a84b132515c71ec381be8c580dd825af2089ba481e9854cbff59f6"
+	cardMaskVectorSHA256 = "97d67c1080736e40fdeb635f38a563d9d2130c203dcf825785fdb855e5748f54"
 )
 
 func TestMaskTextMatchesTheSharedVector(t *testing.T) {
@@ -128,3 +130,26 @@ func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 // maskLinearRatio is the most a million characters may take against a
 // hundred thousand: ten for one pass, with room for the machine's noise.
 const maskLinearRatio = 15
+
+// Every decimal digit and separator Go's own Unicode tables know is in
+// MaskText's, so a Go release that knows more fails here first, rather than
+// reading a card written in its new digits as plain text: the tables are then
+// written again from the newer Unicode, in both engines.
+func TestTheMaskTablesHoldGoUnicode(t *testing.T) {
+	separator := []*unicode.RangeTable{unicode.Z, unicode.Pd, unicode.Cf, unicode.M}
+	inRanges := func(r rune) bool {
+		i := sort.Search(len(separatorRanges), func(i int) bool { return separatorRanges[i][1] >= r })
+		return i < len(separatorRanges) && separatorRanges[i][0] <= r
+	}
+	missing := 0
+	for r := rune(0); r <= unicode.MaxRune && missing < 10; r++ {
+		if unicode.Is(unicode.Nd, r) && digitOf(r) < 0 {
+			t.Errorf("Go's Unicode %s: digit %U isn't in digitZeros", unicode.Version, r)
+			missing++
+		}
+		if unicode.IsOneOf(separator, r) && !inRanges(r) {
+			t.Errorf("Go's Unicode %s: separator %U isn't in separatorRanges", unicode.Version, r)
+			missing++
+		}
+	}
+}

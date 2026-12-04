@@ -1,6 +1,6 @@
 {
-  "about": "planque's MaskText (internal/browser) and the extension's maskText (chrome/src/mask.js): a card number written in any decimal digits, with one to three separators between two groups, is masked to its last four digits as ASCII; the text around it, and any run that isn't a card number, stays as written. A digit is one of Unicode's decimal digits (general category Nd): each block's zero is in digit_zeros, and a digit's value is its distance from it. A separator is a dot, dash, slash or underscore, whitespace (space, tab, line feed, carriage return, form feed, vertical tab), any separator (Zs, Zl, Zp), dash (Pd), format character (Cf) or mark (Mn, Mc, Me): separator_ranges lists them all, inclusive. Both tables are Unicode 15.1.0's, so neither engine reads them from its own Unicode version.",
-  "unicode": "15.1.0",
+  "about": "planque's MaskText (internal/browser) and the extension's maskText (chrome/src/mask.js): a card number written in any decimal digits, with one to three separators between two groups, is masked to its last four digits as ASCII; the text around it, and any run that isn't a card number, stays as written. A digit is one of Unicode's decimal digits (general category Nd): each block's zero is in digit_zeros, and a digit's value is its distance from it. A separator is a dot, dash, slash or underscore, whitespace (space, tab, line feed, carriage return, form feed, vertical tab), any separator (Zs, Zl, Zp), dash (Pd), format character (Cf) or mark (Mn, Mc, Me): separator_ranges lists them all, inclusive. Both tables are Unicode 17.0.0's, so neither engine reads them from its own Unicode version.",
+  "unicode": "17.0.0",
   "digit_zeros": [
     48,
     1632,
@@ -41,6 +41,7 @@
     65296,
     66720,
     68912,
+    68928,
     69734,
     69872,
     69942,
@@ -50,16 +51,23 @@
     70864,
     71248,
     71360,
+    71376,
+    71386,
     71472,
     71904,
     72016,
+    72688,
     72784,
     73040,
     73120,
+    73184,
     73552,
+    90416,
     92768,
     92864,
     93008,
+    93552,
+    118000,
     120782,
     120792,
     120802,
@@ -68,6 +76,7 @@
     123200,
     123632,
     124144,
+    124401,
     125264,
     130032
   ],
@@ -209,7 +218,7 @@
       2193
     ],
     [
-      2200,
+      2199,
       2207
     ],
     [
@@ -662,7 +671,11 @@
     ],
     [
       6832,
-      6862
+      6877
+    ],
+    [
+      6880,
+      6891
     ],
     [
       6912,
@@ -989,11 +1002,15 @@
       68903
     ],
     [
+      68969,
+      68974
+    ],
+    [
       69291,
       69293
     ],
     [
-      69373,
+      69370,
       69375
     ],
     [
@@ -1125,6 +1142,34 @@
       70516
     ],
     [
+      70584,
+      70592
+    ],
+    [
+      70594,
+      70594
+    ],
+    [
+      70597,
+      70597
+    ],
+    [
+      70599,
+      70602
+    ],
+    [
+      70604,
+      70608
+    ],
+    [
+      70610,
+      70610
+    ],
+    [
+      70625,
+      70626
+    ],
+    [
       70709,
       70726
     ],
@@ -1221,6 +1266,10 @@
       72345
     ],
     [
+      72544,
+      72551
+    ],
+    [
       72751,
       72758
     ],
@@ -1289,12 +1338,20 @@
       73538
     ],
     [
+      73562,
+      73562
+    ],
+    [
       78896,
       78912
     ],
     [
       78919,
       78933
+    ],
+    [
+      90398,
+      90415
     ],
     [
       92912,
@@ -1423,6 +1480,26 @@
     [
       124140,
       124143
+    ],
+    [
+      124398,
+      124399
+    ],
+    [
+      124643,
+      124643
+    ],
+    [
+      124646,
+      124646
+    ],
+    [
+      124654,
+      124655
+    ],
+    [
+      124661,
+      124661
     ],
     [
       125136,
