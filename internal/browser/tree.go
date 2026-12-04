@@ -166,7 +166,8 @@ var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|co
 
 // MaskURL is a link's address with any user info removed, each credential
 // parameter's value masked, in the query and in a fragment that holds
-// parameters (`#/reset?key=…`, `#state=…`), and a fragment carrying a token
+// parameters (`#/reset?key=…`, `#state=…`), a plain fragment's pieces that read as keys masked (`#<key>`,
+// `#!<id>!<key>`), and a fragment carrying a token
 // dropped; "" when it isn't https. The extension's maskURL answers the same,
 // case for case (testdata/url-mask.json, a copy of kiff/tafs's
 // vectors/url-mask.json), but for a host that isn't ASCII, which the
@@ -201,6 +202,14 @@ func MaskURL(raw string) string {
 	out := u.String()
 	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
 	route, query, routed := strings.Cut(frag, "?")
+	// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
+	if hasFrag && frag != "" && !credentialFragment.MatchString(frag) && fragmentWholeKey(route) {
+		out += "#" + url.PathEscape(maskedValue)
+		if routed {
+			out += "?" + maskQuery(query)
+		}
+		return out
+	}
 	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
 	if isRoute {
 		if bang, ok := strings.CutPrefix(route, "!"); ok {
@@ -208,6 +217,26 @@ func MaskURL(raw string) string {
 		} else {
 			route = maskPath(route)
 		}
+	} else if !strings.Contains(route, "=") {
+		// A plain fragment (no route, no parameters): each piece between ! or & that reads as a key is masked whole, so a file
+		// share's #<key> or #!<id>!<key> never reaches the taf, and #reviews stays.
+		var b strings.Builder
+		start := 0
+		for i := 0; i <= len(route); i++ {
+			if i < len(route) && route[i] != '!' && route[i] != '&' {
+				continue
+			}
+			if p := route[start:i]; fragmentKey(p) {
+				b.WriteString(url.PathEscape(maskedValue))
+			} else {
+				b.WriteString(p)
+			}
+			if i < len(route) {
+				b.WriteByte(route[i])
+			}
+			start = i + 1
+		}
+		route = b.String()
 	}
 	switch {
 	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
@@ -325,6 +354,60 @@ func dotSegments(raw string) string {
 }
 
 // slug says every part of a segment, between - and _, is shaped as a word.
+// A plain fragment's piece that reads as a key: a path segment's key with no segment before it, or 16 or more base64url
+// characters with both cases that are neither a slug nor a run of whole words (#ProductDetails). The extension's
+// fragmentKey matches.
+var fragmentWords = regexp.MustCompile(`^[a-z]*(?:[A-Z][a-z]{2,})+$`)
+
+// A whole fragment that is one key in base64 or base64url, padded or not (#<key>==, #ab+c/d…), read before it could pass
+// as a route or as parameters; with a /, unless every part of it is a word. The extension's fragmentWholeKey matches.
+var fragmentWholeKeyShape = regexp.MustCompile(`^[A-Za-z0-9+/_-]{16,}={0,2}$`)
+
+func fragmentWholeKey(route string) bool {
+	if strings.HasPrefix(route, "!") {
+		return false
+	}
+	plain, err := url.PathUnescape(route)
+	if err != nil {
+		return false
+	}
+	// = padding or a + is base64's own mark: a route never has one. Without either, it needs a digit or a /, and a
+	// leading / is a route's (#/reset/<key>).
+	marked := strings.HasSuffix(plain, "=") || strings.Contains(plain, "+")
+	if !marked && (strings.HasPrefix(plain, "/") || !strings.ContainsAny(plain, "0123456789/")) {
+		return false
+	}
+	if !fragmentWholeKeyShape.MatchString(plain) || !strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
+		!strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") {
+		return false
+	}
+	if marked || !strings.Contains(plain, "/") {
+		return true
+	}
+	// With a /, it's a route, not a key, only when every part of it is a word (#docs/getting-started).
+	for _, part := range strings.Split(strings.TrimRight(plain, "="), "/") {
+		if part != "" && !slug(part) {
+			return true
+		}
+	}
+	return false
+}
+
+func fragmentKey(piece string) bool {
+	if piece == "" {
+		return false
+	}
+	plain, err := url.PathUnescape(piece)
+	if err != nil || !utf8.ValidString(plain) {
+		return true
+	}
+	if pathKey(plain, "") {
+		return true
+	}
+	return pathShortKey.MatchString(plain) && strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+		strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") && !slug(plain) && !fragmentWords.MatchString(plain)
+}
+
 func slug(seg string) bool {
 	for _, part := range strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' }) {
 		if !pathWord.MatchString(part) {
@@ -386,7 +469,13 @@ func maskQuery(raw string) string {
 			raw = ""
 		}
 		name, _, valued := strings.Cut(pair, "=")
-		if valued {
+		switch {
+		case fragmentWholeKey(pair):
+			// A pair that is one key, padded or not, with no value of its own (?<key>==&lang=en, #<key>&x=1), is masked whole.
+			pair = url.PathEscape(maskedValue)
+		case !valued && fragmentKey(pair):
+			pair = url.PathEscape(maskedValue)
+		case valued:
 			plain, err := url.QueryUnescape(name)
 			if err != nil || !utf8.ValidString(plain) || credentialName(plain) {
 				pair = name + "=" + url.QueryEscape(maskedValue)
