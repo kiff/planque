@@ -2,6 +2,7 @@ package browser
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -186,8 +187,9 @@ var (
 	// labelledValue is a credential's value after its name and : or =, as a settings page, a .env file or a
 	// connection string shows it (group 2). The name is one of labelWords: alone, ending an env-style name with _
 	// between its parts (an empty part too: .NET's Authentication__Google__ClientSecret, _PASSWORD), or ending a
-	// camelCase one (dbPassword, myDBPassword, apiToken: the word's first letter upper case, after a start that has a
-	// lower case letter).
+	// camelCase one (dbPassword, myDBPassword, apiToken, DBPassword, JWTSecret, IDToken: the word's first letter upper
+	// case, after letters and digits). Before pin and pwd, that start needs a lower case letter (MaxPin, dbPwd), so
+	// SPIN= isn't S and PIN.
 	// pass counts only after _ (DB_PASS). It starts the text or follows anything but a letter, a digit or _ (group 1
 	// is that character), so spin=, SPIN= or Spin: isn't one.
 	labelledValue = regexp.MustCompile(labelledPattern())
@@ -204,15 +206,25 @@ var labelWords = []string{"password", "passwd", "pwd", "passcode", "pin", `secre
 	`secret[_ -]?key`, `private[_ -]?key`, `api[_ -]?key`, `access[_ -]?key`, `access[_ -]?token`, `refresh[_ -]?token`, `auth[_ -]?token`,
 	"token", "cookie", `session[_ -]?id`}
 
+// shortLabelWords are the words a camelCase start needs a lower case letter before: in capitals they end other words
+// (SPIN, ...).
+var shortLabelWords = []string{"pin", "pwd"}
+
 // labelledPattern is labelledValue's pattern, from labelWords: each word alone or after env-style parts, or after a
-// camelCase start (one with a lower case letter in it), where the word's first letter is upper case.
+// camelCase start, where the word's first letter is upper case: any letters and digits, or for shortLabelWords, ones
+// with a lower case letter among them.
 func labelledPattern() string {
-	camel := make([]string, len(labelWords))
-	for i, w := range labelWords {
-		camel[i] = "(?-i:" + strings.ToUpper(w[:1]) + ")" + w[1:]
+	var camel, short []string
+	for _, w := range labelWords {
+		c := "(?-i:" + strings.ToUpper(w[:1]) + ")" + w[1:]
+		if slices.Contains(shortLabelWords, w) {
+			short = append(short, c)
+		} else {
+			camel = append(camel, c)
+		}
 	}
 	return `(?i)(^|[^a-z0-9_])(?:(?:[a-z0-9]*_)*(?:` + strings.Join(labelWords, "|") +
-		`|(?-i:[A-Za-z0-9]*[a-z][A-Z0-9]*)(?:` + strings.Join(camel, "|") + `))|(?:[a-z0-9]*_)+pass)` +
+		`|(?-i:[A-Za-z0-9]+)(?:` + strings.Join(camel, "|") + `)|(?-i:[A-Za-z0-9]*[a-z][A-Z0-9]*)(?:` + strings.Join(short, "|") + `))|(?:[a-z0-9]*_)+pass)` +
 		`\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`
 }
 
