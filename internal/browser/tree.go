@@ -360,27 +360,37 @@ func dotSegments(raw string) string {
 var fragmentWords = regexp.MustCompile(`^[a-z]*(?:[A-Z][a-z]{2,})+$`)
 
 // A whole fragment that is one key in base64 or base64url, padded or not (#<key>==, #ab+c/d…), read before it could pass
-// as a route or as parameters; with a /, only when none of its parts is a word. The extension's fragmentWholeKey matches.
+// as a route or as parameters; with a /, unless every part of it is a word. The extension's fragmentWholeKey matches.
 var fragmentWholeKeyShape = regexp.MustCompile(`^[A-Za-z0-9+/_-]{16,}={0,2}$`)
 
 func fragmentWholeKey(route string) bool {
-	if strings.HasPrefix(route, "/") || strings.HasPrefix(route, "!") {
+	if strings.HasPrefix(route, "!") {
 		return false
 	}
 	plain, err := url.PathUnescape(route)
-	if err != nil || !fragmentWholeKeyShape.MatchString(plain) || !strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
-		!strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") || !strings.ContainsAny(plain, "0123456789+/") {
+	if err != nil {
 		return false
 	}
-	if !strings.Contains(plain, "/") {
+	// = padding or a + is base64's own mark: a route never has one. Without either, it needs a digit or a /, and a
+	// leading / is a route's (#/reset/<key>).
+	marked := strings.HasSuffix(plain, "=") || strings.Contains(plain, "+")
+	if !marked && (strings.HasPrefix(plain, "/") || !strings.ContainsAny(plain, "0123456789/")) {
+		return false
+	}
+	if !fragmentWholeKeyShape.MatchString(plain) || !strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
+		!strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") {
+		return false
+	}
+	if marked || !strings.Contains(plain, "/") {
 		return true
 	}
+	// With a /, it's a route, not a key, only when every part of it is a word (#docs/getting-started).
 	for _, part := range strings.Split(strings.TrimRight(plain, "="), "/") {
-		if part == "" || slug(part) {
-			return false
+		if part != "" && !slug(part) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func fragmentKey(piece string) bool {
@@ -459,7 +469,13 @@ func maskQuery(raw string) string {
 			raw = ""
 		}
 		name, _, valued := strings.Cut(pair, "=")
-		if valued {
+		switch {
+		case fragmentWholeKey(pair):
+			// A pair that is one key, padded or not, with no value of its own (?<key>==&lang=en, #<key>&x=1), is masked whole.
+			pair = url.PathEscape(maskedValue)
+		case !valued && fragmentKey(pair):
+			pair = url.PathEscape(maskedValue)
+		case valued:
 			plain, err := url.QueryUnescape(name)
 			if err != nil || !utf8.ValidString(plain) || credentialName(plain) {
 				pair = name + "=" + url.QueryEscape(maskedValue)

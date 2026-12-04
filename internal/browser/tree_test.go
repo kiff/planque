@@ -1,7 +1,10 @@
 package browser
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"math/rand"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
@@ -192,5 +195,32 @@ func TestMaskURLAnswersTheSharedVector(t *testing.T) {
 		if got := MaskURL(c.In); got != c.Out {
 			t.Errorf("%s: MaskURL(%q) = %q, want %q", c.Name, c.In, got, c.Out)
 		}
+	}
+}
+
+// Random keys, as a file share writes them: 1,500 of 16 bytes and 1,500 of 32, each in standard base64 (padded), base64url
+// and percent-encoded standard base64, alone in a fragment and before &x=1. None is kept. Seeded, so a failure repeats.
+func TestMaskURLMasksEveryRandomKeyInAFragment(t *testing.T) {
+	r := rand.New(rand.NewSource(0x9e3779b9))
+	kept := 0
+	var first []string
+	for _, n := range []int{16, 32} {
+		for i := 0; i < 1500; i++ {
+			b := make([]byte, n)
+			r.Read(b)
+			for _, key := range []string{base64.StdEncoding.EncodeToString(b), base64.RawURLEncoding.EncodeToString(b), url.QueryEscape(base64.StdEncoding.EncodeToString(b))} {
+				for _, tail := range []string{"", "&x=1"} {
+					if got := MaskURL("https://files.example/s#" + key + tail); got != "https://files.example/s#%5Bmasked%5D"+tail {
+						kept++
+						if len(first) < 5 {
+							first = append(first, key+tail+" -> "+got)
+						}
+					}
+				}
+			}
+		}
+	}
+	if kept > 0 {
+		t.Fatalf("%d of 18,000 kept, first: %v", kept, first)
 	}
 }
