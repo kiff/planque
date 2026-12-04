@@ -1,0 +1,291 @@
+package browser
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// MaskShown is page text as a taf may read it: MaskSecrets, then MaskText. A
+// page's title, its text, a field's value (with the field's label as label), a
+// link's or a control's label and an accessibility node's name all go through
+// it. Secrets are masked first, so an IBAN's digits are read as an IBAN before
+// any stretch of them could read as a card number.
+func MaskShown(s, label string) string {
+	return MaskText(MaskSecrets(s, label))
+}
+
+// MaskSecrets is s with each secret in it masked, as the owner's Chrome masks
+// it too: kiff/tafs vectors/text-secret-mask.json, vendored byte for byte
+// (testdata/text-secret-mask.json). Always masked, wherever it is:
+//   - a private key's PEM block, to its END line, or to the end of s when the
+//     text was cut before it;
+//   - an address that carries a credential: user info, or a credential
+//     parameter or path or fragment key MaskURL masks (it reads as AnswerURL
+//     answers it);
+//   - a known key or token prefix (keyPrefix: sk_live_, ghp_, AKIA, …) and a
+//     JWT;
+//   - the value after Bearer or Basic, when it's shaped as a token (a digit, a
+//     trailing =, or both cases), so "Basic plan" stays as written;
+//   - an IBAN that passes its check, down to its last four.
+//
+// A bare run of 32 or more letters, digits, _ or - that mixes letters and
+// digits is masked only near a credential word (credentialWords): in its own
+// line, in the line before it, or in label (a field's label). A UUID is never
+// masked. A git commit, an order or a tracking number with no credential word
+// near it stays as written. A token printed with no credential word near it
+// and no shape of its own can't be told from an id, and stays.
+func MaskSecrets(s, label string) string {
+	if s == "" {
+		return s
+	}
+	// A span is kept only where no earlier one is: the shapes are read in the order below. covered marks each kept
+	// span's bytes, so checking a match costs its own length, and a long text with many secrets reads in one pass.
+	var spans []secretSpan
+	var covered []bool
+	add := func(from, to int, with string) {
+		if covered == nil {
+			covered = make([]bool, len(s))
+		}
+		for i := from; i < to; i++ {
+			if covered[i] {
+				return
+			}
+		}
+		for i := from; i < to; i++ {
+			covered[i] = true
+		}
+		spans = append(spans, secretSpan{from, to, with})
+	}
+	for _, m := range pemBlock.FindAllStringIndex(s, -1) {
+		add(m[0], m[1], maskedValue)
+	}
+	for _, m := range urlInText.FindAllStringIndex(s, -1) {
+		u := strings.TrimRight(s[m[0]:m[1]], ".,;:!?)]}")
+		if !hasCredentialURL(u) {
+			continue
+		}
+		with := AnswerURL(u)
+		if with == "" || with == u {
+			with = maskedValue
+		}
+		add(m[0], m[0]+len(u), with)
+	}
+	for _, re := range []*regexp.Regexp{keyPrefix, jwtText} {
+		for _, m := range re.FindAllStringIndex(s, -1) {
+			add(m[0], m[1], maskedValue)
+		}
+	}
+	for _, m := range authValue.FindAllStringSubmatchIndex(s, -1) {
+		if tokenShaped(s[m[2]:m[3]]) {
+			add(m[2], m[3], maskedValue)
+		}
+	}
+	for _, m := range ibanLoose.FindAllStringIndex(s, -1) {
+		if from, to, last, ok := ibanIn(s, m[0], m[1]); ok {
+			add(from, to, "•••• "+last)
+		}
+	}
+	near := nearWords(s, label)
+	for _, m := range textRun.FindAllStringIndex(s, -1) {
+		plain := strings.Map(func(r rune) rune {
+			if unicode.Is(unicode.Cf, r) {
+				return -1
+			}
+			return r
+		}, s[m[0]:m[1]])
+		if len(plain) < 32 || pathUUID.MatchString(plain) || !strings.ContainsAny(plain, "0123456789") ||
+			strings.IndexFunc(plain, func(r rune) bool { return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' }) < 0 {
+			continue
+		}
+		if near(m[0], m[1]) {
+			add(m[0], m[1], maskedValue)
+		}
+	}
+	if len(spans) == 0 {
+		return s
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
+	var b strings.Builder
+	at := 0
+	for _, sp := range spans {
+		b.WriteString(s[at:sp.from])
+		b.WriteString(sp.with)
+		at = sp.to
+	}
+	b.WriteString(s[at:])
+	return b.String()
+}
+
+type secretSpan struct {
+	from, to int
+	with     string
+}
+
+var (
+	// pemBlock is a private key written out, to its END line or to the end of the text.
+	pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
+	// jwtText is a JWT: a JSON header in base64url, a payload and a signature, dot-separated.
+	jwtText = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`)
+	// authValue is an Authorization header's value as a page shows it.
+	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic)[ \t]+([A-Za-z0-9._~+/-]{8,}=*)`)
+	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
+	// space, dot or dash between any two. ibanIn finds the IBAN in it.
+	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
+	// textRun is a run of 32 or more letters, digits, _ or -, with invisible format characters (zero-width, soft
+	// hyphen, bidi) between them allowed, as a page might slip in to break a run.
+	textRun = regexp.MustCompile(`[A-Za-z0-9_-](?:\p{Cf}*[A-Za-z0-9_-]){31,}`)
+)
+
+// tokenShaped says a Bearer or Basic value reads as a token, not as a word.
+func tokenShaped(v string) bool {
+	if strings.ContainsAny(v, "0123456789") || strings.HasSuffix(v, "=") {
+		return true
+	}
+	rest := v[1:]
+	return strings.ContainsAny(rest, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") && strings.ContainsAny(rest, "abcdefghijklmnopqrstuvwxyz")
+}
+
+// ibanIn finds, in s[from:to], the longest IBAN from its start that passes its check and ends where a word ends,
+// and answers its byte span and its last four characters, upper case.
+func ibanIn(s string, from, to int) (int, int, string, bool) {
+	type ch struct {
+		r   byte
+		end int
+	}
+	var chars []ch
+	for i := from; i < to; i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			chars = append(chars, ch{c, i + 1})
+		}
+	}
+	for n := min(len(chars), 34); n >= 15; n-- {
+		end := chars[n-1].end
+		if end < len(s) && isAlnum(s[end]) {
+			continue
+		}
+		var id strings.Builder
+		for _, c := range chars[:n] {
+			id.WriteByte(c.r)
+		}
+		if ibanValid(id.String()) {
+			v := id.String()
+			return from, end, v[len(v)-4:], true
+		}
+	}
+	return 0, 0, "", false
+}
+
+func isAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// nearWords answers, for a run at s[from:to], whether a credential word is near it: in label, in the run's own line,
+// or in the last line before it with anything on it. Each line of s is read for words once, however many runs it
+// holds, so a long text reads in one pass.
+func nearWords(s, label string) func(from, to int) bool {
+	inLabel := label != "" && credentialWordIn(label)
+	type line struct {
+		from, to int
+		prev     int // the last line before it with anything on it, or -1
+	}
+	var lines []line
+	prev := -1
+	for at := 0; ; {
+		end := strings.IndexByte(s[at:], '\n')
+		if end < 0 {
+			end = len(s)
+		} else {
+			end += at
+		}
+		lines = append(lines, line{at, end, prev})
+		if strings.TrimSpace(s[at:end]) != "" {
+			prev = len(lines) - 1
+		}
+		if end == len(s) {
+			break
+		}
+		at = end + 1
+	}
+	has := make([]int8, len(lines)) // 0 unread, 1 a word, -1 none
+	words := func(i int) bool {
+		if i < 0 {
+			return false
+		}
+		if has[i] == 0 {
+			has[i] = -1
+			if credentialWordIn(s[lines[i].from:lines[i].to]) {
+				has[i] = 1
+			}
+		}
+		return has[i] == 1
+	}
+	return func(from, to int) bool {
+		if inLabel {
+			return true
+		}
+		// The run's line: the last line starting at or before it (a run never holds a line break).
+		i := sort.Search(len(lines), func(i int) bool { return lines[i].from > from }) - 1
+		return words(i) || words(lines[i].prev)
+	}
+}
+
+// credentialWordIn says one of credentialWords is in s, read folded (foldWords): a word of a script written with
+// spaces between words needs a non-letter before it (so "key" is in "API key" and "api_key", not in "monkey"); a word
+// of a script written without them (credentialJoined) may be anywhere.
+func credentialWordIn(s string) bool {
+	f := foldWords(s)
+	for _, w := range credentialFolded {
+		for i := 0; i+len(w.word) <= len(f); {
+			j := strings.Index(f[i:], w.word)
+			if j < 0 {
+				break
+			}
+			at := i + j
+			if w.joined || at == 0 {
+				return true
+			}
+			r, _ := utf8.DecodeLastRuneInString(f[:at])
+			if !unicode.IsLetter(r) {
+				return true
+			}
+			_, size := utf8.DecodeRuneInString(f[at:])
+			i = at + size
+		}
+	}
+	return false
+}
+
+// foldWords is s lower case, without format characters (Cf) or marks (M): a word written with a combining accent
+// (cle + U+0301) reads as its plain form, which credentialWords lists beside the accented one.
+func foldWords(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
+}
+
+type credentialWord struct {
+	word   string
+	joined bool
+}
+
+// credentialFolded is credentialWords folded, each with whether its language writes words without spaces.
+var credentialFolded = func() []credentialWord {
+	var out []credentialWord
+	for lang, words := range credentialWords {
+		for _, w := range words {
+			out = append(out, credentialWord{foldWords(w), credentialJoined[lang]})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].word < out[j].word })
+	return out
+}()

@@ -153,7 +153,7 @@ func treeAnswer(raw json.RawMessage, op string) (chromePage, error) {
 	if tree == nil {
 		tree = []browser.Node{}
 	}
-	p.URL, p.Title, p.Tree = browser.MaskURL(a.URL), browser.MaskText(a.Title), tree
+	p.URL, p.Title, p.Tree = browser.MaskURL(a.URL), browser.MaskShown(a.Title, ""), tree
 	if p.URL == "" {
 		return chromePage{}, &chromeRefusal{Code: browser.CodeBrowserDown, Detail: "the Chrome's read isn't of an https page"}
 	}

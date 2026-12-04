@@ -1082,7 +1082,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			}
 		}
 		s.keepMasked(ctx, g, page)
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text})
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
 		if err != nil {
@@ -1144,7 +1144,7 @@ func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session,
 func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, page browser.Page) (string, any) {
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "checkout": nil,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
 			"why": "no checkout with a total and a currency could be read on this page"})
 	}
 	currency := ""
@@ -1266,7 +1266,7 @@ type pageNote struct {
 }
 
 func noteOf(p browser.Page) pageNote {
-	return pageNote{URL: answerURL(p.URL), Title: browser.MaskText(p.Title), Text: browser.Mask(p, maxEvidenceText).Text}
+	return pageNote{URL: answerURL(p.URL), Title: browser.MaskShown(p.Title, ""), Text: browser.Mask(p, maxEvidenceText).Text}
 }
 
 // keepEvidence is the write's evidence: the pages, and a screenshot of
