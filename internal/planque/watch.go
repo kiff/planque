@@ -67,8 +67,11 @@ type watchToken struct {
 
 // noteWatch has the worker keep the covered picture of the page a hosted
 // run's step ended on, and notes the session and step for the owner's watch,
-// while Watch is on. A page that takes a payment is never pictured. Best
-// effort: nothing here changes the call.
+// while Watch is on and the grant has a live watch link: a run nobody watches
+// is never pictured. A page that takes a payment is never pictured, nor any
+// page while the account's AI consent doesn't cover pictures (read from tafs
+// for the grant's own account, at each step). Best effort: nothing here
+// changes the call.
 func (s *Server) noteWatch(ctx context.Context, g *Grant, run string, sess browser.Session, page browser.Page, step string) {
 	if !s.Watch || chromeSess(sess) {
 		return
@@ -81,12 +84,21 @@ func (s *Server) noteWatch(ctx context.Context, g *Grant, run string, sess brows
 	if _, n := s.workerState(ctx); n < browser.PictureContract {
 		return
 	}
+	var view watchView
+	if vit, err := getDoc(ctx, s.KV, pkWatchView(g.ID), "-", &view); err != nil || vit.TTL < s.now().Unix() {
+		return
+	}
 	item := watchItem{Run: run, Session: sess.ID(), Step: step, At: s.now()}
-	if browser.Payment(page) {
+	switch {
+	case browser.Payment(page):
 		// The worker refuses a payment page too; planque doesn't even ask.
 		item.Held = "look_payment"
-	} else if _, _, err := wt.Covered(ctx, "", watchMaxBytes); err != nil {
-		return
+	case !s.Pictures.Yes(ctx, g.Tenant):
+		item.Held = CodeLookNotConsented
+	default:
+		if _, _, err := wt.Covered(ctx, "", watchMaxBytes); err != nil {
+			return
+		}
 	}
 	it := store.Item{PK: pkWatch(g.ID), SK: "-", Ver: 1, TTL: s.now().Add(watchTTL).Unix()}
 	if err := putDoc(ctx, s.KV, it, item, store.Cond{}); err != nil {
@@ -133,6 +145,11 @@ func (s *Server) startWatch(w http.ResponseWriter, r *http.Request, sr signedReq
 	}
 	if s.hostedPaused(r.Context(), g.Tenant) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no watch was opened", "code": CodeBrowserPaused})
+		return
+	}
+	// A watch is pictures of pages: only with the account's yes for them, as browse_look asks.
+	if !s.Pictures.Yes(r.Context(), g.Tenant) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the account's AI consent doesn't cover pictures now: no watch was opened", "code": CodeLookNotConsented})
 		return
 	}
 	token := rand.Text()
@@ -205,6 +222,11 @@ func (s *Server) watchNow(w http.ResponseWriter, r *http.Request) {
 	}
 	held := func(why string) {
 		writeJSON(w, http.StatusOK, map[string]any{"held": why, "step": item.Step, "at": item.At.UTC().Format(time.RFC3339)})
+	}
+	// Asked again at each poll: a yes withdrawn since stops the pictures at once, a kept one included.
+	if !s.Pictures.Yes(r.Context(), g.Tenant) {
+		held(CodeLookNotConsented)
+		return
 	}
 	if item.Held != "" {
 		held(item.Held)

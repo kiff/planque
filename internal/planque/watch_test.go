@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/base64"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +149,83 @@ func TestTheOwnerWatchesARunWithNoPictureStored(t *testing.T) {
 	// A link nobody was given, or one past its time, answers nothing.
 	if st, _, raw := e.view("GET", e.url+"/browser/watch/not-a-token/frame", nil); st != 404 || !strings.Contains(string(raw), `"ended":true`) {
 		t.Fatalf("another token: %d %s", st, raw)
+	}
+}
+
+// The watch pictures a page only with the account's yes for pictures, read at
+// each step and each poll, as browse_look does: no yes, a failed read or a yes
+// withdrawn after the watch opened means no picture taken and none served. A
+// run nobody watches is never pictured either.
+func TestTheWatchNeverPicturesWithoutTheAccountsYes(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	e.b.Picture = []byte("\xff\xd8COVERED shop.example")
+	e.s.Watch = true
+	sess, err := e.b.Start(ctx, browser.Start{Grant: g.ID, Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := sess.Open(ctx, fakes.ShopItem)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No watch open: the step isn't pictured, and nothing is noted.
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
+	if len(e.b.PicturesAsked) != 0 {
+		t.Fatalf("a run nobody watches was pictured: %v", e.b.PicturesAsked)
+	}
+	if _, err := getDoc(ctx, e.kv, pkWatch(g.ID), "-", &map[string]any{}); err == nil {
+		t.Fatal("a step was noted with no watch open")
+	}
+
+	// No yes, and a failed read: no watch opens.
+	e.pics.yes.Store(false)
+	if st, v := e.watchStart(g); st != 409 || v["code"] != CodeLookNotConsented {
+		t.Fatalf("watch with no yes: %d %v", st, v)
+	}
+	e.pics.yes.Store(true)
+	e.pics.later(2 * time.Minute) // past the kept answer
+	e.pics.answering(func(w http.ResponseWriter, r *http.Request) bool { w.WriteHeader(http.StatusBadGateway); return true })
+	if st, v := e.watchStart(g); st != 409 || v["code"] != CodeLookNotConsented {
+		t.Fatalf("watch on a failed read: %d %v", st, v)
+	}
+	e.pics.answering(nil)
+	e.pics.later(2 * time.Minute)
+
+	// With the yes, the watch opens and the step is pictured.
+	st, v := e.watchStart(g)
+	link, _ := v["watch"].(string)
+	if st != 200 || link == "" {
+		t.Fatalf("watch with the yes: %d %v", st, v)
+	}
+	poll := func() (string, []byte) {
+		_, h, raw := e.view("GET", link+"/frame", nil)
+		return h.Get("Content-Type"), raw
+	}
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(1, 2, page))
+	if ct, raw := poll(); ct != "image/jpeg" || len(e.b.PicturesAsked) != 1 {
+		t.Fatalf("with the yes: %s %.60s", ct, raw)
+	}
+
+	// The yes withdrawn after the watch opened: the picture the worker still keeps is never served, and the next step
+	// isn't pictured.
+	e.pics.yes.Store(false)
+	e.pics.later(2 * time.Minute)
+	if ct, raw := poll(); ct == "image/jpeg" || !strings.Contains(string(raw), `"held":"`+CodeLookNotConsented+`"`) {
+		t.Fatalf("after the yes was withdrawn: %s %.80s", ct, raw)
+	}
+	e.s.noteWatch(ctx, g, "run_1", sess, page, watchStep(2, 2, page))
+	if len(e.b.PicturesAsked) != 1 {
+		t.Fatalf("a step was pictured after the yes was withdrawn: %v", e.b.PicturesAsked)
+	}
+
+	// A read that fails at poll time serves no picture either.
+	e.pics.yes.Store(true)
+	e.pics.later(2 * time.Minute)
+	e.pics.answering(func(w http.ResponseWriter, r *http.Request) bool { w.WriteHeader(http.StatusBadGateway); return true })
+	if ct, raw := poll(); ct == "image/jpeg" || !strings.Contains(string(raw), CodeLookNotConsented) {
+		t.Fatalf("on a failed read: %s %.80s", ct, raw)
 	}
 }
