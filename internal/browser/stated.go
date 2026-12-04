@@ -22,50 +22,50 @@ type statedLang struct {
 // statedLangs are the languages the tafs apps ship in, in the vector's order: the order decides which word and which
 // is word is tried first.
 var statedLangs = []statedLang{
-	{"en", []string{"password", "passphrase", "passcode"}, []string{"is", "was", "will be", "has been reset to", "was reset to", "has been changed to", "was changed to", "has been set to", "was set to", "has been updated to", "is now"}, []string{"PIN", "PIN code"}, []string{"is", "was"}},
-	{"ar", []string{"كلمة المرور", "كلمة السر"}, []string{"هي", "هو", "ستكون", "تمت إعادة تعيينها إلى", "تم تغييرها إلى", "أصبحت", "هي الآن", "الآن هي"}, []string{"رمز PIN", "الرقم السري"}, []string{"هو", "هي"}},
+	{"en", []string{"password", "passphrase", "passcode"}, []string{"is", "was", "will be", "has been reset to", "was reset to", "has been changed to", "was changed to", "has been set to", "was set to", "has been updated to", "is now", "is now set to", "is set to", "is reset to", "is changed to", "is updated to", "set to", "reset to", "changed to", "updated to"}, []string{"PIN", "PIN code"}, []string{"is", "was"}},
+	{"ar", []string{"كلمة المرور", "كلمة السر"}, []string{"هي", "هو", "ستكون", "تمت إعادة تعيينها إلى", "تم تغييرها إلى", "أصبحت", "هي الآن", "الآن هي", "إعادة تعيينها إلى", "تغييرها إلى", "تعيينها إلى"}, []string{"رمز PIN", "الرقم السري"}, []string{"هو", "هي"}},
 	{"az", []string{"şifrə", "sifre", "parol", "şifrəniz", "parolunuz"}, []string{"artıq"}, []string{"PIN", "PIN kod", "PIN kodunuz"}, nil},
-	{"bg", []string{"парола"}, []string{"е", "гласи", "е нулирана на", "е сменена на", "е променена на", "вече е", "сега е"}, []string{"ПИН", "PIN", "ПИН код"}, []string{"е"}},
+	{"bg", []string{"парола"}, []string{"е", "гласи", "е нулирана на", "е сменена на", "е променена на", "вече е", "сега е", "нулирана на", "сменена на", "променена на", "зададена на"}, []string{"ПИН", "PIN", "ПИН код"}, []string{"е"}},
 	{"bn", []string{"পাসওয়ার্ড"}, []string{"হল", "হলো", "এখন", "রিসেট করে", "পরিবর্তন করে"}, []string{"PIN", "পিন", "পিন কোড"}, []string{"হল", "হলো"}},
-	{"ca", []string{"contrasenya"}, []string{"és", "es", "serà", "s'ha restablert a", "s'ha canviat a", "ara és", "és ara"}, []string{"PIN", "codi PIN"}, []string{"és"}},
-	{"cs", []string{"heslo"}, []string{"je", "zní", "zni", "bylo obnoveno na", "bylo resetováno na", "bylo změněno na", "je nyní", "je teď", "nyní zní"}, []string{"PIN", "PIN kód"}, []string{"je", "zní"}},
-	{"de", []string{"passwort", "kennwort"}, []string{"ist", "lautet", "wurde auf", "wurde zurückgesetzt auf", "wurde geändert in", "wurde geändert auf", "lautet jetzt", "lautet nun", "ist jetzt", "ist nun"}, []string{"PIN", "PIN-Code", "Geheimzahl"}, []string{"ist", "lautet"}},
-	{"es", []string{"contraseña", "contrasena"}, []string{"es", "será", "se ha restablecido a", "ha sido restablecida a", "se cambió a", "ha cambiado a", "ahora es", "es ahora"}, []string{"PIN", "código PIN", "NIP"}, []string{"es"}},
+	{"ca", []string{"contrasenya"}, []string{"és", "es", "serà", "s'ha restablert a", "s'ha canviat a", "ara és", "és ara", "restablerta a", "canviada a", "definida com"}, []string{"PIN", "codi PIN"}, []string{"és"}},
+	{"cs", []string{"heslo"}, []string{"je", "zní", "zni", "bylo obnoveno na", "bylo resetováno na", "bylo změněno na", "je nyní", "je teď", "nyní zní", "obnoveno na", "resetováno na", "změněno na", "nastaveno na"}, []string{"PIN", "PIN kód"}, []string{"je", "zní"}},
+	{"de", []string{"passwort", "kennwort"}, []string{"ist", "lautet", "wurde auf", "wurde zurückgesetzt auf", "wurde geändert in", "wurde geändert auf", "lautet jetzt", "lautet nun", "ist jetzt", "ist nun", "zurückgesetzt auf", "geändert in", "geändert auf", "gesetzt auf", "festgelegt auf"}, []string{"PIN", "PIN-Code", "Geheimzahl"}, []string{"ist", "lautet"}},
+	{"es", []string{"contraseña", "contrasena"}, []string{"es", "será", "se ha restablecido a", "ha sido restablecida a", "se cambió a", "ha cambiado a", "ahora es", "es ahora", "restablecida a", "restablecido a", "cambiada a", "cambiado a", "establecida en", "establecido en"}, []string{"PIN", "código PIN", "NIP"}, []string{"es"}},
 	{"et", []string{"parool", "salasõna", "salasona"}, []string{"on", "on nüüd", "on nüüdsest"}, []string{"PIN", "PIN-kood"}, []string{"on"}},
-	{"fr", []string{"mot de passe"}, []string{"est", "sera", "a été réinitialisé à", "a été changé en", "a été modifié en", "est désormais", "est maintenant", "est à présent"}, []string{"PIN", "code PIN", "code confidentiel"}, []string{"est"}},
-	{"he", []string{"סיסמה", "סיסמא"}, []string{"היא", "הוא", "הינה", "אופסה ל-", "אופסה ל", "שונתה ל-", "שונתה ל", "היא עכשיו", "עכשיו היא", "כעת היא"}, []string{"קוד PIN"}, []string{"הוא", "היא"}},
+	{"fr", []string{"mot de passe"}, []string{"est", "sera", "a été réinitialisé à", "a été changé en", "a été modifié en", "est désormais", "est maintenant", "est à présent", "réinitialisé à", "changé en", "modifié en", "défini sur", "défini à"}, []string{"PIN", "code PIN", "code confidentiel"}, []string{"est"}},
+	{"he", []string{"סיסמה", "סיסמא"}, []string{"היא", "הוא", "הינה", "אופסה ל-", "אופסה ל", "שונתה ל-", "שונתה ל", "היא עכשיו", "עכשיו היא", "כעת היא", "הוגדרה ל-", "הוגדרה ל"}, []string{"קוד PIN"}, []string{"הוא", "היא"}},
 	{"hi", []string{"पासवर्ड"}, []string{"अब", "बदलकर", "रीसेट करके"}, []string{"PIN", "पिन", "पिन कोड"}, nil},
-	{"hr", []string{"lozinka"}, []string{"je", "glasi", "je resetirana na", "je promijenjena u", "je sada", "sada glasi"}, []string{"PIN"}, []string{"je", "glasi"}},
+	{"hr", []string{"lozinka"}, []string{"je", "glasi", "je resetirana na", "je promijenjena u", "je sada", "sada glasi", "resetirana na", "promijenjena u", "postavljena na"}, []string{"PIN"}, []string{"je", "glasi"}},
 	{"hu", []string{"jelszó", "jelszo", "jelszava", "jelszavad", "jelszavát"}, []string{"mostantól", "ezentúl"}, []string{"PIN", "PIN-kód", "PIN-kódja", "PIN-kódod"}, nil},
 	{"hy", []string{"գաղտնաբառ", "գաղտնաբառը", "գաղտնաբառն"}, []string{"է", "այժմ", "այժմ է"}, []string{"PIN", "PIN կոդ", "PIN կոդը"}, []string{"է"}},
-	{"id", []string{"kata sandi"}, []string{"adalah", "ialah", "telah diatur ulang menjadi", "telah direset menjadi", "telah diubah menjadi", "diubah menjadi", "sekarang adalah", "sekarang", "menjadi"}, []string{"PIN", "kode PIN"}, []string{"adalah"}},
-	{"it", []string{"password"}, []string{"è", "e", "sarà", "è stata reimpostata su", "è stata reimpostata a", "è stata cambiata in", "è stata modificata in", "ora è", "è ora", "adesso è"}, []string{"PIN", "codice PIN"}, []string{"è"}},
+	{"id", []string{"kata sandi"}, []string{"adalah", "ialah", "telah diatur ulang menjadi", "telah direset menjadi", "telah diubah menjadi", "diubah menjadi", "sekarang adalah", "sekarang", "menjadi", "diatur ulang menjadi", "direset menjadi", "diatur menjadi", "disetel ke"}, []string{"PIN", "kode PIN"}, []string{"adalah"}},
+	{"it", []string{"password"}, []string{"è", "e", "sarà", "è stata reimpostata su", "è stata reimpostata a", "è stata cambiata in", "è stata modificata in", "ora è", "è ora", "adesso è", "reimpostata su", "reimpostata a", "cambiata in", "modificata in", "impostata su", "impostata a"}, []string{"PIN", "codice PIN"}, []string{"è"}},
 	{"ja", []string{"パスワード"}, []string{"は", "が"}, []string{"PINコード", "暗証番号"}, []string{"は", "が"}},
 	{"ka", []string{"პაროლი", "პაროლია"}, []string{"არის", "ახლა", "ახლა არის"}, []string{"PIN", "PIN კოდი", "პინ კოდი"}, []string{"არის"}},
-	{"km", []string{"ពាក្យសម្ងាត់"}, []string{"គឺ", "ត្រូវបានកំណត់ឡើងវិញទៅ", "ត្រូវបានប្តូរទៅ", "ឥឡូវនេះគឺ"}, []string{"លេខកូដ PIN"}, []string{"គឺ"}},
+	{"km", []string{"ពាក្យសម្ងាត់"}, []string{"គឺ", "ត្រូវបានកំណត់ឡើងវិញទៅ", "ត្រូវបានប្តូរទៅ", "ឥឡូវនេះគឺ", "កំណត់ឡើងវិញទៅ", "ប្តូរទៅ", "កំណត់ទៅ"}, []string{"លេខកូដ PIN"}, []string{"គឺ"}},
 	{"ko", []string{"비밀번호", "암호"}, []string{"는", "은", "가", "이", "는 이제", "은 이제", "가 이제"}, []string{"PIN 번호", "핀 번호"}, []string{"는", "은", "가", "이"}},
-	{"lo", []string{"ລະຫັດຜ່ານ"}, []string{"ແມ່ນ", "ຄື", "ຖືກຣີເຊັດເປັນ", "ຖືກປ່ຽນເປັນ", "ຕອນນີ້ແມ່ນ"}, []string{"ລະຫັດ PIN"}, []string{"ແມ່ນ", "ຄື"}},
+	{"lo", []string{"ລະຫັດຜ່ານ"}, []string{"ແມ່ນ", "ຄື", "ຖືກຣີເຊັດເປັນ", "ຖືກປ່ຽນເປັນ", "ຕອນນີ້ແມ່ນ", "ຣີເຊັດເປັນ", "ປ່ຽນເປັນ", "ຕັ້ງເປັນ"}, []string{"ລະຫັດ PIN"}, []string{"ແມ່ນ", "ຄື"}},
 	{"lt", []string{"slaptažodis", "slaptazodis", "slaptažodį"}, []string{"yra", "buvo pakeistas į", "pakeistas į", "atkurtas į", "dabar yra"}, []string{"PIN", "PIN kodas"}, []string{"yra"}},
-	{"lv", []string{"parole"}, []string{"ir", "ir atiestatīta uz", "ir nomainīta uz", "tagad ir"}, []string{"PIN", "PIN kods"}, []string{"ir"}},
-	{"mk", []string{"лозинка"}, []string{"е", "гласи", "е ресетирана на", "е променета во", "сега е", "сега гласи"}, []string{"PIN", "ПИН"}, []string{"е", "гласи"}},
+	{"lv", []string{"parole"}, []string{"ir", "ir atiestatīta uz", "ir nomainīta uz", "tagad ir", "atiestatīta uz", "nomainīta uz", "iestatīta uz"}, []string{"PIN", "PIN kods"}, []string{"ir"}},
+	{"mk", []string{"лозинка"}, []string{"е", "гласи", "е ресетирана на", "е променета во", "сега е", "сега гласи", "ресетирана на", "променета во", "поставена на"}, []string{"PIN", "ПИН"}, []string{"е", "гласи"}},
 	{"mn", []string{"нууц үг"}, []string{"бол", "одоо", "одоо бол"}, []string{"PIN", "ПИН", "ПИН код"}, []string{"бол"}},
 	{"ne", []string{"पासवर्ड"}, []string{"अब"}, []string{"PIN", "पिन", "पिन कोड"}, nil},
-	{"nl", []string{"wachtwoord"}, []string{"is", "luidt", "is gewijzigd in", "is gewijzigd naar", "is gereset naar", "is nu", "luidt nu"}, []string{"pincode", "PIN"}, []string{"is", "luidt"}},
-	{"pl", []string{"hasło", "haslo"}, []string{"to", "jest", "brzmi", "zostało zresetowane na", "zostało zmienione na", "to teraz", "jest teraz", "brzmi teraz"}, []string{"PIN", "kod PIN"}, []string{"to", "jest", "brzmi"}},
-	{"pt", []string{"senha", "palavra-passe"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "foi reposta para", "é agora", "agora é", "passa a ser"}, []string{"PIN", "código PIN"}, []string{"é"}},
-	{"pt-BR", []string{"senha"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "agora é", "é agora", "passou a ser"}, []string{"PIN", "código PIN"}, []string{"é"}},
-	{"ro", []string{"parolă", "parola"}, []string{"este", "e", "va fi", "a fost resetată la", "a fost schimbată în", "a fost modificată în", "este acum", "e acum", "acum este"}, []string{"PIN", "cod PIN", "codul PIN"}, []string{"este", "e"}},
-	{"sk", []string{"heslo"}, []string{"je", "znie", "bolo obnovené na", "bolo resetované na", "bolo zmenené na", "je teraz", "teraz znie"}, []string{"PIN", "PIN kód"}, []string{"je", "znie"}},
-	{"sl", []string{"geslo"}, []string{"je", "se glasi", "glasi", "je bilo ponastavljeno na", "je bilo spremenjeno v", "je zdaj", "se zdaj glasi"}, []string{"PIN", "koda PIN"}, []string{"je", "se glasi"}},
-	{"sq", []string{"fjalëkalim", "fjalekalim"}, []string{"është", "eshte", "do të jetë", "do te jete", "u rivendos në", "u ndryshua në", "tani është", "është tani"}, []string{"PIN", "kodi PIN"}, []string{"është"}},
-	{"sr-Latn", []string{"lozinka"}, []string{"je", "glasi", "je resetovana na", "je promenjena u", "je sada", "sada glasi"}, []string{"PIN"}, []string{"je", "glasi"}},
-	{"th", []string{"รหัสผ่าน"}, []string{"คือ", "ถูกรีเซ็ตเป็น", "ถูกเปลี่ยนเป็น", "เปลี่ยนเป็น", "ตอนนี้คือ", "ใหม่คือ"}, []string{"รหัส PIN"}, []string{"คือ"}},
+	{"nl", []string{"wachtwoord"}, []string{"is", "luidt", "is gewijzigd in", "is gewijzigd naar", "is gereset naar", "is nu", "luidt nu", "gewijzigd in", "gewijzigd naar", "gereset naar", "ingesteld op"}, []string{"pincode", "PIN"}, []string{"is", "luidt"}},
+	{"pl", []string{"hasło", "haslo"}, []string{"to", "jest", "brzmi", "zostało zresetowane na", "zostało zmienione na", "to teraz", "jest teraz", "brzmi teraz", "zresetowane na", "zmienione na", "ustawione na"}, []string{"PIN", "kod PIN"}, []string{"to", "jest", "brzmi"}},
+	{"pt", []string{"senha", "palavra-passe"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "foi reposta para", "é agora", "agora é", "passa a ser", "redefinida para", "alterada para", "definida para", "reposta para", "mudada para"}, []string{"PIN", "código PIN"}, []string{"é"}},
+	{"pt-BR", []string{"senha"}, []string{"é", "e", "será", "foi redefinida para", "foi alterada para", "agora é", "é agora", "passou a ser", "redefinida para", "alterada para", "definida para", "reposta para", "mudada para"}, []string{"PIN", "código PIN"}, []string{"é"}},
+	{"ro", []string{"parolă", "parola"}, []string{"este", "e", "va fi", "a fost resetată la", "a fost schimbată în", "a fost modificată în", "este acum", "e acum", "acum este", "resetată la", "schimbată în", "modificată în", "setată la"}, []string{"PIN", "cod PIN", "codul PIN"}, []string{"este", "e"}},
+	{"sk", []string{"heslo"}, []string{"je", "znie", "bolo obnovené na", "bolo resetované na", "bolo zmenené na", "je teraz", "teraz znie", "obnovené na", "resetované na", "zmenené na", "nastavené na"}, []string{"PIN", "PIN kód"}, []string{"je", "znie"}},
+	{"sl", []string{"geslo"}, []string{"je", "se glasi", "glasi", "je bilo ponastavljeno na", "je bilo spremenjeno v", "je zdaj", "se zdaj glasi", "ponastavljeno na", "spremenjeno v", "nastavljeno na"}, []string{"PIN", "koda PIN"}, []string{"je", "se glasi"}},
+	{"sq", []string{"fjalëkalim", "fjalekalim"}, []string{"është", "eshte", "do të jetë", "do te jete", "u rivendos në", "u ndryshua në", "tani është", "është tani", "rivendos në", "ndryshua në", "caktua në"}, []string{"PIN", "kodi PIN"}, []string{"është"}},
+	{"sr-Latn", []string{"lozinka"}, []string{"je", "glasi", "je resetovana na", "je promenjena u", "je sada", "sada glasi", "resetovana na", "promenjena u", "postavljena na"}, []string{"PIN"}, []string{"je", "glasi"}},
+	{"th", []string{"รหัสผ่าน"}, []string{"คือ", "ถูกรีเซ็ตเป็น", "ถูกเปลี่ยนเป็น", "เปลี่ยนเป็น", "ตอนนี้คือ", "ใหม่คือ", "รีเซ็ตเป็น", "ตั้งเป็น"}, []string{"รหัส PIN"}, []string{"คือ"}},
 	{"tk", []string{"parol", "parolyňyz"}, []string{"indi"}, []string{"PIN", "PIN kody"}, nil},
 	{"tr", []string{"şifre", "sifre", "parola", "şifreniz", "şifren", "parolanız"}, []string{"artık"}, []string{"PIN", "PIN kodu", "PIN kodunuz"}, nil},
 	{"ur", []string{"پاس ورڈ"}, []string{"اب"}, []string{"پن کوڈ"}, nil},
-	{"vi", []string{"mật khẩu", "mat khau"}, []string{"là", "la", "đã được đặt lại thành", "đã được đổi thành", "đã được thay đổi thành", "bây giờ là", "hiện là", "giờ là"}, []string{"mã PIN", "PIN"}, []string{"là"}},
-	{"zh-Hans", []string{"密码"}, []string{"是", "为", "已重置为", "已更改为", "已改为", "重置为", "现在是"}, []string{"PIN码"}, []string{"是", "为"}},
-	{"zh-Hant", []string{"密碼"}, []string{"是", "為", "已重設為", "已變更為", "已改為", "現在是"}, []string{"PIN碼"}, []string{"是", "為"}},
+	{"vi", []string{"mật khẩu", "mat khau"}, []string{"là", "la", "đã được đặt lại thành", "đã được đổi thành", "đã được thay đổi thành", "bây giờ là", "hiện là", "giờ là", "đặt lại thành", "đổi thành", "thay đổi thành", "đặt thành"}, []string{"mã PIN", "PIN"}, []string{"là"}},
+	{"zh-Hans", []string{"密码"}, []string{"是", "为", "已重置为", "已更改为", "已改为", "重置为", "现在是", "更改为", "改为", "设为", "设置为"}, []string{"PIN码"}, []string{"是", "为"}},
+	{"zh-Hant", []string{"密碼"}, []string{"是", "為", "已重設為", "已變更為", "已改為", "現在是", "重設為", "變更為", "改為", "設為", "設定為"}, []string{"PIN碼"}, []string{"是", "為"}},
 }
 
 // statedWord is a password or PIN word, folded, with the is words of every language that lists it (folded, each once,
@@ -287,7 +287,7 @@ func statedPasswords(v string) [][2]int {
 			for k < n && isSpace(vr[k]) {
 				k++
 			}
-			if k < n && vr[k] != '\n' {
+			if k < n && !isLineBreak(vr[k]) {
 				return 0, 0, false
 			}
 		}
@@ -295,11 +295,11 @@ func statedPasswords(v string) [][2]int {
 	}
 	// lineValue is, when a line ends at q, the value alone on the next line that isn't blank.
 	lineValue := func(q int) (int, int, bool) {
-		if !(q < n && lv[q] == '\n') {
+		if !(q < n && isLineBreak(lv[q])) {
 			return 0, 0, false
 		}
 		r := spaces(q + 1)
-		for r < n && lv[r] == '\n' {
+		for r < n && isLineBreak(lv[r]) {
 			r = spaces(r + 1)
 		}
 		return value(r, true)
@@ -323,7 +323,7 @@ func statedPasswords(v string) [][2]int {
 				continue
 			}
 			r := q + len(w)
-			if !joined && !(r < n && (isSpace(lv[r]) || lv[r] == '\n' || strings.ContainsRune(statedColons, lv[r]))) {
+			if !joined && !(r < n && (isSpace(lv[r]) || isLineBreak(lv[r]) || strings.ContainsRune(statedColons, lv[r]))) {
 				continue
 			}
 			r = spaces(r)

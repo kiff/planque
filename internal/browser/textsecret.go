@@ -425,6 +425,30 @@ func isAlnum(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// isLineBreak says r ends a line: LF, CR (alone, or before LF, which then reads as a blank line), or Unicode's line
+// and paragraph separators, as mail and pasted text write them. The extension's mask.js reads the same.
+func isLineBreak(r rune) bool {
+	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
+}
+
+// lineBreakFrom is where the first line break at or after at in s is, and its length in bytes, or len(s) and 0.
+func lineBreakFrom(s string, at int) (int, int) {
+	for i := at; i < len(s); {
+		switch c := s[i]; {
+		case c == '\n' || c == '\r':
+			return i, 1
+		case c == 0xe2 && strings.HasPrefix(s[i:], "\u2028"), c == 0xe2 && strings.HasPrefix(s[i:], "\u2029"):
+			return i, 3
+		case c < utf8.RuneSelf:
+			i++
+		default:
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+	}
+	return len(s), 0
+}
+
 // nearWords answers, for a run at s[from:to], whether a credential word is near it: in label, in the run's own line,
 // or in the last line before it with anything on it. Each line of s is read for words once, however many runs it
 // holds, so a long text reads in one pass.
@@ -437,12 +461,7 @@ func nearWords(s, label string) func(from, to int) bool {
 	var lines []line
 	prev := -1
 	for at := 0; ; {
-		end := strings.IndexByte(s[at:], '\n')
-		if end < 0 {
-			end = len(s)
-		} else {
-			end += at
-		}
+		end, width := lineBreakFrom(s, at)
 		lines = append(lines, line{at, end, prev})
 		if strings.TrimSpace(s[at:end]) != "" {
 			prev = len(lines) - 1
@@ -450,7 +469,7 @@ func nearWords(s, label string) func(from, to int) bool {
 		if end == len(s) {
 			break
 		}
-		at = end + 1
+		at = end + width
 	}
 	has := make([]int8, len(lines)) // 0 unread, 1 a word, -1 none
 	words := func(i int) bool {
