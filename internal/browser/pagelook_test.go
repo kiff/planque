@@ -17,6 +17,7 @@ import (
 type pageLookVector struct {
 	Why           []string                   `json:"why"`
 	Kinds         map[string]json.RawMessage `json:"kinds"`
+	Labels        struct{ Most, Chars int }  `json:"labels"`
 	PaymentFrames string                     `json:"payment_frames"`
 	Words         []struct {
 		Name  string `json:"name"`
@@ -86,7 +87,7 @@ func readPageLook(t *testing.T) pageLookVector {
 }
 
 func kindOfAttrs(a map[string]string) string {
-	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["placeholder"], a["data-elements"], a["label"], a["was_password"] == "true")
+	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["placeholder"], a["data-elements"], CutLabel(a["label"]), a["was_password"] == "true")
 }
 
 // The patterns are the vector's, word for word, and its refusals are ours.
@@ -106,6 +107,9 @@ func TestPageLookPatternsAreTheVectors(t *testing.T) {
 		if json.Unmarshal(v.Kinds[k], &got) != nil || !slices.Equal(got, want) {
 			t.Errorf("kinds.%s is %q here, %s in the vector", k, want, v.Kinds[k])
 		}
+	}
+	if v.Labels.Most != LookLabelsMost || v.Labels.Chars != LookLabelChars {
+		t.Errorf("labels: %d and %d here, %+v in the vector", LookLabelsMost, LookLabelChars, v.Labels)
 	}
 	if len(v.Kinds) != 10 {
 		t.Errorf("the vector has %d kinds", len(v.Kinds))

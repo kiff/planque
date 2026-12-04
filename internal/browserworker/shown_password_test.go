@@ -120,8 +120,9 @@ func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v struct {
-		Kinds map[string]json.RawMessage `json:"kinds"`
-		Words []struct {
+		Kinds  map[string]json.RawMessage `json:"kinds"`
+		Labels json.RawMessage            `json:"labels"`
+		Words  []struct {
 			Name  string `json:"name"`
 			Words string `json:"words"`
 		} `json:"words"`
@@ -152,11 +153,12 @@ func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 			t.Fatalf("%s: no kinds block", script)
 		}
 		in, _ := json.Marshal(names)
-		got := tt.eval(t, "(() => {"+src[from:to]+"; return {words: "+string(in)+".map(nameWords), password: PASSWORD_WORDS, phrases: PASSWORD_PHRASES, card: CARD_WORDS, code: CODE_WORDS}; })()")
+		got := tt.eval(t, "(() => {"+src[from:to]+"; return {words: "+string(in)+".map(nameWords), password: PASSWORD_WORDS, phrases: PASSWORD_PHRASES, labels: {most: LABELS_MOST, chars: LABEL_CHARS}, card: CARD_WORDS, code: CODE_WORDS}; })()")
 		var out struct {
 			Words    []string        `json:"words"`
 			Password json.RawMessage `json:"password"`
 			Phrases  json.RawMessage `json:"phrases"`
+			Labels   json.RawMessage `json:"labels"`
 			Card     json.RawMessage `json:"card"`
 			Code     json.RawMessage `json:"code"`
 		}
@@ -167,6 +169,10 @@ func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 			if i >= len(out.Words) || out.Words[i] != w.Words {
 				t.Errorf("%s: words of %q: %q, want %q", script, w.Name, out.Words, w.Words)
 			}
+		}
+		var gotL, wantL struct{ Most, Chars int }
+		if json.Unmarshal(out.Labels, &gotL) != nil || json.Unmarshal(v.Labels, &wantL) != nil || gotL != wantL {
+			t.Errorf("%s: labels %s, the vector's %s", script, out.Labels, v.Labels)
 		}
 		for k, got := range map[string]json.RawMessage{"password_words": out.Password, "password_phrases": out.Phrases, "card_words": out.Card, "code_words": out.Code} {
 			var a, b []string

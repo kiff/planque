@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"image"
 	"image/jpeg"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -132,6 +135,63 @@ setTimeout(() => {
 	}
 	if !red(img, 700, 40) {
 		t.Errorf("the page's own red block doesn't show")
+	}
+}
+
+// A field inside 5,000 nested labels is read in bounded time: each reader
+// takes its first 8 labels, each cut to 256 characters, where read whole
+// their text grew with the square of their number. The field is still a
+// password by its first label. In Chromium, both page reads finish and give
+// no value; the picture's walk can't read a page that deep (CDP's own
+// nesting bound), so there's no picture, never one that shows the field.
+func TestFiveThousandNestedLabelsAreReadInBoundedTime(t *testing.T) {
+	const n = 5000
+	// The cover walk's labels, on the tree CDP would give.
+	field := &domNode{NodeType: 1, LocalName: "input", BackendNodeID: 1}
+	node := field
+	for i := 0; i < n; i++ {
+		text := strings.Repeat("x", 300)
+		if i == n-1 {
+			text = "Mot de passe " + text
+		}
+		node = &domNode{NodeType: 1, LocalName: "label", BackendNodeID: 2 + i, Children: []*domNode{{NodeType: 3, NodeValue: text}, node}}
+	}
+	start := time.Now()
+	labels := labelTexts(&domNode{NodeType: 9, Children: []*domNode{node}})
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("labelTexts took %v", took)
+	}
+	if got := labels[1]; utf8.RuneCountInString(got) > browser.LookLabelsMost*(browser.LookLabelChars+1) || !strings.HasPrefix(got, " Mot de passe ") {
+		t.Errorf("the field's label text: %d characters, %.40q…", utf8.RuneCountInString(got), got)
+	}
+	if k := browser.SecretKind("text", "", "", "", "", "", "", labels[1], false); k != "password" {
+		t.Errorf("the field is %q by its labels", k)
+	}
+
+	r := newViewRig(t)
+	page := coverStyle + `<div id=d></div><script>
+let html = '<input class=s style="left:20px;top:20px" value="hunter7">';
+for (let i = 1; i < ` + strconv.Itoa(n) + `; i++) html = '<label>' + 'x'.repeat(300) + html + '</label>';
+document.getElementById('d').innerHTML = '<label>Mot de passe ' + html + '</label>';
+</script>`
+	start = time.Now()
+	img, why := r.picture(t, page)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the picture took %v", took)
+	}
+	if why == "" && !covered(img, 120, 40) {
+		t.Errorf("a picture shows the field")
+	}
+	start = time.Now()
+	p, err := r.sess.Open(context.Background(), "https://shop.example/tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the read took %v", took)
+	}
+	if all, _ := json.Marshal(p); bytes.Contains(all, []byte("hunter7")) {
+		t.Errorf("the field's value is in the read")
 	}
 }
 

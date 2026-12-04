@@ -228,6 +228,27 @@ func NameWords(s string) string {
 	return strings.Join(words, " ")
 }
 
+// LookLabelsMost and LookLabelChars bound the label text a field is read by
+// (vectors/page-look.json labels): its first 8 <label>s in tree order, each
+// cut to its first 256 code points, so a page of nested labels costs a
+// bounded read.
+const (
+	LookLabelsMost = 8
+	LookLabelChars = 256
+)
+
+// CutLabel is one label's text cut to LookLabelChars code points.
+func CutLabel(s string) string {
+	n := 0
+	for i := range s {
+		if n == LookLabelChars {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
+
 // PhraseHeld says words (a field's NameWords, with a space before and
 // after) hold a password phrase: one in Latin, Cyrillic or Greek letters
 // where a word starts, any other anywhere, since Chinese, Japanese, Thai,

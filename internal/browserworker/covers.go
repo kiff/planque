@@ -284,6 +284,7 @@ var labelable = map[string]bool{"input": true, "select": true, "textarea": true,
 // labelable element inside it.
 func labelTexts(root *domNode) map[int]string {
 	out := map[int]string{}
+	count := map[int]int{}
 	isLabelable := func(n *domNode) bool {
 		return n != nil && n.NodeType == 1 && labelable[n.LocalName] && !(n.LocalName == "input" && strings.EqualFold(n.attr("type"), "hidden"))
 	}
@@ -324,9 +325,14 @@ func labelTexts(root *domNode) map[int]string {
 			} else {
 				target = firstLabelable(l, isLabelable)
 			}
-			if isLabelable(target) {
-				out[target.BackendNodeID] += " " + textOf(l)
+			// A field is read by its first LookLabelsMost labels, each cut to
+			// LookLabelChars: nested labels all label one field, and their
+			// text, read whole, grows with the square of their number.
+			if !isLabelable(target) || count[target.BackendNodeID] >= browser.LookLabelsMost {
+				continue
 			}
+			count[target.BackendNodeID]++
+			out[target.BackendNodeID] += " " + textOf(l, browser.LookLabelChars)
 		}
 	}
 	scope(root)
@@ -346,17 +352,28 @@ func firstLabelable(n *domNode, isLabelable func(*domNode) bool) *domNode {
 	return nil
 }
 
-// textOf is the text inside n, in its own tree, as its textContent.
-func textOf(n *domNode) string {
+// textOf is the first most code points of the text inside n, in its own
+// tree, as its textContent; the walk stops there.
+func textOf(n *domNode, most int) string {
 	var b strings.Builder
-	var walk func(n *domNode)
-	walk = func(n *domNode) {
+	left := most
+	var walk func(n *domNode) bool
+	walk = func(n *domNode) bool {
 		if n.NodeType == 3 {
-			b.WriteString(n.NodeValue)
+			for _, r := range n.NodeValue {
+				if left == 0 {
+					return false
+				}
+				b.WriteRune(r)
+				left--
+			}
 		}
 		for _, c := range n.Children {
-			walk(c)
+			if !walk(c) {
+				return false
+			}
 		}
+		return left > 0
 	}
 	walk(n)
 	return b.String()

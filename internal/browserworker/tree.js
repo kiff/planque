@@ -220,8 +220,26 @@
   // languages don't put spaces between words and some join particles on.
   const SPACED = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u;
   const phraseHeld = (words, p) => (SPACED.test(p) ? (" " + words).includes(" " + p) : words.includes(p));
-  // The text of a field's <label>s.
-  const labelsOf = (el) => Array.from(el.labels || [], (l) => l.textContent || "").join(" ");
+  // The text of a field's first LABELS_MOST <label>s, each cut to LABEL_CHARS code points (vectors/page-look.json
+  // labels): nested labels all label one field, and their text, read whole, grows with the square of their number.
+  const LABELS_MOST = 8, LABEL_CHARS = 256;
+  function labelsOf(el) {
+    const out = [];
+    for (const l of el.labels || []) {
+      if (out.length === LABELS_MOST) break;
+      let text = "", n = 0;
+      const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t && n < LABEL_CHARS; t = walk.nextNode()) {
+        for (const c of t.nodeValue) {
+          if (n === LABEL_CHARS) break;
+          text += c;
+          n++;
+        }
+      }
+      out.push(text);
+    }
+    return out.join(" ");
+  }
   // A password by its text: its names and its labels.
   function passwordNamed(el) {
     const text = namesOf(el) + " " + labelsOf(el);
