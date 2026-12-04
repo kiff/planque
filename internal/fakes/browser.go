@@ -311,7 +311,12 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 		}
 	}
 	next := ""
-	switch s.page.URL + "#" + ref {
+	// The checkout with its session in its address acts as the checkout.
+	at := s.page.URL
+	if strings.HasPrefix(at, ShopCheckout+"?checkout_session_id=") {
+		at = ShopCheckout
+	}
+	switch at + "#" + ref {
 	case ShopItem + "#add":
 		next = ShopCart
 	case ShopCheckout + "#place", ShopCheckoutFR + "#cmd", ShopCheckoutFR + "#icon", ShopCheckoutFR + "#zb", ShopItemDE + "#kaufen", OtherSite + "#place":
