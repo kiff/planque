@@ -50,7 +50,7 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 		"support@kiff.dev", "security@kiff.dev", "Kiff Agents OÜ",
 		"KIFF-User/1 (+https://agent.example)", "User-agent: KIFF-User",
 		"Only that header says it", "a server error or doesn't answer", "no robots.txt allows every page",
-		"Before tafs opens an address there", "every address on your site it's asked to open",
+		"Before tafs opens an address there", "A site's service worker sends without it", "every address on your site it's asked to open",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
