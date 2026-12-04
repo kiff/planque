@@ -155,10 +155,12 @@ const shopPolicy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inl
 	"frame-src 'self' https://js.stripe.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // payPath says whether the deployed shop serves path: its home page, the
-// pay checkout and the pages after it, nothing else.
+// pay checkout and the pages after it, and its two refused pages, nothing
+// else.
 func payPath(path string) bool {
 	switch path {
-	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done":
+	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done",
+		"/refused", "/refused/empty":
 		return true
 	}
 	return false
@@ -201,6 +203,17 @@ func (s *Shop) handler() http.Handler {
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
 <p><a href=/pay>Buy two blue pens</a></p>`))
+	})
+	// Two pages a site refuses the browser with, as browser.RefusedOf reads
+	// them, so a live read of the refusal always has one to open: a 403
+	// (denied), and a 200 with nothing on it (empty). Neither echoes or
+	// frames anything.
+	mux.HandleFunc("/refused", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, page("Access denied", `<h1>Access denied</h1><p>This shop doesn't serve automated browsers.</p>`))
+	})
+	mux.HandleFunc("/refused/empty", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Test Pens", ""))
 	})
 	mux.HandleFunc("/item/pen", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Blue pen", signed(r)+`<h1>Blue pen</h1><p>1.25 EUR each. In stock.</p>

@@ -1,12 +1,14 @@
 package browserworker
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // The proxy remembers a refused host that serves only a challenge (a captcha
@@ -169,6 +171,30 @@ func TestTheWorkerReadsEachPageOfTheVector(t *testing.T) {
 		}
 		if got := s.refusedNow(page); got != c.Expect.Refused {
 			t.Errorf("%s: %q, want %q", c.Name, got, c.Expect.Refused)
+		}
+	}
+}
+
+// The fake shop's refused pages read as the refusals they stand for, in a
+// real browser: /refused as denied (a 403), /refused/empty as empty (a 200
+// with nothing on it), and its own pages as no refusal.
+func TestTheFakeShopsRefusedPagesReadAsRefused(t *testing.T) {
+	w := worker(t)
+	s := fakes.NewShop()
+	defer s.Close()
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	for path, want := range map[string]string{"/refused": browser.RefusedDenied, "/refused/empty": browser.RefusedEmpty, "/item/pen": ""} {
+		p, err := sess.Open(ctx, s.URL+path)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if p.Refused != want {
+			t.Errorf("%s: refused %q, want %q", path, p.Refused, want)
 		}
 	}
 }

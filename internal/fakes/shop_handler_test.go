@@ -61,7 +61,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 	_, h := NewShopHandler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/nowhere", "/pay/"} {
+	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/nowhere", "/pay/", "/refused/"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 			t.Errorf("GET %s: %d, want 404", path, res.StatusCode)
 		}
 	}
-	for _, path := range []string{"/", "/pay", "/pay/done", "/pay/failed"} {
+	for _, path := range []string{"/", "/pay", "/pay/done", "/pay/failed", "/refused/empty"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +79,29 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 		res.Body.Close()
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("GET %s: %d, want 200", path, res.StatusCode)
+		}
+	}
+}
+
+// The deployed shop's refused pages: a 403 that says so, and a 200 with no
+// text, field, control or link on it, under the shop's policy like every
+// other answer.
+func TestShopHandlerServesItsRefusedPages(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for path, want := range map[string]int{"/refused": http.StatusForbidden, "/refused/empty": http.StatusOK} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != want || res.Header.Get("Content-Security-Policy") != shopPolicy {
+			t.Errorf("GET %s: %d, policy %q", path, res.StatusCode, res.Header.Get("Content-Security-Policy"))
+		}
+		if path == "/refused/empty" && !strings.Contains(string(body), "<body></body>") {
+			t.Errorf("GET %s: the body isn't empty: %s", path, body)
 		}
 	}
 }
