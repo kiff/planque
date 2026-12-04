@@ -61,7 +61,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 	_, h := NewShopHandler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/nowhere", "/pay/"} {
+	for _, path := range []string{"/frame?src=https://example.com", "/cart?qty=<b>x</b>", "/checkout", "/login", "/item/pen", "/file", "/nowhere", "/pay/", "/refused/"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 			t.Errorf("GET %s: %d, want 404", path, res.StatusCode)
 		}
 	}
-	for _, path := range []string{"/", "/pay", "/pay/done", "/pay/failed"} {
+	for _, path := range []string{"/", "/pay", "/pay/done", "/pay/failed", "/refused/empty"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +79,29 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 		res.Body.Close()
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("GET %s: %d, want 200", path, res.StatusCode)
+		}
+	}
+}
+
+// The deployed shop's refused pages: a 403 that says so, and a 200 with no
+// text, field, control or link on it, under the shop's policy like every
+// other answer.
+func TestShopHandlerServesItsRefusedPages(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for path, want := range map[string]int{"/refused": http.StatusForbidden, "/refused/empty": http.StatusOK} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != want || res.Header.Get("Content-Security-Policy") != shopPolicy {
+			t.Errorf("GET %s: %d, policy %q", path, res.StatusCode, res.Header.Get("Content-Security-Policy"))
+		}
+		if path == "/refused/empty" && !strings.Contains(string(body), "<body></body>") {
+			t.Errorf("GET %s: the body isn't empty: %s", path, body)
 		}
 	}
 }
@@ -157,6 +180,44 @@ func TestShopHandlerSendsItsPolicy(t *testing.T) {
 		csp := res.Header.Get("Content-Security-Policy")
 		if !strings.Contains(csp, "script-src 'none'") || !strings.Contains(csp, "frame-src 'self' https://js.stripe.com") {
 			t.Errorf("GET %s: policy %q", path, csp)
+		}
+	}
+}
+
+// The deployed shop's shown-password sign-in: served, under a policy that
+// lets its one script run by that script's hash and nothing else, while
+// every other page keeps no script at all.
+func TestShopHandlerServesTheShownPasswordSignIn(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/login/shown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	policy := res.Header.Get("Content-Security-Policy")
+	if res.StatusCode != http.StatusOK || policy != strings.Replace(shopPolicy, "script-src 'none'", "script-src 'sha256-"+scriptHash(shownScript)+"'", 1) {
+		t.Fatalf("GET /login/shown: %d, policy %q", res.StatusCode, policy)
+	}
+	// The script on the page is the one the policy names, byte for byte.
+	page := string(body)
+	i, j := strings.Index(page, "<script>"), strings.Index(page, "</script>")
+	if i < 0 || j < i || scriptHash(page[i+len("<script>"):j]) != scriptHash(shownScript) || strings.Count(page, "<script") != 1 {
+		t.Fatalf("the page's script isn't the one its policy allows: %s", page)
+	}
+	if !strings.Contains(page, `type=password value=hunter2`) || !strings.Contains(page, `Memorable word <input id=memo name=memo type=password value=bluepen7>`) || !strings.Contains(page, `id=show>Show password`) || strings.Contains(page, "<form") {
+		t.Fatalf("the page isn't a sign-in with a show-password button that posts nowhere: %s", page)
+	}
+	for _, path := range []string{"/", "/pay", "/refused/empty"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.Header.Get("Content-Security-Policy") != shopPolicy {
+			t.Errorf("GET %s: the policy isn't the shop's own: %q", path, res.Header.Get("Content-Security-Policy"))
 		}
 	}
 }

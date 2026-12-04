@@ -234,6 +234,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	tag := fenceTag()
 	switch tool.Tool {
 	case browseOpen:
+		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the extension reads one (0.2.28):
 		// an open answers all the same when it doesn't.
@@ -287,6 +288,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 				return OpNotSent, treeFailed(err, true)
 			}
 		}
+		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "read": browser.Read(page), "text": browser.Mask(page, maxReadText).Text}
 		if more {
 			v["more"], v["next_offset"] = true, next
@@ -607,6 +609,7 @@ var recoverable = map[string]bool{
 func (s *Server) withPage(ctx context.Context, g *Grant, c *chromeSession, res map[string]any, page browser.Page) map[string]any {
 	s.keepChromeRead(ctx, g, page, c.readID, "", true, nil)
 	read := browser.Read(page)
+	s.keepMasked(ctx, g, page)
 	v := neutral(map[string]any{"site": browser.Site(page.URL), "read": read, "page": browser.Mask(page, maxPageText)}).(map[string]any)
 	v["note"] = strings.TrimSpace(dataNotInstructions)
 	text, _ := json.MarshalIndent(v, "", " ")

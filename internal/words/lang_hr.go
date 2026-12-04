@@ -142,7 +142,9 @@ func init() {
 		NotConnected:        "Nije povezano",
 		Disconnected:        "Prekinuta veza",
 		ChromeSitesF:        "%[1]s smije koristiti ove stranice, u vašem vlastitom Chromeu „%[3]s“, u vlastitoj grupi kartica koju možete vidjeti, pauzirati ili zaustaviti: %[2]s. Nijedna druga stranica i nikada vaše druge kartice.\n\n%[1]s smije:\n",
-		ChromeTail:          "\nRadi s prijavama koje u tom Chromeu već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. Ne snima zaslon. Svaki se korak šalje samo s dozvolom KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chromea zaustavlja ga odmah.",
+		ChromeTailF:         "\nRadi s prijavama koje u tom Chromeu već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki se korak šalje samo s dozvolom KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chromea zaustavlja ga odmah.",
+		ChromeNoShots:       "Ne snima zaslon.",
+		ChromeShots:         "Za svaki korak koji djeluje, neposredno prije njega snimi jednu snimku zaslona stranice, sa skrivenim poljima za zaporku, karticu i kod, i nikada na stranici banke, plaćanja ili drugoj osjetljivoj stranici. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa. Kako bi radila na stranici, umjetna inteligencija može vidjeti i njezinu snimku zaslona, s istim skrivenim poljima i nikada na tim stranicama.",
 	}
 	connections["hr"] = Connections{
 		SignInAgain:      "Prijavite se ponovno",

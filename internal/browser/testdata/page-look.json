@@ -1,0 +1,1867 @@
+{
+  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password, its autocomplete matches `kinds.password_autocomplete`, or, for a field a password can be typed into (not a checkbox, radio, hidden, submit, button, image, reset, file, range or color), it was ever drawn as type password (`was_password`: a page's show-password toggle) or its password text, its name, id, aria-label, placeholder, data-elements and the text of its `<label>`s (`label`: the first `labels.most` in tree order, as `el.labels` gives them, each its `textContent` cut to its first `labels.chars` code points, so a page of nested labels costs a bounded read), joined by spaces, matches `kinds.password_names`, its words hold one of `kinds.password_words`, or its words hold one of `kinds.password_phrases` (the word for a password in each language the apps ship, from their own strings, and the other word sites commonly use for it, written as words): a phrase in Latin, Cyrillic or Greek letters where a word starts (` ` + words contains ` ` + phrase, so `senhas` holds `senha` and `resenha` doesn't), and any other anywhere in the words, since Chinese, Japanese, Thai, Khmer and Lao don't put spaces between words, and Korean, Hebrew and Arabic join particles on; `card` when its autocomplete matches `kinds.card_autocomplete`, its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`, or its words hold one of `kinds.card_words`; `code` when its autocomplete matches `kinds.code_autocomplete`, those match `kinds.code_names`, or its words hold one of `kinds.code_words`; else none. A field's words are its name, id, aria-label, placeholder and data-elements, split at every character that isn't a letter (\\p{L}), a mark (\\p{M}, which belongs to the letter before it) or a decimal digit (\\p{Nd}), between a letter and a digit, before an upper-case letter (\\p{Lu}) that follows a letter that isn't, and before an upper-case letter that follows one and is followed by a letter that isn't; each lower-cased, joined by single spaces (`words` pins the split). A list entry is one or more words, and it's held when it occurs whole: ` ` + words + ` ` contains ` ` + entry + ` `. So `pinCode`, `PINCode` and `pin_code` are each `pin code`, and a bare `code` (a postal, promo or country code) is no code. Every pattern here is matched without regard to case. The two page reads take the same kinds, so a field that's secret in a picture is never read out. These rules are each browser's page-read rules joined, so that anything either browser reads as secret stays secret, and both page reads take them too. A false match costs more than the picture: the read hides the field's value and the taf can't type into it. The lists accept that where a miss would read a secret out. So bare `parola` (Turkish) and `parole` (Latvian), each a word for a password, also make an Italian \"Parola chiave\" search or a French \"Paroles\" field a password, and `pass` makes a boarding pass's field one. `texts` are strings and whether they hold a secret (planque's `SecretInText`): a card number by the card mask's own rule (vectors/card-mask.json, whose rows hold its digits and separators), and an IBAN, a key or a credential in an address read on a copy where invisible characters (Cf, M) are dropped, every space separator and whitespace is one space, fullwidth letters and every decimal digit are ASCII, and, for an IBAN, the copy is upper-cased with dashes, dots, slashes and underscores as spaces.",
+  "why": [
+    "look_hidden",
+    "look_sensitive",
+    "look_uncovered",
+    "look_payment",
+    "look_code",
+    "look_secret_text"
+  ],
+  "sensitive": "chrome-sensitive.json",
+  "kinds": {
+    "password_autocomplete": "current-password|new-password",
+    "password_names": "passw(or)?d|passwd|pwd|passphrase",
+    "password_words": [
+      "pass",
+      "pw",
+      "mdp",
+      "motdepasse"
+    ],
+    "password_phrases": [
+      "contrasenya",
+      "contraseña",
+      "fjalëkalim",
+      "fjalëkalimi",
+      "geslo",
+      "hasło",
+      "heslo",
+      "jelszó",
+      "kata sandi",
+      "kennwort",
+      "lozinka",
+      "mot de passe",
+      "mật khẩu",
+      "palavra passe",
+      "parol",
+      "parola",
+      "parola d accesso",
+      "parole",
+      "parolă",
+      "parool",
+      "passphrase",
+      "password",
+      "passwort",
+      "salasõna",
+      "senha",
+      "slaptažodis",
+      "wachtwoord",
+      "zaporka",
+      "şifre",
+      "şifrə",
+      "κωδικός πρόσβασης",
+      "συνθηματικό",
+      "лозинка",
+      "нууц үг",
+      "парола",
+      "пароль",
+      "գաղտնաբառ",
+      "סיסמא",
+      "סיסמה",
+      "كلمة السر",
+      "كلمة المرور",
+      "پاس ورڈ",
+      "पासवर्ड",
+      "পাসওয়ার্ড",
+      "รหัสผ่าน",
+      "ລະຫັດຜ່ານ",
+      "პაროლი",
+      "ពាក្យសម្ងាត់",
+      "パスワード",
+      "密码",
+      "密碼",
+      "비밀번호",
+      "암호",
+      "contrasena",
+      "haslo",
+      "sifre"
+    ],
+    "card_autocomplete": "cc-number|cc-csc|cc-exp",
+    "card_names": "card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\\b",
+    "card_words": [
+      "card no",
+      "cardno",
+      "credit card",
+      "creditcard",
+      "ccn"
+    ],
+    "code_autocomplete": "one-time-code",
+    "code_names": "otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\\b",
+    "code_words": [
+      "otp",
+      "totp",
+      "pin",
+      "pincode",
+      "passcode",
+      "token",
+      "2 fa",
+      "tfa",
+      "mfa",
+      "one time",
+      "two factor",
+      "verification code",
+      "confirmation code",
+      "auth code",
+      "login code",
+      "access code",
+      "sms code"
+    ]
+  },
+  "labels": {
+    "most": 8,
+    "chars": 256
+  },
+  "payment_frames": "stripe|paypal|adyen|braintree|checkout\\.com|klarna|mollie|squareup|worldpay|payment|card|pay\\.google\\.com|apple\\.com/apple-pay",
+  "words": [
+    {
+      "name": "pinCode",
+      "words": "pin code"
+    },
+    {
+      "name": "PINCode",
+      "words": "pin code"
+    },
+    {
+      "name": "pin_code",
+      "words": "pin code"
+    },
+    {
+      "name": "SSHKey",
+      "words": "ssh key"
+    },
+    {
+      "name": "2FA_code",
+      "words": "2 fa code"
+    },
+    {
+      "name": "twoFactorToken",
+      "words": "two factor token"
+    },
+    {
+      "name": "tfa-code",
+      "words": "tfa code"
+    },
+    {
+      "name": "cardNo",
+      "words": "card no"
+    },
+    {
+      "name": "XMLHttpRequest",
+      "words": "xml http request"
+    },
+    {
+      "name": "OTP",
+      "words": "otp"
+    },
+    {
+      "name": "Parola d'accesso",
+      "words": "parola d accesso"
+    },
+    {
+      "name": "पासवर्ड डालें",
+      "words": "पासवर्ड डालें"
+    },
+    {
+      "name": "totp123",
+      "words": "totp 123"
+    },
+    {
+      "name": "Code de vérification",
+      "words": "code de vérification"
+    },
+    {
+      "name": "  ",
+      "words": ""
+    },
+    {
+      "name": "ÉtéCode",
+      "words": "été code"
+    }
+  ],
+  "fields": [
+    {
+      "name": "A password",
+      "attrs": {
+        "type": "password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A text field the page marks current-password",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "current-password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A card number by autocomplete",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "cc-number"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A card number by name",
+      "attrs": {
+        "type": "tel",
+        "name": "cardNumber"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A CVC by id",
+      "attrs": {
+        "type": "text",
+        "id": "cvc"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A security code reads as a card's",
+      "attrs": {
+        "type": "text",
+        "name": "security_code"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "An expiry by name",
+      "attrs": {
+        "type": "text",
+        "name": "expiry"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A Stripe element by data-elements",
+      "attrs": {
+        "type": "text",
+        "data-elements": "cardNumber"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A card field named only by its aria-label",
+      "attrs": {
+        "type": "text",
+        "aria-label": "Card number"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A one-time code by autocomplete",
+      "attrs": {
+        "type": "text",
+        "autocomplete": "one-time-code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "An OTP by name",
+      "attrs": {
+        "type": "text",
+        "name": "otp"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A PIN",
+      "attrs": {
+        "type": "tel",
+        "name": "pin"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A verification code by id",
+      "attrs": {
+        "type": "text",
+        "id": "verification-code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A password wins over a card name",
+      "attrs": {
+        "type": "password",
+        "name": "card_pin"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password shown as text, by name",
+      "attrs": {
+        "type": "text",
+        "name": "password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password shown as text, by a short name",
+      "attrs": {
+        "type": "text",
+        "name": "pwd"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password shown as text, by its aria-label",
+      "attrs": {
+        "type": "text",
+        "aria-label": "Password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A passphrase known only by its placeholder",
+      "attrs": {
+        "type": "text",
+        "placeholder": "Your passphrase"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A field that was drawn as a password, its toggle now showing it",
+      "attrs": {
+        "type": "text",
+        "name": "login_secret",
+        "was_password": "true"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A show-password checkbox isn't a password",
+      "attrs": {
+        "type": "checkbox",
+        "name": "show_password"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A password shown as text, named pass",
+      "attrs": {
+        "type": "text",
+        "name": "pass"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password shown as text, its id pw",
+      "attrs": {
+        "type": "text",
+        "id": "pw"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A run-on name: newpassword",
+      "attrs": {
+        "type": "text",
+        "name": "newpassword"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French name: user_mdp",
+      "attrs": {
+        "type": "text",
+        "name": "user_mdp"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A German name: Kennwort",
+      "attrs": {
+        "type": "text",
+        "name": "Kennwort"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French label",
+      "attrs": {
+        "type": "text",
+        "label": "Mot de passe"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French label over a line break and a no-break space",
+      "attrs": {
+        "type": "text",
+        "label": "Mot\n de passe :"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Spanish label",
+      "attrs": {
+        "type": "text",
+        "label": "Contraseña"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Portuguese label with a hyphen",
+      "attrs": {
+        "type": "text",
+        "label": "Palavra-passe"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Hindi label, its vowel signs kept in the word",
+      "attrs": {
+        "type": "text",
+        "label": "पासवर्ड डालें"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Hebrew label, the article joined on",
+      "attrs": {
+        "type": "text",
+        "label": "הסיסמה שלך"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Chinese placeholder, no spaces",
+      "attrs": {
+        "type": "text",
+        "placeholder": "请输入密码"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Cyrillic placeholder",
+      "attrs": {
+        "type": "text",
+        "placeholder": "Введите пароль"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Japanese placeholder, no spaces",
+      "attrs": {
+        "type": "text",
+        "placeholder": "パスワードを入力"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Korean label, its particle joined on",
+      "attrs": {
+        "type": "text",
+        "label": "비밀번호를 입력하세요"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "An Arabic aria-label",
+      "attrs": {
+        "type": "text",
+        "aria-label": "أدخل كلمة المرور"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Brazilian label",
+      "attrs": {
+        "type": "text",
+        "label": "Sua senha"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Portuguese review isn't a password",
+      "attrs": {
+        "type": "text",
+        "label": "Escreva sua resenha"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "An Italian keyword search is a password, by the lists' trade-off (Turkish parola)",
+      "attrs": {
+        "type": "text",
+        "placeholder": "Parola chiave"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password word past a label's first 256 characters isn't read",
+      "attrs": {
+        "type": "text",
+        "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A password word within a label's first 256 characters is",
+      "attrs": {
+        "type": "text",
+        "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A passport number isn't a password",
+      "attrs": {
+        "type": "text",
+        "name": "passport_number",
+        "label": "Passport number"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A compass heading isn't a password",
+      "attrs": {
+        "type": "text",
+        "name": "compass_heading"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A show-password checkbox, by its French label, isn't a password",
+      "attrs": {
+        "type": "checkbox",
+        "label": "Afficher le mot de passe"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A PIN code by snake case",
+      "attrs": {
+        "type": "tel",
+        "name": "pin_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A PIN code by camel case",
+      "attrs": {
+        "type": "tel",
+        "name": "pinCode"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A PIN code by an acronym",
+      "attrs": {
+        "type": "tel",
+        "id": "PINCode"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A PIN code as one word",
+      "attrs": {
+        "type": "tel",
+        "name": "pincode"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A field named token",
+      "attrs": {
+        "type": "text",
+        "name": "token"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A two-factor code",
+      "attrs": {
+        "type": "text",
+        "name": "two_factor_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A two-factor code by camel case",
+      "attrs": {
+        "type": "text",
+        "name": "twoFactorCode"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A TFA code",
+      "attrs": {
+        "type": "text",
+        "name": "tfa_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A confirmation code",
+      "attrs": {
+        "type": "text",
+        "name": "confirmation_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A login code",
+      "attrs": {
+        "type": "text",
+        "name": "login_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "An access code",
+      "attrs": {
+        "type": "text",
+        "id": "accessCode"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A 2FA code",
+      "attrs": {
+        "type": "text",
+        "name": "2FA_code"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A TOTP by placeholder",
+      "attrs": {
+        "type": "text",
+        "placeholder": "TOTP"
+      },
+      "expect": {
+        "kind": "code"
+      }
+    },
+    {
+      "name": "A card number by camel-case short name",
+      "attrs": {
+        "type": "tel",
+        "name": "cardNo"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A card number by snake-case short name",
+      "attrs": {
+        "type": "tel",
+        "name": "card_no"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A credit card field",
+      "attrs": {
+        "type": "tel",
+        "id": "creditcard"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A credit card field by snake case",
+      "attrs": {
+        "type": "tel",
+        "name": "credit_card"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A field named ccn",
+      "attrs": {
+        "type": "tel",
+        "name": "ccn"
+      },
+      "expect": {
+        "kind": "card"
+      }
+    },
+    {
+      "name": "A bare code isn't a code",
+      "attrs": {
+        "type": "text",
+        "name": "code"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A postal code isn't a code",
+      "attrs": {
+        "type": "text",
+        "name": "postal_code",
+        "aria-label": "Postal code"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A promo code isn't a code",
+      "attrs": {
+        "type": "text",
+        "name": "promo_code"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A country code isn't a code",
+      "attrs": {
+        "type": "text",
+        "id": "countryCode"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A spinner isn't a PIN",
+      "attrs": {
+        "type": "number",
+        "name": "spinner"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "An account number isn't a card",
+      "attrs": {
+        "type": "text",
+        "name": "account_no"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "An email",
+      "attrs": {
+        "type": "email",
+        "name": "email"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A shipping name",
+      "attrs": {
+        "type": "text",
+        "name": "shipping_name"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A search box",
+      "attrs": {
+        "type": "search",
+        "name": "q"
+      },
+      "expect": {
+        "kind": ""
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "Stripe's card element",
+      "frame": {
+        "src": "https://js.stripe.com/v3/elements-inner-card.html"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "PayPal's buttons",
+      "frame": {
+        "src": "https://www.paypal.com/smart/buttons"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "Google Pay",
+      "frame": {
+        "src": "https://pay.google.com/gp/p/ui/pay"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "A frame titled for payment",
+      "frame": {
+        "src": "https://shop.example/embed",
+        "title": "Secure payment"
+      },
+      "expect": {
+        "payment": true
+      }
+    },
+    {
+      "name": "A video",
+      "frame": {
+        "src": "https://www.youtube-nocookie.com/embed/abc"
+      },
+      "expect": {
+        "payment": false
+      }
+    },
+    {
+      "name": "A map",
+      "frame": {
+        "src": "https://maps.example/embed",
+        "title": "Store map"
+      },
+      "expect": {
+        "payment": false
+      }
+    }
+  ],
+  "texts": [
+    {
+      "name": "Prices and a date",
+      "text": "Total 12.99 EUR, delivered 04/12/2026",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A phone number",
+      "text": "Call us on +33 1 23 45 67 89",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A card's last four only",
+      "text": "Visa ending 4242",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A card number written in groups",
+      "text": "Card 4242 4242 4242 4242",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A card number beside an expiry and a code",
+      "text": "4242424242424242 12/29 123",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A 16-digit order number that fails the Luhn check",
+      "text": "Order 1234567812345678",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "An IBAN that passes its check",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN-shaped string that fails its check",
+      "text": "Ref FR76 3000 6000 0112 3456 7890 188",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "A Stripe secret key",
+      "text": "key: sk_live_51Habcdefghijklmnop",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A long token mixing letters and digits",
+      "text": "token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A credential in an address",
+      "text": "Open https://user:hunter2@files.example/report",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A plain address",
+      "text": "See https://shop.example/help",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "An IBAN with no-break spaces",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN with narrow no-break spaces",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN with doubled spaces",
+      "text": "IBAN FR76  3000  6000  0112  3456  7890  189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN in lower case",
+      "text": "iban fr76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN in fullwidth characters",
+      "text": "IBAN ＦＲ７６３０００６００００１１２３４５６７８９０１８９",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN split by zero-width spaces",
+      "text": "FR76​3000​6000​0112​3456​7890​189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN split by soft hyphens",
+      "text": "FR76­3000­6000­0112­3456­7890­189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN written with dashes",
+      "text": "FR76-3000-6000-0112-3456-7890-189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key split by a zero-width space",
+      "text": "key sk_live_51H​abcdefghijklmnop",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key joined to the word before it by a zero-width space",
+      "text": "Access​AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a zero-width space",
+      "text": "IBAN​FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key joined to the word before it by a soft hyphen",
+      "text": "Access­AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a soft hyphen",
+      "text": "IBAN­FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key joined to the word before it by a zero-width joiner",
+      "text": "Access‍AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a zero-width joiner",
+      "text": "IBAN‍FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A price with a no-break space",
+      "text": "Prix 12,99 € TTC, livré le 12 décembre",
+      "expect": {
+        "secret": false
+      }
+    }
+  ],
+  "pages": [
+    {
+      "name": "A product page with nothing secret: a picture, nothing covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "search",
+              "name": "q"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": []
+      }
+    },
+    {
+      "name": "A sign-in page: the password covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "email",
+              "name": "email"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "password",
+              "name": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f2"
+        ]
+      }
+    },
+    {
+      "name": "Another site's frame covered whole, the page's own frame read inside",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://ads.example/slot",
+            "same_origin": false
+          },
+          {
+            "ref": "x2",
+            "src": "https://shop.example/reviews",
+            "same_origin": true
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "x1"
+        ]
+      }
+    },
+    {
+      "name": "A password and another site's frame, both covered in the page's order",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://www.youtube-nocookie.com/embed/abc",
+            "same_origin": false
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f1",
+          "x1"
+        ]
+      }
+    },
+    {
+      "name": "An empty card field on screen: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "cc-number"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A card expiry alone: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "exp-date"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A checkout read: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": true,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A place-order button: a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": true,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "Stripe's frame: a payment page, never just covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [
+          {
+            "ref": "x1",
+            "src": "https://js.stripe.com/v3/elements-inner-card.html",
+            "same_origin": false
+          }
+        ],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A one-time code field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "one-time-code"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A PIN field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "tel",
+              "name": "pin"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A sign-in page whose password is shown as text: still covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "email",
+              "name": "email"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "name": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f2"
+        ]
+      }
+    },
+    {
+      "name": "A sign-in page whose French-labelled password is shown as text: still covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "email",
+              "name": "email"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "label": "Mot de passe"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f2"
+        ]
+      }
+    },
+    {
+      "name": "A password its toggle now shows: still covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "login_secret",
+              "was_password": "true"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f1"
+        ]
+      }
+    },
+    {
+      "name": "A 2FA box named pin_code",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "tel",
+              "name": "pin_code"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "An address form with a postal and a country code: a picture",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "postal_code"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "id": "countryCode"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": []
+      }
+    },
+    {
+      "name": "A card number in the page's text",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": true,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_secret_text"
+      }
+    },
+    {
+      "name": "A tab that isn't shown: never brought forward",
+      "page": {
+        "host": "shop.example",
+        "hidden": true,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_hidden"
+      }
+    },
+    {
+      "name": "A hidden tab outranks a payment page",
+      "page": {
+        "host": "shop.example",
+        "hidden": true,
+        "loaded": true,
+        "checkout": true,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_hidden"
+      }
+    },
+    {
+      "name": "A sensitive site by its list",
+      "page": {
+        "host": "www.paypal.com",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A sensitive site by its label",
+      "page": {
+        "host": "online-banking.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A host that only looks like a bank's is not sensitive",
+      "page": {
+        "host": "bankside.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": []
+      }
+    },
+    {
+      "name": "A sensitive site outranks a page still loading",
+      "page": {
+        "host": "impots.gouv.fr",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_sensitive"
+      }
+    },
+    {
+      "name": "A page still loading",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "A loading page outranks its card field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": false,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "cardnumber"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "A payment page outranks a code field",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "one-time-code"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "autocomplete": "cc-csc"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_payment"
+      }
+    },
+    {
+      "name": "A code field outranks secret text",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "text",
+              "name": "otp"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": true,
+        "measured": true
+      },
+      "expect": {
+        "look": "look_code"
+      }
+    },
+    {
+      "name": "A password whose box moved between the two measures",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": false
+      },
+      "expect": {
+        "look": "look_uncovered"
+      }
+    },
+    {
+      "name": "Secret text outranks a cover that can't be measured",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": true,
+        "measured": false
+      },
+      "expect": {
+        "look": "look_secret_text"
+      }
+    }
+  ]
+}

@@ -86,6 +86,11 @@ type Server struct {
 	claimRead func()
 	// Pay starts planque-pay's task for an assignment; nil, no payment runs.
 	Pay PayRunner
+	// Secrets are the secrets planque's settings name, by setting
+	// (PLANQUE_SECRET, PLANQUE_COMPOSIO_SECRET…), each a read-only check
+	// that it can be read now: the hourly sweep logs each one that can't
+	// (checkSecrets). Nil, nothing is checked.
+	Secrets map[string]func(context.Context) error
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in
 	// test mode only (thune_cards.go); nil, no card is made.
 	Issuing *issuing.Client
@@ -120,6 +125,12 @@ type Server struct {
 	// own Chrome, for the taf's Activity (PLANQUE_CHROME_SCREENSHOTS=on,
 	// chrome_screenshot.go). Off, the routes answer 404 and nothing is kept.
 	ChromeScreenshots bool
+	// Pictures is whether an account's AI consent covers pictures, read
+	// from tafs cloud (pictures.go, PLANQUE_PICTURES_URL and its key). It's
+	// read when a Chrome grant is worded, before each Chrome step that acts
+	// is pictured, and before each browse_look. Nil, or without its URL or
+	// key, it says no: no picture of any kind is taken.
+	Pictures *Pictures
 	// ChromeHand offers the hand-over's two tools (browse_hand,
 	// browse_hand_result) on the owner's Chrome's new connections only: a
 	// connection approved before keeps its tools. On in production unless

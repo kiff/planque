@@ -43,6 +43,10 @@ func (s *Server) lookRefusal(ctx context.Context, g *Grant) (string, string) {
 		return CodeLookOff, "pictures of pages aren't offered now: read the page with browse_read"
 	case g.Request.Browser == nil || !g.Request.Browser.Look:
 		return CodeLookNotConsented, "this connection wasn't approved with pictures of pages: read the page with browse_read"
+	case !s.Pictures.Yes(ctx, g.Tenant):
+		// Read from tafs for the grant's own account, at each look: a yes
+		// withdrawn after approval stops the next picture.
+		return CodeLookNotConsented, "the account's AI consent doesn't cover pictures now: read the page with browse_read"
 	}
 	if _, n := s.workerState(ctx); n < browser.PictureContract {
 		return browser.CodeBrowserDown, "the hosted browser doesn't take pictures yet: it needs its next roll"

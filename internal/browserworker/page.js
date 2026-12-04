@@ -23,13 +23,104 @@
     (el.querySelector && el.querySelector('img[alt]') && el.querySelector('img[alt]').alt) ||
     (el.tagName === 'INPUT' ? el.value && ['submit', 'button', 'image'].includes(el.type) && el.value : el.textContent) ||
     el.getAttribute('name') || '');
+  // A field's kind by its names and words, the same in both browsers
+  // (vectors/page-look.json, kinds): a password by its names, or because it
+  // was ever one (data-planque-was-password, session.go); a card or a code
+  // by whole words of its name, id, aria-label, placeholder and
+  // data-elements, split at anything but a letter or a digit, between a
+  // letter and a digit, before an upper-case letter after a lower-case one,
+  // and before the last of an acronym's capitals when a lower-case letter
+  // follows (pinCode, PINCode and pin_code are all "pin code").
+  const PASSWORD_NAMES = /passw(or)?d|passwd|pwd|passphrase/i;
+  const PASSWORD_WORDS = ["pass", "pw", "mdp", "motdepasse"];
+  // The word for a password in the apps' languages, from their own strings.
+  const PASSWORD_PHRASES = [
+    "contrasenya", "contraseña", "fjalëkalim", "fjalëkalimi", "geslo", "hasło", "heslo", "jelszó", "kata sandi",
+    "kennwort", "lozinka", "mot de passe", "mật khẩu", "palavra passe", "parol", "parola", "parola d accesso",
+    "parole", "parolă", "parool", "passphrase", "password", "passwort", "salasõna", "senha", "slaptažodis",
+    "wachtwoord", "zaporka", "şifre", "şifrə", "κωδικός πρόσβασης", "συνθηματικό", "лозинка", "нууц үг", "парола",
+    "пароль", "գաղտնաբառ", "סיסמא", "סיסמה", "كلمة السر", "كلمة المرور", "پاس ورڈ", "पासवर्ड", "পাসওয়ার্ড",
+    "รหัสผ่าน", "ລະຫັດຜ່ານ", "პაროლი", "ពាក្យសម្ងាត់", "パスワード", "密码", "密碼", "비밀번호", "암호", "contrasena", "haslo",
+    "sifre"];
+  const CARD_NAMES = /card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b/i;
+  const CODE_NAMES = /otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b/i;
+  const CARD_WORDS = ["card no", "cardno", "credit card", "creditcard", "ccn"];
+  const CODE_WORDS = ["otp", "totp", "pin", "pincode", "passcode", "token", "2 fa", "tfa", "mfa", "one time", "two factor",
+    "verification code", "confirmation code", "auth code", "login code", "access code", "sms code"];
+  const LETTER = /[\p{L}\p{M}]/u, DIGIT = /\p{Nd}/u, UPPER = /\p{Lu}/u;
+  const classOf = (c) => (LETTER.test(c) ? 1 : DIGIT.test(c) ? 2 : 0);
+  function nameWords(s) {
+    const cs = Array.from(String(s || ""));
+    const words = [];
+    let cur = "";
+    let prev = "";
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i], k = classOf(c);
+      if (!k) {
+        if (cur) words.push(cur.toLowerCase());
+        cur = "";
+        continue;
+      }
+      if (cur) {
+        const pk = classOf(prev);
+        const next = cs[i + 1] || "";
+        if (pk !== k || (k === 1 && UPPER.test(c) && (!UPPER.test(prev) || (classOf(next) === 1 && !UPPER.test(next))))) {
+          words.push(cur.toLowerCase());
+          cur = "";
+        }
+      }
+      cur += c;
+      prev = c;
+    }
+    if (cur) words.push(cur.toLowerCase());
+    return words.join(" ");
+  }
+  const namesOf = (el) => ["name", "id", "aria-label", "placeholder", "data-elements"].map((a) => el.getAttribute(a) || "").join(" ");
+  const hasWords = (words, list) => list.some((w) => (" " + words + " ").includes(" " + w + " "));
+  // A phrase in Latin, Cyrillic or Greek letters holds where a word starts; any other anywhere in the words, since some
+  // languages don't put spaces between words and some join particles on.
+  const SPACED = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u;
+  const phraseHeld = (words, p) => (SPACED.test(p) ? (" " + words).includes(" " + p) : words.includes(p));
+  // The text of a field's first LABELS_MOST <label>s, each cut to LABEL_CHARS code points (vectors/page-look.json
+  // labels): nested labels all label one field, and their text, read whole, grows with the square of their number.
+  const LABELS_MOST = 8, LABEL_CHARS = 256;
+  function labelsOf(el) {
+    const out = [];
+    for (const l of el.labels || []) {
+      if (out.length === LABELS_MOST) break;
+      let text = "", n = 0;
+      const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t && n < LABEL_CHARS; t = walk.nextNode()) {
+        for (const c of t.nodeValue) {
+          if (n === LABEL_CHARS) break;
+          text += c;
+          n++;
+        }
+      }
+      out.push(text);
+    }
+    return out.join(" ");
+  }
+  // A password by its text: its names and its labels.
+  function passwordNamed(el) {
+    const text = namesOf(el) + " " + labelsOf(el);
+    const words = nameWords(text);
+    return PASSWORD_NAMES.test(text) || hasWords(words, PASSWORD_WORDS) || PASSWORD_PHRASES.some((p) => phraseHeld(words, p));
+  }
+  // A field a password could be typed into: not a box to tick, a choice or a button.
+  const typable = (type) => !["checkbox", "radio", "hidden", "submit", "button", "image", "reset", "file", "range", "color"].includes(type);
   const kindOf = el => {
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
     const t = (el.type || 'text').toLowerCase();
-    const nm = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('data-elements') || '')).toLowerCase();
-    if (t === 'password') return 'password';
-    if (/cc-number|cc-csc|cc-exp/.test(ac) || /card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|cc[-_]?num|pan\b/.test(nm)) return 'card';
-    if (ac === 'one-time-code' || /\botp\b|one.?time|verification.?code|\btotp\b|\b2fa\b|\bmfa\b|sms.?code|auth.?code/.test(nm)) return 'code';
+    const names = namesOf(el);
+    const words = nameWords(names);
+    if (t === 'password' || /current-password|new-password/.test(ac) ||
+      (typable(t) && (el.hasAttribute('data-planque-was-password') || passwordNamed(el)))) return 'password';
+    // The card and code names are the vector's (kinds.card_names,
+    // kinds.code_names), over the name, id, aria-label and data-elements.
+    const named = ['name', 'id', 'aria-label', 'data-elements'].map(a => el.getAttribute(a) || '').join(' ');
+    if (/cc-number|cc-csc|cc-exp/.test(ac) || CARD_NAMES.test(named) || hasWords(words, CARD_WORDS)) return 'card';
+    if (ac === 'one-time-code' || CODE_NAMES.test(named) || hasWords(words, CODE_WORDS)) return 'code';
     if (el.tagName === 'SELECT') return 'select';
     if (el.tagName === 'TEXTAREA') return 'textarea';
     if (['checkbox', 'radio', 'email', 'tel', 'number', 'search', 'url', 'date'].includes(t)) return t;

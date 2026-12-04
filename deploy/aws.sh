@@ -43,6 +43,11 @@
 # PLANQUE_KIFF_EVENT_SECRET names the Secrets Manager secret they're signed
 # with: both or neither, and the function may read that one secret only.
 # Without them, no event goes to KIFF.
+# PLANQUE_PICTURES_URL is tafs cloud's fixed HTTPS read of an account's
+# picture yes, and PLANQUE_PICTURES_KEY names the Secrets Manager secret
+# holding {key}, the read-only key for that one route (or PLANQUE_SECRET's
+# pictures_key): both or neither, and the function may read that one secret
+# only. Without them no account has the yes, so no picture is taken.
 # PLANQUE_SECRET names planque's one secret, a JSON of composio_api_key,
 # door_secret, kiff_event_secret, proof_state_token and apps ({id: {client_id,
 # client_secret}}),
@@ -105,8 +110,9 @@
 # FAKEVENDOR=1 deploys the fake vendor (an MCP server behind its own OAuth,
 # which consents on its own) for the live check and kiff/agents' nightly
 # test, named $PLANQUE_NAME-fakevendor; FAKEVENDOR_TOKEN guards /fake/calls.
-# FAKEVENDOR_DESK_KEY, the desk's and billing's key, is kept from the
-# function when not given.
+# FAKEVENDOR_TOKEN, FAKEVENDOR_REDIRECTS and FAKEVENDOR_DESK_KEY, the desk's
+# and billing's key, are kept from the function when not given; a first
+# deploy needs the token.
 # Its state is in its own table of that name, so any instance answers.
 # FAKEVENDOR_REDIRECTS (default https://planque.kiff.dev/oauth/callback) is
 # the only redirect a client may register: it consents on its own.
@@ -121,7 +127,8 @@
 # platform's own Issuing; then "Place order" charges through Stripe's test
 # helpers. The secret is
 # given by name or ARN, never its value, and the shop's role may read that
-# one secret alone. Set again on every deploy, or the charge goes off.
+# one secret alone. Both are kept from the function when neither is given;
+# set both to "off" to turn the charge off.
 set -euo pipefail
 
 REGION=${AWS_REGION:-eu-west-1}
@@ -219,8 +226,13 @@ role() {
       echo "PLANQUE_KIFF_EVENT_URL and PLANQUE_KIFF_EVENT_SECRET go together: set both, or neither" >&2
       return 1
     fi
+    # So do tafs cloud's picture read and its key.
+    if [[ -n "${PLANQUE_PICTURES_URL:-}" && -z "${PLANQUE_PICTURES_KEY:-}" && -z "${PLANQUE_SECRET:-}" ]] || [[ -z "${PLANQUE_PICTURES_URL:-}" && -n "${PLANQUE_PICTURES_KEY:-}" ]]; then
+      echo "PLANQUE_PICTURES_URL and PLANQUE_PICTURES_KEY go together: set both, or neither" >&2
+      return 1
+    fi
     local secret_reference
-    for secret_reference in "${PLANQUE_COMPOSIO_SECRET:-}" "${PLANQUE_DOOR_SECRET:-}" "${PLANQUE_KIFF_EVENT_SECRET:-}" "${PLANQUE_SECRET:-}"; do
+    for secret_reference in "${PLANQUE_COMPOSIO_SECRET:-}" "${PLANQUE_DOOR_SECRET:-}" "${PLANQUE_KIFF_EVENT_SECRET:-}" "${PLANQUE_PICTURES_KEY:-}" "${PLANQUE_SECRET:-}"; do
       [[ -z "$secret_reference" ]] && continue
       local connector_secret
       connector_secret=$(aws secretsmanager describe-secret --secret-id "$secret_reference" --query ARN)
@@ -625,7 +637,7 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
     # setting the code reads is named here.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"PLANQUE_BASE_URL": os.environ.get("PLANQUE_PUBLIC_URL") or sys.argv[1], "PLANQUE_TABLE": sys.argv[2], "PLANQUE_KMS_KEY": sys.argv[3], "PLANQUE_SERVER_APPS_FILE": "/var/task/server-apps.json", "PLANQUE_CATALOG_FILE": "/var/task/catalog.json", "PLANQUE_APPS_FILE": "/var/task/apps.json", "PLANQUE_CHROME_BUILDS_FILE": "/var/task/chrome-builds.txt", "PLANQUE_APP_SECRET_PREFIX": "planque/apps/"}
-for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH"):
+for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH"):
     if os.environ.get(k): v[k]=os.environ[k]
 now=json.load(sys.stdin) or {}
 for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH"):
@@ -675,7 +687,12 @@ schedule() {
 # rerun without one never turns a connector, a receiver or its secret off,
 # nor moves planque's public address (PLANQUE_PUBLIC_URL, kept from
 # PLANQUE_BASE_URL). Set one to "off" to turn it off. The role's grants
-# follow, since they're read from the same variables.
+# follow, since they're read from the same variables. The test shop and the
+# fake vendor keep theirs the same way: the shop's charge
+# (FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS, kept together only
+# when neither is given; both "off" stops it) and the vendor's
+# FAKEVENDOR_TOKEN and FAKEVENDOR_REDIRECTS, so FAKESHOP=1 or FAKEVENDOR=1
+# alone redeploys either one as it is.
 kept_settings() {
   # A function that isn't there yet keeps nothing. One that is, but whose
   # settings can't be read, stops the run before anything is written: read
@@ -695,19 +712,48 @@ kept_settings() {
   exports=$(printf '%s' "$now" | python3 -c '
 import json,os,shlex,sys
 now=json.loads(sys.stdin.read() or "{}") or {}
-kept={n: now.get(n) for n in ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET")}
-kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
+names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN","FAKEVENDOR_REDIRECTS")}.get(sys.argv[1],
+    ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET"))
+kept={n: now.get(n) for n in names}
+if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
+# The shop'"'"'s secret and accounts are one setting: either given, neither is kept.
+if sys.argv[1]=="shop" and any(os.environ.get(n) for n in names): kept={n: None for n in names}
 for n,v in kept.items():
     given=os.environ.get(n)
     if given=="off": print("unset %s" % n)
     elif not given and v: print("export %s=%s" % (n, shlex.quote(v)))
-') || { echo "the function's settings couldn't be parsed; nothing was changed" >&2; exit 1; }
+' "$FAKE") || { echo "the function's settings couldn't be parsed; nothing was changed" >&2; exit 1; }
   eval "$exports"
+  if [[ "$FAKE" == vendor && -z "${FAKEVENDOR_TOKEN:-}" ]]; then
+    # Refused before anything changes: without it /fake/calls is unguarded.
+    echo "FAKEVENDOR_TOKEN is needed: the function has none to keep; nothing was changed" >&2; exit 2
+  fi
+}
+
+# Every secret planque's settings name, kept or given, must be there: each
+# one that isn't is named, by its setting, before anything is written. One
+# whose check fails for another reason (throttled, denied) stops the run too.
+# The hourly sweep checks the same secrets while the function runs.
+check_secrets() {
+  local name reference out missing=""
+  for name in PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY; do
+    reference=${!name:-}
+    [[ -z "$reference" ]] && continue
+    if ! out=$(aws secretsmanager describe-secret --secret-id "$reference" --query ARN 2>&1); then
+      if [[ "$out" == *ResourceNotFoundException* ]]; then missing="$missing $name"
+      else echo "$name's secret couldn't be checked; nothing was changed" >&2; exit 1; fi
+    fi
+  done
+  if [[ -n "$missing" ]]; then
+    echo "these settings name a secret that isn't there:$missing. Set each to \"off\" to drop it, or name one that is; nothing was changed" >&2
+    exit 1
+  fi
 }
 
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
-  if [[ -z "$FAKE" ]]; then kept_settings; fi
+  if [[ -z "$FAKE" || "$FAKE" == shop || "$FAKE" == vendor ]]; then kept_settings; fi
+  if [[ -z "$FAKE" ]]; then check_secrets; fi
   if [[ -z "$FAKE" ]]; then table; kmskey; fi
   if [[ "$RELAY" == on ]]; then stepkey; wsapi; fi
   if [[ "$FAKE" == vendor ]]; then table; fi

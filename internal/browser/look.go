@@ -3,6 +3,8 @@ package browser
 import (
 	"bytes"
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -13,14 +15,17 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // A picture of a page for the model (browse_look): the viewport, with every
-// password, card and code field and every cross-site frame covered by an
-// opaque box painted onto the image after the capture, never in the page. No
-// picture is taken when the covers can't be trusted, of a page that takes a
-// payment, of a page with a one-time-code field, or of a page whose text
-// holds a secret a cover can't catch. The same covers serve any picture of a
+// password field and every cross-site frame covered by an opaque box painted
+// onto the image after the capture, never in the page. No picture is taken
+// (LookWhy, in tafs' vectors/page-look.json order) of a tab that isn't shown,
+// of a sensitive site, when the covers can't be trusted, of a page that takes
+// a payment or shows a card field, of a page with a one-time-code field, or
+// of a page whose text holds a secret a cover can't catch. The same covers serve any picture of a
 // run that leaves the worker.
 const (
 	// LookUncovered: the covers couldn't be trusted (the page was loading, a
@@ -34,15 +39,57 @@ const (
 	// LookSecretText: the page's text holds a full card number, an IBAN, a key
 	// or a credential in a link, which pixels can't be masked of.
 	LookSecretText = "look_secret_text"
+	// LookHidden: the tab isn't shown; it's never brought forward for one.
+	LookHidden = "look_hidden"
+	// LookSensitive: the page is on a sensitive site (chrome-sensitive.json),
+	// whatever the grant allows.
+	LookSensitive = "look_sensitive"
 )
 
 // LookReason says why is one of the reasons a picture isn't taken.
 func LookReason(why string) bool {
 	switch why {
-	case LookUncovered, LookPayment, LookCode, LookSecretText:
+	case LookUncovered, LookPayment, LookCode, LookSecretText, LookHidden, LookSensitive:
 		return true
 	}
 	return false
+}
+
+// LookFacts are what decides whether a page may be pictured, as both
+// browsers read them (tafs' vectors/page-look.json). The zero value is a page
+// that may be.
+type LookFacts struct {
+	Hidden    bool // the tab isn't shown
+	Sensitive bool // SensitiveHost of the page's address
+	Loading   bool // the page hasn't finished loading
+	// Payment: a checkout, a control that pays or places an order, a frame
+	// PaymentFrameOf matches, or any drawn card field, filled or empty.
+	Payment    bool
+	Code       bool // a drawn code field
+	SecretText bool // SecretInText of what the page shows, read unmasked
+	Unmeasured bool // a cover couldn't be measured, or moved between the two measures
+}
+
+// LookWhy is why no picture is taken, the first that holds in the vector's
+// order, or "" when one may be.
+func LookWhy(f LookFacts) string {
+	switch {
+	case f.Hidden:
+		return LookHidden
+	case f.Sensitive:
+		return LookSensitive
+	case f.Loading:
+		return LookUncovered
+	case f.Payment:
+		return LookPayment
+	case f.Code:
+		return LookCode
+	case f.SecretText:
+		return LookSecretText
+	case f.Unmeasured:
+		return LookUncovered
+	}
+	return ""
 }
 
 // Box is a rectangle on the viewport, in CSS pixels.
@@ -87,31 +134,222 @@ func SameBoxes(a, b []Box) bool {
 	return true
 }
 
-// SecretKind is a field's kind when it holds a secret ("password", "card" or
-// "code"), read as the worker's page read reads it (page.js kindOf), or "".
-func SecretKind(typ, autocomplete, name, id, dataElements string) string {
-	ac := strings.ToLower(autocomplete)
-	t := strings.ToLower(typ)
-	if t == "" {
-		t = "text"
+// SecretKind is a field's kind for sight ("password", "card" or "code"), or
+// "": both browsers' page-read rules joined (tafs' vectors/page-look.json),
+// so anything either reads as secret stays secret. A password is covered on a
+// picture; a drawn card or code field means no picture at all. wasPassword
+// says the field was ever drawn as type password (a page's show-password
+// toggle; the worker marks it data-planque-was-password). label is the text
+// of the field's <label>s, which only a password is read by.
+func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElements, label string, wasPassword bool) string {
+	ac := autocomplete
+	nm := name + " " + id + " " + ariaLabel + " " + dataElements
+	names := name + " " + id + " " + ariaLabel + " " + placeholder + " " + dataElements
+	words := " " + NameWords(names) + " "
+	held := func(words string, list []string) bool {
+		for _, w := range list {
+			if strings.Contains(words, " "+w+" ") {
+				return true
+			}
+		}
+		return false
 	}
-	nm := strings.ToLower(name + " " + id + " " + dataElements)
+	pw := names + " " + label
+	pwWords := " " + NameWords(pw) + " "
+	passwordNamed := func() bool {
+		if lookPasswordNames.MatchString(pw) || held(pwWords, LookPasswordWords) {
+			return true
+		}
+		for _, p := range LookPasswordPhrases {
+			if PhraseHeld(pwWords, p) {
+				return true
+			}
+		}
+		return false
+	}
+	t := strings.ToLower(typ)
 	switch {
-	case t == "password":
+	case t == "password" || lookPasswordAC.MatchString(ac) || (!lookNotTypable[t] && (wasPassword || passwordNamed())):
 		return "password"
-	case cardAC.MatchString(ac) || cardName.MatchString(nm):
+	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm) || held(words, LookCardWords):
 		return "card"
-	case ac == "one-time-code" || codeName.MatchString(nm):
+	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm) || held(words, LookCodeWords):
 		return "code"
 	}
 	return ""
 }
 
-var (
-	cardAC   = regexp.MustCompile(`cc-number|cc-csc|cc-exp`)
-	cardName = regexp.MustCompile(`card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|cc[-_]?num|pan\b`)
-	codeName = regexp.MustCompile(`\botp\b|one.?time|verification.?code|\btotp\b|\b2fa\b|\bmfa\b|sms.?code|auth.?code`)
+// lookNotTypable are the input types no password is typed into: a box to
+// tick, a choice or a button.
+var lookNotTypable = map[string]bool{"checkbox": true, "radio": true, "hidden": true, "submit": true, "button": true, "image": true, "reset": true, "file": true, "range": true, "color": true}
+
+// NameWords is a field's names as words (vectors/page-look.json, words):
+// split at every character that isn't a letter, a mark (which belongs to the
+// letter before it) or a decimal digit, between a letter and a digit, before
+// an upper-case letter after one that isn't,
+// and before an upper-case letter after one when a letter that isn't
+// follows; lower-cased, joined by single spaces. pinCode, PINCode and
+// pin_code are each "pin code".
+func NameWords(s string) string {
+	class := func(r rune) int {
+		switch {
+		case unicode.IsLetter(r) || unicode.Is(unicode.M, r):
+			return 1
+		case unicode.Is(unicode.Nd, r):
+			return 2
+		}
+		return 0
+	}
+	rs := []rune(s)
+	var words []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for i, r := range rs {
+		k := class(r)
+		if k == 0 {
+			flush()
+			continue
+		}
+		if len(cur) > 0 {
+			p := cur[len(cur)-1]
+			nextLower := i+1 < len(rs) && class(rs[i+1]) == 1 && !unicode.IsUpper(rs[i+1])
+			if class(p) != k || (k == 1 && unicode.IsUpper(r) && (!unicode.IsUpper(p) || nextLower)) {
+				flush()
+			}
+		}
+		cur = append(cur, r)
+	}
+	flush()
+	return strings.Join(words, " ")
+}
+
+// LookLabelsMost and LookLabelChars bound the label text a field is read by
+// (vectors/page-look.json labels): its first 8 <label>s in tree order, each
+// cut to its first 256 code points, so a page of nested labels costs a
+// bounded read.
+const (
+	LookLabelsMost = 8
+	LookLabelChars = 256
 )
+
+// CutLabel is one label's text cut to LookLabelChars code points.
+func CutLabel(s string) string {
+	n := 0
+	for i := range s {
+		if n == LookLabelChars {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
+
+// PhraseHeld says words (a field's NameWords, with a space before and
+// after) hold a password phrase: one in Latin, Cyrillic or Greek letters
+// where a word starts, any other anywhere, since Chinese, Japanese, Thai,
+// Khmer and Lao don't put spaces between words, and Korean, Hebrew and Arabic
+// join particles on.
+func PhraseHeld(words, phrase string) bool {
+	r, _ := utf8.DecodeRuneInString(phrase)
+	if unicode.In(r, unicode.Latin, unicode.Cyrillic, unicode.Greek) {
+		return strings.Contains(words, " "+phrase)
+	}
+	return strings.Contains(words, phrase)
+}
+
+// LookPasswordWords and LookPasswordPhrases are the vector's password lists:
+// whole words, and the word for a password in the apps' languages, from their
+// own strings.
+var (
+	LookPasswordWords   = []string{"pass", "pw", "mdp", "motdepasse"}
+	LookPasswordPhrases = []string{
+		"contrasenya", "contraseña", "fjalëkalim", "fjalëkalimi", "geslo", "hasło", "heslo", "jelszó", "kata sandi", "kennwort",
+		"lozinka", "mot de passe", "mật khẩu", "palavra passe", "parol", "parola", "parola d accesso", "parole", "parolă", "parool",
+		"passphrase", "password", "passwort", "salasõna", "senha", "slaptažodis", "wachtwoord", "zaporka", "şifre", "şifrə",
+		"κωδικός πρόσβασης", "συνθηματικό", "лозинка", "нууц үг", "парола", "пароль", "գաղտնաբառ", "סיסמא", "סיסמה", "كلمة السر",
+		"كلمة المرور", "پاس ورڈ", "पासवर्ड", "পাসওয়ার্ড", "รหัสผ่าน", "ລະຫັດຜ່ານ", "პაროლი", "ពាក្យសម្ងាត់", "パスワード", "密码", "密碼",
+		"비밀번호", "암호", "contrasena", "haslo", "sifre",
+	}
+)
+
+// LookCardWords and LookCodeWords are the vector's word lists, entry for
+// entry (its test holds them equal): a field whose words hold one is a card
+// or a code field.
+var (
+	LookCardWords = []string{"card no", "cardno", "credit card", "creditcard", "ccn"}
+	LookCodeWords = []string{"otp", "totp", "pin", "pincode", "passcode", "token", "2 fa", "tfa", "mfa", "one time", "two factor",
+		"verification code", "confirmation code", "auth code", "login code", "access code", "sms code"}
+)
+
+// The vector's patterns, word for word (its test holds them equal), each
+// matched without regard to case.
+const (
+	lookPasswordACSrc    = `current-password|new-password`
+	lookPasswordNamesSrc = `passw(or)?d|passwd|pwd|passphrase`
+	lookCardACSrc        = `cc-number|cc-csc|cc-exp`
+	lookCardNamesSrc     = `card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b`
+	lookCodeACSrc        = `one-time-code`
+	lookCodeNamesSrc     = `otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b`
+	lookPayFramesSrc     = `stripe|paypal|adyen|braintree|checkout\.com|klarna|mollie|squareup|worldpay|payment|card|pay\.google\.com|apple\.com/apple-pay`
+)
+
+var (
+	lookPasswordAC    = regexp.MustCompile(`(?i)` + lookPasswordACSrc)
+	lookPasswordNames = regexp.MustCompile(`(?i)` + lookPasswordNamesSrc)
+	lookCardAC        = regexp.MustCompile(`(?i)` + lookCardACSrc)
+	lookCardNames     = regexp.MustCompile(`(?i)` + lookCardNamesSrc)
+	lookCodeAC        = regexp.MustCompile(`(?i)` + lookCodeACSrc)
+	lookCodeNames     = regexp.MustCompile(`(?i)` + lookCodeNamesSrc)
+	lookPayFrames     = regexp.MustCompile(`(?i)` + lookPayFramesSrc)
+)
+
+// PaymentFrameOf says a frame is a payment provider's, by its src, name and
+// title joined: a page that embeds one takes a payment.
+func PaymentFrameOf(src, name, title string) bool {
+	return lookPayFrames.MatchString(src + " " + name + " " + title)
+}
+
+//go:embed chrome-sensitive.json
+var sensitiveJSON []byte
+
+var sensitive = func() struct {
+	sites  []string
+	labels *regexp.Regexp
+} {
+	var v struct {
+		Sites  []string `json:"sites"`
+		Labels string   `json:"labels"`
+	}
+	if err := json.Unmarshal(sensitiveJSON, &v); err != nil || len(v.Sites) == 0 || v.Labels == "" {
+		panic("browser: chrome-sensitive.json can't be read")
+	}
+	return struct {
+		sites  []string
+		labels *regexp.Regexp
+	}{v.Sites, regexp.MustCompile(`(?i)` + v.Labels)}
+}()
+
+// SensitiveHost says a host is a sensitive site, as the owner's Chrome reads
+// it (tafs' vectors/chrome-sensitive.json, copied byte for byte): one of its
+// sites or their subdomains, or a host with one of its labels. No picture of
+// one is taken, whatever the grant allows.
+func SensitiveHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	if h == "" {
+		return false
+	}
+	for _, s := range sensitive.sites {
+		if h == s || strings.HasSuffix(h, "."+s) {
+			return true
+		}
+	}
+	return sensitive.labels.MatchString(h)
+}
 
 // TakesPayment says a page takes a payment, so no picture of it goes to the
 // model, covered or not: it's a checkout, it embeds a payment provider's
@@ -151,12 +389,100 @@ func HasCodeField(p Page) bool {
 // drawn, so only addresses in the text count. A false match costs only the
 // picture.
 func SecretInText(p Page) bool {
-	for _, s := range []string{p.Text, p.Title} {
-		if MaskText(s) != s || hasIBAN(s) || hasKey(s) || hasCredentialURL(s) {
+	for _, raw := range []string{p.Text, p.Title} {
+		// A card number is MaskText's to find, on the text as it came: its
+		// runs read every decimal digit and separator, the same tables as
+		// the owner's Chrome. IBANs, keys and credentials are read twice: on
+		// the text as it came, where a zero-width or soft-hyphen character
+		// still marks the edge of a word, and on a folded copy, where it no
+		// longer splits one.
+		if MaskText(raw) != raw {
 			return true
+		}
+		for _, s := range []string{raw, sightText(raw)} {
+			if hasIBAN(ibanText(s)) || hasKey(s) || hasCredentialURL(s) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// sightText is a copy of s as a reader sees it, for SecretInText's checks
+// only, never answered: an invisible character (Cf: a zero-width space, a
+// soft hyphen; or a combining mark, M) is dropped; every space separator (Zs:
+// a no-break space, a narrow one) and whitespace is a space, runs of them one
+// space; fullwidth letters and every decimal digit (Nd: fullwidth,
+// Arabic-Indic, Devanagari, …) are their ASCII ones. It only joins or folds,
+// so whatever the text matched before, it still matches. Linear in s.
+func sightText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	var runFrom, runTo rune = -1, -1 // the last run of Nd digits met: [runFrom, runTo]
+	for _, r := range s {
+		switch {
+		case r < 0x80:
+			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' {
+				if !space {
+					b.WriteByte(' ')
+				}
+				space = true
+				continue
+			}
+		case unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r):
+			continue
+		case unicode.Is(unicode.Z, r) || unicode.IsSpace(r):
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		case r >= 0xFF21 && r <= 0xFF3A:
+			r = 'A' + r - 0xFF21
+		case r >= 0xFF41 && r <= 0xFF5A:
+			r = 'a' + r - 0xFF41
+		case unicode.Is(unicode.Nd, r):
+			// Unicode's decimal digits come in whole blocks of ten, zero
+			// first, some back to back (the mathematical ones): a digit's
+			// value is its distance from its run's start, mod ten.
+			if r < runFrom || r > runTo {
+				runFrom, runTo = r, r
+				for r-runFrom < 100 && unicode.Is(unicode.Nd, runFrom-1) {
+					runFrom--
+				}
+				for runTo-r < 100 && unicode.Is(unicode.Nd, runTo+1) {
+					runTo++
+				}
+			}
+			r = '0' + (r-runFrom)%10
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// ibanText is a sightText copy upper-cased, with every dash, dot, slash and
+// underscore between its characters a space, runs of spaces one: ibanRun
+// takes one space between an IBAN's characters, so "fr76-3000-6000-…" reads
+// as the IBAN it is, and a word beside it stays a word.
+func ibanText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	for _, r := range strings.ToUpper(s) {
+		if r == ' ' || r == '-' || r == '.' || r == '/' || r == '_' || unicode.Is(unicode.Pd, r) {
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 var urlInText = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)

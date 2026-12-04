@@ -9,24 +9,29 @@ import (
 	"testing"
 )
 
-// A field's secret kind is read as the worker's page read reads it.
+// A field's secret kind for sight joins both browsers' page-read rules.
 func TestASecretFieldIsKnownByItsTypeAutocompleteOrName(t *testing.T) {
-	for _, c := range []struct{ typ, ac, name, id, data, want string }{
-		{"password", "", "", "", "", "password"},
-		{"PASSWORD", "", "", "", "", "password"},
-		{"text", "cc-number", "", "", "", "card"},
-		{"tel", "cc-csc", "", "", "", "card"},
-		{"text", "", "cardnumber", "", "", "card"},
-		{"text", "", "", "cvv", "", "card"},
-		{"text", "", "", "", "cardNumber", "card"},
-		{"text", "one-time-code", "", "", "", "code"},
-		{"text", "", "otp", "", "", "code"},
-		{"text", "", "", "sms-code", "", "code"},
-		{"email", "email", "email", "", "", ""},
-		{"text", "", "company", "", "", ""},
-		{"", "", "", "", "", ""},
+	for _, c := range []struct{ typ, ac, name, id, aria, data, want string }{
+		{"password", "", "", "", "", "", "password"},
+		{"PASSWORD", "", "", "", "", "", "password"},
+		{"text", "current-password", "", "", "", "", "password"},
+		{"text", "cc-number", "", "", "", "", "card"},
+		{"tel", "cc-csc", "", "", "", "", "card"},
+		{"text", "", "cardnumber", "", "", "", "card"},
+		{"text", "", "", "cvv", "", "", "card"},
+		{"text", "", "", "", "", "cardNumber", "card"},
+		{"text", "", "", "", "Card number", "", "card"},
+		{"text", "", "expiry", "", "", "", "card"},
+		{"text", "", "security_code", "", "", "", "card"},
+		{"text", "one-time-code", "", "", "", "", "code"},
+		{"text", "", "otp", "", "", "", "code"},
+		{"text", "", "", "sms-code", "", "", "code"},
+		{"tel", "", "pin", "", "", "", "code"},
+		{"email", "email", "email", "", "", "", ""},
+		{"text", "", "company", "", "", "", ""},
+		{"", "", "", "", "", "", ""},
 	} {
-		if got := SecretKind(c.typ, c.ac, c.name, c.id, c.data); got != c.want {
+		if got := SecretKind(c.typ, c.ac, c.name, c.id, c.aria, "", c.data, "", false); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
 	}

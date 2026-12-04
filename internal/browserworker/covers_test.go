@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"image"
 	"image/jpeg"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -59,16 +62,15 @@ func red(img image.Image, x, y int) bool {
 
 const coverStyle = `<style>body{margin:0;background:#fff} .s{position:absolute;width:200px;height:40px;background:#f00;border:0}</style>`
 
-// Every secret field shows only as the cover: a password, a card number, one
-// inside a closed shadow root, one in a modal dialog; a frame from another
-// site is covered whole; the rest of the page shows.
+// Every password shows only as the cover: one in the page, one inside a
+// closed shadow root, one in a modal dialog; a frame from another site is
+// covered whole; the rest of the page shows.
 func TestAPictureCoversEverySecretField(t *testing.T) {
 	r := newViewRig(t)
 	img, why := r.picture(t, coverStyle+`
 <div class=s style="left:600px;top:20px" id=plain>Shown</div>
 <form><input type=hidden name=csrf value="a8f3k2m9q7w1e5r4t6y8u0i2o4p6s8d0"></form>
 <input class=s type=password style="left:20px;top:20px" value="hunter2">
-<form><input class=s autocomplete=cc-number style="left:20px;top:100px"></form>
 <div id=host style="position:absolute;left:20px;top:180px"></div>
 <iframe src="https://other.example/x" style="position:absolute;left:300px;top:100px;width:200px;height:100px;border:0;background:#f00"></iframe>
 <dialog id=d style="position:fixed;left:900px;top:300px;margin:0;padding:0;border:0"><input class=s type=password style="position:static;display:block"></dialog>
@@ -83,7 +85,7 @@ document.getElementById('d').showModal();
 	for _, p := range []struct {
 		name string
 		x, y int
-	}{{"the password", 120, 40}, {"the card number", 120, 120}, {"the closed shadow root's password", 120, 200}, {"the other site's frame", 400, 150}, {"the dialog's password", 1000, 320}} {
+	}{{"the password", 120, 40}, {"the closed shadow root's password", 120, 200}, {"the other site's frame", 400, 150}, {"the dialog's password", 1000, 320}} {
 		if !covered(img, p.x, p.y) {
 			r, g, b, _ := img.At(p.x, p.y).RGBA()
 			t.Errorf("%s isn't covered: %02x%02x%02x", p.name, r>>8, g>>8, b>>8)
@@ -91,6 +93,105 @@ document.getElementById('d').showModal();
 	}
 	if !red(img, 700, 40) {
 		t.Errorf("the page's own red block doesn't show")
+	}
+}
+
+// A password the page shows as text, by its own toggle, after load, is still
+// covered: in the page, in an open shadow root and in a closed one (the
+// worker watches each root as it's made). So is a text field known only by
+// its <label>, by for or around it, in another language.
+func TestAPictureCoversAPasswordShownAsText(t *testing.T) {
+	r := newViewRig(t)
+	img, why := r.picture(t, coverStyle+`
+<div class=s style="left:600px;top:20px">Shown</div>
+<input class=s id=light name=login_secret type=password style="left:20px;top:20px" value="hunter2">
+<div id=open style="position:absolute;left:20px;top:100px"></div>
+<div id=closed style="position:absolute;left:20px;top:180px"></div>
+<label for=fr style="position:absolute;left:300px;top:0">Mot de passe</label><input class=s id=fr style="left:300px;top:20px" value="hunter3">
+<label style="position:absolute;left:300px;top:100px"><input class=s name=x style="position:static;display:block" value="hunter4">비밀번호를 입력하세요</label>
+<script>
+const field = '<input name=login_secret type=password style="width:200px;height:40px;background:#f00;border:0" value="hunter5">';
+const o = document.getElementById('open').attachShadow({mode: 'open'});
+o.innerHTML = field;
+const c = document.getElementById('closed').attachShadow({mode: 'closed'});
+c.innerHTML = field;
+setTimeout(() => {
+  document.getElementById('light').type = 'text';
+  o.querySelector('input').type = 'text';
+  c.querySelector('input').type = 'text';
+}, 0);
+</script>`)
+	if why != "" {
+		t.Fatalf("no picture: %s", why)
+	}
+	for _, p := range []struct {
+		name string
+		x, y int
+	}{{"the page's shown password", 120, 40}, {"the open root's shown password", 120, 120}, {"the closed root's shown password", 120, 200}, {"the field labelled Mot de passe", 400, 40}, {"the field inside a Korean label", 400, 120}} {
+		if !covered(img, p.x, p.y) {
+			r, g, b, _ := img.At(p.x, p.y).RGBA()
+			t.Errorf("%s isn't covered: %02x%02x%02x", p.name, r>>8, g>>8, b>>8)
+		}
+	}
+	if !red(img, 700, 40) {
+		t.Errorf("the page's own red block doesn't show")
+	}
+}
+
+// A field inside 5,000 nested labels is read in bounded time: each reader
+// takes its first 8 labels, each cut to 256 characters, where read whole
+// their text grew with the square of their number. The field is still a
+// password by its first label. In Chromium, both page reads finish and give
+// no value; the picture's walk can't read a page that deep (CDP's own
+// nesting bound), so there's no picture, never one that shows the field.
+func TestFiveThousandNestedLabelsAreReadInBoundedTime(t *testing.T) {
+	const n = 5000
+	// The cover walk's labels, on the tree CDP would give.
+	field := &domNode{NodeType: 1, LocalName: "input", BackendNodeID: 1}
+	node := field
+	for i := 0; i < n; i++ {
+		text := strings.Repeat("x", 300)
+		if i == n-1 {
+			text = "Mot de passe " + text
+		}
+		node = &domNode{NodeType: 1, LocalName: "label", BackendNodeID: 2 + i, Children: []*domNode{{NodeType: 3, NodeValue: text}, node}}
+	}
+	start := time.Now()
+	labels := labelTexts(&domNode{NodeType: 9, Children: []*domNode{node}})
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("labelTexts took %v", took)
+	}
+	if got := labels[1]; utf8.RuneCountInString(got) > browser.LookLabelsMost*(browser.LookLabelChars+1) || !strings.HasPrefix(got, " Mot de passe ") {
+		t.Errorf("the field's label text: %d characters, %.40q…", utf8.RuneCountInString(got), got)
+	}
+	if k := browser.SecretKind("text", "", "", "", "", "", "", labels[1], false); k != "password" {
+		t.Errorf("the field is %q by its labels", k)
+	}
+
+	r := newViewRig(t)
+	page := coverStyle + `<div id=d></div><script>
+let html = '<input class=s style="left:20px;top:20px" value="hunter7">';
+for (let i = 1; i < ` + strconv.Itoa(n) + `; i++) html = '<label>' + 'x'.repeat(300) + html + '</label>';
+document.getElementById('d').innerHTML = '<label>Mot de passe ' + html + '</label>';
+</script>`
+	start = time.Now()
+	img, why := r.picture(t, page)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the picture took %v", took)
+	}
+	if why == "" && !covered(img, 120, 40) {
+		t.Errorf("a picture shows the field")
+	}
+	start = time.Now()
+	p, err := r.sess.Open(context.Background(), "https://shop.example/tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the read took %v", took)
+	}
+	if all, _ := json.Marshal(p); bytes.Contains(all, []byte("hunter7")) {
+		t.Errorf("the field's value is in the read")
 	}
 }
 
@@ -118,8 +219,9 @@ func TestAPictureOfAScrollingPageCoversToTheEdge(t *testing.T) {
 	}
 }
 
-// No picture of a page whose covers can't be trusted, that takes a payment,
-// with a one-time-code field, or whose text holds a card number.
+// No picture of a page whose covers can't be trusted, that takes a payment or
+// shows a card field (filled or empty, anywhere the walk reaches), with a
+// code field, or whose text holds a card number: tafs' vectors/page-look.json.
 func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 	r := newViewRig(t)
 	for _, c := range []struct{ name, html, want string }{
@@ -127,6 +229,14 @@ func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 		{"a checkout", `<form action="/checkout/place"><input name=email><button>Place order</button></form>`, browser.LookPayment},
 		{"a one-time-code field", `<input autocomplete=one-time-code>`, browser.LookCode},
 		{"a card expiry's select (always filled)", `<select autocomplete=cc-exp-month><option>04</option></select>`, browser.LookPayment},
+		{"an empty card number field", `<form><input autocomplete=cc-number></form>`, browser.LookPayment},
+		{"a card field known only by its aria-label", `<input aria-label="Card number">`, browser.LookPayment},
+		{"an empty card field below the fold", `<div style="height:3000px"></div><input name=cvc>`, browser.LookPayment},
+		{"a card field with visibility: hidden still counts", `<input name=cardnumber style="visibility:hidden">`, browser.LookPayment},
+		{"a card field in a closed shadow root", `<div id=h></div><script>document.getElementById('h').attachShadow({mode: 'closed'}).innerHTML = '<input autocomplete=cc-number>';</script>`, browser.LookPayment},
+		{"a payment provider's frame, by its title", `<iframe src="https://other.example/x" title="Secure payment"></iframe>`, browser.LookPayment},
+		{"a PIN field", `<input type=tel name=pin>`, browser.LookCode},
+		{"a card field outranks a code field", `<input autocomplete=one-time-code><input name=cvv>`, browser.LookPayment},
 		{"a card number in the text", `<p>Your card 4242 4242 4242 4242 is saved</p>`, browser.LookSecretText},
 		{"a card number split across elements", `<p>Card <span>4242</span><span>4242</span> 4242 <b>4242</b></p>`, browser.LookSecretText},
 		{"a card number in a shown field", `<input name=note value="4242424242424242">`, browser.LookSecretText},
@@ -145,6 +255,21 @@ func TestAPictureIsRefusedWhenItCantBeCovered(t *testing.T) {
 // A secret set into a shown field after the page loaded, as a step's typing
 // sets it (Runtime.evaluate), is read from the field's live value: no picture.
 // That the walk sees the live value is Chromium's behaviour, pinned here.
+// A card or code field that isn't drawn (display: none) shows nothing, so it
+// doesn't keep the picture back; a password next to it is still covered.
+func TestAFieldThatIsntDrawnDoesntRefuse(t *testing.T) {
+	r := newViewRig(t)
+	img, why := r.picture(t, coverStyle+`
+<input autocomplete=cc-number style="display:none"><input name=otp style="display:none">
+<input class=s type=password style="left:20px;top:20px">`)
+	if why != "" {
+		t.Fatalf("no picture: %s", why)
+	}
+	if !covered(img, 120, 40) {
+		t.Error("the password isn't covered")
+	}
+}
+
 func TestAPictureReadsAFieldsLiveValue(t *testing.T) {
 	r := newViewRig(t)
 	ctx := context.Background()

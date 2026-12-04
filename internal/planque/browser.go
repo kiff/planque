@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,6 +73,11 @@ type BrowserRequest struct {
 	// covers pictures, and signed by the owner with the rest of the grant.
 	// Without it browse_look is neither offered nor run.
 	Look bool `json:"look,omitempty"`
+	// Shots is whether the owner's Chrome keeps a picture of each step that
+	// acts under this grant (chrome_screenshot.go). planque sets it, from
+	// ChromeScreenshots, when it's asked; an ask can't. The owner's words
+	// say which it is, and only a grant approved with it is ever pictured.
+	Shots bool `json:"shots,omitempty"`
 }
 
 // maxSites bounds a grant's site list.
@@ -271,6 +275,11 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 	// The page hosts are planque's to give, from its reviewed list, never
 	// the ask's: the hosted browser's only, for the sites it names.
 	b.PageHosts = nil
+	// Whether the owner's Chrome keeps pictures is planque's to say, from
+	// ChromeScreenshots, never the ask's (BrowserRequest.Shots).
+	if b.Shots {
+		return nil, nil, nil, "browser.shots is planque's to set, never an ask's"
+	}
 	switch b.Driver {
 	case "":
 		b.PageHosts = pageHostsOf(sites)
@@ -477,7 +486,13 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		fmt.Fprintf(&out, "• %s: %s\n", browserTitle(w, t, catalog...), how)
 	}
 	if b.Driver == DriverExtension {
-		out.WriteString(w.ChromeTail)
+		// The pictures sentence is the one this grant is approved with: an
+		// owner told "no screenshots" is never pictured (BrowserRequest.Shots).
+		shots := w.ChromeNoShots
+		if b.Shots {
+			shots = w.ChromeShots
+		}
+		fmt.Fprintf(&out, w.ChromeTailF, shots)
 	} else {
 		if len(b.PageHosts) > 0 {
 			fmt.Fprintf(&out, w.PageHostsF, strings.Join(b.PageHosts, ", "))
@@ -578,6 +593,10 @@ func (s *Server) wipeBrowserState(ctx context.Context, g *Grant) error {
 			it.Ver, cond = cur.Ver+1, store.Cond{Ver: &cur.Ver}
 		}
 		if err = putDoc(ctx, s.KV, it, browserStateRecord{WipedAt: it.Ver}, cond); !errors.Is(err, store.ErrCondition) {
+			if err == nil {
+				// The masked addresses go with the sign-ins (masked_urls.go).
+				s.dropMasked(ctx, g)
+			}
 			return err
 		}
 	}
@@ -710,7 +729,7 @@ func (s *Server) dropBrowser(ctx context.Context, g *Grant) []string {
 	} else if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err != nil {
 		problems = append(problems, "the browser's mark of sign-ins to forget wasn't deleted: "+err.Error())
 	}
-	for _, prefix := range []string{"CHECKOUT#" + g.ID + "#", "HEALTH#" + g.ID + "#"} {
+	for _, prefix := range []string{"CHECKOUT#" + g.ID + "#", "HEALTH#" + g.ID + "#", maskedPrefix(g.ID)} {
 		if items, err := s.KV.Query(ctx, tenantPK(g.Tenant), prefix); err == nil {
 			for _, it := range items {
 				_, _, _ = s.KV.Delete(ctx, it.PK, it.SK)
@@ -860,6 +879,14 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&a); err != nil {
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
+	}
+	// A masked address the taf passes back (masked_urls.go) is the real one
+	// planque answered to this grant, swapped in before any check; any other
+	// masked address is refused, never opened as written.
+	if real, ok := s.unmaskURL(ctx, g, a.URL); !ok {
+		return OpNotSent, browserRefusal(CodeMaskedAddress, "this address has a masked part planque didn't answer to this connection in the last hour: pass the address from a recent read", false)
+	} else {
+		a.URL = real
 	}
 	// A describe's argument without the gateway's describe header is never
 	// run: not as a pay, not as anything else.
@@ -1030,6 +1057,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	site := browser.Site(page.URL)
 	switch tool.Tool {
 	case browseOpen:
+		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
@@ -1053,6 +1081,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 				return OpNotSent, treeFailed(err, false)
 			}
 		}
+		s.keepMasked(ctx, g, page)
 		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskText(page.Title), "text": browser.Mask(page, maxReadText).Text})
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
@@ -1178,23 +1207,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // javascript:, file:, …) as the scheme alone, since what follows can carry
 // anything. What's kept has any card number cut to its last four digits
 // (browser.MaskText), in the path too.
-func answerURL(raw string) string {
-	if m := browser.MaskURL(raw); m != "" {
-		return browser.MaskText(m)
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" {
-		return ""
-	}
-	switch {
-	case u.Scheme == "about" && u.Opaque == "blank":
-		return "about:blank"
-	case u.Scheme == "http" && u.Opaque == "":
-		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-		return browser.MaskText(u.String())
-	}
-	return u.Scheme + ":"
-}
+func answerURL(raw string) string { return browser.AnswerURL(raw) }
 
 // maskedLines is a checkout's lines as answered: each item's name with a
 // card number cut to its last four digits (browser.MaskText). The lines kept
@@ -1261,7 +1274,8 @@ func noteOf(p browser.Page) pageNote {
 func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess browser.Session, before, after browser.Page) evidence {
 	ev := evidence{Before: noteOf(before), After: noteOf(after)}
 	if _, chrome := sess.(*chromeSession); s.Evidence == nil || chrome {
-		// The owner's Chrome takes no screenshots (tafs Privacy).
+		// The owner's Chrome keeps its own pictures of its acts, from the
+		// extension (chrome_screenshot.go), never through this store.
 		return ev
 	}
 	// Never on a page that pays, nor while a card, password or code field
@@ -1427,6 +1441,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 			return OpDone, res
 		}
 	}
+	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	// The files the steps' pages gave, kept in the grant's store, listed as
