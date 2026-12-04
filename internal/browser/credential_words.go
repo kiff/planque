@@ -13,6 +13,7 @@ var credentialWords = map[string][]string{
 	"ca":      {"clau", "testimoni", "secret", "contrasenya"},
 	"cs":      {"klíč", "klic", "token", "tajný", "tajny", "heslo"},
 	"de":      {"schlüssel", "schlussel", "token", "geheimnis", "passwort", "kennwort", "zugangsdaten"},
+	"el":      {"κλειδί", "κλειδι", "token", "διακριτικό", "διακριτικο", "μυστικό", "μυστικο", "κωδικός", "κωδικος", "κωδικός πρόσβασης", "κωδικός πρόσβασής", "κωδικό πρόσβασης", "κωδικό πρόσβασής", "κωδικού πρόσβασης", "κωδικού πρόσβασής", "κωδικοί πρόσβασης", "κωδικοί πρόσβασής", "κωδικος προσβασης", "κωδικο προσβασης", "κωδικου προσβασης", "κωδικοι προσβασης", "συνθηματικό", "συνθηματικο", "συνθηματικού", "συνθηματικου"},
 	"es":      {"clave", "token", "secreto", "contraseña", "contrasena", "credencial"},
 	"et":      {"võti", "voti", "token", "saladus", "parool", "salasõna", "salasona"},
 	"fr":      {"clé", "cle", "jeton", "secret", "mot de passe", "identifiants"},

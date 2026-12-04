@@ -30,6 +30,7 @@ var statedLangs = []statedLang{
 	{"ca", []string{"contrasenya"}, []string{"és", "es", "serà", "s'ha restablert a", "s'ha canviat a", "ara és", "és ara", "restablerta a", "canviada a", "definida com"}, []string{"PIN", "codi PIN"}, []string{"és"}},
 	{"cs", []string{"heslo"}, []string{"je", "zní", "zni", "bylo obnoveno na", "bylo resetováno na", "bylo změněno na", "je nyní", "je teď", "nyní zní", "obnoveno na", "resetováno na", "změněno na", "nastaveno na"}, []string{"PIN", "PIN kód"}, []string{"je", "zní"}},
 	{"de", []string{"passwort", "kennwort"}, []string{"ist", "lautet", "wurde auf", "wurde zurückgesetzt auf", "wurde geändert in", "wurde geändert auf", "lautet jetzt", "lautet nun", "ist jetzt", "ist nun", "zurückgesetzt auf", "geändert in", "geändert auf", "gesetzt auf", "festgelegt auf"}, []string{"PIN", "PIN-Code", "Geheimzahl"}, []string{"ist", "lautet"}},
+	{"el", []string{"κωδικός πρόσβασης", "κωδικός πρόσβασής", "κωδικό πρόσβασης", "κωδικό πρόσβασής", "κωδικού πρόσβασης", "κωδικού πρόσβασής", "κωδικοί πρόσβασης", "κωδικοί πρόσβασής", "κωδικος προσβασης", "κωδικο προσβασης", "κωδικου προσβασης", "κωδικοι προσβασης", "συνθηματικό", "συνθηματικο", "συνθηματικού", "συνθηματικου"}, []string{"είναι", "θα είναι", "είναι πλέον", "είναι τώρα", "άλλαξε σε", "έχει αλλάξει σε", "επαναφέρθηκε σε", "έχει επαναφερθεί σε", "ορίστηκε σε", "έχει οριστεί σε", "ορίστηκε ως", "έχει οριστεί ως", "ειναι", "θα ειναι", "ειναι πλεον", "ειναι τωρα", "αλλαξε σε", "εχει αλλαξει σε", "επαναφερθηκε σε", "εχει επαναφερθει σε", "οριστηκε σε", "εχει οριστει σε", "οριστηκε ως", "εχει οριστει ως"}, []string{"PIN", "κωδικός PIN", "κωδικό PIN", "κωδικος PIN", "κωδικο PIN"}, []string{"είναι", "ειναι"}},
 	{"es", []string{"contraseña", "contrasena"}, []string{"es", "será", "se ha restablecido a", "ha sido restablecida a", "se cambió a", "ha cambiado a", "ahora es", "es ahora", "restablecida a", "restablecido a", "cambiada a", "cambiado a", "establecida en", "establecido en"}, []string{"PIN", "código PIN", "NIP"}, []string{"es"}},
 	{"et", []string{"parool", "salasõna", "salasona"}, []string{"on", "on nüüd", "on nüüdsest"}, []string{"PIN", "PIN-kood"}, []string{"on"}},
 	{"fr", []string{"mot de passe"}, []string{"est", "sera", "a été réinitialisé à", "a été changé en", "a été modifié en", "est désormais", "est maintenant", "est à présent", "réinitialisé à", "changé en", "modifié en", "défini sur", "défini à"}, []string{"PIN", "code PIN", "code confidentiel"}, []string{"est"}},
@@ -138,14 +139,25 @@ func utf16Len(rs []rune) int {
 	return n
 }
 
-// foldWord is a word as the text is read for it: lower case, without format characters (Cf) or marks (M).
+// foldWord is a word as the text is read for it: lower case, without format characters (Cf) or marks (M), a final
+// sigma as σ.
 func foldWord(w string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r) {
 			return -1
 		}
-		return r
+		return sigma(r)
 	}, strings.ToLower(w))
+}
+
+// sigma is r, with Greek's final sigma ς as σ: JavaScript lower-cases a word in capitals (ΚΩΔΙΚΟΣ) with ς at its
+// end, and one character alone with σ, so both are read as σ, in the words and in the text. ς and σ are as long in
+// UTF-8 and UTF-16, so no offset moves.
+func sigma(r rune) rune {
+	if r == 'ς' {
+		return 'σ'
+	}
+	return r
 }
 
 const (
@@ -165,12 +177,12 @@ func statedValueRune(r rune) bool {
 }
 
 // loweredRune is r in lower case when that is as long (in UTF-16, as the extension counts), else r: the text is
-// lower-cased one character for one. (İ is i, its dot being a mark.)
+// lower-cased one character for one. (İ is i, its dot being a mark; ς is σ.)
 func loweredRune(r rune) rune {
 	if l := unicode.ToLower(r); l != r && utf16.RuneLen(l) == utf16.RuneLen(r) {
-		return l
+		return sigma(l)
 	}
-	return r
+	return sigma(r)
 }
 
 // statedPasswords are the passwords stated in prose in the view v ("Your temporary password is Xy7kq2Lm", "Mot de

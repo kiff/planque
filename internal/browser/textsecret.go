@@ -609,14 +609,14 @@ func credentialWordIn(s string) bool {
 	return false
 }
 
-// foldWords is s lower case, without format characters (Cf) or marks (M): a word written with a combining accent
-// (cle + U+0301) reads as its plain form, which credentialWords lists beside the accented one.
+// foldWords is s lower case, without format characters (Cf) or marks (M), a final sigma as σ: a word written with a
+// combining accent (cle + U+0301) reads as its plain form, which credentialWords lists beside the accented one.
 func foldWords(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r) {
 			return -1
 		}
-		return unicode.ToLower(r)
+		return sigma(unicode.ToLower(r))
 	}, s)
 }
 
