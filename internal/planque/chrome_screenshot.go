@@ -103,6 +103,11 @@ func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chrome
 	if !s.ChromeScreenshots || step.Op != "act" || !step.Shots {
 		return
 	}
+	// And only while the account's AI consent still covers pictures: a
+	// yes withdrawn after the grant was approved stops the next picture.
+	if !s.Pictures.Yes(ctx, tenant) {
+		return
+	}
 	ttl := time.UnixMilli(step.Exp).Add(chromeShotAfter).Unix() + 1
 	_ = putDoc(ctx, s.KV, store.Item{PK: pkChromeShotAllowed(step.ChromeID, step.ID), SK: "-", TTL: ttl},
 		chromeShotAllowed{Tenant: tenant, Grant: step.Grant, Run: step.Run}, store.Cond{NotExists: true})

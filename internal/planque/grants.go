@@ -398,8 +398,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		// Pictures of the acts in the owner's Chrome: only while planque
-		// keeps them, and the owner's words say so (BrowserRequest.Shots).
-		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots
+		// keeps them, and the account's AI consent covers pictures (read
+		// from tafs, never from the ask), and the owner's words say so
+		// (BrowserRequest.Shots). Without the yes the grant is worded with
+		// no screenshots.
+		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.Pictures.Yes(r.Context(), tenant)
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
