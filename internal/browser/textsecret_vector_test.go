@@ -160,6 +160,8 @@ func TestMaskShownIsLinearOnLongText(t *testing.T) {
 		"-----BEGIN PRIVATE KEY----- ",            // a block that never ends
 		"Bearer abc123def456ghi ",                 // Authorization values
 		"DB_PASS=hunter2pass ",                    // labelled values
+		`dbPassword: "ab`,                         // a quoted value that never closes
+		"apiToken = ",                             // a name with no value after it
 		"A_B_C_D_E_F_G_H_",                        // an env-style name that never ends
 		"x://a:b/c",                               // user info that never reaches its @
 	} {

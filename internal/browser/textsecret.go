@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"sort"
@@ -95,9 +96,9 @@ func MaskSecrets(s, label string) string {
 			add(m[2], m[3], maskedValue)
 		}
 	}
-	for _, m := range labelledValue.FindAllStringSubmatchIndex(v, -1) {
-		if value := v[m[4]:m[5]]; !strings.HasPrefix(strings.ToLower(value), "http://") && !strings.HasPrefix(strings.ToLower(value), "https://") {
-			add(m[4], m[5], maskedValue)
+	for _, m := range labelledSpans(v) {
+		if value := v[m[0]:m[1]]; !strings.HasPrefix(strings.ToLower(value), "http://") && !strings.HasPrefix(strings.ToLower(value), "https://") {
+			add(m[0], m[1], maskedValue)
 		}
 	}
 	for _, m := range ibanLoose.FindAllStringIndex(v, -1) {
@@ -184,15 +185,14 @@ var (
 	// connection string, a cache's, a file server's. The user has no / ? # @ or :, and the password runs to the last @
 	// before a space, a quote or <>: a generated one carries / and +, and a page shows it unencoded.
 	schemeUserInfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/?#@"'<>:]*:[^\s"'<>]*)@`)
-	// labelledValue is a credential's value after its name and : or =, as a settings page, a .env file or a
-	// connection string shows it (group 2). The name is one of labelWords: alone, ending an env-style name with _
-	// between its parts (an empty part too: .NET's Authentication__Google__ClientSecret, _PASSWORD), or ending a
-	// camelCase one (dbPassword, myDBPassword, apiToken, DBPassword, JWTSecret, IDToken: the word's first letter upper
-	// case, after letters and digits). Before pin and pwd, that start needs a lower case letter (MaxPin, dbPwd), so
-	// SPIN= isn't S and PIN.
-	// pass counts only after _ (DB_PASS). It starts the text or follows anything but a letter, a digit or _ (group 1
-	// is that character), so spin=, SPIN= or Spin: isn't one.
-	labelledValue = regexp.MustCompile(labelledPattern())
+	// labelledName is a credential's name and the : or = after it, ending the text, as a settings page, a .env file or
+	// a connection string shows it; labelledSpans reads the value after it. The name is one of labelWords: alone,
+	// ending an env-style name with _ between its parts (an empty part too: .NET's
+	// Authentication__Google__ClientSecret, _PASSWORD), or ending a camelCase one (dbPassword, myDBPassword, apiToken,
+	// DBPassword, JWTSecret, IDToken: the word's first letter upper case, after letters and digits). Before pin and
+	// pwd, that start needs a lower case letter (MaxPin, dbPwd), so SPIN= isn't S and PIN. pass counts only after _
+	// (DB_PASS). It starts the text or follows anything but a letter, a digit or _, so spin=, SPIN= or Spin: isn't one.
+	labelledName = regexp.MustCompile(labelledNamePattern() + `\s*[:=]$`)
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
 	// space, dot or dash between any two. ibanIn finds the IBAN in it.
 	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
@@ -201,7 +201,7 @@ var (
 	textRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
 )
 
-// labelWords are the credential names labelledValue reads, as patterns: a space, _ or - may join a name's words.
+// labelWords are the credential names labelledName reads, as patterns: a space, _ or - may join a name's words.
 var labelWords = []string{"password", "passwd", "pwd", "passcode", "pin", `secret[_ -]?access[_ -]?key`, "secret", `client[_ -]?secret`,
 	`secret[_ -]?key`, `private[_ -]?key`, `api[_ -]?key`, `access[_ -]?key`, `access[_ -]?token`, `refresh[_ -]?token`, `auth[_ -]?token`,
 	"token", "cookie", `session[_ -]?id`}
@@ -210,10 +210,10 @@ var labelWords = []string{"password", "passwd", "pwd", "passcode", "pin", `secre
 // (SPIN, ...).
 var shortLabelWords = []string{"pin", "pwd"}
 
-// labelledPattern is labelledValue's pattern, from labelWords: each word alone or after env-style parts, or after a
-// camelCase start, where the word's first letter is upper case: any letters and digits, or for shortLabelWords, ones
-// with a lower case letter among them.
-func labelledPattern() string {
+// labelledNamePattern is labelledName's pattern without its : or =, from labelWords: each word alone or after
+// env-style parts, or after a camelCase start, where the word's first letter is upper case: any letters and digits,
+// or for shortLabelWords, ones with a lower case letter among them.
+func labelledNamePattern() string {
 	var camel, short []string
 	for _, w := range labelWords {
 		c := "(?-i:" + strings.ToUpper(w[:1]) + ")" + w[1:]
@@ -224,8 +224,137 @@ func labelledPattern() string {
 		}
 	}
 	return `(?i)(^|[^a-z0-9_])(?:(?:[a-z0-9]*_)*(?:` + strings.Join(labelWords, "|") +
-		`|(?-i:[A-Za-z0-9]+)(?:` + strings.Join(camel, "|") + `)|(?-i:[A-Za-z0-9]*[a-z][A-Z0-9]*)(?:` + strings.Join(short, "|") + `))|(?:[a-z0-9]*_)+pass)` +
-		`\s*[:=]\s*("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;<>]{4,})`
+		`|(?-i:[A-Za-z0-9]+)(?:` + strings.Join(camel, "|") + `)|(?-i:[A-Za-z0-9]*[a-z][A-Z0-9]*)(?:` + strings.Join(short, "|") + `))|(?:[a-z0-9]*_)+pass)`
+}
+
+// labelStems are pieces every name labelledName reads holds, in lower case: a stretch with none of them isn't read.
+var labelStems = []string{"pass", "pwd", "pin", "secret", "key", "token", "cookie", "session"}
+
+// labelledSpans are the labelled values in v: a credential's value after its name and : or = (labelledName), 4 or
+// more characters, or a quoted one with its quotes, as one regular expression of the two would find them, left to
+// right and never overlapping (labelledValueReference in the tests is that expression, and the tests hold the two
+// equal). The name is read only on the stretch before each : or = that a name can be made of (letters, digits, _,
+// - and spaces), and only when that stretch holds a stem, so a long text costs one pass, not one long alternation
+// tried at every character.
+func labelledSpans(v string) [][2]int {
+	var spans [][2]int
+	pos := 0 // where the last value ended: nothing before it is read again
+	for i := pos; i < len(v); {
+		k := strings.IndexAny(v[i:], ":=")
+		if k < 0 {
+			break
+		}
+		sep := i + k
+		i = sep + 1
+		if sep < pos {
+			continue
+		}
+		lo, ok := labelStart(v, pos, sep)
+		if !ok || !hasLabelStem(v[lo:sep]) || !labelledName.MatchString(v[lo:sep+1]) {
+			continue
+		}
+		if from, to, ok := labelledValueAt(v, sep+1); ok {
+			spans = append(spans, [2]int{from, to})
+			pos, i = to, to
+		}
+	}
+	return spans
+}
+
+// labelStart is where to read a name ending at the : or = at sep from, never before pos: the character before the
+// stretch a name and its spaces can be made of, which can't start a name, so the expression's ^ there never lets one
+// start; the text's start; or, where the stretch reaches pos, the first space or - in it after pos, since a name
+// after pos needs a character before it that isn't a letter, a digit or _. ok is false when there's none.
+func labelStart(v string, pos, sep int) (int, bool) {
+	j := sep
+	for j > pos {
+		r, n := utf8.DecodeLastRuneInString(v[:j])
+		if !labelRune(r) && !labelGap(r) {
+			return j - n, true
+		}
+		j -= n
+	}
+	if j == 0 {
+		return 0, true
+	}
+	for k := pos; k < sep; k++ {
+		if labelGap(rune(v[k])) {
+			return k, true
+		}
+	}
+	return 0, false
+}
+
+// labelRune is a character labelledName's name may hold, as (?i) folds: a letter, a digit or _, and the Kelvin sign
+// and long s, which fold to k and s.
+func labelRune(r rune) bool {
+	return r < 0x80 && (r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') || r == '\u212a' || r == '\u017f'
+}
+
+// labelGap is a character between a name's words, or between a name and its : or =: a space or - (labelWords), or
+// what \s matches.
+func labelGap(r rune) bool {
+	return r == ' ' || r == '-' || r == '\t' || r == '\n' || r == '\f' || r == '\r'
+}
+
+// hasLabelStem says whether s, in lower case, holds one of labelStems: the Kelvin sign and long s read as k and s,
+// and any other character that isn't ASCII as one no stem holds.
+func hasLabelStem(s string) bool {
+	var buf [64]byte
+	b := buf[:0]
+	for _, r := range s {
+		switch {
+		case r == '\u212a':
+			r = 'k'
+		case r == '\u017f':
+			r = 's'
+		case r >= 'A' && r <= 'Z':
+			r += 'a' - 'A'
+		case r >= 0x80:
+			r = 0
+		}
+		b = append(b, byte(r))
+	}
+	for _, stem := range labelStems {
+		if bytes.Contains(b, []byte(stem)) {
+			return true
+		}
+	}
+	return false
+}
+
+// labelledValueAt is the value after a name's : or = at at, past any \s: a quoted one of 4 or more characters with
+// no newline, its quotes included, or 4 or more characters that aren't \s, a quote, a comma, a semicolon or <>.
+func labelledValueAt(v string, at int) (from, to int, ok bool) {
+	for at < len(v) && strings.IndexByte(" \t\n\f\r", v[at]) >= 0 {
+		at++
+	}
+	if at >= len(v) {
+		return 0, 0, false
+	}
+	if q := v[at]; q == '"' || q == '\'' {
+		n := 0
+		for j, r := range v[at+1:] {
+			switch r {
+			case rune(q):
+				return at, at + 1 + j + 1, n >= 4
+			case '\n':
+				return 0, 0, false
+			}
+			n++
+		}
+		return 0, 0, false
+	}
+	n, j := 0, at
+	for j < len(v) {
+		r, size := utf8.DecodeRuneInString(v[j:])
+		if strings.ContainsRune(" \t\n\f\r\"',;<>", r) {
+			break
+		}
+		n++
+		j += size
+	}
+	return at, j, n >= 4
 }
 
 // answerAddress is an http or https address u that carries a credential as a taf reads it: as AnswerURL answers it,
