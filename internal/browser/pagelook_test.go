@@ -2,10 +2,13 @@ package browser
 
 import (
 	"encoding/json"
+	"math"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // testdata/page-look.json is tafs' vectors/page-look.json, copied byte for
@@ -180,5 +183,41 @@ func TestSensitiveHostsAreChromes(t *testing.T) {
 	u, _ := url.Parse("https://WWW.PayPal.com./signin")
 	if !SensitiveHost(u.Hostname()) || SensitiveHost("") {
 		t.Error("an address's host, in any case and with a trailing dot, or no host")
+	}
+}
+
+// SecretInText stays linear: a row of each shape the folds and checks meet
+// (digits and spaces, no-break and zero-width spaces, a lowercase IBAN's
+// start, fullwidth digits, mathematical digits, and the vector's IBAN and key
+// rows), read at 1M characters, takes under fifteen times what it takes at
+// 100k (a ratio, so a slow or -race run doesn't decide it).
+func TestSecretInTextIsLinear(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing")
+	}
+	v := readPageLook(t)
+	rows := []string{"4 ", "\u00a0", "\u200b4", "fr76 ", "\uff14\u202f", "\U0001D7D8\U0001D7FF"}
+	for _, x := range v.Texts {
+		if strings.Contains(x.Name, "no-break spaces") || strings.Contains(x.Name, "zero-width space") {
+			rows = append(rows, x.Text+" ")
+		}
+	}
+	of := func(row string, n int) string {
+		return strings.Repeat(row, n/len([]rune(row))+1)
+	}
+	took := func(s string) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 2 {
+			start := time.Now()
+			SecretInText(Page{Text: s})
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	for _, row := range rows {
+		small, big := took(of(row, 100_000)), took(of(row, 1_000_000))
+		if big > 15*small && big > 50*time.Millisecond {
+			t.Errorf("%q: 1M characters took %v, 100k took %v", row, big, small)
+		}
 	}
 }

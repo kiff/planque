@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // A picture of a page for the model (browse_look): the viewport, with every
@@ -251,12 +252,96 @@ func HasCodeField(p Page) bool {
 // drawn, so only addresses in the text count. A false match costs only the
 // picture.
 func SecretInText(p Page) bool {
-	for _, s := range []string{p.Text, p.Title} {
-		if MaskText(s) != s || hasIBAN(s) || hasKey(s) || hasCredentialURL(s) {
+	for _, raw := range []string{p.Text, p.Title} {
+		// A card number is MaskText's to find, on the text as it came: its
+		// runs read every decimal digit and separator, the same tables as
+		// the owner's Chrome. IBANs and keys are read on a folded copy.
+		if MaskText(raw) != raw {
+			return true
+		}
+		s := sightText(raw)
+		if hasIBAN(ibanText(s)) || hasKey(s) || hasCredentialURL(s) {
 			return true
 		}
 	}
 	return false
+}
+
+// sightText is a copy of s as a reader sees it, for SecretInText's checks
+// only, never answered: an invisible character (Cf: a zero-width space, a
+// soft hyphen; or a combining mark, M) is dropped; every space separator (Zs:
+// a no-break space, a narrow one) and whitespace is a space, runs of them one
+// space; fullwidth letters and every decimal digit (Nd: fullwidth,
+// Arabic-Indic, Devanagari, …) are their ASCII ones. It only joins or folds,
+// so whatever the text matched before, it still matches. Linear in s.
+func sightText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	var runFrom, runTo rune = -1, -1 // the last run of Nd digits met: [runFrom, runTo]
+	for _, r := range s {
+		switch {
+		case r < 0x80:
+			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' {
+				if !space {
+					b.WriteByte(' ')
+				}
+				space = true
+				continue
+			}
+		case unicode.Is(unicode.Cf, r) || unicode.Is(unicode.M, r):
+			continue
+		case unicode.Is(unicode.Z, r) || unicode.IsSpace(r):
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		case r >= 0xFF21 && r <= 0xFF3A:
+			r = 'A' + r - 0xFF21
+		case r >= 0xFF41 && r <= 0xFF5A:
+			r = 'a' + r - 0xFF41
+		case unicode.Is(unicode.Nd, r):
+			// Unicode's decimal digits come in whole blocks of ten, zero
+			// first, some back to back (the mathematical ones): a digit's
+			// value is its distance from its run's start, mod ten.
+			if r < runFrom || r > runTo {
+				runFrom, runTo = r, r
+				for r-runFrom < 100 && unicode.Is(unicode.Nd, runFrom-1) {
+					runFrom--
+				}
+				for runTo-r < 100 && unicode.Is(unicode.Nd, runTo+1) {
+					runTo++
+				}
+			}
+			r = '0' + (r-runFrom)%10
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// ibanText is a sightText copy upper-cased, with every dash, dot, slash and
+// underscore between its characters a space, runs of spaces one: ibanRun
+// takes one space between an IBAN's characters, so "fr76-3000-6000-…" reads
+// as the IBAN it is, and a word beside it stays a word.
+func ibanText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	for _, r := range strings.ToUpper(s) {
+		if r == ' ' || r == '-' || r == '.' || r == '/' || r == '_' || unicode.Is(unicode.Pd, r) {
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 var urlInText = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)

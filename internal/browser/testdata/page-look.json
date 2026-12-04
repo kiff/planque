@@ -1,5 +1,5 @@
 {
-  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password or its autocomplete matches `kinds.password_autocomplete`; `card` when its autocomplete matches `kinds.card_autocomplete` or its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`; `code` when its autocomplete matches `kinds.code_autocomplete` or those match `kinds.code_names`; else none. Every pattern here is matched without regard to case. These rules are for sight only, and are each browser's page-read rules joined, so that anything either browser reads as secret stays secret; a false match costs only the picture. `texts` are strings and whether they hold a secret (planque's `SecretInText`).",
+  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password or its autocomplete matches `kinds.password_autocomplete`; `card` when its autocomplete matches `kinds.card_autocomplete` or its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`; `code` when its autocomplete matches `kinds.code_autocomplete` or those match `kinds.code_names`; else none. Every pattern here is matched without regard to case. These rules are for sight only, and are each browser's page-read rules joined, so that anything either browser reads as secret stays secret; a false match costs only the picture. `texts` are strings and whether they hold a secret (planque's `SecretInText`): a card number by the card mask's own rule (vectors/card-mask.json, whose rows hold its digits and separators), and an IBAN, a key or a credential in an address read on a copy where invisible characters (Cf, M) are dropped, every space separator and whitespace is one space, fullwidth letters and every decimal digit are ASCII, and, for an IBAN, the copy is upper-cased with dashes, dots, slashes and underscores as spaces.",
   "why": [
     "look_hidden",
     "look_sensitive",
@@ -327,6 +327,76 @@
     {
       "name": "A plain address",
       "text": "See https://shop.example/help",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "An IBAN with no-break spaces",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN with narrow no-break spaces",
+      "text": "IBAN FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN with doubled spaces",
+      "text": "IBAN FR76  3000  6000  0112  3456  7890  189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN in lower case",
+      "text": "iban fr76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN in fullwidth characters",
+      "text": "IBAN ＦＲ７６３０００６００００１１２３４５６７８９０１８９",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN split by zero-width spaces",
+      "text": "FR76​3000​6000​0112​3456​7890​189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN split by soft hyphens",
+      "text": "FR76­3000­6000­0112­3456­7890­189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN written with dashes",
+      "text": "FR76-3000-6000-0112-3456-7890-189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key split by a zero-width space",
+      "text": "key sk_live_51H​abcdefghijklmnop",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A price with a no-break space",
+      "text": "Prix 12,99 € TTC, livré le 12 décembre",
       "expect": {
         "secret": false
       }
