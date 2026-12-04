@@ -122,17 +122,33 @@ func (p *Pictures) read(ctx context.Context, tenant string) (yes, ok bool) {
 	if err != nil || len(raw) > 1<<10 {
 		return false, false
 	}
-	// One "pictures" only: an answer that names it twice reads two ways.
-	if bytes.Count(raw, []byte(`"pictures"`)) != 1 {
-		return false, false
-	}
-	var answer struct {
-		Pictures *bool `json:"pictures"`
-	}
+	return pictureAnswer(raw)
+}
+
+// pictureAnswer reads exactly {"pictures": true|false} and nothing else,
+// token by token: an object, one key that is "pictures" byte for byte once
+// decoded, a JSON boolean, the object's end and the input's. A decoder that
+// fills a struct matches a key in any case and keeps the last of two, so
+// {"pictures":false,"PICTURES":true} would read as yes; read here, it and
+// every other second key, case or escape are no.
+func pictureAnswer(raw []byte) (yes, ok bool) {
 	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&answer) != nil || answer.Pictures == nil || d.More() {
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return false, false
 	}
-	return *answer.Pictures, true
+	if t, err := d.Token(); err != nil || t != "pictures" {
+		return false, false
+	}
+	t, err := d.Token()
+	answer, isBool := t.(bool)
+	if err != nil || !isBool {
+		return false, false
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim('}') {
+		return false, false
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return false, false
+	}
+	return answer, true
 }

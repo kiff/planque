@@ -139,6 +139,17 @@ func TestThePictureYesIsTafsCloudsAnswerAndEverythingElseIsNo(t *testing.T) {
 			w.Write([]byte(`{"pictures":false,"pictures":true}`))
 			return true
 		},
+		// A decoder that fills a struct matches keys in any case and keeps
+		// the last: each of these would read as yes there.
+		"pictures, then PICTURES": func(w http.ResponseWriter, r *http.Request) bool {
+			w.Write([]byte(`{"pictures":false,"PICTURES":true}`))
+			return true
+		},
+		"pictures, then an escaped pictures": func(w http.ResponseWriter, r *http.Request) bool {
+			w.Write([]byte(`{"pictures":false,"pict\u0075res":true}`))
+			return true
+		},
+		"Pictures":    func(w http.ResponseWriter, r *http.Request) bool { w.Write([]byte(`{"Pictures":true}`)); return true },
 		"no pictures": func(w http.ResponseWriter, r *http.Request) bool { w.Write([]byte(`{}`)); return true },
 		"null":        func(w http.ResponseWriter, r *http.Request) bool { w.Write([]byte(`{"pictures":null}`)); return true },
 		"two answers": func(w http.ResponseWriter, r *http.Request) bool {
@@ -193,6 +204,43 @@ func TestThePictureYesIsTafsCloudsAnswerAndEverythingElseIsNo(t *testing.T) {
 	}
 	if (&Pictures{URL: f.srv.URL + "/v1/planque/pictures", Key: f.client().Key, Client: f.srv.Client()}).Yes(ctx, "") {
 		t.Error("no tenant: yes")
+	}
+}
+
+// The answer is read token by token: exactly {"pictures": true|false},
+// one key spelled so once decoded, and nothing before or after it but
+// whitespace.
+func TestThePictureAnswerReadsOneWayOnly(t *testing.T) {
+	for raw, want := range map[string][2]bool{
+		`{"pictures":true}`:                       {true, true},
+		`{"pictures":false}`:                      {false, true},
+		" {\"pictures\" : true}\n":                {true, true},
+		`{"pict\u0075res":true}`:                  {true, true},
+		`{"pictures":false,"PICTURES":true}`:      {},
+		`{"pictures":false,"pict\u0075res":true}`: {},
+		`{"pictures":true,"pictures":false}`:      {},
+		`{"pictures":false,"pictures":true}`:      {},
+		`{"Pictures":true}`:                       {},
+		`{"PICTURES":true}`:                       {},
+		`{}`:                                      {},
+		`{"pictures":null}`:                       {},
+		`{"pictures":1}`:                          {},
+		`{"pictures":"true"}`:                     {},
+		`{"pictures":[true]}`:                     {},
+		`{"pictures":{"yes":true}}`:               {},
+		`{"pictures":true,"also":1}`:              {},
+		`{"also":1,"pictures":true}`:              {},
+		`{"pictures":true}{"pictures":true}`:      {},
+		`{"pictures":true} true`:                  {},
+		`{"pictures":true,}`:                      {},
+		`{"pictures":true`:                        {},
+		`[{"pictures":true}]`:                     {},
+		`true`:                                    {},
+		``:                                        {},
+	} {
+		if yes, ok := pictureAnswer([]byte(raw)); [2]bool{yes, ok} != want {
+			t.Errorf("%q: yes %v ok %v, want %v", raw, yes, ok, want)
+		}
 	}
 }
 

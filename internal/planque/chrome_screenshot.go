@@ -94,18 +94,21 @@ func chromeShotBinding(tenant, step string) map[string]string {
 	return map[string]string{"tenant": tenant, "kind": "chrome_screenshot", "step": step}
 }
 
+// chromeShotWanted is whether step, an act planque is about to send, may
+// have an image: screenshots are on, its grant was approved with the
+// pictures sentence (one approved while the words said "no screenshots" is
+// never pictured), and the account's AI consent still covers pictures, so a
+// yes withdrawn after approval stops the next picture. It's asked before the
+// step's expiry is set, so a slow read of the yes never shortens the step.
+func (s *Server) chromeShotWanted(ctx context.Context, tenant string, step chromeStep) bool {
+	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.Pictures.Yes(ctx, tenant)
+}
+
 // allowChromeShot records that step, an act planque is sending, may have an
-// image. Recorded only with screenshots on; a failure to record it leaves
-// the step without an image, never without its act.
-func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chromeStep) {
-	// Only for a grant approved with the pictures sentence: one approved
-	// while the words said "no screenshots" is never pictured.
-	if !s.ChromeScreenshots || step.Op != "act" || !step.Shots {
-		return
-	}
-	// And only while the account's AI consent still covers pictures: a
-	// yes withdrawn after the grant was approved stops the next picture.
-	if !s.Pictures.Yes(ctx, tenant) {
+// image, when chromeShotWanted said so. A failure to record it leaves the
+// step without an image, never without its act.
+func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chromeStep, wanted bool) {
+	if !wanted {
 		return
 	}
 	ttl := time.UnixMilli(step.Exp).Add(chromeShotAfter).Unix() + 1
