@@ -23,11 +23,13 @@ var payLabels = []string{
 }
 
 // statedNear are what a checkout may show beside a control or around it that round 4's rules mask or read: a PIN,
-// a password stated with its value, "is:" with the value on a later line, a reset mail's line, and an amount.
+// a password stated with its value, "is:" with the value on a later line, a reset mail's line, and an amount; and a
+// one-time code and a Bearer token, which MaskShown masks after them.
 var statedNear = []string{
 	"", "€48.21", "48.21 EUR", "with PIN", "PIN 4821", "(your PIN is 4821)", "Ihre PIN lautet 4821", "PIN code: 48213",
 	"password: Xy7kq2Lm", "your password is:\n\nXy7kq2Lm", "your password has been reset to Xy7kq2Lm",
 	"votre mot de passe a été réinitialisé à Xy7kq2Lm", "Total is:\n\n€48.21", "Your PIN is:\r\n4821",
+	"Your verification code is 482913", "482913 is your code", "Bearer abcd1234EFGH5678",
 }
 
 func TestRoundFourMaskingKeepsTheOnePayControl(t *testing.T) {
@@ -65,9 +67,9 @@ func TestRoundFourMaskingKeepsTheOnePayControl(t *testing.T) {
 			}
 		}
 	}
-	// The labels reach round 4's rules: 16 of each label's 28 (a PIN, a stated password, a reset line on either side; a
-	// value on a later line only when nothing follows it on its line).
-	if want := len(payLabels) * 16; changed < want {
+	// The labels reach round 4's rules: 22 of each label's 34 (a PIN, a stated password, a reset line, a one-time code
+	// and a Bearer token on either side; a value on a later line only when nothing follows it on its line).
+	if want := len(payLabels) * 22; changed < want {
 		t.Errorf("only %d labels were masked at all, want at least %d", changed, want)
 	}
 }
