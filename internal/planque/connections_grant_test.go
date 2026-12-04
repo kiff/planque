@@ -1,0 +1,78 @@
+package planque
+
+import (
+	"testing"
+
+	"github.com/kiff/planque/internal/kiff"
+)
+
+// Settings → Buying picks the app the shop's documents go to by its grant id,
+// read from the account's connections. Any key of the account reads a grant's
+// view by its id, so the ids go only to a person, with their own session, who
+// manages billing: never a taf's key, Setup's, an API key, a view-only Chrome,
+// or a person who doesn't manage billing.
+func TestOnlyWhoeverManagesBillingReadsTheConnectionsGrantIDs(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	g := connectConnector(t, e, f)
+	billing := []string{"read", "billing.manage"}
+	e.kiff.Keys["s_billing"] = kiff.Me{TenantID: tenant, Capabilities: billing}
+	e.kiff.Keys["s_cards"] = kiff.Me{TenantID: tenant, Capabilities: []string{"read", "cards.manage"}}
+	e.kiff.Keys["s_agent_billing"] = kiff.Me{TenantID: tenant, AgentID: "agt_taf", Capabilities: billing}
+	e.kiff.Keys["k_api_billing"] = kiff.Me{TenantID: tenant, APIKey: true, Capabilities: billing}
+	e.kiff.Keys["s_chrome_billing"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "chrome", Capabilities: billing}
+	e.kiff.Keys["s_other_billing"] = kiff.Me{TenantID: "tnt_other", Capabilities: billing}
+
+	listed := func(key string) (int, map[string]any) {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, key)
+		if st != 200 {
+			return st, nil
+		}
+		list, _ := out["connections"].([]any)
+		if len(list) != 1 {
+			t.Fatalf("%s: want the one connection: %v", key, out)
+		}
+		return st, list[0].(map[string]any)
+	}
+
+	if _, c := listed("s_billing"); c["grant"] != g.ID {
+		t.Fatalf("whoever manages billing: grant %v, want %s", c["grant"], g.ID)
+	}
+	for _, key := range []string{"k_setup", "s_cards", "s_agent_billing", "k_api_billing", "s_chrome_billing"} {
+		st, c := listed(key)
+		if st != 200 {
+			t.Fatalf("%s: %d, want the list without ids", key, st)
+		}
+		if _, ok := c["grant"]; ok {
+			t.Fatalf("%s reads the grant id: %v", key, c)
+		}
+		// Everything else is as before.
+		if c["agent"] != g.Request.Agent || c["kind"] != KindProvider {
+			t.Fatalf("%s: %v", key, c)
+		}
+	}
+	if st, _ := listed("s_other_billing"); st != 403 {
+		t.Fatalf("another account's billing session: %d, want 403", st)
+	}
+}
+
+// The rule itself: a person's own session holding billing.manage, from any
+// device but the view-only Chrome.
+func TestSeesGrantIDsIsAPersonsOwnBillingSession(t *testing.T) {
+	cases := []struct {
+		me   kiff.Me
+		want bool
+	}{
+		{kiff.Me{Capabilities: []string{"billing.manage"}}, true},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "ios", Capabilities: []string{"billing.manage"}}, true},
+		{kiff.Me{Capabilities: []string{"cards.manage", "members.manage"}}, false},
+		{kiff.Me{APIKey: true, Capabilities: []string{"billing.manage"}}, false},
+		{kiff.Me{AgentID: "agt", Capabilities: []string{"billing.manage"}}, false},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "chrome", Capabilities: []string{"billing.manage"}}, false},
+	}
+	for i, c := range cases {
+		if got := seesGrantIDs(c.me); got != c.want {
+			t.Errorf("case %d %+v: %v, want %v", i, c.me, got, c.want)
+		}
+	}
+}
