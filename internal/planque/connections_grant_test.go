@@ -10,7 +10,8 @@ import (
 // read from the account's connections. Any key of the account reads a grant's
 // view by its id, so the ids go only to a person, with their own session, who
 // manages billing: never a taf's key, Setup's, an API key, a view-only Chrome,
-// or a person who doesn't manage billing.
+// a device session KIFF names no platform for, or a person who doesn't manage
+// billing.
 func TestOnlyWhoeverManagesBillingReadsTheConnectionsGrantIDs(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
@@ -20,6 +21,7 @@ func TestOnlyWhoeverManagesBillingReadsTheConnectionsGrantIDs(t *testing.T) {
 	e.kiff.Keys["s_agent_billing"] = kiff.Me{TenantID: tenant, AgentID: "agt_taf", Capabilities: billing}
 	e.kiff.Keys["k_api_billing"] = kiff.Me{TenantID: tenant, APIKey: true, Capabilities: billing}
 	e.kiff.Keys["s_chrome_billing"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "chrome", Capabilities: billing}
+	e.kiff.Keys["s_device_unnamed_billing"] = kiff.Me{TenantID: tenant, DeviceSession: true, Capabilities: billing}
 	e.kiff.Keys["s_other_billing"] = kiff.Me{TenantID: "tnt_other", Capabilities: billing}
 
 	listed := func(key string) (int, map[string]any) {
@@ -38,7 +40,7 @@ func TestOnlyWhoeverManagesBillingReadsTheConnectionsGrantIDs(t *testing.T) {
 	if _, c := listed("s_billing"); c["grant"] != g.ID {
 		t.Fatalf("whoever manages billing: grant %v, want %s", c["grant"], g.ID)
 	}
-	for _, key := range []string{"k_setup", "s_cards", "s_agent_billing", "k_api_billing", "s_chrome_billing"} {
+	for _, key := range []string{"k_setup", "s_cards", "s_agent_billing", "k_api_billing", "s_chrome_billing", "s_device_unnamed_billing"} {
 		st, c := listed(key)
 		if st != 200 {
 			t.Fatalf("%s: %d, want the list without ids", key, st)
@@ -57,7 +59,7 @@ func TestOnlyWhoeverManagesBillingReadsTheConnectionsGrantIDs(t *testing.T) {
 }
 
 // The rule itself: a person's own session holding billing.manage, from any
-// device but the view-only Chrome.
+// device KIFF names but the view-only Chrome.
 func TestSeesGrantIDsIsAPersonsOwnBillingSession(t *testing.T) {
 	cases := []struct {
 		me   kiff.Me
@@ -69,6 +71,11 @@ func TestSeesGrantIDsIsAPersonsOwnBillingSession(t *testing.T) {
 		{kiff.Me{APIKey: true, Capabilities: []string{"billing.manage"}}, false},
 		{kiff.Me{AgentID: "agt", Capabilities: []string{"billing.manage"}}, false},
 		{kiff.Me{DeviceSession: true, DevicePlatform: "chrome", Capabilities: []string{"billing.manage"}}, false},
+		// A device session KIFF names no platform for (its record unread, or a legacy phone) could be the Chrome: closed.
+		{kiff.Me{DeviceSession: true, Capabilities: []string{"billing.manage"}}, false},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "android", Capabilities: []string{"billing.manage"}}, true},
+		// Chrome named on a session KIFF doesn't mark as a device's: still never.
+		{kiff.Me{DevicePlatform: "chrome", Capabilities: []string{"billing.manage"}}, false},
 	}
 	for i, c := range cases {
 		if got := seesGrantIDs(c.me); got != c.want {

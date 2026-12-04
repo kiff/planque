@@ -4276,9 +4276,19 @@ const capManageBilling = "billing.manage"
 // an API key, never a key or session bound to an agent (a taf's own, or
 // Setup's), never the tafs extension's view-only Chrome: any key of the
 // account reads a grant's view by its id, so the ids stay with the people
-// who choose among the account's connections.
+// who choose among the account's connections. A device session whose
+// platform KIFF doesn't name (its device record unread, or a phone signed
+// in before KIFF kept one) could be that Chrome, whose capabilities follow
+// its person's role, so it reads none either: closed, as KIFF's readers
+// fall back.
 func seesGrantIDs(me kiff.Me) bool {
-	return !me.APIKey && me.AgentID == "" && me.DevicePlatform != "chrome" && slices.Contains(me.Capabilities, capManageBilling)
+	if me.APIKey || me.AgentID != "" || !slices.Contains(me.Capabilities, capManageBilling) {
+		return false
+	}
+	if me.DeviceSession && (me.DevicePlatform == "" || me.DevicePlatform == "chrome") {
+		return false
+	}
+	return me.DevicePlatform != "chrome"
 }
 
 // accountConnections is how the account's tafs reach their vendors, for any
