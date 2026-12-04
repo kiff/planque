@@ -124,6 +124,23 @@ repository. It widens only this check; a value that isn't that form stops
 planque from starting. The list's changes are reviewed for security
 (`.github/CODEOWNERS`).
 
+The slow-tools Eval has a managed connector of its own, a fake (the fake
+vendor's connect API, `internal/fakes/connect.go`, and planque's client,
+`internal/connector/evalconnect`): one app whose write answers with a
+delivery's handle and whose event says, later, what came of it. It is on
+only with `PLANQUE_EVAL_CONNECTOR_URL` (the fake vendor's https origin, no
+path) and `PLANQUE_EVAL_CONNECTOR_TENANTS=tenants:<id>[,<id>]`, its key read
+from the secret store (the one secret's `eval_connector_key`, or
+`PLANQUE_EVAL_CONNECTOR_SECRET`'s `key`), never from a plain setting. Neither
+set, there is no fake; tenants without the address, no fake either; the
+address without tenants, or either one malformed, stops planque from
+starting. Only the tenants named reach it, at every entry: a new
+connection, the catalog, its search and the app's events, a connection's
+tools, calls and subscriptions, and each event, arriving or queued, which
+for any other tenant is dropped and logged, never matched to a call. It is
+never the catalog's default provider. The client takes the one origin set,
+follows no redirect, and sends nothing without its key.
+
 The accounts a robot test user runs (KIFF's `KIFF_PROOF_TEST_TENANTS`) never
 move real money: `PLANQUE_PROOF_TEST_TENANTS=tenants:<id>[,<id>]`, set at
 deploy the same way, refuses them a live Stripe key (a key to Stripe's API that

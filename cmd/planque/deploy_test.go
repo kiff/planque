@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -454,11 +455,24 @@ func TestDeploymentNamesEverySettingTheServerReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	notByTheScript := map[string]bool{"PLANQUE_ADDR": true, "PLANQUE_LOCAL_KEY": true, "PLANQUE_APPS_FILE": true, "PLANQUE_APP_SECRETS": true}
-	src, err := os.ReadFile("main.go")
+	// Every file of the command, not main.go alone: a setting read through
+	// a getenv passed in (buildConnectors) counts too.
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range regexp.MustCompile(`Getenv\("(PLANQUE_[A-Z_]+)"\)`).FindAllStringSubmatch(string(src), -1) {
+	var src []byte
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, b...)
+	}
+	for _, m := range regexp.MustCompile(`[Gg]etenv\("(PLANQUE_[A-Z_]+)"\)`).FindAllStringSubmatch(string(src), -1) {
 		if !notByTheScript[m[1]] && !strings.Contains(string(script), `"`+m[1]+`"`) {
 			t.Errorf("deploy/aws.sh doesn't name %s, so a rerun drops it", m[1])
 		}
