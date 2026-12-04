@@ -113,9 +113,15 @@ func (s *Server) putMasked(ctx context.Context, g *Grant, masked, raw string, se
 		if !errors.Is(err, store.ErrCondition) {
 			return
 		}
-		// Another answer wrote first: read it again, and decide against it. Every write that lands was decided against
-		// the record it replaced, so one left by a race is never less ambiguous than the answers behind it.
+		// Another answer wrote first: read it again, and decide against it.
 	}
+	// Still losing after every try: the address resolves to nothing, whatever landed.
+	var cur maskedRecord
+	ver := int64(0)
+	if prev, err := getDoc(ctx, s.KV, pk, sk, &cur); err == nil {
+		ver = prev.Ver
+	}
+	_ = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: ver + 1, TTL: ttl}, maskedRecord{Ambiguous: true}, store.Cond{})
 }
 
 // capMasked makes room for one more of g's masked addresses: past

@@ -343,11 +343,15 @@ func isASCII(s string) bool {
 	return true
 }
 
-// nameCamel and nameSplit read a parameter's name as words: where a small
-// letter meets a capital, and on anything but a letter or a digit.
+// nameCamel, nameAcronym, nameDigits and nameSplit read a parameter's name
+// as words: where a small letter or a digit meets a capital (accessKey), where
+// an acronym meets a word (SSHKey), where a letter meets a digit (key2), and
+// on anything but a letter or a digit.
 var (
-	nameCamel = regexp.MustCompile(`([a-z0-9])([A-Z])`)
-	nameSplit = regexp.MustCompile(`[^A-Za-z0-9]+`)
+	nameCamel   = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	nameAcronym = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
+	nameDigits  = regexp.MustCompile(`([A-Za-z])([0-9])`)
+	nameSplit   = regexp.MustCompile(`[^A-Za-z0-9]+`)
 )
 
 // credentialName says a parameter's name is a credential's: the whole name,
@@ -358,7 +362,8 @@ func credentialName(name string) bool {
 	if credentialParams.MatchString(name) || credentialInName.MatchString(name) {
 		return true
 	}
-	for _, word := range nameSplit.Split(nameCamel.ReplaceAllString(name, "$1 $2"), -1) {
+	spaced := nameDigits.ReplaceAllString(nameAcronym.ReplaceAllString(nameCamel.ReplaceAllString(name, "$1 $2"), "$1 $2"), "$1 $2")
+	for _, word := range nameSplit.Split(spaced, -1) {
 		if word != "" && credentialParams.MatchString(word) {
 			return true
 		}
