@@ -549,7 +549,8 @@ func Secret(f Field) bool {
 // card number shown anywhere in its title, text, a field's value or a link's
 // or control's label replaced by its last four digits, each secret there
 // masked (MaskShown: keys, tokens, IBANs, credential addresses; a bare
-// key-shaped run near a credential word, a field's label counting), and its
+// key-shaped run near a credential word, a field's label counting; a Bearer
+// token and a one-time code's digits), and its
 // text cut at a size. The worker masks too;
 // this holds whatever it sent.
 func Mask(p Page, maxText int) Page {
@@ -688,8 +689,8 @@ func digitOf(r rune) int {
 // phone numbers and dates are groups of one to three digits, and checking any
 // stretch of them would mask them often, which typedRefusal and cardInURL
 // then refuse. A number that does pass is masked all the same, which costs
-// only its digits here. A one-time code can't be told from any other number,
-// so the page's own masking of its field is what keeps it out.
+// only its digits here. A one-time code is read by the words around it, in
+// MaskShown (maskCodes), not here.
 func MaskText(s string) string {
 	if s == "" {
 		return s
