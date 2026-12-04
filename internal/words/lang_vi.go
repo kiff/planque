@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Tìm trên một trang",
 		TitleView:           "Sắp xếp, lọc và chuyển trang danh sách",
 		BrowserViews:        "sắp xếp, lọc và chuyển trang danh sách trên các trang web này; không bao giờ đăng nhập, mua hay gửi những gì bạn đã nhập",
+		TitleLook:           "Xem một trang như nó hiển thị",
+		BrowserLooks:        "gửi cho AI ảnh của một trang như nó hiển thị, với các ô mật khẩu, thẻ và mã được che; không bao giờ là trang nhận thanh toán",
 		BrowserPaysF:        "thanh toán một đơn hàng chỉ bằng %s, với tổng số tiền đọc từ trang, mỗi lần đều được giữ lại chờ bạn phê duyệt",
 		BrowserTail:         "\nKhi một trang yêu cầu đăng nhập, bạn tự đăng nhập, trên điện thoại của bạn; taf không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào, việc này xóa các đăng nhập đã lưu.",
 		TelegramHookF:       "Khi đưa nó, webhook của bot được trỏ về planque, thay cho webhook bot đã có: tin nhắn mọi người gửi cho bot trong cuộc trò chuyện riêng, và tin nhắn nhóm nhắc đến bot, đi đến %s ngay khi chúng đến. Các tin nhắn khác bị bỏ.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Chưa kết nối",
 		Disconnected:        "Đã ngắt kết nối",
 		ChromeSitesF:        "%[1]s có thể dùng các trang này, trong Chrome của chính bạn “%[3]s”, trong một nhóm tab riêng mà bạn có thể xem, tạm dừng hoặc dừng: %[2]s. Không có trang nào khác, và không bao giờ là các tab khác của bạn.\n\n%[1]s có thể:\n",
-		ChromeTail:          "\nNó làm việc với các đăng nhập đã có sẵn trong Chrome đó, và không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. Nó không chụp ảnh màn hình. Mỗi bước chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Ngắt kết nối, hoặc hủy ghép đôi Chrome đó, sẽ dừng nó ngay.",
+		ChromeTailF:         "\nNó làm việc với các đăng nhập đã có sẵn trong Chrome đó, và không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. %s Mỗi bước chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Ngắt kết nối, hoặc hủy ghép đôi Chrome đó, sẽ dừng nó ngay.",
+		ChromeNoShots:       "Nó không chụp ảnh màn hình.",
+		ChromeShots:         "Với mỗi bước hành động, ngay trước đó nó chụp một ảnh màn hình của trang, với các ô mật khẩu, thẻ và mã được ẩn, và không bao giờ trên trang ngân hàng, thanh toán hay trang nhạy cảm khác. KIFF lưu ảnh đó 30 ngày dưới bước đó trong Hoạt động của taf. Để làm việc trên một trang, AI cũng có thể xem ảnh chụp màn hình của trang đó, với cùng các ô được ẩn và không bao giờ trên những trang đó.",
 	}
 	connections["vi"] = Connections{
 		SignInAgain:      "Đăng nhập lại",

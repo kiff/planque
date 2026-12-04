@@ -29,6 +29,36 @@ var stepJS string
 
 // noWebRTC takes WebRTC away from a document: a page's script can't open
 // a peer connection, so no UDP leaves the browser for any address.
+// rememberPasswords marks, from before a document's own script runs, every
+// input whose type leaves password (a page's "show password" toggle), with
+// data-planque-was-password: both page reads (page.js, tree.js) keep it a
+// password from then on, so its value is never read out. tafs's extension
+// keeps the same rule (vectors/page-look.json, a field that was ever a
+// password). It's added beside noWebRTC to every document and frame, and it
+// watches every shadow root, open or closed, as attachShadow makes it. A
+// root the parser makes (<template shadowrootmode>) isn't watched: a field
+// there is a password by its type or its words.
+const rememberPasswords = `(() => {
+  if (window.__planquePasswords) return;
+  Object.defineProperty(window, "__planquePasswords", { value: true });
+  const mark = (el) => { try { el.setAttribute("data-planque-was-password", ""); } catch (e) {} };
+  const opts = { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true };
+  const mo = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.target.localName === "input" && String(r.oldValue || "").trim().toLowerCase() === "password") mark(r.target);
+    }
+  });
+  mo.observe(document, opts);
+  // An observer on the document doesn't see into a shadow root, open or
+  // closed: each is watched too, as it's made.
+  const attach = Element.prototype.attachShadow;
+  Object.defineProperty(Element.prototype, "attachShadow", { writable: true, configurable: true, value: function attachShadow(...args) {
+    const root = attach.apply(this, args);
+    try { mo.observe(root, opts); } catch (e) {}
+    return root;
+  } });
+})();`
+
 const noWebRTC = `(() => {
 	for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCDtlsTransport', 'RTCIceTransport', 'RTCSctpTransport']) {
 		try { Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false}); } catch (e) {}
@@ -223,6 +253,9 @@ type session struct {
 	assets []string
 	sites  []string
 	fetch  *assetFetch
+	// held is the session's last covered picture (covers.go), for the
+	// phone's watch: in memory only, gone when the session is.
+	held atomic.Pointer[browser.Held]
 	// agent signs the session's requests (agent.go), ua is the User-Agent
 	// it launched with, and robots each host's robots.txt for the session.
 	agent         *Agent
@@ -237,11 +270,14 @@ type session struct {
 	// site whose crawl-delay is longer than the agent honours.
 	paceWait   atomic.Int64
 	paceClosed atomic.Bool
-	// docStatus is the status the main frame's document last answered, and
-	// pathChallenge why a request since its navigation was a challenge by its
-	// path (browser.ChallengeURL); with the proxy's Challenge, they're how
-	// the page read says a site refused the browser (refusedNow).
+	// docStatus is the status the main frame's document last answered;
+	// hostChallenge and pathChallenge why the first request since its
+	// navigation from a challenge host, and the first on a challenge path,
+	// was a challenge (browser.ChallengeHost, browser.ChallengePath). With the
+	// proxy's Challenge, they're how the page read says a site refused the
+	// browser (refusedNow), in browser.RefusedOf's order.
 	docStatus     atomic.Int64
+	hostChallenge atomic.Value
 	pathChallenge atomic.Value
 	// callUntil is the running call's deadline (unix ns; 0 between calls):
 	// the request handler measures a site's pause against it, so a pause the
@@ -297,7 +333,7 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 	// alone still lets STUN checks out (measured): every document the
 	// session loads, frames included, has WebRTC taken away before its
 	// own script runs, as a property it can't put back.
-	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC}, nil); err != nil {
+	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil); err != nil {
 		return err
 	}
 	// A cross-site frame is a target of its own under site isolation, and
@@ -426,7 +462,7 @@ func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, logger *slog.
 	if p.TargetInfo.Type == "iframe" || p.TargetInfo.Type == "page" {
 		err := c.call(ctx, p.SessionID, "Page.enable", nil, nil)
 		if err == nil {
-			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC}, nil)
+			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil)
 		}
 		if err != nil {
 			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
@@ -830,11 +866,19 @@ func (s *session) watchRefusals(m cdpMessage) {
 		}
 		if p.Type == "Document" && p.FrameID == s.target {
 			s.docStatus.Store(0)
+			s.hostChallenge.Store("")
 			s.pathChallenge.Store("")
 			s.proxy.ResetChallenge()
 		}
-		if why := browser.ChallengeURL(p.Request.URL); why != "" {
-			s.pathChallenge.Store(why)
+		// The first of each names it (browser.RefusedOf): a later one doesn't
+		// change what the page already said.
+		if u, err := url.Parse(p.Request.URL); err == nil {
+			if why := browser.ChallengeHost(u.Hostname()); why != "" && u.Host != "" {
+				firstChallenge(&s.hostChallenge, why)
+			}
+		}
+		if why := browser.ChallengePath(p.Request.URL); why != "" {
+			firstChallenge(&s.pathChallenge, why)
 		}
 	case "Network.responseReceived":
 		var p struct {
@@ -850,10 +894,22 @@ func (s *session) watchRefusals(m cdpMessage) {
 	}
 }
 
-// refusedNow is why the site refused the browser on page p, or "": a
-// challenge it loaded (by host at the proxy, or by path), a 401, 403 or 429
-// to the page itself, or a page that answered 2xx with nothing on it.
+// firstChallenge keeps why in v unless v already holds one.
+func firstChallenge(v *atomic.Value, why string) {
+	if cur, _ := v.Load().(string); cur == "" {
+		v.Store(why)
+	}
+}
+
+// refusedNow is why the site refused the browser on page p, or "", in
+// browser.RefusedOf's order (kiff/tafs vectors/page-refused.json): the first
+// challenge host it loaded (as the page asked for it, else as the proxy
+// refused it), the first challenge path, a 401, 403 or 429 to the page
+// itself, or a page that answered 2xx with nothing on it.
 func (s *session) refusedNow(p browser.Page) string {
+	if why, _ := s.hostChallenge.Load().(string); why != "" {
+		return why
+	}
 	if why := s.proxy.Challenge(); why != "" {
 		return why
 	}

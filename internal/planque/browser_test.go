@@ -24,8 +24,9 @@ import (
 // test shop at shop.example, and a KIFF that applies profiles.
 type browserEnv struct {
 	*env
-	b  *fakes.Browser
-	ev *fakes.Evidence
+	b    *fakes.Browser
+	ev   *fakes.Evidence
+	pics *fakePictures
 }
 
 func newBrowserEnv(t *testing.T) *browserEnv {
@@ -48,6 +49,10 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	})
 	be := &browserEnv{env: e, b: fakes.NewBrowser(), ev: fakes.NewEvidence()}
 	e.s.Browser, e.s.Evidence = be.b, be.ev
+	// The account's AI consent covers pictures, as tafs cloud says it
+	// (pictures_test.go tests no, a failed read and a withdrawn yes).
+	be.pics = newFakePictures(t, true)
+	e.s.Pictures = be.pics.client()
 	// These tests pay; paying off is tested on its own (browser_pay_off_test.go).
 	e.s.BrowserPay = true
 	e.s.BrowserPaySites = []string{"shop.example"}

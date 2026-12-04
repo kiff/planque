@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Rasti puslapyje",
 		TitleView:           "Rikiuoti, filtruoti ir versti sąrašus",
 		BrowserViews:        "rikiuoja, filtruoja ir verčia sąrašų puslapius šiose svetainėse; niekada neprisijungia, neperka ir nesiunčia to, ką įvedėte",
+		TitleLook:           "Matyti puslapį taip, kaip jis rodomas",
+		BrowserLooks:        "siunčia DI puslapio vaizdą taip, kaip jis rodomas, su uždengtais slaptažodžių, kortelių ir kodų laukais; niekada puslapio, kuris priima mokėjimą",
 		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui",
 		BrowserTail:         "\nKai svetainė reikalauja prisijungti, prisijungiate patys, telefone; taf niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada, tai ištrina išsaugotus prisijungimus.",
 		TelegramHookF:       "Jį davus, boto webhook nukreipiamas į planque, pakeičiant tą, kurį botas turėjo: žinutės, kurias žmonės siunčia botui privačiame pokalbyje, ir grupės žinutės, kuriose jis paminėtas, atėjusios keliauja į %s. Kitos žinutės atmetamos.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Neprijungta",
 		Disconnected:        "Atjungta",
 		ChromeSitesF:        "%[1]s gali naudoti šias svetaines, jūsų paties Chrome „%[3]s“, savoje skirtukų grupėje, kurią galite matyti, pristabdyti ar sustabdyti: %[2]s. Jokios kitos svetainės ir niekada jūsų kiti skirtukai.\n\n%[1]s gali:\n",
-		ChromeTail:          "\nJis dirba su prisijungimais, kurie tame Chrome jau yra, ir niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Ekrano nuotraukų nedaro. Kiekvienas žingsnis siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Atjungimas arba to Chrome susiejimo nutraukimas jį sustabdo iš karto.",
+		ChromeTailF:         "\nJis dirba su prisijungimais, kurie tame Chrome jau yra, ir niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. %s Kiekvienas žingsnis siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Atjungimas arba to Chrome susiejimo nutraukimas jį sustabdo iš karto.",
+		ChromeNoShots:       "Ekrano nuotraukų nedaro.",
+		ChromeShots:         "Prieš kiekvieną veiksmą atliekantį žingsnį jis padaro vieną puslapio ekrano nuotrauką, paslėpęs slaptažodžio, kortelės ir kodo laukus, ir niekada banko, mokėjimų ar kitoje jautrioje svetainėje. KIFF ją saugo 30 dienų po tuo žingsniu tafo veikloje. Kad dirbtų puslapyje, dirbtinis intelektas taip pat gali matyti jo ekrano nuotrauką, su tais pačiais paslėptais laukais ir niekada tose svetainėse.",
 	}
 	connections["lt"] = Connections{
 		SignInAgain:      "Prisijungti dar kartą",

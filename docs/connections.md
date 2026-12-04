@@ -324,7 +324,15 @@ elements on it, `browse_view` sorts, filters or pages a list or follows a
 link on the sites (it sends nothing typed), `browse_act` fills in
 and clicks (a write counted per call), `browse_checkout` reads a checkout
 (the site, its lines, the total and the currency), and `browse_pay`
-completes one. `sites` are the only hosts (and subdomains) the browser
+completes one. `browse_look` (only where planque runs with
+`PLANQUE_LOOK=on`, on a grant asked with `"look": true` and approved
+with the owner's words for it) answers a JPEG of the page as it's shown,
+at most 1280 wide and 1 MB, with every password, card and code field and
+every other site's frame covered by a box painted onto the image, never
+in the page. There's no picture of a page that takes a payment, asks for
+a one-time code, shows a card number, IBAN or key in its text, is still
+loading, or whose covers moved while it was taken
+(`look_payment`, `look_code`, `look_secret_text`, `look_uncovered`). `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
 registry's suffix (`co.uk`): the Public Suffix List

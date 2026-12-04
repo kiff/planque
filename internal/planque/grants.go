@@ -388,11 +388,21 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "a browser grant takes agent, tools and browser {sites, currency}: its profile is planque's")
 			return
 		}
+		if req.Browser != nil && req.Browser.Look && !s.Look {
+			writeErr(w, http.StatusBadRequest, "browser.look: pictures of pages aren't offered yet")
+			return
+		}
 		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.browserPays())
 		if msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
 			return
 		}
+		// Pictures of the acts in the owner's Chrome: only while planque
+		// keeps them, and the account's AI consent covers pictures (read
+		// from tafs, never from the ask), and the owner's words say so
+		// (BrowserRequest.Shots). Without the yes the grant is worded with
+		// no screenshots.
+		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.Pictures.Yes(r.Context(), tenant)
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
@@ -4151,6 +4161,13 @@ type grantAPI struct {
 // connection only, as the grant's own view says them; a vendor's own
 // sign-in has no mode planque knows.
 type connection struct {
+	// Grant is the connection's grant id, for the account's own Settings →
+	// Buying, where whoever manages billing picks the app the shop's
+	// documents go to by it. Only accountConnections sets it, and only for a
+	// person's own session holding billing.manage (seesGrantIDs): a taf's
+	// key, an API key or a view-only Chrome never reads another grant's id
+	// here.
+	Grant string `json:"grant,omitempty"`
 	Agent string `json:"agent"`
 	// AgentName is the taf's name the request gave, so the caller can tell
 	// two agents' connections apart by the taf they were asked for.
@@ -4257,19 +4274,47 @@ func holdsSignIn(g *Grant) bool {
 	return false
 }
 
+// capManageBilling is what KIFF calls managing the account's billing, the
+// buying profile included.
+const capManageBilling = "billing.manage"
+
+// seesGrantIDs says me may read each connection's grant id in the account's
+// connections: a person, with their own session, who manages billing. Never
+// an API key, never a key or session bound to an agent (a taf's own, or
+// Setup's), never the tafs extension's view-only Chrome: any key of the
+// account reads a grant's view by its id, so the ids stay with the people
+// who choose among the account's connections. A device session whose
+// platform KIFF doesn't name (its device record unread, or a phone signed
+// in before KIFF kept one) could be that Chrome, whose capabilities follow
+// its person's role, so it reads none either: closed, as KIFF's readers
+// fall back.
+func seesGrantIDs(me kiff.Me) bool {
+	if me.APIKey || me.AgentID != "" || !slices.Contains(me.Capabilities, capManageBilling) {
+		return false
+	}
+	if me.DeviceSession && (me.DevicePlatform == "" || me.DevicePlatform == "chrome") {
+		return false
+	}
+	return me.DevicePlatform != "chrome"
+}
+
 // accountConnections is how the account's tafs reach their vendors, for any
 // of the account's keys or sessions, as its catalog is: each grant that holds
-// a sign-in, with its taf agent, vendor, kind, what asks for the same again and its mode, with no
-// grant id, approval, text or tool; and, while the owner's own Chrome is
-// offered, the paired Chromes' names alone. tafs cloud gives it to Coach when a
-// conversation starts, for the tafs the person may see, so a new taf is
-// offered the kind of connection the account already uses for a vendor.
+// a sign-in, with its taf agent, vendor, kind, what asks for the same again
+// and its mode, with no approval, text or tool, and its grant id only for
+// whoever manages billing (seesGrantIDs); and, while the owner's own Chrome
+// is offered, the paired Chromes' names alone. tafs cloud gives it to Coach
+// when a conversation starts, for the tafs the person may see, so a new taf
+// is offered the kind of connection the account already uses for a vendor,
+// and lists the app connections Settings → Buying may send documents to.
 func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	ids := seesGrantIDs(me)
 	items, err := s.KV.Query(r.Context(), tenantPK(tenant), "GRANT#")
 	if err != nil {
 		s.fail(w, r, err)
@@ -4288,6 +4333,9 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		c := connectionOf(&g)
+		if ids {
+			c.Grant = g.ID
+		}
 		// As the grant view says them, by the same rule.
 		c.OnDemand = g.OnDemand
 		if c.Kind == KindProvider {

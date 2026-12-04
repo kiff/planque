@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "在網頁中尋找",
 		TitleView:           "排序、篩選和翻閱清單",
 		BrowserViews:        "在這些網站上排序、篩選和翻閱清單；絕不登入、購買或送出您輸入的內容",
+		TitleLook:           "按顯示原樣查看網頁",
+		BrowserLooks:        "將網頁按顯示原樣的圖片傳給 AI，密碼、卡號與驗證碼欄位會被遮蓋；絕不傳送收款網頁的圖片",
 		BrowserPaysF:        "只以 %s 支付訂單，總額從頁面讀取，每次都會保留等您核准",
 		BrowserTail:         "\n當網站需要登入時，由您自己在手機上登入；taf 永遠看不到密碼、卡號、驗證碼或 Cookie。每次呼叫只會附上 KIFF 針對該次呼叫核發的許可。您可以隨時中斷連線，這會刪除已保留的登入。",
 		TelegramHookF:       "提供它之後，機器人的 webhook 會指向 planque，取代機器人原有的 webhook：人們在私人聊天中傳給機器人的訊息，以及提到它的群組訊息，會在抵達時送到 %s。其他訊息會被丟棄。",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "未連接",
 		Disconnected:        "已中斷連線",
 		ChromeSitesF:        "%[1]s 可以使用這些網站，在您自己的 Chrome「%[3]s」中，於它自己的分頁群組裡，您可以查看、暫停或停止：%[2]s。沒有其他網站，也絕不碰您的其他分頁。\n\n%[1]s 可以：\n",
-		ChromeTail:          "\n它使用該 Chrome 中已有的登入，絕不會看到密碼、卡號、驗證碼或 Cookie。它不截圖。每個步驟只會附上 KIFF 針對該次呼叫核發的許可。中斷連線，或解除該 Chrome 的配對，會立即停止它。",
+		ChromeTailF:         "\n它使用該 Chrome 中已有的登入，絕不會看到密碼、卡號、驗證碼或 Cookie。%s每個步驟只會附上 KIFF 針對該次呼叫核發的許可。中斷連線，或解除該 Chrome 的配對，會立即停止它。",
+		ChromeNoShots:       "它不截圖。",
+		ChromeShots:         "每個執行動作的步驟，它都會在動作前一刻拍下一張該頁面的螢幕截圖，並隱藏密碼、卡片和代碼欄位；在銀行、付款或其他敏感網站上從不拍攝。KIFF 會將它在 taf 的活動中該步驟下保存 30 天。為了在頁面上操作，AI 也可能看到該頁面的螢幕截圖，同樣隱藏那些欄位，且從不在那些網站上。",
 	}
 	connections["zh"] = Connections{
 		SignInAgain:      "重新登入",

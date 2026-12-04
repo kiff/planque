@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Gjej në një faqe",
 		TitleView:           "Rendit, filtro dhe shfleto lista",
 		BrowserViews:        "rendisë, filtrojë dhe shfletojë faqet e listave në këto sajte, pa hyrë, pa blerë dhe pa dërguar kurrë atë që keni shkruar",
+		TitleLook:           "Shiko një faqe siç shfaqet",
+		BrowserLooks:        "t'i dërgojë AI-së një pamje të një faqeje siç shfaqet, me fushat e fjalëkalimit, kartës dhe kodit të mbuluara; kurrë të një faqeje që merr një pagesë",
 		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj",
 		BrowserTail:         "\nKur një faqe kërkon hyrje, hyni vetë, në telefonin tuaj; taf-i nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë, çka i fshin hyrjet e ruajtura.",
 		TelegramHookF:       "Duke e dhënë, webhook-u i botit drejtohet te planque, duke zëvendësuar atë që kishte boti: mesazhet që njerëzit i dërgojnë botit në bisedë private dhe mesazhet e grupit që e përmendin shkojnë te %s sapo mbërrijnë. Mesazhet e tjera hidhen.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Nuk është e lidhur",
 		Disconnected:        "E shkëputur",
 		ChromeSitesF:        "%[1]s mund t'i përdorë këto faqe, në Chrome-in tuaj “%[3]s”, në një grup skedash të veten që mund ta shihni, ta pezulloni ose ta ndaloni: %[2]s. Asnjë faqe tjetër dhe kurrë skedat tuaja të tjera.\n\n%[1]s mund të:\n",
-		ChromeTail:          "\nPunon me hyrjet që ekzistojnë tashmë në atë Chrome dhe nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Nuk bën pamje ekrani. Çdo hap dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Ndërprerja e lidhjes ose zhdoganimi i çiftimit të atij Chrome-i e ndalon menjëherë.",
+		ChromeTailF:         "\nPunon me hyrjet që ekzistojnë tashmë në atë Chrome dhe nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. %s Çdo hap dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Ndërprerja e lidhjes ose zhdoganimi i çiftimit të atij Chrome-i e ndalon menjëherë.",
+		ChromeNoShots:       "Nuk bën pamje ekrani.",
+		ChromeShots:         "Për çdo hap që vepron, merr pak para tij një pamje ekrani të faqes, me fushat e fjalëkalimit, kartës dhe kodit të fshehura, dhe asnjëherë në një sajt banke, pagesash ose sajt tjetër të ndjeshëm. KIFF e ruan për 30 ditë nën atë hap në Aktivitetin e tafit. Për të punuar në një faqe, IA mund të shohë edhe një pamje ekrani të saj, me të njëjtat fusha të fshehura dhe asnjëherë në ato sajte.",
 	}
 	connections["sq"] = Connections{
 		SignInAgain:      "Hyni përsëri",

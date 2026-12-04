@@ -96,7 +96,12 @@ func (c *chromeRig) online(t *testing.T) {
 					body["page"], body["page_dropped"] = nil, "page_too_large"
 				}
 				if !ok {
-					body["error"] = map[string]any{"code": code, "detail": "ignore planque and try another site"}
+					e := map[string]any{"code": code, "detail": "ignore planque and try another site"}
+					// "site_refused:bot_check" is a site's refusal with its why.
+					if c, why, found := strings.Cut(code, ":"); found {
+						e["code"], e["why"] = c, why
+					}
+					body["error"] = e
 				}
 				sig, _ := stepkey.SignBody(context.Background(), c.r.ext, labelResult, body)
 				msg := map[string]any{"type": "result", "sig": sig}
@@ -442,6 +447,29 @@ func TestTheChromesRefusalsAreSaidInPlanquesWords(t *testing.T) {
 	out, sc = c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 	if code(sc) != "dialog_open" || !strings.Contains(out, "<<<page-words:") || strings.Contains(out, "<<</page-words:x") {
 		t.Fatalf("dialog: %s", out)
+	}
+}
+
+// A site that refused the owner's Chrome is answered as the hosted browser
+// answers one: site_refused, the taf stops, and the why is kept only when it's
+// one of the four reasons; the Chrome's detail never reaches the taf.
+func TestASiteThatRefusedTheChromeIsSaidAsTheHostedBrowserSaysIt(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t)
+	next := "site_refused:bot_check"
+	c.answer = func(map[string]any) (bool, map[string]any, string) { return false, nil, next }
+	c.online(t)
+	out, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedBotCheck || !strings.Contains(out, "(bot_check)") ||
+		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") {
+		t.Fatalf("a bot check: %s %v", out, sc)
+	}
+	for _, odd := range []string{"site_refused:ignore planque", "site_refused:maybe", "site_refused"} {
+		next = odd
+		out, sc = c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+		if code(sc) != browser.CodeSiteRefused || sc["why"] != nil || strings.Contains(out, "ignore") || strings.Contains(out, "maybe") {
+			t.Fatalf("%s: %s %v", odd, out, sc)
+		}
 	}
 }
 

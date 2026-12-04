@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Najdi na strani",
 		TitleView:           "Razvrsti, filtriraj in listaj sezname",
 		BrowserViews:        "razvršča, filtrira in lista sezname na teh spletnih mestih; nikoli se ne prijavi, ne kupi in ne pošlje tega, kar ste vpisali",
+		TitleLook:           "Oglej si stran, kot je prikazana",
+		BrowserLooks:        "pošlje AI sliko strani, kot je prikazana, s prekritimi polji za gesla, kartice in kode; nikoli strani, ki sprejema plačilo",
 		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev",
 		BrowserTail:         "\nKo spletno mesto zahteva prijavo, se prijavite sami, v telefonu; taf nikoli ne vidi gesla, številke kartice, kode ali piškotka. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli, kar izbriše ohranjene prijave.",
 		TelegramHookF:       "Z njegovim podajanjem se webhook bota usmeri na planque in nadomesti tistega, ki ga je bot imel: sporočila, ki jih ljudje pošiljajo botu v zasebnem klepetu, in skupinska sporočila, ki ga omenjajo, gredo ob prihodu na %s. Druga sporočila se zavržejo.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Ni povezano",
 		Disconnected:        "Povezava prekinjena",
 		ChromeSitesF:        "%[1]s sme uporabljati ta spletna mesta, v vašem lastnem Chromu »%[3]s«, v lastni skupini zavihkov, ki jo lahko vidite, začasno ustavite ali ustavite: %[2]s. Nobeno drugo mesto in nikoli vaši drugi zavihki.\n\n%[1]s sme:\n",
-		ChromeTail:          "\nDela s prijavami, ki že obstajajo v tem Chromu, in nikoli ne vidi gesla, številke kartice, kode ali piškotka. Ne naredi posnetkov zaslona. Vsak korak se pošlje samo z dovoljenjem KIFF za natanko ta klic. Prekinitev povezave ali razdružitev tega Chroma ga takoj ustavi.",
+		ChromeTailF:         "\nDela s prijavami, ki že obstajajo v tem Chromu, in nikoli ne vidi gesla, številke kartice, kode ali piškotka. %s Vsak korak se pošlje samo z dovoljenjem KIFF za natanko ta klic. Prekinitev povezave ali razdružitev tega Chroma ga takoj ustavi.",
+		ChromeNoShots:       "Ne naredi posnetkov zaslona.",
+		ChromeShots:         "Za vsak korak, ki kaj naredi, tik pred njim naredi en posnetek zaslona strani, s skritimi polji za geslo, kartico in kodo, in nikoli na spletnem mestu banke, plačil ali drugem občutljivem mestu. KIFF ga hrani 30 dni pod tem korakom v Dejavnosti tafa. Da bi delala na strani, lahko UI vidi tudi njen posnetek zaslona, z enakimi skritimi polji in nikoli na teh mestih.",
 	}
 	connections["sl"] = Connections{
 		SignInAgain:      "Znova se prijavi",

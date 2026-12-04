@@ -38,12 +38,12 @@ ul{padding-left:1.25rem}li{margin:.3rem 0}a{color:inherit}
 <h2>How to block it</h2>
 <p>In robots.txt: <code>User-agent: {{.Name}}</code> then <code>Disallow: /</code>. Or add a rule on its signature in your bot settings.</p>
 <h2>When someone uses tafs in their own Chrome</h2>
-<p>A person can also let tafs act in their own Chrome, where they are signed in as themselves. Every request that the tab tafs works in makes itself carries a <code>User-Agent</code> header of Chrome's own followed by <code>{{.UserToken}} (+{{.Origin}})</code>. Only that header says it: the page's <code>navigator.userAgent</code> and Chrome's client hints stay Chrome's own, and what a site's service or shared workers send isn't the tab's and doesn't carry it. The person's other tabs are unchanged. These requests aren't signed.</p>
+<p>A person can also let tafs act in their own Chrome, where they are signed in as themselves. Every request of the tab tafs works in carries a <code>User-Agent</code> header of Chrome's own followed by <code>{{.UserToken}} (+{{.Origin}})</code>. Only that header says it: the page's <code>navigator.userAgent</code> and Chrome's client hints stay Chrome's own. The person's other tabs are unchanged. These requests aren't signed.</p>
 <ul>
-<li>Before each page there, including one reached by a link or a redirect, tafs reads the site's robots.txt for <code>{{.UserName}}</code> and doesn't go on to a page it disallows. If robots.txt answers with a server error, asks to slow down or doesn't answer, it doesn't open the page for now. A site with no robots.txt allows every page.</li>
+<li>Before tafs opens an address there, it reads the site's robots.txt for <code>{{.UserName}}</code>, and doesn't open an address it disallows. If robots.txt answers with a server error or doesn't answer, it doesn't open the address for now. A site with no robots.txt allows every page.</li>
 <li>It never solves or gets around a CAPTCHA or other bot check. It stops and tells the person, who can carry on themselves.</li>
 </ul>
-<p>In robots.txt: <code>User-agent: {{.UserName}}</code> then <code>Disallow: /</code>, and tafs goes to no page on your site in someone's Chrome.</p>
+<p>In robots.txt: <code>User-agent: {{.UserName}}</code> then <code>Disallow: /</code>, and tafs refuses every address on your site it's asked to open in someone's Chrome.</p>
 <h2>Contact</h2>
 <p><a href="mailto:support@kiff.dev">support@kiff.dev</a>. Security reports: <a href="mailto:security@kiff.dev">security@kiff.dev</a>.</p>
 </main></body></html>

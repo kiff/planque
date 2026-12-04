@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Cari di halaman",
 		TitleView:           "Urutkan, filter, dan buka halaman daftar",
 		BrowserViews:        "mengurutkan, memfilter, dan membuka halaman daftar di situs-situs ini; tidak pernah masuk, membeli, atau mengirim apa yang Anda ketik",
+		TitleLook:           "Lihat halaman seperti yang ditampilkan",
+		BrowserLooks:        "mengirim gambar halaman seperti yang ditampilkan ke AI, dengan kolom kata sandi, kartu, dan kode ditutup; tidak pernah halaman yang menerima pembayaran",
 		BrowserPaysF:        "membayar pesanan hanya dalam %s, dengan total yang dibaca dari halaman, ditahan untuk persetujuan Anda setiap kali",
 		BrowserTail:         "\nSaat situs meminta masuk, Anda masuk sendiri, di ponsel Anda; taf tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja, yang menghapus proses masuk yang tersimpan.",
 		TelegramHookF:       "Dengan memberikannya, webhook bot diarahkan ke planque, menggantikan yang dimiliki bot: pesan yang dikirim orang ke bot dalam obrolan pribadi, dan pesan grup yang menyebutnya, diteruskan ke %s begitu tiba. Pesan lain dibuang.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Tidak terhubung",
 		Disconnected:        "Terputus",
 		ChromeSitesF:        "%[1]s boleh memakai situs ini, di Chrome Anda sendiri “%[3]s”, dalam grup tab tersendiri yang bisa Anda lihat, jeda, atau hentikan: %[2]s. Tidak ada situs lain, dan tidak pernah tab Anda yang lain.\n\n%[1]s boleh:\n",
-		ChromeTail:          "\nIa bekerja dengan proses masuk yang sudah ada di Chrome itu, dan tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. Ia tidak mengambil tangkapan layar. Setiap langkah dikirim hanya dengan izin KIFF untuk panggilan itu saja. Memutuskan koneksi, atau melepas pasangan Chrome itu, menghentikannya seketika.",
+		ChromeTailF:         "\nIa bekerja dengan proses masuk yang sudah ada di Chrome itu, dan tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. %s Setiap langkah dikirim hanya dengan izin KIFF untuk panggilan itu saja. Memutuskan koneksi, atau melepas pasangan Chrome itu, menghentikannya seketika.",
+		ChromeNoShots:       "Ia tidak mengambil tangkapan layar.",
+		ChromeShots:         "Untuk setiap langkah yang bertindak, ia mengambil satu tangkapan layar halaman tepat sebelumnya, dengan kolom kata sandi, kartu, dan kode disembunyikan, dan tidak pernah di situs bank, pembayaran, atau situs sensitif lainnya. KIFF menyimpannya selama 30 hari di bawah langkah itu di Aktivitas taf. Untuk bekerja di sebuah halaman, AI juga dapat melihat tangkapan layarnya, dengan kolom yang sama disembunyikan dan tidak pernah di situs-situs itu.",
 	}
 	connections["id"] = Connections{
 		SignInAgain:      "Masuk lagi",

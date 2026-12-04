@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Atrast lapā",
 		TitleView:           "Kārtot, filtrēt un šķirt sarakstus",
 		BrowserViews:        "kārto, filtrē un šķir sarakstu lapas šajās vietnēs; nekad nepierakstās, nepērk un nesūta to, ko ierakstīji",
+		TitleLook:           "Redzēt lapu tā, kā tā tiek rādīta",
+		BrowserLooks:        "nosūta MI attēlu ar lapu tā, kā tā tiek rādīta, ar aizsegtiem paroļu, karšu un kodu laukiem; nekad ar lapu, kas pieņem maksājumu",
 		BrowserPaysF:        "apmaksā pasūtījumu tikai valūtā %s, ar kopsummu, kas nolasīta no lapas, katru reizi aizturētu tavam apstiprinājumam",
 		BrowserTail:         "\nKad vietne prasa pierakstīšanos, tu pierakstīsies pats, tālrunī; taf nekad neredz paroli, kartes numuru, kodu vai sīkdatni. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā, un tas dzēš saglabātās pierakstīšanās.",
 		TelegramHookF:       "Dodot to, bota webhook tiek norādīts uz planque, aizstājot to, kas botam bija: ziņas, ko cilvēki sūta botam privātā tērzēšanā, un grupas ziņas, kas to piemin, nonāk pie %s, tiklīdz tās pienāk. Citas ziņas tiek atmestas.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Nav pievienots",
 		Disconnected:        "Atvienots",
 		ChromeSitesF:        "%[1]s drīkst izmantot šīs vietnes tavā paša Chrome „%[3]s“, savā cilņu grupā, ko vari redzēt, iepauzēt vai apturēt: %[2]s. Neviena cita vietne un nekad tavas citas cilnes.\n\n%[1]s drīkst:\n",
-		ChromeTail:          "\nTas strādā ar pierakstīšanās, kas šajā Chrome jau ir, un nekad neredz paroli, kartes numuru, kodu vai sīkdatni. Tas neveido ekrānuzņēmumus. Katrs solis tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Atvienošana vai šī Chrome atsaiste to aptur uzreiz.",
+		ChromeTailF:         "\nTas strādā ar pierakstīšanās, kas šajā Chrome jau ir, un nekad neredz paroli, kartes numuru, kodu vai sīkdatni. %s Katrs solis tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Atvienošana vai šī Chrome atsaiste to aptur uzreiz.",
+		ChromeNoShots:       "Tas neveido ekrānuzņēmumus.",
+		ChromeShots:         "Pirms katra soļa, kas veic darbību, tas uzņem vienu lapas ekrānuzņēmumu ar paslēptiem paroles, kartes un koda laukiem un nekad bankas, maksājumu vai citā sensitīvā vietnē. KIFF to glabā 30 dienas zem šī soļa tafa aktivitātē. Lai strādātu lapā, mākslīgais intelekts var redzēt arī tās ekrānuzņēmumu ar tiem pašiem paslēptajiem laukiem un nekad šajās vietnēs.",
 	}
 	connections["lv"] = Connections{
 		SignInAgain:      "Pierakstīties vēlreiz",

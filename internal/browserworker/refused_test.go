@@ -1,11 +1,15 @@
 package browserworker
 
 import (
+	"context"
 	"encoding/json"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // The proxy remembers a refused host that serves only a challenge (a captcha
@@ -97,5 +101,153 @@ func TestTheWorkerReadsWhetherASiteRefusedIt(t *testing.T) {
 	ev("S", "Network.responseReceived", map[string]any{"type": "Document", "frameId": "child", "response": map[string]any{"status": 403}})
 	if got := s.refusedNow(full); got != "" {
 		t.Fatalf("another session's or frame's answer counted: %q", got)
+	}
+}
+
+// The first challenge the proxy refused since a page started names it, as
+// browser.RefusedOf reads a page's loads.
+func TestTheProxyKeepsTheFirstChallenge(t *testing.T) {
+	p := &Proxy{Sites: []string{"shop.example"}}
+	addr, err := p.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	connect(t, addr, "js.datadome.co:443")
+	connect(t, addr, "newassets.hcaptcha.com:443")
+	if got := p.Challenge(); got != browser.RefusedBotCheck {
+		t.Fatalf("first a bot check, then a captcha: %q", got)
+	}
+	p.ResetChallenge()
+	connect(t, addr, "newassets.hcaptcha.com:443")
+	if got := p.Challenge(); got != browser.RefusedCaptcha {
+		t.Fatalf("after a reset: %q", got)
+	}
+}
+
+// The hosted browser's own walk of kiff/tafs vectors/page-refused.json (the
+// copy in internal/browser/testdata, whose hash that package checks): each
+// page, its loads as requests in order after the document, reads as refused
+// exactly as the vector says.
+func TestTheWorkerReadsEachPageOfTheVector(t *testing.T) {
+	raw, err := os.ReadFile("../browser/testdata/page-refused.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct {
+			Name string `json:"name"`
+			Page struct {
+				Status int      `json:"status"`
+				Loads  []string `json:"loads"`
+				Empty  bool     `json:"empty"`
+			} `json:"page"`
+			Expect struct {
+				Refused string `json:"refused"`
+			} `json:"expect"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Cases) == 0 {
+		t.Fatalf("the vector: %v, %d cases", err, len(v.Cases))
+	}
+	s := &session{sid: "S", target: "T", proxy: &Proxy{}}
+	ev := func(method string, params map[string]any) {
+		b, _ := json.Marshal(params)
+		s.watchRefusals(cdpMessage{SessionID: "S", Method: method, Params: b})
+	}
+	for _, c := range v.Cases {
+		for i, u := range c.Page.Loads {
+			kind := "Script"
+			if i == 0 {
+				kind = "Document"
+			}
+			ev("Network.requestWillBeSent", map[string]any{"type": kind, "frameId": "T", "request": map[string]any{"url": u}})
+			if i == 0 && c.Page.Status != 0 {
+				ev("Network.responseReceived", map[string]any{"type": "Document", "frameId": "T", "response": map[string]any{"status": c.Page.Status}})
+			}
+		}
+		page := browser.Page{URL: "https://shop.example/", Text: "Blue pen"}
+		if c.Page.Empty {
+			page = browser.Page{URL: "https://shop.example/"}
+		}
+		if got := s.refusedNow(page); got != c.Expect.Refused {
+			t.Errorf("%s: %q, want %q", c.Name, got, c.Expect.Refused)
+		}
+	}
+}
+
+// The fake shop's refused pages read as the refusals they stand for, in a
+// real browser: /refused as denied (a 403), /refused/empty as empty (a 200
+// with nothing on it), and its own pages as no refusal.
+func TestTheFakeShopsRefusedPagesReadAsRefused(t *testing.T) {
+	w := worker(t)
+	s := fakes.NewShop()
+	defer s.Close()
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(s.Server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	for path, want := range map[string]string{"/refused": browser.RefusedDenied, "/refused/empty": browser.RefusedEmpty, "/item/pen": ""} {
+		p, err := sess.Open(ctx, s.URL+path)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if p.Refused != want {
+			t.Errorf("%s: refused %q, want %q", path, p.Refused, want)
+		}
+	}
+}
+
+// The deployed fake shop's shown-password sign-in, in a real browser under
+// the shop's own policy: its button really turns both fields to text, and
+// the read after it still gives neither value, nor either in the page's
+// text. "Memorable word" has no password word in its id, name or label, so
+// only the mark of a field once drawn as a password hides it. It's the page
+// a live read of the hosted browser opens.
+func TestTheFakeShopsShownPasswordIsNeverRead(t *testing.T) {
+	w := worker(t)
+	_, h := fakes.NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx := context.Background()
+	sess, err := w.Start(ctx, startFor(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, srv.URL+"/login/shown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, m, show := find(p.Fields, "Password"), find(p.Fields, "Memorable word"), find(p.Controls, "Show password")
+	if f == nil || m == nil || show == nil || f.Kind != "password" || f.Value != "" || m.Kind != "password" || m.Value != "" {
+		t.Fatalf("before: fields %+v %+v, button %+v", f, m, show)
+	}
+	if p, err = sess.Do(ctx, browser.Step{Click: show.Ref}); err != nil {
+		t.Fatal(err)
+	}
+	// The button ran under the policy: the field is text now.
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	s := sess.(*session)
+	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": `document.getElementById("pass").type + " " + document.getElementById("memo").type`, "returnByValue": true}, &ev); err != nil || ev.Result.Value != "text text" {
+		t.Fatalf("the button didn't show both fields: types %q, %v", ev.Result.Value, err)
+	}
+	f, m = find(p.Fields, "Password"), find(p.Fields, "Memorable word")
+	if f == nil || m == nil || f.Kind != "password" || f.Value != "" || m.Kind != "password" || m.Value != "" ||
+		strings.Contains(p.Text, "hunter2") || strings.Contains(p.Text, "bluepen7") {
+		t.Fatalf("after: fields %+v %+v, text %q", f, m, p.Text)
+	}
+	if p, err = s.Look(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f, m = find(p.Fields, "Password"), find(p.Fields, "Memorable word")
+	if f == nil || m == nil || f.Value != "" || m.Value != "" || strings.Contains(p.Text, "hunter2") || strings.Contains(p.Text, "bluepen7") {
+		t.Fatalf("a look after: fields %+v %+v, text %q", f, m, p.Text)
 	}
 }

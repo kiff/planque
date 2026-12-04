@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Cercar en una pàgina",
 		TitleView:           "Ordenar, filtrar i passar pàgines de llistes",
 		BrowserViews:        "ordenar, filtrar i passar pàgines de llistes en aquests llocs, sense iniciar mai la sessió, comprar ni enviar el que has escrit",
+		TitleLook:           "Veure una pàgina tal com es mostra",
+		BrowserLooks:        "enviar a la IA una imatge d'una pàgina tal com es mostra, amb els camps de contrasenya, targeta i codi tapats; mai d'una pàgina que rep un pagament",
 		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació",
 		BrowserTail:         "\nQuan un lloc demana iniciar la sessió, la inicies tu mateix, al telèfon; el taf no veu mai una contrasenya, un número de targeta, un codi ni una galeta. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment, cosa que elimina els inicis de sessió conservats.",
 		TelegramHookF:       "En donar-lo, el webhook del bot apunta a planque, substituint el que tenia el bot: els missatges que la gent envia al bot en un xat privat, i els missatges de grup que el mencionen, van a %s tan bon punt arriben. Els altres missatges es descarten.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "No connectat",
 		Disconnected:        "Desconnectat",
 		ChromeSitesF:        "%[1]s pot fer servir aquests llocs, al teu propi Chrome «%[3]s», en un grup de pestanyes seu que pots veure, posar en pausa o aturar: %[2]s. Cap altre lloc i mai les teves altres pestanyes.\n\n%[1]s pot:\n",
-		ChromeTail:          "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. No fa captures de pantalla. Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
+		ChromeTailF:         "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. %s Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
+		ChromeNoShots:       "No fa captures de pantalla.",
+		ChromeShots:         "Per a cada pas que actua, fa just abans una captura de pantalla de la pàgina, amb els camps de contrasenya, targeta i codi ocults, i mai en un lloc de banc, de pagaments o un altre lloc sensible. KIFF la guarda 30 dies sota aquell pas a l'Activitat del taf. Per treballar en una pàgina, la IA també en pot veure una captura de pantalla, amb els mateixos camps ocults i mai en aquells llocs.",
 	}
 	connections["ca"] = Connections{
 		SignInAgain:      "Torna a iniciar la sessió",

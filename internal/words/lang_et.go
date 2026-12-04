@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Leia lehelt",
 		TitleView:           "Sordi, filtreeri ja lehitse loendeid",
 		BrowserViews:        "sordib, filtreerib ja lehitseb loendeid nendel saitidel; ei logi kunagi sisse, ei osta ega saada seda, mida kirjutasid",
+		TitleLook:           "Vaata lehte nii, nagu see paistab",
+		BrowserLooks:        "saadab tehisintellektile pildi lehest nii, nagu see paistab, parooli-, kaardi- ja koodiväljad kaetud; mitte kunagi lehest, mis võtab vastu makse",
 		BrowserPaysF:        "maksab tellimuse eest ainult valuutas %s, kogusummaga, mis on lehelt loetud, iga kord sinu kinnitust ootama peetud",
 		BrowserTail:         "\nKui leht nõuab sisselogimist, logid sa ise sisse, telefonis; taf ei näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada, mis kustutab säilitatud sisselogimised.",
 		TelegramHookF:       "Selle andmisega suunatakse boti webhook planque'ile, asendades selle, mis botil oli: sõnumid, mida inimesed botile privaatvestluses saadavad, ja grupisõnumid, mis seda mainivad, lähevad saabudes aadressile %s. Teised sõnumid jäetakse kõrvale.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Ühendamata",
 		Disconnected:        "Lahti ühendatud",
 		ChromeSitesF:        "%[1]s tohib kasutada neid lehti, sinu enda Chrome'is „%[3]s“, oma vahekaardirühmas, mida saad näha, pausile panna või peatada: %[2]s. Ühtegi teist lehte ega kunagi sinu teisi vahekaarte.\n\n%[1]s tohib:\n",
-		ChromeTail:          "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Ekraanipilte ta ei tee. Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
+		ChromeTailF:         "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. %s Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
+		ChromeNoShots:       "Ekraanipilte ta ei tee.",
+		ChromeShots:         "Iga tegutseva sammu eel teeb see lehest ühe ekraanipildi, parooli-, kaardi- ja koodiväljad peidetud, ning mitte kunagi panga-, makse- ega muul tundlikul saidil. KIFF hoiab seda 30 päeva selle sammu all tafi tegevuses. Lehel töötamiseks võib tehisintellekt näha ka selle ekraanipilti, samad väljad peidetud ja mitte kunagi neil saitidel.",
 	}
 	connections["et"] = Connections{
 		SignInAgain:      "Logi uuesti sisse",

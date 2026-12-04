@@ -255,7 +255,11 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	} else if done > 0 {
 		s.log().InfoContext(r.Context(), "sweep deleted chrome screenshots left", slog.Int("cleanups", done))
 	}
-	// Purchase cards past their case, or that planque has no record of.
+	// Purchase cards past their case, or that planque has no record of; and
+	// whether the cards' own five-minute sweep runs at all.
+	s.checkCardsSweep(r.Context())
+	// Whether every secret planque's settings name can still be read.
+	s.checkSecrets(r.Context())
 	if canceled, err := s.sweepCards(r.Context()); err != nil {
 		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
 	} else if canceled > 0 {
@@ -326,7 +330,10 @@ type cardsSweepRun struct {
 
 // cardsSweepDue says the cards' sweep may run now, and takes the run: the
 // last one was at least cardsSweepFloor ago, and this one is written first,
-// on the version read, so two at once run once. A record unread runs none.
+// on the version read, so two at once run once. A record unread, or a run
+// not taken for any reason but another run's, runs none and says why in the
+// log: a sweep that skips every time must show (3 Dec, a test purchase: an
+// unused card outlived its window with no sign of why).
 func (s *Server) cardsSweepDue(ctx context.Context) bool {
 	var last cardsSweepRun
 	it, err := getDoc(ctx, s.KV, pkIssuing, skCardsSweep, &last)
@@ -334,13 +341,51 @@ func (s *Server) cardsSweepDue(ctx context.Context) bool {
 	switch {
 	case errors.Is(err, errNotFound):
 	case err != nil:
+		s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its last run couldn't be read", slog.String("err", err.Error()))
 		return false
 	case s.now().Sub(last.At) < cardsSweepFloor:
-		return false
+		return false // another run, under a minute ago
 	default:
 		cond = store.Cond{Ver: &it.Ver}
 	}
-	return putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCardsSweep, Ver: it.Ver + 1}, cardsSweepRun{At: s.now().UTC()}, cond) == nil
+	err = putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCardsSweep, Ver: it.Ver + 1}, cardsSweepRun{At: s.now().UTC()}, cond)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrCondition):
+		return false // another run took it first
+	}
+	s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its run couldn't be written", slog.String("err", err.Error()))
+	return false
+}
+
+// cardsSweepLate is how long the cards' own sweep may go without a run
+// before the hourly sweep says so: three of its five-minute runs.
+const cardsSweepLate = 15 * time.Minute
+
+// checkCardsSweep is the hourly sweep's check that the cards' own sweep
+// runs: none on record, or none for cardsSweepLate, is logged as an alert
+// (its five-minute schedule is made only by deploy/aws.sh up, never by a
+// deploy of the code, so a schedule that's missing or failing shows here
+// within the hour). It changes nothing; the hourly sweep cancels the cards
+// itself all the same. It answers whether the alert was logged.
+func (s *Server) checkCardsSweep(ctx context.Context) bool {
+	if s.Issuing == nil {
+		return false
+	}
+	var last cardsSweepRun
+	_, err := getDoc(ctx, s.KV, pkIssuing, skCardsSweep, &last)
+	switch {
+	case errors.Is(err, errNotFound):
+		s.log().ErrorContext(ctx, "issuing alert: the cards' sweep has never run: is its schedule there? (deploy/aws.sh up makes it)")
+		return true
+	case err != nil:
+		return false // the record unread says nothing of the schedule
+	case s.now().Sub(last.At) > cardsSweepLate:
+		s.log().ErrorContext(ctx, "issuing alert: the cards' sweep hasn't run for 15 minutes: is its schedule there? (deploy/aws.sh up makes it)", slog.Time("last", last.At))
+		return true
+	}
+	return false
 }
 
 const skCardsSweep = "CARDSSWEEP"

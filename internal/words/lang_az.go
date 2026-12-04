@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Səhifədə tapmaq",
 		TitleView:           "Siyahıları sıralamaq, süzmək və səhifələmək",
 		BrowserViews:        "bu saytlarda siyahıları sıralayır, süzür və səhifələyir; heç vaxt daxil olmur, almır və yazdığınızı göndərmir",
+		TitleLook:           "Səhifəni göründüyü kimi görmək",
+		BrowserLooks:        "süni intellektə səhifənin göründüyü kimi şəklini göndərir, parol, kart və kod sahələri örtülü olmaqla; heç vaxt ödəniş qəbul edən səhifənin şəklini yox",
 		BrowserPaysF:        "sifarişi yalnız %s ilə ödəyir, yekun məbləğ səhifədən oxunur, hər dəfə sizin təsdiqiniz üçün saxlanılır",
 		BrowserTail:         "\nSayt giriş tələb edəndə özünüz, telefonunuzda daxil olursunuz; taf heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da saxlanılmış girişləri silir.",
 		TelegramHookF:       "Onu verdikdə botun webhook-u planque-ə yönəldilir və botda olanı əvəz edir: insanların bota şəxsi söhbətdə göndərdiyi mesajlar və onu qeyd edən qrup mesajları çatan kimi %s ünvanına gedir. Digər mesajlar atılır.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Qoşulmayıb",
 		Disconnected:        "Əlaqə kəsilib",
 		ChromeSitesF:        "%[1]s bu saytlardan öz Chrome-unuzda “%[3]s”, sizin görə, fasilə verə və ya dayandıra biləcəyiniz öz tab qrupunda istifadə edə bilər: %[2]s. Başqa sayt yoxdur və digər tablarınıza heç vaxt toxunmur.\n\n%[1]s bunları edə bilər:\n",
-		ChromeTail:          "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Ekran görüntüsü çəkmir. Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
+		ChromeTailF:         "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. %s Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
+		ChromeNoShots:       "Ekran görüntüsü çəkmir.",
+		ChromeShots:         "Hərəkət edən hər addımdan dərhal əvvəl səhifənin bir ekran görüntüsünü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır. Səhifədə işləmək üçün süni intellekt onun ekran görüntüsünü də görə bilər; eyni sahələr gizlədilir və o saytlarda heç vaxt.",
 	}
 	connections["az"] = Connections{
 		SignInAgain:      "Yenidən daxil ol",

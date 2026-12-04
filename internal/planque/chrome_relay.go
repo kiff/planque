@@ -413,6 +413,9 @@ func (s *Server) relayClose(ctx context.Context, connID string, code int, reason
 
 // chromeStep is one signed step, as the extension checks it.
 type chromeStep struct {
+	// Shots is planque's own (chromeSession.shots), never sent or signed:
+	// whether this step's act may be pictured (allowChromeShot).
+	Shots    bool     `json:"-"`
 	ID       string   `json:"id"`
 	Nonce    string   `json:"nonce"`
 	Exp      int64    `json:"exp"` // ms since the epoch, at most 30 s ahead
@@ -496,6 +499,7 @@ func (s *Server) sendChromeStep(ctx context.Context, tenant string, step chromeS
 		}
 		live.Conn = conn
 	}
+	pictured := s.chromeShotWanted(ctx, tenant, step)
 	step.Nonce = oauth.Random(16)
 	step.Exp = s.now().Add(chromeStepTTL).UnixMilli()
 	sig, err := stepkey.SignBody(ctx, s.ChromeSigner, labelStep, step)
@@ -508,7 +512,7 @@ func (s *Server) sendChromeStep(ctx context.Context, tenant string, step chromeS
 	if err := putDoc(ctx, s.KV, pending, pendingStep{Nonce: step.Nonce, Exp: step.Exp}, store.Cond{NotExists: true}); err != nil {
 		return err
 	}
-	s.allowChromeShot(ctx, tenant, step)
+	s.allowChromeShot(ctx, tenant, step, pictured)
 	b, _ := json.Marshal(map[string]any{"type": "step", "step": step, "sig": sig})
 	return s.ChromePoster.Post(ctx, live.Conn, b)
 }

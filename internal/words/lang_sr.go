@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Pronađi na stranici",
 		TitleView:           "Sortiraj, filtriraj i listaj spiskove",
 		BrowserViews:        "sortira, filtrira i lista spiskove na ovim sajtovima; nikada se ne prijavljuje, ne kupuje i ne šalje ono što ste upisali",
+		TitleLook:           "Vidi stranicu kako je prikazana",
+		BrowserLooks:        "šalje AI-ju sliku stranice kako je prikazana, sa prekrivenim poljima za lozinke, kartice i kodove; nikada stranice koja prima plaćanje",
 		BrowserPaysF:        "plaća porudžbinu samo u %s, sa ukupnim iznosom pročitanim sa stranice, svaki put zadržano za vaše odobrenje",
 		BrowserTail:         "\nKad sajt traži prijavu, prijavljujete se sami, na telefonu; taf nikada ne vidi lozinku, broj kartice, kod ni kolačić. Svaki poziv se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Vezu možete prekinuti u bilo kom trenutku, čime se brišu sačuvane prijave.",
 		TelegramHookF:       "Njegovim davanjem webhook bota se usmerava na planque i zamenjuje onaj koji je bot imao: poruke koje ljudi šalju botu u privatnom čatu i grupne poruke koje ga pominju idu na %s čim stignu. Ostale poruke se odbacuju.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Nije povezano",
 		Disconnected:        "Prekinuta veza",
 		ChromeSitesF:        "%[1]s sme da koristi ove sajtove, u vašem sopstvenom Chrome-u „%[3]s“, u sopstvenoj grupi kartica koju možete da vidite, pauzirate ili zaustavite: %[2]s. Nijedan drugi sajt i nikada vaše druge kartice.\n\n%[1]s sme da:\n",
-		ChromeTail:          "\nRadi sa prijavama koje u tom Chrome-u već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. Ne pravi snimke ekrana. Svaki korak se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chrome-a zaustavlja ga odmah.",
+		ChromeTailF:         "\nRadi sa prijavama koje u tom Chrome-u već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki korak se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chrome-a zaustavlja ga odmah.",
+		ChromeNoShots:       "Ne pravi snimke ekrana.",
+		ChromeShots:         "Za svaki korak koji deluje, neposredno pre njega napravi jedan snimak ekrana stranice, sa skrivenim poljima za lozinku, karticu i kod, i nikada na sajtu banke, plaćanja ili drugom osetljivom sajtu. KIFF ga čuva 30 dana pod tim korakom u Aktivnosti tafa. Da bi radila na stranici, veštačka inteligencija može da vidi i njen snimak ekrana, sa istim skrivenim poljima i nikada na tim sajtovima.",
 	}
 	connections["sr"] = Connections{
 		SignInAgain:      "Prijavite se ponovo",

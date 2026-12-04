@@ -49,14 +49,14 @@ func TestTheAgentPageSaysWhatTheCodeDoes(t *testing.T) {
 		"never reads a password",
 		"support@kiff.dev", "security@kiff.dev", "Kiff Agents OÜ",
 		"KIFF-User/1 (+https://agent.example)", "User-agent: KIFF-User",
-		"Only that header says it", "asks to slow down or doesn't answer", "no robots.txt allows every page",
-		"reached by a link or a redirect",
+		"Only that header says it", "a server error or doesn't answer", "no robots.txt allows every page",
+		"Before tafs opens an address there", "every address on your site it's asked to open",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	for _, not := range []string{"isn't marked as this agent", "on every request", "20 pages", "3 seconds", "never sees a password", "never saves"} {
+	for _, not := range []string{"isn't marked as this agent", "on every request", "reached by a link or a redirect", "asks to slow down", "goes to no page", "20 pages", "3 seconds", "never sees a password", "never saves"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the page says %q, which the code doesn't do yet", not)
 		}

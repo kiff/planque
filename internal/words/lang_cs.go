@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Najít na stránce",
 		TitleView:           "Řadit, filtrovat a listovat seznamy",
 		BrowserViews:        "řadí, filtruje a listuje seznamy na těchto webech; nikdy se nepřihlašuje, nenakupuje ani neodesílá, co jste napsali",
+		TitleLook:           "Vidět stránku, jak se zobrazuje",
+		BrowserLooks:        "posílá AI obrázek stránky, jak se zobrazuje, se zakrytými poli pro hesla, karty a kódy; nikdy ne stránky, která přijímá platbu",
 		BrowserPaysF:        "platí objednávku jen v %s, s celkovou částkou přečtenou ze stránky, pokaždé zadrženou k vašemu schválení",
 		BrowserTail:         "\nKdyž web vyžaduje přihlášení, přihlásíte se sami, na telefonu; taf nikdy nevidí heslo, číslo karty, kód ani cookie. Každé volání se posílá jen s povolením KIFF pro právě toto volání. Odpojit se můžete kdykoli, čímž se uchovaná přihlášení smažou.",
 		TelegramHookF:       "Jeho dáním se webhook bota nasměruje na planque a nahradí ten, který bot měl: zprávy, které lidé posílají botovi v soukromém chatu, a skupinové zprávy, které ho zmiňují, jdou při příchodu do %s. Ostatní zprávy se zahodí.",
@@ -140,7 +142,9 @@ func init() {
 		NotConnected:        "Nepřipojeno",
 		Disconnected:        "Odpojeno",
 		ChromeSitesF:        "%[1]s smí používat tyto weby, ve vašem vlastním Chrome „%[3]s“, ve vlastní skupině karet, kterou můžete vidět, pozastavit nebo zastavit: %[2]s. Žádný jiný web a nikdy vaše ostatní karty.\n\n%[1]s smí:\n",
-		ChromeTail:          "\nPracuje s přihlášeními, která v tom Chrome už jsou, a nikdy nevidí heslo, číslo karty, kód ani cookie. Nedělá snímky obrazovky. Každý krok se posílá jen s povolením KIFF pro právě to volání. Odpojení nebo zrušení spárování toho Chrome ho okamžitě zastaví.",
+		ChromeTailF:         "\nPracuje s přihlášeními, která v tom Chrome už jsou, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok se posílá jen s povolením KIFF pro právě to volání. Odpojení nebo zrušení spárování toho Chrome ho okamžitě zastaví.",
+		ChromeNoShots:       "Nedělá snímky obrazovky.",
+		ChromeShots:         "U každého kroku, který něco dělá, pořídí těsně před ním jeden snímek obrazovky stránky se skrytými poli hesla, karty a kódu, a nikdy na webu banky, plateb ani jiném citlivém webu. KIFF ho uchovává 30 dní pod tím krokem v Aktivitě tafu. Aby mohla na stránce pracovat, může AI vidět i její snímek obrazovky, se stejnými skrytými poli a nikdy na těchto webech.",
 	}
 	connections["cs"] = Connections{
 		SignInAgain:      "Přihlásit se znovu",

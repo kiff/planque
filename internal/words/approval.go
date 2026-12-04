@@ -87,11 +87,17 @@ type Approval struct {
 	TitleFind    string
 	TitleView    string
 	BrowserViews string
+	// browse_look: its title, and what it does, in the owner's approval.
+	TitleLook    string
+	BrowserLooks string
 	BrowserPaysF string // the currency
 	BrowserTail  string
 	// The owner's own Chrome, through the tafs extension.
 	ChromeSitesF string // the taf, opening a sentence, then the sites, then the Chrome's name
-	ChromeTail   string
+	ChromeTailF  string // ChromeNoShots or ChromeShots, by what the grant asked (BrowserRequest.Shots)
+	// The pictures sentence: none, or one per step that acts (chrome_screenshot.go).
+	ChromeNoShots string
+	ChromeShots   string
 
 	// A Telegram bot.
 	TelegramHookF     string // the taf
