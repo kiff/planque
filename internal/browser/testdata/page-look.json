@@ -395,6 +395,48 @@
       }
     },
     {
+      "name": "A key joined to the word before it by a zero-width space",
+      "text": "Access​AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a zero-width space",
+      "text": "IBAN​FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key joined to the word before it by a soft hyphen",
+      "text": "Access­AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a soft hyphen",
+      "text": "IBAN­FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A key joined to the word before it by a zero-width joiner",
+      "text": "Access‍AKIAIOSFODNN7EXAMPLE",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An IBAN joined to the word before it by a zero-width joiner",
+      "text": "IBAN‍FR76 3000 6000 0112 3456 7890 189",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
       "name": "A price with a no-break space",
       "text": "Prix 12,99 € TTC, livré le 12 décembre",
       "expect": {

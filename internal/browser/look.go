@@ -255,13 +255,17 @@ func SecretInText(p Page) bool {
 	for _, raw := range []string{p.Text, p.Title} {
 		// A card number is MaskText's to find, on the text as it came: its
 		// runs read every decimal digit and separator, the same tables as
-		// the owner's Chrome. IBANs and keys are read on a folded copy.
+		// the owner's Chrome. IBANs, keys and credentials are read twice: on
+		// the text as it came, where a zero-width or soft-hyphen character
+		// still marks the edge of a word, and on a folded copy, where it no
+		// longer splits one.
 		if MaskText(raw) != raw {
 			return true
 		}
-		s := sightText(raw)
-		if hasIBAN(ibanText(s)) || hasKey(s) || hasCredentialURL(s) {
-			return true
+		for _, s := range []string{raw, sightText(raw)} {
+			if hasIBAN(ibanText(s)) || hasKey(s) || hasCredentialURL(s) {
+				return true
+			}
 		}
 	}
 	return false
