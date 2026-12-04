@@ -86,6 +86,11 @@ type Server struct {
 	claimRead func()
 	// Pay starts planque-pay's task for an assignment; nil, no payment runs.
 	Pay PayRunner
+	// Secrets are the secrets planque's settings name, by setting
+	// (PLANQUE_SECRET, PLANQUE_COMPOSIO_SECRET…), each a read-only check
+	// that it can be read now: the hourly sweep logs each one that can't
+	// (checkSecrets). Nil, nothing is checked.
+	Secrets map[string]func(context.Context) error
 	// Issuing makes a purchase's single-use card through Stripe Issuing, in
 	// test mode only (thune_cards.go); nil, no card is made.
 	Issuing *issuing.Client

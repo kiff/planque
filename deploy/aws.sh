@@ -728,9 +728,30 @@ for n,v in kept.items():
   fi
 }
 
+# Every secret planque's settings name, kept or given, must be there: each
+# one that isn't is named, by its setting, before anything is written. One
+# whose check fails for another reason (throttled, denied) stops the run too.
+# The hourly sweep checks the same secrets while the function runs.
+check_secrets() {
+  local name reference out missing=""
+  for name in PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY; do
+    reference=${!name:-}
+    [[ -z "$reference" ]] && continue
+    if ! out=$(aws secretsmanager describe-secret --secret-id "$reference" --query ARN 2>&1); then
+      if [[ "$out" == *ResourceNotFoundException* ]]; then missing="$missing $name"
+      else echo "$name's secret couldn't be checked; nothing was changed" >&2; exit 1; fi
+    fi
+  done
+  if [[ -n "$missing" ]]; then
+    echo "these settings name a secret that isn't there:$missing. Set each to \"off\" to drop it, or name one that is; nothing was changed" >&2
+    exit 1
+  fi
+}
+
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
   if [[ -z "$FAKE" || "$FAKE" == shop || "$FAKE" == vendor ]]; then kept_settings; fi
+  if [[ -z "$FAKE" ]]; then check_secrets; fi
   if [[ -z "$FAKE" ]]; then table; kmskey; fi
   if [[ "$RELAY" == on ]]; then stepkey; wsapi; fi
   if [[ "$FAKE" == vendor ]]; then table; fi
