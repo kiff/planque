@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"math"
 	"math/big"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -497,12 +498,27 @@ func hasCredentialURL(s string) bool {
 		if strings.Contains(strings.SplitN(strings.SplitN(u, "://", 2)[1], "/", 2)[0], "@") {
 			return true
 		}
-		https := "https://" + strings.SplitN(u, "://", 2)[1]
-		if m := MaskURL(https); m != "" && m != https {
+		if maskedInURL("https://" + strings.SplitN(u, "://", 2)[1]) {
 			return true
 		}
 	}
 	return false
+}
+
+// maskedInURL says MaskURL masks something of an https address: a path segment, a parameter or a fragment piece
+// (each written as the escaped mask), or a fragment carrying a token (dropped). An address MaskURL only writes as a
+// browser does (its host in lower case, an empty path as /, https's port dropped) carries no credential, so it isn't
+// one, and the text shows it as written: the owner's Chrome does the same (vectors/text-secret-mask.json).
+func maskedInURL(https string) bool {
+	m := MaskURL(https)
+	if m == "" {
+		return false
+	}
+	if strings.Contains(m, url.PathEscape(maskedValue)) {
+		return true
+	}
+	_, frag, ok := strings.Cut(https, "#")
+	return ok && credentialFragment.MatchString(frag)
 }
 
 var (

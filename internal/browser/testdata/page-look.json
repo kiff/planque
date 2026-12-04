@@ -1146,6 +1146,41 @@
       "expect": {
         "secret": false
       }
+    },
+    {
+      "name": "A token only in an address's fragment",
+      "text": "Signed in: https://example.com/cb#access_token=abcd1234efgh",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A code only in an address's fragment",
+      "text": "https://example.com/cb#code=abcd1234efgh",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "A token in a fragment route",
+      "text": "Open https://app.example/#/login?token=abcd1234 now",
+      "expect": {
+        "secret": true
+      }
+    },
+    {
+      "name": "An address in capitals, with nothing to mask",
+      "text": "See https://Shop.Example.COM/Cart/ today",
+      "expect": {
+        "secret": false
+      }
+    },
+    {
+      "name": "An address with https's port, with nothing to mask",
+      "text": "See https://shop.example:443/help",
+      "expect": {
+        "secret": false
+      }
     }
   ],
   "pages": [
