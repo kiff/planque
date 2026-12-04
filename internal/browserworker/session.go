@@ -29,6 +29,23 @@ var stepJS string
 
 // noWebRTC takes WebRTC away from a document: a page's script can't open
 // a peer connection, so no UDP leaves the browser for any address.
+// rememberPasswords marks, from before a document's own script runs, every
+// input whose type leaves password (a page's "show password" toggle), with
+// data-planque-was-password: both page reads (page.js, tree.js) keep it a
+// password from then on, so its value is never read out. tafs's extension
+// keeps the same rule (vectors/page-look.json, a field that was ever a
+// password). It's added beside noWebRTC to every document and frame.
+const rememberPasswords = `(() => {
+  if (window.__planquePasswords) return;
+  Object.defineProperty(window, "__planquePasswords", { value: true });
+  const mark = (el) => { try { el.setAttribute("data-planque-was-password", ""); } catch (e) {} };
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.target.localName === "input" && String(r.oldValue || "").trim().toLowerCase() === "password") mark(r.target);
+    }
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+})();`
+
 const noWebRTC = `(() => {
 	for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCDtlsTransport', 'RTCIceTransport', 'RTCSctpTransport']) {
 		try { Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false}); } catch (e) {}
@@ -303,7 +320,7 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 	// alone still lets STUN checks out (measured): every document the
 	// session loads, frames included, has WebRTC taken away before its
 	// own script runs, as a property it can't put back.
-	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC}, nil); err != nil {
+	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil); err != nil {
 		return err
 	}
 	// A cross-site frame is a target of its own under site isolation, and
@@ -432,7 +449,7 @@ func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, logger *slog.
 	if p.TargetInfo.Type == "iframe" || p.TargetInfo.Type == "page" {
 		err := c.call(ctx, p.SessionID, "Page.enable", nil, nil)
 		if err == nil {
-			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC}, nil)
+			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil)
 		}
 		if err != nil {
 			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))

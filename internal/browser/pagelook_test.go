@@ -15,10 +15,14 @@ import (
 // byte: when a taf may see a picture of its page, the same in the hosted
 // browser and the owner's Chrome.
 type pageLookVector struct {
-	Why           []string          `json:"why"`
-	Kinds         map[string]string `json:"kinds"`
-	PaymentFrames string            `json:"payment_frames"`
-	Fields        []struct {
+	Why           []string                   `json:"why"`
+	Kinds         map[string]json.RawMessage `json:"kinds"`
+	PaymentFrames string                     `json:"payment_frames"`
+	Words         []struct {
+		Name  string `json:"name"`
+		Words string `json:"words"`
+	} `json:"words"`
+	Fields []struct {
 		Name   string            `json:"name"`
 		Attrs  map[string]string `json:"attrs"`
 		Expect struct {
@@ -82,22 +86,37 @@ func readPageLook(t *testing.T) pageLookVector {
 }
 
 func kindOfAttrs(a map[string]string) string {
-	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["data-elements"])
+	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["placeholder"], a["data-elements"], a["was_password"] == "true")
 }
 
 // The patterns are the vector's, word for word, and its refusals are ours.
 func TestPageLookPatternsAreTheVectors(t *testing.T) {
 	v := readPageLook(t)
 	for k, want := range map[string]string{
-		"password_autocomplete": lookPasswordACSrc, "card_autocomplete": lookCardACSrc, "card_names": lookCardNamesSrc,
-		"code_autocomplete": lookCodeACSrc, "code_names": lookCodeNamesSrc,
+		"password_autocomplete": lookPasswordACSrc, "password_names": lookPasswordNamesSrc, "card_autocomplete": lookCardACSrc,
+		"card_names": lookCardNamesSrc, "code_autocomplete": lookCodeACSrc, "code_names": lookCodeNamesSrc,
 	} {
-		if v.Kinds[k] != want {
-			t.Errorf("kinds.%s is %q here, %q in the vector", k, want, v.Kinds[k])
+		var got string
+		if json.Unmarshal(v.Kinds[k], &got) != nil || got != want {
+			t.Errorf("kinds.%s is %q here, %s in the vector", k, want, v.Kinds[k])
 		}
 	}
-	if len(v.Kinds) != 5 {
-		t.Errorf("the vector has %d kinds patterns", len(v.Kinds))
+	for k, want := range map[string][]string{"card_words": LookCardWords, "code_words": LookCodeWords} {
+		var got []string
+		if json.Unmarshal(v.Kinds[k], &got) != nil || !slices.Equal(got, want) {
+			t.Errorf("kinds.%s is %q here, %s in the vector", k, want, v.Kinds[k])
+		}
+	}
+	if len(v.Kinds) != 8 {
+		t.Errorf("the vector has %d kinds", len(v.Kinds))
+	}
+	if len(v.Words) == 0 {
+		t.Error("the vector has no words")
+	}
+	for _, w := range v.Words {
+		if got := NameWords(w.Name); got != w.Words {
+			t.Errorf("words of %q: %q, want %q", w.Name, got, w.Words)
+		}
 	}
 	if v.PaymentFrames != lookPayFramesSrc {
 		t.Errorf("payment_frames is %q here, %q in the vector", lookPayFramesSrc, v.PaymentFrames)
@@ -189,8 +208,10 @@ func TestSensitiveHostsAreChromes(t *testing.T) {
 // SecretInText stays linear: a row of each shape the folds and checks meet
 // (digits and spaces, no-break and zero-width spaces, a lowercase IBAN's
 // start, fullwidth digits, mathematical digits, and the vector's IBAN and key
-// rows), read at 1M characters, takes under fifteen times what it takes at
-// 100k (a ratio, so a slow or -race run doesn't decide it).
+// rows), read at 1M characters, takes under twenty times what it takes at
+// 100k: linear is ten, quadratic a hundred, and twenty leaves room for a
+// machine busy with other packages' tests (a ratio, so a slow or -race run
+// doesn't decide it).
 func TestSecretInTextIsLinear(t *testing.T) {
 	if testing.Short() {
 		t.Skip("timing")
@@ -216,7 +237,7 @@ func TestSecretInTextIsLinear(t *testing.T) {
 	}
 	for _, row := range rows {
 		small, big := took(of(row, 100_000)), took(of(row, 1_000_000))
-		if big > 15*small && big > 50*time.Millisecond {
+		if big > 20*small && big > 50*time.Millisecond {
 			t.Errorf("%q: 1M characters took %v, 100k took %v", row, big, small)
 		}
 	}

@@ -239,6 +239,16 @@ func (n *domNode) attr(name string) string {
 	return ""
 }
 
+// has says the node carries the attribute, with any value.
+func (n *domNode) has(name string) bool {
+	for i := 0; i+1 < len(n.Attributes); i += 2 {
+		if strings.EqualFold(n.Attributes[i], name) {
+			return true
+		}
+	}
+	return false
+}
+
 func originOf(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -298,7 +308,7 @@ func (s *session) walkCovers(ctx context.Context) (walked, error) {
 			switch n.LocalName {
 			case "input", "select", "textarea":
 				if !notField[strings.ToLower(n.attr("type"))] {
-					kind = browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("aria-label"), n.attr("data-elements"))
+					kind = browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("aria-label"), n.attr("placeholder"), n.attr("data-elements"), n.has("data-planque-was-password"))
 				}
 			}
 			// A shown field's value shows; a hidden one's (a form's token)

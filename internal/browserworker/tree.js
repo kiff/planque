@@ -159,8 +159,55 @@
   if (root.__planqueTree) return;
   const M = root.__planqueMask;
   const MAX_OPTIONS = 50;
-  const SECRET_NAMES = /(otp|one.?time|2fa|mfa|totp|verification.?code|security.?code|auth.?code|passcode|pin\b)/i;
-  const CARD_NAMES = /(card.?number|cardnum|cc.?num|cc-?number|cvc|cvv|csc|card.?code|expir|exp.?date|cc-?exp)/i;
+  // The card and code names are the vector's (vectors/page-look.json,
+  // kinds.card_names and kinds.code_names), over the name, id, aria-label
+  // and data-elements.
+  const SECRET_NAMES = /otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b/i;
+  const CARD_NAMES = /card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b/i;
+  // A field's kind by its names and words, the same in both browsers
+  // (vectors/page-look.json, kinds): a password by its names, or because it
+  // was ever one (data-planque-was-password, session.go); a card or a code
+  // by whole words of its name, id, aria-label, placeholder and
+  // data-elements, split at anything but a letter or a digit, between a
+  // letter and a digit, before an upper-case letter after a lower-case one,
+  // and before the last of an acronym's capitals when a lower-case letter
+  // follows (pinCode, PINCode and pin_code are all "pin code").
+  const PASSWORD_NAMES = /passw(or)?d|passwd|pwd|passphrase/i;
+  const CARD_WORDS = ["card no", "cardno", "credit card", "creditcard", "ccn"];
+  const CODE_WORDS = ["otp", "totp", "pin", "pincode", "passcode", "token", "2 fa", "tfa", "mfa", "one time", "two factor",
+    "verification code", "confirmation code", "auth code", "login code", "access code", "sms code"];
+  const LETTER = /\p{L}/u, DIGIT = /\p{Nd}/u, UPPER = /\p{Lu}/u;
+  const classOf = (c) => (LETTER.test(c) ? 1 : DIGIT.test(c) ? 2 : 0);
+  function nameWords(s) {
+    const cs = Array.from(String(s || ""));
+    const words = [];
+    let cur = "";
+    let prev = "";
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i], k = classOf(c);
+      if (!k) {
+        if (cur) words.push(cur.toLowerCase());
+        cur = "";
+        continue;
+      }
+      if (cur) {
+        const pk = classOf(prev);
+        const next = cs[i + 1] || "";
+        if (pk !== k || (k === 1 && UPPER.test(c) && (!UPPER.test(prev) || (classOf(next) === 1 && !UPPER.test(next))))) {
+          words.push(cur.toLowerCase());
+          cur = "";
+        }
+      }
+      cur += c;
+      prev = c;
+    }
+    if (cur) words.push(cur.toLowerCase());
+    return words.join(" ");
+  }
+  const namesOf = (el) => ["name", "id", "aria-label", "placeholder", "data-elements"].map((a) => el.getAttribute(a) || "").join(" ");
+  const hasWords = (words, list) => list.some((w) => (" " + words + " ").includes(" " + w + " "));
+  // A field a password could be typed into: not a box to tick, a choice or a button.
+  const typable = (type) => !["checkbox", "radio", "hidden", "submit", "button", "image", "reset", "file", "range", "color"].includes(type);
   function newId() {
     const b = crypto.getRandomValues(new Uint8Array(12));
     return "rd_" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -204,12 +251,15 @@
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute("type") || "text").toLowerCase();
     const auto = (el.getAttribute("autocomplete") || "").toLowerCase();
-    const named = (el.name || "") + " " + (el.id || "") + " " + (el.getAttribute("aria-label") || "");
+    const named = ["name", "id", "aria-label", "data-elements"].map((a) => el.getAttribute(a) || "").join(" ");
     if (tag === "select") return "select";
     if (tag === "textarea") return "textarea";
-    if (type === "password" || /current-password|new-password/.test(auto)) return "password";
-    if (/cc-number|cc-csc|cc-exp/.test(auto) || CARD_NAMES.test(named)) return "card";
-    if (auto.includes("one-time-code") || SECRET_NAMES.test(named)) return "code";
+    const names = namesOf(el);
+    const words = nameWords(names);
+    if (type === "password" || /current-password|new-password/.test(auto) ||
+      (typable(type) && (el.hasAttribute("data-planque-was-password") || PASSWORD_NAMES.test(names)))) return "password";
+    if (/cc-number|cc-csc|cc-exp/.test(auto) || CARD_NAMES.test(named) || hasWords(words, CARD_WORDS)) return "card";
+    if (auto.includes("one-time-code") || SECRET_NAMES.test(named) || hasWords(words, CODE_WORDS)) return "code";
     if (auto.includes("username")) return "username";
     if (["email", "tel", "number", "search", "checkbox", "radio", "url", "date"].includes(type)) return type;
     if (type === "text") return "text";

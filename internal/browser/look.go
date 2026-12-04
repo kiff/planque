@@ -136,39 +136,111 @@ func SameBoxes(a, b []Box) bool {
 // SecretKind is a field's kind for sight ("password", "card" or "code"), or
 // "": both browsers' page-read rules joined (tafs' vectors/page-look.json),
 // so anything either reads as secret stays secret. A password is covered on a
-// picture; a drawn card or code field means no picture at all.
-func SecretKind(typ, autocomplete, name, id, ariaLabel, dataElements string) string {
+// picture; a drawn card or code field means no picture at all. wasPassword
+// says the field was ever drawn as type password (a page's show-password
+// toggle; the worker marks it data-planque-was-password).
+func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElements string, wasPassword bool) string {
 	ac := autocomplete
 	nm := name + " " + id + " " + ariaLabel + " " + dataElements
+	names := name + " " + id + " " + ariaLabel + " " + placeholder + " " + dataElements
+	words := " " + NameWords(names) + " "
+	held := func(list []string) bool {
+		for _, w := range list {
+			if strings.Contains(words, " "+w+" ") {
+				return true
+			}
+		}
+		return false
+	}
+	t := strings.ToLower(typ)
 	switch {
-	case strings.EqualFold(typ, "password") || lookPasswordAC.MatchString(ac):
+	case t == "password" || lookPasswordAC.MatchString(ac) || (!lookNotTypable[t] && (wasPassword || lookPasswordNames.MatchString(names))):
 		return "password"
-	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm):
+	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm) || held(LookCardWords):
 		return "card"
-	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm):
+	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm) || held(LookCodeWords):
 		return "code"
 	}
 	return ""
 }
 
+// lookNotTypable are the input types no password is typed into: a box to
+// tick, a choice or a button.
+var lookNotTypable = map[string]bool{"checkbox": true, "radio": true, "hidden": true, "submit": true, "button": true, "image": true, "reset": true, "file": true, "range": true, "color": true}
+
+// NameWords is a field's names as words (vectors/page-look.json, words):
+// split at every character that isn't a letter or a decimal digit, between
+// a letter and a digit, before an upper-case letter after one that isn't,
+// and before an upper-case letter after one when a letter that isn't
+// follows; lower-cased, joined by single spaces. pinCode, PINCode and
+// pin_code are each "pin code".
+func NameWords(s string) string {
+	class := func(r rune) int {
+		switch {
+		case unicode.IsLetter(r):
+			return 1
+		case unicode.Is(unicode.Nd, r):
+			return 2
+		}
+		return 0
+	}
+	rs := []rune(s)
+	var words []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for i, r := range rs {
+		k := class(r)
+		if k == 0 {
+			flush()
+			continue
+		}
+		if len(cur) > 0 {
+			p := cur[len(cur)-1]
+			nextLower := i+1 < len(rs) && class(rs[i+1]) == 1 && !unicode.IsUpper(rs[i+1])
+			if class(p) != k || (k == 1 && unicode.IsUpper(r) && (!unicode.IsUpper(p) || nextLower)) {
+				flush()
+			}
+		}
+		cur = append(cur, r)
+	}
+	flush()
+	return strings.Join(words, " ")
+}
+
+// LookCardWords and LookCodeWords are the vector's word lists, entry for
+// entry (its test holds them equal): a field whose words hold one is a card
+// or a code field.
+var (
+	LookCardWords = []string{"card no", "cardno", "credit card", "creditcard", "ccn"}
+	LookCodeWords = []string{"otp", "totp", "pin", "pincode", "passcode", "token", "2 fa", "tfa", "mfa", "one time", "two factor",
+		"verification code", "confirmation code", "auth code", "login code", "access code", "sms code"}
+)
+
 // The vector's patterns, word for word (its test holds them equal), each
 // matched without regard to case.
 const (
-	lookPasswordACSrc = `current-password|new-password`
-	lookCardACSrc     = `cc-number|cc-csc|cc-exp`
-	lookCardNamesSrc  = `card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b`
-	lookCodeACSrc     = `one-time-code`
-	lookCodeNamesSrc  = `otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b`
-	lookPayFramesSrc  = `stripe|paypal|adyen|braintree|checkout\.com|klarna|mollie|squareup|worldpay|payment|card|pay\.google\.com|apple\.com/apple-pay`
+	lookPasswordACSrc    = `current-password|new-password`
+	lookPasswordNamesSrc = `passw(or)?d|passwd|pwd|passphrase`
+	lookCardACSrc        = `cc-number|cc-csc|cc-exp`
+	lookCardNamesSrc     = `card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\b`
+	lookCodeACSrc        = `one-time-code`
+	lookCodeNamesSrc     = `otp|one.?time|verification.?code|2fa|mfa|sms.?code|auth.?code|passcode|pin\b`
+	lookPayFramesSrc     = `stripe|paypal|adyen|braintree|checkout\.com|klarna|mollie|squareup|worldpay|payment|card|pay\.google\.com|apple\.com/apple-pay`
 )
 
 var (
-	lookPasswordAC = regexp.MustCompile(`(?i)` + lookPasswordACSrc)
-	lookCardAC     = regexp.MustCompile(`(?i)` + lookCardACSrc)
-	lookCardNames  = regexp.MustCompile(`(?i)` + lookCardNamesSrc)
-	lookCodeAC     = regexp.MustCompile(`(?i)` + lookCodeACSrc)
-	lookCodeNames  = regexp.MustCompile(`(?i)` + lookCodeNamesSrc)
-	lookPayFrames  = regexp.MustCompile(`(?i)` + lookPayFramesSrc)
+	lookPasswordAC    = regexp.MustCompile(`(?i)` + lookPasswordACSrc)
+	lookPasswordNames = regexp.MustCompile(`(?i)` + lookPasswordNamesSrc)
+	lookCardAC        = regexp.MustCompile(`(?i)` + lookCardACSrc)
+	lookCardNames     = regexp.MustCompile(`(?i)` + lookCardNamesSrc)
+	lookCodeAC        = regexp.MustCompile(`(?i)` + lookCodeACSrc)
+	lookCodeNames     = regexp.MustCompile(`(?i)` + lookCodeNamesSrc)
+	lookPayFrames     = regexp.MustCompile(`(?i)` + lookPayFramesSrc)
 )
 
 // PaymentFrameOf says a frame is a payment provider's, by its src, name and
