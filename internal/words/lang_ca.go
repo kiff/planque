@@ -140,7 +140,9 @@ func init() {
 		NotConnected:        "No connectat",
 		Disconnected:        "Desconnectat",
 		ChromeSitesF:        "%[1]s pot fer servir aquests llocs, al teu propi Chrome «%[3]s», en un grup de pestanyes seu que pots veure, posar en pausa o aturar: %[2]s. Cap altre lloc i mai les teves altres pestanyes.\n\n%[1]s pot:\n",
-		ChromeTail:          "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. No fa captures de pantalla. Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
+		ChromeTailF:         "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. %s Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
+		ChromeNoShots:       "No fa captures de pantalla.",
+		ChromeShots:         "Per a cada pas que actua, fa just abans una captura de pantalla de la pàgina, amb els camps de contrasenya, targeta i codi ocults, i mai en un lloc de banc, de pagaments o un altre lloc sensible. KIFF la guarda 30 dies sota aquell pas a l'Activitat del taf. Per treballar en una pàgina, la IA també en pot veure una captura de pantalla, amb els mateixos camps ocults i mai en aquells llocs.",
 	}
 	connections["ca"] = Connections{
 		SignInAgain:      "Torna a iniciar la sessió",

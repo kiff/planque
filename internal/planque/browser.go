@@ -68,6 +68,11 @@ type BrowserRequest struct {
 	// browser only. planque sets them when it's asked; an ask can't, and
 	// the owner's words name each one.
 	PageHosts []string `json:"page_hosts,omitempty"`
+	// Shots is whether the owner's Chrome keeps a picture of each step that
+	// acts under this grant (chrome_screenshot.go). planque sets it, from
+	// ChromeScreenshots, when it's asked; an ask can't. The owner's words
+	// say which it is, and only a grant approved with it is ever pictured.
+	Shots bool `json:"shots,omitempty"`
 }
 
 // maxSites bounds a grant's site list.
@@ -254,6 +259,11 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 	// The page hosts are planque's to give, from its reviewed list, never
 	// the ask's: the hosted browser's only, for the sites it names.
 	b.PageHosts = nil
+	// Whether the owner's Chrome keeps pictures is planque's to say, from
+	// ChromeScreenshots, never the ask's (BrowserRequest.Shots).
+	if b.Shots {
+		return nil, nil, nil, "browser.shots is planque's to set, never an ask's"
+	}
 	switch b.Driver {
 	case "":
 		b.PageHosts = pageHostsOf(sites)
@@ -449,7 +459,13 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		fmt.Fprintf(&out, "• %s: %s\n", browserTitle(w, t, catalog...), how)
 	}
 	if b.Driver == DriverExtension {
-		out.WriteString(w.ChromeTail)
+		// The pictures sentence is the one this grant is approved with: an
+		// owner told "no screenshots" is never pictured (BrowserRequest.Shots).
+		shots := w.ChromeNoShots
+		if b.Shots {
+			shots = w.ChromeShots
+		}
+		fmt.Fprintf(&out, w.ChromeTailF, shots)
 	} else {
 		if len(b.PageHosts) > 0 {
 			fmt.Fprintf(&out, w.PageHostsF, strings.Join(b.PageHosts, ", "))
@@ -1221,7 +1237,8 @@ func noteOf(p browser.Page) pageNote {
 func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess browser.Session, before, after browser.Page) evidence {
 	ev := evidence{Before: noteOf(before), After: noteOf(after)}
 	if _, chrome := sess.(*chromeSession); s.Evidence == nil || chrome {
-		// The owner's Chrome takes no screenshots (tafs Privacy).
+		// The owner's Chrome keeps its own pictures of its acts, from the
+		// extension (chrome_screenshot.go), never through this store.
 		return ev
 	}
 	// Never on a page that pays, nor while a card, password or code field

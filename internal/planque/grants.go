@@ -393,6 +393,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, msg)
 			return
 		}
+		// Pictures of the acts in the owner's Chrome: only while planque
+		// keeps them, and the owner's words say so (BrowserRequest.Shots).
+		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
