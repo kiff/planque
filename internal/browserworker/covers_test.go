@@ -93,6 +93,48 @@ document.getElementById('d').showModal();
 	}
 }
 
+// A password the page shows as text, by its own toggle, after load, is still
+// covered: in the page, in an open shadow root and in a closed one (the
+// worker watches each root as it's made). So is a text field known only by
+// its <label>, by for or around it, in another language.
+func TestAPictureCoversAPasswordShownAsText(t *testing.T) {
+	r := newViewRig(t)
+	img, why := r.picture(t, coverStyle+`
+<div class=s style="left:600px;top:20px">Shown</div>
+<input class=s id=light name=login_secret type=password style="left:20px;top:20px" value="hunter2">
+<div id=open style="position:absolute;left:20px;top:100px"></div>
+<div id=closed style="position:absolute;left:20px;top:180px"></div>
+<label for=fr style="position:absolute;left:300px;top:0">Mot de passe</label><input class=s id=fr style="left:300px;top:20px" value="hunter3">
+<label style="position:absolute;left:300px;top:100px"><input class=s name=x style="position:static;display:block" value="hunter4">비밀번호를 입력하세요</label>
+<script>
+const field = '<input name=login_secret type=password style="width:200px;height:40px;background:#f00;border:0" value="hunter5">';
+const o = document.getElementById('open').attachShadow({mode: 'open'});
+o.innerHTML = field;
+const c = document.getElementById('closed').attachShadow({mode: 'closed'});
+c.innerHTML = field;
+setTimeout(() => {
+  document.getElementById('light').type = 'text';
+  o.querySelector('input').type = 'text';
+  c.querySelector('input').type = 'text';
+}, 0);
+</script>`)
+	if why != "" {
+		t.Fatalf("no picture: %s", why)
+	}
+	for _, p := range []struct {
+		name string
+		x, y int
+	}{{"the page's shown password", 120, 40}, {"the open root's shown password", 120, 120}, {"the closed root's shown password", 120, 200}, {"the field labelled Mot de passe", 400, 40}, {"the field inside a Korean label", 400, 120}} {
+		if !covered(img, p.x, p.y) {
+			r, g, b, _ := img.At(p.x, p.y).RGBA()
+			t.Errorf("%s isn't covered: %02x%02x%02x", p.name, r>>8, g>>8, b>>8)
+		}
+	}
+	if !red(img, 700, 40) {
+		t.Errorf("the page's own red block doesn't show")
+	}
+}
+
 // On a page that scrolls, the covers sit where the fields are, to their left
 // edge: the picture is scaled by the window's width, scrollbar and all (where
 // a Chromium shows one: browser.PictureScale's test holds that case).

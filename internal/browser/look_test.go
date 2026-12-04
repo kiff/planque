@@ -31,7 +31,7 @@ func TestASecretFieldIsKnownByItsTypeAutocompleteOrName(t *testing.T) {
 		{"text", "", "company", "", "", "", ""},
 		{"", "", "", "", "", "", ""},
 	} {
-		if got := SecretKind(c.typ, c.ac, c.name, c.id, c.aria, "", c.data, false); got != c.want {
+		if got := SecretKind(c.typ, c.ac, c.name, c.id, c.aria, "", c.data, "", false); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
 	}

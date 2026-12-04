@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // A picture of a page for the model (browse_look): the viewport, with every
@@ -138,13 +139,14 @@ func SameBoxes(a, b []Box) bool {
 // so anything either reads as secret stays secret. A password is covered on a
 // picture; a drawn card or code field means no picture at all. wasPassword
 // says the field was ever drawn as type password (a page's show-password
-// toggle; the worker marks it data-planque-was-password).
-func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElements string, wasPassword bool) string {
+// toggle; the worker marks it data-planque-was-password). label is the text
+// of the field's <label>s, which only a password is read by.
+func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElements, label string, wasPassword bool) string {
 	ac := autocomplete
 	nm := name + " " + id + " " + ariaLabel + " " + dataElements
 	names := name + " " + id + " " + ariaLabel + " " + placeholder + " " + dataElements
 	words := " " + NameWords(names) + " "
-	held := func(list []string) bool {
+	held := func(words string, list []string) bool {
 		for _, w := range list {
 			if strings.Contains(words, " "+w+" ") {
 				return true
@@ -152,13 +154,26 @@ func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElement
 		}
 		return false
 	}
+	pw := names + " " + label
+	pwWords := " " + NameWords(pw) + " "
+	passwordNamed := func() bool {
+		if lookPasswordNames.MatchString(pw) || held(pwWords, LookPasswordWords) {
+			return true
+		}
+		for _, p := range LookPasswordPhrases {
+			if PhraseHeld(pwWords, p) {
+				return true
+			}
+		}
+		return false
+	}
 	t := strings.ToLower(typ)
 	switch {
-	case t == "password" || lookPasswordAC.MatchString(ac) || (!lookNotTypable[t] && (wasPassword || lookPasswordNames.MatchString(names))):
+	case t == "password" || lookPasswordAC.MatchString(ac) || (!lookNotTypable[t] && (wasPassword || passwordNamed())):
 		return "password"
-	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm) || held(LookCardWords):
+	case lookCardAC.MatchString(ac) || lookCardNames.MatchString(nm) || held(words, LookCardWords):
 		return "card"
-	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm) || held(LookCodeWords):
+	case lookCodeAC.MatchString(ac) || lookCodeNames.MatchString(nm) || held(words, LookCodeWords):
 		return "code"
 	}
 	return ""
@@ -169,15 +184,16 @@ func SecretKind(typ, autocomplete, name, id, ariaLabel, placeholder, dataElement
 var lookNotTypable = map[string]bool{"checkbox": true, "radio": true, "hidden": true, "submit": true, "button": true, "image": true, "reset": true, "file": true, "range": true, "color": true}
 
 // NameWords is a field's names as words (vectors/page-look.json, words):
-// split at every character that isn't a letter or a decimal digit, between
-// a letter and a digit, before an upper-case letter after one that isn't,
+// split at every character that isn't a letter, a mark (which belongs to the
+// letter before it) or a decimal digit, between a letter and a digit, before
+// an upper-case letter after one that isn't,
 // and before an upper-case letter after one when a letter that isn't
 // follows; lower-cased, joined by single spaces. pinCode, PINCode and
 // pin_code are each "pin code".
 func NameWords(s string) string {
 	class := func(r rune) int {
 		switch {
-		case unicode.IsLetter(r):
+		case unicode.IsLetter(r) || unicode.Is(unicode.M, r):
 			return 1
 		case unicode.Is(unicode.Nd, r):
 			return 2
@@ -211,6 +227,34 @@ func NameWords(s string) string {
 	flush()
 	return strings.Join(words, " ")
 }
+
+// PhraseHeld says words (a field's NameWords, with a space before and
+// after) hold a password phrase: one in Latin, Cyrillic or Greek letters
+// where a word starts, any other anywhere, since Chinese, Japanese, Thai,
+// Khmer and Lao don't put spaces between words, and Korean, Hebrew and Arabic
+// join particles on.
+func PhraseHeld(words, phrase string) bool {
+	r, _ := utf8.DecodeRuneInString(phrase)
+	if unicode.In(r, unicode.Latin, unicode.Cyrillic, unicode.Greek) {
+		return strings.Contains(words, " "+phrase)
+	}
+	return strings.Contains(words, phrase)
+}
+
+// LookPasswordWords and LookPasswordPhrases are the vector's password lists:
+// whole words, and the word for a password in the apps' languages, from their
+// own strings.
+var (
+	LookPasswordWords   = []string{"pass", "pw", "mdp", "motdepasse"}
+	LookPasswordPhrases = []string{
+		"contrasenya", "contraseña", "fjalëkalim", "fjalëkalimi", "geslo", "hasło", "heslo", "jelszó", "kata sandi", "kennwort",
+		"lozinka", "mot de passe", "mật khẩu", "palavra passe", "parol", "parola", "parola d accesso", "parole", "parolă", "parool",
+		"passphrase", "password", "passwort", "salasõna", "senha", "slaptažodis", "wachtwoord", "zaporka", "şifre", "şifrə",
+		"κωδικός πρόσβασης", "συνθηματικό", "лозинка", "нууц үг", "парола", "пароль", "գաղտնաբառ", "סיסמא", "סיסמה", "كلمة السر",
+		"كلمة المرور", "پاس ورڈ", "पासवर्ड", "পাসওয়ার্ড", "รหัสผ่าน", "ລະຫັດຜ່ານ", "პაროლი", "ពាក្យសម្ងាត់", "パスワード", "密码", "密碼",
+		"비밀번호", "암호", "contrasena", "haslo", "sifre",
+	}
+)
 
 // LookCardWords and LookCodeWords are the vector's word lists, entry for
 // entry (its test holds them equal): a field whose words hold one is a card

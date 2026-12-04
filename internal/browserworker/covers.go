@@ -273,6 +273,95 @@ type walked struct {
 	payFrame   bool
 }
 
+// labelable are the elements a <label> labels (an input that isn't hidden,
+// too).
+var labelable = map[string]bool{"input": true, "select": true, "textarea": true, "button": true, "meter": true, "output": true, "progress": true}
+
+// labelTexts is the text of each field's <label>s, by the field's backend
+// node, as a browser's el.labels finds them: a label's for names an element
+// by id in the label's own document or shadow root (the first with that id,
+// which must be labelable), and a label without for labels the first
+// labelable element inside it.
+func labelTexts(root *domNode) map[int]string {
+	out := map[int]string{}
+	isLabelable := func(n *domNode) bool {
+		return n != nil && n.NodeType == 1 && labelable[n.LocalName] && !(n.LocalName == "input" && strings.EqualFold(n.attr("type"), "hidden"))
+	}
+	var scope func(r *domNode)
+	scope = func(r *domNode) {
+		byID := map[string]*domNode{}
+		var labels []*domNode
+		var visit func(n *domNode)
+		visit = func(n *domNode) {
+			if n == nil {
+				return
+			}
+			if n.NodeType == 1 {
+				if id := n.attr("id"); id != "" {
+					if _, ok := byID[id]; !ok {
+						byID[id] = n
+					}
+				}
+				if n.LocalName == "label" {
+					labels = append(labels, n)
+				}
+			}
+			for _, c := range n.ShadowRoots {
+				scope(c)
+			}
+			if n.ContentDocument != nil {
+				scope(n.ContentDocument)
+			}
+			for _, c := range n.Children {
+				visit(c)
+			}
+		}
+		visit(r)
+		for _, l := range labels {
+			var target *domNode
+			if l.has("for") {
+				target = byID[l.attr("for")]
+			} else {
+				target = firstLabelable(l, isLabelable)
+			}
+			if isLabelable(target) {
+				out[target.BackendNodeID] += " " + textOf(l)
+			}
+		}
+	}
+	scope(root)
+	return out
+}
+
+// firstLabelable is the first labelable element inside n, in its own tree.
+func firstLabelable(n *domNode, isLabelable func(*domNode) bool) *domNode {
+	for _, c := range n.Children {
+		if isLabelable(c) {
+			return c
+		}
+		if f := firstLabelable(c, isLabelable); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// textOf is the text inside n, in its own tree, as its textContent.
+func textOf(n *domNode) string {
+	var b strings.Builder
+	var walk func(n *domNode)
+	walk = func(n *domNode) {
+		if n.NodeType == 3 {
+			b.WriteString(n.NodeValue)
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(n)
+	return b.String()
+}
+
 // notField are the input types that aren't fields a picture could show a
 // secret in.
 var notField = map[string]bool{"hidden": true, "submit": true, "button": true, "image": true, "reset": true, "file": true}
@@ -290,6 +379,7 @@ func (s *session) walkCovers(ctx context.Context) (walked, error) {
 		return walked{}, nil
 	}
 	top := originOf(doc.Root.DocumentURL)
+	labels := labelTexts(doc.Root)
 	var w walked
 	var covers, secrets []int // secrets: card and code fields, which refuse the picture when drawn
 	var kinds []string
@@ -308,7 +398,7 @@ func (s *session) walkCovers(ctx context.Context) (walked, error) {
 			switch n.LocalName {
 			case "input", "select", "textarea":
 				if !notField[strings.ToLower(n.attr("type"))] {
-					kind = browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("aria-label"), n.attr("placeholder"), n.attr("data-elements"), n.has("data-planque-was-password"))
+					kind = browser.SecretKind(n.attr("type"), n.attr("autocomplete"), n.attr("name"), n.attr("id"), n.attr("aria-label"), n.attr("placeholder"), n.attr("data-elements"), labels[n.BackendNodeID], n.has("data-planque-was-password"))
 				}
 			}
 			// A shown field's value shows; a hidden one's (a form's token)

@@ -34,16 +34,29 @@ var stepJS string
 // data-planque-was-password: both page reads (page.js, tree.js) keep it a
 // password from then on, so its value is never read out. tafs's extension
 // keeps the same rule (vectors/page-look.json, a field that was ever a
-// password). It's added beside noWebRTC to every document and frame.
+// password). It's added beside noWebRTC to every document and frame, and it
+// watches every shadow root, open or closed, as attachShadow makes it. A
+// root the parser makes (<template shadowrootmode>) isn't watched: a field
+// there is a password by its type or its words.
 const rememberPasswords = `(() => {
   if (window.__planquePasswords) return;
   Object.defineProperty(window, "__planquePasswords", { value: true });
   const mark = (el) => { try { el.setAttribute("data-planque-was-password", ""); } catch (e) {} };
-  new MutationObserver((records) => {
+  const opts = { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true };
+  const mo = new MutationObserver((records) => {
     for (const r of records) {
       if (r.target.localName === "input" && String(r.oldValue || "").trim().toLowerCase() === "password") mark(r.target);
     }
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+  });
+  mo.observe(document, opts);
+  // An observer on the document doesn't see into a shadow root, open or
+  // closed: each is watched too, as it's made.
+  const attach = Element.prototype.attachShadow;
+  Object.defineProperty(Element.prototype, "attachShadow", { writable: true, configurable: true, value: function attachShadow(...args) {
+    const root = attach.apply(this, args);
+    try { mo.observe(root, opts); } catch (e) {}
+    return root;
+  } });
 })();`
 
 const noWebRTC = `(() => {

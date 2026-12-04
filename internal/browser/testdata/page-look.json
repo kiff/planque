@@ -1,5 +1,5 @@
 {
-  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password, its autocomplete matches `kinds.password_autocomplete`, or, for a field a password can be typed into (not a checkbox, radio, hidden, submit, button, image, reset, file, range or color), it was ever drawn as type password (`was_password`: a page's show-password toggle) or its name, id, aria-label, placeholder and data-elements, joined by spaces, match `kinds.password_names`; `card` when its autocomplete matches `kinds.card_autocomplete`, its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`, or its words hold one of `kinds.card_words`; `code` when its autocomplete matches `kinds.code_autocomplete`, those match `kinds.code_names`, or its words hold one of `kinds.code_words`; else none. A field's words are its name, id, aria-label, placeholder and data-elements, split at every character that isn't a letter (\\p{L}) or a decimal digit (\\p{Nd}), between a letter and a digit, before an upper-case letter (\\p{Lu}) that follows a letter that isn't, and before an upper-case letter that follows one and is followed by a letter that isn't; each lower-cased, joined by single spaces (`words` pins the split). A list entry is one or more words, and it's held when it occurs whole: ` ` + words + ` ` contains ` ` + entry + ` `. So `pinCode`, `PINCode` and `pin_code` are each `pin code`, and a bare `code` (a postal, promo or country code) is no code. Every pattern here is matched without regard to case. The two page reads take the same kinds, so a field that's secret in a picture is never read out. These rules are for sight only, and are each browser's page-read rules joined, so that anything either browser reads as secret stays secret; a false match costs only the picture. `texts` are strings and whether they hold a secret (planque's `SecretInText`): a card number by the card mask's own rule (vectors/card-mask.json, whose rows hold its digits and separators), and an IBAN, a key or a credential in an address read on a copy where invisible characters (Cf, M) are dropped, every space separator and whitespace is one space, fullwidth letters and every decimal digit are ASCII, and, for an IBAN, the copy is upper-cased with dashes, dots, slashes and underscores as spaces.",
+  "about": "When a taf may see a picture of its page (`look`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): the agent stops before a picture could hold anything critical, and works from the page read instead. Each case is one page as its browser saw it. A field is an input, select or textarea that is drawn (not type hidden, submit, button, image, reset or file; not display: none, and with a box; one with visibility: hidden still counts), anywhere on the page, in the viewport or not, in any shadow root, open or closed, and in any frame of the page's own origin; a frame of another origin is a `frame`, never read inside. `expect.look` is the first that holds, in this order: `look_hidden` when the tab isn't shown (`hidden`; it's never brought forward to take one); `look_sensitive` when `host` is a sensitive site by chrome-sensitive.json (its sites and their subdomains, or its labels); `look_uncovered` when the page hasn't finished loading; `look_payment` when the page takes a payment: a checkout read (`checkout`), a control that pays or places an order (`places_order`), a frame whose src, name and title, joined by spaces, match `payment_frames`, or any drawn card field, filled or empty; `look_code` when a code field is drawn; `look_secret_text` when the page's shown text, read unmasked with shown fields' values and joined across elements, holds a full card number, an IBAN, a key or a credential in an address (`text_secret`, by `texts`); `look_uncovered` when a cover can't be measured, or its box moved between the two measures (`measured`); else \"\", a picture. A picture covers, whole and opaque, painted onto the image and never in the page, every drawn password field and every frame of another origin: `expect.covers` is their refs, in the page's order. Nothing else is covered: a card or code field never reaches a picture. A field's kind is the first of: `password` when its type is password, its autocomplete matches `kinds.password_autocomplete`, or, for a field a password can be typed into (not a checkbox, radio, hidden, submit, button, image, reset, file, range or color), it was ever drawn as type password (`was_password`: a page's show-password toggle) or its password text, its name, id, aria-label, placeholder, data-elements and the text of each of its `<label>`s (`label`), joined by spaces, matches `kinds.password_names`, its words hold one of `kinds.password_words`, or its words hold one of `kinds.password_phrases` (the word for a password in each language the apps ship, from their own strings, and the other word sites commonly use for it, written as words): a phrase in Latin, Cyrillic or Greek letters where a word starts (` ` + words contains ` ` + phrase, so `senhas` holds `senha` and `resenha` doesn't), and any other anywhere in the words, since Chinese, Japanese, Thai, Khmer and Lao don't put spaces between words, and Korean, Hebrew and Arabic join particles on; `card` when its autocomplete matches `kinds.card_autocomplete`, its name, id, aria-label and data-elements, joined by spaces, match `kinds.card_names`, or its words hold one of `kinds.card_words`; `code` when its autocomplete matches `kinds.code_autocomplete`, those match `kinds.code_names`, or its words hold one of `kinds.code_words`; else none. A field's words are its name, id, aria-label, placeholder and data-elements, split at every character that isn't a letter (\\p{L}), a mark (\\p{M}, which belongs to the letter before it) or a decimal digit (\\p{Nd}), between a letter and a digit, before an upper-case letter (\\p{Lu}) that follows a letter that isn't, and before an upper-case letter that follows one and is followed by a letter that isn't; each lower-cased, joined by single spaces (`words` pins the split). A list entry is one or more words, and it's held when it occurs whole: ` ` + words + ` ` contains ` ` + entry + ` `. So `pinCode`, `PINCode` and `pin_code` are each `pin code`, and a bare `code` (a postal, promo or country code) is no code. Every pattern here is matched without regard to case. The two page reads take the same kinds, so a field that's secret in a picture is never read out. These rules are each browser's page-read rules joined, so that anything either browser reads as secret stays secret, and both page reads take them too. A false match costs more than the picture: the read hides the field's value and the taf can't type into it. The lists accept that where a miss would read a secret out. So bare `parola` (Turkish) and `parole` (Latvian), each a word for a password, also make an Italian \"Parola chiave\" search or a French \"Paroles\" field a password, and `pass` makes a boarding pass's field one. `texts` are strings and whether they hold a secret (planque's `SecretInText`): a card number by the card mask's own rule (vectors/card-mask.json, whose rows hold its digits and separators), and an IBAN, a key or a credential in an address read on a copy where invisible characters (Cf, M) are dropped, every space separator and whitespace is one space, fullwidth letters and every decimal digit are ASCII, and, for an IBAN, the copy is upper-cased with dashes, dots, slashes and underscores as spaces.",
   "why": [
     "look_hidden",
     "look_sensitive",
@@ -12,6 +12,70 @@
   "kinds": {
     "password_autocomplete": "current-password|new-password",
     "password_names": "passw(or)?d|passwd|pwd|passphrase",
+    "password_words": [
+      "pass",
+      "pw",
+      "mdp",
+      "motdepasse"
+    ],
+    "password_phrases": [
+      "contrasenya",
+      "contraseña",
+      "fjalëkalim",
+      "fjalëkalimi",
+      "geslo",
+      "hasło",
+      "heslo",
+      "jelszó",
+      "kata sandi",
+      "kennwort",
+      "lozinka",
+      "mot de passe",
+      "mật khẩu",
+      "palavra passe",
+      "parol",
+      "parola",
+      "parola d accesso",
+      "parole",
+      "parolă",
+      "parool",
+      "passphrase",
+      "password",
+      "passwort",
+      "salasõna",
+      "senha",
+      "slaptažodis",
+      "wachtwoord",
+      "zaporka",
+      "şifre",
+      "şifrə",
+      "κωδικός πρόσβασης",
+      "συνθηματικό",
+      "лозинка",
+      "нууц үг",
+      "парола",
+      "пароль",
+      "գաղտնաբառ",
+      "סיסמא",
+      "סיסמה",
+      "كلمة السر",
+      "كلمة المرور",
+      "پاس ورڈ",
+      "पासवर्ड",
+      "পাসওয়ার্ড",
+      "รหัสผ่าน",
+      "ລະຫັດຜ່ານ",
+      "პაროლი",
+      "ពាក្យសម្ងាត់",
+      "パスワード",
+      "密码",
+      "密碼",
+      "비밀번호",
+      "암호",
+      "contrasena",
+      "haslo",
+      "sifre"
+    ],
     "card_autocomplete": "cc-number|cc-csc|cc-exp",
     "card_names": "card.?number|cardnum|cc.?num|cvc|cvv|csc|card.?code|security.?code|expir|exp.?date|cc-?exp|pan\\b",
     "card_words": [
@@ -84,6 +148,14 @@
     {
       "name": "OTP",
       "words": "otp"
+    },
+    {
+      "name": "Parola d'accesso",
+      "words": "parola d accesso"
+    },
+    {
+      "name": "पासवर्ड डालें",
+      "words": "पासवर्ड डालें"
     },
     {
       "name": "totp123",
@@ -298,6 +370,227 @@
       "attrs": {
         "type": "checkbox",
         "name": "show_password"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A password shown as text, named pass",
+      "attrs": {
+        "type": "text",
+        "name": "pass"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A password shown as text, its id pw",
+      "attrs": {
+        "type": "text",
+        "id": "pw"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A run-on name: newpassword",
+      "attrs": {
+        "type": "text",
+        "name": "newpassword"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French name: user_mdp",
+      "attrs": {
+        "type": "text",
+        "name": "user_mdp"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A German name: Kennwort",
+      "attrs": {
+        "type": "text",
+        "name": "Kennwort"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French label",
+      "attrs": {
+        "type": "text",
+        "label": "Mot de passe"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A French label over a line break and a no-break space",
+      "attrs": {
+        "type": "text",
+        "label": "Mot\n de passe :"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Spanish label",
+      "attrs": {
+        "type": "text",
+        "label": "Contraseña"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Portuguese label with a hyphen",
+      "attrs": {
+        "type": "text",
+        "label": "Palavra-passe"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Hindi label, its vowel signs kept in the word",
+      "attrs": {
+        "type": "text",
+        "label": "पासवर्ड डालें"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Hebrew label, the article joined on",
+      "attrs": {
+        "type": "text",
+        "label": "הסיסמה שלך"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Chinese placeholder, no spaces",
+      "attrs": {
+        "type": "text",
+        "placeholder": "请输入密码"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Cyrillic placeholder",
+      "attrs": {
+        "type": "text",
+        "placeholder": "Введите пароль"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Japanese placeholder, no spaces",
+      "attrs": {
+        "type": "text",
+        "placeholder": "パスワードを入力"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Korean label, its particle joined on",
+      "attrs": {
+        "type": "text",
+        "label": "비밀번호를 입력하세요"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "An Arabic aria-label",
+      "attrs": {
+        "type": "text",
+        "aria-label": "أدخل كلمة المرور"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Brazilian label",
+      "attrs": {
+        "type": "text",
+        "label": "Sua senha"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A Portuguese review isn't a password",
+      "attrs": {
+        "type": "text",
+        "label": "Escreva sua resenha"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "An Italian keyword search is a password, by the lists' trade-off (Turkish parola)",
+      "attrs": {
+        "type": "text",
+        "placeholder": "Parola chiave"
+      },
+      "expect": {
+        "kind": "password"
+      }
+    },
+    {
+      "name": "A passport number isn't a password",
+      "attrs": {
+        "type": "text",
+        "name": "passport_number",
+        "label": "Passport number"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A compass heading isn't a password",
+      "attrs": {
+        "type": "text",
+        "name": "compass_heading"
+      },
+      "expect": {
+        "kind": ""
+      }
+    },
+    {
+      "name": "A show-password checkbox, by its French label, isn't a password",
+      "attrs": {
+        "type": "checkbox",
+        "label": "Afficher le mot de passe"
       },
       "expect": {
         "kind": ""
@@ -1136,6 +1429,41 @@
             "attrs": {
               "type": "text",
               "name": "password"
+            }
+          }
+        ],
+        "frames": [],
+        "text_secret": false,
+        "measured": true
+      },
+      "expect": {
+        "look": "",
+        "covers": [
+          "f2"
+        ]
+      }
+    },
+    {
+      "name": "A sign-in page whose French-labelled password is shown as text: still covered",
+      "page": {
+        "host": "shop.example",
+        "hidden": false,
+        "loaded": true,
+        "checkout": false,
+        "places_order": false,
+        "fields": [
+          {
+            "ref": "f1",
+            "attrs": {
+              "type": "email",
+              "name": "email"
+            }
+          },
+          {
+            "ref": "f2",
+            "attrs": {
+              "type": "text",
+              "label": "Mot de passe"
             }
           }
         ],

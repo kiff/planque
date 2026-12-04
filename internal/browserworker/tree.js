@@ -173,10 +173,20 @@
   // and before the last of an acronym's capitals when a lower-case letter
   // follows (pinCode, PINCode and pin_code are all "pin code").
   const PASSWORD_NAMES = /passw(or)?d|passwd|pwd|passphrase/i;
+  const PASSWORD_WORDS = ["pass", "pw", "mdp", "motdepasse"];
+  // The word for a password in the apps' languages, from their own strings.
+  const PASSWORD_PHRASES = [
+    "contrasenya", "contraseña", "fjalëkalim", "fjalëkalimi", "geslo", "hasło", "heslo", "jelszó", "kata sandi",
+    "kennwort", "lozinka", "mot de passe", "mật khẩu", "palavra passe", "parol", "parola", "parola d accesso",
+    "parole", "parolă", "parool", "passphrase", "password", "passwort", "salasõna", "senha", "slaptažodis",
+    "wachtwoord", "zaporka", "şifre", "şifrə", "κωδικός πρόσβασης", "συνθηματικό", "лозинка", "нууц үг", "парола",
+    "пароль", "գաղտնաբառ", "סיסמא", "סיסמה", "كلمة السر", "كلمة المرور", "پاس ورڈ", "पासवर्ड", "পাসওয়ার্ড",
+    "รหัสผ่าน", "ລະຫັດຜ່ານ", "პაროლი", "ពាក្យសម្ងាត់", "パスワード", "密码", "密碼", "비밀번호", "암호", "contrasena", "haslo",
+    "sifre"];
   const CARD_WORDS = ["card no", "cardno", "credit card", "creditcard", "ccn"];
   const CODE_WORDS = ["otp", "totp", "pin", "pincode", "passcode", "token", "2 fa", "tfa", "mfa", "one time", "two factor",
     "verification code", "confirmation code", "auth code", "login code", "access code", "sms code"];
-  const LETTER = /\p{L}/u, DIGIT = /\p{Nd}/u, UPPER = /\p{Lu}/u;
+  const LETTER = /[\p{L}\p{M}]/u, DIGIT = /\p{Nd}/u, UPPER = /\p{Lu}/u;
   const classOf = (c) => (LETTER.test(c) ? 1 : DIGIT.test(c) ? 2 : 0);
   function nameWords(s) {
     const cs = Array.from(String(s || ""));
@@ -206,6 +216,18 @@
   }
   const namesOf = (el) => ["name", "id", "aria-label", "placeholder", "data-elements"].map((a) => el.getAttribute(a) || "").join(" ");
   const hasWords = (words, list) => list.some((w) => (" " + words + " ").includes(" " + w + " "));
+  // A phrase in Latin, Cyrillic or Greek letters holds where a word starts; any other anywhere in the words, since some
+  // languages don't put spaces between words and some join particles on.
+  const SPACED = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u;
+  const phraseHeld = (words, p) => (SPACED.test(p) ? (" " + words).includes(" " + p) : words.includes(p));
+  // The text of a field's <label>s.
+  const labelsOf = (el) => Array.from(el.labels || [], (l) => l.textContent || "").join(" ");
+  // A password by its text: its names and its labels.
+  function passwordNamed(el) {
+    const text = namesOf(el) + " " + labelsOf(el);
+    const words = nameWords(text);
+    return PASSWORD_NAMES.test(text) || hasWords(words, PASSWORD_WORDS) || PASSWORD_PHRASES.some((p) => phraseHeld(words, p));
+  }
   // A field a password could be typed into: not a box to tick, a choice or a button.
   const typable = (type) => !["checkbox", "radio", "hidden", "submit", "button", "image", "reset", "file", "range", "color"].includes(type);
   function newId() {
@@ -257,7 +279,7 @@
     const names = namesOf(el);
     const words = nameWords(names);
     if (type === "password" || /current-password|new-password/.test(auto) ||
-      (typable(type) && (el.hasAttribute("data-planque-was-password") || PASSWORD_NAMES.test(names)))) return "password";
+      (typable(type) && (el.hasAttribute("data-planque-was-password") || passwordNamed(el)))) return "password";
     if (/cc-number|cc-csc|cc-exp/.test(auto) || CARD_NAMES.test(named) || hasWords(words, CARD_WORDS)) return "card";
     if (auto.includes("one-time-code") || SECRET_NAMES.test(named) || hasWords(words, CODE_WORDS)) return "code";
     if (auto.includes("username")) return "username";

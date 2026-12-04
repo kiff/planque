@@ -86,7 +86,7 @@ func readPageLook(t *testing.T) pageLookVector {
 }
 
 func kindOfAttrs(a map[string]string) string {
-	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["placeholder"], a["data-elements"], a["was_password"] == "true")
+	return SecretKind(a["type"], a["autocomplete"], a["name"], a["id"], a["aria-label"], a["placeholder"], a["data-elements"], a["label"], a["was_password"] == "true")
 }
 
 // The patterns are the vector's, word for word, and its refusals are ours.
@@ -101,13 +101,13 @@ func TestPageLookPatternsAreTheVectors(t *testing.T) {
 			t.Errorf("kinds.%s is %q here, %s in the vector", k, want, v.Kinds[k])
 		}
 	}
-	for k, want := range map[string][]string{"card_words": LookCardWords, "code_words": LookCodeWords} {
+	for k, want := range map[string][]string{"password_words": LookPasswordWords, "password_phrases": LookPasswordPhrases, "card_words": LookCardWords, "code_words": LookCodeWords} {
 		var got []string
 		if json.Unmarshal(v.Kinds[k], &got) != nil || !slices.Equal(got, want) {
 			t.Errorf("kinds.%s is %q here, %s in the vector", k, want, v.Kinds[k])
 		}
 	}
-	if len(v.Kinds) != 8 {
+	if len(v.Kinds) != 10 {
 		t.Errorf("the vector has %d kinds", len(v.Kinds))
 	}
 	if len(v.Words) == 0 {

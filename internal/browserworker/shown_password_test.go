@@ -19,7 +19,7 @@ import (
 // kind, masked, with no value; any other row comes back with its value. A
 // row that was a password (was_password) is drawn as one and switched to
 // text by the page's own script before any read, as a show-password toggle
-// does: it stays a password.
+// does: it stays a password. A row's label is a <label> around its field.
 func TestTheReadTakesThePageLookKindsAndNeverReadsAShownPassword(t *testing.T) {
 	raw, err := os.ReadFile("../browser/testdata/page-look.json")
 	if err != nil {
@@ -40,19 +40,27 @@ func TestTheReadTakesThePageLookKindsAndNeverReadsAShownPassword(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("<!doctype html><html><head><title>Fields</title></head><body><form>")
 	for i, f := range v.Fields {
-		b.WriteString("<p><input")
+		b.WriteString("<p>")
+		if l, ok := f.Attrs["label"]; ok {
+			fmt.Fprintf(&b, "<label>%s ", html.EscapeString(l))
+		}
+		b.WriteString("<input")
 		typ := f.Attrs["type"]
 		if f.Attrs["was_password"] == "true" {
 			typ = "password"
 			b.WriteString(" data-toggle")
 		}
 		for k, val := range f.Attrs {
-			if k == "type" || k == "was_password" {
+			if k == "type" || k == "was_password" || k == "label" {
 				continue
 			}
 			fmt.Fprintf(&b, ` %s="%s"`, k, html.EscapeString(val))
 		}
-		fmt.Fprintf(&b, ` type="%s" data-row="%d" value="row-%d-value"></p>`, html.EscapeString(typ), i, i)
+		fmt.Fprintf(&b, ` type="%s" data-row="%d" value="row-%d-value">`, html.EscapeString(typ), i, i)
+		if _, ok := f.Attrs["label"]; ok {
+			b.WriteString("</label>")
+		}
+		b.WriteString("</p>")
 	}
 	b.WriteString(`</form><script>for (const el of document.querySelectorAll("[data-toggle]")) el.type = "text";</script></body></html>`)
 	page := b.String()
@@ -104,7 +112,7 @@ func TestTheReadTakesThePageLookKindsAndNeverReadsAShownPassword(t *testing.T) {
 var pageJSForTest string
 
 // Both page reads hold the vector's kinds word for word: the password, card
-// and code names, the word lists, and the split, run in Chromium on every
+// and code names, the word and phrase lists, and the split, run in Chromium on every
 // row of the vector's words.
 func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 	raw, err := os.ReadFile("../browser/testdata/page-look.json")
@@ -144,11 +152,13 @@ func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 			t.Fatalf("%s: no kinds block", script)
 		}
 		in, _ := json.Marshal(names)
-		got := tt.eval(t, "(() => {"+src[from:to]+"; return {words: "+string(in)+".map(nameWords), card: CARD_WORDS, code: CODE_WORDS}; })()")
+		got := tt.eval(t, "(() => {"+src[from:to]+"; return {words: "+string(in)+".map(nameWords), password: PASSWORD_WORDS, phrases: PASSWORD_PHRASES, card: CARD_WORDS, code: CODE_WORDS}; })()")
 		var out struct {
-			Words []string        `json:"words"`
-			Card  json.RawMessage `json:"card"`
-			Code  json.RawMessage `json:"code"`
+			Words    []string        `json:"words"`
+			Password json.RawMessage `json:"password"`
+			Phrases  json.RawMessage `json:"phrases"`
+			Card     json.RawMessage `json:"card"`
+			Code     json.RawMessage `json:"code"`
 		}
 		if err := json.Unmarshal(got, &out); err != nil {
 			t.Fatal(err)
@@ -158,7 +168,7 @@ func TestBothReadsHoldThePageLookKindsWordForWord(t *testing.T) {
 				t.Errorf("%s: words of %q: %q, want %q", script, w.Name, out.Words, w.Words)
 			}
 		}
-		for k, got := range map[string]json.RawMessage{"card_words": out.Card, "code_words": out.Code} {
+		for k, got := range map[string]json.RawMessage{"password_words": out.Password, "password_phrases": out.Phrases, "card_words": out.Card, "code_words": out.Code} {
 			var a, b []string
 			_ = json.Unmarshal(got, &a)
 			_ = json.Unmarshal(v.Kinds[k], &b)
