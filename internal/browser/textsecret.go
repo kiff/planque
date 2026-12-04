@@ -23,24 +23,27 @@ import (
 // already a mask: a value that ran into a masked address
 // (api_key: hunter2!https://…?token=%5Bmasked%5D), or a quoted one with more
 // after it (password="…"48219375), goes as one.
+//
+// Last, also as Chrome does: a Bearer token shaped as one, of 16 or more
+// characters, or after an Authorization header (maskBearer), and a one-time
+// code's digits, read by the words around it (maskCodes).
 func MaskShown(s, label string) string {
 	out := MaskText(MaskSecrets(s, label))
-	spans := labelledSpans(out)
-	if len(spans) == 0 {
-		return out
-	}
-	var b strings.Builder
-	at := 0
-	for _, m := range spans {
-		if addressValue(out[m[0]:m[1]]) {
-			continue
+	if spans := labelledSpans(out); len(spans) > 0 {
+		var b strings.Builder
+		at := 0
+		for _, m := range spans {
+			if addressValue(out[m[0]:m[1]]) {
+				continue
+			}
+			b.WriteString(out[at:m[0]])
+			b.WriteString(maskedValue)
+			at = m[1]
 		}
-		b.WriteString(out[at:m[0]])
-		b.WriteString(maskedValue)
-		at = m[1]
+		b.WriteString(out[at:])
+		out = b.String()
 	}
-	b.WriteString(out[at:])
-	return b.String()
+	return maskCodes(maskBearer(out))
 }
 
 // addressValue says a labelled value is an address, or a mask already, and so isn't the secret: an address's
@@ -241,8 +244,9 @@ var (
 	pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)
 	// jwtText is a JWT: a JSON header in base64url, a payload and a signature, dot-separated.
 	jwtText = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`)
-	// authValue is an Authorization header's value as a page shows it: after Bearer, Basic or Token, and any spaces.
-	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)[\p{Zs}\t]+([A-Za-z0-9._~+/-]{8,}=*)`)
+	// authValue is an Authorization header's value as a page shows it: after Bearer, Basic or Token, and any white
+	// space, a line break too.
+	authValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)` + jsSpaceClass + `+([A-Za-z0-9._~+/-]{8,}=*)`)
 	// schemeUserInfo is the user info of an address in any scheme (RFC 3986's), with a password: a database's
 	// connection string, a cache's, a file server's. The user has no / ? # @ or :, and the password runs to the last @
 	// before a space, a quote or <>: a generated one carries / and +, and a page shows it unencoded.
