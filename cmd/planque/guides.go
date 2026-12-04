@@ -15,9 +15,11 @@ import (
 
 	"github.com/kiff/planque/internal/appconfig"
 	"github.com/kiff/planque/internal/awsapi"
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/egress"
 	"github.com/kiff/planque/internal/planque"
+	"github.com/kiff/planque/internal/secretstore"
 )
 
 // guidesFirst are the apps whose guides come first: what Explore shows and
@@ -29,8 +31,9 @@ var guideSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // guides writes every app's generated guide part, and the app list in
 // batches: `planque guides -out deploy/guides`. It reads the managed apps
-// with PLANQUE_COMPOSIO_SECRET (as the server does) and the reviewed
-// entries from -catalog. Nothing of an owner's is read.
+// with Composio's key as the server reads it (PLANQUE_SECRET's
+// composio_api_key, else PLANQUE_COMPOSIO_SECRET) and the reviewed entries
+// from -catalog. Nothing of an owner's is read.
 func guides(args []string) error {
 	fs := flag.NewFlagSet("guides", flag.ContinueOnError)
 	out := fs.String("out", "deploy/guides", "where the guides go")
@@ -42,10 +45,10 @@ func guides(args []string) error {
 		return err
 	}
 	var apps []planque.GuideApp
-	if reference := strings.TrimSpace(os.Getenv("PLANQUE_COMPOSIO_SECRET")); reference != "" {
-		region := cmp.Or(os.Getenv("AWS_REGION"), "eu-west-1")
-		p := &composio.Client{HTTP: egress.Client(30 * time.Second), Secret: composio.SecretFromStore(&awsapi.Client{Service: "secretsmanager", Region: region,
-			Target: "secretsmanager", JSONType: "application/x-amz-json-1.1", Creds: awsapi.FromEnv}, reference)}
+	region := cmp.Or(os.Getenv("AWS_REGION"), "eu-west-1")
+	store := &awsapi.Client{Service: "secretsmanager", Region: region, Target: "secretsmanager", JSONType: "application/x-amz-json-1.1", Creds: awsapi.FromEnv}
+	if secret := guidesComposioSecret(store, os.Getenv("PLANQUE_SECRET"), os.Getenv("PLANQUE_COMPOSIO_SECRET")); secret != nil {
+		p := &composio.Client{HTTP: egress.Client(30 * time.Second), Secret: secret}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		managed, err := planque.CollectGuideApps(ctx, p)
@@ -54,7 +57,7 @@ func guides(args []string) error {
 		}
 		apps = append(apps, managed...)
 	} else {
-		fmt.Fprintln(os.Stderr, "PLANQUE_COMPOSIO_SECRET unset: only the reviewed entries")
+		fmt.Fprintln(os.Stderr, "PLANQUE_SECRET and PLANQUE_COMPOSIO_SECRET unset: only the reviewed entries")
 	}
 	if *catalog != "" {
 		raw, err := os.ReadFile(*catalog)
@@ -101,4 +104,26 @@ func guides(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "%d apps written to %s\n", len(apps), *out)
 	return nil
+}
+
+// guidesComposioSecret is Composio's key as the server reads it (main.go):
+// planque's one secret's composio_api_key first, else the key's own secret
+// while the one secret lacks it or can't be read. Neither named, none.
+func guidesComposioSecret(store secretstore.JSONAPI, one, reference string) composio.Secret {
+	one, reference = strings.TrimSpace(one), strings.TrimSpace(reference)
+	if one == "" && reference == "" {
+		return nil
+	}
+	var own func(context.Context) (string, error)
+	if reference != "" {
+		own = secretstore.Reader(store, reference, "api_key")
+	}
+	read := secretstore.NewBundle(store, one).Or("composio_api_key", own)
+	return func(ctx context.Context) (string, error) {
+		v, err := read(ctx)
+		if err != nil {
+			return "", connector.ErrUnavailable
+		}
+		return v, nil
+	}
 }

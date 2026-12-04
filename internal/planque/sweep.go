@@ -258,6 +258,8 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	// Purchase cards past their case, or that planque has no record of; and
 	// whether the cards' own five-minute sweep runs at all.
 	s.checkCardsSweep(r.Context())
+	// Whether every secret planque's settings name can still be read.
+	s.checkSecrets(r.Context())
 	if canceled, err := s.sweepCards(r.Context()); err != nil {
 		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
 	} else if canceled > 0 {

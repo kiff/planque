@@ -460,7 +460,16 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The secrets the settings name, each checked hourly that it can still
+	// be read (checkSecrets): a deleted one shows within the hour.
+	secretChecks := map[string]func(context.Context) error{}
+	for _, name := range []string{"PLANQUE_SECRET", "PLANQUE_COMPOSIO_SECRET", "PLANQUE_DOOR_SECRET", "PLANQUE_KIFF_EVENT_SECRET", "PLANQUE_PICTURES_KEY"} {
+		if reference := strings.TrimSpace(os.Getenv(name)); reference != "" {
+			secretChecks[name] = secretstore.Readable(secretsAPI, reference)
+		}
+	}
 	srv := &planque.Server{
+		Secrets:            secretChecks,
 		Pay:                pay.runner,
 		PayRole:            pay.role,
 		PayProxyRole:       pay.proxyRole,
