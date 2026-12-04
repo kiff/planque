@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
@@ -76,19 +77,44 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 		if err != nil {
 			continue
 		}
-		rec := maskedRecord{Sealed: sealed}
-		var cur maskedRecord
-		if prev, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skMasked(g.ID, masked), &cur); err == nil && prev.TTL >= s.now().Unix() {
-			// The same masked address for another real one: neither resolves.
-			if old, err := s.Sealer.Open(ctx, cur.Sealed, maskedBinding(g, masked)); cur.Ambiguous || err != nil || string(old) != raw {
-				rec = maskedRecord{Ambiguous: true}
-			}
-		} else {
-			s.capMasked(ctx, g)
-		}
-		it := store.Item{PK: tenantPK(g.Tenant), SK: skMasked(g.ID, masked), Ver: 1, TTL: s.now().Add(maskedKept).Unix()}
-		_ = putDoc(ctx, s.KV, it, rec, store.Cond{})
+		s.putMasked(ctx, g, masked, raw, sealed)
 		kept++
+	}
+}
+
+// putMasked records masked → raw for g, on a version condition, so two
+// answers racing never leave one real address where two were answered: the
+// first write wins only while no other has been made; a second for another
+// real address, or a write that loses a race, makes the record Ambiguous,
+// and nothing ever makes an Ambiguous record resolve again within its hour.
+func (s *Server) putMasked(ctx context.Context, g *Grant, masked, raw string, sealed []byte) {
+	pk, sk := tenantPK(g.Tenant), skMasked(g.ID, masked)
+	ttl := s.now().Add(maskedKept).Unix()
+	for attempt := 0; attempt < 4; attempt++ {
+		var cur maskedRecord
+		prev, err := getDoc(ctx, s.KV, pk, sk, &cur)
+		switch {
+		case errors.Is(err, errNotFound):
+			s.capMasked(ctx, g)
+			err = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: 1, TTL: ttl}, maskedRecord{Sealed: sealed}, store.Cond{NotExists: true})
+		case err != nil:
+			return
+		default:
+			rec := maskedRecord{Sealed: sealed}
+			if prev.TTL >= s.now().Unix() {
+				// Still in its hour: the same real address keeps it; any other, or one already ambiguous, is ambiguous.
+				if old, oerr := s.Sealer.Open(ctx, cur.Sealed, maskedBinding(g, masked)); cur.Ambiguous || oerr != nil || string(old) != raw {
+					rec = maskedRecord{Ambiguous: true}
+				}
+			}
+			ver := prev.Ver
+			err = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: ver + 1, TTL: ttl}, rec, store.Cond{Ver: &ver})
+		}
+		if !errors.Is(err, store.ErrCondition) {
+			return
+		}
+		// Another answer wrote first: read it again, and decide against it. Every write that lands was decided against
+		// the record it replaced, so one left by a race is never less ambiguous than the answers behind it.
 	}
 }
 

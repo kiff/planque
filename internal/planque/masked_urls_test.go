@@ -3,7 +3,9 @@ package planque
 import (
 	"bytes"
 	"log/slog"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,5 +101,30 @@ func TestAnAmbiguousOrForgottenMaskedAddressIsRefused(t *testing.T) {
 	}
 	if _, ok := e.s.unmaskURL(ctx, g, answerURL(three)); ok {
 		t.Fatal("a masked address outlived the grant's sign-ins")
+	}
+}
+
+// Two answers racing to mask two real checkouts to one address leave it
+// ambiguous, never the last one written.
+func TestRacingMaskedAddressesAreAmbiguous(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := t.Context()
+	for run := 0; run < 50; run++ {
+		e.s.dropMasked(ctx, g)
+		one := fakes.ShopCheckout + "?checkout_session_id=cs_A" + strconv.Itoa(run)
+		two := fakes.ShopCheckout + "?checkout_session_id=cs_B" + strconv.Itoa(run)
+		var wg sync.WaitGroup
+		for _, u := range []string{one, two} {
+			wg.Add(1)
+			go func(u string) {
+				defer wg.Done()
+				e.s.keepMasked(ctx, g, browser.Page{URL: u})
+			}(u)
+		}
+		wg.Wait()
+		if got, ok := e.s.unmaskURL(ctx, g, answerURL(one)); ok {
+			t.Fatalf("run %d: two racing answers left %q resolvable", run, got)
+		}
 	}
 }

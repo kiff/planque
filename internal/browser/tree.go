@@ -155,7 +155,7 @@ const maskedValue = "[masked]"
 
 // credentialParams are the URL parameters whose values MaskURL removes: the
 // extension's list (chrome/src/mask.js).
-var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|pwd|pw|pin|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
+var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|refresh_token|auth|authorization|code|state|signature|sig|key|api_key|apikey|password|pass|passcode|pwd|pw|pin|secret|session|sessionid|sid|otp|x-amz-signature|x-amz-credential|x-goog-signature)$`)
 
 // credentialInName is a parameter whose name carries a credential word anywhere in it (reset_token, jwt, x_api_key,
 // client_secret, code_verifier, SAMLResponse), beside the exact names above: the extension's mask.js matches the same.
@@ -343,6 +343,29 @@ func isASCII(s string) bool {
 	return true
 }
 
+// nameCamel and nameSplit read a parameter's name as words: where a small
+// letter meets a capital, and on anything but a letter or a digit.
+var (
+	nameCamel = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	nameSplit = regexp.MustCompile(`[^A-Za-z0-9]+`)
+)
+
+// credentialName says a parameter's name is a credential's: the whole name,
+// or any one of its words (client.key, data[key], accessKey, resetCode), is
+// one of the exact names, or a credential word is anywhere in it. The
+// extension's mask.js reads a name the same way.
+func credentialName(name string) bool {
+	if credentialParams.MatchString(name) || credentialInName.MatchString(name) {
+		return true
+	}
+	for _, word := range nameSplit.Split(nameCamel.ReplaceAllString(name, "$1 $2"), -1) {
+		if word != "" && credentialParams.MatchString(word) {
+			return true
+		}
+	}
+	return false
+}
+
 // maskQuery is a raw query with each credential parameter's value masked,
 // every pair split on & and on ; (which some servers read as &), and every
 // other pair kept as written. A name that doesn't decode, or isn't UTF-8
@@ -360,7 +383,7 @@ func maskQuery(raw string) string {
 		name, _, valued := strings.Cut(pair, "=")
 		if valued {
 			plain, err := url.QueryUnescape(name)
-			if err != nil || !utf8.ValidString(plain) || credentialParams.MatchString(plain) || credentialInName.MatchString(plain) {
+			if err != nil || !utf8.ValidString(plain) || credentialName(plain) {
 				pair = name + "=" + url.QueryEscape(maskedValue)
 			}
 		}
