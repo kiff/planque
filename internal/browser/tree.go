@@ -202,6 +202,14 @@ func MaskURL(raw string) string {
 	out := u.String()
 	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
 	route, query, routed := strings.Cut(frag, "?")
+	// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
+	if hasFrag && frag != "" && !credentialFragment.MatchString(frag) && fragmentWholeKey(route) {
+		out += "#" + url.PathEscape(maskedValue)
+		if routed {
+			out += "?" + maskQuery(query)
+		}
+		return out
+	}
 	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
 	if isRoute {
 		if bang, ok := strings.CutPrefix(route, "!"); ok {
@@ -210,15 +218,25 @@ func MaskURL(raw string) string {
 			route = maskPath(route)
 		}
 	} else if !strings.Contains(route, "=") {
-		// A plain fragment (no route, no parameters): each piece between ! that reads as a key is masked whole, so a file
+		// A plain fragment (no route, no parameters): each piece between ! or & that reads as a key is masked whole, so a file
 		// share's #<key> or #!<id>!<key> never reaches the taf, and #reviews stays.
-		pieces := strings.Split(route, "!")
-		for i, p := range pieces {
-			if fragmentKey(p) {
-				pieces[i] = url.PathEscape(maskedValue)
+		var b strings.Builder
+		start := 0
+		for i := 0; i <= len(route); i++ {
+			if i < len(route) && route[i] != '!' && route[i] != '&' {
+				continue
 			}
+			if p := route[start:i]; fragmentKey(p) {
+				b.WriteString(url.PathEscape(maskedValue))
+			} else {
+				b.WriteString(p)
+			}
+			if i < len(route) {
+				b.WriteByte(route[i])
+			}
+			start = i + 1
 		}
-		route = strings.Join(pieces, "!")
+		route = b.String()
 	}
 	switch {
 	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
@@ -340,6 +358,30 @@ func dotSegments(raw string) string {
 // characters with both cases that are neither a slug nor a run of whole words (#ProductDetails). The extension's
 // fragmentKey matches.
 var fragmentWords = regexp.MustCompile(`^[a-z]*(?:[A-Z][a-z]{2,})+$`)
+
+// A whole fragment that is one key in base64 or base64url, padded or not (#<key>==, #ab+c/d…), read before it could pass
+// as a route or as parameters; with a /, only when none of its parts is a word. The extension's fragmentWholeKey matches.
+var fragmentWholeKeyShape = regexp.MustCompile(`^[A-Za-z0-9+/_-]{16,}={0,2}$`)
+
+func fragmentWholeKey(route string) bool {
+	if strings.HasPrefix(route, "/") || strings.HasPrefix(route, "!") {
+		return false
+	}
+	plain, err := url.PathUnescape(route)
+	if err != nil || !fragmentWholeKeyShape.MatchString(plain) || !strings.ContainsAny(plain, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
+		!strings.ContainsAny(plain, "abcdefghijklmnopqrstuvwxyz") || !strings.ContainsAny(plain, "0123456789+/") {
+		return false
+	}
+	if !strings.Contains(plain, "/") {
+		return true
+	}
+	for _, part := range strings.Split(strings.TrimRight(plain, "="), "/") {
+		if part == "" || slug(part) {
+			return false
+		}
+	}
+	return true
+}
 
 func fragmentKey(piece string) bool {
 	if piece == "" {
