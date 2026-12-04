@@ -52,7 +52,8 @@ type PayResult struct {
 // NotOrdered classes) and the task's own two, before the worker runs.
 // planque keeps and answers only these: any other value is dropped, never
 // passed on, so KIFF and the taf read a step's name and never a page's or
-// an error's words.
+// an error's words. KIFF's contract/testdata/pay-ended.json is the list; a
+// test holds this one to it, name for name, from a copy in testdata.
 var Ended = map[string]bool{
 	// The task's own, before the worker runs.
 	"card_unread": true, "card_not_this_case": true,
