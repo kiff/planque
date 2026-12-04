@@ -120,6 +120,12 @@ type Server struct {
 	// own Chrome, for the taf's Activity (PLANQUE_CHROME_SCREENSHOTS=on,
 	// chrome_screenshot.go). Off, the routes answer 404 and nothing is kept.
 	ChromeScreenshots bool
+	// Pictures is whether an account's AI consent covers pictures, read
+	// from tafs cloud (pictures.go, PLANQUE_PICTURES_URL and its key). It's
+	// read when a Chrome grant is worded, before each Chrome step that acts
+	// is pictured, and before each browse_look. Nil, or without its URL or
+	// key, it says no: no picture of any kind is taken.
+	Pictures *Pictures
 	// ChromeHand offers the hand-over's two tools (browse_hand,
 	// browse_hand_result) on the owner's Chrome's new connections only: a
 	// connection approved before keeps its tools. On in production unless
@@ -145,6 +151,12 @@ type Server struct {
 	// new connections ("Your turn" through the live view, hosted_hand.go).
 	// Off unless PLANQUE_HOSTED_HAND=on (cmd/planque).
 	HostedHand bool
+	// Look offers browse_look (look.go), a covered picture of a page for
+	// the model, on the hosted browser's new connections whose ask carries
+	// browser.look: tafs cloud asks for it only for an account whose AI
+	// consent covers pictures, and the owner signs it with the grant. Off
+	// unless PLANQUE_LOOK=on (cmd/planque).
+	Look bool
 	// SealedFill takes a sealed fill in the owner's Chrome: the gateway's
 	// describe of it, and its act with the phone's release (chrome_sealed.go).
 	// Off unless PLANQUE_SEALED_FILL=on (cmd/planque); off, every sealed step

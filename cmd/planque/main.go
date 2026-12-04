@@ -73,6 +73,12 @@
 //	PLANQUE_CHROME_SCREENSHOTS on keeps an image of each acting step in the
 //	                   owner's own Chrome, sealed, for 30 days; unset or
 //	                   anything else, off
+//	PLANQUE_PICTURES_URL fixed HTTPS read of an account's picture yes in tafs
+//	                   cloud (…/v1/planque/pictures; the tenant is added);
+//	                   unset, no account has the yes and no picture is taken
+//	PLANQUE_PICTURES_KEY Secrets Manager reference containing {key}, a key
+//	                   that opens that one route (or PLANQUE_SECRET's
+//	                   pictures_key)
 //	PLANQUE_CHROME_HAND off stops offering the hand-over's two tools
 //	                   (browse_hand, browse_hand_result) to new connections
 //	                   in the owner's Chrome; unset or anything else, on
@@ -320,6 +326,18 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		reader := bundle.Or("kiff_event_secret", own(kiffSecret, "secret"))
 		kiffEventSink = &door.HTTP{URL: kiffURL, Secret: reader, Client: egress.Client(10 * time.Second)}
 	}
+	// The picture yes (pictures.go): tafs cloud's one read-only route, and
+	// its own key, kept apart from every key that writes. Without both, no
+	// account has the yes, so no picture of any kind is taken.
+	var pictures *planque.Pictures
+	picturesURL, picturesKey := strings.TrimSpace(os.Getenv("PLANQUE_PICTURES_URL")), strings.TrimSpace(os.Getenv("PLANQUE_PICTURES_KEY"))
+	if picturesURL != "" || picturesKey != "" {
+		u, err := url.Parse(picturesURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (picturesKey == "" && bundle == nil) {
+			return nil, errors.New("PLANQUE_PICTURES_URL and PLANQUE_PICTURES_KEY (or PLANQUE_SECRET) must name tafs cloud's fixed HTTPS picture read and its key")
+		}
+		pictures = &planque.Pictures{URL: picturesURL, Key: bundle.Or("pictures_key", own(picturesKey, "key")), Client: egress.Client(5 * time.Second)}
+	}
 	// The browser worker (kiff/planque#86): where it listens, on a private
 	// address, and the key it checks. Without both, no browser is offered.
 	var browserWorker browser.Worker
@@ -462,10 +480,14 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeOffer:        chromeOffer,
 		Agent:              agent,
 		ChromeScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_CHROME_SCREENSHOTS")) == "on",
+		Pictures:           pictures,
 		// The hand-over's tools, offered to new Chrome connections only: on
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
+		// browse_look, pictures of a page for the model: on only when set to
+		// on, and then only on a grant the owner signed with browser.look.
+		Look: strings.TrimSpace(os.Getenv("PLANQUE_LOOK")) == "on",
 		// Paying in the hosted browser: on only when set to on.
 		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
 		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",

@@ -116,6 +116,8 @@ func init() {
 		TitleFind:           "Leia lehelt",
 		TitleView:           "Sordi, filtreeri ja lehitse loendeid",
 		BrowserViews:        "sordib, filtreerib ja lehitseb loendeid nendel saitidel; ei logi kunagi sisse, ei osta ega saada seda, mida kirjutasid",
+		TitleLook:           "Vaata lehte nii, nagu see paistab",
+		BrowserLooks:        "saadab tehisintellektile pildi lehest nii, nagu see paistab, parooli-, kaardi- ja koodiväljad kaetud; mitte kunagi lehest, mis võtab vastu makse",
 		BrowserPaysF:        "maksab tellimuse eest ainult valuutas %s, kogusummaga, mis on lehelt loetud, iga kord sinu kinnitust ootama peetud",
 		BrowserTail:         "\nKui leht nõuab sisselogimist, logid sa ise sisse, telefonis; taf ei näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada, mis kustutab säilitatud sisselogimised.",
 		TelegramHookF:       "Selle andmisega suunatakse boti webhook planque'ile, asendades selle, mis botil oli: sõnumid, mida inimesed botile privaatvestluses saadavad, ja grupisõnumid, mis seda mainivad, lähevad saabudes aadressile %s. Teised sõnumid jäetakse kõrvale.",

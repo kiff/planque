@@ -87,6 +87,9 @@ type Approval struct {
 	TitleFind    string
 	TitleView    string
 	BrowserViews string
+	// browse_look: its title, and what it does, in the owner's approval.
+	TitleLook    string
+	BrowserLooks string
 	BrowserPaysF string // the currency
 	BrowserTail  string
 	// The owner's own Chrome, through the tafs extension.

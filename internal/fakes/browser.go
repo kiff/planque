@@ -70,8 +70,14 @@ type Browser struct {
 	// (browser.TreeContract): a read answers Tree, a find Matches, and a
 	// view act ViewAnswer. TreeAsked and Views keep what was asked, in order.
 	Tree, Matches, ViewAnswer json.RawMessage
-	TreeAsked                 []browser.TreeRequest
-	Views                     []browser.ViewRequest
+	// Picture or PictureWhy, when set, makes the worker one that takes
+	// covered pictures (browser.PictureContract): Covered answers the JPEG,
+	// or why there's none. PicturesAsked keeps each ref asked, in order.
+	Picture       []byte
+	PictureWhy    string
+	PicturesAsked []string
+	TreeAsked     []browser.TreeRequest
+	Views         []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
 	// handed back: a test interleaves another act there (the owner's Done
 	// while a call is still running).
@@ -214,6 +220,8 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
+	case b.Picture != nil || b.PictureWhy != "":
+		return browser.PictureContract, nil
 	case b.Tree != nil:
 		return browser.TreeContract, nil
 	}
@@ -378,6 +386,17 @@ func (s *browserSession) Screenshot(context.Context) ([]byte, error) {
 }
 
 // Frame is a JPEG stand-in naming the page.
+// Covered is the fake worker's covered picture: Picture, or PictureWhy.
+func (s *browserSession) Covered(_ context.Context, ref string, _ int) ([]byte, string, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	s.b.PicturesAsked = append(s.b.PicturesAsked, ref)
+	if s.b.PictureWhy != "" {
+		return nil, s.b.PictureWhy, nil
+	}
+	return s.b.Picture, "", nil
+}
+
 func (s *browserSession) Frame(context.Context) ([]byte, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()

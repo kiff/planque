@@ -30,11 +30,11 @@ func TestDeploymentScopesManagedConnectorSecret(t *testing.T) {
 		}
 		return v
 	}
-	for _, scenario := range []string{"enabled", "disabled", "fake", "wrong_region", "handoff", "browser", "kiff_events", "kiff_events_half", "switches_kept", "switches_given", "relay", "relay_kept", "relay_off", "rerun_kept", "rerun_off", "one_secret", "one_secret_kept", "one_secret_kept_events", "settings_unreadable", "probe_fails", "settings_garbled"} {
+	for _, scenario := range []string{"enabled", "disabled", "fake", "wrong_region", "handoff", "browser", "kiff_events", "kiff_events_half", "pictures", "pictures_half", "pictures_kept", "switches_kept", "switches_given", "relay", "relay_kept", "relay_off", "rerun_kept", "rerun_off", "one_secret", "one_secret_kept", "one_secret_kept_events", "settings_unreadable", "probe_fails", "settings_garbled"} {
 		t.Run(scenario, func(t *testing.T) {
 			script := `set -euo pipefail
 REGION=eu-west-1 ACCOUNT=000000000000 ROLE=demo-lambda FN=demo TABLE=demo ALIAS=alias/demo FAKE=""
-unset PLANQUE_DOOR_SECRET PLANQUE_DOOR_URL PLANQUE_KIFF_EVENT_URL PLANQUE_KIFF_EVENT_SECRET PLANQUE_DIGEST PLANQUE_WINDOW_REQUIRED PLANQUE_EVENT_URL PLANQUE_SIGNIN_READER_SHA256 PLANQUE_PUBLIC_URL PLANQUE_SECRET
+unset PLANQUE_DOOR_SECRET PLANQUE_DOOR_URL PLANQUE_KIFF_EVENT_URL PLANQUE_KIFF_EVENT_SECRET PLANQUE_DIGEST PLANQUE_WINDOW_REQUIRED PLANQUE_EVENT_URL PLANQUE_SIGNIN_READER_SHA256 PLANQUE_PUBLIC_URL PLANQUE_SECRET PLANQUE_PICTURES_URL PLANQUE_PICTURES_KEY
 export PLANQUE_APP_RETURN=https://app.example/confirm
 # A value from the function's settings must never be a process's argument,
 # where a process list would show it.
@@ -57,6 +57,7 @@ aws() {
    if [[ "$1" == --secret-id ]]; then
     if [[ "$2" == demo/doors/handoff ]]; then echo arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/doors/handoff-ZyXwVu
     elif [[ "$2" == demo/kiff/events ]]; then echo arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/kiff/events-QrStUv
+    elif [[ "$2" == demo/tafs/pictures ]]; then echo arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/tafs/pictures-PiCtUr
     elif [[ "$2" == demo/planque ]]; then echo arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/planque-PlNqUe
     else echo "$connector_arn"; fi
     return
@@ -87,6 +88,13 @@ aws() {
 				script += "export PLANQUE_KIFF_EVENT_URL=https://api.example/v1/planque/refund-events PLANQUE_KIFF_EVENT_SECRET=demo/kiff/events\n"
 			case "kiff_events_half":
 				script += "export PLANQUE_KIFF_EVENT_URL=https://api.example/v1/planque/refund-events\n"
+			case "pictures":
+				script += "export PLANQUE_PICTURES_URL=https://tafs.example/v1/planque/pictures PLANQUE_PICTURES_KEY=demo/tafs/pictures\n"
+			case "pictures_half":
+				script += "export PLANQUE_PICTURES_URL=https://tafs.example/v1/planque/pictures\n"
+			case "pictures_kept":
+				// A bare rerun keeps tafs cloud's picture read, its key and its grant.
+				script += `current_env='{"PLANQUE_PICTURES_URL":"https://tafs.example/v1/planque/pictures","PLANQUE_PICTURES_KEY":"demo/tafs/pictures"}'` + "\n"
 			case "switches_kept":
 				script += `current_env='{"PLANQUE_DIGEST":"v2","PLANQUE_WINDOW_REQUIRED":"true"}'` + "\n"
 			case "switches_given":
@@ -147,7 +155,7 @@ aws() {
 			}
 			// KIFF's receiver without its secret, or the other way round, is
 			// refused before any policy is written.
-			if scenario == "kiff_events_half" {
+			if scenario == "kiff_events_half" || scenario == "pictures_half" {
 				if err == nil || strings.Contains(string(out), `"Statement"`) || !strings.Contains(string(out), "go together") {
 					t.Fatalf("half of KIFF's event settings was deployed: %s", out)
 				}
@@ -198,7 +206,8 @@ aws() {
 							!(scenario == "handoff" && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/doors/handoff-ZyXwVu") &&
 							!((scenario == "kiff_events" || strings.HasPrefix(scenario, "rerun_")) && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/kiff/events-QrStUv") &&
 							!(strings.HasPrefix(scenario, "rerun_") && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/doors/handoff-ZyXwVu") &&
-							!(strings.HasPrefix(scenario, "one_secret") && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/planque-PlNqUe")) {
+							!(strings.HasPrefix(scenario, "one_secret") && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/planque-PlNqUe") &&
+							!(strings.HasPrefix(scenario, "pictures") && stmt.Resource == "arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/tafs/pictures-PiCtUr")) {
 							t.Fatal("secret permission was broader than the exact configured resource")
 						}
 					}
@@ -277,6 +286,15 @@ aws() {
 				}
 				return
 			}
+			// tafs cloud's picture read and its key's one exact read, given or
+			// kept; nowhere else.
+			if strings.HasPrefix(scenario, "pictures") {
+				if granted != 2 || env.Variables["PLANQUE_PICTURES_URL"] != "https://tafs.example/v1/planque/pictures" || env.Variables["PLANQUE_PICTURES_KEY"] != "demo/tafs/pictures" {
+					t.Fatalf("the picture read or its key's one grant wasn't configured: %d grants, %v", granted, env.Variables)
+				}
+			} else if env.Variables["PLANQUE_PICTURES_URL"] != "" || env.Variables["PLANQUE_PICTURES_KEY"] != "" {
+				t.Fatal("the picture read appeared from nowhere")
+			}
 			if scenario == "kiff_events" {
 				// The connector's secret and KIFF's: two exact reads, nothing wider.
 				if granted != 2 || env.Variables["PLANQUE_KIFF_EVENT_URL"] != "https://api.example/v1/planque/refund-events" || env.Variables["PLANQUE_KIFF_EVENT_SECRET"] != "demo/kiff/events" {
@@ -299,8 +317,8 @@ aws() {
 			} else if env.Variables["PLANQUE_SECRET"] != "" {
 				t.Fatal("the one secret appeared from nowhere")
 			}
-			if scenario == "kiff_events" {
-				// Checked above, with the connector's secret beside KIFF's.
+			if scenario == "kiff_events" || strings.HasPrefix(scenario, "pictures") {
+				// Checked above, with the connector's secret beside the other.
 			} else if scenario == "handoff" {
 				if granted != 2 || env.Variables["PLANQUE_DOOR_SECRET"] != "demo/doors/handoff" || env.Variables["PLANQUE_DOOR_URL"] != "https://receiver.example/v1/doors/planque" {
 					t.Fatal("handoff secret or fixed receiver was not configured")
