@@ -10,6 +10,7 @@
                                                              and healthy; "wait" before its health check answers
   weekly.py image <describe-tasks.json>                      the one image digest the running tasks run, or exits
   weekly.py age <describe-images.json> <now, epoch seconds>  the image's age in days; exits 1 at 8 days or more
+  weekly.py rollsub <main's sub>                             the `sub` the roll role trusts: the worker environment's
 
 It prints no account id and no ARN: what it prints is a state word, a digest, a count, or a refusal's reason.
 """
@@ -23,6 +24,10 @@ REPOSITORY = "planque-browser"
 CONTAINER = "worker"
 EXEC_ROLE = "planque-browser-exec"
 MAX_DAYS = 8
+# The roll's own environment (images.yml, roll): its role trusts that environment's token alone, so no job in another
+# environment can take it, and the roll can take no other job's role.
+ROLL_ENVIRONMENT = "worker"
+MAIN = ":ref:refs/heads/main"
 # What register-task-definition takes back from describe-task-definition; the rest (its ARN, revision, status,
 # who registered it and when, what it requires) is AWS's own record.
 REGISTER_KEYS = ("family", "taskRoleArn", "executionRoleArn", "networkMode", "containerDefinitions", "volumes",
@@ -155,6 +160,13 @@ def age(d, now):
     return days
 
 
+def roll_sub(main_sub):
+    """repo:kiff(@id)/planque(@id):environment:worker, from main's sub."""
+    if not main_sub.endswith(MAIN):
+        raise Refused("the sub isn't main's")
+    return main_sub[: -len(MAIN)] + ":environment:" + ROLL_ENVIRONMENT
+
+
 def main(argv):
     cmd, args = argv[1], argv[2:]
     load = lambda p: json.load(open(p))
@@ -173,6 +185,8 @@ def main(argv):
             print(tasks(load(args[0]), args[1], args[2]))
         elif cmd == "image":
             print(image(load(args[0])))
+        elif cmd == "rollsub":
+            print(roll_sub(args[0]))
         elif cmd == "age":
             days = age(load(args[0]), float(args[1]))
             print("%.1f" % days)

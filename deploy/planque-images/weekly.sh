@@ -225,7 +225,7 @@ roles() {
   local acct sub env_sub a r=$REGION
   acct=$(account); a=$acct
   sub=$(oidc_sub)
-  env_sub=${sub%:ref:refs/heads/main}:environment:worker
+  env_sub=$(py rollsub "$sub")
   [ -n "$APPLY" ] || log "dry run: nothing is changed (PLANQUE_IMAGES_APPLY=1 applies)"
   aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::$a:oidc-provider/$OIDC_HOST" >/dev/null 2>&1 ||
     die "no GitHub OIDC provider yet: run deploy/planque-images/aws.sh up first"

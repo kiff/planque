@@ -206,5 +206,44 @@ class Age(unittest.TestCase):
             weekly.age({"imageDetails": []}, self.NOW)
 
 
+class RollEnvironment(unittest.TestCase):
+    """The roll runs in an environment of its own, and its role trusts that environment alone."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def environments(self):
+        """Each job of images.yml with the environment it names (None for none), read from the file's own lines."""
+        jobs, job, inside = {}, None, False
+        for line in open(os.path.join(self.HERE, "..", "..", ".github", "workflows", "images.yml")):
+            if line.rstrip() == "jobs:":
+                inside = True
+                continue
+            if not inside:
+                continue
+            if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+                job = line.strip()[:-1]
+                jobs[job] = None
+            elif job and line.startswith("    environment:"):
+                jobs[job] = line.split(":", 1)[1].strip()
+        return jobs
+
+    def test_the_role_trusts_the_worker_environment_alone(self):
+        self.assertEqual(weekly.ROLL_ENVIRONMENT, "worker")
+        for main in ("repo:kiff/planque:ref:refs/heads/main", "repo:kiff@1/planque@2:ref:refs/heads/main"):
+            self.assertEqual(weekly.roll_sub(main), main[: -len(":ref:refs/heads/main")] + ":environment:worker")
+        with self.assertRaises(Refused):
+            weekly.roll_sub("repo:kiff/planque:ref:refs/heads/other")
+        # weekly.sh takes the roll role's sub from here, and names no environment of its own.
+        script = open(os.path.join(self.HERE, "weekly.sh")).read()
+        self.assertIn('env_sub=$(py rollsub "$sub")', script)
+        self.assertNotIn(":environment:production", script)
+
+    def test_the_roll_job_alone_names_it(self):
+        jobs = self.environments()
+        self.assertEqual(set(jobs), {"build", "scan", "roll", "age"})
+        self.assertEqual(jobs["roll"], weekly.ROLL_ENVIRONMENT)
+        self.assertEqual([j for j, e in jobs.items() if e is not None], ["roll"])
+
+
 if __name__ == "__main__":
     unittest.main()
