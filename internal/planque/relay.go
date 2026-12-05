@@ -55,6 +55,9 @@ const (
 	CodeHaltedBefore      = "halted_before"          // the permit was issued before the latest halt
 	CodeBadArguments      = "bad_arguments"          // the arguments aren't a JSON object
 	CodeArgumentsRefused  = "arguments_refused"      // an argument doesn't fit the tool as the grant takes it: its name, type, values or path
+	CodeValuesUnchecked   = "values_unchecked"       // an argument's allowed values couldn't be read from the account, so it wasn't checked
+	CodeNotPicked         = "not_picked"             // the file isn't one the owner picked for this connection, or none is picked yet
+	CodeOperationReused   = "operation_reused"       // the operation's id was already used for other arguments
 	CodeRecordUnavailable = "record_unavailable"     // the operation's record couldn't be read or written
 	CodeProfileNotApplied = "profile_not_applied"    // KIFF hasn't applied the owner-approved profile
 	CodeDefinitionInvalid = "definition_invalid"     // the action names a field its operation doesn't take
@@ -501,7 +504,7 @@ func (s *Server) finish(ctx context.Context, claim store.Item, op operation, sta
 // recorded answers for an op already claimed: never by sending again.
 func (s *Server) recorded(ctx context.Context, g *Grant, it store.Item, op operation, p permit.Permit) any {
 	if op.ArgsHash != p.ArgsHash {
-		return toolResult("Refused by planque: this operation was used for other arguments. Nothing was sent.", true)
+		return refusal(CodeOperationReused, "Refused by planque: this operation was used for other arguments. Nothing was sent.")
 	}
 	switch op.State {
 	case OpDone, OpNotSent, OpUnknown:

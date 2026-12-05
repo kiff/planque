@@ -208,7 +208,8 @@ func TestACallFillsItsRequest(t *testing.T) {
 			t.Errorf("%q: %v", order, err)
 		}
 	}
-	if _, _, _, err := op(t, s, "getOrder").Request("ftp://eu.shop.example/v1", map[string]any{"order": "o1"}); !errors.Is(err, ErrArguments) {
+	// A server that isn't an http(s) URL is the grant's, never the arguments'.
+	if _, _, _, err := op(t, s, "getOrder").Request("ftp://eu.shop.example/v1", map[string]any{"order": "o1"}); !errors.Is(err, ErrServer) || errors.Is(err, ErrArguments) {
 		t.Fatal(err)
 	}
 	_, _, body, err = op(t, s, "putNotes").Request("https://eu.shop.example", map[string]any{"body": []any{"a", "b"}})

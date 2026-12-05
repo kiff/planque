@@ -96,6 +96,9 @@ func TestAnArgumentIsCheckedAgainstTheAccountsOwnRead(t *testing.T) {
 	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "isn't one the account's get_organization lists") || !strings.Contains(text, "Nothing was sent") {
 		t.Fatalf("a planted IBAN: %s", text)
 	}
+	if by, code, sent := refusedBy(t, res.Result); by != "connection" || code != CodeArgumentsRefused || sent {
+		t.Fatalf("a planted IBAN's refusal: %q %q %v", by, code, sent)
+	}
 	if writes() != 0 {
 		t.Fatalf("the write reached the vendor: %+v", v.seen())
 	}
@@ -117,6 +120,10 @@ func TestAnArgumentIsCheckedAgainstTheAccountsOwnRead(t *testing.T) {
 	res, _ = e.kiff.Call(ctx, "k_taf", "draft_invoice", map[string]any{"quote_id": "q_2", "iban": "FR7630001007941234567890185"})
 	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "couldn't be read") || writes() != 1 {
 		t.Fatalf("the read down: %s", text)
+	}
+	// The value may be right: the read was down, so it's unchecked, never a bad argument.
+	if by, code, sent := refusedBy(t, res.Result); by != "connection" || code != CodeValuesUnchecked || sent {
+		t.Fatalf("the read down's refusal: %q %q %v", by, code, sent)
 	}
 }
 

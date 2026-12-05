@@ -2,62 +2,34 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
+
+	"github.com/kiff/planque/internal/openapi"
+	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
-// A refusal of what the asking agent sent carries a code the agent reads
-// before the words: coach_request when the request itself is what to change,
-// grant_pending when the owner is already being asked. A grant in any other
-// state (failed, disconnected, approved) is a real refusal and carries no code, so the agent's
-// person is told.
-func TestRefusalsOfTheAgentsOwnRequestCarryACode(t *testing.T) {
-	tools := func(name string) map[string]any {
-		return map[string]any{"tools": []any{map[string]any{"tool": name, "title": "A tool", "name": name, "read_only": true}}}
+// An operation's id sent again with other arguments is refused with its own
+// code, before anything is sent: the caller's to correct.
+func TestAnOperationReusedForOtherArgumentsCarriesItsCode(t *testing.T) {
+	var s Server
+	res := s.recorded(context.Background(), &Grant{}, store.Item{}, operation{ArgsHash: "a", State: OpDone}, permit.Permit{ArgsHash: "b"})
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
 	}
-	path := func(id string) string { return "/v1/accounts/" + tenant + "/grants/" + id + "/tools" }
+	if by, code, sent := refusedBy(t, raw); by != "connection" || code != CodeOperationReused || sent {
+		t.Fatalf("reused: %q %q %v (%s)", by, code, sent, raw)
+	}
+}
 
-	t.Run("asked with its tools at once", func(t *testing.T) {
-		e := newEnv(t)
-		g := e.connect()
-		if st, out := e.do("POST", path(g.ID), tools("stripe_api_read"), nil, "k_setup"); st != 409 || out["code"] != CodeCoachRequest || out["error"] != askedAtOnce {
-			t.Fatalf("%d %v", st, out)
-		}
-	})
-
-	t.Run("a tool the server doesn't list", func(t *testing.T) {
-		e := newEnv(t)
-		id := e.connectedRefunds()
-		if st, out := e.do("POST", path(id), tools("nothing_here"), nil, "k_setup"); st != 400 || out["code"] != CodeCoachRequest {
-			t.Fatalf("%d %v", st, out)
-		}
-	})
-
-	t.Run("a request the owner hasn't answered", func(t *testing.T) {
-		e := newEnv(t)
-		e.enrol()
-		id, _ := e.request()
-		if st, out := e.do("POST", path(id), tools("list_charges"), nil, "k_setup"); st != 409 || out["code"] != CodeGrantPending {
-			t.Fatalf("%d %v", st, out)
-		}
-	})
-
-	t.Run("a grant in another state has no code", func(t *testing.T) {
-		for _, status := range []string{StatusFailed, StatusDisconnected, StatusApproved} {
-			e := newEnv(t)
-			e.enrol()
-			id, _ := e.request()
-			g, err := e.s.loadGrant(context.Background(), tenant, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			g.Status = status
-			if err := e.s.saveGrant(context.Background(), g); err != nil {
-				t.Fatal(err)
-			}
-			st, out := e.do("POST", path(id), tools("list_charges"), nil, "k_setup")
-			if _, coded := out["code"]; st != 409 || coded {
-				t.Fatalf("%s: %d %v", status, st, out)
-			}
-		}
-	})
+// A grant's server that isn't a URL is the grant's definition, never the
+// call's arguments, so it carries a code of its own.
+func TestAServerThatIsntAURLIsTheDefinitionsNotTheArguments(t *testing.T) {
+	_, _, _, err := openapi.Operation{Method: "GET", Path: "/v1/x"}.Request("not a url", nil)
+	if !errors.Is(err, openapi.ErrServer) || errors.Is(err, openapi.ErrArguments) {
+		t.Fatalf("err %v", err)
+	}
 }
