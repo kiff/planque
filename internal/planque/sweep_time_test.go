@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/spt"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -121,6 +122,43 @@ func TestEndingGrantsThatNeverEndsLeavesTheOtherPhasesTheirTime(t *testing.T) {
 	}
 }
 
+// A slow phase before sign-outs takes only its share too: with reading the
+// purchase tokens never ending, a sign-out KIFF missed is still told again in
+// the same run, and only the tokens are left for the next.
+func TestASlowPhaseBeforeSignOutsStillLetsThemRun(t *testing.T) {
+	e := newEnv(t)
+	var l logs
+	e.s.Logger = slog.New(slog.NewTextHandler(&l, nil))
+	e.s.Tokens = &spt.Client{}
+	// A sign-out note whose grant is gone: telling it again drops it.
+	note := store.Item{PK: pkTell, SK: time.Now().UTC().Format(time.RFC3339) + "#tnt_test#grt_gone", Doc: []byte("{}")}
+	if err := e.s.KV.Put(context.Background(), note, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.KV = tokensWait{e.s.KV}
+	var ev lambda.Event
+	ev.RawPath = "/v1/sweep"
+	ev.RequestContext.DomainName = lambda.ScheduleDomain
+	ev.RequestContext.HTTP.Method = "POST"
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(sweepLast+sweepFloor+2*time.Second))
+	defer cancel()
+	res, err := lambda.Serve(ctx, e.s.Handler(), ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := l.String()
+	if res.StatusCode != 200 || !strings.Contains(out, "skipped=[tokens]") {
+		t.Fatalf("%d, only the tokens should wait, the log says: %s", res.StatusCode, out)
+	}
+	left, err := e.s.KV.Query(context.Background(), pkTell, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("sign-outs didn't run behind the slow tokens: %d notes left", len(left))
+	}
+}
+
 // A phase's share on the first pass is an equal part of what the run has
 // left among the phases still to run, never past the run's own deadline.
 func TestAPhasesShareIsAnEqualPartOfWhatsLeft(t *testing.T) {
@@ -156,4 +194,16 @@ func (k dueWaits) QueryTo(ctx context.Context, pk, maxSK string) ([]store.Item, 
 		return nil, ctx.Err()
 	}
 	return k.KV.QueryTo(ctx, pk, maxSK)
+}
+
+// tokensWait is a store whose read of the purchase tokens waits until its
+// context ends.
+type tokensWait struct{ store.KV }
+
+func (k tokensWait) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	if pk == pkIssuing && prefix == "TOKEN#" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return k.KV.Query(ctx, pk, prefix)
 }
