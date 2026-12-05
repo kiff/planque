@@ -904,6 +904,13 @@ func TestARefusedEventIsGivenUpAfterADay(t *testing.T) {
 	if _, ok, _ := e.kv.Get(ctx, pendingEventsPK, id); ok {
 		t.Fatal("the given-up delivery is still pending")
 	}
+	noted, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(noted.Events); n == 0 || noted.Events[n-1].What != "an event refused by its receiver for a day was dropped" {
+		t.Fatalf("the grant doesn't note the dropped event: %+v", noted.Events)
+	}
 	f.status = 202
 	sweep(eventRetryFor + time.Hour)
 	if f.sends != sent {

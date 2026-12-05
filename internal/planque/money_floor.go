@@ -121,10 +121,10 @@ var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "u
 //     a method and a path, and not every one of them is fixed. Every
 //     property is read, at any depth and in every allOf, oneOf and anyOf
 //     branch, and a name counts whole or as its last part
-//     (stripe_api_operation_id is an operation, httpMethod a method). One
-//     under an array, a map's values, or a schema that applies only
-//     sometimes (if, then, else, not, dependentSchemas…) can't be fixed,
-//     so it's open.
+//     (stripe_api_operation_id is an operation, httpMethod a method, shop
+//     none). One under an array, a map's values, or a schema that applies
+//     only sometimes (if, then, else, not, dependentSchemas…) can't be
+//     fixed, so it's open.
 //
 // A schema planque doesn't have, can't read, or that refers elsewhere
 // ($ref) is open: planque can't say what the tool calls. A list of names
@@ -167,17 +167,37 @@ type shapeScan struct {
 	openMethod, openPath           bool
 }
 
-// shaped says name is one of set, whole or as its last part, with or
-// without a separator: http_method, http-method and httpMethod all end in
-// method. It only ever finds more.
+// shaped says name is one of set, whole or as its last part. The part
+// starts after a separator (http_method, http-method) or at a camelCase
+// boundary in the name as written (httpMethod, HTTPMethod, apiPath): an
+// upper-case letter after one that isn't, or the last capital of a run
+// that a lower-case letter follows. A word that merely ends in one (shop,
+// transaction, adverb) isn't one.
 func shaped(set map[string]bool, name string) bool {
 	key := strings.ToLower(name)
 	for w := range set {
-		if strings.HasSuffix(key, w) {
+		if !strings.HasSuffix(key, w) {
+			continue
+		}
+		i := len(key) - len(w)
+		if i == 0 || key[i-1] == '_' || key[i-1] == '-' {
+			return true
+		}
+		if len(name) == len(key) && camelStart(name, i) {
 			return true
 		}
 	}
 	return false
+}
+
+// camelStart says a camelCase word starts at name[i] (i > 0).
+func camelStart(name string, i int) bool {
+	upper := func(b byte) bool { return 'A' <= b && b <= 'Z' }
+	lower := func(b byte) bool { return 'a' <= b && b <= 'z' }
+	if !upper(name[i]) {
+		return false
+	}
+	return !upper(name[i-1]) || i+1 < len(name) && lower(name[i+1])
 }
 
 // pinned says path, or an object it's in, is fixed.

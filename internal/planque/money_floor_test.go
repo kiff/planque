@@ -74,6 +74,8 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"property names a field depends on", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"dependencies":{"query":["limit"]}}`), unreviewed, unreviewed, "", unreviewed},
 		{"a method and a path in camelCase", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"httpMethod":{"type":"string"},"apiPath":{"type":"string"}}}`), broad, broad, broad, broad},
 		{"an operation under additionalItems", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","additionalItems":{"properties":{"action":{"type":"string"}}}}}}`), broad, broad, broad, broad},
+		{"words that only end in op or method", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"shop":{"type":"string"},"top":{"type":"integer"},"transaction":{"type":"string"},"adverb":{"type":"string"},"desktop":{"type":"string"}}}`), unreviewed, unreviewed, "", unreviewed},
+		{"a method and a path after capitals", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"HTTPMethod":{"type":"string"},"requestURL":{"type":"string"}}}`), broad, broad, broad, broad},
 		{"a dynamic reference", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"input":{"$dynamicRef":"#node"}}}`), broad, broad, broad, broad},
 		{"no schema", vendor, ToolRequest{Tool: "call"}, nil, broad, broad, broad, broad},
 		{"a schema planque can't read", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"properties":[]}`), broad, broad, broad, broad},

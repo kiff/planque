@@ -273,8 +273,11 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	// Tried for eventRetryFor and still refused: given up, as an answer not
-	// to retry is, so the sealed event goes.
-	if delivery.First != 0 && s.now().Sub(time.UnixMilli(delivery.First)) >= eventRetryFor {
+	// to retry is, so the sealed event goes, and the grant notes it so its
+	// owner can see an event was lost. A refund's state handed to KIFF isn't
+	// given up: KIFF follows a refund it governs only by this event, so it's
+	// tried for the record's whole life, with the same growing waits.
+	if delivery.Kind != kindKIFFEvent && delivery.First != 0 && s.now().Sub(time.UnixMilli(delivery.First)) >= eventRetryFor {
 		delivery.State = "expired"
 		delivery.Sealed = nil
 		seen := it.Ver
@@ -287,6 +290,10 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 			return true, err
 		}
 		s.log().WarnContext(ctx, "event delivery given up: refused for a day", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), slog.String("trigger", delivery.Trigger), slog.Int("attempts", delivery.Attempts), slog.Int("status", delivery.Status))
+		g.event(s.now(), "an event refused by its receiver for a day was dropped")
+		if err := s.saveGrant(ctx, g); err != nil {
+			s.log().WarnContext(ctx, "event delivery given up: the grant's note wasn't saved", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), slog.String("error", err.Error()))
+		}
 		_, _, err := s.KV.Delete(ctx, pendingEventsPK, id)
 		return false, err
 	}
