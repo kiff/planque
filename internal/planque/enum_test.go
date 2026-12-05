@@ -86,6 +86,10 @@ func TestANarrowedArgumentKeepsTheVendorsAllowedValues(t *testing.T) {
 	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "must be one of open, pending, solved") || !strings.Contains(text, "Nothing was sent") {
 		t.Fatalf("a value the vendor doesn't list: %s", text)
 	}
+	// It's planque's own refusal, with its code: the agent goes by the code, never by these words.
+	if by, code, sent := refusedBy(t, res.Result); by != "connection" || code != CodeArgumentsRefused || sent {
+		t.Fatalf("the refusal's structured content: %s", res.Result)
+	}
 	if n := len(v.seen()); n != 0 {
 		t.Fatalf("the vendor was called: %+v", v.seen())
 	}
@@ -170,4 +174,21 @@ func TestOnlyAUsableVendorEnumIsCarried(t *testing.T) {
 	if err := outsideEnum(json.RawMessage(`{"properties":{"v":{"enum":[1.0]}}}`), map[string]any{"v": json.Number("1.5")}); err == nil {
 		t.Fatal("1.5 for 1.0 was taken")
 	}
+}
+
+// refusedBy is who a call's result says refused it, its code and whether
+// anything was sent, from its structured content.
+func refusedBy(t *testing.T, raw json.RawMessage) (by, code string, sent bool) {
+	t.Helper()
+	var r struct {
+		Structured struct {
+			RefusedBy string `json:"refused_by"`
+			Code      string `json:"code"`
+			Sent      bool   `json:"sent"`
+		} `json:"structuredContent"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatalf("result: %s", raw)
+	}
+	return r.Structured.RefusedBy, r.Structured.Code, r.Structured.Sent
 }

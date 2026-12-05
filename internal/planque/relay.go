@@ -54,6 +54,7 @@ const (
 	CodeHalted            = "halted"                 // the agent or its account is halted
 	CodeHaltedBefore      = "halted_before"          // the permit was issued before the latest halt
 	CodeBadArguments      = "bad_arguments"          // the arguments aren't a JSON object
+	CodeArgumentsRefused  = "arguments_refused"      // an argument doesn't fit the tool as the grant takes it: its name, type, values or path
 	CodeRecordUnavailable = "record_unavailable"     // the operation's record couldn't be read or written
 	CodeProfileNotApplied = "profile_not_applied"    // KIFF hasn't applied the owner-approved profile
 	CodeDefinitionInvalid = "definition_invalid"     // the action names a field its operation doesn't take
@@ -343,7 +344,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 	}
 	if err := profileArguments(g, name, args); err != nil {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true))
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	// A value the vendor doesn't list ("new" for open, pending or solved)
 	// would get an empty answer, not an error: refused here, with the values
@@ -353,16 +354,16 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// runs a formula it was handed) is refused, whatever its tool pins.
 	if tool.narrowed() || g.Request.Application != nil {
 		if err := outsideEnum(tool.InputSchema, args); err != nil {
-			return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true))
+			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 		}
 	}
 	vendorArgs, err := tool.vendorArgs(args)
 	if err != nil {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true))
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	vendorArgs, err = profileMarker(g, name, p.Op, vendorArgs)
 	if err != nil {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true))
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	// An operation that moves money or closes a bill for good, through a vendor's broad write:
 	// never sent, whether a grant from before pins it or the taf set it on
@@ -417,7 +418,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		dec := json.NewDecoder(bytes.NewReader(vendorArgs))
 		dec.UseNumber()
 		if dec.Decode(&callArgs) != nil {
-			return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: the arguments are not a JSON object. Nothing was sent.", true))
+			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeBadArguments, "Refused by planque: the arguments are not a JSON object. Nothing was sent."))
 		}
 		if !p.Live(s.now()) {
 			return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true))

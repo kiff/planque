@@ -913,11 +913,11 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
 	}
 	if why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
-		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
 	if err != nil {
-		return OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true)
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent.")
 	}
 	host := hostOf(g.Request.API.Base)
 	if hostOf(target) != host {
