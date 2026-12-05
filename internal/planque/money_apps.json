@@ -1,0 +1,11 @@
+[
+  {"app": "Stripe", "test_account": "test_key_only",
+   "toolkits": ["stripe"], "mcp_hosts": ["mcp.stripe.com"], "api_hosts": ["api.stripe.com"],
+   "test_key_prefixes": ["sk_test_", "rk_test_"], "live_key_prefixes": ["sk_", "rk_"]},
+  {"app": "Square", "test_account": "refused",
+   "toolkits": [], "mcp_hosts": ["mcp.squareup.com"], "api_hosts": ["connect.squareup.com"]},
+  {"app": "PayPal", "test_account": "refused",
+   "toolkits": [], "mcp_hosts": ["mcp.paypal.com"], "api_hosts": ["api-m.paypal.com", "api.paypal.com"]},
+  {"app": "Razorpay", "test_account": "refused",
+   "toolkits": [], "mcp_hosts": ["mcp.razorpay.com"], "api_hosts": ["api.razorpay.com"]}
+]

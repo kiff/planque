@@ -55,6 +55,13 @@ func newInProcessEnv(t *testing.T) *env {
 		ManagedTestTenants: map[string]bool{tenant: true},
 		// The test account is the owner's here: Qonto is available to it.
 		QontoTenants: map[string]bool{tenant: true},
+		// On K4, as every account once KIFF's default is on (money_floor.go;
+		// its own tests turn it off).
+		K4All: true,
+		// And KIFF asks on every call of a tool without a reviewed row there,
+		// so the vendor servers these tests stand up are served; the floor
+		// without that mark is tested in money_floor_test.go.
+		KIFFDenyAll: true,
 		// The hosted browser is offered to the test account only; the offer
 		// gate's own tests use other accounts (browser_offer_test.go).
 		BrowserOffer: BrowserOffer{Tenants: map[string]bool{tenant: true}},

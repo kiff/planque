@@ -100,7 +100,8 @@ func TestABigAPIIsDescribedByWords(t *testing.T) {
 		paths = append(paths, fmt.Sprintf(`"/things/%d": {"get": {"operationId": "getThing%d", "summary": "Read thing %d"}}`, i, i, i))
 	}
 	paths = append(paths,
-		`"/charges/{c}/refunds": {"post": {"operationId": "createChargeRefund", "summary": "Refund a charge", "parameters": [{"name": "c", "in": "path", "required": true}]}}`,
+		`"/charges/{c}/refunds": {"post": {"operationId": "createChargeRefund", "summary": "Refund a charge", "parameters": [{"name": "c", "in": "path", "required": true}], `+
+			`"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"amount": {"type": "integer"}}}}}}}}`,
 		// Stuffed with every word: it may match, but never above the one a job names.
 		`"/stuffed": {"get": {"operationId": "stuffed", "summary": "refund charge refund charge create refund for a charge"}}`)
 	big := `{"openapi": "3.0.3", "info": {"title": "Big"}, "security": [{"k": []}], "components": {"securitySchemes": {"k": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}}, "paths": {` + strings.Join(paths, ",") + `}}`
@@ -132,8 +133,9 @@ func TestABigAPIIsDescribedByWords(t *testing.T) {
 	if st, _ := e.do("POST", path, map[string]any{"api": api, "q": strings.Repeat("w", 201)}, nil, "k_setup"); st != 400 {
 		t.Fatalf("a q too long: %d", st)
 	}
-	// A request with the job's operation, as describe named it: its snapshot is that operation alone, declared.
-	st, out = e.askAPIGrant(v, []map[string]any{{"tool": "createChargeRefund", "title": "Refund a charge"}}, nil)
+	// A request with the job's operation, as describe named it: its snapshot is that operation alone, declared. It
+	// moves money, so it names its amount (the money floor, money_floor.go).
+	st, out = e.askAPIGrant(v, []map[string]any{{"tool": "createChargeRefund", "title": "Refund a charge", "amount_argument": "amount"}}, nil)
 	if st != 201 || out["declared"] != true {
 		t.Fatalf("a big API's request with its operation: %d %v", st, out)
 	}

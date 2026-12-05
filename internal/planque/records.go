@@ -240,9 +240,9 @@ type GrantedTool struct {
 	// different one later pauses the grant.
 	VendorSchemaSHA256 string `json:"vendor_schema_sha256,omitempty"`
 	// VendorInputSchema is the vendor's own input schema, kept beside a
-	// narrowed tool's InputSchema (planque's narrowed one) where planque
+	// narrowed tool's InputSchema (planque's narrowed one), for where planque
 	// checks the vendor's arguments themselves: a Qonto client invoice's
-	// draft pin (qontoDraftOnly).
+	// draft pin (qontoDraftOnly), and the money floor (vendorSchema).
 	VendorInputSchema json.RawMessage `json:"vendor_input_schema,omitempty"`
 	// FieldsChecked says planque read this narrowed write's operation and
 	// found every field it names there: set at its first call once checked,

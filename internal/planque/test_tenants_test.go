@@ -26,7 +26,7 @@ func TestWhichStripeKeysAreLive(t *testing.T) {
 		{other, "sk_live_abc", true}, {other, "rk_live_abc", true}, {other, "sk_test_abc", false},
 		{other, "a-vendor-key", false}, {&Grant{}, "a-vendor-key", false},
 	} {
-		if got := stripeLiveKey(c.g, c.key); got != c.live {
+		if got := liveMoneyKey(c.g, c.key) != nil; got != c.live {
 			t.Errorf("%s for %+v: live %v, want %v", c.key, c.g.Request.API, got, c.live)
 		}
 	}
@@ -148,7 +148,7 @@ func TestAProofTestAccountConnectsStripeOnlyByATestKey(t *testing.T) {
 	}
 	// Not a proof test account: neither is refused here, and the managed
 	// Stripe ask gets its usual answer (Stripe connects directly).
-	if e.s.testTenantStripeManaged("another-tenant", "stripe") || e.s.testTenantStripeSignIn("another-tenant", "", stripeServer) {
+	if e.s.testTenantManaged("another-tenant", "stripe") != nil || e.s.testTenantSignIn("another-tenant", "", stripeServer) != nil {
 		t.Fatal("another account's Stripe is refused")
 	}
 	e.s.ProofTestTenants = map[string]bool{}

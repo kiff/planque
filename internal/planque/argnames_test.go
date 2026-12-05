@@ -35,7 +35,9 @@ func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 		g.Tools = append(g.Tools, GrantedTool{ToolRequest: ToolRequest{Name: o.Name, Tool: o.Name}, InputSchema: o.InputSchema})
 	}
 	bracketed := 0
-	for _, tool := range (&Server{}).relayTools(g) {
+	// On an account where KIFF asks on each call of a tool without a reviewed
+	// row, so the money floor serves these (money_floor.go).
+	for _, tool := range (&Server{K4All: true, KIFFDenyAll: true}).relayTools(g) {
 		var schema struct {
 			Properties map[string]any `json:"properties"`
 			Required   []string       `json:"required"`

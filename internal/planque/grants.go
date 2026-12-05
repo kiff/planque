@@ -502,8 +502,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		reused, meta, api, server = g, g.Vendor, g.Request.API, g.Request.Server
-		if s.testTenantStripeSignIn(tenant, g.Request.Kind, server) {
-			writeTestTenant(w, stripeOnlyByTestKey)
+		if a := s.testTenantSignIn(tenant, g.Request.Kind, server); a != nil {
+			writeTestTenant(w, a.onlyByTestKey())
 			return
 		}
 		if req.Application != "" && (g.Request.Application == nil || g.Request.Application.ID != req.Application) {
@@ -590,8 +590,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	case req.Kind == KindBrowser:
 		// No vendor to discover: the browser is planque's own.
 	default:
-		if s.testTenantStripeSignIn(tenant, req.Kind, server) {
-			writeTestTenant(w, stripeOnlyByTestKey)
+		if a := s.testTenantSignIn(tenant, req.Kind, server); a != nil {
+			writeTestTenant(w, a.onlyByTestKey())
 			return
 		}
 		if onQonto(server) && s.qontoUnavailable(tenant) {
@@ -644,6 +644,21 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	}
 	if asked == "" {
 		asked = askedByAccountKey
+	}
+	// The money floor (money_floor.go), last, on the server the grant is for,
+	// once each tool is known to be well formed, and before planque names
+	// them: a refusal names the tool as it was asked for.
+	if req.Kind != KindBrowser {
+		// Before a sign-in nothing lists the server's tools; a request that
+		// reuses another grant's sign-in has that grant's listing.
+		var listed []CatalogTool
+		if reused != nil {
+			listed = reused.Catalog
+		}
+		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
+			writeRefusal(w, r)
+			return
+		}
 	}
 	tools := *req.Tools
 	originalNames := toolNames(tools)
@@ -2020,6 +2035,14 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	// The money floor (money_floor.go), last, with each tool's schema as the
+	// server listed it.
+	if floorRoute(g) {
+		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", g.Catalog); r != nil {
+			writeRefusal(w, r)
+			return
+		}
+	}
 	if err := s.freeNames(r.Context(), tenant, g.ID, g.Tools, req.Tools); err != nil {
 		s.fail(w, r, err)
 		return
@@ -3328,9 +3351,10 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
 		return GrantedTool{}, err.Error()
 	}
 	if t.narrowed() {
-		if onHost(g.Request.Server, qontoHost) {
-			gt.VendorInputSchema = listed[i].InputSchema
-		}
+		// The vendor's own schema, beside planque's narrowed one: Qonto's
+		// draft pin reads it, and the money floor judges the tool by it
+		// (vendorSchema), since the narrowed one leaves out what's fixed.
+		gt.VendorInputSchema = listed[i].InputSchema
 		gt.InputSchema = t.schemaOver(listed[i].InputSchema)
 		gt.Description = "Through planque: " + t.Tool + narrowingText(t) + "."
 	}
