@@ -21,12 +21,14 @@ func TestTheDeployNamesASecretThatIsntThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	check := regexp.MustCompile(`(?ms)^check_secrets\(\) \{.*?^\}`).FindString(string(raw))
-	if check == "" {
-		t.Fatal("deployment function missing: check_secrets")
+	list := regexp.MustCompile(`(?ms)^secret_settings\(\) \{.*?^\}`).FindString(string(raw))
+	if check == "" || list == "" {
+		t.Fatal("deployment function missing: check_secrets or secret_settings")
 	}
+	check = list + "\n" + check
 	run := func(env string) (string, error) {
 		script := `set -euo pipefail
-unset PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY
+unset PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY PLANQUE_EVAL_CONNECTOR_SECRET PLANQUE_ISSUING_SECRET
 ` + env + `
 aws() {
  case "$1 $2" in
