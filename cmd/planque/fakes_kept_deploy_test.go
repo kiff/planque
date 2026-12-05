@@ -62,7 +62,7 @@ aws() {
  *) echo "unexpected deployment operation: $1 $2" >&2; return 1;;
  esac
 }
-` + extract("kept_settings") + "\n" + extract("role") + "\n" + extract("function_env") + `
+` + extract("secret_settings") + "\n" + extract("kept_settings") + "\n" + extract("role") + "\n" + extract("function_env") + `
 kept_settings
 role
 echo "ENV $(function_env https://fake.example)"
