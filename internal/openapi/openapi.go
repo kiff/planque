@@ -179,7 +179,17 @@ type Refused struct {
 	// TooMany: refused only for having more operations than a snapshot
 	// takes; a selection of them still reads.
 	TooMany bool
+	// Key, on a key the description has no scheme for: KeyElsewhere when it
+	// takes a key sent another way (the request can ask again with it),
+	// KeyNone when it takes no key planque sends (OAuth alone, say).
+	Key string
 }
+
+// What a Refused's Key says.
+const (
+	KeyElsewhere = "elsewhere"
+	KeyNone      = "none"
+)
 
 func (e *Refused) Error() string { return "the API description can't be used: " + e.Why }
 
@@ -452,6 +462,9 @@ func matchAuth(doc map[string]any, a Auth) (string, error) {
 	comps, _ := doc["components"].(map[string]any)
 	schemes, _ := comps["securitySchemes"].(map[string]any)
 	var offered []string
+	// takesKey: one of the schemes is a key planque sends (a header or query
+	// key, a bearer token, HTTP Basic), so a key sent another way can ask again.
+	takesKey := false
 	names := make([]string, 0, len(schemes))
 	for n := range schemes {
 		names = append(names, n)
@@ -465,12 +478,14 @@ func matchAuth(doc map[string]any, a Auth) (string, error) {
 			in, _ := sc["in"].(string)
 			name, _ := sc["name"].(string)
 			offered = append(offered, fmt.Sprintf("%s (%s %s)", n, in, name))
+			takesKey = takesKey || in == "header" || in == "query"
 			if in == a.In && (in == "header" && strings.EqualFold(name, a.Name) || in == "query" && name == a.Name) {
 				return n, nil
 			}
 		case "http":
 			scheme, _ := sc["scheme"].(string)
 			offered = append(offered, fmt.Sprintf("%s (http %s)", n, scheme))
+			takesKey = takesKey || strings.EqualFold(scheme, "bearer") || strings.EqualFold(scheme, "basic")
 			if strings.EqualFold(scheme, "bearer") && a.In == "header" && strings.EqualFold(a.Name, "Authorization") &&
 				strings.EqualFold(strings.TrimSpace(a.Prefix), "Bearer") {
 				return n, nil
@@ -489,7 +504,11 @@ func matchAuth(doc map[string]any, a Auth) (string, error) {
 		// refused, since there's none it could be.
 		return "", nil
 	}
-	return "", refuse("none of its security schemes is a key sent as asked; it offers %s", strings.Join(offered, ", "))
+	key := KeyNone
+	if takesKey {
+		key = KeyElsewhere
+	}
+	return "", &Refused{Why: fmt.Sprintf("none of its security schemes is a key sent as asked; it offers %s", strings.Join(offered, ", ")), Key: key}
 }
 
 // serverURL is a server's URL with its variables' defaults filled in.

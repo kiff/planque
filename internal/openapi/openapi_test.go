@@ -418,3 +418,38 @@ func TestAHostOfVariablesTakesNoBase(t *testing.T) {
 		t.Fatal("a vendor's own domain refused")
 	}
 }
+
+// A key the description has no scheme for says which kind of refusal it is:
+// a key sent another way where the description takes a key (the request can
+// ask again with the scheme named), and none where it takes no key planque
+// sends, such as OAuth alone.
+func TestAKeyRefusalSaysWhetherTheAPITakesAKey(t *testing.T) {
+	oauth := strings.Replace(desc, `"securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "X-API-Key"}, "bearer": {"type": "http", "scheme": "bearer"}},`,
+		`"securitySchemes": {"oauth": {"type": "oauth2", "flows": {}}},`, 1)
+	if oauth == desc {
+		t.Fatal("the fixture's schemes moved")
+	}
+	for name, c := range map[string]struct {
+		doc  string
+		auth Auth
+		want string
+	}{
+		"a query key where a header key is taken": {desc, Auth{In: "query", Name: "key"}, KeyElsewhere},
+		"a basic key where a header key is taken": {desc, Auth{In: "basic", User: "me"}, KeyElsewhere},
+		"a header key where OAuth alone is taken": {oauth, Auth{In: "header", Name: "X-API-Key"}, KeyNone},
+	} {
+		_, err := Parse([]byte(c.doc), c.auth)
+		var r *Refused
+		if !errors.As(err, &r) || r.Key != c.want || !strings.Contains(err.Error(), "none of its security schemes is a key sent as asked") {
+			t.Errorf("%s: %v %+v", name, err, r)
+		}
+	}
+	// A key the description takes is no refusal, and any other refusal says nothing of keys.
+	if _, err := Parse([]byte(desc), Auth{In: "header", Name: "X-API-Key"}); err != nil {
+		t.Fatal(err)
+	}
+	var r *Refused
+	if _, err := Parse([]byte(`{"openapi": "3.0.0", "paths": {}}`), Auth{In: "header", Name: "X-API-Key"}); errors.As(err, &r) && r.Key != "" {
+		t.Fatalf("%v %+v", err, r)
+	}
+}

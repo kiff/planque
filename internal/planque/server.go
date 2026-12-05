@@ -598,6 +598,11 @@ const (
 	// CodeGrantPending: tools set on a grant still waiting for the owner's
 	// approval or sign-in; the owner is already being asked.
 	CodeGrantPending = "grant_pending"
+	// CodeNoKeyScheme: an API-key request for an API whose description
+	// takes no key planque sends (OAuth alone, say). No key the owner gives
+	// would work, so the person is told, and the app is connected another
+	// way or not at all.
+	CodeNoKeyScheme = "no_key_scheme"
 )
 
 // writeCoded is writeErr with planque's own code for the refusal.
