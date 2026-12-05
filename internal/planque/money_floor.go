@@ -64,6 +64,11 @@ var stripeReviewed = map[string]map[string]bool{
 // Qonto's list (reviewedHost), and whether it moves money. A row is matched on
 // the tool and the operation it's fixed to: the same tool fixed to another
 // operation, or renamed, has none.
+//
+// It checks Stripe's real server, never stripeAt, on purpose: a reviewed row
+// is a reviewed row of that host alone, and a test's fake Stripe earns none.
+// broadOpen takes isStripeServer because it only ever holds more. listedHeld
+// does the same as this. Don't make one match the other.
 func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
 	if !sameServer(server, stripeServer) {
 		return false, false
@@ -373,7 +378,8 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 
 // listedHeld says a tool a server lists by name is held whatever it's fixed
 // to, so it's never listed: on a server with no reviewed rows, unless KIFF asks
-// on each call there (moneyFloor).
+// on each call there (moneyFloor). Like reviewedRow, it checks Stripe's real
+// server, never stripeAt.
 func (s *Server) listedHeld(tenant, server, name string) bool {
 	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) {
 		return false

@@ -27,9 +27,34 @@ type eventDelivery struct {
 	State    string `json:"state"`
 	Attempts int    `json:"attempts"`
 	Status   int    `json:"status,omitempty"`
+	// First is when the first hand-over was tried (Unix ms): a delivery
+	// still refused eventRetryFor later is given up (eventRetryFor). Zero on
+	// a delivery from before it was kept, which takes it at its next try.
+	First int64 `json:"first,omitempty"`
 	// Kind is "app_event" for planque.event.v1, "kiff_event" for the same
 	// event handed to KIFF (refund_events.go); empty for a door message.
 	Kind string `json:"kind,omitempty"`
+}
+
+// eventRetryFor is how long planque keeps trying to hand an event over
+// that the receiver keeps answering "try again": then it's given up, its
+// sealed event cleared, as for an answer not to retry. The waits between
+// tries grow from a minute to eventRetryMost.
+const (
+	eventRetryFor  = 24 * time.Hour
+	eventRetryMost = 15 * time.Minute
+)
+
+// eventRetryWait is the wait after the attempts-th try failed: 1, 2, 4 and
+// 8 minutes, then eventRetryMost.
+func eventRetryWait(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	if attempts > 4 {
+		return eventRetryMost
+	}
+	return min(time.Duration(1<<(attempts-1))*time.Minute, eventRetryMost)
 }
 
 // maxEventPayload bounds an app event's data. A larger one is dropped, and
@@ -247,6 +272,27 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 		_, _, err := s.KV.Delete(ctx, pendingEventsPK, id)
 		return false, err
 	}
+	// Tried for eventRetryFor and still refused: given up, as an answer not
+	// to retry is, so the sealed event goes.
+	if delivery.First != 0 && s.now().Sub(time.UnixMilli(delivery.First)) >= eventRetryFor {
+		delivery.State = "expired"
+		delivery.Sealed = nil
+		seen := it.Ver
+		it.Ver++
+		it.Lease = 0
+		// Only the record as read: a hand-over that ended meanwhile keeps its own state.
+		if err := putDoc(ctx, s.KV, it, delivery, store.Cond{Ver: &seen}); errors.Is(err, store.ErrCondition) {
+			return true, nil
+		} else if err != nil {
+			return true, err
+		}
+		s.log().WarnContext(ctx, "event delivery given up: refused for a day", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), slog.String("trigger", delivery.Trigger), slog.Int("attempts", delivery.Attempts), slog.Int("status", delivery.Status))
+		_, _, err := s.KV.Delete(ctx, pendingEventsPK, id)
+		return false, err
+	}
+	if delivery.First == 0 {
+		delivery.First = s.now().UnixMilli()
+	}
 	previous := it.Ver
 	it.Ver++
 	it.Lease = s.now().Add(30 * time.Second).UnixMilli()
@@ -316,7 +362,7 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 	it.Ver++
 	it.Lease = 0
 	if retry {
-		it.Lease = s.now().Add(time.Minute).UnixMilli()
+		it.Lease = s.now().Add(eventRetryWait(delivery.Attempts)).UnixMilli()
 	}
 	if err := putDoc(ctx, s.KV, it, delivery, store.Cond{Ver: &previous}); err != nil {
 		return true, err
