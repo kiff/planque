@@ -903,11 +903,11 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	}
 	snap, err := s.loadSnapshot(ctx, g.Tenant, g.ID)
 	if err != nil {
-		return OpNotSent, toolResult("Not sent: planque couldn't read this connection's API description.", true)
+		return OpNotSent, refusal(CodeDefinitionUnread, "Not sent: planque couldn't read this connection's API description.")
 	}
 	i := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == tool.Tool })
 	if i < 0 {
-		return OpNotSent, toolResult("Not sent: the API description has no operation "+tool.Tool+".", true)
+		return OpNotSent, refusal(CodeDefinitionInvalid, "Not sent: the API description has no operation "+tool.Tool+".")
 	}
 	if why := pickedRefusal(g, args); why != "" {
 		return OpNotSent, refusal(CodeNotPicked, "Refused by planque: "+why+". Nothing was sent.")
@@ -929,13 +929,13 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	}
 	ctx, err = s.withSecretHeader(ctx, g)
 	if err != nil {
-		return OpNotSent, toolResult("Not sent: planque couldn't read this app's credentials.", true)
+		return OpNotSent, refusal(CodeConnectionDown, "Not sent: planque couldn't read this app's credentials.")
 	}
 	ans, err := s.REST.CallAs(ctx, method, target, snap.Operations[i].ContentType(), body, g.Request.API.Auth, key, g.Request.API.VersionPin)
 	var ce *rest.CallError
 	switch {
 	case errors.As(err, &ce) && !ce.Sent:
-		return OpNotSent, toolResult("Not sent: "+host+" could not be reached.", true)
+		return OpNotSent, refusal(CodeConnectionDown, "Not sent: "+host+" could not be reached.")
 	case err != nil:
 		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, unknownResult(g)
