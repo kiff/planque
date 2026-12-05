@@ -39,9 +39,8 @@ or sends. Returns are what a taf keeps to use next time.
 | `AGENT_MAIL_SEND_MESSAGE` | Sends a new email at once | write, outside | the sent message id, its thread id |
 
 **What to keep:** the inbox id the taf works in; a draft's id, to update or
-send that draft later; a thread id, to reply in the right conversation. A
-sent draft stops being a draft, so after sending keep the message id
-instead. Never search for something the taf made: use the id it kept.
+read that draft later; a thread id, to reply in the right conversation.
+After a send, keep the message id. Never search for something the taf made: use the id it kept.
 
 **Labels track the work.** A taf can mark a message as handled with a label
 and list by that label next run, rather than re-reading everything.
@@ -49,6 +48,12 @@ and list by that label next run, rather than re-reading everything.
 **Start with drafts.** "Draft replies for me to check" is the read tools plus
 `AGENT_MAIL_CREATE_DRAFT`. Offer a sending tool only when the owner asked for
 sending, and say every send waits for their yes.
+
+**A send the owner checks is `AGENT_MAIL_SEND_MESSAGE`,** with the To, the
+subject and the body in the call (KIFF's card shows the taf's reason until it
+draws Agent Mail sends). Not `AGENT_MAIL_SEND_DRAFT` or
+`AGENT_MAIL_REPLY_TO_MESSAGE`: a held one names only an id. "Draft, then send
+when I confirm" is one `AGENT_MAIL_SEND_MESSAGE`, held.
 
 ## Don't offer
 
@@ -62,7 +67,7 @@ sending, and say every send waits for their yes.
   back for a security review. That is the owner's call, in the app.
 - `AGENT_MAIL_FORWARD_MESSAGE`: forwarding sends someone's mail to a third
   person; offer it only when the owner named the recipient.
-- `AGENT_MAIL_SEND_EMAIL`: use `AGENT_MAIL_SEND_MESSAGE` or a draft instead.
+- `AGENT_MAIL_SEND_EMAIL`: use `AGENT_MAIL_SEND_MESSAGE` instead.
 - Calendar tools in Europe: the app's calendar isn't offered in its European
   region, so they fail there.
 

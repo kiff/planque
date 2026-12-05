@@ -44,7 +44,15 @@ Outlook has hundreds of tools; most jobs need these.
 `OUTLOOK_CREATE_DRAFT_REPLY`. Offer a sending tool only when the owner asked
 for sending, and say every send waits for their yes.
 
-**What to keep:** a draft's id, to send that same draft; a message's
+**A send the owner checks is `OUTLOOK_SEND_EMAIL`,** with the To, the
+subject and the body in the call, so the held send shows the message as it
+will leave. A reply goes to the address read from the message, under its
+subject with "Re: ". Not `OUTLOOK_SEND_DRAFT` or `OUTLOOK_REPLY_EMAIL`: a
+held one names only a message's id, so the owner would approve a message
+they can't see. "Draft, then send when I confirm" is one `OUTLOOK_SEND_EMAIL`,
+held: the held send is the check.
+
+**What to keep:** a draft's id, to update or read that draft; a message's
 conversation id, to reply in the right thread; each event's id.
 
 **Guests get an invitation** when an event with attendees is created or
