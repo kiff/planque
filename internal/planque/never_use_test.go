@@ -126,6 +126,10 @@ func TestASignInMarkedNeverToBeUsedServesNoCall(t *testing.T) {
 	if f.executions != 0 || !strings.Contains(res, "marked never to be used") {
 		t.Fatalf("a never-use grant's call: %s executions=%d", res, f.executions)
 	}
+	// The owner's to fix by signing in with the account meant for the taf: told by its code.
+	if by, code, sent := refusedBy(t, json.RawMessage(res)); by != "connection" || code != CodeSignedOut || sent {
+		t.Fatalf("a never-use grant's call, its structured content: %s", res)
+	}
 	// Marked by another grant on the same account: refused the same.
 	other := heldMoneybird("grt_sameaccount00001", g.Connector.Account, "2026-11-18T10:00:00Z")
 	if err := e.s.saveGrant(ctx, other); err != nil {
@@ -145,6 +149,10 @@ func TestASignInMarkedNeverToBeUsedServesNoCall(t *testing.T) {
 	res = mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit))
 	if f.executions != 0 || !strings.Contains(res, "Not sent") {
 		t.Fatalf("a call while the mark can't be read: %s executions=%d", res, f.executions)
+	}
+	// A mark that can't be read isn't a sign-in to redo: the connection couldn't be used.
+	if by, code, sent := refusedBy(t, json.RawMessage(res)); by != "connection" || code != CodeConnectionDown || sent {
+		t.Fatalf("a call while the mark can't be read, its structured content: %s", res)
 	}
 	e.s.KV = e.s.KV.(failingGets).KV
 	// Unmarked, the same call is sent.

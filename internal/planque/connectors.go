@@ -1113,8 +1113,11 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	// A sign-in marked never to be used isn't called, by any grant on its
 	// account; its state can't be read, so nothing is sent either.
 	never, err := s.neverUsedAccounts(ctx, g.Tenant)
-	if err != nil || never[g.Connector.Account] {
-		return OpNotSent, refusal(CodeConnectionDown, "Not sent: this sign-in is marked never to be used. Sign in again with the account meant for this taf.")
+	if err != nil {
+		return OpNotSent, refusal(CodeConnectionDown, "Not sent: planque couldn't read whether this sign-in may be used.")
+	}
+	if never[g.Connector.Account] {
+		return OpNotSent, refusal(CodeSignedOut, "Not sent: this sign-in is marked never to be used. Sign in again with the account meant for this taf.")
 	}
 	// The app was taken off the published list: a connection made while it was on is closed.
 	if s.managedClosed(g) {
@@ -1146,6 +1149,10 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 			code = CodePermitExpired
 		case errors.Is(err, connector.ErrDefinition):
 			code = CodeDefinitionUnread
+		case errors.Is(err, connector.ErrAccount):
+			code = CodeSignedOut // the provider says the sign-in isn't active: the owner signs in again
+		case errors.Is(err, connector.ErrUnavailable):
+			code = CodeVendorUnreachable
 		}
 		return OpNotSent, refusal(code, "Not sent: "+err.Error())
 	}

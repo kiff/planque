@@ -935,7 +935,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	var ce *rest.CallError
 	switch {
 	case errors.As(err, &ce) && !ce.Sent:
-		return OpNotSent, refusal(CodeConnectionDown, "Not sent: "+host+" could not be reached.")
+		return OpNotSent, refusal(CodeVendorUnreachable, "Not sent: "+host+" could not be reached.")
 	case err != nil:
 		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("err", err.Error()))
 		return OpUnknown, unknownResult(g)
