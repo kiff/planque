@@ -2366,14 +2366,22 @@ func (s *Server) revokeNow(ctx context.Context, g *Grant) error {
 // another grant instead of revoking it: kept is true only when nothing was
 // revoked.
 func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err error) {
+	// A new sign-in still waiting for the phone's confirmation is g's own:
+	// it's kept until the vendor confirms revoking it, and its error is
+	// returned, but the sign-in in use is revoked all the same, never left
+	// waiting on it.
+	var renewal error
+	if err := s.dropRenewal(ctx, g); err != nil {
+		renewal = fmt.Errorf("revoke the new sign-in waiting for confirmation: %w", err)
+	}
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
 	if users, err := s.signInUsers(ctx, g); err != nil {
-		return false, fmt.Errorf("read the connections sharing its sign-in: %w", err)
+		return false, errors.Join(renewal, fmt.Errorf("read the connections sharing its sign-in: %w", err))
 	} else if len(users) > 0 {
-		return true, s.markKept(ctx, g)
+		return true, errors.Join(renewal, s.markKept(ctx, g))
 	}
-	return false, s.revokeUnused(ctx, g)
+	return false, errors.Join(renewal, s.revokeUnused(ctx, g))
 }
 
 // revokeUnused revokes g's sign-in, which no other grant uses, at the vendor
@@ -3659,16 +3667,35 @@ func accountNote(a string) string {
 // here, whatever the vendor answers. It returns what the vendor did not
 // confirm.
 func (s *Server) revoke(ctx context.Context, g *Grant) []string {
-	var shotsLeft []string
+	// A new sign-in still waiting for the phone's confirmation is this
+	// connection's own, whoever shares the one in use: it ends with it.
+	problems := s.dropRenewalAtEnd(ctx, g)
 	if g.Request.Kind == KindBrowser && g.Request.Browser != nil && g.Request.Browser.Driver == DriverExtension {
 		// An ended connection in the owner's Chrome keeps no images of its acts
 		// (chrome_screenshot.go). None can be read from now on; one not deleted
 		// is left to the hourly sweep, and said.
 		if s.dropChromeShots(ctx, g.Tenant, shotsOf{Grant: g.ID}) != nil {
-			shotsLeft = []string{"some images of its acts in the owner's Chrome could not be deleted yet: none can be read, and planque deletes them within the hour"}
+			problems = append(problems, "some images of its acts in the owner's Chrome could not be deleted yet: none can be read, and planque deletes them within the hour")
 		}
 	}
-	return append(shotsLeft, s.revokeTokens(ctx, g)...)
+	return append(problems, s.revokeTokens(ctx, g)...)
+}
+
+// dropRenewalAtEnd revokes and drops g's new sign-in not yet confirmed, as
+// g ends: deleted here whatever the vendor answers, as revoke deletes the
+// sign-in in use, since nothing could revoke it later. It returns what the
+// vendor did not confirm.
+func (s *Server) dropRenewalAtEnd(ctx context.Context, g *Grant) []string {
+	if g.Renewal == nil {
+		return nil
+	}
+	err := s.dropRenewal(ctx, g)
+	if err == nil {
+		return nil
+	}
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skRenewal(g.ID))
+	g.Renewal = nil
+	return []string{"the vendor did not confirm revoking the new sign-in that was waiting for confirmation: " + err.Error()}
 }
 
 // revokeTokens is revoke's vendor half.
