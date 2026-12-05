@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,63 @@ func TestEndingAnAgentRevokesANewSignInNotYetConfirmed(t *testing.T) {
 	fresh := e.renewing(g)
 	if st, out := e.endAgent(tenant, "agt_taf", "s_owner", ""); st != 200 {
 		t.Fatalf("end: %d %v", st, out)
+	}
+	e.noRenewalLeft(g, fresh)
+}
+
+// The vendor refuses to revoke the new sign-in when the owner disconnects:
+// it's deleted all the same, since nothing could revoke it later, and the
+// grant's record says the vendor didn't confirm.
+func TestDisconnectingDropsANewSignInTheVendorWontRevoke(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	e.renewing(g)
+	e.vendor.RevokeFails = 1
+	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 || out["status"] != StatusDisconnected {
+		t.Fatalf("disconnect: %d %v", st, out)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skRenewal(g.ID)); ok {
+		t.Error("the new sign-in's token is still held after the disconnect")
+	}
+	now, err := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now.Renewal != nil || !strings.Contains(lastEvent(now), "did not confirm revoking the new sign-in") {
+		t.Errorf("after the disconnect: renewal %v, %q", now.Renewal, lastEvent(now))
+	}
+}
+
+// On the sweep's paths (revokeNow), a new sign-in the vendor won't revoke is
+// kept for the next run and its error returned, but the sign-in in use is
+// revoked all the same; the next run revokes the new one.
+func TestTheSweepRevokesTheSignInInUseWhenTheNewOneWont(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g := e.connect()
+	old, _, _ := e.s.openToken(ctx, g)
+	fresh := e.renewing(g)
+	held, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.vendor.RevokeFails = 1
+	if err := e.s.revokeNow(ctx, held); err == nil {
+		t.Fatal("a new sign-in the vendor wouldn't revoke: no error")
+	}
+	if !slices.Contains(e.vendor.Revoked, old.Refresh) {
+		t.Errorf("the sign-in in use waited on the new one: revoked %v", e.vendor.Revoked)
+	}
+	if _, _, err := e.s.openToken(ctx, held); err == nil {
+		t.Error("the sign-in in use is still held")
+	}
+	if _, ok, _ := e.kv.Get(ctx, tenantPK(tenant), skRenewal(g.ID)); !ok {
+		t.Fatal("the new sign-in was dropped before the vendor confirmed revoking it")
+	}
+	// The next run: the vendor answers, and the new sign-in goes.
+	held, _ = e.s.loadGrant(ctx, tenant, g.ID)
+	if err := e.s.revokeNow(ctx, held); err != nil {
+		t.Fatalf("the next run: %v", err)
 	}
 	e.noRenewalLeft(g, fresh)
 }
