@@ -45,7 +45,7 @@ catalog's `returns` gives their exact paths.
 | `GMAIL_REPLY_TO_THREAD` | Sends a reply in a conversation | write, outside | the sent message id |
 | `GMAIL_SEND_EMAIL` | Sends a new email at once | write, outside | the sent message id |
 
-**What to keep:** a draft's id, to update or send that draft later; a
+**What to keep:** a draft's id, to update or read that draft later; a
 message's thread id, to reply in the right conversation. Never search for
 what the taf made: use the id it kept.
 

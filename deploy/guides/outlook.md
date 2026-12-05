@@ -52,7 +52,7 @@ held one names only a message's id, so the owner would approve a message
 they can't see. "Draft, then send when I confirm" is one `OUTLOOK_SEND_EMAIL`,
 held: the held send is the check.
 
-**What to keep:** a draft's id, to send that same draft; a message's
+**What to keep:** a draft's id, to update or read that draft; a message's
 conversation id, to reply in the right thread; each event's id.
 
 **Guests get an invitation** when an event with attendees is created or
