@@ -1429,7 +1429,10 @@ type grantView struct {
 	// on, by their vendor's titles; Picking, a pick waiting to be signed.
 	Picked  []PickedFile `json:"picked,omitempty"`
 	Picking *pickingView `json:"picking,omitempty"`
-	Events  []Event      `json:"events"`
+	// SitesChange is a new site list waiting for the owner's signature, and
+	// by when; the grant's own sites stay in force meanwhile.
+	SitesChange *SitesChange `json:"sites_change,omitempty"`
+	Events      []Event      `json:"events"`
 	// AccountName and Mode are what a managed connection has shown of its
 	// vendor account: the provider's name for it, and "live", "test" or
 	// "unknown" (treated as live) until a permitted call returned an object
@@ -1557,6 +1560,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	v.BrowserRefused = slices.Clone(g.BrowserRefused)
 	if picked(g) != nil {
 		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
+	}
+	if c := s.pendingSites(g); c != nil {
+		v.SitesChange = &SitesChange{Sites: slices.Clone(c.Sites), By: c.By}
 	}
 	return v
 }

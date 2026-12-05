@@ -1,0 +1,229 @@
+package planque
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/words"
+)
+
+// sitesChangeTTL is how long a new site list waits for the owner's
+// signature: past it, it lapses and the grant keeps its list.
+const sitesChangeTTL = 24 * time.Hour
+
+// SitesChange is a new site list for a connected browser grant, asked for on
+// the owner's phone and not yet signed. Only the sites are kept: the words
+// and the digest the phone signs are made from them and the grant as it is
+// when it's signed, so a change to the grant meanwhile changes the digest,
+// and an old signature matches nothing.
+type SitesChange struct {
+	Sites []string  `json:"sites"`
+	By    time.Time `json:"by"`
+}
+
+// pendingSites is g's site change waiting for a signature, or nil when
+// there's none or it has lapsed.
+func (s *Server) pendingSites(g *Grant) *SitesChange {
+	if g.SitesChange == nil || !s.now().Before(g.SitesChange.By) {
+		return nil
+	}
+	return g.SitesChange
+}
+
+// sitesChangeRefusal is why g's sites can't be changed in place, or "".
+func sitesChangeRefusal(g *Grant) string {
+	if g.Request.Browser == nil {
+		return "this connection isn't a browser's"
+	}
+	if g.Status != StatusConnected {
+		return "this grant is " + g.Status + ": only a connected browser's sites change in place"
+	}
+	return ""
+}
+
+// checkedSites is sites as a browser grant's ask takes them (browserAsk):
+// lower case, each one a site, none twice, at least one and at most
+// maxSites; msg says why not.
+func checkedSites(in []string) ([]string, string) {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if err := browser.CheckSite(s); err != nil {
+			return nil, "sites: " + err.Error()
+		}
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil, "sites is required: a browser reaches only the sites listed"
+	}
+	if len(out) > maxSites {
+		return nil, fmt.Sprintf("sites lists at most %d sites", maxSites)
+	}
+	return out, ""
+}
+
+// withSites is g as it will be once sites replace its own: the same grant,
+// tools and Card, with its request's sites (and the hosted browser's page
+// hosts) and its words and digest made again. g itself is unchanged.
+func withSites(g *Grant, sites []string) *Grant {
+	c := *g
+	b := *g.Request.Browser
+	b.Sites = slices.Clone(sites)
+	if b.Driver == "" {
+		b.PageHosts = pageHostsOf(b.Sites)
+	}
+	c.Request.Browser = &b
+	c.Text, c.Texts = texts(func(w words.Approval) string { return requestText(w, c.Request, false, "") })
+	c.Digest, _ = digest(c.Request)
+	return &c
+}
+
+// sitesOffer is what the owner's phone shows and signs for a site change:
+// the grant's request as it will be, and its words in lang, whose digest_v 2
+// the approval signs (digestV2 over lang, request and text).
+func sitesOffer(c *Grant, change *SitesChange, lang string) (map[string]any, error) {
+	request, err := json.Marshal(c.Request)
+	if err != nil {
+		return nil, err
+	}
+	lang, text := c.shown(lang)
+	d, err := digestV2(request, lang, text)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sites": change.Sites, "by": change.By, "request": json.RawMessage(request), "lang": lang, "text": text, "digest": d}, nil
+}
+
+// askSites is the owner's phone asking for a new site list on a connected
+// browser grant: POST /v1/accounts/{t}/grants/{id}/sites {sites}, signed.
+// Only a signed request from the owner's device starts one, never an
+// agent's call or Coach's. Nothing changes yet: the grant keeps its sites
+// and its Cards' tools until the owner signs the new list (approveSites),
+// and an unsigned one lapses after sitesChangeTTL. A second ask replaces
+// the first.
+func (s *Server) askSites(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	var req struct {
+		Sites []string `json:"sites"`
+	}
+	if err := decodeStrict(sr.body, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sites, msg := checkedSites(req.Sites)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "no such grant")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if why := sitesChangeRefusal(g); why != "" {
+		writeErr(w, http.StatusConflict, why)
+		return
+	}
+	if slices.Equal(sites, g.Request.Browser.Sites) {
+		writeErr(w, http.StatusConflict, "those are the sites this connection already has")
+		return
+	}
+	change := &SitesChange{Sites: sites, By: s.now().Add(sitesChangeTTL).UTC()}
+	offer, err := sitesOffer(withSites(g, sites), change, words.Pick("", r.Header.Get("Accept-Language")))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	g.SitesChange = change
+	g.event(s.now(), fmt.Sprintf("a change to %d site(s) was asked %s; the %d it has stay until it's signed", len(sites), sr.approval.Who(), len(g.Request.Browser.Sites)))
+	if err := s.saveGrant(r.Context(), g); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, offer)
+}
+
+// approveSites is the owner signing the new site list:
+// POST /v1/accounts/{t}/grants/{id}/sites/approve {digest, chrome_sites_sig},
+// signed. digest is the change's (sitesOffer), over the grant with the new
+// sites and its words, so it covers the list. The owner's own Chrome also
+// needs the phone's signature over the new sites for it
+// (tafs-chrome/sites/v1 over {chrome_id, grant, sites}), as at approval.
+// Then the sites replace the grant's own, in place: the same grant, tools
+// and Card, so nothing that names its tools changes.
+func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	var req struct {
+		Digest         string `json:"digest"`
+		ChromeSitesSig string `json:"chrome_sites_sig,omitempty"`
+	}
+	if err := decodeStrict(sr.body, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "no such grant")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if why := sitesChangeRefusal(g); why != "" {
+		writeErr(w, http.StatusConflict, why)
+		return
+	}
+	change := s.pendingSites(g)
+	if change == nil {
+		writeErr(w, http.StatusConflict, "no new site list is waiting to be signed: nothing changed")
+		return
+	}
+	c := withSites(g, change.Sites)
+	lang, text, ok := c.signed(req.Digest)
+	if !ok {
+		writeErr(w, http.StatusConflict, "the signed digest is not this site change's: nothing changed")
+		return
+	}
+	b := g.Request.Browser
+	if b.Driver == DriverExtension || req.ChromeSitesSig != "" {
+		if msg := s.chromeApprovable(r.Context(), c, req.ChromeSitesSig); msg != "" {
+			writeErr(w, http.StatusConflict, strings.Replace(msg, "nothing was granted", "nothing changed", 1))
+			return
+		}
+	}
+	was := len(b.Sites)
+	g.Request, g.Text, g.Texts, g.Digest = c.Request, c.Text, c.Texts, c.Digest
+	// The name people read for it lists its sites (browserVendorName). The
+	// profile KIFF holds, signed with KIFF's own digests, is kept as approved.
+	g.VendorName = browserVendorName(g.Request.Browser)
+	g.SitesChange = nil
+	if g.Request.Browser.Driver == DriverExtension {
+		g.ChromeSitesSig, g.ChromeSitesCarried = req.ChromeSitesSig, ""
+	}
+	if g.Approval != nil {
+		a := sr.approval
+		a.Lang, a.Text = lang, text
+		g.Approval = &a
+	}
+	g.event(s.now(), fmt.Sprintf("its sites changed from %d to %d %s", was, len(g.Request.Browser.Sites), sr.approval.Who()))
+	if err := s.saveGrant(r.Context(), g); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if g.Request.Browser.Driver == DriverExtension {
+		s.tellChromes(r.Context(), g.Tenant, g.Request.Browser.Chrome)
+	}
+	writeJSON(w, http.StatusOK, s.view(r, g))
+}

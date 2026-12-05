@@ -472,6 +472,11 @@ type Grant struct {
 	// for the approving device to sign them, and the one-time key the page
 	// sends them with (its SHA-256, by PickBy).
 	Picking *Picking `json:"picking,omitempty"`
+	// SitesChange is a new site list the owner asked for on their phone for a
+	// connected browser grant, waiting for their signature (sites_change.go).
+	// The grant's own sites stay in force until it's signed, and it lapses
+	// unsigned at By.
+	SitesChange *SitesChange `json:"sites_change,omitempty"`
 	// SignInsAfter is when the owner last cancelled a sign-in (cancelSignIn):
 	// a sign-in link issued before it is refused when the vendor sends the
 	// owner back, so a page finished after Cancel connects nothing.
