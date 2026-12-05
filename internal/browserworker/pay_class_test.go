@@ -34,6 +34,18 @@ func TestEachEarlyEndNamesItsStep(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The test's own folder (every t.TempDir() is under it) is named with a
+	// random number, which can hold 4000 or 4242 by chance, and an error that
+	// names a file names it. It's taken out before the card is looked for, so
+	// the check still catches any part of the card and never a folder's name.
+	temp := filepath.Dir(filepath.Dir(file))
+	if !strings.HasPrefix(filepath.Base(temp), "TestEachEarlyEndNamesItsStep") {
+		t.Fatalf("the test's folder isn't where t.TempDir puts it: %s", temp)
+	}
+	carriesCard := func(err error) bool {
+		s := strings.ReplaceAll(errString(err), temp, "")
+		return strings.Contains(s, "4000") || strings.Contains(s, "4242")
+	}
 	for _, c := range []struct {
 		step string
 		w    *PayWorker
@@ -60,7 +72,7 @@ func TestEachEarlyEndNamesItsStep(t *testing.T) {
 		if got := NotOrderedSentence(err); got != stepSentences[c.step] || got == "" {
 			t.Errorf("%s: sentence %q, want the table's %q", c.step, got, stepSentences[c.step])
 		}
-		if strings.Contains(errString(err), "4000") || strings.Contains(errString(err), "4242") {
+		if carriesCard(err) {
 			t.Errorf("%s: the error carries the number: %v", c.step, err)
 		}
 	}
