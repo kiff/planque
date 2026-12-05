@@ -260,8 +260,10 @@ var (
 	// (DB_PASS). It starts the text or follows anything but a letter, a digit or _, so spin=, SPIN= or Spin: isn't one.
 	labelledName = regexp.MustCompile(labelledNamePattern() + jsSpaceClass + `*[:=]$`)
 	// ibanLoose is a stretch that may hold an IBAN: two letters, two digits, then 11 to 30 letters or digits, with a
-	// space, dot or dash between any two. ibanIn finds the IBAN in it.
-	ibanLoose = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?:[ .-]?[A-Z0-9]){11,30}\b`)
+	// space, dot or dash between any two. ibanIn finds the IBAN in it. Its letters are ASCII's alone, as the
+	// extension's /i without u reads them: (?i) would fold ſ into s and the Kelvin sign into k, so a stretch with one
+	// inside would run on here, ibanIn would skip it, and an IBAN Chrome shows would be masked.
+	ibanLoose = regexp.MustCompile(`\b[A-Za-z]{2}[0-9]{2}(?:[ .-]?[A-Za-z0-9]){11,30}\b`)
 	// textRun is a run of 32 or more letters, digits, _ or -, read on secretView, so a format character slipped
 	// between them doesn't break it.
 	textRun = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
