@@ -298,6 +298,13 @@ type Server struct {
 	// (PLANQUE_PROOF_TEST_TENANTS, test_tenants.go): they take no live
 	// Stripe key, and none of their tafs pays (browse_pay).
 	ProofTestTenants map[string]bool
+	// K4All and K4Tenants are the accounts KIFF keeps on K4 (PLANQUE_K4:
+	// on, or tenants:<id>[,<id>] with KIFF_K4_TENANTS' ids), where money
+	// stays closed until a Card opens it: only there does the money floor
+	// serve a tool that moves money on a route that isn't managed
+	// (money_floor.go). Unset, no account is, and none is served.
+	K4All     bool
+	K4Tenants map[string]bool
 	// NeverUse are grants whose sign-ins are never reused or called, by any
 	// grant on the same account at the app (PLANQUE_NEVER_USE, NeverUseFrom):
 	// an account no taf is meant to reach.

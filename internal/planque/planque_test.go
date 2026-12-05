@@ -97,6 +97,9 @@ func (e *env) server() *Server {
 		// gate itself is tested in managed_apps_test.go.
 		ManagedTestTenants: map[string]bool{tenant: true},
 		QontoTenants:       map[string]bool{tenant: true},
+		// KIFF serves K4 to every account once its default is on; the
+		// money floor off K4 is tested in money_floor_test.go.
+		K4All: true,
 		// No robots.txt on the tests' sites (a 404: all allowed); the check
 		// itself is tested in chrome_robots_test.go.
 		RobotsGet: func(context.Context, string) (int, []byte, error) { return 404, nil, nil }}

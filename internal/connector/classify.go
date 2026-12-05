@@ -188,3 +188,72 @@ func alsoActs(tokens []string) bool {
 	}
 	return len(tokens) > 1 && dangerVerbs[tokens[len(tokens)-1]]
 }
+
+// kiffMoneyParts are KIFF's own money words and nouns (its gateway's class
+// table, moneyWords and universalMoneyNouns), matched inside a name joined
+// with underscores, as KIFF matches them. planque's floor on a route that
+// isn't managed is their union with moneyWords, so it's never weaker than
+// the class KIFF gives the same call.
+var kiffMoneyParts = []string{"transfer", "payment", "payout", "refund", "charge", "card", "_pay", "pay_", "withdraw", "deposit", "money_request", "debit", "sepa", "beneficiar", "payment_link", "invoice_pay"}
+
+// SplitWords splits a tool's name or a fixed operation (PostRefunds,
+// create_payment, list-charges) into lower-case words, at underscores,
+// dashes, spaces, dots, slashes and a lower-to-upper case change.
+func SplitWords(s string) []string {
+	var b strings.Builder
+	prev := rune(0)
+	for _, r := range s {
+		if r >= 'A' && r <= 'Z' && (prev >= 'a' && prev <= 'z' || prev >= '0' && prev <= '9') {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+		prev = r
+	}
+	words := strings.FieldsFunc(strings.ToLower(b.String()), func(r rune) bool {
+		return r == '_' || r == '-' || r == ' ' || r == '.' || r == '/' || r == ':'
+	})
+	// A leading API version (v2ListInvoicePayments, /v1/refunds) says
+	// nothing of the act: the verb after it does.
+	for len(words) > 0 && apiVersion(words[0]) {
+		words = words[1:]
+	}
+	return words
+}
+
+// apiVersion says w is a version such as v1 or v2.
+func apiVersion(w string) bool {
+	if len(w) < 2 || w[0] != 'v' {
+		return false
+	}
+	for _, r := range w[1:] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// MovesMoney says words (a tool's name, or one operation it's fixed to)
+// move money: one of planque's money words, or one of KIFF's inside the words
+// joined with underscores. Words that start with a read verb and go on to no
+// other act (list_refunds, GetRefunds) only read.
+func MovesMoney(words []string) bool {
+	if len(words) == 0 {
+		return false
+	}
+	if readVerbs[words[0]] && !alsoActs(words) {
+		return false
+	}
+	for _, w := range words {
+		if moneyWords[w] {
+			return true
+		}
+	}
+	joined := "_" + strings.Join(words, "_") + "_"
+	for _, p := range kiffMoneyParts {
+		if strings.Contains(joined, p) {
+			return true
+		}
+	}
+	return false
+}

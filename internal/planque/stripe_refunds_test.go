@@ -228,6 +228,8 @@ func stripeDirectGrant(t *testing.T, e *env, account string) string {
 			{Name: stripeRead, ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
 			{Name: stripeWrite, InputSchema: json.RawMessage(`{"type":"object"}`)},
 		}}
+	// Listed under the rule planque serves Stripe's server by now.
+	g.CatalogRule = e.s.servedRule(tenant, stripeServer)
 	if err := e.s.saveGrant(context.Background(), g); err != nil {
 		t.Fatal(err)
 	}

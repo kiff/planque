@@ -73,11 +73,12 @@ var qontoBankApproval = []string{"approve_request", "decline_request"}
 // reviews and approves in Qonto.
 var qontoMoneyMoves = []string{"create_payment_link"}
 
-// bankApproval says tool on server is one planque never serves on Qonto's
-// host: the bank's own approvals (qontoBankApproval) and a money move
-// (qontoMoneyMoves).
+// bankApproval says tool on server is one planque never serves: a bank's own
+// approval (qontoBankApproval's names), on any route, since approving or
+// declining at the bank is the provider's own act; and on Qonto's host, a
+// money move (qontoMoneyMoves).
 func bankApproval(server, tool string) bool {
-	return onHost(server, qontoHost) && (slices.Contains(qontoBankApproval, tool) || slices.Contains(qontoMoneyMoves, tool))
+	return slices.Contains(qontoBankApproval, tool) || onHost(server, qontoHost) && slices.Contains(qontoMoneyMoves, tool)
 }
 
 // served says planque serves tool on server for tenant's grants.
@@ -91,13 +92,18 @@ func (s *Server) servedFor(tenant, server string, listed []mcpTool) []mcpTool {
 	if s.servesAll(tenant, server) {
 		return slices.DeleteFunc(slices.Clone(listed), func(t mcpTool) bool { return bankApproval(server, t.Name) })
 	}
-	return servedOnly(server, listed)
+	// A bank's approval anywhere, and off K4 a tool that moves money by its
+	// name (money_floor.go), are never listed.
+	// A copy: the caller's list stays as the server sent it.
+	return slices.DeleteFunc(slices.Clone(servedOnly(server, listed)), func(t mcpTool) bool {
+		return bankApproval(server, t.Name) || s.listedMoney(tenant, server, t.Name)
+	})
 }
 
 // servedRule names the rule tenant's tools on server are filtered by: the
 // whole live list ("live") where servesAll; on Qonto's MCP host, the tools in
-// qontoServed, as a short digest; on any other server, none, since every tool
-// there is served. A grant's stored catalog keeps it (Grant.CatalogRule), so a
+// qontoServed, as a short digest; on any other server, the money floor's
+// version, and whether the account is on K4. A grant's stored catalog keeps it (Grant.CatalogRule), so a
 // change to what's served reaches grants listed before it.
 func (s *Server) servedRule(tenant, server string) string {
 	if s.servesAll(tenant, server) {
@@ -107,11 +113,20 @@ func (s *Server) servedRule(tenant, server string) string {
 		return "live:" + hex.EncodeToString(sum[:6])
 	}
 	if !onHost(server, qontoHost) {
-		return ""
+		// The money floor (money_floor.go), and whether the account is on K4:
+		// a catalog listed under another is listed again.
+		if s.K4For(tenant) {
+			return moneyFloorRule + ":k4"
+		}
+		return moneyFloorRule
 	}
 	sum := sha256.Sum256([]byte(strings.Join(qontoServed, ",")))
 	return "qonto:" + hex.EncodeToString(sum[:6])
 }
+
+// moneyFloorRule is the money floor's version in a stored catalog's rule:
+// a change to the floor changes it, so every stored catalog is listed again.
+const moneyFloorRule = "floor1"
 
 // qontoServedOn says whether planque serves tool on server: on Qonto's MCP
 // host only the tools in qontoServed; on any other server, any tool (each

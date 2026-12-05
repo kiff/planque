@@ -68,6 +68,12 @@
 //	                   tenants): no other account connects it, and no call is
 //	                   sent on a Qonto connection it has. Set only on the
 //	                   owner's yes
+//	PLANQUE_K4         the accounts KIFF keeps on K4: on (every account, once
+//	                   KIFF's K4 is on for all of them), or tenants:<id>[,<id>]
+//	                   (KIFF_K4_TENANTS' ids); unset, none. Only there is a tool
+//	                   that moves money served on a vendor's own server, a
+//	                   custom connector or an API key, and only with a
+//	                   declared amount (money_floor.go)
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -421,6 +427,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, errors.New("PLANQUE_PROOF_TEST_TENANTS " + err.Error())
 	}
+	k4All, k4Tenants, err := planque.K4From(os.Getenv("PLANQUE_K4"))
+	if err != nil {
+		return nil, errors.New("PLANQUE_K4 " + err.Error())
+	}
 	// KIFF's proof monitor, when set, is the only source of proved marks. Half
 	// a setting is a mistake, never a silent fall back to the shipped file. Its
 	// read-only token is read from planque's one secret (proof_state_token)
@@ -475,6 +485,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProofState:         proofState,
 		ManagedTestTenants: testTenants,
 		ProofTestTenants:   proofTenants,
+		K4All:              k4All,
+		K4Tenants:          k4Tenants,
 		NeverUse:           neverUse,
 		OwnClientTenants:   ownTenants,
 		DigestV2:           os.Getenv("PLANQUE_DIGEST") == "v2",
