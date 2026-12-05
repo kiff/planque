@@ -331,8 +331,11 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, v)
 	}
 	// Stripe: planque's own entry, a direct sign-in to Stripe's MCP server
-	// with test mode (stripe_refunds.go), listed on the first page.
-	if r.URL.Query().Get("cursor") == "" && (q == "" || strings.Contains(strings.ToLower(stripeVendor), q)) {
+	// with test mode (stripe_refunds.go), listed on every page as the
+	// reviewed entries are: a later page that lists a managed Stripe the
+	// account connected before still has this route beside it, so an app
+	// that keeps one row per app never loses the direct one.
+	if q == "" || strings.Contains(strings.ToLower(stripeVendor), q) {
 		v := catalogEntryView{Entry: StripeEntry, Vendor: stripeVendor, Title: stripeVendor, Icon: stripeIcon, How: "oauth", State: "available"}
 		if state, ok := states[StripeEntry]; ok {
 			v.State, v.Grant = state.State, state.Grant
@@ -340,8 +343,8 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, v)
 	}
 	// Qonto: planque's own entry, a direct sign-in to Qonto's MCP server
-	// with reviewed scopes (qonto.go), listed on the first page.
-	if r.URL.Query().Get("cursor") == "" && !s.qontoUnavailable(tenant) && (q == "" || strings.Contains(strings.ToLower(qontoVendor), q)) {
+	// with reviewed scopes (qonto.go), listed on every page, as Stripe's.
+	if !s.qontoUnavailable(tenant) && (q == "" || strings.Contains(strings.ToLower(qontoVendor), q)) {
 		v := catalogEntryView{Entry: QontoEntry, Vendor: qontoVendor, Title: qontoVendor, Icon: qontoIcon, How: "oauth", State: "available"}
 		if state, ok := states[QontoEntry]; ok {
 			v.State, v.Grant = state.State, state.Grant
