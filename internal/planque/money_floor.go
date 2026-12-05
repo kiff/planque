@@ -17,7 +17,9 @@ import (
 //     qontoServed on Qonto's host, and on Stripe's own server the refund
 //     connection's reviewed tools (stripeReviewed), each matched on its tool
 //     and the operation it's fixed to. A reviewed row that moves money is
-//     served only on an account KIFF keeps on K4 (PLANQUE_K4).
+//     served only on an account KIFF keeps on K4 (PLANQUE_K4), and only with
+//     a declared amount (amount_argument or amount_lookup), so KIFF counts it
+//     against the Card's limits.
 //   - Every other tool, reads included, is held: never listed, asked for or
 //     sent. That's a bridge that fails closed, until KIFF asks on every call
 //     of a tool without a reviewed row (its default-deny): on an account KIFF
@@ -146,8 +148,14 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		return "" // Qonto's own reviewed list (qonto_tools.go)
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
-		if money && !s.K4For(tenant) {
+		if !money {
+			return ""
+		}
+		if !s.K4For(tenant) {
 			return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
+		}
+		if t.AmountArg == "" && t.AmountLookup == nil {
+			return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
 		}
 		return ""
 	}
@@ -187,7 +195,7 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 			schema = catalog[i].InputSchema
 		}
 		if why := s.moneyFloor(tenant, server, t, schema); why != "" {
-			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool that doesn't move money, or one narrowed with a declared amount on a K4 account", Msg: why}
+			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why}
 		}
 	}
 	return nil

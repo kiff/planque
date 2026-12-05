@@ -29,6 +29,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		unreviewed = "has no reviewed row"
 		money      = "moves money, and on this account"
 		broad      = "picks the operation it calls"
+		noAmount   = "moves money with no declared amount"
 	)
 	for _, c := range []struct {
 		name                  string
@@ -50,6 +51,8 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"a reviewed read of a charge", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, nil, "", "", "", ""},
 		{"the reviewed describing read", stripeServer, ToolRequest{Tool: stripeDetails}, nil, "", "", "", ""},
 		{"the reviewed refund", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund), AmountArg: "amount"}, nil, money, "", "", money},
+		// KIFF's mark never lifts the amount a reviewed money row needs: without it, the Card couldn't count the call.
+		{"the reviewed refund, no amount", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}, nil, money, noAmount, noAmount, money},
 		{"the refund's tool fixed to a payout", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op("PostPayouts"), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
 		{"the reads' tool fixed to another read", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetBalance")}, nil, unreviewed, unreviewed, "", unreviewed},
 		{"the refund under another tool's name", stripeServer, ToolRequest{Tool: "stripe_api_write_v2", Fixed: op(stripeRefund), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
