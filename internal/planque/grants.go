@@ -1429,12 +1429,7 @@ type grantView struct {
 	// on, by their vendor's titles; Picking, a pick waiting to be signed.
 	Picked  []PickedFile `json:"picked,omitempty"`
 	Picking *pickingView `json:"picking,omitempty"`
-	// Unproved: a managed connection to an app no recorded run has proved
-	// on the managed route (proofOf). tafs cloud then holds every change of
-	// it for the owner, as for an app set up on demand. Never on any other
-	// kind of grant.
-	Unproved bool    `json:"unproved,omitempty"`
-	Events   []Event `json:"events"`
+	Events  []Event      `json:"events"`
 	// AccountName and Mode are what a managed connection has shown of its
 	// vendor account: the provider's name for it, and "live", "test" or
 	// "unknown" (treated as live) until a permitted call returned an object
@@ -1518,11 +1513,6 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.AccountName = st.AccountName
 		}
 		v.ModeWords = modeWords[v.Mode]
-		ctx := context.Background()
-		if r != nil {
-			ctx = r.Context()
-		}
-		v.Unproved = proofOf(s.provedMap(ctx), v.Entry, "oauth") == nil
 	}
 	if g.Request.Kind == KindBrowser {
 		v.Provider = KindBrowser
@@ -4182,12 +4172,11 @@ type connection struct {
 	Status    string    `json:"status"`
 	Mode      string    `json:"mode,omitempty"`
 	ModeWords string    `json:"mode_words,omitempty"`
-	// OnDemand and Unproved are the grant view's (grantView): an app set up on
-	// the owner's pick, or a managed one no recorded run has proved. tafs cloud
-	// holds every change of either for the owner, so Coach reusing this
-	// connection for a new taf asks no daily number for its writes.
+	// OnDemand is the grant view's (grantView): an app set up on the owner's
+	// pick. tafs cloud holds every change of it for the owner, so Coach
+	// reusing this connection for a new taf asks no daily number for its
+	// writes.
 	OnDemand bool `json:"on_demand,omitempty"`
-	Unproved bool `json:"unproved,omitempty"`
 	// Sites are a browser connection's signed sites (BrowserRequest.Sites),
 	// and AnySite says one was signed for any public site (no sites): tafs
 	// cloud gives a taf the page the person sends with a message only when
@@ -4321,7 +4310,6 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []connection{}
-	proved := s.provedMap(r.Context())
 	for _, it := range items {
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil || g.Request.Agent == "" {
@@ -4338,9 +4326,6 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		}
 		// As the grant view says them, by the same rule.
 		c.OnDemand = g.OnDemand
-		if c.Kind == KindProvider {
-			c.Unproved = proofOf(proved, s.appEntry(&g), "oauth") == nil
-		}
 		out = append(out, c)
 	}
 	answer := map[string]any{"connections": out}

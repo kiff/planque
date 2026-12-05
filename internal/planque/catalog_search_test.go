@@ -106,11 +106,10 @@ func TestTheToolSearchFindsReviewedEntries(t *testing.T) {
 	}
 }
 
-// A managed app no recorded run has proved is held by tafs cloud for every
-// change. Coach asks a new taf's rules before any grant exists, so the search
-// says it too, by the same rule as the grant (proofOf): on 27 Nov Coach asked
-// "how many deals a day" for Pipedrive, and the Card was refused twice.
-func TestTheToolSearchSaysAManagedAppIsUnproved(t *testing.T) {
+// A managed app is never said to be unproved, whatever proof is or isn't
+// recorded for it: keeping the provider's connections working is the
+// provider's job, so Coach asks a new taf's rules for it as for any app.
+func TestTheToolSearchNeverSaysAManagedAppIsUnproved(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	e.s.Connectors = map[string]connector.Provider{"fake": fakeCatalogProvider{}}
@@ -128,20 +127,15 @@ func TestTheToolSearchSaysAManagedAppIsUnproved(t *testing.T) {
 		t.Fatalf("desk_demo not found: %v", out)
 		return nil
 	}
-	// No proof for it: unproved, as its grant will say.
-	e.s.Proved = map[string]Proof{}
-	if got := desk(); got["unproved"] != true {
-		t.Fatalf("no proof: %v", got)
-	}
-	// Proved on the managed route: nothing is said.
-	e.s.Proved = map[string]Proof{"deskdemo": {At: "2026-11-20", How: "oauth", Route: "managed"}}
-	if got := desk(); got["unproved"] != nil {
-		t.Fatalf("proved: %v", got)
-	}
-	// A proof through tafs's own client doesn't reach the managed route.
-	e.s.Proved = map[string]Proof{"deskdemo": {At: "2026-11-20", How: "oauth", Route: "own"}}
-	if got := desk(); got["unproved"] != true {
-		t.Fatalf("proved by its own client only: %v", got)
+	for _, proved := range []map[string]Proof{
+		{},
+		{"deskdemo": {At: "2026-11-20", How: "oauth", Route: "own"}},
+		{"deskdemo": {At: "2026-11-20", How: "key"}},
+	} {
+		e.s.Proved = proved
+		if got := desk(); got["unproved"] != nil {
+			t.Fatalf("proofs %v: %v", proved, got)
+		}
 	}
 }
 
