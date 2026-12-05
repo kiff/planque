@@ -203,6 +203,11 @@ func (s *Server) issueCard(ctx context.Context, tenant, token string, caseJSON [
 	if err != nil {
 		return issuing.Card{}, err
 	}
+	// An account deleted from KIFF's dashboard is halted: no card while it
+	// is, nor when that can't be read (kiff_deletion.go).
+	if halted, err := s.deletionHalted(ctx, tenant); halted || err != nil {
+		return issuing.Card{}, errors.New("this account was deleted, so no card is made for it")
+	}
 	cards, account, err := s.cardsFor(tenant)
 	if err != nil {
 		return issuing.Card{}, err

@@ -57,6 +57,15 @@ type KIFF struct {
 	// as POST /v1/account-deletions/status answers for them.
 	Deletions map[string]string
 
+	// DeletionStates are the accounts' deletion states, by tenant, as
+	// GET /v1/deletion-steps/{tenant} answers them to KIFF's own step for
+	// that account; DeletionStatesDown makes it answer 503. AfterDeletionRead,
+	// when set, is called once each answer is written, so a test changes the
+	// state between two reads.
+	DeletionStates     map[string]kiff.DeletionState
+	DeletionStatesDown bool
+	AfterDeletionRead  func(tenant string)
+
 	// SetupReads are the read Cards asked for (kiff/tafs#138), in order;
 	// SetupReadsRefused makes KIFF refuse them.
 	SetupReads        []kiff.SetupReads
@@ -273,6 +282,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/devices/verify", k.verifyDevice)
 	mux.HandleFunc("POST /v1/devices/by-key", k.chromeDevice)
 	mux.HandleFunc("POST /v1/account-deletions/status", k.deletionStatus)
+	mux.HandleFunc("GET /v1/deletion-steps/{tenant}", k.deletionState)
 	mux.HandleFunc("GET /.well-known/kiff-permit-keys.json", k.jwks)
 	mux.HandleFunc("POST /v1/me/setup-reads", k.setupReads)
 	mux.HandleFunc("POST /v1/me/connections/signed-out", k.signedOut)
@@ -355,6 +365,66 @@ func (k *KIFF) deletionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "deleted_pending"})
+}
+
+// deletionState answers an account's deletion state to KIFF's own step for
+// it (its signature and tenant; the rest is planque's to check).
+func (k *KIFF) deletionState(w http.ResponseWriter, r *http.Request) {
+	tenant := r.PathValue("tenant")
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		writeJSON(w, 401, map[string]string{"error": "step_required"})
+		return
+	}
+	sig, err1 := base64.RawURLEncoding.DecodeString(parts[2])
+	body, err2 := base64.RawURLEncoding.DecodeString(parts[1])
+	var c struct{ Tenant string }
+	if err1 != nil || err2 != nil || !ed25519.Verify(k.Key.Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), sig) || json.Unmarshal(body, &c) != nil || c.Tenant != tenant {
+		writeJSON(w, 401, map[string]string{"error": "step_required"})
+		return
+	}
+	k.mu.Lock()
+	down, st, ok, after := k.DeletionStatesDown, k.DeletionStates[tenant], false, k.AfterDeletionRead
+	_, ok = k.DeletionStates[tenant]
+	k.mu.Unlock()
+	switch {
+	case down:
+		writeJSON(w, 503, map[string]string{"error": "unavailable"})
+	case !ok:
+		writeJSON(w, 200, kiff.DeletionState{State: "active"})
+	default:
+		writeJSON(w, 200, st)
+	}
+	if after != nil {
+		after(tenant)
+	}
+}
+
+// SetDeletionState sets tenant's deletion state, as KIFF's dashboard and
+// sweep move it.
+func (k *KIFF) SetDeletionState(tenant string, st kiff.DeletionState) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.DeletionStates == nil {
+		k.DeletionStates = map[string]kiff.DeletionState{}
+	}
+	k.DeletionStates[tenant] = st
+}
+
+// DeletionStep signs KIFF's step for tenant to aud, as KIFF's deletion
+// reconcile and sweep do; life 0 is 60 seconds.
+func (k *KIFF) DeletionStep(tenant, step, aud string, life time.Duration) string {
+	if life == 0 {
+		life = 60 * time.Second
+	}
+	now := time.Now()
+	claims := map[string]any{"iss": k.Issuer, "aud": aud, "iat": now.Unix(), "exp": now.Add(life).Unix(), "jti": "dst_" + randHex(8),
+		"tenant": tenant, "step": step}
+	h, _ := json.Marshal(map[string]string{"alg": "Ed25519", "typ": "kiff-deletion-step+jwt", "kid": k.KID})
+	c, _ := json.Marshal(claims)
+	in := b64(h) + "." + b64(c)
+	return in + "." + b64(ed25519.Sign(k.Key, []byte(in)))
 }
 
 func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
