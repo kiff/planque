@@ -335,7 +335,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	// reviewed entries are: a later page that lists a managed Stripe the
 	// account connected before still has this route beside it, so an app
 	// that keeps one row per app never loses the direct one.
-	if (q == "" || strings.Contains(strings.ToLower(stripeVendor), q)) {
+	if q == "" || strings.Contains(strings.ToLower(stripeVendor), q) {
 		v := catalogEntryView{Entry: StripeEntry, Vendor: stripeVendor, Title: stripeVendor, Icon: stripeIcon, How: "oauth", State: "available"}
 		if state, ok := states[StripeEntry]; ok {
 			v.State, v.Grant = state.State, state.Grant
