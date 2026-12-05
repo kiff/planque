@@ -2367,18 +2367,21 @@ func (s *Server) revokeNow(ctx context.Context, g *Grant) error {
 // revoked.
 func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err error) {
 	// A new sign-in still waiting for the phone's confirmation is g's own:
-	// it goes first, kept until the vendor confirms revoking it.
+	// it's kept until the vendor confirms revoking it, and its error is
+	// returned, but the sign-in in use is revoked all the same, never left
+	// waiting on it.
+	var renewal error
 	if err := s.dropRenewal(ctx, g); err != nil {
-		return false, fmt.Errorf("revoke the new sign-in waiting for confirmation: %w", err)
+		renewal = fmt.Errorf("revoke the new sign-in waiting for confirmation: %w", err)
 	}
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
 	if users, err := s.signInUsers(ctx, g); err != nil {
-		return false, fmt.Errorf("read the connections sharing its sign-in: %w", err)
+		return false, errors.Join(renewal, fmt.Errorf("read the connections sharing its sign-in: %w", err))
 	} else if len(users) > 0 {
-		return true, s.markKept(ctx, g)
+		return true, errors.Join(renewal, s.markKept(ctx, g))
 	}
-	return false, s.revokeUnused(ctx, g)
+	return false, errors.Join(renewal, s.revokeUnused(ctx, g))
 }
 
 // revokeUnused revokes g's sign-in, which no other grant uses, at the vendor
