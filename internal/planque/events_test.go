@@ -859,3 +859,64 @@ func TestAppEventsSubscribeExactlyTheSignedFiltersAndReachTafsOnce(t *testing.T)
 		t.Fatalf("approved with no receiver: %d %v", st, out)
 	}
 }
+
+// An event the receiver keeps answering "try again" is tried with growing
+// waits, and given up a day after its first try: its sealed event goes, and
+// nothing is sent after.
+func TestARefusedEventIsGivenUpAfterADay(t *testing.T) {
+	e, f, g := newEventFixture(t)
+	f.enable(t, g)
+	f.status = 503
+	start := f.now
+	if st := f.event(t, nil, false); st != 503 || f.sends != 1 {
+		t.Fatal("transient failure was not pending")
+	}
+	id := f.message.ID
+	ctx := context.Background()
+	sweep := func(after time.Duration) {
+		t.Helper()
+		f.now = start.Add(after)
+		if _, err := e.s.deliverEvents(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweep(61 * time.Second) // a minute after the first try
+	if f.sends != 2 {
+		t.Fatalf("sends after a minute: %d, want 2", f.sends)
+	}
+	sweep(2 * time.Minute) // one minute after the second: it waits two
+	if f.sends != 2 {
+		t.Fatalf("sends a minute after the second try: %d, want 2", f.sends)
+	}
+	sweep(3*time.Minute + 2*time.Second)
+	if f.sends != 3 {
+		t.Fatalf("sends two minutes after the second try: %d, want 3", f.sends)
+	}
+	sent := f.sends
+	sweep(eventRetryFor + time.Minute)
+	if f.sends != sent {
+		t.Fatal("an event refused for a day was sent again")
+	}
+	var d eventDelivery
+	if _, err := getDoc(ctx, e.kv, deliveryPK, id, &d); err != nil || d.State != "expired" || d.Sealed != nil {
+		t.Fatalf("the delivery after a day: %+v %v", d, err)
+	}
+	if _, ok, _ := e.kv.Get(ctx, pendingEventsPK, id); ok {
+		t.Fatal("the given-up delivery is still pending")
+	}
+	noted, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(noted.Events); n == 0 || noted.Events[n-1].What != "an event refused by its receiver for a day was dropped" {
+		t.Fatalf("the grant doesn't note the dropped event: %+v", noted.Events)
+	}
+	f.status = 202
+	sweep(eventRetryFor + time.Hour)
+	if f.sends != sent {
+		t.Fatal("a given-up event was sent once the receiver took events again")
+	}
+	if w := []time.Duration{eventRetryWait(1), eventRetryWait(2), eventRetryWait(3), eventRetryWait(4), eventRetryWait(5), eventRetryWait(50)}; w[0] != time.Minute || w[1] != 2*time.Minute || w[2] != 4*time.Minute || w[3] != 8*time.Minute || w[4] != eventRetryMost || w[5] != eventRetryMost {
+		t.Fatalf("waits: %v", w)
+	}
+}

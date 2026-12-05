@@ -610,7 +610,10 @@ wsapi_wire() {
 function_env() {
   if [[ "$FAKE" == vendor ]]; then
     # The desk's and billing's key (FAKEVENDOR_DESK_KEY) is set on the
-    # function by hand and kept as it is, unless given here.
+    # function by hand and kept as it is, unless given here. The token, the
+    # redirects and the connect key and callbacks come from the environment:
+    # kept_settings has already put the function's own there when not given,
+    # so a bare FAKEVENDOR=1 keeps them all.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"FAKEVENDOR_BASE": sys.argv[1], "FAKEVENDOR_TOKEN": os.environ["FAKEVENDOR_TOKEN"], "FAKEVENDOR_TABLE": sys.argv[2], "FAKEVENDOR_REDIRECTS": os.environ.get("FAKEVENDOR_REDIRECTS") or "https://planque.kiff.dev/oauth/callback"}
 now=json.load(sys.stdin) or {}
@@ -722,8 +725,9 @@ schedule() {
 # fake vendor keep theirs the same way: the shop's charge
 # (FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS, kept together only
 # when neither is given; both "off" stops it) and the vendor's
-# FAKEVENDOR_TOKEN and FAKEVENDOR_REDIRECTS, so FAKESHOP=1 or FAKEVENDOR=1
-# alone redeploys either one as it is.
+# FAKEVENDOR_TOKEN, FAKEVENDOR_REDIRECTS, FAKEVENDOR_CONNECT_KEY and
+# FAKEVENDOR_CONNECT_CALLBACKS, so FAKESHOP=1 or FAKEVENDOR=1 alone redeploys
+# either one as it is.
 # The settings planque reads a secret by reference from, by name: the one
 # list kept_settings keeps from the function, role grants GetSecretValue on
 # and check_secrets checks, so the three never disagree. A rerun with nothing

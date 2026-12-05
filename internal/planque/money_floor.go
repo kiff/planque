@@ -64,6 +64,11 @@ var stripeReviewed = map[string]map[string]bool{
 // Qonto's list (reviewedHost), and whether it moves money. A row is matched on
 // the tool and the operation it's fixed to: the same tool fixed to another
 // operation, or renamed, has none.
+//
+// It checks Stripe's real server, never stripeAt, on purpose: a reviewed row
+// is a reviewed row of that host alone, and a test's fake Stripe earns none.
+// broadOpen takes isStripeServer because it only ever holds more. listedHeld
+// does the same as this. Don't make one match the other.
 func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
 	if !sameServer(server, stripeServer) {
 		return false, false
@@ -116,8 +121,10 @@ var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "u
 //     a method and a path, and not every one of them is fixed. Every
 //     property is read, at any depth and in every allOf, oneOf and anyOf
 //     branch, and a name counts whole or as its last part
-//     (stripe_api_operation_id is an operation). One under an array or a
-//     map's values can't be fixed, so it's open.
+//     (stripe_api_operation_id is an operation, httpMethod a method, shop
+//     none). One under an array, a map's values, or a schema that applies
+//     only sometimes (if, then, else, not, dependentSchemas…) can't be
+//     fixed, so it's open.
 //
 // A schema planque doesn't have, can't read, or that refers elsewhere
 // ($ref) is open: planque can't say what the tool calls. A list of names
@@ -160,18 +167,37 @@ type shapeScan struct {
 	openMethod, openPath           bool
 }
 
-// shaped says name is one of set, whole or as its last part.
+// shaped says name is one of set, whole or as its last part. The part
+// starts after a separator (http_method, http-method) or at a camelCase
+// boundary in the name as written (httpMethod, HTTPMethod, apiPath): an
+// upper-case letter after one that isn't, or the last capital of a run
+// that a lower-case letter follows. A word that merely ends in one (shop,
+// transaction, adverb) isn't one.
 func shaped(set map[string]bool, name string) bool {
 	key := strings.ToLower(name)
-	if set[key] {
-		return true
-	}
 	for w := range set {
-		if strings.HasSuffix(key, "_"+w) || strings.HasSuffix(key, "-"+w) {
+		if !strings.HasSuffix(key, w) {
+			continue
+		}
+		i := len(key) - len(w)
+		if i == 0 || key[i-1] == '_' || key[i-1] == '-' {
+			return true
+		}
+		if len(name) == len(key) && camelStart(name, i) {
 			return true
 		}
 	}
 	return false
+}
+
+// camelStart says a camelCase word starts at name[i] (i > 0).
+func camelStart(name string, i int) bool {
+	upper := func(b byte) bool { return 'A' <= b && b <= 'Z' }
+	lower := func(b byte) bool { return 'a' <= b && b <= 'z' }
+	if !upper(name[i]) {
+		return false
+	}
+	return !upper(name[i-1]) || i+1 < len(name) && lower(name[i+1])
 }
 
 // pinned says path, or an object it's in, is fixed.
@@ -206,9 +232,11 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 		sc.unreadable = true
 		return
 	}
-	if _, ok := node["$ref"]; ok {
-		sc.unreadable = true
-		return
+	for _, k := range []string{"$ref", "$dynamicRef", "$recursiveRef"} {
+		if _, ok := node[k]; ok {
+			sc.unreadable = true
+			return
+		}
 	}
 	if props, ok := node["properties"]; ok {
 		var m map[string]json.RawMessage
@@ -257,13 +285,30 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 			sc.walk(child, path, true, depth+1)
 		}
 	}
-	if pp, ok := node["patternProperties"]; ok {
+	// A schema under these applies only sometimes (if, then, else,
+	// dependentSchemas, dependencies), to some items (contains), to what
+	// the rest leaves (unevaluated…), or the other way round (not): a name
+	// under one is open whatever is fixed.
+	for _, k := range []string{"if", "then", "else", "not", "contains", "unevaluatedProperties", "unevaluatedItems", "additionalItems", "propertyNames"} {
+		if child, ok := node[k]; ok {
+			sc.walk(child, path, true, depth+1)
+		}
+	}
+	for _, k := range []string{"patternProperties", "dependentSchemas", "dependencies"} {
+		pp, ok := node[k]
+		if !ok {
+			continue
+		}
 		var m map[string]json.RawMessage
 		if json.Unmarshal(pp, &m) != nil {
 			sc.unreadable = true
 			return
 		}
 		for _, child := range m {
+			var names []string
+			if k == "dependencies" && json.Unmarshal(child, &names) == nil {
+				continue // a list of property names, not a schema
+			}
 			sc.walk(child, path, true, depth+1)
 		}
 	}
@@ -353,7 +398,8 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 
 // listedHeld says a tool a server lists by name is held whatever it's fixed
 // to, so it's never listed: on a server with no reviewed rows, unless KIFF asks
-// on each call there (moneyFloor).
+// on each call there (moneyFloor). Like reviewedRow, it checks Stripe's real
+// server, never stripeAt.
 func (s *Server) listedHeld(tenant, server, name string) bool {
 	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) {
 		return false

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/store"
@@ -142,5 +143,78 @@ func TestTheCaseReadsAreRenamedForKIFF(t *testing.T) {
 	c := p.Operations[3].Case
 	if p.Operations[3].Tool != "refund_7a8b" || c == nil || c.AccountRead.Tool != "acct_1a2b" || c.ChargeRead.Tool != "charge_3c4d" || c.RefundsRead.Tool != "refunds_5e6f" {
 		t.Fatalf("renamed: %s", raw)
+	}
+}
+
+// refusingSink answers "try again" until it's told to take events.
+type refusingSink struct {
+	recordingSink
+	takes bool
+	tries int
+}
+
+func (r *refusingSink) DeliverEvent(ctx context.Context, e door.AppEvent) (door.Result, error) {
+	r.mu.Lock()
+	r.tries++
+	takes := r.takes
+	r.mu.Unlock()
+	if !takes {
+		return door.Result{Retry: true, Status: 503}, nil
+	}
+	return r.recordingSink.DeliverEvent(ctx, e)
+}
+
+// A refund's state handed to KIFF isn't given up after a day, as another
+// event is: KIFF follows the refund only by it, so it's still tried, with
+// the growing waits, and handed over once KIFF takes events again.
+func TestAKIFFRefundEventOutlivesADay(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	g := connectConnectorWith(t, e, f, completesProfile())
+	ctx := context.Background()
+	g.Request.Profile, g.Connected, g.ConnectedProfile = json.RawMessage(refundCaseProfile), nil, nil
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC()
+	now := start
+	e.s.Now = func() time.Time { return now }
+	defer func() { e.s.Now = nil }()
+	kiff := &refusingSink{}
+	e.s.EventSink, e.s.KIFFEventSink = &recordingSink{}, kiff
+	route := triggerRecord{Tenant: tenant, Grant: g.ID, Provider: "composio", Account: g.Account, ID: "trigger_refunds",
+		Definition: f.definitionOf("PAYMENTS_DEMO_REFUND_UPDATED"), Active: true, AppEvent: true}
+	if err := putDoc(ctx, e.kv, store.Item{PK: triggerPK(route.Provider, route.ID), SK: "-", Ver: 1}, route, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	refund := eventOf("PAYMENTS_DEMO_REFUND_UPDATED", map[string]any{"refund": map[string]any{"id": "re_1", "amount": 2000, "status": "failed",
+		"charge": "ch_1", "metadata": map[string]any{"kiff_op": "tc-1"}}})
+	ev, ok := kiffEvent(g, route, refund)
+	if !ok {
+		t.Fatal("not KIFF's event")
+	}
+	b, _ := json.Marshal(ev)
+	if _, err := e.s.enqueueDoor(ctx, g, route.Provider, route.ID, ev.ID, kindKIFFEvent, b); err != nil {
+		t.Fatal(err)
+	}
+	if kiff.tries != 1 {
+		t.Fatalf("tries: %d, want 1", kiff.tries)
+	}
+	now = start.Add(eventRetryFor + time.Hour)
+	if _, err := e.s.deliverEvents(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var d eventDelivery
+	if _, err := getDoc(ctx, e.kv, deliveryPK, ev.ID, &d); err != nil || d.State == "expired" || d.Sealed == nil || kiff.tries != 2 {
+		t.Fatalf("KIFF's refund event after a day: %+v %v (tries %d)", d, err, kiff.tries)
+	}
+	kiff.mu.Lock()
+	kiff.takes = true
+	kiff.mu.Unlock()
+	now = now.Add(eventRetryMost + time.Minute)
+	if _, err := e.s.deliverEvents(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if kiff.count() != 1 || kiff.got[0].ID != ev.ID {
+		t.Fatalf("KIFF's refund event wasn't handed over once KIFF took events: %+v", kiff.got)
 	}
 }
