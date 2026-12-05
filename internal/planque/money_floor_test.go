@@ -73,6 +73,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"an operation under a dependent schema", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"mode":{"type":"string"}},"dependentSchemas":{"mode":{"properties":{"action":{"type":"string"}}}}}`), broad, broad, broad, broad},
 		{"property names a field depends on", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"dependencies":{"query":["limit"]}}`), unreviewed, unreviewed, "", unreviewed},
 		{"a method and a path in camelCase", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"httpMethod":{"type":"string"},"apiPath":{"type":"string"}}}`), broad, broad, broad, broad},
+		{"an operation under additionalItems", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","additionalItems":{"properties":{"action":{"type":"string"}}}}}}`), broad, broad, broad, broad},
 		{"a dynamic reference", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"input":{"$dynamicRef":"#node"}}}`), broad, broad, broad, broad},
 		{"no schema", vendor, ToolRequest{Tool: "call"}, nil, broad, broad, broad, broad},
 		{"a schema planque can't read", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"properties":[]}`), broad, broad, broad, broad},

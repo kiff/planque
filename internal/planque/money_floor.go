@@ -269,7 +269,7 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 	// dependentSchemas, dependencies), to some items (contains), to what
 	// the rest leaves (unevaluated…), or the other way round (not): a name
 	// under one is open whatever is fixed.
-	for _, k := range []string{"if", "then", "else", "not", "contains", "unevaluatedProperties", "unevaluatedItems", "propertyNames"} {
+	for _, k := range []string{"if", "then", "else", "not", "contains", "unevaluatedProperties", "unevaluatedItems", "additionalItems", "propertyNames"} {
 		if child, ok := node[k]; ok {
 			sc.walk(child, path, true, depth+1)
 		}
