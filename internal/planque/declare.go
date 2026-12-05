@@ -23,8 +23,21 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
-		ResourceArg: t.ResourceArg, UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: t.Tool,
+		ResourceArg: t.ResourceArg, UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t)}
+}
+
+// vendorToolOf is t's own name at its vendor, as KIFF classes it (K4): a
+// managed app's tool by its provider's name (OUTLOOK_QUERY_EMAILS), never
+// the alias planque keeps it under (connector_…), which no class rule or
+// table knows, so every such tool was classed unknown and closed; any other
+// tool by its name at the vendor's server. The name KIFF calls (Name, Tool)
+// doesn't change.
+func vendorToolOf(t GrantedTool) string {
+	if t.Connector != nil && t.Connector.Slug != "" {
+		return t.Connector.Slug
+	}
+	return t.Tool
 }
 
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):

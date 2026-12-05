@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/connector"
 )
 
 // KIFF classes each call by the tool's app and its own name (K4), so a tool's
@@ -71,5 +73,27 @@ func TestARegistrationWithNoAppOrHintSendsNeither(t *testing.T) {
 	}
 	if s := string(b); strings.Contains(s, `"app"`) || strings.Contains(s, `"destructive_hint"`) {
 		t.Fatalf("sent a field KIFF's gateway may not know yet: %s", s)
+	}
+}
+
+// A managed app's tool is registered with KIFF by its provider's name as the
+// vendor's tool, the name KIFF's classes read (OUTLOOK_QUERY_EMAILS), never
+// planque's alias for it; the name KIFF calls doesn't change. Any other tool
+// keeps its name at the vendor's server.
+func TestAManagedAppsToolNamesItsProvidersToolToKIFF(t *testing.T) {
+	g := &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "OUTLOOK"}}, Audience: "https://relay.example/g1"}
+	def := connector.Tool{Toolkit: "outlook", Slug: "OUTLOOK_QUERY_EMAILS"}
+	gt := GrantedTool{ToolRequest: ToolRequest{Tool: def.Alias(), Name: "OUTLOOK_QUERY_EMAILS"}, Connector: &def}
+	conn := kiffConnection(g, gt, "cred", "outlook")
+	if conn.VendorTool != "OUTLOOK_QUERY_EMAILS" {
+		t.Errorf("vendor tool %q, want the provider's OUTLOOK_QUERY_EMAILS", conn.VendorTool)
+	}
+	if conn.Name != "OUTLOOK_QUERY_EMAILS" || conn.Tool != "OUTLOOK_QUERY_EMAILS" {
+		t.Errorf("the name KIFF calls changed: name %q, tool %q", conn.Name, conn.Tool)
+	}
+	other := kiffConnection(&Grant{Request: Request{Server: qontoServer}, Audience: "https://relay.example/g2"},
+		GrantedTool{ToolRequest: ToolRequest{Tool: "list_clients", Name: "list_clients"}}, "cred", "qonto")
+	if other.VendorTool != "list_clients" {
+		t.Errorf("a vendor server's tool: vendor tool %q, want list_clients", other.VendorTool)
 	}
 }
