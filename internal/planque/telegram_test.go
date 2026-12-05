@@ -291,6 +291,10 @@ func TestATelegramBotEndToEnd(t *testing.T) {
 	if txt, isErr := resultText(t, res.Result); !isErr || !strings.Contains(txt, "Nothing was sent") {
 		t.Fatalf("username as chat: %s", txt)
 	}
+	// It carries a code, as the relay's other refusals do: the caller's to correct.
+	if by, code, sent := refusedBy(t, res.Result); by != "connection" || code != CodeArgumentsRefused || sent {
+		t.Fatalf("username as chat, its structured content: %s", res.Result)
+	}
 	if after, _ := f.seen(); len(after) != len(before) {
 		t.Fatal("sent to a username")
 	}

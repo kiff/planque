@@ -186,7 +186,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		return OpNotSent, browserRefusal(code, why, false)
 	}
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	// The grant's run, when its calls follow one another (chrome_run.go): one
 	// tab and one group for the taf's turn.

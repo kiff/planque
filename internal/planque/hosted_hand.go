@@ -72,7 +72,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 		}
 	}()
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	page, err := sess.Open(ctx, a.URL)
 	if err != nil {

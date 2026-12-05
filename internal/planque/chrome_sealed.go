@@ -291,7 +291,7 @@ func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, 
 	}
 	defer func() { _, _ = sess.Close(ctx) }()
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	cp, err := sess.stepPage(ctx, chromeStep{Op: "open", URL: a.URL})
 	if err != nil {
@@ -417,7 +417,7 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 	sess.n, sess.readID, sess.sent = sealedFillStep-1, r.ReadID, true
 	defer func() { _, _ = sess.Close(ctx) }()
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	act, _ := json.Marshal(chromeAct{Kind: "fill", Ref: r.FieldRef, Sealed: r.Sealed})
 	cp, err := sess.stepPage(ctx, chromeStep{Op: "act", ReadID: r.ReadID, Act: act, Release: release})

@@ -1035,7 +1035,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	defer s.endSession(ctx, g, sess, from)
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	opened := time.Now()
 	page, err := sess.Open(ctx, a.URL)
@@ -1551,7 +1551,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	defer s.endSession(ctx, g, sess, from)
 	if !p.Live(s.now()) {
-		return OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true)
+		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
 	page, err := sess.Open(ctx, a.URL)
 	if err != nil {

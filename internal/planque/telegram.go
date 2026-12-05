@@ -447,7 +447,7 @@ func splitTelegram(text string) []string {
 func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, token string, args map[string]any) (string, any) {
 	snap, err := s.loadSnapshot(ctx, g.Tenant, g.ID)
 	if err != nil {
-		return OpNotSent, toolResult("Not sent: planque couldn't read this connection's API description.", true)
+		return OpNotSent, refusal(CodeDefinitionUnread, "Not sent: planque couldn't read this connection's API description.")
 	}
 	var op *openapi.Operation
 	for i := range snap.Operations {
@@ -456,16 +456,20 @@ func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, t
 		}
 	}
 	if op == nil || op.Name != "send_message" {
-		return OpNotSent, toolResult("Not sent: the Telegram connection has no operation "+tool.Tool+".", true)
+		return OpNotSent, refusal(CodeDefinitionInvalid, "Not sent: the Telegram connection has no operation "+tool.Tool+".")
 	}
 	// The description's own check of the arguments, before anything goes.
 	if _, _, _, err := op.Request(s.telegramAPIBase(), args); err != nil {
-		return OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true)
+		code := CodeArgumentsRefused
+		if errors.Is(err, openapi.ErrServer) {
+			code = CodeDefinitionInvalid // the API's server, never the call's arguments
+		}
+		return OpNotSent, refusal(code, "Refused by planque: "+err.Error()+". Nothing was sent.")
 	}
 	chat := fmt.Sprint(args["chat_id"])
 	text, _ := args["text"].(string)
 	if _, err := strconv.ParseInt(chat, 10, 64); err != nil || strings.TrimSpace(text) == "" {
-		return OpNotSent, toolResult("Refused by planque: chat_id is a chat's numeric id and text isn't empty. Nothing was sent.", true)
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: chat_id is a chat's numeric id and text isn't empty. Nothing was sent.")
 	}
 	parts := splitTelegram(text)
 	var sent []string

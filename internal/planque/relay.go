@@ -427,7 +427,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeBadArguments, "Refused by planque: the arguments are not a JSON object. Nothing was sent."))
 		}
 		if !p.Live(s.now()) {
-			return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true))
+			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
 		state, res := s.callAPI(ctx, g, tool, access, callArgs)
 		return s.completed(ctx, g, name, claim, op, state, res)
@@ -436,7 +436,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	for attempt := 0; ; attempt++ {
 		// The permit must still be live when the call leaves (D5).
 		if !p.Live(s.now()) {
-			return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: the permit expired before the call could be sent.", true))
+			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
 		res, err = s.callServed(ctx, g.Tenant, g.Request.Server, access, tool.Tool, vendorArgs)
 		if !errors.Is(err, mcp.ErrUnauthorized) || attempt > 0 {
