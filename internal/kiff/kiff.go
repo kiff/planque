@@ -432,6 +432,31 @@ func (c *Client) HaltOf(ctx context.Context, key, agent string) (Halt, error) {
 	return h, nil
 }
 
+// DeletionState is how KIFF has an account deleted from its dashboard: its
+// state (active, deleted_pending or erasing), how it was deleted ("app" for
+// the phone's own deletion, never this path's), and when its grace window
+// ends.
+type DeletionState struct {
+	State      string     `json:"state"`
+	DeletedVia string     `json:"deleted_via,omitempty"`
+	WindowEnds *time.Time `json:"window_ends,omitempty"`
+}
+
+// DeletionStateOf reads tenant's deletion state back from KIFF, with KIFF's
+// own signed step as the bearer (GET /v1/deletion-steps/{tenant}): KIFF
+// answers only for the step's own account, while the step is live.
+func (c *Client) DeletionStateOf(ctx context.Context, tenant, step string) (DeletionState, error) {
+	var d DeletionState
+	status, err := c.do(ctx, http.MethodGet, c.API+"/v1/deletion-steps/"+url.PathEscape(tenant), step, nil, &d)
+	if err != nil {
+		return DeletionState{}, err
+	}
+	if status != http.StatusOK || d.State == "" {
+		return DeletionState{}, fmt.Errorf("KIFF answered %d about the account's deletion", status)
+	}
+	return d, nil
+}
+
 // Answered is KIFF's answer to a call it didn't take: its status and its words.
 type Answered struct {
 	Status int

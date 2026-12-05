@@ -175,6 +175,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeErr(w, http.StatusConflict, "the owner's phone is not enrolled with planque for this account yet")
 		return
 	}
+	if s.refuseHalted(w, r, tenant) {
+		return
+	}
 	body, err := readBody(r)
 	if err != nil {
 		s.fail(w, r, err)
@@ -2708,6 +2711,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	lang, l := speech(r, g)
 	renew := g.renewing()
+	if halted, err := s.deletionHalted(r.Context(), g.Tenant); halted || err != nil {
+		s.callbackRefused(r, g.ID, "account_deleted")
+		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
+		return
+	}
 	if g.Status != StatusApproved && !renew {
 		s.callbackRefused(r, g.ID, "not_approved")
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
@@ -3703,7 +3711,7 @@ func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
 	}
 	var out []string
 	for _, o := range all {
-		if sharesSignIn(g, o) {
+		if sharesSignIn(g, o) && !haltedForDeletion(o) {
 			out = append(out, o.ID)
 		}
 	}
