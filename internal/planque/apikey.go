@@ -910,18 +910,22 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		return OpNotSent, toolResult("Not sent: the API description has no operation "+tool.Tool+".", true)
 	}
 	if why := pickedRefusal(g, args); why != "" {
-		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
+		return OpNotSent, refusal(CodeNotPicked, "Refused by planque: "+why+". Nothing was sent.")
 	}
-	if why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
-		return OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true)
+	if code, why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
+		return OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
 	if err != nil {
-		return OpNotSent, toolResult("Refused by planque: "+err.Error()+". Nothing was sent.", true)
+		code := CodeArgumentsRefused
+		if errors.Is(err, openapi.ErrServer) {
+			code = CodeDefinitionInvalid // the grant's server, never the call's arguments
+		}
+		return OpNotSent, refusal(code, "Refused by planque: "+err.Error()+". Nothing was sent.")
 	}
 	host := hostOf(g.Request.API.Base)
 	if hostOf(target) != host {
-		return OpNotSent, toolResult("Refused by planque: the call would leave "+host+". Nothing was sent.", true)
+		return OpNotSent, refusal(CodeDefinitionInvalid, "Refused by planque: the call would leave "+host+". Nothing was sent.")
 	}
 	ctx, err = s.withSecretHeader(ctx, g)
 	if err != nil {
@@ -964,11 +968,13 @@ func answerText(a rest.Answer) string {
 }
 
 // checkOneOf says why a call's argument isn't one its one_of read allows,
-// or "": for each such argument, planque calls the read (with no arguments,
-// the grant's key, on the grant's host) and looks for the value at its path.
-// A read that fails, or answers anything but a 2xx JSON object, refuses the
-// call: planque never sends a value it couldn't check.
-func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapshot, tool GrantedTool, key string, args map[string]any) string {
+// with its code, or "": for each such argument, planque calls the read (with
+// no arguments, the grant's key, on the grant's host) and looks for the value
+// at its path. A value the read doesn't list is arguments_refused. A read
+// that can't be made, fails, or answers anything but a 2xx JSON object is
+// values_unchecked: the value may be right, and planque never sends one it
+// couldn't check.
+func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapshot, tool GrantedTool, key string, args map[string]any) (string, string) {
 	for _, name := range slices.Sorted(maps.Keys(tool.Arguments)) {
 		a := tool.Arguments[name]
 		if a.OneOf == nil {
@@ -981,23 +987,23 @@ func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapsho
 		}
 		i := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == a.OneOf.Tool })
 		if i < 0 || !snap.Operations[i].ReadOnly {
-			return "argument " + name + " can't be checked: the API description has no read " + a.OneOf.Tool
+			return CodeValuesUnchecked, "argument " + name + " can't be checked: the API description has no read " + a.OneOf.Tool
 		}
 		method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, nil)
 		if err != nil || hostOf(target) != hostOf(g.Request.API.Base) {
-			return "argument " + name + " can't be checked against " + a.OneOf.Tool
+			return CodeValuesUnchecked, "argument " + name + " can't be checked against " + a.OneOf.Tool
 		}
 		ans, err := s.REST.CallAs(ctx, method, target, snap.Operations[i].ContentType(), body, g.Request.API.Auth, key, g.Request.API.VersionPin)
 		var read any
 		if err != nil || ans.Status < 200 || ans.Status >= 300 || ans.Cut || json.Unmarshal(ans.Body, &read) != nil {
-			return "argument " + name + " can't be checked: " + a.OneOf.Tool + " couldn't be read"
+			return CodeValuesUnchecked, "argument " + name + " can't be checked: " + a.OneOf.Tool + " couldn't be read"
 		}
 		want, _ := pathParts(a.OneOf.Path)
 		if !slices.ContainsFunc(valuesAt(read, want), func(x string) bool { return sameValue(v[0], x) }) {
-			return "argument " + name + " isn't one the account's " + a.OneOf.Tool + " lists"
+			return CodeArgumentsRefused, "argument " + name + " isn't one the account's " + a.OneOf.Tool + " lists"
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // keyRefusal is a description's refusal of the request's key, with planque's

@@ -999,13 +999,17 @@ func list(v any) []any {
 // ErrArguments is a call whose arguments don't fill its operation.
 var ErrArguments = errors.New("the arguments don't fit the operation")
 
+// ErrServer is a grant whose server isn't a URL to call: its definition,
+// never the call's arguments.
+var ErrServer = errors.New("the grant's server isn't a URL")
+
 // Request is the HTTP request a call makes: base is the grant's server URL,
 // args the call's arguments. The key isn't in it: the relay adds it.
 func (op Operation) Request(base string, args map[string]any) (method, target string, body []byte, err error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	// Which schemes may be reached is the caller's to check (planque's rest client: https only).
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", "", nil, fmt.Errorf("%w: the grant's server isn't a URL", ErrArguments)
+		return "", "", nil, ErrServer
 	}
 	rest := map[string]any{}
 	for k, v := range args {
