@@ -1,0 +1,249 @@
+import copy
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+import weekly
+from weekly import Refused
+
+HOST = "1.dkr.ecr.eu-west-1.amazonaws.com"
+OLD = HOST + "/planque-browser@sha256:" + "a" * 64
+NEW = HOST + "/planque-browser@sha256:" + "b" * 64
+ARN = "arn:aws:ecs:eu-west-1:1:task-definition/planque-browser:8"
+NEW_ARN = "arn:aws:ecs:eu-west-1:1:task-definition/planque-browser:9"
+DIGEST = "sha256:" + "b" * 64
+
+
+def taskdef(**over):
+    td = {
+        "taskDefinitionArn": ARN, "revision": 8, "status": "ACTIVE", "family": "planque-browser",
+        "executionRoleArn": "arn:aws:iam::1:role/planque-browser-exec", "networkMode": "awsvpc",
+        "requiresCompatibilities": ["FARGATE"], "cpu": "1024", "memory": "2048",
+        "runtimePlatform": {"cpuArchitecture": "ARM64", "operatingSystemFamily": "LINUX"},
+        "containerDefinitions": [{"name": "worker", "image": OLD, "essential": True,
+                                  "environment": [{"name": "PLANQUE_WORKER_KEY_SHA256", "value": "f" * 64}],
+                                  "secrets": [{"name": "PLANQUE_AGENT_KEYS", "valueFrom": "arn:aws:secretsmanager:x:keys::"}]}],
+        "volumes": [], "placementConstraints": [], "compatibilities": ["EC2", "FARGATE"],
+        "requiresAttributes": [{"name": "ecs.capability.execution-role-awslogs"}],
+        "registeredAt": "2026-11-30T03:40:00Z", "registeredBy": "arn:aws:iam::1:user/someone",
+    }
+    td.update(over)
+    return {"taskDefinition": td}
+
+
+def services(primary=NEW_ARN, deployments=None, desired=1, running=1, rollout="COMPLETED", status="ACTIVE"):
+    if deployments is None:
+        deployments = [{"status": "PRIMARY", "taskDefinition": primary, "desiredCount": desired, "runningCount": running,
+                        "rolloutState": rollout}]
+    return {"services": [{"serviceName": "worker", "status": status, "desiredCount": desired, "taskDefinition": primary,
+                          "deployments": deployments}]}
+
+
+def task(arn=NEW_ARN, digest=DIGEST, health="HEALTHY", status="RUNNING"):
+    return {"taskDefinitionArn": arn, "lastStatus": status, "healthStatus": health,
+            "containers": [{"name": "worker", "imageDigest": digest}]}
+
+
+class Build(unittest.TestCase):
+    def test_states(self):
+        self.assertEqual(weekly.build({"builds": [{"buildStatus": "IN_PROGRESS"}]}), "running")
+        self.assertEqual(weekly.build({"builds": [{"buildStatus": "SUCCEEDED"}]}), "succeeded")
+        for s in ("FAILED", "FAULT", "STOPPED", "TIMED_OUT"):
+            with self.assertRaisesRegex(Refused, s):
+                weekly.build({"builds": [{"buildStatus": s}]})
+        with self.assertRaises(Refused):
+            weekly.build({"builds": []})
+
+
+class Scan(unittest.TestCase):
+    def findings(self, status, counts=None):
+        d = {"imageScanStatus": {"status": status}}
+        if counts is not None:
+            d["imageScanFindings"] = {"findingSeverityCounts": counts}
+        return d
+
+    def test_wait_until_it_ends(self):
+        self.assertEqual(weekly.scan({}), "wait")
+        self.assertEqual(weekly.scan(self.findings("IN_PROGRESS")), "wait")
+        self.assertEqual(weekly.scan(self.findings("PENDING")), "wait")
+
+    def test_clean_without_critical(self):
+        self.assertEqual(weekly.scan(self.findings("COMPLETE")), "clean")
+        self.assertEqual(weekly.scan(self.findings("COMPLETE", {})), "clean")
+        self.assertEqual(weekly.scan(self.findings("COMPLETE", {"HIGH": 3, "MEDIUM": 12, "CRITICAL": 0})), "clean")
+        self.assertEqual(weekly.scan(self.findings("ACTIVE", {"HIGH": 1})), "clean")
+
+    def test_critical_refused(self):
+        with self.assertRaisesRegex(Refused, "1 critical finding:"):
+            weekly.scan(self.findings("COMPLETE", {"CRITICAL": 1, "HIGH": 2}))
+        with self.assertRaisesRegex(Refused, "2 critical findings"):
+            weekly.scan(self.findings("ACTIVE", {"CRITICAL": 2}))
+
+    def test_no_verdict_refused(self):
+        for s in ("FAILED", "UNSUPPORTED_IMAGE", "FINDINGS_UNAVAILABLE", "SCAN_ELIGIBILITY_EXPIRED"):
+            with self.assertRaisesRegex(Refused, "no verdict"):
+                weekly.scan(self.findings(s))
+
+
+class TaskDef(unittest.TestCase):
+    def test_only_the_image_changes(self):
+        before = taskdef()
+        out = weekly.taskdef(copy.deepcopy(before), NEW)
+        self.assertEqual(out["containerDefinitions"][0]["image"], NEW)
+        want = copy.deepcopy(before["taskDefinition"]["containerDefinitions"][0])
+        want["image"] = NEW
+        self.assertEqual(out["containerDefinitions"], [want])
+        for k in ("family", "executionRoleArn", "networkMode", "requiresCompatibilities", "cpu", "memory", "runtimePlatform"):
+            self.assertEqual(out[k], before["taskDefinition"][k])
+        # AWS's own record isn't sent back; empty lists aren't either.
+        for k in ("taskDefinitionArn", "revision", "status", "compatibilities", "requiresAttributes", "registeredAt",
+                  "registeredBy", "volumes", "placementConstraints"):
+            self.assertNotIn(k, out)
+        self.assertEqual(set(out) - set(weekly.REGISTER_KEYS), set())
+
+    def test_a_tagged_image_rolls_too(self):
+        out = weekly.taskdef(taskdef(containerDefinitions=[{"name": "worker", "image": HOST + "/planque-browser:abc-202648"}]), NEW)
+        self.assertEqual(out["containerDefinitions"][0]["image"], NEW)
+
+    def test_refusals(self):
+        cases = {
+            "family": taskdef(family="other"),
+            "task role": taskdef(taskRoleArn="arn:aws:iam::1:role/x"),
+            "execution role": taskdef(executionRoleArn="arn:aws:iam::1:role/other-exec"),
+            "one container": taskdef(containerDefinitions=[{"name": "worker", "image": OLD}, {"name": "side", "image": OLD}]),
+            "from elsewhere": taskdef(containerDefinitions=[{"name": "worker", "image": "2.dkr.ecr.eu-west-1.amazonaws.com/planque-browser@sha256:" + "a" * 64}]),
+        }
+        for why, d in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(Refused, why):
+                weekly.taskdef(d, NEW)
+        with self.assertRaisesRegex(Refused, "by its digest"):
+            weekly.taskdef(taskdef(), HOST + "/planque-browser:latest")
+        with self.assertRaisesRegex(Refused, "by its digest"):
+            weekly.taskdef(taskdef(), HOST + "/planque-pay-task@" + DIGEST)
+        with self.assertRaisesRegex(Refused, "elsewhere"):
+            weekly.taskdef(taskdef(), "2.dkr.ecr.eu-west-1.amazonaws.com/planque-browser@" + DIGEST)
+
+
+class Rolled(unittest.TestCase):
+    def test_done_once_alone_and_running(self):
+        self.assertEqual(weekly.rolled(services(), NEW_ARN), "done")
+
+    def test_wait(self):
+        self.assertEqual(weekly.rolled(services(running=0, rollout="IN_PROGRESS"), NEW_ARN), "wait")
+        two = [{"status": "PRIMARY", "taskDefinition": NEW_ARN, "desiredCount": 1, "runningCount": 1, "rolloutState": "IN_PROGRESS"},
+               {"status": "ACTIVE", "taskDefinition": ARN, "desiredCount": 1, "runningCount": 1}]
+        self.assertEqual(weekly.rolled(services(deployments=two), NEW_ARN), "wait")
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(Refused, "someone else"):
+            weekly.rolled(services(primary=ARN), NEW_ARN)
+        with self.assertRaisesRegex(Refused, "rollout failed"):
+            weekly.rolled(services(rollout="FAILED"), NEW_ARN)
+        with self.assertRaisesRegex(Refused, "no active"):
+            weekly.rolled(services(status="DRAINING"), NEW_ARN)
+        with self.assertRaisesRegex(Refused, "no active"):
+            weekly.rolled({"services": []}, NEW_ARN)
+
+
+class Tasks(unittest.TestCase):
+    def test_ok(self):
+        self.assertEqual(weekly.tasks({"tasks": [task(), task(status="STOPPED", arn=ARN)]}, NEW_ARN, DIGEST), "ok")
+
+    def test_wait_for_health(self):
+        self.assertEqual(weekly.tasks({"tasks": [task(health="UNKNOWN")]}, NEW_ARN, DIGEST), "wait")
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(Refused, "no running task"):
+            weekly.tasks({"tasks": []}, NEW_ARN, DIGEST)
+        with self.assertRaisesRegex(Refused, "new task definition"):
+            weekly.tasks({"tasks": [task(), task(arn=ARN)]}, NEW_ARN, DIGEST)
+        with self.assertRaisesRegex(Refused, "not " + DIGEST):
+            weekly.tasks({"tasks": [task(digest="sha256:" + "c" * 64)]}, NEW_ARN, DIGEST)
+        with self.assertRaisesRegex(Refused, "unhealthy"):
+            weekly.tasks({"tasks": [task(health="UNHEALTHY")]}, NEW_ARN, DIGEST)
+
+
+class Age(unittest.TestCase):
+    NOW = 1_765_000_000  # 2025-12-06T05:46:40Z
+
+    def at(self, pushed):
+        return weekly.age({"imageDetails": [{"imagePushedAt": pushed}]}, self.NOW)
+
+    def test_iso_and_epoch(self):
+        self.assertAlmostEqual(self.at(self.NOW - 3 * 86400), 3)
+        self.assertAlmostEqual(self.at("2025-12-03T05:46:40+00:00"), 3)
+        self.assertAlmostEqual(self.at("2025-12-03T06:46:40+01:00"), 3)
+        self.assertAlmostEqual(self.at("2025-12-03T05:46:40Z"), 3)
+
+    def test_image_of_the_running_tasks(self):
+        self.assertEqual(weekly.image({"tasks": [task(), task()]}), DIGEST)
+        with self.assertRaisesRegex(Refused, "one image"):
+            weekly.image({"tasks": [task(), task(digest="sha256:" + "c" * 64)]})
+        with self.assertRaisesRegex(Refused, "one image"):
+            weekly.image({"tasks": [task(digest="")]})
+
+    def run_main(self, pushed):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"imageDetails": [{"imagePushedAt": pushed}]}, f)
+        try:
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = weekly.main(["weekly.py", "age", f.name, str(self.NOW)])
+            return rc, out.getvalue().strip()
+        finally:
+            os.unlink(f.name)
+
+    def test_red_at_8_days(self):
+        self.assertEqual(self.run_main(self.NOW - 7 * 86400 - 3600), (0, "7.0"))
+        self.assertEqual(self.run_main(self.NOW - 8 * 86400), (1, "8.0"))
+        self.assertEqual(self.run_main(self.NOW - 12 * 86400), (1, "12.0"))
+
+    def test_missing_image_refused(self):
+        with self.assertRaises(Refused):
+            weekly.age({"imageDetails": []}, self.NOW)
+
+
+class RollEnvironment(unittest.TestCase):
+    """The roll runs in an environment of its own, and its role trusts that environment alone."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def environments(self):
+        """Each job of images.yml with the environment it names (None for none), read from the file's own lines."""
+        jobs, job, inside = {}, None, False
+        for line in open(os.path.join(self.HERE, "..", "..", ".github", "workflows", "images.yml")):
+            if line.rstrip() == "jobs:":
+                inside = True
+                continue
+            if not inside:
+                continue
+            if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+                job = line.strip()[:-1]
+                jobs[job] = None
+            elif job and line.startswith("    environment:"):
+                jobs[job] = line.split(":", 1)[1].strip()
+        return jobs
+
+    def test_the_role_trusts_the_worker_environment_alone(self):
+        self.assertEqual(weekly.ROLL_ENVIRONMENT, "worker")
+        for main in ("repo:kiff/planque:ref:refs/heads/main", "repo:kiff@1/planque@2:ref:refs/heads/main"):
+            self.assertEqual(weekly.roll_sub(main), main[: -len(":ref:refs/heads/main")] + ":environment:worker")
+        with self.assertRaises(Refused):
+            weekly.roll_sub("repo:kiff/planque:ref:refs/heads/other")
+        # weekly.sh takes the roll role's sub from here, and names no environment of its own.
+        script = open(os.path.join(self.HERE, "weekly.sh")).read()
+        self.assertIn('env_sub=$(py rollsub "$sub")', script)
+        self.assertNotIn(":environment:production", script)
+
+    def test_the_roll_job_alone_names_it(self):
+        jobs = self.environments()
+        self.assertEqual(set(jobs), {"build", "scan", "roll", "age"})
+        self.assertEqual(jobs["roll"], weekly.ROLL_ENVIRONMENT)
+        self.assertEqual([j for j, e in jobs.items() if e is not None], ["roll"])
+
+
+if __name__ == "__main__":
+    unittest.main()
