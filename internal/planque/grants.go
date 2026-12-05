@@ -1444,7 +1444,10 @@ type grantView struct {
 	// on, by their vendor's titles; Picking, a pick waiting to be signed.
 	Picked  []PickedFile `json:"picked,omitempty"`
 	Picking *pickingView `json:"picking,omitempty"`
-	Events  []Event      `json:"events"`
+	// SitesChange is a new site list waiting for the owner's signature, and
+	// by when; the grant's own sites stay in force meanwhile.
+	SitesChange *SitesChange `json:"sites_change,omitempty"`
+	Events      []Event      `json:"events"`
 	// AccountName and Mode are what a managed connection has shown of its
 	// vendor account: the provider's name for it, and "live", "test" or
 	// "unknown" (treated as live) until a permitted call returned an object
@@ -1572,6 +1575,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	v.BrowserRefused = slices.Clone(g.BrowserRefused)
 	if picked(g) != nil {
 		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
+	}
+	if c := s.pendingSites(g); c != nil {
+		v.SitesChange = &SitesChange{Sites: slices.Clone(c.Sites), By: c.By}
 	}
 	return v
 }
@@ -2343,13 +2349,27 @@ func (s *Server) endDraft(ctx context.Context, g *Grant, reason string) (ended b
 // so revoking can be tried again: dropping it would leave it live at the
 // vendor with no way to revoke it.
 func (s *Server) revokeNow(ctx context.Context, g *Grant) error {
+	_, err := s.revokeUnlessUsed(ctx, g)
+	return err
+}
+
+// revokeUnlessUsed is revokeNow, and says whether it kept the sign-in for
+// another grant instead of revoking it: kept is true only when nothing was
+// revoked.
+func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err error) {
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
 	if users, err := s.signInUsers(ctx, g); err != nil {
-		return fmt.Errorf("read the connections sharing its sign-in: %w", err)
+		return false, fmt.Errorf("read the connections sharing its sign-in: %w", err)
 	} else if len(users) > 0 {
-		return s.markKept(ctx, g)
+		return true, s.markKept(ctx, g)
 	}
+	return false, s.revokeUnused(ctx, g)
+}
+
+// revokeUnused revokes g's sign-in, which no other grant uses, at the vendor
+// or the connection provider, and drops its token.
+func (s *Server) revokeUnused(ctx context.Context, g *Grant) error {
 	if g.Request.Connector != nil {
 		return s.revokeConnector(ctx, g)
 	}

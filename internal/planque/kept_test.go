@@ -2,8 +2,11 @@ package planque
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/store"
 )
 
 // keptEntries are the sweep's index of kept sign-ins.
@@ -190,5 +193,135 @@ func TestTheSweepSettlesASignInTheVendorSaysNoLongerWorks(t *testing.T) {
 	}
 	if n, err := e.s.SweepKept(ctx); err != nil || n != 0 {
 		t.Fatalf("a second sweep asked again: %d, %v", n, err)
+	}
+}
+
+// grantReads counts the reads of an account's whole grant list.
+type grantReads struct {
+	store.KV
+	n int
+}
+
+func (g *grantReads) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	if pk == tenantPK(tenant) && prefix == "GRANT#" {
+		g.n++
+	}
+	return g.KV.Query(ctx, pk, prefix)
+}
+
+// Many kept sign-ins on one account cost one read of its grants per sweep,
+// not one per entry: an account with hundreds of grants and a dozen kept
+// sign-ins otherwise spends the sweep's whole time reading the same list,
+// and the entries never drain. What one entry settles, the next sees: the
+// provider is asked to revoke the account once.
+func TestManyKeptSignInsOnOneAccountReadItsGrantsOnce(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	live := connectConnector(t, e, f)
+	const kept = 15
+	for i := range kept {
+		g := *live
+		c := *live.Connector
+		g.ID, g.Status, g.Connector, g.Transport, g.Transports, g.ver = fmt.Sprintf("grt_kept_%02d", i), StatusDisconnected, &c, "", nil, 0
+		if err := e.s.saveGrant(ctx, &g); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.markKept(ctx, &g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := &grantReads{KV: e.kv}
+	e.s.KV = reads
+
+	// The live grant uses the account: every entry waits, after one read.
+	if n, err := e.s.SweepKept(ctx); err != nil || n != 0 || f.revocations != 0 {
+		t.Fatalf("sweep with a live grant on it: %d, %v, %d revocations", n, err, f.revocations)
+	}
+	if reads.n != 1 {
+		t.Fatalf("%d reads of the account's grants for %d kept sign-ins, want 1", reads.n, kept)
+	}
+	if keptEntries(t, e) != kept {
+		t.Fatalf("%d kept entries, want %d", keptEntries(t, e), kept)
+	}
+
+	// None uses it now: revoked at the provider once, every entry settled.
+	e.s.KV = e.kv
+	endWithoutRevoking(t, e, live.ID)
+	reads.n = 0
+	e.s.KV = reads
+	if n, err := e.s.SweepKept(ctx); err != nil || n != 1 {
+		t.Fatalf("sweep with no live grant on it: %d, %v", n, err)
+	}
+	if f.revocations != 1 {
+		t.Fatalf("the provider account: %d revocations, want 1", f.revocations)
+	}
+	if keptEntries(t, e) != 0 {
+		t.Fatalf("%d entries outlived the sweep", keptEntries(t, e))
+	}
+	// One for the sweep, one fresh read before the one revocation.
+	if reads.n > 2 {
+		t.Fatalf("%d reads of the account's grants, want at most 2", reads.n)
+	}
+}
+
+// grantMadeOnRead saves made, a new grant, just before the account's grant
+// list is read for the nth time: a connection made while the sweep runs.
+type grantMadeOnRead struct {
+	store.KV
+	s    *Server
+	made *Grant
+	nth  int
+	n    int
+	err  error
+}
+
+func (g *grantMadeOnRead) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	if pk == tenantPK(tenant) && prefix == "GRANT#" {
+		g.n++
+		if g.n == g.nth {
+			g.err = g.s.saveGrant(ctx, g.made)
+		}
+	}
+	return g.KV.Query(ctx, pk, prefix)
+}
+
+// A connection made on a kept sign-in after the sweep read the account keeps
+// it: the fresh read before revoking sees it, nothing is revoked, nothing is
+// recorded as revoked, and the entry stays for the next sweep.
+func TestAGrantMadeDuringTheSweepKeepsTheKeptSignIn(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	live := connectConnector(t, e, f)
+	made := *live
+	c := *live.Connector
+	made.ID, made.Connector, made.ver = "grt_made_mid_sweep", &c, 0
+	endWithoutRevoking(t, e, live.ID)
+
+	// The sweep's own read sees no live grant; the new one is saved just
+	// before the fresh read that comes before revoking.
+	wrap := &grantMadeOnRead{KV: e.kv, s: e.s, made: &made, nth: 2}
+	e.s.KV = wrap
+	n, err := e.s.SweepKept(ctx)
+	e.s.KV = e.kv
+	if wrap.err != nil {
+		t.Fatal(wrap.err)
+	}
+	if wrap.n < 2 {
+		t.Fatalf("%d reads of the account's grants: the fresh read before revoking never ran", wrap.n)
+	}
+	if err != nil || n != 0 || f.revocations != 0 {
+		t.Fatalf("sweep with a grant made on the sign-in mid-sweep: %d, %v, %d revocations", n, err, f.revocations)
+	}
+	if keptEntries(t, e) != 1 {
+		t.Fatalf("%d kept entries, want 1: the sign-in is still kept", keptEntries(t, e))
+	}
+	g, err := e.s.loadGrant(ctx, tenant, live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range g.Events {
+		if strings.Contains(ev.What, "was revoked") {
+			t.Fatalf("the record says %q, but nothing was revoked", ev.What)
+		}
 	}
 }
