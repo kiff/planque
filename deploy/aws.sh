@@ -252,9 +252,12 @@ role() {
       echo "PLANQUE_EVAL_CONNECTOR_URL needs its key: PLANQUE_EVAL_CONNECTOR_SECRET, or the one secret (PLANQUE_SECRET)" >&2
       return 1
     fi
-    local secret_reference
-    for secret_reference in "${PLANQUE_COMPOSIO_SECRET:-}" "${PLANQUE_DOOR_SECRET:-}" "${PLANQUE_KIFF_EVENT_SECRET:-}" "${PLANQUE_PICTURES_KEY:-}" "${PLANQUE_EVAL_CONNECTOR_SECRET:-}" "${PLANQUE_SECRET:-}"; do
-      [[ -z "$secret_reference" ]] && continue
+    # Every setting secret_settings names, the same list kept_settings keeps
+    # and check_secrets checks: a rerun grants what the function reads.
+    local secret_name secret_reference
+    for secret_name in $(secret_settings); do
+      secret_reference=${!secret_name:-}
+      [[ -z "$secret_reference" || "$secret_reference" == off ]] && continue
       local connector_secret
       connector_secret=$(aws secretsmanager describe-secret --secret-id "$secret_reference" --query ARN)
       [[ "$connector_secret" == arn:aws:secretsmanager:"$REGION":"$ACCOUNT":secret:* ]] || { echo "the configured connector secret could not be resolved" >&2; return 1; }
@@ -716,6 +719,15 @@ schedule() {
 # when neither is given; both "off" stops it) and the vendor's
 # FAKEVENDOR_TOKEN and FAKEVENDOR_REDIRECTS, so FAKESHOP=1 or FAKEVENDOR=1
 # alone redeploys either one as it is.
+# The settings planque reads a secret by reference from, by name: the one
+# list kept_settings keeps from the function, role grants GetSecretValue on
+# and check_secrets checks, so the three never disagree. A rerun with nothing
+# in its environment grants every one the function names; one left off here
+# would be kept as a setting and dropped from the role, as the Eval key was.
+secret_settings() {
+  echo PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY PLANQUE_EVAL_CONNECTOR_SECRET PLANQUE_ISSUING_SECRET
+}
+
 kept_settings() {
   # A function that isn't there yet keeps nothing. One that is, but whose
   # settings can't be read, stops the run before anything is written: read
@@ -732,11 +744,11 @@ kept_settings() {
   # The settings go to the parser on stdin, never as an argument: they hold
   # values (a token among them) that a process list would show.
   local exports
-  exports=$(printf '%s' "$now" | python3 -c '
+  exports=$(printf '%s' "$now" | SECRET_SETTINGS="$(secret_settings)" python3 -c '
 import json,os,shlex,sys
 now=json.loads(sys.stdin.read() or "{}") or {}
 names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN","FAKEVENDOR_REDIRECTS","FAKEVENDOR_CONNECT_KEY","FAKEVENDOR_CONNECT_CALLBACKS")}.get(sys.argv[1],
-    ("PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_SECRET"))
+    ("PLANQUE_APP_RETURN","PLANQUE_DOOR_URL","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_PICTURES_URL","PLANQUE_SIGNIN_READER_SHA256")+tuple(os.environ.get("SECRET_SETTINGS","").split()))
 kept={n: now.get(n) for n in names}
 if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
 # The shop'"'"'s secret and accounts are one setting: either given, neither is kept.
@@ -759,9 +771,9 @@ for n,v in kept.items():
 # The hourly sweep checks the same secrets while the function runs.
 check_secrets() {
   local name reference out missing=""
-  for name in PLANQUE_SECRET PLANQUE_COMPOSIO_SECRET PLANQUE_DOOR_SECRET PLANQUE_KIFF_EVENT_SECRET PLANQUE_PICTURES_KEY PLANQUE_EVAL_CONNECTOR_SECRET; do
+  for name in $(secret_settings); do
     reference=${!name:-}
-    [[ -z "$reference" ]] && continue
+    [[ -z "$reference" || "$reference" == off ]] && continue
     if ! out=$(aws secretsmanager describe-secret --secret-id "$reference" --query ARN 2>&1); then
       if [[ "$out" == *ResourceNotFoundException* ]]; then missing="$missing $name"
       else echo "$name's secret couldn't be checked; nothing was changed" >&2; exit 1; fi
