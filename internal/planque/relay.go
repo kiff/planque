@@ -58,6 +58,9 @@ const (
 	CodeValuesUnchecked   = "values_unchecked"       // an argument's allowed values couldn't be read from the account, so it wasn't checked
 	CodeNotPicked         = "not_picked"             // the file isn't one the owner picked for this connection, or none is picked yet
 	CodeOperationReused   = "operation_reused"       // the operation's id was already used for other arguments
+	CodeAccountUnclear    = "account_unclear"        // the call acts in one account, and the connection doesn't cover exactly one; the owner signs in again
+	CodeDraftOnly         = "draft_only"             // the call would do more than a draft (finalize, send, report); that stays the owner's, in the app
+	CodeDraftUnkept       = "draft_unkept"           // the vendor's schema leaves planque no way to keep the call a draft; nothing is sent until it's reviewed
 	CodeRecordUnavailable = "record_unavailable"     // the operation's record couldn't be read or written
 	CodeProfileNotApplied = "profile_not_applied"    // KIFF hasn't applied the owner-approved profile
 	CodeDefinitionInvalid = "definition_invalid"     // the action names a field its operation doesn't take
@@ -376,15 +379,15 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	// A call that acts in one account goes only to the connection's own,
 	// whatever the grant pinned (callAccount).
-	held, why := callAccount(g, tool.Tool, vendorArgs)
+	held, code, why := callAccount(g, tool.Tool, vendorArgs)
 	if why != "" {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true))
+		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	vendorArgs = held
 	// A Qonto client invoice is created as a draft only (qonto_tools.go).
 	var pinned map[string]any
-	if vendorArgs, pinned, why = qontoDraftOnly(g.Request.Server, tool, vendorArgs, g.Country); why != "" {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Refused by planque: "+why+". Nothing was sent.", true))
+	if vendorArgs, pinned, code, why = qontoDraftOnly(g.Request.Server, tool, vendorArgs, g.Country); why != "" {
+		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	// What planque set on the arguments after the permit, kept with the
 	// operation, so its record says what was sent (a draft).
