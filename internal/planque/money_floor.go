@@ -116,8 +116,10 @@ var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "u
 //     a method and a path, and not every one of them is fixed. Every
 //     property is read, at any depth and in every allOf, oneOf and anyOf
 //     branch, and a name counts whole or as its last part
-//     (stripe_api_operation_id is an operation). One under an array or a
-//     map's values can't be fixed, so it's open.
+//     (stripe_api_operation_id is an operation, httpMethod a method). One
+//     under an array, a map's values, or a schema that applies only
+//     sometimes (if, then, else, not, dependentSchemas…) can't be fixed,
+//     so it's open.
 //
 // A schema planque doesn't have, can't read, or that refers elsewhere
 // ($ref) is open: planque can't say what the tool calls. A list of names
@@ -160,14 +162,13 @@ type shapeScan struct {
 	openMethod, openPath           bool
 }
 
-// shaped says name is one of set, whole or as its last part.
+// shaped says name is one of set, whole or as its last part, with or
+// without a separator: http_method, http-method and httpMethod all end in
+// method. It only ever finds more.
 func shaped(set map[string]bool, name string) bool {
 	key := strings.ToLower(name)
-	if set[key] {
-		return true
-	}
 	for w := range set {
-		if strings.HasSuffix(key, "_"+w) || strings.HasSuffix(key, "-"+w) {
+		if strings.HasSuffix(key, w) {
 			return true
 		}
 	}
@@ -206,9 +207,11 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 		sc.unreadable = true
 		return
 	}
-	if _, ok := node["$ref"]; ok {
-		sc.unreadable = true
-		return
+	for _, k := range []string{"$ref", "$dynamicRef", "$recursiveRef"} {
+		if _, ok := node[k]; ok {
+			sc.unreadable = true
+			return
+		}
 	}
 	if props, ok := node["properties"]; ok {
 		var m map[string]json.RawMessage
@@ -257,13 +260,30 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 			sc.walk(child, path, true, depth+1)
 		}
 	}
-	if pp, ok := node["patternProperties"]; ok {
+	// A schema under these applies only sometimes (if, then, else,
+	// dependentSchemas, dependencies), to some items (contains), to what
+	// the rest leaves (unevaluated…), or the other way round (not): a name
+	// under one is open whatever is fixed.
+	for _, k := range []string{"if", "then", "else", "not", "contains", "unevaluatedProperties", "unevaluatedItems", "propertyNames"} {
+		if child, ok := node[k]; ok {
+			sc.walk(child, path, true, depth+1)
+		}
+	}
+	for _, k := range []string{"patternProperties", "dependentSchemas", "dependencies"} {
+		pp, ok := node[k]
+		if !ok {
+			continue
+		}
 		var m map[string]json.RawMessage
 		if json.Unmarshal(pp, &m) != nil {
 			sc.unreadable = true
 			return
 		}
 		for _, child := range m {
+			var names []string
+			if k == "dependencies" && json.Unmarshal(child, &names) == nil {
+				continue // a list of property names, not a schema
+			}
 			sc.walk(child, path, true, depth+1)
 		}
 	}

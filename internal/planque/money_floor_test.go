@@ -69,6 +69,11 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"an operation in a oneOf branch", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","oneOf":[{"properties":{"query":{"type":"string"}}},{"properties":{"action":{"type":"string"}}}]}`), broad, broad, broad, broad},
 		{"an operation in a list's items", vendor, ToolRequest{Tool: "batch", Fixed: fix("steps.operation", `"list"`)}, json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","items":{"type":"object","properties":{"operation":{"type":"string"}}}}}}`), broad, broad, broad, broad},
 		{"a schema that refers elsewhere", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"input":{"$ref":"#/definitions/Input"}}}`), broad, broad, broad, broad},
+		{"an operation under then", vendor, ToolRequest{Tool: "call", Fixed: fix("operation", `"list"`)}, json.RawMessage(`{"type":"object","if":{"properties":{"mode":{"const":"raw"}}},"then":{"properties":{"operation":{"type":"string"}}}}`), broad, broad, broad, broad},
+		{"an operation under a dependent schema", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"mode":{"type":"string"}},"dependentSchemas":{"mode":{"properties":{"action":{"type":"string"}}}}}`), broad, broad, broad, broad},
+		{"property names a field depends on", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"dependencies":{"query":["limit"]}}`), unreviewed, unreviewed, "", unreviewed},
+		{"a method and a path in camelCase", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"httpMethod":{"type":"string"},"apiPath":{"type":"string"}}}`), broad, broad, broad, broad},
+		{"a dynamic reference", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"input":{"$dynamicRef":"#node"}}}`), broad, broad, broad, broad},
 		{"no schema", vendor, ToolRequest{Tool: "call"}, nil, broad, broad, broad, broad},
 		{"a schema planque can't read", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"properties":[]}`), broad, broad, broad, broad},
 		// The name lists only ever hold more; they're never the control. A tool whose operation
