@@ -2326,13 +2326,27 @@ func (s *Server) endDraft(ctx context.Context, g *Grant, reason string) (ended b
 // so revoking can be tried again: dropping it would leave it live at the
 // vendor with no way to revoke it.
 func (s *Server) revokeNow(ctx context.Context, g *Grant) error {
+	_, err := s.revokeUnlessUsed(ctx, g)
+	return err
+}
+
+// revokeUnlessUsed is revokeNow, and says whether it kept the sign-in for
+// another grant instead of revoking it: kept is true only when nothing was
+// revoked.
+func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err error) {
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
 	if users, err := s.signInUsers(ctx, g); err != nil {
-		return fmt.Errorf("read the connections sharing its sign-in: %w", err)
+		return false, fmt.Errorf("read the connections sharing its sign-in: %w", err)
 	} else if len(users) > 0 {
-		return s.markKept(ctx, g)
+		return true, s.markKept(ctx, g)
 	}
+	return false, s.revokeUnused(ctx, g)
+}
+
+// revokeUnused revokes g's sign-in, which no other grant uses, at the vendor
+// or the connection provider, and drops its token.
+func (s *Server) revokeUnused(ctx context.Context, g *Grant) error {
 	if g.Request.Connector != nil {
 		return s.revokeConnector(ctx, g)
 	}
