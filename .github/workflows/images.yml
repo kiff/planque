@@ -2,17 +2,29 @@ name: images
 # Each week, the browser worker's and the pay task's images built again from main on AWS (deploy/planque-images/
 # aws.sh), so Debian's Chromium security releases land without a code change. It builds and pushes; the press deploys
 # by digest. A push that changes either part builds them too (ci.yml, images). Off until PLANQUE_IMAGES=on.
+#
+# Then the browser worker's update (deploy/planque-images/weekly.sh), on once PLANQUE_WORKER_WEEKLY=on: the week's build
+# waited for, the browser image checked and its scan read (scan), and, only when the scan has no critical finding, the
+# worker rolled onto it by digest in the `worker` environment, whose approval is the owner's (roll). That environment is
+# the roll's alone: its role trusts that environment's token and no other, so no other job can take it, and the roll
+# can take no other job's role. The roll reads
+# back browser_commit on planque's /healthz and the digest every task runs, and goes back to the task it ran when either
+# fails. Each day, a check goes red when the live worker image is 8 days old or more (age): the week's update didn't
+# run, failed, or wasn't approved.
 on:
   schedule:
-    - cron: "17 3 * * 2"
+    - cron: "17 3 * * 2" # the week's build, then the worker's update
+    - cron: "43 7 * * *" # each day: the live worker image's age
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on'
+    if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on' && github.event.schedule != '43 7 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      id: ${{ steps.start.outputs.id }}
     permissions:
       id-token: write
       contents: read
@@ -23,6 +35,87 @@ jobs:
           role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
       - name: Start the build of main's images
+        id: start
         run: |
-          aws codebuild start-build --project-name planque-images \
-            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text
+          set -euo pipefail
+          id=$(aws codebuild start-build --project-name planque-images \
+            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text)
+          echo "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+  scan:
+    needs: build
+    # The role reads only (planque-worker-check: main's CI may assume it).
+    if: vars.PLANQUE_WORKER_WEEKLY == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      digest: ${{ steps.scan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_WORKER_CHECK_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+          mask-aws-account-id: true
+      - name: The week's build succeeded
+        env:
+          BUILD: ${{ needs.build.outputs.id }}
+        run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh wait "$BUILD"
+      - name: The browser image is checked, and its scan has no critical finding
+        id: scan
+        run: |
+          set -euo pipefail
+          digest=$(PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh scan "$GITHUB_SHA")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+  roll:
+    # The last job, and the only one that changes the worker: it waits for the worker environment's approval,
+    # and runs only when the scan passed. Its role (planque-worker-roll) trusts this environment's token alone.
+    needs: scan
+    if: needs.scan.outputs.digest != ''
+    environment: worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: planque-browser-worker
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_WORKER_ROLL_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+          mask-aws-account-id: true
+      - name: The worker onto main's image, read back (browser_commit and the digest)
+        env:
+          DIGEST: ${{ needs.scan.outputs.digest }}
+          PLANQUE_PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
+        run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh roll "$GITHUB_SHA" "$DIGEST"
+  age:
+    # Red when the live worker image is 8 days old or more: a week's update missed. Reads only.
+    if: github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && github.event_name == 'schedule' && github.event.schedule == '43 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_WORKER_CHECK_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+          mask-aws-account-id: true
+      - name: The live worker image is less than 8 days old
+        run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh age
