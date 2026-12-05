@@ -1383,7 +1383,8 @@ func TestAConnectorCallStoppedBeforeTheProviderIsARefusalWithItsCode(t *testing.
 	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: "op_down", Args: args})
 	executions := f.executions
 	got := mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit))
-	if !strings.Contains(got, `"refused_by":"connection"`) || !strings.Contains(got, `"code":"`+CodeConnectionDown+`"`) || !strings.Contains(got, `"sent":false`) || !strings.Contains(got, "Not sent: ") {
+	// An expired sign-in at the provider is the owner's to redo: signed_out, never a connection that's merely down.
+	if !strings.Contains(got, `"refused_by":"connection"`) || !strings.Contains(got, `"code":"`+CodeSignedOut+`"`) || !strings.Contains(got, `"sent":false`) || !strings.Contains(got, "Not sent: ") {
 		t.Fatalf("a call stopped before the provider: %s", got)
 	}
 	if f.executions != executions {

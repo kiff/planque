@@ -68,6 +68,7 @@ const (
 	CodeSignedOut         = "signed_out"             // the vendor ended the sign-in; the owner signs in again
 	CodeOperationChanged  = "operation_changed"      // a tool the owner approved changed at the vendor; the grant is paused
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
+	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, so its earlier connections are closed
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
 	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
@@ -466,7 +467,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case errors.As(err, &rpc):
 		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
-		code := CodeConnectionDown
+		code := CodeVendorUnreachable
 		if errors.Is(err, mcp.ErrUnauthorized) {
 			code = CodeSignedOut // refused the token again after a refresh: the owner signs in again
 		}
