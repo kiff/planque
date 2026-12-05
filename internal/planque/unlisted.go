@@ -51,6 +51,11 @@ func (s *Server) countUnlisted(ctx context.Context, until time.Time) (c unlisted
 		c = unlistedCount{}
 	}
 	for {
+		// Before each page, the first too: a page and the cursor's write
+		// must fit in what's left.
+		if !s.now().Before(until) {
+			return c, false, true, putDoc(ctx, s.KV, unlistedProgress, c, store.Cond{})
+		}
 		items, next, err := s.KV.ScanPage(ctx, "GRANT#", c.Cursor, unlistedPage)
 		if err != nil {
 			return c, false, true, err
@@ -69,9 +74,6 @@ func (s *Server) countUnlisted(ctx context.Context, until time.Time) (c unlisted
 		c.Cursor = next
 		if next == "" {
 			return c, true, true, putDoc(ctx, s.KV, unlistedProgress, unlistedCount{After: s.now().Add(unlistedEvery)}, store.Cond{})
-		}
-		if !s.now().Before(until) {
-			return c, false, true, putDoc(ctx, s.KV, unlistedProgress, c, store.Cond{})
 		}
 	}
 }

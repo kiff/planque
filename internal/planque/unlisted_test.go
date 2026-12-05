@@ -60,11 +60,15 @@ func TestCountUnlistedCarriesOnAtTheNextSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Each page read takes a minute: out of time after its first page each
+	// run, never before it.
+	clock := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return clock }
+	s.KV = slowPages{s.KV.(*store.Memory), func() { clock = clock.Add(time.Minute) }}
 	sweeps, c, done := 0, unlistedCount{}, false
 	for !done && sweeps < 10 {
 		var err error
-		// Out of time after its first page each sweep.
-		c, done, _, err = s.countUnlisted(ctx, time.Now().Add(-time.Second))
+		c, done, _, err = s.countUnlisted(ctx, clock.Add(time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,4 +95,15 @@ func putUnlisted(t *testing.T, s *Server) {
 	put("t1", "g5", StatusDisconnected, &BrowserRequest{})
 	put("t2", "g6", StatusFailed, &BrowserRequest{Driver: DriverExtension})
 	put("t3", "g7", StatusConnected, nil)
+}
+
+// slowPages is a store whose every page read moves the clock on.
+type slowPages struct {
+	*store.Memory
+	tick func()
+}
+
+func (p slowPages) ScanPage(ctx context.Context, prefix, start string, limit int) ([]store.Item, string, error) {
+	p.tick()
+	return p.Memory.ScanPage(ctx, prefix, start, limit)
 }
