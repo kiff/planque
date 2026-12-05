@@ -64,11 +64,10 @@ func stringOf(v any) string {
 }
 
 // Coach reusing a connection for a new taf reads it from the account's
-// connections, not the grant: so that view says unproved (and on_demand) as
-// the grant view does, by the same rule. On 27 Nov Coach offered to reuse a
-// Pipedrive connection and asked "how many deals a day" for its writes,
-// which tafs cloud holds for every change of an unproved app.
-func TestTheAccountsConnectionsSayUnprovedAsTheGrantDoes(t *testing.T) {
+// connections, not the grant: so that view says on_demand as the grant view
+// does, by the same rule. Neither ever says a managed connection is
+// unproved: keeping the provider's connections working is the provider's job.
+func TestTheAccountsConnectionsSayOnDemandAsTheGrantDoes(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
 	listed := func() map[string]any {
@@ -89,15 +88,13 @@ func TestTheAccountsConnectionsSayUnprovedAsTheGrantDoes(t *testing.T) {
 		return view
 	}
 	slug := g.Request.Connector.Toolkit
-	// No proof for the app: both say unproved.
-	e.s.Proved = map[string]Proof{}
-	if c, v := listed(), grant(); c["unproved"] != true || v["unproved"] != true {
-		t.Fatalf("no proof: connection %v, grant %v", c["unproved"], v["unproved"])
-	}
-	// Proved on the managed route: neither says it.
-	e.s.Proved = map[string]Proof{provedKey(slug): {At: "2026-11-20", How: "oauth", Route: "managed"}}
-	if c, v := listed(), grant(); c["unproved"] != nil || v["unproved"] != nil {
-		t.Fatalf("proved: connection %v, grant %v", c["unproved"], v["unproved"])
+	// No proof for the app, or one through tafs's own client only: neither
+	// says unproved.
+	for _, proved := range []map[string]Proof{{}, {provedKey(slug): {At: "2026-11-20", How: "oauth", Route: "own"}}} {
+		e.s.Proved = proved
+		if c, v := listed(), grant(); c["unproved"] != nil || v["unproved"] != nil {
+			t.Fatalf("proofs %v: connection %v, grant %v", proved, c["unproved"], v["unproved"])
+		}
 	}
 	// The connection says on_demand exactly when its grant does: not yet,
 	// then once the app was set up on the owner's pick.
