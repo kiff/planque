@@ -50,10 +50,10 @@ and list by that label next run, rather than re-reading everything.
 sending, and say every send waits for their yes.
 
 **A send the owner checks is `AGENT_MAIL_SEND_MESSAGE`,** with the To, the
-subject and the body in the call, so the held send shows the message as it
-will leave. Not `AGENT_MAIL_SEND_DRAFT` or `AGENT_MAIL_REPLY_TO_MESSAGE`: a
-held one names a draft's or a message's id, not who it goes to. "Draft, then
-send when I confirm" is one `AGENT_MAIL_SEND_MESSAGE`, held.
+subject and the body in the call (KIFF's card shows the taf's reason until it
+draws Agent Mail sends). Not `AGENT_MAIL_SEND_DRAFT` or
+`AGENT_MAIL_REPLY_TO_MESSAGE`: a held one names only an id. "Draft, then send
+when I confirm" is one `AGENT_MAIL_SEND_MESSAGE`, held.
 
 ## Don't offer
 
