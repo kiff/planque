@@ -1109,7 +1109,8 @@ func local(host string) bool {
 
 // Allowed says why raw isn't a URL the grant may open: its code and words,
 // or "" when it is. sites, when given, are the only hosts (and their
-// subdomains) the grant reaches.
+// subdomains) the grant reaches. With none, as for a grant asked before a
+// site list was required, any public site but those AnySiteRefused names.
 func Allowed(raw string, sites []string) (code, why string) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
@@ -1131,6 +1132,9 @@ func Allowed(raw string, sites []string) (code, why string) {
 		return CodeAddressPrivate, host + " is a local name, not a site"
 	}
 	if len(sites) == 0 {
+		if why := AnySiteRefused(host); why != "" {
+			return CodeSiteNotListed, why
+		}
 		return "", ""
 	}
 	for _, s := range sites {

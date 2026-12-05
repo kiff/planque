@@ -38,3 +38,38 @@ func TestAllowedRefusesEveryFormOfAnAddress(t *testing.T) {
 		t.Errorf("an unlisted site written with an ideographic full stop: %q", got)
 	}
 }
+
+// A connection with no site list (asked before one was required) reaches
+// any public site but ours, sign-in, account and console pages, and the
+// sensitive sites, each with its subdomains. A listed site is the grant's
+// own choice and isn't narrowed by them.
+func TestAllowedWithNoSitesRefusesOursSignInAndSensitive(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://cloud.tafs.kiff.dev/":             CodeSiteNotListed,
+		"https://planque.kiff.dev/v1":              CodeSiteNotListed,
+		"https://KIFF.dev./":                       CodeSiteNotListed,
+		"https://app.composio.dev/":                CodeSiteNotListed,
+		"https://accounts.google.com/signin":       CodeSiteNotListed,
+		"https://login.microsoftonline.com/":       CodeSiteNotListed,
+		"https://console.aws.amazon.com/":          CodeSiteNotListed,
+		"https://eu-west-1.signin.aws.amazon.com/": CodeSiteNotListed,
+		"https://acme.okta.com/":                   CodeSiteNotListed,
+		"https://www.paypal.com/":                  CodeSiteNotListed,
+		"https://1password.com/":                   CodeSiteNotListed,
+		"https://notkiff.dev/":                     "",
+		"https://kiff.dev.example/":                "",
+		"https://www.google.com/search?q=a":        "",
+		"https://en.wikipedia.org/":                "",
+		"https://shop.example/":                    "",
+	} {
+		if got, why := Allowed(u, nil); got != want {
+			t.Errorf("%s: %q (%s), want %q", u, got, why, want)
+		}
+	}
+	if got, why := Allowed("https://accounts.google.com/", []string{"accounts.google.com"}); got != "" {
+		t.Errorf("a site the grant lists is narrowed by the no-list refusals: %q (%s)", got, why)
+	}
+	if AnySiteRefused("kiff.dev") == "" || AnySiteRefused("shop.example") != "" {
+		t.Error("AnySiteRefused doesn't say the same as Allowed")
+	}
+}

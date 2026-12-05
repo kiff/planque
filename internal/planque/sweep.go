@@ -260,6 +260,8 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	s.checkCardsSweep(r.Context())
 	// Whether every secret planque's settings name can still be read.
 	s.checkSecrets(r.Context())
+	// How many live browser grants have no site list: counts only.
+	s.logUnlisted(r.Context())
 	if canceled, err := s.sweepCards(r.Context()); err != nil {
 		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
 	} else if canceled > 0 {

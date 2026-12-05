@@ -1,0 +1,49 @@
+package browser
+
+import (
+	_ "embed"
+	"encoding/json"
+)
+
+//go:embed any-site.json
+var anySiteJSON []byte
+
+var anySite = func() struct{ ours, signIn []string } {
+	var v struct {
+		Ours   []string `json:"ours"`
+		SignIn []string `json:"sign_in"`
+	}
+	if err := json.Unmarshal(anySiteJSON, &v); err != nil || len(v.Ours) == 0 || len(v.SignIn) == 0 {
+		panic("browser: any-site.json can't be read")
+	}
+	return struct{ ours, signIn []string }{v.Ours, v.SignIn}
+}()
+
+// AnySiteRefused says why a connection with no site list never opens host,
+// or "" when it may. Such a connection was asked before a site list was
+// required, and reaches any public site but these: our own sites and the
+// connection service's (any-site.json ours), sign-in, account and console
+// pages (sign_in), and the sensitive sites the owner's Chrome blocks
+// (SensitiveHost). host is read as Allowed reads it: lower case, with no
+// trailing dot.
+func AnySiteRefused(host string) string {
+	switch {
+	case under(host, anySite.ours):
+		return host + " is one of our own sites, which a connection with no site list never opens"
+	case under(host, anySite.signIn):
+		return host + " is a sign-in, account or console page, which a connection with no site list never opens"
+	case SensitiveHost(host):
+		return host + " is a sensitive site, which a connection with no site list never opens"
+	}
+	return ""
+}
+
+// under says host is one of sites or a subdomain of one.
+func under(host string, sites []string) bool {
+	for _, s := range sites {
+		if host == s || len(host) > len(s) && host[len(host)-len(s)-1:] == "."+s {
+			return true
+		}
+	}
+	return false
+}

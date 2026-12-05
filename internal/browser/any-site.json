@@ -1,0 +1,36 @@
+{
+  "about": "The hosts a browser connection with no site list never opens, beyond the sensitive sites (chrome-sensitive.json): a connection asked before a site list was required reaches any public site, and these stay closed to it. Each is a host and its subdomains. ours: tafs' and planque's own sites, and the connection service that keeps connections' sign-ins. sign_in: pages where a person signs in to an account or runs a cloud's console.",
+  "ours": [
+    "kiff.dev",
+    "composio.dev"
+  ],
+  "sign_in": [
+    "accounts.google.com",
+    "myaccount.google.com",
+    "console.cloud.google.com",
+    "login.microsoftonline.com",
+    "login.live.com",
+    "login.microsoft.com",
+    "account.microsoft.com",
+    "portal.azure.com",
+    "appleid.apple.com",
+    "idmsa.apple.com",
+    "signin.aws.amazon.com",
+    "console.aws.amazon.com",
+    "login.yahoo.com",
+    "id.atlassian.com",
+    "login.salesforce.com",
+    "okta.com",
+    "auth0.com",
+    "onelogin.com",
+    "dash.cloudflare.com",
+    "app.netlify.com",
+    "console.firebase.google.com",
+    "dashboard.heroku.com",
+    "cloud.digitalocean.com",
+    "auth.openai.com",
+    "platform.openai.com",
+    "console.anthropic.com",
+    "business.facebook.com"
+  ]
+}
