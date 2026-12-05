@@ -179,6 +179,9 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		}
 	}
 	if err != nil {
+		if coded := keyRefusal(err); coded != nil {
+			return nil, nil, "", coded
+		}
 		return nil, nil, err.Error(), nil
 	}
 	if a.Base == "" && len(snap.Servers) > 0 {
@@ -995,4 +998,22 @@ func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapsho
 		}
 	}
 	return ""
+}
+
+// keyRefusal is a description's refusal of the request's key, with planque's
+// code for it: a key sent another way is how the agent asked (it asks again
+// with the scheme the refusal names), and an API that takes no key planque
+// sends is the person's to hear. Any other refusal is nil, and stays uncoded.
+func keyRefusal(err error) error {
+	var rf *openapi.Refused
+	if !errors.As(err, &rf) {
+		return nil
+	}
+	switch rf.Key {
+	case openapi.KeyElsewhere:
+		return apiCoded{apiError{http.StatusBadRequest, err.Error()}, CodeCoachRequest, ""}
+	case openapi.KeyNone:
+		return apiCoded{apiError{http.StatusBadRequest, err.Error()}, CodeNoKeyScheme, ""}
+	}
+	return nil
 }
