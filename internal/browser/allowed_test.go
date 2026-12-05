@@ -39,9 +39,10 @@ func TestAllowedRefusesEveryFormOfAnAddress(t *testing.T) {
 	}
 }
 
-// A connection with no site list (asked before one was required) reaches
-// any public site but ours, sign-in, account and console pages, and the
-// sensitive sites, each with its subdomains. A listed site is the grant's
+// With no site list (a connection asked before one was required, which
+// planque refuses earlier at every call), the site check still leaves open
+// only public sites other than ours, sign-in, account and console pages,
+// personal sites and the sensitive sites, each with its subdomains. A listed site is the grant's
 // own choice and isn't narrowed by them.
 func TestAllowedWithNoSitesRefusesOursSignInAndSensitive(t *testing.T) {
 	for u, want := range map[string]string{

@@ -21,8 +21,10 @@ var anySite = func() struct{ ours, signIn, personal []string } {
 }()
 
 // AnySiteRefused says why a connection with no site list never opens host,
-// or "" when it may. Such a connection was asked before a site list was
-// required, and reaches any public site but these: our own sites and the
+// or "" when the site check leaves it open. Such a connection was asked
+// before a site list was required, and planque already refuses it at every
+// call (grantSitesRefusal, sites_unsafe); this is defense in depth, should
+// that refusal ever be loosened. It never opens: our own sites and the
 // connection service's (any-site.json ours), sign-in, account and console
 // pages (sign_in), a person's mail, files, messages and business bank
 // (personal), and the sensitive sites the owner's Chrome blocks

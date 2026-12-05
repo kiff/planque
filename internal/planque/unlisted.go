@@ -32,8 +32,8 @@ type unlistedCount struct {
 
 // countUnlisted carries on counting the live browser grants with no site
 // list, from where the last sweep stopped, until the table is read or
-// until. Asked before a site list was required, each reaches any public
-// site but those browser.AnySiteRefused names. Counts only, by driver, never
+// until. Asked before a site list was required, each is refused at every
+// call (grantSitesRefusal) until the owner signs a list for it. Counts only, by driver, never
 // an account or a grant. done says the scan reached the table's end: the
 // counts are then whole, and the next sweep starts again.
 func (s *Server) countUnlisted(ctx context.Context, until time.Time) (c unlistedCount, done bool, err error) {

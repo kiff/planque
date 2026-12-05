@@ -1110,7 +1110,8 @@ func local(host string) bool {
 // Allowed says why raw isn't a URL the grant may open: its code and words,
 // or "" when it is. sites, when given, are the only hosts (and their
 // subdomains) the grant reaches. With none, as for a grant asked before a
-// site list was required, any public site but those AnySiteRefused names.
+// site list was required (which planque refuses earlier, at every call),
+// any public site but those AnySiteRefused names: defense in depth.
 func Allowed(raw string, sites []string) (code, why string) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
