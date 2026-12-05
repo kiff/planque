@@ -71,6 +71,9 @@ func (s *Server) tellAgain(ctx context.Context) (int, error) {
 	}
 	told := 0
 	for _, it := range items {
+		if ctx.Err() != nil {
+			return told, ctx.Err() // the rest wait for the next sweep
+		}
 		parts := strings.SplitN(it.SK, "#", 3)
 		if len(parts) != 3 {
 			_, _, _ = s.KV.Delete(ctx, pkTell, it.SK)

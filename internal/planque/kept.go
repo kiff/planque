@@ -45,6 +45,9 @@ func (s *Server) SweepKept(ctx context.Context) (int, error) {
 	revoked := 0
 	var first error
 	for _, it := range items {
+		if ctx.Err() != nil {
+			return revoked, cmpErr(first, ctx.Err()) // the rest wait for the next sweep
+		}
 		tenant, id, ok := strings.Cut(it.SK, "#")
 		if ok {
 			done, did, err := s.settleKept(ctx, tenant, id)
