@@ -5,7 +5,9 @@ name: images
 #
 # Then the browser worker's update (deploy/planque-images/weekly.sh), on once PLANQUE_WORKER_WEEKLY=on: the week's build
 # waited for, the browser image checked and its scan read (scan), and, only when the scan has no critical finding, the
-# worker rolled onto it by digest in the `production` environment, whose approval is the owner's (roll). The roll reads
+# worker rolled onto it by digest in the `worker` environment, whose approval is the owner's (roll). That environment is
+# the roll's alone: its role trusts that environment's token and no other, so no other job can take it, and the roll
+# can take no other job's role. The roll reads
 # back browser_commit on planque's /healthz and the digest every task runs, and goes back to the task it ran when either
 # fails. Each day, a check goes red when the live worker image is 8 days old or more (age): the week's update didn't
 # run, failed, or wasn't approved.
@@ -71,11 +73,11 @@ jobs:
           digest=$(PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh scan "$GITHUB_SHA")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
   roll:
-    # The last job, and the only one that changes the worker: it waits for the production environment's approval,
+    # The last job, and the only one that changes the worker: it waits for the worker environment's approval,
     # and runs only when the scan passed. Its role (planque-worker-roll) trusts this environment's token alone.
     needs: scan
     if: needs.scan.outputs.digest != ''
-    environment: production
+    environment: worker
     runs-on: ubuntu-latest
     timeout-minutes: 40
     concurrency:

@@ -25,7 +25,7 @@
 # - planque-worker-check, for main's CI (sub ...:ref:refs/heads/main): reads only. The image builds (CodeBuild's
 #   planque-images), the three image repositories' images and the browser repository's scan findings, and the
 #   worker service, its tasks and its task definitions.
-# - planque-worker-roll, for the `production` environment only (sub ...:environment:production): the reads, plus a new
+# - planque-worker-roll, for the `worker` environment only (sub ...:environment:worker): the reads, plus a new
 #   revision of the worker's task definition, the worker service's update, passing planque-browser-exec to ECS tasks
 #   and nothing else, and a live tag on a browser image already in its repository (BatchGetImage and PutImage there:
 #   no layer upload, and tags are immutable, so it can't add an image or move a tag). The environment's own rules hold
@@ -225,7 +225,7 @@ roles() {
   local acct sub env_sub a r=$REGION
   acct=$(account); a=$acct
   sub=$(oidc_sub)
-  env_sub=${sub%:ref:refs/heads/main}:environment:production
+  env_sub=${sub%:ref:refs/heads/main}:environment:worker
   [ -n "$APPLY" ] || log "dry run: nothing is changed (PLANQUE_IMAGES_APPLY=1 applies)"
   aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::$a:oidc-provider/$OIDC_HOST" >/dev/null 2>&1 ||
     die "no GitHub OIDC provider yet: run deploy/planque-images/aws.sh up first"
@@ -236,7 +236,7 @@ roles() {
 {\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\", \"Resource\": \"arn:aws:iam::$a:role/$EXEC_ROLE\",
  \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
 {\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"], \"Resource\": \"arn:aws:ecr:$r:$a:repository/$REPO\"}]}"
-  log "roles $CHECK_ROLE (main's CI, reads only) and $ROLL_ROLE (the production environment's jobs only: the worker's image)"
+  log "roles $CHECK_ROLE (main's CI, reads only) and $ROLL_ROLE (the worker environment's jobs only: the worker's image)"
   log "then: the repository's secrets AWS_WORKER_CHECK_ROLE and AWS_WORKER_ROLL_ROLE (their ARNs), the variable PLANQUE_WORKER_WEEKLY=on"
 }
 
