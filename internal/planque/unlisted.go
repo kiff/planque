@@ -36,10 +36,12 @@ type unlistedCount struct {
 
 // countUnlisted carries on counting the live browser grants with no site
 // list, from where the last run stopped, until the table is read or until.
-// A whole count before unlistedEvery has passed reads nothing (due false). Asked before a site list was required, each is refused at every
-// call (grantSitesRefusal) until the owner signs a list for it. Counts only, by driver, never
-// an account or a grant. done says the scan reached the table's end: the
-// counts are then whole, and the next starts unlistedEvery later.
+// A whole count before unlistedEvery has passed reads nothing (due false).
+// Asked before a site list was required, each is refused at every call
+// (grantSitesRefusal) until the owner signs a list for it. Counts only, by
+// driver, never an account or a grant. done says the scan reached the
+// table's end: the counts are then whole, and the next starts unlistedEvery
+// later.
 func (s *Server) countUnlisted(ctx context.Context, until time.Time) (c unlistedCount, done, due bool, err error) {
 	if _, err := getDoc(ctx, s.KV, unlistedProgress.PK, unlistedProgress.SK, &c); err != nil && !errors.Is(err, errNotFound) {
 		return c, false, false, err
