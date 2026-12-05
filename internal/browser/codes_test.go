@@ -107,7 +107,8 @@ func TestMaskShownMasksABearerTokenAsChrome(t *testing.T) {
 }
 
 func TestOneTimeCodesAndBearerTakeLinearTime(t *testing.T) {
-	for _, unit := range []string{"verification code ", "2fa code 123456789 ", "code: 1 ", "1234 is your ", "Bearer abcdefghij "} {
+	for _, unit := range []string{"verification code ", "2fa code 123456789 ", "code: 1 ", "1234 is your ", "Bearer abcdefghij ",
+		"認証コード", "κωδικός σας είναι ", "कोडों\u200c ", "postal \u200c code is ", "٤٨٢٩ ١-"} {
 		small, large := strings.Repeat(unit, 2000), strings.Repeat(unit, 16000)
 		start := time.Now()
 		MaskShown(small, "")
