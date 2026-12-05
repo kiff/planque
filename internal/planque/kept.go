@@ -120,10 +120,17 @@ func (s *Server) settleKept(ctx context.Context, tenant, id string, all []*Grant
 			return true, false, nil
 		}
 	}
-	// revokeNow reads the users again, then revokes at the vendor or the
-	// provider and drops the token, or errs without dropping a live one.
-	if err := s.revokeNow(ctx, g); err != nil {
+	// revokeUnlessUsed reads the users again, then revokes at the vendor or
+	// the provider and drops the token, or errs without dropping a live one.
+	// A grant made on the sign-in since the sweep read the account keeps it:
+	// nothing was revoked, so nothing is recorded and the entry waits for the
+	// next sweep.
+	kept, err := s.revokeUnlessUsed(ctx, g)
+	if err != nil {
 		return false, false, err
+	}
+	if kept {
+		return false, false, nil
 	}
 	g.event(s.now(), "the sign-in it kept for another connection was revoked: no connection uses it now")
 	if err := s.saveGrant(ctx, g); err != nil {
