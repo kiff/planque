@@ -105,45 +105,176 @@ var opShaped = map[string]bool{"operation": true, "operation_id": true, "operati
 var methodShaped = map[string]bool{"method": true, "http_method": true, "verb": true}
 var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "uri": true, "route": true}
 
-// broadOpen says t picks the operation it calls and nothing fixes it: a
-// describer's broad write (describe.go) not narrowed to one operation, or a
-// tool whose input names an operation, or both a method and a path, at the
-// top level, with neither fixed. A describer's broad read only reads, by
-// the vendor's own tool, so it's never open.
-func broadOpen(t ToolRequest, schema json.RawMessage) bool {
-	for _, d := range describers {
-		if slices.Contains(d.Reads, t.Tool) {
-			return false
-		}
-		if slices.Contains(d.Writes, t.Tool) {
-			_, _, _, ok := narrowedTo(t)
-			return !ok
-		}
-	}
-	var s struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-	}
-	if json.Unmarshal(schema, &s) != nil {
-		return false
-	}
-	open := func(set map[string]bool) bool {
-		for name := range s.Properties {
-			key := strings.ToLower(name)
-			if set[key] {
-				if _, fixed := t.Fixed[name]; !fixed {
-					return true
-				}
+// broadOpen says t, on server, picks the operation it calls and nothing
+// fixes it, judged on schema, the vendor's own listing of t's input:
+//   - on Stripe's own server, a describer's broad write (describe.go) not
+//     narrowed to one operation; its broad read only reads, and its
+//     describing tool only describes, by Stripe's own tools, so neither is
+//     ever open there. Off Stripe's server a tool's name is
+//     never read for this: its input decides, as for any tool;
+//   - for any other tool, its input names its operation (opShaped), or both
+//     a method and a path, and not every one of them is fixed. Every
+//     property is read, at any depth and in every allOf, oneOf and anyOf
+//     branch, and a name counts whole or as its last part
+//     (stripe_api_operation_id is an operation). One under an array or a
+//     map's values can't be fixed, so it's open.
+//
+// A schema planque doesn't have, can't read, or that refers elsewhere
+// ($ref) is open: planque can't say what the tool calls. A list of names
+// can't be complete (a GraphQL query carries mutations too): on an account
+// KIFF marks, every call of a tool with no reviewed row is asked anyway, and
+// this only holds more.
+func broadOpen(onStripe bool, t ToolRequest, schema json.RawMessage) bool {
+	if onStripe {
+		for _, d := range describers {
+			if d.Tool == t.Tool || slices.Contains(d.Reads, t.Tool) {
+				return false
+			}
+			if slices.Contains(d.Writes, t.Tool) {
+				_, _, _, ok := narrowedTo(t)
+				return !ok
 			}
 		}
-		return false
 	}
-	return open(opShaped) || (open(methodShaped) && open(pathShaped))
+	var sc shapeScan
+	sc.fixed = t.Fixed
+	sc.walk(schema, "", false, 0)
+	return sc.unreadable || sc.openOp || sc.takesMethod && sc.takesPath && (sc.openMethod || sc.openPath)
+}
+
+// isStripeServer says server is Stripe's own MCP server, where its
+// describer's tools are Stripe's (broadOpen). stripeAt stands in for it in
+// tests, which run a fake Stripe; it's never set otherwise.
+func (s *Server) isStripeServer(server string) bool {
+	if s.stripeAt != "" {
+		return sameServer(server, s.stripeAt)
+	}
+	return sameServer(server, stripeServer)
+}
+
+// shapeScan is what a walk of a tool's input found.
+type shapeScan struct {
+	fixed                          map[string]json.RawMessage
+	unreadable                     bool
+	openOp, takesMethod, takesPath bool
+	openMethod, openPath           bool
+}
+
+// shaped says name is one of set, whole or as its last part.
+func shaped(set map[string]bool, name string) bool {
+	key := strings.ToLower(name)
+	if set[key] {
+		return true
+	}
+	for w := range set {
+		if strings.HasSuffix(key, "_"+w) || strings.HasSuffix(key, "-"+w) {
+			return true
+		}
+	}
+	return false
+}
+
+// pinned says path, or an object it's in, is fixed.
+func (sc *shapeScan) pinned(path string) bool {
+	for p := path; p != ""; {
+		if _, ok := sc.fixed[p]; ok {
+			return true
+		}
+		i := strings.LastIndexByte(p, '.')
+		if i < 0 {
+			break
+		}
+		p = p[:i]
+	}
+	return false
+}
+
+func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth int) {
+	if sc.unreadable {
+		return
+	}
+	if depth > 32 {
+		sc.unreadable = true
+		return
+	}
+	var node map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &node); err != nil || node == nil {
+		var b bool
+		if depth > 0 && json.Unmarshal(raw, &b) == nil {
+			return // a boolean schema names no property
+		}
+		sc.unreadable = true
+		return
+	}
+	if _, ok := node["$ref"]; ok {
+		sc.unreadable = true
+		return
+	}
+	if props, ok := node["properties"]; ok {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(props, &m) != nil {
+			sc.unreadable = true
+			return
+		}
+		for name, child := range m {
+			at := name
+			if path != "" {
+				at = path + "." + name
+			}
+			open := loose || !sc.pinned(at)
+			switch {
+			case shaped(opShaped, name):
+				sc.openOp = sc.openOp || open
+			case shaped(methodShaped, name):
+				sc.takesMethod, sc.openMethod = true, sc.openMethod || open
+			case shaped(pathShaped, name):
+				sc.takesPath, sc.openPath = true, sc.openPath || open
+			}
+			sc.walk(child, at, loose, depth+1)
+		}
+	}
+	for _, k := range []string{"allOf", "oneOf", "anyOf"} {
+		if branches, ok := node[k]; ok {
+			var list []json.RawMessage
+			if json.Unmarshal(branches, &list) != nil {
+				sc.unreadable = true
+				return
+			}
+			for _, b := range list {
+				sc.walk(b, path, loose, depth+1)
+			}
+		}
+	}
+	for _, k := range []string{"items", "additionalProperties", "prefixItems"} {
+		if child, ok := node[k]; ok {
+			var list []json.RawMessage
+			if json.Unmarshal(child, &list) == nil {
+				for _, b := range list {
+					sc.walk(b, path, true, depth+1)
+				}
+				continue
+			}
+			sc.walk(child, path, true, depth+1)
+		}
+	}
+	if pp, ok := node["patternProperties"]; ok {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(pp, &m) != nil {
+			sc.unreadable = true
+			return
+		}
+		for _, child := range m {
+			sc.walk(child, path, true, depth+1)
+		}
+	}
 }
 
 // moneyFloor says why t isn't served on a route that isn't managed, for
-// tenant on server, or "". schema is the tool's input as the server listed it,
-// when known.
-func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage) string {
+// tenant on server, or "". schema is the tool's input as the server listed
+// it; listed false says nothing has listed the server yet (a request before
+// its sign-in), so whether t is broad waits for the listing: nothing is
+// served or sent before it, and both check again.
+func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) string {
 	if reviewedHost(server) {
 		return "" // Qonto's own reviewed list (qonto_tools.go)
 	}
@@ -159,7 +290,7 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		}
 		return ""
 	}
-	if broadOpen(t, schema) {
+	if listed && broadOpen(s.isStripeServer(server), t, schema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
 	}
 	if s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant) {
@@ -183,18 +314,37 @@ func (s *Server) servedTool(g *Grant, t GrantedTool) bool {
 	if !floorRoute(g) || t.Connector != nil {
 		return true
 	}
-	return s.moneyFloor(g.Tenant, g.Request.Server, t.ToolRequest, t.InputSchema) == ""
+	return s.moneyFloor(g.Tenant, g.Request.Server, t.ToolRequest, vendorSchema(g, t), true) == ""
+}
+
+// vendorSchema is t's input as g's server lists it: g's stored listing,
+// else what t keeps of it. A narrowed tool's own schema names only what the
+// agent may set, never what's fixed, so it can't say what the vendor's call
+// takes: nil then, which the floor holds.
+func vendorSchema(g *Grant, t GrantedTool) json.RawMessage {
+	if i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
+		return g.Catalog[i].InputSchema
+	}
+	if len(t.VendorInputSchema) > 0 {
+		return t.VendorInputSchema
+	}
+	if !t.narrowed() {
+		return t.InputSchema
+	}
+	return nil
 }
 
 // floorCheck refuses, before the owner sees anything, a requested tool the
 // money floor holds.
 func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field string, catalog []CatalogTool) *toolRefusal {
 	for _, t := range tools {
+		// A tool the listing doesn't have has no schema: held. With no
+		// listing yet, it's judged once there is one.
 		var schema json.RawMessage
 		if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 			schema = catalog[i].InputSchema
 		}
-		if why := s.moneyFloor(tenant, server, t, schema); why != "" {
+		if why := s.moneyFloor(tenant, server, t, schema, catalog != nil); why != "" {
 			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why}
 		}
 	}

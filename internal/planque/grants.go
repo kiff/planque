@@ -3343,9 +3343,10 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
 		return GrantedTool{}, err.Error()
 	}
 	if t.narrowed() {
-		if onHost(g.Request.Server, qontoHost) {
-			gt.VendorInputSchema = listed[i].InputSchema
-		}
+		// The vendor's own schema, beside planque's narrowed one: Qonto's
+		// draft pin reads it, and the money floor judges the tool by it
+		// (vendorSchema), since the narrowed one leaves out what's fixed.
+		gt.VendorInputSchema = listed[i].InputSchema
 		gt.InputSchema = t.schemaOver(listed[i].InputSchema)
 		gt.Description = "Through planque: " + t.Tool + narrowingText(t) + "."
 	}

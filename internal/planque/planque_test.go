@@ -104,6 +104,9 @@ func (e *env) server() *Server {
 		// so the vendor servers these tests stand up are served; the floor
 		// without that mark is tested in money_floor_test.go.
 		KIFFDenyAll: true,
+		// The fake vendor plays Stripe's own server for its describer's
+		// tools; elsewhere their names earn nothing (money_floor_test.go).
+		stripeAt: e.vendor.MCPURL(),
 		// No robots.txt on the tests' sites (a 404: all allowed); the check
 		// itself is tested in chrome_robots_test.go.
 		RobotsGet: func(context.Context, string) (int, []byte, error) { return 404, nil, nil }}

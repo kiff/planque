@@ -25,6 +25,15 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	argSchema := func(name string) json.RawMessage {
 		return json.RawMessage(`{"type":"object","properties":{"` + name + `":{"type":"string"}}}`)
 	}
+	nestedHTTP := json.RawMessage(`{"type":"object","properties":{"request":{"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}}}}}`)
+	stripeOpSchema := json.RawMessage(`{"type":"object","properties":{"stripe_api_operation_id":{"type":"string"},"params":{"type":"object"}}}`)
+	fix := func(kv ...string) map[string]json.RawMessage {
+		m := map[string]json.RawMessage{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i]] = json.RawMessage(kv[i+1])
+		}
+		return m
+	}
 	const (
 		unreviewed = "has no reviewed row"
 		money      = "moves money, and on this account"
@@ -39,14 +48,39 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		off, k4, asks, offAsk string // a part of why it's held, or "" when served
 	}{
 		// A vendor's server with no reviewed rows: the name never decides.
-		{"a money tool with a plain name", vendor, ToolRequest{Tool: "settle_up", AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
-		{"a plain read", vendor, ToolRequest{Tool: "list_items", ReadOnly: true}, nil, unreviewed, unreviewed, "", unreviewed},
-		{"a refund, no amount", vendor, ToolRequest{Tool: "create_refund"}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"a money tool with a plain name", vendor, ToolRequest{Tool: "settle_up", AmountArg: "amount"}, argSchema("amount"), unreviewed, unreviewed, "", unreviewed},
+		{"a plain read", vendor, ToolRequest{Tool: "list_items", ReadOnly: true}, argSchema("query"), unreviewed, unreviewed, "", unreviewed},
+		{"a refund, no amount", vendor, ToolRequest{Tool: "create_refund"}, argSchema("charge"), unreviewed, unreviewed, "", unreviewed},
 		{"a tool that names its operation", vendor, ToolRequest{Tool: "run"}, opSchema, broad, broad, broad, broad},
 		{"the same, its operation fixed", vendor, ToolRequest{Tool: "run", Fixed: map[string]json.RawMessage{"operation": json.RawMessage(`"list_items"`)}}, opSchema, unreviewed, unreviewed, "", unreviewed},
 		{"a method and a path", vendor, ToolRequest{Tool: "http_request"}, httpSchema, broad, broad, broad, broad},
+		// Both fixed narrows it; either one alone doesn't.
+		{"a method and a path, the method fixed", vendor, ToolRequest{Tool: "http_request", Fixed: fix("method", `"GET"`)}, httpSchema, broad, broad, broad, broad},
+		{"a method and a path, the path fixed", vendor, ToolRequest{Tool: "http_request", Fixed: fix("path", `"/v1/charges"`)}, httpSchema, broad, broad, broad, broad},
+		{"a method and a path, both fixed", vendor, ToolRequest{Tool: "http_request", Fixed: fix("method", `"GET"`, "path", `"/v1/charges"`)}, httpSchema, unreviewed, unreviewed, "", unreviewed},
 		{"a tool that names another tool", vendor, ToolRequest{Tool: "execute"}, argSchema("tool_slug"), broad, broad, broad, broad},
 		{"a GraphQL mutation", vendor, ToolRequest{Tool: "graphql_write"}, argSchema("mutation"), broad, broad, broad, broad},
+		// Every property is read, at any depth and in every branch; a name counts whole or by its last part.
+		{"an operation by its last part", vendor, ToolRequest{Tool: "call"}, argSchema("vendor_operation_id"), broad, broad, broad, broad},
+		{"a nested method and path", vendor, ToolRequest{Tool: "call"}, nestedHTTP, broad, broad, broad, broad},
+		{"a nested method and path, the method fixed", vendor, ToolRequest{Tool: "call", Fixed: fix("request.method", `"GET"`)}, nestedHTTP, broad, broad, broad, broad},
+		{"a nested method and path, both fixed", vendor, ToolRequest{Tool: "call", Fixed: fix("request.method", `"GET"`, "request.path", `"/v1/charges"`)}, nestedHTTP, unreviewed, unreviewed, "", unreviewed},
+		{"a nested request fixed whole", vendor, ToolRequest{Tool: "call", Fixed: fix("request", `{"method":"GET","path":"/v1/charges"}`)}, nestedHTTP, unreviewed, unreviewed, "", unreviewed},
+		{"an operation in a oneOf branch", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","oneOf":[{"properties":{"query":{"type":"string"}}},{"properties":{"action":{"type":"string"}}}]}`), broad, broad, broad, broad},
+		{"an operation in a list's items", vendor, ToolRequest{Tool: "batch", Fixed: fix("steps.operation", `"list"`)}, json.RawMessage(`{"type":"object","properties":{"steps":{"type":"array","items":{"type":"object","properties":{"operation":{"type":"string"}}}}}}`), broad, broad, broad, broad},
+		{"a schema that refers elsewhere", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"type":"object","properties":{"input":{"$ref":"#/definitions/Input"}}}`), broad, broad, broad, broad},
+		{"no schema", vendor, ToolRequest{Tool: "call"}, nil, broad, broad, broad, broad},
+		{"a schema planque can't read", vendor, ToolRequest{Tool: "call"}, json.RawMessage(`{"properties":[]}`), broad, broad, broad, broad},
+		// The name lists only ever hold more; they're never the control. A tool whose operation
+		// field has a name in no list still has no reviewed row, so it falls to default-deny: held,
+		// and on K4 with KIFF's mark, served only because KIFF asks the owner on every call.
+		{"an operation under a name in no list", vendor, ToolRequest{Tool: "do"}, argSchema("zz"), unreviewed, unreviewed, "", unreviewed},
+		{"a method and a path under names in no list", vendor, ToolRequest{Tool: "do"}, json.RawMessage(`{"type":"object","properties":{"zz":{"type":"string"},"yy":{"type":"string"}}}`), unreviewed, unreviewed, "", unreviewed},
+		// Off Stripe's server a vendor's tool name earns nothing: its own input decides.
+		{"Stripe's read's name, elsewhere, its operation open", vendor, ToolRequest{Tool: stripeRead}, opSchema, broad, broad, broad, broad},
+		{"Stripe's write's name, elsewhere, its own operation open", vendor, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund), AmountArg: "amount"}, json.RawMessage(`{"type":"object","properties":{"stripe_api_operation_id":{"type":"string"},"operation":{"type":"string"},"amount":{"type":"integer"}}}`), broad, broad, broad, broad},
+		{"Stripe's read's name, elsewhere, its operation open by its last part", vendor, ToolRequest{Tool: stripeRead}, stripeOpSchema, broad, broad, broad, broad},
+		{"Stripe's read's name, elsewhere, its operation fixed", vendor, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, stripeOpSchema, unreviewed, unreviewed, "", unreviewed},
 		// Stripe's own server: the refund connection's reviewed rows.
 		{"a reviewed read of a charge", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, nil, "", "", "", ""},
 		{"the reviewed describing read", stripeServer, ToolRequest{Tool: stripeDetails}, nil, "", "", "", ""},
@@ -55,7 +89,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"the reviewed refund, no amount", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}, nil, money, noAmount, noAmount, money},
 		{"the refund's tool fixed to a payout", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op("PostPayouts"), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
 		{"the reads' tool fixed to another read", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetBalance")}, nil, unreviewed, unreviewed, "", unreviewed},
-		{"the refund under another tool's name", stripeServer, ToolRequest{Tool: "stripe_api_write_v2", Fixed: op(stripeRefund), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the refund under another tool's name", stripeServer, ToolRequest{Tool: "stripe_api_write_v2", Fixed: op(stripeRefund), AmountArg: "amount"}, stripeOpSchema, unreviewed, unreviewed, "", unreviewed},
 		{"the refund's tool, open", stripeServer, ToolRequest{Tool: stripeWrite}, nil, broad, broad, broad, broad},
 	} {
 		for _, k := range []struct {
@@ -63,7 +97,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 			want string
 			what string
 		}{{off, c.off, "off K4"}, {k4, c.k4, "on K4"}, {asks, c.asks, "on K4, KIFF asking"}, {asksOffK4, c.offAsk, "off K4, KIFF asking"}} {
-			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema)
+			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema, true)
 			if (k.want == "") != (got == "") || !strings.Contains(got, k.want) {
 				t.Errorf("%s, %s: %q, want %q", c.name, k.what, got, k.want)
 			}
@@ -88,6 +122,34 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "run", InputSchema: opSchema}}); r == nil {
 		t.Fatal("a tool naming its operation, with its listed schema: served")
 	}
+	// A tool the listing doesn't have has no schema: held. Before any
+	// listing (a request before its sign-in), whether it's broad waits for
+	// the listing, and nothing is served until then.
+	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "other", InputSchema: argSchema("query")}}); r == nil || !strings.Contains(r.Msg, broad) {
+		t.Fatalf("a tool the listing doesn't have: %+v", r)
+	}
+	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tools", nil); r != nil {
+		t.Fatalf("a request before any listing: %+v", r)
+	}
+	// Listed and granted, the tool is judged by the vendor's own listing,
+	// never by the narrowed schema planque shows the agent, which leaves
+	// out what's fixed; with neither, it's held.
+	narrowed := GrantedTool{ToolRequest: ToolRequest{Tool: "http_request", Fixed: fix("method", `"GET"`), Arguments: map[string]Argument{"path": {Path: "path", Type: "string"}}},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}`)}
+	g := &Grant{Tenant: tenant, Request: Request{Server: vendor}, Catalog: []CatalogTool{{Name: "http_request", InputSchema: httpSchema}}}
+	if asks.servedTool(g, narrowed) {
+		t.Fatal("a method fixed and its path open, by the vendor's listing: served")
+	}
+	g.Catalog = nil
+	if asks.servedTool(g, narrowed) {
+		t.Fatal("a narrowed tool with no listing: served")
+	}
+	narrowed.Fixed = fix("method", `"GET"`, "path", `"/v1/charges"`)
+	narrowed.Arguments = nil
+	g.Catalog = []CatalogTool{{Name: "http_request", InputSchema: httpSchema}}
+	if !asks.servedTool(g, narrowed) {
+		t.Fatal("a method and a path both fixed, by the vendor's listing: held")
+	}
 }
 
 // KIFF's mark is read so that a value planque can't read marks no account:
@@ -109,7 +171,7 @@ func TestKIFFsMarkIsReadOrHeld(t *testing.T) {
 			}
 		}
 		s := &Server{K4All: true, KIFFDenyAll: all, KIFFDenyTenants: tenants}
-		if served := s.moneyFloor("t_a", "https://mcp.vendor.example/mcp", ToolRequest{Tool: "list_items"}, nil) == ""; served != (c.ok && (c.all || len(c.tenants) > 0)) {
+		if served := s.moneyFloor("t_a", "https://mcp.vendor.example/mcp", ToolRequest{Tool: "list_items"}, json.RawMessage(`{"type":"object","properties":{}}`), true) == ""; served != (c.ok && (c.all || len(c.tenants) > 0)) {
 			t.Errorf("%q: served %v", c.v, served)
 		}
 	}

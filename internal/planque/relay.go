@@ -246,7 +246,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// Approved before the money floor read it, or on an account that left K4:
 	// never sent, whatever the grant holds (money_floor.go).
 	if floorRoute(g) && g.Tools[i].Connector == nil {
-		if why := s.moneyFloor(g.Tenant, g.Request.Server, g.Tools[i].ToolRequest, g.Tools[i].InputSchema); why != "" {
+		if why := s.moneyFloor(g.Tenant, g.Request.Server, g.Tools[i].ToolRequest, vendorSchema(g, g.Tools[i]), true); why != "" {
 			return refused(CodeToolNotServed, why)
 		}
 	}
