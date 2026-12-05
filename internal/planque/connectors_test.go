@@ -1392,6 +1392,24 @@ func TestAConnectorCallStoppedBeforeTheProviderIsARefusalWithItsCode(t *testing.
 	}
 }
 
+// The provider couldn't answer the account's read before the action: unreachable, and the same call can go again later.
+func TestAConnectorProviderUnreachableBeforeTheActionIsVendorUnreachable(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	g := connectConnector(t, e, f)
+	ctx := context.Background()
+	f.accountDown = true
+	args := json.RawMessage(`{"ticket":"ticket_demo","text":"hello","planque_op":"op_down"}`)
+	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: "op_down", Args: args})
+	executions := f.executions
+	got := mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit))
+	if !strings.Contains(got, `"refused_by":"connection"`) || !strings.Contains(got, `"code":"`+CodeVendorUnreachable+`"`) || !strings.Contains(got, `"sent":false`) {
+		t.Fatalf("a provider that couldn't be reached before the action: %s", got)
+	}
+	if f.executions != executions {
+		t.Fatal("the provider ran it")
+	}
+}
+
 // Two tafs' connections on one provider's connected account: disconnecting
 // one ends only that one, and the account stays signed in at the provider
 // for the other; disconnecting the last one revokes it.
