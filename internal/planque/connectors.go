@@ -1024,7 +1024,7 @@ func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []Too
 		var definition connector.Tool
 		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &definition)
 		if err != nil || it.TTL <= s.now().Unix() || definition.Alias() != ask.Tool || definition.Toolkit != g.Request.Connector.Toolkit {
-			return apiError{http.StatusBadRequest, "read the app's tool catalog before selecting this action"}
+			return apiCoded{apiError{http.StatusBadRequest, "read the app's tool catalog before selecting this action"}, CodeCoachRequest, ""}
 		}
 		if !definition.Covered(grantedScopes(g)) {
 			return apiError{http.StatusConflict, uncoveredWords(g, definition) + ": choose the tools its catalog offers"}

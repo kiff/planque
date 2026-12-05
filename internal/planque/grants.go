@@ -754,7 +754,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	case !s.managedOK(w, tenant, from.Request.Connector.Toolkit):
 		return
 	case more:
-		writeErr(w, http.StatusBadRequest, "reusing a managed app's sign-in takes agent, agent_name and tools: [] alone: pick its tools from the catalog once it's listed")
+		writeCoded(w, http.StatusBadRequest, CodeCoachRequest, "reusing a managed app's sign-in takes agent, agent_name and tools: [] alone: pick its tools from the catalog once it's listed")
 		return
 	case from.Status != StatusConnected || !from.SignedIn || from.Connector == nil || from.Connector.Account == "":
 		writeErr(w, http.StatusConflict, "connection "+from.ID+" isn't connected now ("+from.Status+"), so its sign-in can't be reused: request the app again")
@@ -1884,10 +1884,16 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// their own, so it never takes more, whatever its state: say that, not
 	// that a connected grant isn't one (the hand-over test's red line).
 	if g.Request.Browser != nil {
-		writeErr(w, http.StatusConflict, askedAtOnce)
+		writeCoded(w, http.StatusConflict, CodeCoachRequest, askedAtOnce)
 		return
 	}
 	if !g.SignedIn || (g.Status != StatusListed && g.Status != StatusPending && g.Status != StatusConnected) {
+		// Pending: the owner is already being asked, so it's the agent's to drop.
+		// Any other state (failed, revoked, ended) is a real refusal, with no code.
+		if g.Status == StatusPending {
+			writeCoded(w, http.StatusConflict, CodeGrantPending, "only a listed or connected grant takes tools; this one is "+g.Status)
+			return
+		}
 		writeErr(w, http.StatusConflict, "only a listed or connected grant takes tools; this one is "+g.Status)
 		return
 	}
@@ -1927,7 +1933,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// every tool the job needs and the taf's Card drafted, so the owner
 		// approves once: never a request for the write alone (the Eval's
 		// four approvals for one sheet).
-		writeErr(w, http.StatusConflict, askedAtOnce)
+		writeCoded(w, http.StatusConflict, CodeCoachRequest, askedAtOnce)
 		return
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
@@ -2001,7 +2007,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	for i := range req.Tools {
 		j := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == req.Tools[i].Tool })
 		if j < 0 {
-			writeErr(w, http.StatusBadRequest, serverOf(g)+" lists no tool named "+req.Tools[i].Tool)
+			writeCoded(w, http.StatusBadRequest, CodeCoachRequest, serverOf(g)+" lists no tool named "+req.Tools[i].Tool)
 			return
 		}
 		// Read-only is the vendor's word, never the asking agent's: the owner
