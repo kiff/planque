@@ -646,7 +646,13 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// once each tool is known to be well formed, and before planque names
 	// them: a refusal names the tool as it was asked for.
 	if req.Kind != KindBrowser {
-		if r := s.floorCheck(tenant, server, *req.Tools, "tools", nil); r != nil {
+		// Before a sign-in nothing lists the server's tools; a request that
+		// reuses another grant's sign-in has that grant's listing.
+		var listed []CatalogTool
+		if reused != nil {
+			listed = reused.Catalog
+		}
+		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
 			writeRefusal(w, r)
 			return
 		}

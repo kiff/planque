@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/connector"
 )
 
 // The money floor, read tool by tool on a route that isn't managed: a tool
@@ -20,6 +22,9 @@ func TestTheMoneyFloorReadsEachTool(t *testing.T) {
 	opSchema := json.RawMessage(`{"type":"object","properties":{"operation":{"type":"string"},"body":{"type":"object"}}}`)
 	httpSchema := json.RawMessage(`{"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}}}`)
 	pathSchema := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)
+	argSchema := func(name string) json.RawMessage {
+		return json.RawMessage(`{"type":"object","properties":{"` + name + `":{"type":"string"}}}`)
+	}
 	for _, c := range []struct {
 		name    string
 		tool    ToolRequest
@@ -43,6 +48,12 @@ func TestTheMoneyFloorReadsEachTool(t *testing.T) {
 		{"the same, fixed to a transfer", ToolRequest{Tool: "run", Fixed: map[string]json.RawMessage{"operation": json.RawMessage(`"create_transfer"`)}}, opSchema, "run moves money, and on this account", "run moves money with no declared amount"},
 		{"a method and a path", ToolRequest{Tool: "http_request"}, httpSchema, "http_request picks the operation it calls", "http_request picks the operation it calls"},
 		{"a path alone", ToolRequest{Tool: "fetch_page"}, pathSchema, "", ""},
+		{"a tool that names another tool", ToolRequest{Tool: "execute"}, argSchema("tool_slug"), "execute picks the operation it calls", "execute picks the operation it calls"},
+		{"a tool that names an action", ToolRequest{Tool: "do"}, argSchema("action"), "do picks the operation it calls", "do picks the operation it calls"},
+		{"a command", ToolRequest{Tool: "cli"}, argSchema("command"), "cli picks the operation it calls", "cli picks the operation it calls"},
+		{"a function", ToolRequest{Tool: "invoke"}, argSchema("function"), "invoke picks the operation it calls", "invoke picks the operation it calls"},
+		{"a GraphQL mutation", ToolRequest{Tool: "graphql_write"}, argSchema("mutation"), "graphql_write picks the operation it calls", "graphql_write picks the operation it calls"},
+		{"a search by query", ToolRequest{Tool: "search_issues"}, argSchema("query"), "", ""},
 	} {
 		for _, k := range []struct {
 			s    *Server
@@ -71,6 +82,23 @@ func TestTheMoneyFloorReadsEachTool(t *testing.T) {
 }
 
 // K4 is KIFF's: every account, or the ones named, as KIFF_K4_TENANTS.
+// A name that starts with a read verb and goes on to act moves money, and so
+// do money acts said in other words; a read of money stays a read.
+func TestMoneyIsReadInEveryWord(t *testing.T) {
+	for _, name := range []string{"get_or_create_payment", "get_or_create_refund", "fetch_then_payout", "query_and_charge",
+		"send_money", "wire", "create_ach", "top_up", "topup", "settle", "reverse_transaction", "createWireTransfer", "remit"} {
+		if !connector.MovesMoney(connector.SplitWords(name)) {
+			t.Errorf("%s: read as no money", name)
+		}
+	}
+	for _, name := range []string{"list_refunds", "get_charge", "list_charges_and_refunds", "v2ListInvoicePayments", "search_payouts",
+		"send_invoice", "reverse_geocode", "get_balance"} {
+		if connector.MovesMoney(connector.SplitWords(name)) {
+			t.Errorf("%s: read as money", name)
+		}
+	}
+}
+
 func TestK4IsReadFromPlanqueK4(t *testing.T) {
 	all, tenants, err := K4From("on")
 	if err != nil || !all || len(tenants) != 0 {

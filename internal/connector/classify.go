@@ -31,8 +31,8 @@ var (
 	deleteWords   = words("delete deletes remove removes destroy erase purge trash empty clear wipe drop revoke unlink terminate truncate suspend ban kick")
 	shareWords    = words("share shared sharing unshare permission permissions invite invites acl collaborator collaborators publish unpublish public ownership owner role roles access member members visibility grant grants")
 	sendManyWords = words("campaign campaigns broadcast bulk mass newsletter blast audience audiences mailing everyone announce subscribers")
-	moneyWords    = words("pay payment payments refund refunds transfer transfers payout payouts charge charges withdraw disburse paid void writeoff capture credit debit deposit purchase buy checkout")
-	moneyVerbs    = words("pay refund transfer charge withdraw disburse void capture debit deposit purchase buy checkout")
+	moneyWords    = words("pay payment payments refund refunds transfer transfers payout payouts charge charges withdraw disburse paid void writeoff capture credit debit deposit purchase buy checkout money wire wires ach topup topups settle settlement settlements remit remittance")
+	moneyVerbs    = words("pay refund transfer charge withdraw disburse void capture debit deposit purchase buy checkout payout wire topup settle remit")
 	// dangerVerbs are words that are only ever verbs. Beside a read verb they
 	// can only mean the tool also does that (GET_AND_DELETE, EXPORT_AND_PURGE);
 	// refund, charge, purchase or checkout are mostly nouns there (LIST_CHARGE_REFUNDS).
@@ -236,12 +236,12 @@ func apiVersion(w string) bool {
 // MovesMoney says words (a tool's name, or one operation it's fixed to)
 // move money: one of planque's money words, or one of KIFF's inside the words
 // joined with underscores. Words that start with a read verb and go on to no
-// other act (list_refunds, GetRefunds) only read.
+// other act (list_refunds, GetRefunds) only read (actsAfterRead).
 func MovesMoney(words []string) bool {
 	if len(words) == 0 {
 		return false
 	}
-	if readVerbs[words[0]] && !alsoActs(words) {
+	if readVerbs[words[0]] && !actsAfterRead(words) {
 		return false
 	}
 	for _, w := range words {
@@ -250,10 +250,35 @@ func MovesMoney(words []string) bool {
 		}
 	}
 	joined := "_" + strings.Join(words, "_") + "_"
-	for _, p := range kiffMoneyParts {
+	for _, p := range append(kiffMoneyParts, moneyPhrases...) {
 		if strings.Contains(joined, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// moneyPhrases are money acts said in two words, matched as kiffMoneyParts
+// are: top_up, reverse_transaction.
+var moneyPhrases = []string{"_top_up_", "_reverse_transaction"}
+
+// actsAfterRead says a name that starts with a read verb goes on to act: any
+// write, delete or money verb after "and", "or" or "then" (get_or_create_payment,
+// fetch_then_payout), or a word that's only ever a verb at its end. A plural
+// money noun there (list_charges_and_refunds) is still what's read.
+func actsAfterRead(tokens []string) bool {
+	for i := 1; i < len(tokens); i++ {
+		switch tokens[i-1] {
+		case "and", "or", "then":
+			if w := tokens[i]; writeVerbs[w] || deleteWords[w] || moneyVerbs[w] || moneyWords[w] && !pluralOf(w) {
+				return true
+			}
+		}
+	}
+	return alsoActs(tokens)
+}
+
+// pluralOf says w is the plural of a money word (refunds, charges).
+func pluralOf(w string) bool {
+	return strings.HasSuffix(w, "s") && moneyWords[strings.TrimSuffix(w, "s")]
 }

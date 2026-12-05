@@ -67,8 +67,11 @@ func movesMoney(t ToolRequest) bool {
 	return false
 }
 
-// opShaped are argument names that pick what a broad tool calls.
-var opShaped = map[string]bool{"operation": true, "operation_id": true, "operationid": true, "op": true, "action_id": true}
+// opShaped are argument names that pick what a broad tool calls: an
+// operation, an action, another tool, a function, a command or a GraphQL
+// mutation. A query isn't one: every search tool takes one.
+var opShaped = map[string]bool{"operation": true, "operation_id": true, "operationid": true, "op": true, "action_id": true,
+	"action": true, "tool": true, "tool_slug": true, "tool_name": true, "function": true, "command": true, "mutation": true}
 var methodShaped = map[string]bool{"method": true, "http_method": true, "verb": true}
 var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "uri": true, "route": true}
 
