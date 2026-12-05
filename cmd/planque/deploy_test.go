@@ -134,7 +134,7 @@ aws() {
 			case "wrong_region":
 				script += "connector_arn=arn:aws:secretsmanager:us-east-1:000000000000:secret:other\n"
 			}
-			script += extract("kept_settings") + "\n" + extract("role") + "\n" + extract("function_env") + "\n"
+			script += extract("secret_settings") + "\n" + extract("kept_settings") + "\n" + extract("role") + "\n" + extract("function_env") + "\n"
 			if scenario != "fake" {
 				script += "kept_settings\n"
 			}
