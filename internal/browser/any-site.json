@@ -31,7 +31,12 @@
     "auth.openai.com",
     "platform.openai.com",
     "console.anthropic.com",
-    "business.facebook.com"
+    "business.facebook.com",
+    "admin.google.com",
+    "admin.microsoft.com",
+    "entra.microsoft.com",
+    "account.apple.com",
+    "dashboard.stripe.com"
   ],
   "personal": [
     "mail.google.com",
@@ -49,7 +54,6 @@
     "icloud.com",
     "dropbox.com",
     "box.com",
-    "app.slack.com",
     "teams.microsoft.com",
     "web.whatsapp.com",
     "messenger.com",
@@ -57,6 +61,8 @@
     "discord.com",
     "app.qonto.com",
     "notion.so",
-    "app.hubspot.com"
+    "app.hubspot.com",
+    "slack.com",
+    "notion.com"
   ]
 }
