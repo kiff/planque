@@ -1603,7 +1603,7 @@ func TestAManagedToolIsTakenByItsSlugAsByItsName(t *testing.T) {
 	}
 	// A slug the catalog doesn't hold is refused as before, in Coach's own words.
 	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_NOTHING", Title: "Nothing", Name: "nothing"}}, "profile": p}, nil, "k_setup"); st != 400 ||
-		!strings.Contains(out["error"].(string), "read the app's tool catalog before selecting this action") {
+		!strings.Contains(out["error"].(string), "read the app's tool catalog before selecting this action") || out["code"] != CodeCoachRequest {
 		t.Fatalf("an unknown slug: %d %v", st, out)
 	}
 }

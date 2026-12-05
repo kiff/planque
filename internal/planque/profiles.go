@@ -550,7 +550,7 @@ func entryTools(e *CatalogEntry, uses []string) ([]ToolRequest, json.RawMessage,
 			for k, t := range e.Tools {
 				names[k] = t.Tool
 			}
-			return nil, nil, apiError{http.StatusBadRequest, "tools names the entry's own tools, each once: " + u + " isn't one; it has " + strings.Join(names, ", ")}
+			return nil, nil, apiCoded{apiError{http.StatusBadRequest, "tools names the entry's own tools, each once: " + u + " isn't one; it has " + strings.Join(names, ", ")}, CodeCoachRequest, ""}
 		}
 	}
 	// In the entry's order, so the same choice is the same request.

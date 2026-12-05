@@ -586,6 +586,25 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// Codes for a connection-tool refusal that is the agent's own to correct,
+// so what reads the refusal goes by the code and never by its words. planque
+// sets them only here, at its own sites, and never copies a code from a
+// vendor's answer.
+const (
+	// CodeCoachRequest: how or when the agent asked (its shape, a tool the
+	// server doesn't list, the order of its steps). Nothing was made; it asks
+	// again.
+	CodeCoachRequest = "coach_request"
+	// CodeGrantPending: tools set on a grant still waiting for the owner's
+	// approval or sign-in; the owner is already being asked.
+	CodeGrantPending = "grant_pending"
+)
+
+// writeCoded is writeErr with planque's own code for the refusal.
+func writeCoded(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var rf *toolRefusal
 	if errors.As(err, &rf) {

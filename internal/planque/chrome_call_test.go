@@ -1148,7 +1148,7 @@ func TestAChromeGrantTakesNoMoreToolsAndSaysAskOnce(t *testing.T) {
 	g := c.grant(t)
 	st, out := c.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/tools", map[string]any{"tools": []any{map[string]any{"tool": browseHand}}}, nil, "k_setup")
 	msg, _ := out["error"].(string)
-	if st != 409 || msg != askedAtOnce {
+	if st != 409 || msg != askedAtOnce || out["code"] != CodeCoachRequest {
 		t.Fatalf("%d %v", st, out)
 	}
 	if after, _ := c.s.loadGrant(context.Background(), tenant, g.ID); after.Status != StatusConnected || len(after.Request.Tools) != len(g.Request.Tools) {
