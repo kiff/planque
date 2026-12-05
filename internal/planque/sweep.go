@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -155,6 +157,11 @@ func (s *Server) Sweep(ctx context.Context) (int, error) {
 	}
 	var first error
 	for _, it := range items {
+		// Out of time: the entries left wait for the next sweep, never one
+		// warning each for calls that can't be made.
+		if ctx.Err() != nil {
+			return ended, cmpErr(first, ctx.Err())
+		}
 		at, tenant, id, ok := parseDue(it.SK)
 		if ok && at.After(now) {
 			break // in order of deadline: the rest are later
@@ -222,9 +229,14 @@ func (s *Server) settleDue(ctx context.Context, at time.Time, tenant, id string)
 // Its phases run in sweepPhases' order, each within the run's own deadline
 // (sweepRun): a phase isn't started with less than sweepFloor left, and the
 // phases not reached are logged by name, so a slow hour ends cleanly, never
-// killed in the middle of one. Each phase carries on from where it is at the
-// next hour's run. A run that skips any, two or more in a row, logs it as an
-// error (sweepSkipped), so a tail skipped every hour is seen.
+// killed in the middle of one. On the first pass each phase also has its own
+// share of what's left (sweepShare), so one slow phase can't take the time of
+// the phases after it; a phase its share cut runs again, in order, with what
+// the run has left once every phase has had its turn. Each phase's work is
+// kept in the store until it's done, so a phase cut short carries on from
+// there at the next hour's run. A run that leaves any unreached or unfinished,
+// two or more in a row, logs it as an error (sweepSkipped), so a tail skipped
+// every hour is seen. Its last line names each phase and the time it took.
 func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	if !lambda.Scheduled(r.Context()) {
 		http.NotFound(w, r)
@@ -234,31 +246,93 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ended, err := 0, error(nil)
 	phases := s.sweepPhases(&ended, &err)
-	var skipped []string
-	for i, p := range phases {
-		if d, ok := ctx.Deadline(); ok && d.Sub(s.now()) < sweepFloor {
-			skipped = phaseNames(phases[i:])
-			break
-		}
-		p.run(ctx)
-		// Ending grants cut by the run's own deadline is out of time like
-		// any other phase; a store's own error still fails the run.
-		if err != nil && ctx.Err() != nil {
-			skipped = phaseNames(phases[i+1:])
-			s.log().WarnContext(ctx, "sweep: ending grants stopped at the run's deadline", slog.String("err", err.Error()))
+	took := make([]time.Duration, len(phases))
+	// One phase, within ctx; out says it was cut by time (its context ended),
+	// failed says a store's own error stops the run.
+	run := func(ctx context.Context, i int) (out, failed bool) {
+		start := s.now()
+		phases[i].run(ctx)
+		took[i] += s.now().Sub(start)
+		out = ctx.Err() != nil
+		// A phase cut by time is out of time like any other; a store's own
+		// error still fails the run.
+		if err != nil && out {
+			s.log().WarnContext(ctx, "sweep: a phase stopped at its time", slog.String("phase", phases[i].name), slog.String("err", err.Error()))
 			err = nil
+		}
+		return out, err != nil
+	}
+	enough := func() bool {
+		d, ok := ctx.Deadline()
+		return !ok || d.Sub(s.now()) >= sweepFloor
+	}
+	// First pass: every phase in order, each within its share.
+	var cut, skipped []int
+	for i := range phases {
+		if !enough() {
+			for j := i; j < len(phases); j++ {
+				skipped = append(skipped, j)
+			}
 			break
 		}
-		if err != nil {
+		pctx, pcancel := sweepShare(ctx, s.now(), len(phases)-i)
+		out, failed := run(pctx, i)
+		pcancel()
+		if failed {
 			s.fail(w, r, err)
 			return
 		}
+		if out {
+			cut = append(cut, i)
+		}
 	}
-	s.sweepSkipped(r.Context(), skipped)
+	// Second pass: the phases their share cut, with what the run has left.
+	for k, i := range cut {
+		if !enough() {
+			skipped = append(skipped, cut[k:]...)
+			break
+		}
+		out, failed := run(ctx, i)
+		if failed {
+			s.fail(w, r, err)
+			return
+		}
+		if out {
+			skipped = append(skipped, i)
+		}
+	}
+	sort.Ints(skipped)
+	names := make([]string, 0, len(skipped))
+	for _, i := range skipped {
+		names = append(names, phases[i].name)
+	}
+	s.sweepSkipped(r.Context(), names)
 	if ended > 0 {
 		s.log().InfoContext(ctx, "sweep ended grants", slog.Int("ended", ended))
 	}
+	s.log().InfoContext(r.Context(), "sweep: done", slog.String("took", phaseTimes(phases, took)), slog.Int("ended", ended))
 	writeJSON(w, http.StatusOK, map[string]int{"ended": ended})
+}
+
+// sweepShare is a phase's own context on the first pass: an equal share of
+// what the run has left among the phases still to run, never past the run's
+// own deadline. With no deadline (a test, a local run), the run's own.
+func sweepShare(ctx context.Context, now time.Time, left int) (context.Context, context.CancelFunc) {
+	d, ok := ctx.Deadline()
+	if !ok || left < 1 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, now.Add(d.Sub(now)/time.Duration(left)))
+}
+
+// phaseTimes is each phase's name and the time it took, in milliseconds, in
+// the order they run: "cards=120 tokens=40 …".
+func phaseTimes(ps []sweepPhase, took []time.Duration) string {
+	parts := make([]string, len(ps))
+	for i, p := range ps {
+		parts[i] = strings.ReplaceAll(p.name, " ", "_") + "=" + strconv.FormatInt(took[i].Milliseconds(), 10)
+	}
+	return strings.Join(parts, " ")
 }
 
 func phaseNames(ps []sweepPhase) []string {
@@ -325,10 +399,13 @@ type sweepPhase struct {
 	run  func(context.Context)
 }
 
-// sweepPhases are the hourly sweep's phases in the order they run. What
-// mustn't wait for a quieter hour comes first: purchase cards and tokens past
-// their case, ending grants, revoking sign-ins no live grant uses, and
-// telling KIFF of sign-outs it missed. Ending grants sets ended, and an error
+// sweepPhases are the hourly sweep's phases in the order they run. What ends
+// something comes first, each phase small or bounded by what's waiting:
+// purchase cards and tokens past their case, telling KIFF of sign-outs it
+// missed (a session that ended must not stay live at KIFF behind a slow
+// phase), revoking sign-ins no live grant uses, deleting screenshots left and
+// vendors' answers past their time. Ending grants comes after them: a grant
+// past its deadline is refused at use whether or not its record is ended yet. Ending grants sets ended, and an error
 // there sets err, which stops the run.
 func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 	return []sweepPhase{
@@ -350,7 +427,14 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 				s.log().InfoContext(ctx, "sweep revoked purchase tokens", slog.Int("revoked", revoked))
 			}
 		}},
-		{"grants", func(ctx context.Context) { *ended, *err = s.Sweep(ctx) }},
+		// Sign-outs KIFF didn't take when they happened, sent again.
+		{"sign-outs", func(ctx context.Context) {
+			if told, err := s.tellAgain(ctx); err != nil {
+				s.log().WarnContext(ctx, "sweep: sign-outs not told again", slog.String("err", err.Error()))
+			} else if told > 0 {
+				s.log().InfoContext(ctx, "sweep told sign-outs to KIFF", slog.Int("told", told))
+			}
+		}},
 		// Sign-ins kept for another connection that no live grant uses now.
 		{"kept sign-ins", func(ctx context.Context) {
 			if revoked, err := s.SweepKept(ctx); err != nil {
@@ -359,13 +443,28 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 				s.log().InfoContext(ctx, "sweep revoked kept sign-ins", slog.Int("revoked", revoked))
 			}
 		}},
-		// Sign-outs KIFF didn't take when they happened, sent again.
-		{"sign-outs", func(ctx context.Context) {
-			if told, err := s.tellAgain(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: sign-outs not told again", slog.String("err", err.Error()))
-			} else if told > 0 {
-				s.log().InfoContext(ctx, "sweep told sign-outs to KIFF", slog.Int("told", told))
+		// Screenshots an unpair, a re-pairing or a disconnect couldn't delete.
+		{"chrome screenshots", func(ctx context.Context) {
+			if done, err := s.sweepChromeShots(ctx); err != nil {
+				s.log().WarnContext(ctx, "sweep: chrome screenshots not all deleted yet", slog.String("err", err.Error()))
+			} else if done > 0 {
+				s.log().InfoContext(ctx, "sweep deleted chrome screenshots left", slog.Int("cleanups", done))
 			}
+		}},
+		// Vendors' answers past answerTTL: each record keeps its outcome alone.
+		{"answers", func(ctx context.Context) {
+			if dropped, err := s.SweepAnswers(ctx); err != nil {
+				s.log().WarnContext(ctx, "sweep: answers not all dropped yet", slog.String("err", err.Error()))
+			} else if dropped > 0 {
+				s.log().InfoContext(ctx, "sweep dropped answers", slog.Int("dropped", dropped))
+			}
+		}},
+		// Ending grants runs again in the second pass if its share cut it, so
+		// what it ended adds up.
+		{"grants", func(ctx context.Context) {
+			n, e := s.Sweep(ctx)
+			*ended += n
+			*err = e
 		}},
 		{"door events", func(ctx context.Context) {
 			if _, err := s.deliverEvents(ctx); err != nil {
@@ -380,22 +479,6 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		{"unconfirmed subscriptions", func(ctx context.Context) {
 			if _, err := s.sweepUnconfirmed(ctx); err != nil {
 				s.log().WarnContext(ctx, "sweep: unconfirmed subscriptions not all removed yet", "err", err.Error())
-			}
-		}},
-		// Vendors' answers past answerTTL: each record keeps its outcome alone.
-		{"answers", func(ctx context.Context) {
-			if dropped, err := s.SweepAnswers(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: answers not all dropped yet", slog.String("err", err.Error()))
-			} else if dropped > 0 {
-				s.log().InfoContext(ctx, "sweep dropped answers", slog.Int("dropped", dropped))
-			}
-		}},
-		// Screenshots an unpair, a re-pairing or a disconnect couldn't delete.
-		{"chrome screenshots", func(ctx context.Context) {
-			if done, err := s.sweepChromeShots(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: chrome screenshots not all deleted yet", slog.String("err", err.Error()))
-			} else if done > 0 {
-				s.log().InfoContext(ctx, "sweep deleted chrome screenshots left", slog.Int("cleanups", done))
 			}
 		}},
 		// Whether every secret planque's settings name can still be read.
