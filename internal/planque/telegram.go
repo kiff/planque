@@ -492,7 +492,7 @@ func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, t
 			sent = append(sent, strconv.FormatInt(msg.MessageID, 10))
 			continue
 		case i == 0 && errors.As(err, &ce) && !ce.Sent:
-			return OpNotSent, toolResult("Not sent: Telegram could not be reached.", true)
+			return OpNotSent, refusal(CodeConnectionDown, "Not sent: Telegram could not be reached.")
 		case i == 0 && status >= 400 && status < 500:
 			return OpDone, toolResult(fmt.Sprintf("Telegram refused it (%d): %s", status, err.Error()), true)
 		case i == 0:

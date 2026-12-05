@@ -84,6 +84,16 @@ func refusal(code, text string) map[string]any {
 	return r
 }
 
+// tokenCode is the code for a sign-in that couldn't give a token: one the
+// vendor ended, or none held, is the owner's to sign in again; anything
+// else, the connection couldn't be used.
+func tokenCode(err error) string {
+	if out := (signedOutError{}); errors.As(err, &out) || errors.Is(err, errNoToken) {
+		return CodeSignedOut
+	}
+	return CodeConnectionDown
+}
+
 // relay is planque's MCP endpoint for one grant, which KIFF's gateway
 // calls in relay mode. It is stateless and speaks the 2025 revisions;
 // the gateway's server/discover gets "method not found", which tells it
@@ -415,7 +425,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	access, ver, err := s.accessToken(ctx, g, 0)
 	if err != nil {
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: "+err.Error(), true))
+		return s.finish(ctx, claim, op, OpNotSent, refusal(tokenCode(err), "Not sent: "+err.Error()))
 	}
 	if g.Request.API != nil {
 		// The vendor's REST API, from the grant's snapshot, with its key
@@ -445,7 +455,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		// The vendor refused the token before running anything: refresh
 		// it once and try again.
 		if access, ver, err = s.accessToken(ctx, g, ver); err != nil {
-			return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: "+err.Error(), true))
+			return s.finish(ctx, claim, op, OpNotSent, refusal(tokenCode(err), "Not sent: "+err.Error()))
 		}
 	}
 	var ce *mcp.CallError
@@ -456,7 +466,11 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case errors.As(err, &rpc):
 		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
-		return s.finish(ctx, claim, op, OpNotSent, toolResult("Not sent: "+serverOf(g)+" could not be reached or refused planque's token.", true))
+		code := CodeConnectionDown
+		if errors.Is(err, mcp.ErrUnauthorized) {
+			code = CodeSignedOut // refused the token again after a refresh: the owner signs in again
+		}
+		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Not sent: "+serverOf(g)+" could not be reached or refused planque's token."))
 	default:
 		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", err.Error()))
 		return s.finish(ctx, claim, op, OpUnknown, unknownResult(g))
