@@ -265,3 +265,19 @@ func (o *orderedLists) UnmarshalJSON(b []byte) error {
 	_, err := dec.Token()
 	return err
 }
+
+// An IBAN's letters are ASCII's alone, as the extension's /i without u reads them: ſ or the Kelvin sign inside a
+// stretch ends it, so what Chrome shows planque shows too. Each case is maskSecrets' answer in main's chrome/src/mask.js.
+func TestAnIBANsLettersAreASCIIAsChrome(t *testing.T) {
+	for _, c := range []struct{ text, masked string }{
+		{"GB82WEST1234ſ5698765432", "GB82WEST1234ſ5698765432"},
+		{"GB82WEST1234K5698765432", "GB82WEST1234K5698765432"},
+		{"ab12cd34.ſſpassword=4821", "ab12cd34.ſſpassword=4821"},
+		{"gb82west12345698765432", "•••• 5432"},
+		{"GB82 WEST 1234 5698 7654 32", "•••• 5432"},
+	} {
+		if got := MaskSecrets(c.text, ""); got != c.masked {
+			t.Errorf("MaskSecrets(%q) = %q, Chrome answers %q", c.text, got, c.masked)
+		}
+	}
+}
