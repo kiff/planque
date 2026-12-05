@@ -51,10 +51,15 @@ func TestARerunKeepsEverySecretItReadsGranted(t *testing.T) {
 	}
 	env, _ := json.Marshal(current)
 
-	// run deploys with secret_settings as given, and answers the secrets the
-	// role was granted and the ones check_secrets looked up.
-	run := func(settings string) (granted, checked []string) {
+	// run deploys with secret_settings as given (and check_secrets as given),
+	// and answers the secrets the role was granted and the ones check_secrets
+	// itself looked up: role resolves each secret too, so only the lookups
+	// before role starts are counted as checked.
+	run := func(settings, checks string) (granted, checked []string) {
 		script := `set -euo pipefail
+# check_secrets keeps describe-secret's stderr in its own answer, so the
+# fake reports each lookup on fd 3, which reaches this test either way.
+exec 3>&2
 REGION=eu-west-1 ACCOUNT=000000000000 ROLE=demo-lambda FN=demo TABLE=demo ALIAS=alias/demo FAKE=""
 for n in $(env | sed -n 's/^\(PLANQUE_[A-Z_]*\)=.*/\1/p'); do unset "$n"; done
 current_env='` + string(env) + `'
@@ -66,7 +71,7 @@ aws() {
  "kms describe-key") echo arn:aws:kms:eu-west-1:000000000000:key/demo;;
  "secretsmanager describe-secret")
   while [[ $# -gt 0 ]]; do
-   if [[ "$1" == --secret-id ]]; then echo "CHECKED $2" >&2; echo "arn:aws:secretsmanager:eu-west-1:000000000000:secret:$2-AbCdEf"; return 0; fi
+   if [[ "$1" == --secret-id ]]; then echo "CHECKED $2" >&3; echo "arn:aws:secretsmanager:eu-west-1:000000000000:secret:$2-AbCdEf"; return 0; fi
    shift
   done;;
  "iam put-role-policy")
@@ -74,17 +79,22 @@ aws() {
  *) echo "unexpected aws $1 $2" >&2; return 1;;
  esac
 }
-` + settings + "\n" + extract("kept_settings") + "\n" + extract("check_secrets") + "\n" + extract("role") + `
+` + settings + "\n" + extract("kept_settings") + "\n" + checks + "\n" + extract("role") + `
 kept_settings
 check_secrets
+echo ROLE-STARTS >&3
 role
 `
 		out, err := exec.Command(bash, "-c", script).CombinedOutput()
 		if err != nil {
 			t.Fatalf("the rerun failed: %v\n%s", err, out)
 		}
+		inRole := false
 		for _, line := range strings.Split(string(out), "\n") {
-			if c, ok := strings.CutPrefix(line, "CHECKED "); ok {
+			if line == "ROLE-STARTS" {
+				inRole = true
+			}
+			if c, ok := strings.CutPrefix(line, "CHECKED "); ok && !inRole {
 				checked = append(checked, c)
 			}
 			if p, ok := strings.CutPrefix(line, "POLICY "); ok {
@@ -106,8 +116,8 @@ role
 		}
 		return granted, checked
 	}
-	// Every secret the function names, checked (by check_secrets, then once
-	// more as role resolves it) and granted, nothing more.
+	// Every secret the function names, checked by check_secrets and granted,
+	// nothing more.
 	want := func(skip string) []string {
 		var w []string
 		for _, n := range names {
@@ -123,14 +133,16 @@ role
 		sort.Strings(got)
 		return strings.Join(got, " ") == strings.Join(w, " ")
 	}
-	granted, checked := run(list)
+	checks := extract("check_secrets")
+	if !strings.Contains(checks, "$(secret_settings)") {
+		t.Fatal("check_secrets doesn't read secret_settings")
+	}
+	granted, checked := run(list, checks)
 	if !same(granted, want("")) {
 		t.Fatalf("a bare rerun granted %v, the function names %v", granted, want(""))
 	}
-	for _, w := range want("") {
-		if !strings.Contains(" "+strings.Join(checked, " ")+" ", " "+w+" ") {
-			t.Fatalf("a bare rerun didn't check %s: %v", w, checked)
-		}
+	if !same(checked, want("")) {
+		t.Fatalf("a bare rerun checked %v, the function names %v", checked, want(""))
 	}
 	// The test's own reach: with any one name left off the list, the role
 	// loses that grant, and the comparison above would fail.
@@ -142,9 +154,15 @@ role
 			}
 		}
 		short := "secret_settings() {\n  echo " + strings.Join(rest, " ") + "\n}"
-		got, _ := run(short)
+		got, _ := run(short, checks)
 		if same(got, want("")) || !same(got, want(n)) {
 			t.Fatalf("without %s on the list, the role still granted %v", n, got)
+		}
+		// check_secrets alone skipping that name is caught too, though role
+		// still resolves it.
+		_, gotChecked := run(list, strings.Replace(checks, "$(secret_settings)", strings.Join(rest, " "), 1))
+		if same(gotChecked, want("")) || !same(gotChecked, want(n)) {
+			t.Fatalf("with check_secrets skipping %s, it still checked %v", n, gotChecked)
 		}
 	}
 }
