@@ -34,6 +34,8 @@ type cardStripe struct {
 	// every account each request named, "" for the platform's.
 	on    map[string]string
 	calls []string
+	// cancelFails is how many cancels to answer 503 first.
+	cancelFails int
 }
 
 func (f *cardStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +63,10 @@ func (f *cardStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.cards[id] = map[string]any{"id": id, "status": "active", "last4": "4242", "currency": form.Get("currency"),
 			"metadata": map[string]string{"case": form.Get("metadata[case]"), "case_version": form.Get("metadata[case_version]"), "permit": form.Get("metadata[permit]")}}
 		_ = json.NewEncoder(w).Encode(f.cards[id])
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/issuing/cards/") && f.cancelFails > 0:
+		f.cancelFails--
+		w.WriteHeader(503)
+		_, _ = w.Write([]byte(`{"error":{"message":"unavailable"}}`))
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/issuing/cards/"):
 		c := f.cards[strings.TrimPrefix(r.URL.Path, "/v1/issuing/cards/")]
 		c["status"] = form.Get("status")

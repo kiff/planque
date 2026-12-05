@@ -520,6 +520,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/finished-grants", s.signedFor(capDelete, s.eraseFinished))
 	// Deleting it from one signed intent, which tafs cloud carries (deletions.go).
 	mux.HandleFunc("POST /v1/account-deletions", s.acceptDeletion)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/kiff-deletion/{step}", s.kiffDeletion)
 	mux.HandleFunc("POST /v1/account-deletions/finish", s.finishDeletion)
 	mux.HandleFunc("POST /v1/account-deletions/status", s.deletionStatus)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
@@ -871,6 +872,11 @@ func (s *Server) signedAs(kind, capability string, next func(http.ResponseWriter
 			return
 		} else if err != nil {
 			s.fail(w, r, err)
+			return
+		}
+		// A dashboard deletion's halt (kiff_deletion.go): nothing that gives
+		// authority is taken; a route that takes it away or reads still is.
+		if kind != kindSafe && s.refuseHalted(w, r, tenant) {
 			return
 		}
 		a, err := s.verifySignedAs(r, kind, tenant, capability, body, func() (string, error) { return s.openConnector(r.Context(), e) })
