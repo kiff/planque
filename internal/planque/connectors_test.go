@@ -470,6 +470,16 @@ func TestConnectorCatalogAndApprovalBoundary(t *testing.T) {
 	if st != 200 || out["entries"].([]any)[0].(map[string]any)["vendor"] != "calendar_demo" {
 		t.Fatalf("from a cursor: %d %v", st, out)
 	}
+	// planque's own Stripe and Qonto are on that page too, as the reviewed
+	// entries are: a managed Stripe or Qonto a later page lists is never the
+	// app's only route there.
+	own := map[string]bool{}
+	for _, x := range out["entries"].([]any) {
+		own[x.(map[string]any)["entry"].(string)] = true
+	}
+	if !own[StripeEntry] || !own[QontoEntry] {
+		t.Fatalf("a later page without planque's own Stripe and Qonto: %v", out)
+	}
 	v := requestConnector(t, e)
 	id := v["id"].(string)
 	path = "/v1/accounts/" + tenant + "/grants/" + id
