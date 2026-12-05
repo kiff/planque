@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // A one-time code in a page's text, masked the same by planque, the owner's Chrome and tafs cloud: kiff/tafs
@@ -15,7 +16,7 @@ import (
 const (
 	oneTimeCodesPath = "testdata/one-time-codes.json"
 	// oneTimeCodesSHA256 is the vendored file's hash: a copy edited here, not taken again from kiff/tafs, fails.
-	oneTimeCodesSHA256 = "b26524e577dc70fdde07a12e10ac927d8177d0985b1243b884f2141460e33cef"
+	oneTimeCodesSHA256 = "6195af2e7cb1f768602478fd9ace995214faf51fb0eabe60b0732f6f61908077"
 )
 
 func TestMaskShownMasksOneTimeCodesAsTheSharedCases(t *testing.T) {
@@ -58,10 +59,10 @@ func TestMaskShownReadsOneTimeCodesAsChrome(t *testing.T) {
 		{"login code " + strings.Repeat("x", 41) + " 482913", "login code " + strings.Repeat("x", 41) + " 482913"},
 		// A code that isn't one is passed over from its next character: 2fa starts a code of its own.
 		{"verification code 2fa code 482913", "verification code 2fa code [masked]"},
-		// Another kind of code, one white space before code; two, and it's read. A bare code is a word of its own.
+		// Another kind of code, any white space before code. A bare code is a word of its own.
 		{"postal code: 75001", "postal code: 75001"},
 		{"Postal code: 75001", "Postal code: 75001"},
-		{"postal  code: 75001", "postal  code: [masked]"},
+		{"postal  code: 75001", "postal  code: 75001"},
 		{"zipcode: 75001", "zipcode: 75001"},
 		{"your postal code: 75001", "your postal code: 75001"},
 		// The digits first.
@@ -115,6 +116,107 @@ func TestOneTimeCodesAndBearerTakeLinearTime(t *testing.T) {
 		MaskShown(large, "")
 		if b := time.Since(start); b > 24*a+50*time.Millisecond {
 			t.Errorf("%q: 8 times the text took %v against %v", unit, b, a)
+		}
+	}
+}
+
+// codeLabels hold the fixture's labels, less the languages whose native read is pending, as mask.js's CODE_LABELS and
+// page-codes.ts's do; its joined languages are credentialJoined's.
+func TestTheCodeLabelsAreTheSharedOnes(t *testing.T) {
+	raw, err := os.ReadFile(oneTimeCodesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Pending []string                       `json:"native_read_pending"`
+		Joined  []string                       `json:"joined"`
+		Labels  map[string]map[string][]string `json:"labels"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Labels) == 0 {
+		t.Fatalf("the labels: %v", err)
+	}
+	pending := map[string]bool{}
+	for _, l := range v.Pending {
+		pending[l] = true
+	}
+	for lang, kinds := range v.Labels {
+		lists, ok := codeLabels[lang]
+		if pending[lang] {
+			if ok {
+				t.Errorf("%s waits for its native read, and codeLabels holds it", lang)
+			}
+			continue
+		}
+		if !ok {
+			t.Errorf("codeLabels leaves out %s", lang)
+			continue
+		}
+		for kind, words := range kinds {
+			got := lists.CaseSensitive
+			if kind != "case_sensitive" {
+				got = lists.kind(kind)
+			}
+			if strings.Join(got, "|") != strings.Join(words, "|") {
+				t.Errorf("%s %s: codeLabels %q, the fixture %q", lang, kind, got, words)
+			}
+		}
+		for _, kind := range []string{"named", "your", "your_after", "word", "is", "other"} {
+			if _, ok := kinds[kind]; !ok && len(lists.kind(kind)) > 0 {
+				t.Errorf("%s %s: codeLabels holds words the fixture doesn't", lang, kind)
+			}
+		}
+	}
+	for lang := range codeLabels {
+		if _, ok := v.Labels[lang]; !ok {
+			t.Errorf("codeLabels holds %s, which the fixture doesn't", lang)
+		}
+	}
+	for _, lang := range v.Joined {
+		if !credentialJoined[lang] {
+			t.Errorf("the fixture's joined %s isn't in credentialJoined", lang)
+		}
+	}
+	if len(v.Joined) != len(credentialJoined) {
+		t.Errorf("joined: the fixture %v, credentialJoined %v", v.Joined, credentialJoined)
+	}
+	// codeOtherBefore steps back over all white space and marks before it looks for a word: none ends with one.
+	for lang, lists := range codeLabels {
+		for _, w := range lists.Other {
+			if r, _ := utf8.DecodeLastRuneInString(w); jsSpace(r) || codeMark(r) {
+				t.Errorf("%s's other word %q ends with white space or a mark", lang, w)
+			}
+		}
+	}
+}
+
+// Cases the fixture's rules hold beyond its own: each is mask.js maskCodes' answer at kiff/tafs#2828.
+func TestCodeLabelsReadAsChrome(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		// A Turkish i is İ too, in capitals.
+		{"GİRİŞ KODU 482913", "GİRİŞ KODU [masked]"},
+		{"GÜVENLİK KODU 482913", "GÜVENLİK KODU [masked]"},
+		// A mark or a ZWNJ before a label isn't a letter; a letter before them is.
+		{" ‌code: 482913", " ‌code: [masked]"},
+		{"x‌code: 482913", "x‌code: 482913"},
+		// A label's own marks are taken, so a letter after them makes another word.
+		{"कोडों: 482913", "कोडों: [masked]"},
+		{"कोडिंग: 482913", "कोडिंग: 482913"},
+		// ſ and the Kelvin sign fold into s and k in a label.
+		{"Paſscode 7731", "Paſscode [masked]"},
+		{"Verification Kode 7731", "Verification Kode 7731"},
+		// TAN as written; Tan isn't one.
+		{"TAN: 482913", "TAN: [masked]"},
+		{"Tan: 482913", "Tan: 482913"},
+		// A dash-joined group belongs to a longer number, before or after.
+		{"verification code 090-1234-5678", "verification code 090-1234-5678"},
+		{"verification code 1234-5678", "verification code [masked]"},
+		// Digits of any script, in one run or two.
+		{"code: ４８٢٩13", "code: [masked]"},
+		// A joined label has no boundary.
+		{"请输入验证码482913", "请输入验证码[masked]"},
+	} {
+		if got := maskCodes(c.text); got != c.want {
+			t.Errorf("maskCodes(%q) = %q, want %q", c.text, got, c.want)
 		}
 	}
 }
