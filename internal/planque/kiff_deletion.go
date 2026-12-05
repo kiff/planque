@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -181,7 +182,10 @@ func (s *Server) haltForDeletion(w http.ResponseWriter, r *http.Request, tenant,
 	// Every connection is marked first, then each sign-in is revoked: a
 	// sign-in two connections share is kept while either still holds it
 	// (signInUsers), and here neither does.
-	problems := []string{}
+	// unfinished are what the halt couldn't do here: a connection not
+	// marked, a card not canceled. Any one answers 503, so KIFF sends the
+	// halt again, which skips what's done (haltedForDeletion).
+	var unfinished []string
 	var halted []*Grant
 	for _, listed := range grants {
 		if !listed.live() || haltedForDeletion(listed) {
@@ -189,7 +193,7 @@ func (s *Server) haltForDeletion(w http.ResponseWriter, r *http.Request, tenant,
 		}
 		g, err := s.loadGrant(ctx, tenant, listed.ID)
 		if err != nil {
-			problems = append(problems, listed.ID+": "+err.Error())
+			unfinished = append(unfinished, listed.ID+": "+err.Error())
 			continue
 		}
 		held := *g
@@ -199,23 +203,62 @@ func (s *Server) haltForDeletion(w http.ResponseWriter, r *http.Request, tenant,
 		g.SignedOutCause = CauseAccountDeleted
 		g.event(s.now(), "signed out: the account was deleted, and planque revoked the sign-in")
 		if err := s.saveGrant(ctx, g); err != nil {
-			problems = append(problems, g.ID+": "+err.Error())
+			unfinished = append(unfinished, g.ID+": "+err.Error())
 			continue
 		}
 		halted = append(halted, &held)
 	}
+	// A vendor that didn't confirm a revocation keeps nothing planque can
+	// use (the tokens are dropped here either way), but it's said, with
+	// KIFF's step id.
 	for _, g := range halted {
+		var problems []string
 		if g.Renewal != nil {
 			if err := s.dropRenewal(ctx, g); err != nil {
-				problems = append(problems, g.ID+": "+err.Error())
+				problems = append(problems, err.Error())
 			}
 		}
 		problems = append(problems, s.revokeTokens(ctx, g)...)
+		for _, p := range problems {
+			s.log().WarnContext(ctx, "kiff deletion: a sign-in's revocation isn't confirmed", slog.String("tenant", tenant), slog.String("grant", g.ID), slog.String("signed", id), slog.String("problem", p))
+		}
+	}
+	unfinished = append(unfinished, s.endCardsForDeletion(ctx, tenant)...)
+	if len(unfinished) > 0 {
+		for _, u := range unfinished {
+			s.log().WarnContext(ctx, "kiff deletion: the halt didn't finish", slog.String("tenant", tenant), slog.String("signed", id), slog.String("left", u))
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "the halt didn't finish; asking again goes on from there", "code": "halt_unfinished"})
+		return
 	}
 	if after, err := s.KIFF.DeletionStateOf(ctx, tenant, token); err == nil && after.State == "active" {
 		_, _, _ = s.KV.Delete(ctx, tenantPK(tenant), skDeletionHalt)
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "KIFF restored the account while it was being halted; its connections need a new sign-in", "code": "restored"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"step": permit.StepHalt, "done": true, "signed_out": len(halted), "problems": problems})
+	writeJSON(w, http.StatusOK, map[string]any{"step": permit.StepHalt, "done": true, "signed_out": len(halted)})
+}
+
+// endCardsForDeletion cancels every purchase card planque made for tenant
+// that's still active, whatever its case, and says which it couldn't.
+func (s *Server) endCardsForDeletion(ctx context.Context, tenant string) []string {
+	items, err := s.KV.Query(ctx, pkIssuing, "CASECARD#"+tenant+"#")
+	if err != nil {
+		return []string{"the account's cards couldn't be read: " + err.Error()}
+	}
+	var left []string
+	for _, it := range items {
+		var card issuedCard
+		if json.Unmarshal(it.Doc, &card) != nil || card.Tenant != tenant {
+			left = append(left, it.SK+": unreadable")
+			continue
+		}
+		if !card.EndedAt.IsZero() {
+			continue
+		}
+		if !s.endCaseCard(ctx, tenant, card.Case, card.Version, cardEndedAccountDeleted) {
+			left = append(left, "card "+card.Card+" not canceled")
+		}
+	}
+	return left
 }

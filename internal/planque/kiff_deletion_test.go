@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
 // deletionEnv is a connected account with a second connection signed in at
@@ -237,5 +239,86 @@ func TestAStepKIFFsStateDoesntAllowDoesNothing(t *testing.T) {
 	}
 	if halted, _ := e.s.deletionHalted(context.Background(), tenant); halted {
 		t.Fatal("a step KIFF's state didn't allow halted the account")
+	}
+}
+
+// failingPut fails the next n writes of one record, as a store in trouble.
+type failingPut struct {
+	store.KV
+	sk string
+	n  int
+}
+
+func (f *failingPut) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if it.SK == f.sk && f.n > 0 {
+		f.n--
+		return errors.New("store unavailable")
+	}
+	return f.KV.Put(ctx, it, c)
+}
+
+// A halt that couldn't mark every connection isn't done: 503, so KIFF sends
+// it again, and the next one finishes what's left.
+func TestAHaltThatDidntFinishSaysSoAndFinishesWhenSentAgain(t *testing.T) {
+	e, g := deletionEnv(t)
+	ctx := context.Background()
+	e.kiff.SetDeletionState(tenant, kiff.DeletionState{State: "deleted_pending"})
+	e.s.KV = &failingPut{KV: e.kv, sk: skGrant(g.ID), n: 1}
+	if st, out := e.signedStep(permit.StepHalt); st != 503 || out["code"] != "halt_unfinished" {
+		t.Fatalf("a halt with a connection not marked: %d %v", st, out)
+	}
+	if got, _ := e.s.loadGrant(ctx, tenant, g.ID); haltedForDeletion(got) {
+		t.Fatal("the connection that wasn't saved reads as halted")
+	}
+	if st, out := e.signedStep(permit.StepHalt); st != 200 || out["signed_out"] != float64(1) {
+		t.Fatalf("the halt sent again: %d %v", st, out)
+	}
+	if a, r := e.vendor.Live(); a != 0 || r != 0 {
+		t.Fatalf("the vendor still honours %d access and %d refresh tokens", a, r)
+	}
+}
+
+// A halt cancels the account's live purchase cards, and no card is made
+// while it stands; a card that can't be canceled leaves the halt unfinished.
+func TestAHaltEndsTheAccountsCardsAndMakesNone(t *testing.T) {
+	e, _ := deletionEnv(t)
+	f := withCards(t, e)
+	ctx := context.Background()
+	c := purchaseCaseArgs("approved", time.Now().Add(10*time.Minute))
+	card, err := e.s.issueCard(ctx, tenant, e.kiff.Mint(fakes.Permit{Audience: e.s.cardsAudience(), Tenant: tenant, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_card", Args: c}), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.SetDeletionState(tenant, kiff.DeletionState{State: "deleted_pending"})
+	f.mu.Lock()
+	f.cancelFails = 1
+	f.mu.Unlock()
+	if st, out := e.signedStep(permit.StepHalt); st != 503 || out["code"] != "halt_unfinished" {
+		t.Fatalf("a halt whose card couldn't be canceled: %d %v", st, out)
+	}
+	if f.status(card.ID) != "active" {
+		t.Fatalf("the card is %s", f.status(card.ID))
+	}
+	if st, out := e.signedStep(permit.StepHalt); st != 200 {
+		t.Fatalf("the halt sent again: %d %v", st, out)
+	}
+	if f.status(card.ID) != "canceled" {
+		t.Fatalf("after the halt the card is %s", f.status(card.ID))
+	}
+	var rec issuedCard
+	if _, err := getDoc(ctx, e.kv, pkIssuing, skIssuedCard(card.ID), &rec); err != nil || rec.Ended != cardEndedAccountDeleted || rec.EndedAt.IsZero() {
+		t.Fatalf("the card's record: %+v %v", rec, err)
+	}
+	f.mu.Lock()
+	made := f.creates
+	f.mu.Unlock()
+	c2 := purchaseCaseArgs("approved", time.Now().Add(9*time.Minute))
+	if _, err := e.s.issueCard(ctx, tenant, e.kiff.Mint(fakes.Permit{Audience: e.s.cardsAudience(), Tenant: tenant, Tool: toolIssueCard, Sub: "agt_taf", Op: "op_card2", Args: c2}), c2); err == nil || !strings.Contains(err.Error(), "deleted") {
+		t.Fatalf("a card during the halt: %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.creates != made {
+		t.Fatal("a card was made at Stripe during the halt")
 	}
 }

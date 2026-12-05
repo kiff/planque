@@ -291,6 +291,8 @@ const (
 	cardEndedRefused    = "pay_refused"     // its case's pay was refused for good before planque-pay started
 	cardEndedNotOrdered = "pay_not_ordered" // its case's pay task reported it clicked nothing (reportPay)
 	cardEndedWindow     = "window_passed"   // its case's window passed (sweepCards)
+	// its account was deleted from KIFF's dashboard, and the halt canceled it (kiff_deletion.go)
+	cardEndedAccountDeleted = "account_deleted"
 )
 
 // endCaseCard cancels the single-use card planque made for a case version,
