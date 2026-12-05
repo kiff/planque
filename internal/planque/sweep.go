@@ -286,6 +286,9 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := s.CleanStoredAnswers(r.Context()); err != nil {
 		s.log().WarnContext(r.Context(), "sweep: the one-time clean-up of stored answers waits for the next sweep", slog.String("err", err.Error()))
 	}
+	// After everything else, within what's left of the run: how many live
+	// browser grants have no site list, counts only (unlisted.go).
+	s.logUnlisted(r.Context())
 	writeJSON(w, http.StatusOK, map[string]int{"ended": n})
 }
 
