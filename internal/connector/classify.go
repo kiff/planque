@@ -31,8 +31,8 @@ var (
 	deleteWords   = words("delete deletes remove removes destroy erase purge trash empty clear wipe drop revoke unlink terminate truncate suspend ban kick")
 	shareWords    = words("share shared sharing unshare permission permissions invite invites acl collaborator collaborators publish unpublish public ownership owner role roles access member members visibility grant grants")
 	sendManyWords = words("campaign campaigns broadcast bulk mass newsletter blast audience audiences mailing everyone announce subscribers")
-	moneyWords    = words("pay payment payments refund refunds transfer transfers payout payouts charge charges withdraw disburse paid void writeoff capture credit debit deposit purchase buy checkout money wire wires ach topup topups settle settlement settlements remit remittance")
-	moneyVerbs    = words("pay refund transfer charge withdraw disburse void capture debit deposit purchase buy checkout payout wire topup settle remit")
+	moneyWords    = words("pay payment payments refund refunds transfer transfers payout payouts charge charges withdraw disburse paid void writeoff capture credit debit deposit purchase buy checkout")
+	moneyVerbs    = words("pay refund transfer charge withdraw disburse void capture debit deposit purchase buy checkout")
 	// dangerVerbs are words that are only ever verbs. Beside a read verb they
 	// can only mean the tool also does that (GET_AND_DELETE, EXPORT_AND_PURGE);
 	// refund, charge, purchase or checkout are mostly nouns there (LIST_CHARGE_REFUNDS).
@@ -187,98 +187,4 @@ func alsoActs(tokens []string) bool {
 		}
 	}
 	return len(tokens) > 1 && dangerVerbs[tokens[len(tokens)-1]]
-}
-
-// kiffMoneyParts are KIFF's own money words and nouns (its gateway's class
-// table, moneyWords and universalMoneyNouns), matched inside a name joined
-// with underscores, as KIFF matches them. planque's floor on a route that
-// isn't managed is their union with moneyWords, so it's never weaker than
-// the class KIFF gives the same call.
-var kiffMoneyParts = []string{"transfer", "payment", "payout", "refund", "charge", "card", "_pay", "pay_", "withdraw", "deposit", "money_request", "debit", "sepa", "beneficiar", "payment_link", "invoice_pay"}
-
-// SplitWords splits a tool's name or a fixed operation (PostRefunds,
-// create_payment, list-charges) into lower-case words, at underscores,
-// dashes, spaces, dots, slashes and a lower-to-upper case change.
-func SplitWords(s string) []string {
-	var b strings.Builder
-	prev := rune(0)
-	for _, r := range s {
-		if r >= 'A' && r <= 'Z' && (prev >= 'a' && prev <= 'z' || prev >= '0' && prev <= '9') {
-			b.WriteByte(' ')
-		}
-		b.WriteRune(r)
-		prev = r
-	}
-	words := strings.FieldsFunc(strings.ToLower(b.String()), func(r rune) bool {
-		return r == '_' || r == '-' || r == ' ' || r == '.' || r == '/' || r == ':'
-	})
-	// A leading API version (v2ListInvoicePayments, /v1/refunds) says
-	// nothing of the act: the verb after it does.
-	for len(words) > 0 && apiVersion(words[0]) {
-		words = words[1:]
-	}
-	return words
-}
-
-// apiVersion says w is a version such as v1 or v2.
-func apiVersion(w string) bool {
-	if len(w) < 2 || w[0] != 'v' {
-		return false
-	}
-	for _, r := range w[1:] {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// MovesMoney says words (a tool's name, or one operation it's fixed to)
-// move money: one of planque's money words, or one of KIFF's inside the words
-// joined with underscores. Words that start with a read verb and go on to no
-// other act (list_refunds, GetRefunds) only read (actsAfterRead).
-func MovesMoney(words []string) bool {
-	if len(words) == 0 {
-		return false
-	}
-	if readVerbs[words[0]] && !actsAfterRead(words) {
-		return false
-	}
-	for _, w := range words {
-		if moneyWords[w] {
-			return true
-		}
-	}
-	joined := "_" + strings.Join(words, "_") + "_"
-	for _, p := range append(kiffMoneyParts, moneyPhrases...) {
-		if strings.Contains(joined, p) {
-			return true
-		}
-	}
-	return false
-}
-
-// moneyPhrases are money acts said in two words, matched as kiffMoneyParts
-// are: top_up, reverse_transaction.
-var moneyPhrases = []string{"_top_up_", "_reverse_transaction"}
-
-// actsAfterRead says a name that starts with a read verb goes on to act: any
-// write, delete or money verb after "and", "or" or "then" (get_or_create_payment,
-// fetch_then_payout), or a word that's only ever a verb at its end. A plural
-// money noun there (list_charges_and_refunds) is still what's read.
-func actsAfterRead(tokens []string) bool {
-	for i := 1; i < len(tokens); i++ {
-		switch tokens[i-1] {
-		case "and", "or", "then":
-			if w := tokens[i]; writeVerbs[w] || deleteWords[w] || moneyVerbs[w] || moneyWords[w] && !pluralOf(w) {
-				return true
-			}
-		}
-	}
-	return alsoActs(tokens)
-}
-
-// pluralOf says w is the plural of a money word (refunds, charges).
-func pluralOf(w string) bool {
-	return strings.HasSuffix(w, "s") && moneyWords[strings.TrimSuffix(w, "s")]
 }

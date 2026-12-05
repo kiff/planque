@@ -5,29 +5,28 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/kiff/planque/internal/connector"
 )
 
 // The money floor, on every route that isn't a managed one: a vendor's own
 // MCP server, a custom connector and an API-key grant. A managed app's tools
 // are held earlier, in connector.Tool.Validate; on these routes the server
-// lists what it likes, so planque reads each tool here, one rule for every
-// vendor:
+// lists what it likes, and a tool's name says nothing planque can rely on
+// (anyone can rename a tool), so the floor is default-deny:
 //
-//   - A tool that moves money (connector.MovesMoney over its name and each
-//     operation it's fixed to: PostPayouts narrows a broad write to a payout)
-//     is served only on an account on K4 (PLANQUE_K4), where KIFF keeps money
-//     closed until a Card opens it, and only with a declared amount
-//     (amount_argument or amount_lookup), so KIFF counts it against the
-//     Card's limits. Off K4 it's never listed, asked for or sent.
+//   - A tool is served only where planque has a reviewed row for it: Qonto's
+//     qontoServed on Qonto's host, and on Stripe's own server the refund
+//     connection's reviewed tools (stripeReviewed), each matched on its tool
+//     and the operation it's fixed to. A reviewed row that moves money is
+//     served only on an account KIFF keeps on K4 (PLANQUE_K4).
+//   - Every other tool, reads included, is held: never listed, asked for or
+//     sent. That's a bridge that fails closed, until KIFF asks on every call
+//     of a tool without a reviewed row (its default-deny): on an account KIFF
+//     marks so (PLANQUE_KIFF_DEFAULT_DENY) and keeps on K4, such a tool is
+//     served with no declared amount, and KIFF asks on each call. Off K4, or
+//     with no mark planque can read, it stays held.
 //   - A broad tool, whose input picks the operation, path or method it calls,
-//     isn't read by its name: unless a fixed argument narrows it, it's held.
+//     is held unless a fixed argument narrows it, on every account.
 //   - A bank's own approval is never served, on any route (bankApproval).
-//
-// A host with planque's own reviewed list of what's served (Qonto's
-// qontoServed) keeps that list: it was read tool by tool, and prepares a
-// transfer only for the bank's own approval to finish.
 
 // K4For says KIFF keeps tenant on K4: every account (PLANQUE_K4=on), or the
 // accounts it names (tenants:<id>[,<id>], KIFF_K4_TENANTS' ids).
@@ -51,20 +50,49 @@ func K4From(v string) (bool, map[string]bool, error) {
 // reviewedHost says server has planque's own reviewed list of served tools.
 func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 
-// movesMoney says t moves money: its name, or any fixed string value (the
-// operation a broad tool is narrowed to), read on its own, so a read
-// narrowed to a read (stripe_api_read fixed to GetCharges) stays a read.
-func movesMoney(t ToolRequest) bool {
-	if connector.MovesMoney(connector.SplitWords(t.Tool)) {
-		return true
+// stripeReviewed are the operations of the refund connection's reviewed
+// tools on Stripe's own server (stripeRefundTools), by tool, and whether
+// each moves money. stripe_api_details only describes an operation.
+var stripeReviewed = map[string]map[string]bool{
+	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false},
+	stripeWrite: {stripeRefund: true},
+}
+
+// reviewedRow says planque has a reviewed row for t on server, other than
+// Qonto's list (reviewedHost), and whether it moves money. A row is matched on
+// the tool and the operation it's fixed to: the same tool fixed to another
+// operation, or renamed, has none.
+func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
+	if !sameServer(server, stripeServer) {
+		return false, false
 	}
-	for _, raw := range t.Fixed {
-		var v string
-		if json.Unmarshal(raw, &v) == nil && connector.MovesMoney(connector.SplitWords(v)) {
-			return true
-		}
+	if t.Tool == stripeDetails {
+		return len(t.Fixed) == 0, false
 	}
-	return false
+	money, reviewed = stripeReviewed[t.Tool][stripeOperationOf(t)]
+	return reviewed, money
+}
+
+// KIFFDefaultDenyFor says KIFF asks on every call of a tool without a reviewed
+// row on tenant's account (PLANQUE_KIFF_DEFAULT_DENY: KIFF's mark, set from
+// KIFF's own setting as PLANQUE_K4 is).
+func (s *Server) KIFFDefaultDenyFor(tenant string) bool {
+	return s.KIFFDenyAll || s.KIFFDenyTenants[tenant]
+}
+
+// KIFFDefaultDenyFrom reads PLANQUE_KIFF_DEFAULT_DENY: "on" (every account),
+// tenants:<id>[,<id>], or empty. A value it can't read marks no account, so
+// the floor stays held (ok is false, and the caller logs it): planque never
+// starts serving on a mark it couldn't read.
+func KIFFDefaultDenyFrom(v string) (all bool, tenants map[string]bool, ok bool) {
+	if strings.TrimSpace(v) == "" {
+		return false, map[string]bool{}, true
+	}
+	all, tenants, err := K4From(v)
+	if err != nil {
+		return false, map[string]bool{}, false
+	}
+	return all, tenants, true
 }
 
 // opShaped are argument names that pick what a broad tool calls: an
@@ -115,21 +143,21 @@ func broadOpen(t ToolRequest, schema json.RawMessage) bool {
 // when known.
 func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage) string {
 	if reviewedHost(server) {
+		return "" // Qonto's own reviewed list (qonto_tools.go)
+	}
+	if reviewed, money := reviewedRow(server, t); reviewed {
+		if money && !s.K4For(tenant) {
+			return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
+		}
 		return ""
 	}
 	if broadOpen(t, schema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
 	}
-	if !movesMoney(t) {
-		return ""
+	if s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant) {
+		return "" // KIFF asks on each of its calls
 	}
-	if !s.K4For(tenant) {
-		return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
-	}
-	if t.AmountArg == "" && t.AmountLookup == nil {
-		return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
-	}
-	return ""
+	return t.Tool + " has no reviewed row on this server, so planque can't say what it does: it's held. On a vendor's own server, a custom connector or an API key, planque serves only reviewed tools for now"
 }
 
 // floorRoute says g's tools are read by the money floor: neither a managed
@@ -165,8 +193,12 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 	return nil
 }
 
-// listedMoney says a tool a server lists, by its name alone, moves money: off
-// K4 it's never listed on a route the floor reads.
-func (s *Server) listedMoney(tenant, server, name string) bool {
-	return !reviewedHost(server) && !s.K4For(tenant) && connector.MovesMoney(connector.SplitWords(name))
+// listedHeld says a tool a server lists by name is held whatever it's fixed
+// to, so it's never listed: on a server with no reviewed rows, unless KIFF asks
+// on each call there (moneyFloor).
+func (s *Server) listedHeld(tenant, server, name string) bool {
+	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) {
+		return false
+	}
+	return !(s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant))
 }

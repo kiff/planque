@@ -92,11 +92,11 @@ func (s *Server) servedFor(tenant, server string, listed []mcpTool) []mcpTool {
 	if s.servesAll(tenant, server) {
 		return slices.DeleteFunc(slices.Clone(listed), func(t mcpTool) bool { return bankApproval(server, t.Name) })
 	}
-	// A bank's approval anywhere, and off K4 a tool that moves money by its
-	// name (money_floor.go), are never listed.
+	// A bank's approval anywhere, and a tool the money floor holds whatever
+	// it's fixed to (money_floor.go), are never listed.
 	// A copy: the caller's list stays as the server sent it.
 	return slices.DeleteFunc(slices.Clone(servedOnly(server, listed)), func(t mcpTool) bool {
-		return bankApproval(server, t.Name) || s.listedMoney(tenant, server, t.Name)
+		return bankApproval(server, t.Name) || s.listedHeld(tenant, server, t.Name)
 	})
 }
 
@@ -115,10 +115,14 @@ func (s *Server) servedRule(tenant, server string) string {
 	if !onHost(server, qontoHost) {
 		// The money floor (money_floor.go), and whether the account is on K4:
 		// a catalog listed under another is listed again.
+		rule := moneyFloorRule
 		if s.K4For(tenant) {
-			return moneyFloorRule + ":k4"
+			rule += ":k4"
+			if s.KIFFDefaultDenyFor(tenant) {
+				rule += ":asks"
+			}
 		}
-		return moneyFloorRule
+		return rule
 	}
 	sum := sha256.Sum256([]byte(strings.Join(qontoServed, ",")))
 	return "qonto:" + hex.EncodeToString(sum[:6])
@@ -126,7 +130,7 @@ func (s *Server) servedRule(tenant, server string) string {
 
 // moneyFloorRule is the money floor's version in a stored catalog's rule:
 // a change to the floor changes it, so every stored catalog is listed again.
-const moneyFloorRule = "floor1"
+const moneyFloorRule = "floor2"
 
 // qontoServedOn says whether planque serves tool on server: on Qonto's MCP
 // host only the tools in qontoServed; on any other server, any tool (each

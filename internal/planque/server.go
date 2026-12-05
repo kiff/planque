@@ -305,6 +305,12 @@ type Server struct {
 	// (money_floor.go). Unset, no account is, and none is served.
 	K4All     bool
 	K4Tenants map[string]bool
+	// KIFFDenyAll and KIFFDenyTenants are the accounts where KIFF asks on
+	// every call of a tool without a reviewed row (PLANQUE_KIFF_DEFAULT_DENY,
+	// KIFF's own mark): only there, and on K4, does the money floor serve such
+	// a tool on a route that isn't managed (money_floor.go). Unset, none.
+	KIFFDenyAll     bool
+	KIFFDenyTenants map[string]bool
 	// NeverUse are grants whose sign-ins are never reused or called, by any
 	// grant on the same account at the app (PLANQUE_NEVER_USE, NeverUseFrom):
 	// an account no taf is meant to reach.

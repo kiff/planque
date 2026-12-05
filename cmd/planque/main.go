@@ -74,6 +74,12 @@
 //	                   that moves money served on a vendor's own server, a
 //	                   custom connector or an API key, and only with a
 //	                   declared amount (money_floor.go)
+//	PLANQUE_KIFF_DEFAULT_DENY the accounts where KIFF asks on every call of a
+//	                   tool without a reviewed row: on, or tenants:<id>[,<id>],
+//	                   set from KIFF's own setting. On those of them on K4, a
+//	                   tool on a vendor's own server, a custom connector or
+//	                   an API key is served without a reviewed row. Unset, or
+//	                   a value planque can't read: none (money_floor.go)
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -431,6 +437,12 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if err != nil {
 		return nil, errors.New("PLANQUE_K4 " + err.Error())
 	}
+	// KIFF's mark, read so that one planque can't read marks no account: the
+	// money floor then stays held, and planque still starts.
+	denyAll, denyTenants, ok := planque.KIFFDefaultDenyFrom(os.Getenv("PLANQUE_KIFF_DEFAULT_DENY"))
+	if !ok {
+		logger.Warn("PLANQUE_KIFF_DEFAULT_DENY isn't on or tenants:<id>[,<id>]: no account is marked, so tools without a reviewed row stay held")
+	}
 	// KIFF's proof monitor, when set, is the only source of proved marks. Half
 	// a setting is a mistake, never a silent fall back to the shipped file. Its
 	// read-only token is read from planque's one secret (proof_state_token)
@@ -487,6 +499,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProofTestTenants:   proofTenants,
 		K4All:              k4All,
 		K4Tenants:          k4Tenants,
+		KIFFDenyAll:        denyAll,
+		KIFFDenyTenants:    denyTenants,
 		NeverUse:           neverUse,
 		OwnClientTenants:   ownTenants,
 		DigestV2:           os.Getenv("PLANQUE_DIGEST") == "v2",
