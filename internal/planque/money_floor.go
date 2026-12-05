@@ -1,0 +1,362 @@
+package planque
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// The money floor, on every route that isn't a managed one: a vendor's own
+// MCP server, a custom connector and an API-key grant. A managed app's tools
+// are held earlier, in connector.Tool.Validate; on these routes the server
+// lists what it likes, and a tool's name says nothing planque can rely on
+// (anyone can rename a tool), so the floor is default-deny:
+//
+//   - A tool is served only where planque has a reviewed row for it: Qonto's
+//     qontoServed on Qonto's host, and on Stripe's own server the refund
+//     connection's reviewed tools (stripeReviewed), each matched on its tool
+//     and the operation it's fixed to. A reviewed row that moves money is
+//     served only on an account KIFF keeps on K4 (PLANQUE_K4), and only with
+//     a declared amount (amount_argument or amount_lookup), so KIFF counts it
+//     against the Card's limits.
+//   - Every other tool, reads included, is held: never listed, asked for or
+//     sent. That's a bridge that fails closed, until KIFF asks on every call
+//     of a tool without a reviewed row (its default-deny): on an account KIFF
+//     marks so (PLANQUE_KIFF_DEFAULT_DENY) and keeps on K4, such a tool is
+//     served with no declared amount, and KIFF asks on each call. Off K4, or
+//     with no mark planque can read, it stays held.
+//   - A broad tool, whose input picks the operation, path or method it calls,
+//     is held unless a fixed argument narrows it, on every account.
+//   - A bank's own approval is never served, on any route (bankApproval).
+
+// K4For says KIFF keeps tenant on K4: every account (PLANQUE_K4=on), or the
+// accounts it names (tenants:<id>[,<id>], KIFF_K4_TENANTS' ids).
+func (s *Server) K4For(tenant string) bool {
+	return s.K4All || s.K4Tenants[tenant]
+}
+
+// K4From reads PLANQUE_K4: "on" (every account), tenants:<id>[,<id>], or
+// empty (none).
+func K4From(v string) (bool, map[string]bool, error) {
+	if strings.TrimSpace(v) == "on" {
+		return true, map[string]bool{}, nil
+	}
+	tenants, err := ManagedTestTenantsFrom(v)
+	if err != nil {
+		return false, nil, fmt.Errorf("must be on, or tenants:<id>[,<id>]")
+	}
+	return false, tenants, nil
+}
+
+// reviewedHost says server has planque's own reviewed list of served tools.
+func reviewedHost(server string) bool { return onHost(server, qontoHost) }
+
+// stripeReviewed are the operations of the refund connection's reviewed
+// tools on Stripe's own server (stripeRefundTools), by tool, and whether
+// each moves money. stripe_api_details only describes an operation.
+var stripeReviewed = map[string]map[string]bool{
+	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false},
+	stripeWrite: {stripeRefund: true},
+}
+
+// reviewedRow says planque has a reviewed row for t on server, other than
+// Qonto's list (reviewedHost), and whether it moves money. A row is matched on
+// the tool and the operation it's fixed to: the same tool fixed to another
+// operation, or renamed, has none.
+func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
+	if !sameServer(server, stripeServer) {
+		return false, false
+	}
+	if t.Tool == stripeDetails {
+		return len(t.Fixed) == 0, false
+	}
+	money, reviewed = stripeReviewed[t.Tool][stripeOperationOf(t)]
+	return reviewed, money
+}
+
+// KIFFDefaultDenyFor says KIFF asks on every call of a tool without a reviewed
+// row on tenant's account (PLANQUE_KIFF_DEFAULT_DENY: KIFF's mark, set from
+// KIFF's own setting as PLANQUE_K4 is).
+func (s *Server) KIFFDefaultDenyFor(tenant string) bool {
+	return s.KIFFDenyAll || s.KIFFDenyTenants[tenant]
+}
+
+// KIFFDefaultDenyFrom reads PLANQUE_KIFF_DEFAULT_DENY: "on" (every account),
+// tenants:<id>[,<id>], or empty. A value it can't read marks no account, so
+// the floor stays held (ok is false, and the caller logs it): planque never
+// starts serving on a mark it couldn't read.
+func KIFFDefaultDenyFrom(v string) (all bool, tenants map[string]bool, ok bool) {
+	if strings.TrimSpace(v) == "" {
+		return false, map[string]bool{}, true
+	}
+	all, tenants, err := K4From(v)
+	if err != nil {
+		return false, map[string]bool{}, false
+	}
+	return all, tenants, true
+}
+
+// opShaped are argument names that pick what a broad tool calls: an
+// operation, an action, another tool, a function, a command or a GraphQL
+// mutation. A query isn't one: every search tool takes one.
+var opShaped = map[string]bool{"operation": true, "operation_id": true, "operationid": true, "op": true, "action_id": true,
+	"action": true, "tool": true, "tool_slug": true, "tool_name": true, "function": true, "command": true, "mutation": true}
+var methodShaped = map[string]bool{"method": true, "http_method": true, "verb": true}
+var pathShaped = map[string]bool{"path": true, "url": true, "endpoint": true, "uri": true, "route": true}
+
+// broadOpen says t, on server, picks the operation it calls and nothing
+// fixes it, judged on schema, the vendor's own listing of t's input:
+//   - on Stripe's own server, a describer's broad write (describe.go) not
+//     narrowed to one operation; its broad read only reads, and its
+//     describing tool only describes, by Stripe's own tools, so neither is
+//     ever open there. Off Stripe's server a tool's name is
+//     never read for this: its input decides, as for any tool;
+//   - for any other tool, its input names its operation (opShaped), or both
+//     a method and a path, and not every one of them is fixed. Every
+//     property is read, at any depth and in every allOf, oneOf and anyOf
+//     branch, and a name counts whole or as its last part
+//     (stripe_api_operation_id is an operation). One under an array or a
+//     map's values can't be fixed, so it's open.
+//
+// A schema planque doesn't have, can't read, or that refers elsewhere
+// ($ref) is open: planque can't say what the tool calls. A list of names
+// can't be complete (a GraphQL query carries mutations too): on an account
+// KIFF marks, every call of a tool with no reviewed row is asked anyway, and
+// this only holds more.
+func broadOpen(onStripe bool, t ToolRequest, schema json.RawMessage) bool {
+	if onStripe {
+		for _, d := range describers {
+			if d.Tool == t.Tool || slices.Contains(d.Reads, t.Tool) {
+				return false
+			}
+			if slices.Contains(d.Writes, t.Tool) {
+				_, _, _, ok := narrowedTo(t)
+				return !ok
+			}
+		}
+	}
+	var sc shapeScan
+	sc.fixed = t.Fixed
+	sc.walk(schema, "", false, 0)
+	return sc.unreadable || sc.openOp || sc.takesMethod && sc.takesPath && (sc.openMethod || sc.openPath)
+}
+
+// isStripeServer says server is Stripe's own MCP server, where its
+// describer's tools are Stripe's (broadOpen). stripeAt stands in for it in
+// tests, which run a fake Stripe; it's never set otherwise.
+func (s *Server) isStripeServer(server string) bool {
+	if s.stripeAt != "" {
+		return sameServer(server, s.stripeAt)
+	}
+	return sameServer(server, stripeServer)
+}
+
+// shapeScan is what a walk of a tool's input found.
+type shapeScan struct {
+	fixed                          map[string]json.RawMessage
+	unreadable                     bool
+	openOp, takesMethod, takesPath bool
+	openMethod, openPath           bool
+}
+
+// shaped says name is one of set, whole or as its last part.
+func shaped(set map[string]bool, name string) bool {
+	key := strings.ToLower(name)
+	if set[key] {
+		return true
+	}
+	for w := range set {
+		if strings.HasSuffix(key, "_"+w) || strings.HasSuffix(key, "-"+w) {
+			return true
+		}
+	}
+	return false
+}
+
+// pinned says path, or an object it's in, is fixed.
+func (sc *shapeScan) pinned(path string) bool {
+	for p := path; p != ""; {
+		if _, ok := sc.fixed[p]; ok {
+			return true
+		}
+		i := strings.LastIndexByte(p, '.')
+		if i < 0 {
+			break
+		}
+		p = p[:i]
+	}
+	return false
+}
+
+func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth int) {
+	if sc.unreadable {
+		return
+	}
+	if depth > 32 {
+		sc.unreadable = true
+		return
+	}
+	var node map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &node); err != nil || node == nil {
+		var b bool
+		if depth > 0 && json.Unmarshal(raw, &b) == nil {
+			return // a boolean schema names no property
+		}
+		sc.unreadable = true
+		return
+	}
+	if _, ok := node["$ref"]; ok {
+		sc.unreadable = true
+		return
+	}
+	if props, ok := node["properties"]; ok {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(props, &m) != nil {
+			sc.unreadable = true
+			return
+		}
+		for name, child := range m {
+			at := name
+			if path != "" {
+				at = path + "." + name
+			}
+			open := loose || !sc.pinned(at)
+			switch {
+			case shaped(opShaped, name):
+				sc.openOp = sc.openOp || open
+			case shaped(methodShaped, name):
+				sc.takesMethod, sc.openMethod = true, sc.openMethod || open
+			case shaped(pathShaped, name):
+				sc.takesPath, sc.openPath = true, sc.openPath || open
+			}
+			sc.walk(child, at, loose, depth+1)
+		}
+	}
+	for _, k := range []string{"allOf", "oneOf", "anyOf"} {
+		if branches, ok := node[k]; ok {
+			var list []json.RawMessage
+			if json.Unmarshal(branches, &list) != nil {
+				sc.unreadable = true
+				return
+			}
+			for _, b := range list {
+				sc.walk(b, path, loose, depth+1)
+			}
+		}
+	}
+	for _, k := range []string{"items", "additionalProperties", "prefixItems"} {
+		if child, ok := node[k]; ok {
+			var list []json.RawMessage
+			if json.Unmarshal(child, &list) == nil {
+				for _, b := range list {
+					sc.walk(b, path, true, depth+1)
+				}
+				continue
+			}
+			sc.walk(child, path, true, depth+1)
+		}
+	}
+	if pp, ok := node["patternProperties"]; ok {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(pp, &m) != nil {
+			sc.unreadable = true
+			return
+		}
+		for _, child := range m {
+			sc.walk(child, path, true, depth+1)
+		}
+	}
+}
+
+// moneyFloor says why t isn't served on a route that isn't managed, for
+// tenant on server, or "". schema is the tool's input as the server listed
+// it; listed false says nothing has listed the server yet (a request before
+// its sign-in), so whether t is broad waits for the listing: nothing is
+// served or sent before it, and both check again.
+func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) string {
+	if reviewedHost(server) {
+		return "" // Qonto's own reviewed list (qonto_tools.go)
+	}
+	if reviewed, money := reviewedRow(server, t); reviewed {
+		if !money {
+			return ""
+		}
+		if !s.K4For(tenant) {
+			return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
+		}
+		if t.AmountArg == "" && t.AmountLookup == nil {
+			return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
+		}
+		return ""
+	}
+	if listed && broadOpen(s.isStripeServer(server), t, schema) {
+		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
+	}
+	if s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant) {
+		return "" // KIFF asks on each of its calls
+	}
+	return t.Tool + " has no reviewed row on this server, so planque can't say what it does: it's held. On a vendor's own server, a custom connector or an API key, planque serves only reviewed tools for now"
+}
+
+// floorRoute says g's tools are read by the money floor: neither a managed
+// app's nor planque's own browser.
+func floorRoute(g *Grant) bool {
+	return g.Request.Connector == nil && g.Request.Kind != KindBrowser
+}
+
+// servedTool says planque serves t, one of g's tools: served on g's server
+// (qonto_tools.go), and through the money floor where g's route takes it.
+func (s *Server) servedTool(g *Grant, t GrantedTool) bool {
+	if !s.served(g.Tenant, g.Request.Server, t.Tool) {
+		return false
+	}
+	if !floorRoute(g) || t.Connector != nil {
+		return true
+	}
+	return s.moneyFloor(g.Tenant, g.Request.Server, t.ToolRequest, vendorSchema(g, t), true) == ""
+}
+
+// vendorSchema is t's input as g's server lists it: g's stored listing,
+// else what t keeps of it. A narrowed tool's own schema names only what the
+// agent may set, never what's fixed, so it can't say what the vendor's call
+// takes: nil then, which the floor holds.
+func vendorSchema(g *Grant, t GrantedTool) json.RawMessage {
+	if i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
+		return g.Catalog[i].InputSchema
+	}
+	if len(t.VendorInputSchema) > 0 {
+		return t.VendorInputSchema
+	}
+	if !t.narrowed() {
+		return t.InputSchema
+	}
+	return nil
+}
+
+// floorCheck refuses, before the owner sees anything, a requested tool the
+// money floor holds.
+func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field string, catalog []CatalogTool) *toolRefusal {
+	for _, t := range tools {
+		// A tool the listing doesn't have has no schema: held. With no
+		// listing yet, it's judged once there is one.
+		var schema json.RawMessage
+		if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
+			schema = catalog[i].InputSchema
+		}
+		if why := s.moneyFloor(tenant, server, t, schema, catalog != nil); why != "" {
+			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why}
+		}
+	}
+	return nil
+}
+
+// listedHeld says a tool a server lists by name is held whatever it's fixed
+// to, so it's never listed: on a server with no reviewed rows, unless KIFF asks
+// on each call there (moneyFloor).
+func (s *Server) listedHeld(tenant, server, name string) bool {
+	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) {
+		return false
+	}
+	return !(s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant))
+}

@@ -30,7 +30,7 @@ type foundTool struct {
 // ownSignIns are planque's own entries for a vendor's MCP server, signed in
 // to directly (qonto.go, stripe_refunds.go). They list no tools before the
 // sign-in, so the search finds them by the vendor's name.
-var ownSignIns = []struct{ entry, vendor string }{{QontoEntry, qontoVendor}, {StripeEntry, stripeVendor}}
+var ownSignIns = []struct{ entry, vendor, server string }{{QontoEntry, qontoVendor, qontoServer}, {StripeEntry, stripeVendor, stripeServer}}
 
 // vendorWord is a search word as a vendor's name: punctuation trimmed from
 // both ends, and a possessive "'s" (straight or curly) dropped.
@@ -51,9 +51,10 @@ func vendorWord(w string) string {
 func (s *Server) ownSignInsFound(tenant, q string, apps []string, states map[string]catalogEntryView) []foundTool {
 	var found []foundTool
 	for _, o := range ownSignIns {
-		// A proof test account connects Stripe only by a test key: its own
-		// sign-in would be refused there (testTenantStripeSignIn), so it isn't offered.
-		if o.entry == StripeEntry && s.testTenantStripeSignIn(tenant, "", stripeServer) {
+		// A proof test account connects a money app only by a test key, or not
+		// at all: its own sign-in would be refused there (testTenantSignIn), so
+		// it isn't offered.
+		if s.testTenantSignIn(tenant, "", o.server) != nil {
 			continue
 		}
 		name := strings.ToLower(o.vendor)

@@ -99,47 +99,68 @@ func TestABroadWriteIsNeverNarrowedToAnOperationThatCantBeUndone(t *testing.T) {
 	}
 }
 
-// A call through a broad write that names an operation that moves money or closes a bill for good
-// is never sent: on a broad tool, where the taf sets the operation, and on a
-// narrowed one a grant from before pins to it. Other operations are sent.
+// A call through a broad write that names an operation that moves money or
+// closes a bill for good is never sent. A broad write isn't granted any more
+// (the money floor holds it, money_floor.go); one from before is refused at
+// the call, whatever operation the taf sets, and a narrowed one a grant from
+// before pins to such an operation is never sent. Other operations are sent.
 func TestACallToAnOperationThatCantBeUndoneIsNotSent(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
+	detailsID := e.detailsGrant()
+	at := "/v1/accounts/" + tenant + "/grants/" + detailsID + "/tools"
 	broad := map[string]any{"tool": "stripe_api_write", "name": "stripe_write", "title": "Write to Stripe"}
-	id, out := e.addToDetails(broad)
+	if st, out := e.do("POST", at, map[string]any{"tools": []any{broad}}, nil, "k_setup"); st != 400 || out["code"] != refToolNotServed {
+		t.Fatalf("a broad write: %d %v", st, out)
+	}
+	// Narrowed to one operation that moves money, with its amount declared:
+	// granted on K4.
+	arg := func(path, typ string) map[string]any { return map[string]any{"path": path, "type": typ} }
+	refund := map[string]any{"tool": "stripe_api_write", "name": "stripe_write", "title": "Refund a payment", "amount_argument": "amount",
+		"fixed_arguments": map[string]any{"stripe_api_operation_id": "PostRefunds"},
+		"arguments": map[string]any{"charge": arg("parameters.charge", "string"), "amount": arg("parameters.amount", "integer"),
+			"approval_token": arg("human_confirmation.approval_token", "string")}}
+	st, out := e.do("POST", at, map[string]any{"tools": []any{refund}}, nil, "k_setup")
+	if st != 200 {
+		t.Fatalf("a narrowed refund: %d %v", st, out)
+	}
+	id := detailsID
 	e.approveAddition(id, out)
 	e.kiff.Cards["k_taf"] = map[string]int64{"stripe_write": 0}
 	ctx := context.Background()
-	call := func(op string) string {
-		t.Helper()
-		res, err := e.kiff.Call(ctx, "k_taf", "stripe_write", map[string]any{"stripe_api_operation_id": op, "parameters": map[string]any{"invoice": "in_1"}})
-		if err != nil || res.Decision != "allowed" {
-			t.Fatalf("%s: %+v %v", op, res, err)
-		}
-		return string(res.Result)
-	}
-	for _, op := range []string{"PostInvoicesInvoiceVoid", "postinvoicesinvoicepay", " PostCreditNotesIdVoid "} {
-		before := e.vendor.CallCount()
-		if res := call(op); !strings.Contains(res, "Not sent: planque never sends "+strings.TrimSpace(op)+" through stripe_api_write") || !strings.Contains(res, CodeToolNotServed) {
-			t.Errorf("%q: %s", op, res)
-		}
-		if e.vendor.CallCount() != before {
-			t.Errorf("%q reached the vendor", op)
-		}
-	}
-	// Negative: another operation through the same broad tool is sent.
-	before := e.vendor.CallCount()
-	if res := call("PostInvoicesInvoiceSend"); strings.Contains(res, "Not sent") || e.vendor.CallCount() != before+1 {
-		t.Fatalf("the send: %s (%d calls, was %d)", res, e.vendor.CallCount(), before)
-	}
 
-	// Fails closed: an operation that isn't one string is never sent either.
-	for _, op := range []any{[]any{"PostInvoicesInvoiceVoid"}, map[string]any{"id": "PostInvoicesInvoicePay"}, 42, nil} {
+	// Widened as a grant from before the floor held it: every operation the
+	// taf sets is refused at the call, the send too, and none reaches Stripe.
+	g, err := e.s.loadGrant(ctx, tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(g.Tools, func(gt GrantedTool) bool { return gt.Name == "stripe_write" })
+	g.Tools[i].Fixed, g.Tools[i].Arguments, g.Tools[i].AmountArg, g.Tools[i].AmountPath = nil, nil, "", ""
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []any{"PostInvoicesInvoiceVoid", "postinvoicesinvoicepay", " PostCreditNotesIdVoid ", "PostInvoicesInvoiceSend",
+		[]any{"PostInvoicesInvoiceVoid"}, map[string]any{"id": "PostInvoicesInvoicePay"}, 42, nil} {
 		before := e.vendor.CallCount()
-		res, err := e.kiff.Call(ctx, "k_taf", "stripe_write", map[string]any{"stripe_api_operation_id": op})
-		if err != nil || !strings.Contains(string(res.Result), "Not sent: planque never sends a call through stripe_api_write whose stripe_api_operation_id isn't one operation's id") ||
-			!strings.Contains(string(res.Result), CodeToolNotServed) || e.vendor.CallCount() != before {
-			t.Errorf("operation %v: %s (%d calls, was %d)", op, res.Result, e.vendor.CallCount(), before)
+		res, err := e.kiff.Call(ctx, "k_taf", "stripe_write", map[string]any{"stripe_api_operation_id": op, "parameters": map[string]any{"invoice": "in_1"}})
+		if err != nil || !strings.Contains(string(res.Result), CodeToolNotServed) || e.vendor.CallCount() != before {
+			t.Errorf("broad from before, %v: %+v %v (%d calls, was %d)", op, res, err, e.vendor.CallCount(), before)
+		}
+	}
+	// The never-sent check itself, where the taf sets the operation.
+	for _, op := range []string{"PostInvoicesInvoiceVoid", "postinvoicesinvoicepay", " PostCreditNotesIdVoid "} {
+		args, _ := json.Marshal(map[string]any{"stripe_api_operation_id": op})
+		if why := neverSentCall("stripe_api_write", args); !strings.Contains(why, "planque never sends "+strings.TrimSpace(op)+" through stripe_api_write") {
+			t.Errorf("%q: %q", op, why)
+		}
+	}
+	if why := neverSentCall("stripe_api_write", json.RawMessage(`{"stripe_api_operation_id":"PostInvoicesInvoiceSend"}`)); why != "" {
+		t.Errorf("the send: %q", why)
+	}
+	for _, op := range []string{`["PostInvoicesInvoiceVoid"]`, `{"id":"PostInvoicesInvoicePay"}`, `42`, `null`} {
+		if why := neverSentCall("stripe_api_write", json.RawMessage(`{"stripe_api_operation_id":`+op+`}`)); !strings.Contains(why, "whose stripe_api_operation_id isn't one operation's id") {
+			t.Errorf("operation %s: %q", op, why)
 		}
 	}
 	// Unit: arguments that aren't an object, and no operation at all (left to the vendor).
@@ -153,19 +174,17 @@ func TestACallToAnOperationThatCantBeUndoneIsNotSent(t *testing.T) {
 		t.Errorf("a read: %q", why)
 	}
 
-	// A narrowed write pinned, before this check, to an operation that moves money or closes a bill for good.
-	g, err := e.s.loadGrant(ctx, tenant, id)
-	if err != nil {
+	// A narrowed write pinned, before this check, to an operation that closes a bill for good.
+	if g, err = e.s.loadGrant(ctx, tenant, id); err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(g.Tools, func(gt GrantedTool) bool { return gt.Name == "stripe_write" })
 	g.Tools[i].Fixed = map[string]json.RawMessage{"stripe_api_operation_id": json.RawMessage(`"PostInvoicesInvoiceMarkUncollectible"`)}
 	// Its fields checked then: Stripe's own server describes the operation, so the field check lets it by.
 	g.Tools[i].FieldsChecked = true
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
-	before = e.vendor.CallCount()
+	before := e.vendor.CallCount()
 	res, err := e.kiff.Call(ctx, "k_taf", "stripe_write", map[string]any{})
 	if err != nil || !strings.Contains(string(res.Result), "Not sent: planque never sends PostInvoicesInvoiceMarkUncollectible") || e.vendor.CallCount() != before {
 		t.Fatalf("pinned from before: %+v %v", res, err)

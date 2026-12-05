@@ -190,8 +190,8 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) relayTools(g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
 	for _, t := range g.inKIFF() {
-		if !s.served(g.Tenant, g.Request.Server, t.Tool) {
-			continue // never served on Qonto's sign-in, so never listed (qonto_tools.go)
+		if !s.servedTool(g, t) {
+			continue // never served on Qonto's sign-in, or held by the money floor, so never listed (qonto_tools.go, money_floor.go)
 		}
 		var schema map[string]any
 		if json.Unmarshal(t.InputSchema, &schema) != nil || schema == nil {
@@ -242,6 +242,13 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// sent, whatever the grant holds (qonto_tools.go).
 	if !s.served(g.Tenant, g.Request.Server, g.Tools[i].Tool) {
 		return refusal(CodeToolNotServed, "Not sent: planque doesn't serve "+g.Tools[i].Tool+" on Qonto's sign-in. Everything outside its list stays with the owner in Qonto.")
+	}
+	// Approved before the money floor read it, or on an account that left K4:
+	// never sent, whatever the grant holds (money_floor.go).
+	if floorRoute(g) && g.Tools[i].Connector == nil {
+		if why := s.moneyFloor(g.Tenant, g.Request.Server, g.Tools[i].ToolRequest, vendorSchema(g, g.Tools[i]), true); why != "" {
+			return refused(CodeToolNotServed, why)
+		}
 	}
 	// Declared before its key: nothing is usable until the owner gives the
 	// key and the grant connects.

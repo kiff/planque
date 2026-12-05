@@ -502,8 +502,8 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 			switch directEntryFor(toolkit) {
 			case StripeEntry:
 				// A proof test account connects Stripe only by a test key.
-				if s.testTenantStripeManaged(r.PathValue("tenant"), toolkit) {
-					writeTestTenant(w, stripeOnlyByTestKey)
+				if a := s.testTenantManaged(r.PathValue("tenant"), toolkit); a != nil {
+					writeTestTenant(w, a.onlyByTestKey())
 					return
 				}
 				writeErr(w, http.StatusConflict, "Stripe connects directly, with test mode: ask for catalog entry "+StripeEntry)
