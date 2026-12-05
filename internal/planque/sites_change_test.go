@@ -90,8 +90,12 @@ func TestASiteChangeAppliesInPlaceOnlyOnceSigned(t *testing.T) {
 	if !slices.EqualFunc(w.Tools, tools, func(a, b GrantedTool) bool { return a.Name == b.Name && a.Tool == b.Tool }) {
 		t.Errorf("the tools changed: %v, were %v", w.Tools, tools)
 	}
-	if w.Approval == nil || w.Approval.Text != offer["text"] {
-		t.Errorf("the receipt isn't the words signed: %+v", w.Approval)
+	if w.SitesApproval == nil || w.SitesApproval.Text != offer["text"] {
+		t.Errorf("the receipt isn't the words signed: %+v", w.SitesApproval)
+	}
+	// The grant's own approval is kept, with the KIFF profile digests it signed.
+	if w.Approval == nil || w.Approval.Body != g.Approval.Body || !strings.Contains(w.Approval.Body, "kiff_profile") {
+		t.Errorf("the grant's approval changed: %+v", w.Approval)
 	}
 	if _, sc := e.call(w, "browse_open", map[string]any{"url": fakes.OtherSite}); code(sc) == browser.CodeSiteNotListed {
 		t.Errorf("the new site is still refused once signed: %v", sc)

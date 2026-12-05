@@ -71,8 +71,8 @@ func checkedSites(in []string) ([]string, string) {
 }
 
 // sitesDiff says which sites going from was to now adds and removes, for a
-// grant's events: a grant that listed none reached any site but those
-// browser.AnySiteRefused names, so its change is said to list sites first.
+// grant's events. A grant that listed none opened nothing (grantSitesRefusal),
+// so its change is said to give it a list for the first time.
 func sitesDiff(was, now []string) string {
 	var added, removed []string
 	for _, s := range now {
@@ -243,11 +243,11 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 	if g.Request.Browser.Driver == DriverExtension {
 		g.ChromeSitesSig, g.ChromeSitesCarried = req.ChromeSitesSig, ""
 	}
-	if g.Approval != nil {
-		a := sr.approval
-		a.Lang, a.Text = lang, text
-		g.Approval = &a
-	}
+	// The receipt of this change is its own: the grant's approval, which
+	// holds the KIFF profile digests, is kept as signed.
+	a := sr.approval
+	a.Lang, a.Text = lang, text
+	g.SitesApproval = &a
 	g.event(s.now(), fmt.Sprintf("its sites changed %s (%s)", sr.approval.Who(), diff))
 	if err := s.saveGrant(r.Context(), g); err != nil {
 		s.fail(w, r, err)
