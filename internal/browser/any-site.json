@@ -1,5 +1,5 @@
 {
-  "about": "The hosts a browser connection with no site list never opens, beyond the sensitive sites (chrome-sensitive.json): a connection asked before a site list was required reaches any public site, and these stay closed to it. Each is a host and its subdomains. ours: tafs' and planque's own sites, and the connection service that keeps connections' sign-ins. sign_in: pages where a person signs in to an account or runs a cloud's console.",
+  "about": "The hosts a browser connection with no site list never opens, beyond the sensitive sites (chrome-sensitive.json): a connection asked before a site list was required reaches any public site, and these stay closed to it. Each is a host and its subdomains. ours: tafs' and planque's own sites, and the connection service that keeps connections' sign-ins. sign_in: pages where a person signs in to an account or runs a cloud's console. personal: a person's mail, files, messages and business bank, where their own browser is signed in, so a connection with no list never acts in them outside an app's own connection.",
   "ours": [
     "kiff.dev",
     "composio.dev"
@@ -32,5 +32,31 @@
     "platform.openai.com",
     "console.anthropic.com",
     "business.facebook.com"
+  ],
+  "personal": [
+    "mail.google.com",
+    "drive.google.com",
+    "docs.google.com",
+    "photos.google.com",
+    "contacts.google.com",
+    "calendar.google.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "outlook.office365.com",
+    "onedrive.live.com",
+    "mail.yahoo.com",
+    "mail.proton.me",
+    "icloud.com",
+    "dropbox.com",
+    "box.com",
+    "app.slack.com",
+    "teams.microsoft.com",
+    "web.whatsapp.com",
+    "messenger.com",
+    "web.telegram.org",
+    "discord.com",
+    "app.qonto.com",
+    "notion.so",
+    "app.hubspot.com"
   ]
 }
