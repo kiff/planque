@@ -208,6 +208,21 @@ func TestCodeLabelsReadAsChrome(t *testing.T) {
 		// TAN as written; Tan isn't one.
 		{"TAN: 482913", "TAN: [masked]"},
 		{"Tan: 482913", "Tan: 482913"},
+		// A label has no letter after it: "codex" and "codes" aren't "code".
+		{"codex 482913", "codex 482913"},
+		{"Your codes 482913", "Your codes 482913"},
+		{"verification codex 482913", "verification codex 482913"},
+		{"verification codes 482913", "verification codes 482913"},
+		// A digit, or a digit and a dash, just before a code: it's part of a longer number.
+		{"Code: 12-482913", "Code: 12-482913"},
+		{"code 7-4829", "code 7-4829"},
+		{"verification code 12-482913", "verification code 12-482913"},
+		{"verification code 7-4829", "verification code 7-4829"},
+		{"12-482913 is your code", "12-482913 is your code"},
+		{"7-4829 is your login code", "7-4829 is your login code"},
+		// A dash with no digit before it is only a dash.
+		{"verification code -482913", "verification code -[masked]"},
+		{"-482913 is your code", "-[masked] is your code"},
 		// A dash-joined group belongs to a longer number, before or after.
 		{"verification code 090-1234-5678", "verification code 090-1234-5678"},
 		{"verification code 1234-5678", "verification code [masked]"},
@@ -218,6 +233,28 @@ func TestCodeLabelsReadAsChrome(t *testing.T) {
 	} {
 		if got := maskCodes(c.text); got != c.want {
 			t.Errorf("maskCodes(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// codeDigitsAt's own rule for what stands before a code: no digit, nor a digit and a dash. maskCodes reaches it only
+// after a label or a joiner, and none ends in a digit today, so it's pinned here, for a label or path added later.
+func TestCodeDigitsHaveNoNumberBefore(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		at   int
+		want int
+	}{
+		{"482913", 0, 6},
+		{"-482913", 1, 7},
+		{"a-482913", 2, 8},
+		{"12-482913", 3, -1},
+		{"7-4829", 2, -1},
+		{"1482913", 1, -1},
+		{"٣-482913", len("٣-"), -1},
+	} {
+		if got := codeDigitsAt(c.text, c.at); got != c.want {
+			t.Errorf("codeDigitsAt(%q, %d) = %d, want %d", c.text, c.at, got, c.want)
 		}
 	}
 }
