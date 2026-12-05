@@ -213,3 +213,70 @@ func TestASiteChangeOnTheOwnersChromeNeedsItsSitesSignedAgain(t *testing.T) {
 		t.Fatalf("after signing: %v, sig %q", w.Request.Browser.Sites, w.ChromeSitesSig)
 	}
 }
+
+// A grant asked before a site list was required lists none, and opens
+// nothing now. It takes a list in place, as any other: asked and signed on
+// the phone, the same grant and tools, and it opens the listed sites. Its
+// events say it listed none before and which sites it adds.
+func TestAGrantWithNoSitesTakesAListInPlace(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	tools := slices.Clone(g.Tools)
+	// As it was stored before the ask required sites.
+	old := withSites(g, nil)
+	old.Request.Browser.Sites, old.Request.Browser.PageHosts = nil, nil
+	old.VendorName = browserVendorName(old.Request.Browser)
+	if err := e.s.saveGrant(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	g = e.reload(g)
+	if len(g.Request.Browser.Sites) != 0 {
+		t.Fatalf("the grant still lists sites: %v", g.Request.Browser.Sites)
+	}
+	if _, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) != CodeSitesUnsafe {
+		t.Fatalf("a grant with no site list opened a page: %v", sc)
+	}
+
+	st, offer := e.askSitesOn(g, "shop.example")
+	if st != 200 {
+		t.Fatalf("ask: %d %v", st, offer)
+	}
+	if w := e.reload(g); len(w.Request.Browser.Sites) != 0 || w.SitesChange == nil {
+		t.Fatalf("the grant changed before it was signed: %v %+v", w.Request.Browser.Sites, w.SitesChange)
+	} else if last := w.Events[len(w.Events)-1].What; !strings.Contains(last, "listed no site before") || !strings.Contains(last, "adds shop.example") {
+		t.Errorf("the ask's event: %q", last)
+	}
+	if st, out := e.approveSitesOn(g, offer["digest"].(string)); st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	w := e.reload(g)
+	if w.ID != g.ID || w.Status != StatusConnected || !slices.Equal(w.Request.Browser.Sites, []string{"shop.example"}) || w.VendorName != "shop.example" {
+		t.Fatalf("after signing: %s %s %v %q", w.ID, w.Status, w.Request.Browser.Sites, w.VendorName)
+	}
+	if !slices.EqualFunc(w.Tools, tools, func(a, b GrantedTool) bool { return a.Name == b.Name && a.Tool == b.Tool }) {
+		t.Errorf("the tools changed: %v, were %v", w.Tools, tools)
+	}
+	if last := w.Events[len(w.Events)-1].What; !strings.Contains(last, "listed no site before") || !strings.Contains(last, "adds shop.example") {
+		t.Errorf("the change's event: %q", last)
+	}
+	if _, sc := e.call(w, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) == CodeSitesUnsafe || code(sc) == browser.CodeSiteNotListed {
+		t.Errorf("the listed site is refused once signed: %v", sc)
+	}
+}
+
+// A change's events name the sites it adds and removes.
+func TestASiteChangesEventsNameTheSitesAddedAndRemoved(t *testing.T) {
+	for _, c := range []struct {
+		was, now []string
+		want     string
+	}{
+		{[]string{"shop.example"}, []string{"shop.example", "other.example"}, "adds other.example"},
+		{[]string{"shop.example", "other.example"}, []string{"other.example"}, "removes shop.example"},
+		{[]string{"shop.example"}, []string{"other.example"}, "adds other.example; removes shop.example"},
+		{nil, []string{"shop.example"}, "it listed no site before; adds shop.example"},
+	} {
+		if got := sitesDiff(c.was, c.now); got != c.want {
+			t.Errorf("%v → %v: %q, want %q", c.was, c.now, got, c.want)
+		}
+	}
+}

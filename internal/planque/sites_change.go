@@ -70,6 +70,37 @@ func checkedSites(in []string) ([]string, string) {
 	return out, ""
 }
 
+// sitesDiff says which sites going from was to now adds and removes, for a
+// grant's events: a grant that listed none reached any site but those
+// browser.AnySiteRefused names, so its change is said to list sites first.
+func sitesDiff(was, now []string) string {
+	var added, removed []string
+	for _, s := range now {
+		if !slices.Contains(was, s) {
+			added = append(added, s)
+		}
+	}
+	for _, s := range was {
+		if !slices.Contains(now, s) {
+			removed = append(removed, s)
+		}
+	}
+	var parts []string
+	if len(was) == 0 {
+		parts = append(parts, "it listed no site before")
+	}
+	if len(added) > 0 {
+		parts = append(parts, "adds "+strings.Join(added, ", "))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "removes "+strings.Join(removed, ", "))
+	}
+	if len(parts) == 0 {
+		return "the same sites"
+	}
+	return strings.Join(parts, "; ")
+}
+
 // withSites is g as it will be once sites replace its own: the same grant,
 // tools and Card, with its request's sites (and the hosted browser's page
 // hosts) and its words and digest made again. g itself is unchanged.
@@ -146,7 +177,7 @@ func (s *Server) askSites(w http.ResponseWriter, r *http.Request, sr signedReque
 		return
 	}
 	g.SitesChange = change
-	g.event(s.now(), fmt.Sprintf("a change to %d site(s) was asked %s; the %d it has stay until it's signed", len(sites), sr.approval.Who(), len(g.Request.Browser.Sites)))
+	g.event(s.now(), fmt.Sprintf("a change to its sites was asked %s (%s); it keeps its own until that's signed", sr.approval.Who(), sitesDiff(g.Request.Browser.Sites, sites)))
 	if err := s.saveGrant(r.Context(), g); err != nil {
 		s.fail(w, r, err)
 		return
@@ -203,7 +234,7 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 			return
 		}
 	}
-	was := len(b.Sites)
+	diff := sitesDiff(b.Sites, c.Request.Browser.Sites)
 	g.Request, g.Text, g.Texts, g.Digest = c.Request, c.Text, c.Texts, c.Digest
 	// The name people read for it lists its sites (browserVendorName). The
 	// profile KIFF holds, signed with KIFF's own digests, is kept as approved.
@@ -217,7 +248,7 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 		a.Lang, a.Text = lang, text
 		g.Approval = &a
 	}
-	g.event(s.now(), fmt.Sprintf("its sites changed from %d to %d %s", was, len(g.Request.Browser.Sites), sr.approval.Who()))
+	g.event(s.now(), fmt.Sprintf("its sites changed %s (%s)", sr.approval.Who(), diff))
 	if err := s.saveGrant(r.Context(), g); err != nil {
 		s.fail(w, r, err)
 		return
