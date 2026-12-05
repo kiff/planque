@@ -456,26 +456,26 @@ func pinAccount(g *Grant, tools []ToolRequest) string {
 // A missing account is the connection's;
 // another is refused, and so is any call on a connection that doesn't cover
 // exactly one account. It returns the arguments to send, or why not.
-func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, string) {
+func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, string, string) {
 	takes := slices.ContainsFunc(describers, func(d describer) bool {
 		return slices.Contains(d.Context, stripeContext) && (slices.Contains(d.Reads, tool) || slices.Contains(d.Writes, tool))
 	})
 	if !takes {
-		return args, ""
+		return args, "", ""
 	}
 	if !strings.HasPrefix(g.Account, "acct_") {
-		return nil, tool + " acts in one Stripe account, and this connection doesn't cover exactly one: the owner signs in again to the one account the taf uses"
+		return nil, CodeAccountUnclear, tool + " acts in one Stripe account, and this connection doesn't cover exactly one: the owner signs in again to the one account the taf uses"
 	}
 	var in map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(args))
 	dec.UseNumber()
 	if dec.Decode(&in) != nil || in == nil {
-		return nil, tool + "'s arguments aren't an object"
+		return nil, CodeBadArguments, tool + "'s arguments aren't an object"
 	}
 	if given, ok := in[stripeContext]; ok {
 		var account string
 		if json.Unmarshal(given, &account) != nil || account != g.Account {
-			return nil, tool + " names another account than this connection's (" + g.Account + ")"
+			return nil, CodeArgumentsRefused, tool + " names another account than this connection's (" + g.Account + ")"
 		}
 	}
 	// What's sent is always the decoded object, never the bytes as they
@@ -484,7 +484,7 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 	in[stripeContext], _ = json.Marshal(g.Account)
 	out, err := json.Marshal(in)
 	if err != nil {
-		return nil, tool + "'s arguments couldn't be sent"
+		return nil, CodeBadArguments, tool + "'s arguments couldn't be sent"
 	}
-	return out, ""
+	return out, "", ""
 }

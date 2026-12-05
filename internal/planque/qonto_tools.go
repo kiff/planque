@@ -204,9 +204,9 @@ func (s *Server) callServed(ctx context.Context, tenant, server, access, tool st
 //     left out, an Italian organisation's invoice goes to SdI on creation.
 //
 // Other tools and servers pass as they are.
-func qontoDraftOnly(server string, tool GrantedTool, args json.RawMessage, country string) (json.RawMessage, map[string]any, string) {
+func qontoDraftOnly(server string, tool GrantedTool, args json.RawMessage, country string) (json.RawMessage, map[string]any, string, string) {
 	if !onHost(server, qontoHost) || tool.Tool != "create_client_invoice" {
-		return args, nil, ""
+		return args, nil, "", ""
 	}
 	// Qonto's own schema: a narrowed tool's InputSchema is planque's, with
 	// planque's names, so its vendor schema is kept beside it.
@@ -218,41 +218,41 @@ func qontoDraftOnly(server string, tool GrantedTool, args json.RawMessage, count
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
 	if json.Unmarshal(vendor, &schema) != nil || len(schema.Properties) == 0 {
-		return nil, nil, "planque has no record of the arguments Qonto's create_client_invoice takes, so it can't keep the invoice a draft; connect Qonto again"
+		return nil, nil, CodeDefinitionUnread, "planque has no record of the arguments Qonto's create_client_invoice takes, so it can't keep the invoice a draft; connect Qonto again"
 	}
 	// The status is what keeps it a draft: without one to pin, Qonto's
 	// default decides, so nothing is sent until that's reviewed.
 	if _, ok := schema.Properties["status"]; !ok {
-		return nil, nil, "Qonto's create_client_invoice lists no status planque can pin, so it can't keep the invoice a draft; it isn't sent until that's reviewed"
+		return nil, nil, CodeDraftUnkept, "Qonto's create_client_invoice lists no status planque can pin, so it can't keep the invoice a draft; it isn't sent until that's reviewed"
 	}
 	// A status or report_einvoicing the schema declares below the top level
 	// can't be pinned when the taf leaves it out, and Qonto's default could
 	// finalize or report the invoice: nothing is sent until it's reviewed.
 	for k, v := range schema.Properties {
 		if nested := nestedDraftField(v); nested != "" {
-			return nil, nil, "Qonto's create_client_invoice takes " + nested + " inside " + k + ", which planque can't keep a draft; it isn't sent until that's reviewed"
+			return nil, nil, CodeDraftUnkept, "Qonto's create_client_invoice takes " + nested + " inside " + k + ", which planque can't keep a draft; it isn't sent until that's reviewed"
 		}
 	}
 	var in map[string]any
 	dec := json.NewDecoder(bytes.NewReader(args))
 	dec.UseNumber()
 	if dec.Decode(&in) != nil || in == nil {
-		return nil, nil, "the arguments are not a JSON object"
+		return nil, nil, CodeBadArguments, "the arguments are not a JSON object"
 	}
 	for k := range in {
 		if _, ok := schema.Properties[k]; !ok {
-			return nil, nil, k + " isn't an argument Qonto's create_client_invoice lists, so it isn't passed on"
+			return nil, nil, CodeArgumentsRefused, k + " isn't an argument Qonto's create_client_invoice lists, so it isn't passed on"
 		}
 	}
 	if why := draftOnlyTree(in); why != "" {
-		return nil, nil, why
+		return nil, nil, CodeDraftOnly, why
 	}
 	// Another country's organisation sends none of the Italian-only fields.
 	elsewhere := country != "" && country != "IT"
 	if elsewhere {
 		for _, k := range qontoItalianOnly {
 			if v, ok := in[k]; ok && v != nil && k != "report_einvoicing" {
-				return nil, nil, k + " is for Italian organisations only, and this Qonto organisation's country is " + country + ", so it isn't sent; leave it out"
+				return nil, nil, CodeArgumentsRefused, k + " is for Italian organisations only, and this Qonto organisation's country is " + country + ", so it isn't sent; leave it out"
 			}
 		}
 		delete(in, "report_einvoicing")
@@ -266,12 +266,12 @@ func qontoDraftOnly(server string, tool GrantedTool, args json.RawMessage, count
 	}
 	out, err := json.Marshal(in)
 	if err != nil {
-		return nil, nil, "the arguments couldn't be kept as a draft"
+		return nil, nil, CodeBadArguments, "the arguments couldn't be kept as a draft"
 	}
 	if len(pinned) == 0 {
 		pinned = nil
 	}
-	return out, pinned, ""
+	return out, pinned, "", ""
 }
 
 // qontoItalianOnly are the arguments of Qonto's create_client_invoice its

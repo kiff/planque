@@ -498,30 +498,30 @@ func TestAFreshSignInsStripeCallActsInTheConnectionsAccount(t *testing.T) {
 // connection with no single account, is refused; other tools are untouched.
 func TestCallAccountHoldsAStripeCallToTheConnectionsAccount(t *testing.T) {
 	g := &Grant{Account: "acct_one"}
-	if out, why := callAccount(g, "stripe_api_read", json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge","parameters":{"id":"ch_1"}}`)); why != "" ||
+	if out, _, why := callAccount(g, "stripe_api_read", json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge","parameters":{"id":"ch_1"}}`)); why != "" ||
 		!strings.Contains(string(out), `"stripe_context":"acct_one"`) || !strings.Contains(string(out), `"parameters":{"id":"ch_1"}`) {
 		t.Errorf("missing: %s %q", out, why)
 	}
-	if out, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_one","amount":12345678901234567890}`)); why != "" ||
+	if out, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_one","amount":12345678901234567890}`)); why != "" ||
 		string(out) != `{"amount":12345678901234567890,"stripe_context":"acct_one"}` {
 		t.Errorf("its own, sent decoded with the number exact: %s %q", out, why)
 	}
 	// A key given twice goes out once, the connection's account, whichever
 	// one another program's parser would take.
-	out, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_other","stripe_context":"acct_one"}`))
+	out, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_other","stripe_context":"acct_one"}`))
 	if why != "" || strings.Count(string(out), "stripe_context") != 1 || string(out) != `{"stripe_context":"acct_one"}` {
 		t.Errorf("a duplicate key: %s %q", out, why)
 	}
-	if _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_two"}`)); !strings.Contains(why, "names another account than this connection's (acct_one)") {
+	if _, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_two"}`)); !strings.Contains(why, "names another account than this connection's (acct_one)") {
 		t.Errorf("another: %q", why)
 	}
-	if _, why := callAccount(&Grant{}, "stripe_api_read", json.RawMessage(`{}`)); !strings.Contains(why, "doesn't cover exactly one") {
+	if _, _, why := callAccount(&Grant{}, "stripe_api_read", json.RawMessage(`{}`)); !strings.Contains(why, "doesn't cover exactly one") {
 		t.Errorf("no account: %q", why)
 	}
-	if _, why := callAccount(g, "stripe_api_read", json.RawMessage(`[1]`)); why == "" {
+	if _, _, why := callAccount(g, "stripe_api_read", json.RawMessage(`[1]`)); why == "" {
 		t.Error("not an object was sent")
 	}
-	if out, why := callAccount(&Grant{}, "list_charges", json.RawMessage(`{"limit":5}`)); why != "" || string(out) != `{"limit":5}` {
+	if out, _, why := callAccount(&Grant{}, "list_charges", json.RawMessage(`{"limit":5}`)); why != "" || string(out) != `{"limit":5}` {
 		t.Errorf("another tool: %s %q", out, why)
 	}
 }

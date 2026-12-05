@@ -21,7 +21,7 @@ import (
 // any other tool.
 func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 	var pins []kiff.Pin
-	if _, set, why := qontoDraftOnly(g.Request.Server, t, json.RawMessage(`{}`), g.Country); why == "" {
+	if _, set, _, why := qontoDraftOnly(g.Request.Server, t, json.RawMessage(`{}`), g.Country); why == "" {
 		paths := mapsKeys(set)
 		slices.Sort(paths)
 		for _, path := range paths {
@@ -30,7 +30,7 @@ func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 			}
 		}
 	}
-	if held, why := callAccount(g, t.Tool, json.RawMessage(`{}`)); why == "" && !bytes.Equal(bytes.TrimSpace(held), []byte(`{}`)) {
+	if held, _, why := callAccount(g, t.Tool, json.RawMessage(`{}`)); why == "" && !bytes.Equal(bytes.TrimSpace(held), []byte(`{}`)) {
 		var set map[string]any
 		if json.Unmarshal(held, &set) == nil {
 			if acct, ok := set[stripeContext].(string); ok {
