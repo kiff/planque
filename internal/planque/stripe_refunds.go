@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/profile"
 )
@@ -83,7 +84,7 @@ func (s *Server) signedInAccount(ctx context.Context, g *Grant, access string) (
 	}
 	res, err := s.callServed(ctx, g.Tenant, g.Request.Server, access, g.Vendor.AccountsTool, json.RawMessage(`{}`))
 	if err != nil {
-		s.log().WarnContext(ctx, "the sign-in's accounts couldn't be read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "the sign-in's accounts couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		g.event(s.now(), "couldn't read which account the sign-in covers")
 		return "", nil
 	}

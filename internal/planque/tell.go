@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -53,11 +54,11 @@ func (s *Server) tellSignedOut(ctx context.Context, g *Grant, reason string) boo
 			Reason: reason, SignedOutAt: g.SignedOutAt.UTC().Format(time.RFC3339)})
 	}
 	if err != nil {
-		s.log().WarnContext(ctx, "sign-out not told to KIFF yet", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sign-out not told to KIFF yet", slog.String("grant", g.ID), logerr.Err(err))
 		return false
 	}
 	if _, _, err := s.KV.Delete(ctx, pkTell, tellSK(g.SignedOutAt, g.Tenant, g.ID)); err != nil {
-		s.log().WarnContext(ctx, "told sign-out still marked", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "told sign-out still marked", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	return true
 }

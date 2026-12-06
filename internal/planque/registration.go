@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -83,7 +84,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			// false): final for this tool. Said once, in the log a sweep reads, and never asked again on a call.
 			s.log().WarnContext(ctx, "registration update refused", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
 		default:
-			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("err", err.Error()))
+			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 			done = false
 		}
 	}
@@ -96,6 +97,6 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 	}
 	if err := putDoc(ctx, s.KV, it, next, store.Cond{}); err != nil {
 		// Updated in KIFF, not stamped here: the next call updates again, to the same values.
-		s.log().InfoContext(ctx, "registration updated, not stamped", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().InfoContext(ctx, "registration updated, not stamped", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }

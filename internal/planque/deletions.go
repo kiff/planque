@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -236,7 +237,7 @@ func (s *Server) deletionStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) kiffAccepted(w http.ResponseWriter, r *http.Request, req deletionBody) bool {
 	ok, err := s.KIFF.DeletionAccepted(r.Context(), req.Intent, req.Signature)
 	if err != nil {
-		s.log().ErrorContext(r.Context(), "deletion status failed", slog.String("err", err.Error()))
+		s.log().ErrorContext(r.Context(), "deletion status failed", logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, "KIFF could not say whether it accepted the deletion")
 		return false
 	}

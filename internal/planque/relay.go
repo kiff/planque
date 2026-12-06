@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
@@ -473,7 +474,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Not sent: "+serverOf(g)+" could not be reached or refused planque's token."))
 	default:
-		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return s.finish(ctx, claim, op, OpUnknown, unknownResult(g))
 	}
 }
@@ -507,14 +508,14 @@ func (s *Server) finish(ctx context.Context, claim store.Item, op operation, sta
 	}
 	if err := s.keepAnswer(ctx, claim, &op); err != nil {
 		// Kept as the outcome alone, never as an answer the sweep can't find.
-		s.log().ErrorContext(ctx, "answer not kept", slog.String("op", claim.SK), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "answer not kept", slog.String("op", claim.SK), logerr.Err(err))
 		dropAnswer(&op)
 	}
 	s.sealAnswer(ctx, claim, &op)
 	it := claim
 	it.Ver, it.Lease = claim.Ver+1, 0
 	if err := putDoc(ctx, s.KV, it, op, store.Cond{Ver: &claim.Ver}); err != nil {
-		s.log().ErrorContext(ctx, "operation not recorded", slog.String("op", claim.SK), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "operation not recorded", slog.String("op", claim.SK), logerr.Err(err))
 	}
 	return res
 }

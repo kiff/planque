@@ -17,6 +17,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/cardfill"
 	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
@@ -196,7 +197,7 @@ func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
 	it, err := getDoc(ctx, s.KV, tenantPK(a.Lease.Tenant), skCheckout(a.Grant, a.Checkout), &rec)
 	if err != nil {
 		if !errors.Is(err, errNotFound) {
-			s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't read to clear", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't read to clear", slog.String("grant", a.Grant), logerr.Err(err))
 		}
 		return
 	}
@@ -207,7 +208,7 @@ func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
 	ver := it.Ver
 	it.Ver = ver + 1
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil && !errors.Is(err, store.ErrCondition) {
-		s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't cleared", slog.String("grant", a.Grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "pay: the checkout's unknown mark wasn't cleared", slog.String("grant", a.Grant), logerr.Err(err))
 	}
 }
 
@@ -333,7 +334,7 @@ func (s *Server) keepCardEnded(ctx context.Context, card issuedCard, why string)
 	ttl := card.Ends.Add(cardKept).Unix()
 	for _, sk := range []string{skIssuedCard(card.Card), skCaseCard(card.Tenant, card.Case, card.Version)} {
 		if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: sk, TTL: ttl}, card, store.Cond{}); err != nil {
-			s.log().WarnContext(ctx, "issuing: a canceled card's record wasn't updated", slog.String("card", card.Card), slog.String("why", why), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "issuing: a canceled card's record wasn't updated", slog.String("card", card.Card), slog.String("why", why), logerr.Err(err))
 		}
 	}
 	s.log().InfoContext(ctx, "issuing: case card canceled", slog.String("card", card.Card), slog.String("case", card.Case), slog.Int("version", card.Version), slog.String("why", why))
@@ -684,7 +685,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		return OpUnknown, toolResult("The pay couldn't be handed to planque-pay; planque will not place it again. Check the account before a new call.", true)
 	}
 	if err := s.Pay.Run(ctx, id); err != nil {
-		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "pay: planque-pay didn't start", slog.String("grant", g.ID), logerr.Err(err))
 		return OpUnknown, toolResult("The pay was handed over, but planque-pay didn't start; planque will not place it again. Check the account before a new call.", true)
 	}
 	// Handed over is not bought: the task may still end not_ordered (nothing

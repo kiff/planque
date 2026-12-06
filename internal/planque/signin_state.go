@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // appSlug is an app's slug at the provider.
@@ -45,7 +46,7 @@ func (s *Server) signInState(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, connector.ErrNotSetUp):
 		state = "not_at_provider"
 	case err != nil:
-		s.log().WarnContext(r.Context(), "sign-in state unread", "entry", entry, "err", err.Error())
+		s.log().WarnContext(r.Context(), "sign-in state unread", "entry", entry, "err", logerr.Text(err))
 		writeErr(w, http.StatusBadGateway, "the provider couldn't be read")
 		return
 	case app.Setup == connector.SetupReady:

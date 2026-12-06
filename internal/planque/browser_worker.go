@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // The browser worker's contract. planque's worker is deployed on its own
@@ -107,7 +108,7 @@ func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, e
 		return r
 	}
 	why := what + ": " + err.Error()
-	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.String("err", err.Error())}
+	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), logerr.Err(err)}
 	if state, n := s.workerState(ctx); state != "" {
 		attrs = append(attrs, slog.String("worker", state), slog.Int("worker_contract", n), slog.Int("contract", browser.Contract))
 		if state == workerOlder {

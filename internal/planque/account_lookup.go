@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -67,7 +68,7 @@ func (s *Server) lookUpAccounts(ctx context.Context, tenant string) {
 		claim := store.Item{PK: tenantPK(tenant), SK: skAccountLookup(g.Connector.Account), Ver: 1, Doc: []byte("{}"), TTL: s.now().Add(accountLookupEvery).Unix()}
 		if err := s.KV.Put(ctx, claim, store.Cond{NotExists: true}); err != nil {
 			if !errors.Is(err, store.ErrCondition) {
-				s.log().WarnContext(ctx, "account lookup: the claim wasn't made", slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "account lookup: the claim wasn't made", slog.String("grant", g.ID), logerr.Err(err))
 			}
 			continue
 		}

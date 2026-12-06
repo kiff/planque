@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -121,7 +122,7 @@ func (s *Server) kiffDeletion(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := s.KIFF.DeletionStateOf(r.Context(), tenant, token)
 	if err != nil {
-		s.log().WarnContext(r.Context(), "kiff deletion: state unread; nothing done", slog.String("tenant", tenant), slog.String("step", step), slog.String("signed", id), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "kiff deletion: state unread; nothing done", slog.String("tenant", tenant), slog.String("step", step), slog.String("signed", id), logerr.Err(err))
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "KIFF's state for the account couldn't be read; nothing was done", "code": "state_unread"})
 		return
 	}

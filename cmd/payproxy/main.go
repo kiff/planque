@@ -24,6 +24,7 @@ import (
 
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browserworker"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/payproxy"
 	"github.com/kiff/planque/internal/paytask"
 )
@@ -34,7 +35,7 @@ const stripeAPI = "api.stripe.com"
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
-		log.Error("payproxy ended", slog.String("err", err.Error()))
+		log.Error("payproxy ended", logerr.Err(err))
 		os.Exit(1)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/door"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 	"io"
 	"log/slog"
@@ -292,7 +293,7 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 		s.log().WarnContext(ctx, "event delivery given up: refused for a day", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), slog.String("trigger", delivery.Trigger), slog.Int("attempts", delivery.Attempts), slog.Int("status", delivery.Status))
 		g.event(s.now(), "an event refused by its receiver for a day was dropped")
 		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "event delivery given up: the grant's note wasn't saved", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), slog.String("error", err.Error()))
+			s.log().WarnContext(ctx, "event delivery given up: the grant's note wasn't saved", slog.String("tenant", delivery.Tenant), slog.String("grant", delivery.Grant), logerr.Attr("error", err))
 		}
 		_, _, err := s.KV.Delete(ctx, pendingEventsPK, id)
 		return false, err

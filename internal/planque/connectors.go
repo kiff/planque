@@ -19,6 +19,7 @@ import (
 
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/store"
@@ -1541,7 +1542,7 @@ func (s *Server) scopesRefused(ctx context.Context, g *Grant) {
 	}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		s.log().WarnContext(ctx, "scopes refused: the account's connections couldn't be read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "scopes refused: the account's connections couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	for _, it := range items {
@@ -1556,7 +1557,7 @@ func (s *Server) scopesRefused(ctx context.Context, g *Grant) {
 			err = s.saveGrant(ctx, other)
 		}
 		if err != nil && !errors.Is(err, store.ErrCondition) {
-			s.log().WarnContext(ctx, "scopes refused: a connection wasn't marked", slog.String("grant", seen.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "scopes refused: a connection wasn't marked", slog.String("grant", seen.ID), logerr.Err(err))
 		}
 	}
 	g.Connector.ScopesRefused = true
@@ -1573,7 +1574,7 @@ func (s *Server) signInRefused(ctx context.Context, g *Grant, why string) {
 	}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		s.log().WarnContext(ctx, "sign-in refused: the account's connections couldn't be read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sign-in refused: the account's connections couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	for _, it := range items {
@@ -1585,7 +1586,7 @@ func (s *Server) signInRefused(ctx context.Context, g *Grant, why string) {
 		// means it wasn't (the 21 Nov log read "wasn't marked" for two grants that were).
 		var so signedOutError
 		if err := s.signOut(ctx, &other, why, CauseRefreshRefused); err != nil && !errors.As(err, &so) {
-			s.log().WarnContext(ctx, "sign-in refused: a connection wasn't marked", slog.String("grant", other.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "sign-in refused: a connection wasn't marked", slog.String("grant", other.ID), logerr.Err(err))
 		}
 	}
 }
@@ -1691,7 +1692,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	ids := []string{g.ID}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		s.log().WarnContext(ctx, "fresh sign-in: the account's other connections couldn't be read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "fresh sign-in: the account's other connections couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		return ids, nil
 	}
 	onOld := func(o *Grant) bool {
@@ -1713,13 +1714,13 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 			AccountName: g.Connector.AccountName, Granted: g.Connector.Granted, Mode: g.Connector.Mode, ModeSeenAt: g.Connector.ModeSeenAt}
 		o.Request.Connector.Account = g.Connector.Account
 		if o.Digest, err = digest(o.Request); err != nil {
-			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), logerr.Err(err))
 			continue
 		}
 		o.Status, o.Reason, o.HeldUntil, o.SignedOutAt, o.SignedOutCause = StatusConnected, "", time.Time{}, time.Time{}, ""
 		o.event(s.now(), "connected again on the fresh sign-in of "+g.ID+": its tools are as they were")
 		if err := s.saveGrant(ctx, o); err != nil {
-			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), logerr.Err(err))
 			continue
 		}
 		ids = append(ids, o.ID)
@@ -1785,9 +1786,9 @@ func signInExpiredWords(vendor string) string {
 // provider answered 403 was logged with no reason, and no one could say
 // why).
 func errAttrs(err error) []any {
-	attrs := []any{slog.String("err", err.Error())}
+	attrs := []any{logerr.Err(err)}
 	if ce := (*connector.CallError)(nil); errors.As(err, &ce) && ce.Message != "" {
-		attrs = append(attrs, slog.String("reason", ce.Message))
+		attrs = append(attrs, slog.String("reason", logerr.Mask(ce.Message)))
 	}
 	return attrs
 }

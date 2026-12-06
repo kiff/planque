@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -95,7 +96,7 @@ func (s *Server) sealAnswer(ctx context.Context, claim store.Item, op *operation
 	sealed, err := s.Sealer.Seal(ctx, op.Result, answerBinding(claim))
 	switch {
 	case err != nil:
-		s.log().WarnContext(ctx, "answer not sealed: kept as its outcome", slog.String("op", claim.SK), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "answer not sealed: kept as its outcome", slog.String("op", claim.SK), logerr.Err(err))
 		dropAnswer(op)
 	case len(sealed) > maxSealedResult:
 		op.Result, _ = json.Marshal(toolResult("Answered once; the answer was too large to keep. Nothing new was sent; read again with a new call.", false))
@@ -114,7 +115,7 @@ func (s *Server) openAnswer(ctx context.Context, it store.Item, op operation) js
 	}
 	plain, err := s.Sealer.Open(ctx, op.SealedResult, answerBinding(it))
 	if err != nil {
-		s.log().WarnContext(ctx, "a kept answer didn't open: its outcome is answered", slog.String("op", it.SK), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "a kept answer didn't open: its outcome is answered", slog.String("op", it.SK), logerr.Err(err))
 		dropAnswer(&op)
 		return op.Result
 	}
@@ -140,7 +141,7 @@ func (s *Server) SweepAnswers(ctx context.Context) (int, error) {
 		if ok {
 			n, err := s.dropDue(ctx, tenant, sk)
 			if err != nil {
-				s.log().WarnContext(ctx, "sweep: an answer waits for the next sweep", slog.String("op", sk), slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: an answer waits for the next sweep", slog.String("op", sk), logerr.Err(err))
 				first = cmpErr(first, err)
 				continue
 			}

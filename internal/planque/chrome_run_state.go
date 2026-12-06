@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
@@ -72,7 +73,7 @@ func (s *Server) noteRun(ctx context.Context, c *chromeSession) {
 	it := store.Item{PK: tenantPK(c.tenant), SK: skChromeRunState(c.chrome, c.run), TTL: now.Add(runStateKeptFor).Unix()}
 	err := putDoc(ctx, s.KV, it, chromeRunState{Grant: c.grant, Started: now}, store.Cond{NotExists: true})
 	if err != nil && !errors.Is(err, store.ErrCondition) {
-		s.log().WarnContext(ctx, "chrome run not noted", slog.String("grant", c.grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome run not noted", slog.String("grant", c.grant), logerr.Err(err))
 	}
 }
 
@@ -167,7 +168,7 @@ func (s *Server) relayRunState(ctx context.Context, connID string, conn chromeCo
 			s.relayPost(ctx, connID, map[string]any{"type": "run_state_kept", "run": signed.Run})
 			return
 		} else if !errors.Is(err, store.ErrCondition) {
-			s.log().WarnContext(ctx, "chrome run state not kept", slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "chrome run state not kept", logerr.Err(err))
 			refuse("not_kept")
 			return
 		}

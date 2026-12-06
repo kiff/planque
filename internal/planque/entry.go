@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/appconfig"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 )
 
@@ -296,7 +297,7 @@ func (s *Server) recordEntry(ctx context.Context, g *Grant) {
 	saved := *g
 	saved.Entry = entry
 	if err := s.saveGrant(ctx, &saved); err != nil {
-		s.log().InfoContext(ctx, "entry not recorded yet", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().InfoContext(ctx, "entry not recorded yet", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	*g = saved

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
@@ -283,7 +284,7 @@ func (s *Server) relayHello(ctx context.Context, connID string, it store.Item, c
 	}
 	welcome, err := stepkey.SignBody(ctx, s.ChromeSigner, labelWelcome, map[string]string{"chrome_id": conn.Chrome, "nonce_p": conn.NonceP, "nonce_e": hello.NonceE})
 	if err != nil {
-		s.log().ErrorContext(ctx, "chrome relay: welcome not signed", slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "chrome relay: welcome not signed", logerr.Err(err))
 		s.relayClose(ctx, connID, closeUnknownChrome, "planque couldn't prove itself")
 		return
 	}
@@ -398,7 +399,7 @@ func resultBody(m map[string]json.RawMessage) (map[string]json.RawMessage, bool)
 func (s *Server) relayPost(ctx context.Context, connID string, msg any) {
 	b, _ := json.Marshal(msg)
 	if err := s.ChromePoster.Post(ctx, connID, b); err != nil {
-		s.log().WarnContext(ctx, "chrome relay: not posted", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome relay: not posted", logerr.Err(err))
 	}
 }
 
@@ -406,7 +407,7 @@ func (s *Server) relayPost(ctx context.Context, connID string, msg any) {
 func (s *Server) relayClose(ctx context.Context, connID string, code int, reason string) {
 	s.relayPost(ctx, connID, map[string]any{"type": "close", "code": code, "reason": reason})
 	if err := s.ChromePoster.Drop(ctx, connID); err != nil {
-		s.log().WarnContext(ctx, "chrome relay: not dropped", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome relay: not dropped", logerr.Err(err))
 	}
 	_, _, _ = s.KV.Delete(ctx, pkChromeConn(connID), "-")
 }

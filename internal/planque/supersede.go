@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"time"
+
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // supersedePending ends the account's earlier requests that still wait for the
@@ -21,7 +23,7 @@ func (s *Server) supersedePending(ctx context.Context, g *Grant) {
 	}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		s.log().WarnContext(ctx, "earlier requests weren't read to end them", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "earlier requests weren't read to end them", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	for _, it := range items {
@@ -34,7 +36,7 @@ func (s *Server) supersedePending(ctx context.Context, g *Grant) {
 			continue
 		}
 		if err := s.undeclare(ctx, &old); err != nil {
-			s.log().WarnContext(ctx, "an earlier request's declared tools stayed in KIFF", slog.String("grant", old.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "an earlier request's declared tools stayed in KIFF", slog.String("grant", old.ID), logerr.Err(err))
 			continue
 		}
 		old.HeldUntil = time.Time{}
@@ -42,7 +44,7 @@ func (s *Server) supersedePending(ctx context.Context, g *Grant) {
 		old.Status, old.Reason = StatusDisconnected, ""
 		old.event(s.now(), "replaced by a newer request for the same app from the same agent: "+g.ID)
 		if err := s.saveGrant(ctx, &old); err != nil {
-			s.log().WarnContext(ctx, "an earlier request wasn't ended", slog.String("grant", old.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "an earlier request wasn't ended", slog.String("grant", old.ID), logerr.Err(err))
 			continue
 		}
 		s.logEnded(ctx, &old, from, "a newer request, "+g.ID)

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // Server is the worker's API, which planque's client calls: a session per
@@ -141,7 +142,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, &in); err != nil {
 		// The decoder's words name a field planque sent that this worker
 		// doesn't know (an older worker than planque), never a value.
-		s.log().Warn("session not started: bad body", slog.String("err", err.Error()), slog.Int("contract", browser.Contract))
+		s.log().Warn("session not started: bad body", logerr.Err(err), slog.Int("contract", browser.Contract))
 		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
 		return
 	}
@@ -152,7 +153,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log().Warn("session not started", slog.String("err", err.Error()))
+		s.log().Warn("session not started", logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started")
 		return
 	}
@@ -526,7 +527,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log().Warn("health check not run", slog.String("err", err.Error()))
+		s.log().Warn("health check not run", logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started")
 		return
 	}

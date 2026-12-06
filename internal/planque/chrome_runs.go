@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -90,7 +91,7 @@ func (s *Server) markChromeWorked(ctx context.Context, tenant, chrome, run, taf,
 	err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(tenant), SK: skChromeWorked(chrome, run), TTL: now.Add(chromeWorkedKept).Unix()},
 		chromeWorked{Run: run, Taf: taf, Grant: grant, At: now}, store.Cond{})
 	if err != nil {
-		s.log().ErrorContext(ctx, "a run's mark in its Chrome wasn't kept", slog.String("tenant", tenant), slog.String("chrome", chrome), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "a run's mark in its Chrome wasn't kept", slog.String("tenant", tenant), slog.String("chrome", chrome), logerr.Err(err))
 	}
 }
 
@@ -101,7 +102,7 @@ func (s *Server) markChromeWorked(ctx context.Context, tenant, chrome, run, taf,
 func (s *Server) dropChromeWorked(ctx context.Context, tenant, chrome, grant string) {
 	items, err := s.KV.Query(ctx, tenantPK(tenant), skChromeWorked(chrome, ""))
 	if err != nil {
-		s.log().ErrorContext(ctx, "an unpaired Chrome's runs weren't listed", slog.String("tenant", tenant), slog.String("chrome", chrome), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "an unpaired Chrome's runs weren't listed", slog.String("tenant", tenant), slog.String("chrome", chrome), logerr.Err(err))
 		return
 	}
 	for _, it := range items {
@@ -179,7 +180,7 @@ func (s *Server) chromeOfDevice(ctx context.Context, tenant, device string) (str
 		}
 		named, err := s.kiffDeviceOf(ctx, tenant, c.KiffPub)
 		if err != nil {
-			s.log().WarnContext(ctx, "KIFF wasn't asked for a Chrome's device", slog.String("tenant", tenant), slog.String("chrome", c.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "KIFF wasn't asked for a Chrome's device", slog.String("tenant", tenant), slog.String("chrome", c.ID), logerr.Err(err))
 			continue
 		}
 		if named == "" {

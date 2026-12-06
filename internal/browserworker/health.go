@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // noServiceWorker takes from a health check's documents what its request
@@ -129,7 +130,7 @@ func (s *session) readOnlyTarget(ctx context.Context, p attachedTarget) bool {
 	if err == nil {
 		return true
 	}
-	s.log().Warn("a health check's child target couldn't be held to reads: closed, never run", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
+	s.log().Warn("a health check's child target couldn't be held to reads: closed, never run", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))
 	if err := s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
 		_ = s.c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/issuing"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/spt"
 	"github.com/kiff/planque/internal/store"
@@ -134,7 +135,7 @@ func (s *Server) issueToken(ctx context.Context, tenant, token string, caseJSON 
 	}
 	if err != nil {
 		if rerr := s.Tokens.Revoke(ctx, tok.ID); rerr != nil {
-			s.log().ErrorContext(ctx, "purchase token: one without a record could not be revoked", slog.String("case", c.ID), slog.String("err", rerr.Error()))
+			s.log().ErrorContext(ctx, "purchase token: one without a record could not be revoked", slog.String("case", c.ID), logerr.Err(rerr))
 		}
 		return tokenAnswer{}, fmt.Errorf("the token's record couldn't be kept, so the token was revoked: %w", err)
 	}

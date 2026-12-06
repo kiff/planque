@@ -28,6 +28,7 @@ import (
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browserworker"
 	"github.com/kiff/planque/internal/cardfill"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/paytask"
 	"github.com/kiff/planque/internal/secretstore"
@@ -38,7 +39,7 @@ func main() {
 	if err := run(log); err != nil {
 		// The error never carries a number: every step's errors are written
 		// that way.
-		log.Error("paytask ended", slog.String("err", err.Error()))
+		log.Error("paytask ended", logerr.Err(err))
 		os.Exit(1)
 	}
 }
