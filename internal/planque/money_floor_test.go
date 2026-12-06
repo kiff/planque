@@ -96,6 +96,19 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		// KIFF's mark never lifts the amount a reviewed money row needs: without it, the Card couldn't count the call.
 		{"the reviewed refund, no amount", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}, nil, money, noAmount, noAmount, money},
 		{"the refund's tool fixed to a payout", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op("PostPayouts"), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
+		// A taf's own reviewed reads: the invoices and the payouts, nothing else.
+		{"a reviewed read of the invoices", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeListInvoices)}, nil, "", "", "", ""},
+		{"a reviewed read of the payouts", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, nil, "", "", "", ""},
+		{"the reads' tool fixed to the payment intents", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetPaymentIntents")}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the reads' tool fixed to the customers", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetCustomers")}, nil, unreviewed, unreviewed, "", unreviewed},
+		// A write's operation fixed into the read has no row: a POST or DELETE is never a read.
+		{"the reads' tool fixed to creating an invoice", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("PostInvoices")}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the reads' tool fixed to a payout", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("PostPayouts")}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the reads' tool fixed to deleting an invoice", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("DeleteInvoicesInvoice")}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the reads' tool fixed to the refund", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeRefund)}, nil, unreviewed, unreviewed, "", unreviewed},
+		// The same reads through the write, or on another host, have none either.
+		{"the invoices read through the write", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeListInvoices)}, nil, unreviewed, unreviewed, "", unreviewed},
+		{"the invoices read off Stripe's server", vendor, ToolRequest{Tool: stripeRead, Fixed: op(stripeListInvoices)}, stripeOpSchema, unreviewed, unreviewed, "", unreviewed},
 		{"the reads' tool fixed to another read", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetBalance")}, nil, unreviewed, unreviewed, "", unreviewed},
 		{"the refund under another tool's name", stripeServer, ToolRequest{Tool: "stripe_api_write_v2", Fixed: op(stripeRefund), AmountArg: "amount"}, stripeOpSchema, unreviewed, unreviewed, "", unreviewed},
 		{"the refund's tool, open", stripeServer, ToolRequest{Tool: stripeWrite}, nil, broad, broad, broad, broad},
@@ -352,6 +365,36 @@ func TestEachMoneyAppRowOnAProofTestAccount(t *testing.T) {
 			default:
 				t.Errorf("%s: test_account %q", a.App, a.TestAccount)
 			}
+		}
+	}
+}
+
+// stripeReadRoutes are the method and path of each reviewed Stripe read, as
+// Stripe's own API description has them (spec3.json, version
+// 2026-09-30.endive). Every read row must be here, and a GET: a row added
+// without its route fails, so a reviewer reads it against Stripe's spec.
+var stripeReadRoutes = map[string]string{
+	stripeGetAccount:   "GET /v1/accounts/{account}",
+	stripeGetCharge:    "GET /v1/charges/{charge}",
+	stripeListRefunds:  "GET /v1/refunds",
+	stripeListInvoices: "GET /v1/invoices",
+	stripeListPayouts:  "GET /v1/payouts",
+}
+
+func TestEachReviewedStripeReadIsAGET(t *testing.T) {
+	for op, money := range stripeReviewed[stripeRead] {
+		route, ok := stripeReadRoutes[op]
+		if !ok {
+			t.Errorf("%s: a read row with no route from Stripe's spec", op)
+			continue
+		}
+		if !strings.HasPrefix(route, "GET /v1/") || money {
+			t.Errorf("%s: %q, money %v: a read row is a GET and moves no money", op, route, money)
+		}
+	}
+	for op := range stripeReadRoutes {
+		if _, ok := stripeReviewed[stripeRead][op]; !ok {
+			t.Errorf("%s: a route with no row", op)
 		}
 	}
 }

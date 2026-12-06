@@ -52,11 +52,25 @@ func K4From(v string) (bool, map[string]bool, error) {
 // reviewedHost says server has planque's own reviewed list of served tools.
 func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 
-// stripeReviewed are the operations of the refund connection's reviewed
-// tools on Stripe's own server (stripeRefundTools), by tool, and whether
-// each moves money. stripe_api_details only describes an operation.
+// stripeReviewed are the operations of the reviewed tools on Stripe's own
+// server, by tool, and whether each moves money. stripe_api_details only
+// describes an operation. The reads are each a GET in Stripe's own API
+// (stripeReadRoutes in the tests holds each one's method and path), and act
+// only in the connection's own account (callAccount):
+//   - the refund connection's case reads (stripeRefundTools): the account,
+//     one charge by id, and its refunds;
+//   - a taf's own reads, each for a recipe that only reads Stripe: the
+//     invoices (failed-card-payments: "once for each failed invoice", with
+//     its link to pay; chase-overdue-invoices: "find my overdue invoices"),
+//     and the payouts (payouts-matched-to-the-bank: "match each payout from
+//     my payment provider"). An invoice names its customer and their email,
+//     which the reminder is sent to; a payout names no person.
+//
+// A read a recipe doesn't call has no row, the customers and payment intents
+// lists included: each carries the owner's customers' personal data, and
+// gets a row only with a recipe that needs it.
 var stripeReviewed = map[string]map[string]bool{
-	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false},
+	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false, stripeListInvoices: false, stripeListPayouts: false},
 	stripeWrite: {stripeRefund: true},
 }
 
