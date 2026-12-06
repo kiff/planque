@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -458,7 +459,7 @@ func (s *Server) keepChromeRead(ctx context.Context, g *Grant, page browser.Page
 	r.Parts = readParts(page)
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skChromeRead(g), TTL: s.now().Add(latestReadKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, r, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "chrome read not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome read not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 

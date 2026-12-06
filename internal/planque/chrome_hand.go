@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
@@ -47,12 +48,12 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	var op operation
 	it, err := getDoc(ctx, s.KV, tenantPK(h.Tenant), skOp(h.Grant, h.Op), &op)
 	if err != nil {
-		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
 		return
 	}
 	op.Hand = line
 	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver}); err != nil {
-		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
 		return
 	}
 	s.log().InfoContext(ctx, "chrome hand: outcome recorded", slog.String("grant", h.Grant), slog.String("outcome", h.Outcome), slog.String("page_says", line.PageSays))
@@ -514,7 +515,7 @@ func (s *Server) relayHandResult(ctx context.Context, connID string, conn chrome
 	case errors.Is(err, errHandUnknown):
 		refuse("unknown_hand")
 	default:
-		s.log().WarnContext(ctx, "chrome hand: not kept", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome hand: not kept", logerr.Err(err))
 		refuse("not_kept")
 	}
 }

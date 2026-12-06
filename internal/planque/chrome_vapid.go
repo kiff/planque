@@ -8,9 +8,9 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
-	"log/slog"
 	"net/http"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
@@ -104,7 +104,7 @@ func (s *Server) chromeWaker(ctx context.Context) *ChromeWaker {
 	if s.vapidWaker == nil {
 		k, pub, err := s.vapidKey(ctx)
 		if err != nil {
-			s.log().ErrorContext(ctx, "chrome wake: no VAPID key", slog.String("err", err.Error()))
+			s.log().ErrorContext(ctx, "chrome wake: no VAPID key", logerr.Err(err))
 			return nil
 		}
 		s.vapidWaker = &ChromeWaker{Signer: stepkey.Local{Key: k}, Public: pub, Subject: s.VAPIDSubject}

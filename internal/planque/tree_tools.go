@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -39,7 +40,7 @@ func (s *Server) keepTree(ctx context.Context, g *Grant, p chromePage) {
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skTree(g), TTL: s.now().Add(latestReadKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, keptTree{ReadID: p.ReadID, URL: p.URL, Tree: p.Tree, At: s.now().UTC()}, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "tree read not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "tree read not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
@@ -48,7 +49,7 @@ func (s *Server) keepTree(ctx context.Context, g *Grant, p chromePage) {
 // is planned from a new one.
 func (s *Server) dropTree(ctx context.Context, g *Grant) {
 	if _, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skTree(g)); err != nil {
-		s.log().WarnContext(ctx, "tree read not dropped", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "tree read not dropped", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 

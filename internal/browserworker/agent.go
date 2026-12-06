@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/webbotauth"
 )
 
@@ -207,7 +208,7 @@ func (s *session) agentTarget(ctx context.Context, p attachedTarget) bool {
 	if err == nil {
 		return true
 	}
-	s.log().Warn("a child frame couldn't be signed for: closed", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
+	s.log().Warn("a child frame couldn't be signed for: closed", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))
 	if err := s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
 		_ = s.c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
 	}
@@ -400,7 +401,7 @@ func (s *session) fetchRobots(ctx context.Context, u *url.URL) (robotsRules, boo
 	}
 	res, err := s.robotsClient().Do(req)
 	if err != nil {
-		s.log().Info("robots.txt not reached: the host's pages are refused for the session", slog.String("host", u.Hostname()), slog.String("err", err.Error()))
+		s.log().Info("robots.txt not reached: the host's pages are refused for the session", slog.String("host", u.Hostname()), logerr.Err(err))
 		return robotsRules{}, true
 	}
 	defer res.Body.Close()

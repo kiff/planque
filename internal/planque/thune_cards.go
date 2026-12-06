@@ -14,6 +14,7 @@ import (
 
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -225,7 +226,7 @@ func (s *Server) issueCard(ctx context.Context, tenant, token string, caseJSON [
 	}
 	if err != nil {
 		if cerr := cards.Cancel(ctx, card.ID); cerr != nil {
-			s.log().ErrorContext(ctx, "issuing: a card without a record could not be canceled", slog.String("card", card.ID), slog.String("case", c.ID), slog.String("err", cerr.Error()))
+			s.log().ErrorContext(ctx, "issuing: a card without a record could not be canceled", slog.String("card", card.ID), slog.String("case", c.ID), logerr.Err(cerr))
 		}
 		return issuing.Card{}, fmt.Errorf("the card's record couldn't be kept, so the card was canceled: %w", err)
 	}

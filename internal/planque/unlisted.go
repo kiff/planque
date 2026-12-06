@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -97,7 +98,7 @@ func (s *Server) logUnlisted(ctx context.Context) {
 	switch {
 	case !due:
 	case err != nil:
-		s.log().WarnContext(ctx, "sweep: browser grants with no site list not counted yet", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sweep: browser grants with no site list not counted yet", logerr.Err(err))
 	case done:
 		s.log().InfoContext(ctx, "sweep counted browser grants with no site list", slog.Int("hosted", c.Hosted), slog.Int("chrome", c.Chrome))
 	default:

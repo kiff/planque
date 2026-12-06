@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // browserPays says the hosted browser pays anywhere at all: paying is on and
@@ -42,7 +43,7 @@ func PaySitesOrNone(v string, log *slog.Logger) []string {
 		if log == nil {
 			log = slog.Default()
 		}
-		log.Error("the hosted browser pays nowhere: PLANQUE_BROWSER_PAY_SITES was refused", slog.String("err", err.Error()))
+		log.Error("the hosted browser pays nowhere: PLANQUE_BROWSER_PAY_SITES was refused", logerr.Err(err))
 		return nil
 	}
 	return sites

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/store"
@@ -354,7 +355,7 @@ func (s *Server) signOut(ctx context.Context, g *Grant, why, reason string) erro
 		// with what it had, so the owner reads that a sign-in is needed
 		// before any tap, never a sign-in after "no second sign-in".
 		if derr := s.dropAddition(ctx, now, "the added tools waiting for approval were dropped: its sign-in couldn't be used"); derr != nil {
-			s.log().WarnContext(ctx, "the addition wasn't dropped before signing out", slog.String("grant", g.ID), slog.String("err", derr.Error()))
+			s.log().WarnContext(ctx, "the addition wasn't dropped before signing out", slog.String("grant", g.ID), logerr.Err(derr))
 		}
 	}
 	if err == nil && now.Status == StatusConnected {
@@ -372,7 +373,7 @@ func (s *Server) signOut(ctx context.Context, g *Grant, why, reason string) erro
 		}
 	}
 	if err != nil && !errors.Is(err, store.ErrCondition) {
-		s.log().WarnContext(ctx, "signed-out grant not marked", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "signed-out grant not marked", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	s.log().InfoContext(ctx, "grant signed out by its vendor", slog.String("grant", g.ID), slog.String("why", why))
 	return signedOutErr(g)

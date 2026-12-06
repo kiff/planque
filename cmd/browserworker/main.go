@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browserworker"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/webbotauth"
 )
 
@@ -59,7 +60,7 @@ func main() {
 	// product token in the User-Agent, robots.txt obeyed. Unset, none.
 	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), os.Getenv("PLANQUE_AGENT_KEYS"))
 	if err != nil {
-		logger.Error(err.Error())
+		logger.Error(logerr.Text(err))
 		os.Exit(2)
 	}
 	var agent *browserworker.Agent
@@ -81,7 +82,7 @@ func main() {
 	}()
 	logger.Info("browser worker listening", slog.String("addr", listen))
 	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.Error("serve", slog.String("err", err.Error()))
+		logger.Error("serve", logerr.Err(err))
 		os.Exit(1)
 	}
 }

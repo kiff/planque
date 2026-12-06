@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 	"github.com/kiff/planque/internal/words"
@@ -335,11 +336,11 @@ func (s *Server) dropChromeShots(ctx context.Context, tenant string, of shotsOf)
 	if err == nil {
 		return nil
 	}
-	s.log().WarnContext(ctx, "chrome screenshots not all deleted", slog.String("tenant", tenant), slog.String("err", err.Error()))
+	s.log().WarnContext(ctx, "chrome screenshots not all deleted", slog.String("tenant", tenant), logerr.Err(err))
 	now := s.now()
 	it := store.Item{PK: pkChromeShotClean, SK: skChromeShotClean(tenant, of), TTL: now.Add(chromeShotKept + 24*time.Hour).Unix()}
 	if perr := putDoc(ctx, s.KV, it, chromeShotClean{Tenant: tenant, Of: of, At: now}, store.Cond{}); perr != nil {
-		s.log().ErrorContext(ctx, "chrome screenshots cleanup not recorded for the sweep", slog.String("tenant", tenant), slog.String("err", perr.Error()))
+		s.log().ErrorContext(ctx, "chrome screenshots cleanup not recorded for the sweep", slog.String("tenant", tenant), logerr.Err(perr))
 	}
 	return errShotsLeft
 }

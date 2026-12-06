@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -93,7 +94,7 @@ func (s *Server) keepDownloads(ctx context.Context, g *Grant, site string, list 
 		f := browserFile{ID: "bf_" + rand.Text(), Grant: g.ID, Name: browser.DownloadName(d.Name, typ), Type: typ, Size: len(d.Data),
 			SHA256: hex.EncodeToString(sum[:]), Site: site, At: s.now().UTC()}
 		if err := s.putBrowserFile(ctx, g, &f, d.Data); err != nil {
-			s.log().WarnContext(ctx, "a download wasn't kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "a download wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
 			out = append(out, map[string]any{"name": f.Name, "refused": "it couldn't be kept"})
 			continue
 		}

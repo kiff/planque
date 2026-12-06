@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -80,7 +81,7 @@ func (s *Server) checkDefinitions(ctx context.Context, g *Grant) (code, why stri
 	}
 	listed, _, err := s.MCP.ListTools(ctx, g.Request.Server, access)
 	if err != nil {
-		s.log().InfoContext(ctx, "definitions not read; read again at the next call", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().InfoContext(ctx, "definitions not read; read again at the next call", slog.String("grant", g.ID), logerr.Err(err))
 		return "", ""
 	}
 	current := make(map[string][]byte, len(listed))
@@ -112,7 +113,7 @@ func (s *Server) checkDefinitions(ctx context.Context, g *Grant) (code, why stri
 	}
 	if err != nil {
 		// Checked and unchanged: the call goes on; the next one reads again.
-		s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	return "", ""
 }
@@ -128,7 +129,7 @@ func (s *Server) checkDefinitions(ctx context.Context, g *Grant) (code, why stri
 func (s *Server) keepDefinitionsAfter(ctx context.Context, mine *Grant, now time.Time) (code, why string) {
 	stored, err := s.loadGrant(ctx, mine.Tenant, mine.ID)
 	if err != nil {
-		s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", mine.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", mine.ID), logerr.Err(err))
 		return "", ""
 	}
 	read := make(map[string]string, len(mine.Tools))
@@ -160,7 +161,7 @@ func (s *Server) keepDefinitionsAfter(ctx context.Context, mine *Grant, now time
 	if write || now.Sub(stored.DefinitionsReadAt) >= definitionsReadEvery {
 		stored.DefinitionsReadAt = now
 		if err := s.saveGrant(ctx, stored); err != nil {
-			s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", mine.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "definitions check not kept", slog.String("grant", mine.ID), logerr.Err(err))
 		}
 	}
 	*mine = *stored
@@ -174,7 +175,7 @@ func (s *Server) pauseGrant(ctx context.Context, g *Grant, tool, kind, why strin
 	g.Paused = &Pause{Tool: tool, At: now.UTC(), Why: why, Kind: kind}
 	g.event(now, "paused: "+why+"; nothing is sent until the owner connects again and approves its current definition")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().ErrorContext(ctx, "pause not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "pause not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	s.log().WarnContext(ctx, "grant paused: an approved tool changed at the vendor", slog.String("grant", g.ID), slog.String("tool", tool))
 	return pausedRefusal(g)

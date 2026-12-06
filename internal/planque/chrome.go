@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
@@ -771,13 +772,13 @@ func (s *Server) confirmChromePairing(w http.ResponseWriter, r *http.Request, sr
 			// One that can't be saved stays on the old Chrome and ends with it
 			// below: fail closed, and `moved` leaves it out.
 			if err := s.saveGrant(r.Context(), g); err != nil {
-				s.log().ErrorContext(r.Context(), "a carried connection didn't move", slog.String("tenant", sr.tenant), slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().ErrorContext(r.Context(), "a carried connection didn't move", slog.String("tenant", sr.tenant), slog.String("grant", g.ID), logerr.Err(err))
 				continue
 			}
 			moved = append(moved, g.ID)
 		}
 		if _, err := s.removeChrome(r.Context(), sr.tenant, replaced.ID); err != nil {
-			s.log().ErrorContext(r.Context(), "the replaced Chrome wasn't removed", slog.String("tenant", sr.tenant), slog.String("chrome", replaced.ID), slog.String("err", err.Error()))
+			s.log().ErrorContext(r.Context(), "the replaced Chrome wasn't removed", slog.String("tenant", sr.tenant), slog.String("chrome", replaced.ID), logerr.Err(err))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"chrome_id": c.ID, "name": name, "moved": moved})
@@ -968,7 +969,7 @@ func (s *Server) removeChromeShots(ctx context.Context, tenant, id string) (bool
 func (s *Server) endChromesGrants(ctx context.Context, tenant, id string) {
 	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
 	if err != nil {
-		s.log().ErrorContext(ctx, "an unpaired Chrome's connections couldn't be listed", slog.String("tenant", tenant), slog.String("chrome", id), slog.String("err", err.Error()))
+		s.log().ErrorContext(ctx, "an unpaired Chrome's connections couldn't be listed", slog.String("tenant", tenant), slog.String("chrome", id), logerr.Err(err))
 		return
 	}
 	for _, it := range items {
@@ -983,12 +984,12 @@ func (s *Server) endChromesGrants(ctx context.Context, tenant, id string) {
 		g.ver = it.Ver
 		if g.Status == StatusDisconnected {
 			if err := s.finishEnding(ctx, &g, "as its Chrome was unpaired"); err != nil {
-				s.log().ErrorContext(ctx, "an unpaired Chrome's removal didn't finish", slog.String("tenant", tenant), slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().ErrorContext(ctx, "an unpaired Chrome's removal didn't finish", slog.String("tenant", tenant), slog.String("grant", g.ID), logerr.Err(err))
 			}
 			continue
 		}
 		if err := s.endGrant(ctx, &g, "disconnected: its Chrome was unpaired", "its Chrome was unpaired"); err != nil {
-			s.log().ErrorContext(ctx, "an unpaired Chrome's connection didn't end", slog.String("tenant", tenant), slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().ErrorContext(ctx, "an unpaired Chrome's connection didn't end", slog.String("tenant", tenant), slog.String("grant", g.ID), logerr.Err(err))
 		}
 	}
 }

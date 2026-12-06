@@ -23,6 +23,7 @@ import (
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/openapi"
@@ -147,7 +148,7 @@ func (s *Server) namesInKIFF(ctx context.Context, tenant string) []string {
 	}
 	names, err := s.KIFF.Connections(ctx, key)
 	if err != nil {
-		s.log().WarnContext(ctx, "KIFF's connected tools couldn't be read", "tenant", tenant, "err", err.Error())
+		s.log().WarnContext(ctx, "KIFF's connected tools couldn't be read", "tenant", tenant, "err", logerr.Text(err))
 		return nil
 	}
 	return names
@@ -1740,7 +1741,7 @@ func (s *Server) currentCatalog(w http.ResponseWriter, r *http.Request, g *Grant
 		return false
 	}
 	if err := s.relistCatalog(r.Context(), g, access); err != nil {
-		s.log().WarnContext(r.Context(), "catalog not listed again", slog.String("grant", g.ID), slog.String("error", err.Error()))
+		s.log().WarnContext(r.Context(), "catalog not listed again", slog.String("grant", g.ID), logerr.Attr("error", err))
 		writeErr(w, http.StatusServiceUnavailable, "this grant's tools couldn't be read again from "+serverOf(g)+" since what planque serves there changed; try again")
 		return false
 	}
@@ -1760,7 +1761,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	}
 	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), slog.String("error", err.Error()))
+		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
 	return nil
 }
@@ -2536,7 +2537,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		g.Approval = &a
 		g.event(s.now(), "approved "+a.Who())
 		if err := s.connect(r.Context(), g, ""); err != nil {
-			s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), logerr.Err(err))
 			writeErr(w, http.StatusBadGateway, g.Reason)
 			return
 		}
@@ -2552,7 +2553,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 			// The approval of the addition replaces the grant's only once it
 			// connects: a failed one leaves the approval of what stays.
 			if err := s.addTools(r.Context(), g, a); err != nil {
-				s.log().WarnContext(r.Context(), "adding tools failed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().WarnContext(r.Context(), "adding tools failed", slog.String("grant", g.ID), logerr.Err(err))
 				writeErr(w, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -2562,7 +2563,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		g.Approval = &a
 		g.event(s.now(), "tools approved "+a.Who())
 		if err := s.connect(r.Context(), g, ""); err != nil {
-			s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), logerr.Err(err))
 			writeErr(w, http.StatusBadGateway, g.Reason)
 			return
 		}
@@ -2618,7 +2619,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 			s.log().WarnContext(r.Context(), "client registration refused", slog.String("grant", g.ID), slog.String("host", host),
 				slog.Int("status", re.Status), slog.String("code", re.Code))
 		} else {
-			s.log().WarnContext(r.Context(), "client registration failed", slog.String("grant", g.ID), slog.String("host", host), slog.String("err", err.Error()))
+			s.log().WarnContext(r.Context(), "client registration failed", slog.String("grant", g.ID), slog.String("host", host), logerr.Err(err))
 		}
 		if re != nil && re.Refused() {
 			// The vendor doesn't let planque's client sign in: nothing the owner can do now, and trying again won't help.
@@ -3041,7 +3042,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		}
 		if len(g.Request.SetupReads) > 0 {
 			if err := s.connectSetupReads(r.Context(), g, tok.Access); err != nil {
-				s.log().WarnContext(r.Context(), "setup reads not connected", slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().WarnContext(r.Context(), "setup reads not connected", slog.String("grant", g.ID), logerr.Err(err))
 				writeErr(w, http.StatusBadGateway, cmp.Or(g.Reason, err.Error()))
 				return
 			}
@@ -3050,7 +3051,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	if err := s.connect(r.Context(), g, tok.Access); err != nil {
-		s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, g.Reason)
 		return
 	}
@@ -3067,7 +3068,7 @@ func (s *Server) renewed(w http.ResponseWriter, r *http.Request, g *Grant, tok o
 	lang, l := speech(r, g)
 	refuse := func(status int, why, page string) {
 		if err := s.revokeAt(ctx, g, g.Renewal.ClientID, tok); err != nil {
-			s.log().WarnContext(ctx, "a refused new sign-in not revoked", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "a refused new sign-in not revoked", slog.String("grant", g.ID), logerr.Err(err))
 		}
 		s.endRenewal(ctx, g, why)
 		s.page(w, lang, status, l.NotSignedInAgain, page)
@@ -3124,11 +3125,11 @@ func otherAccountPage(l words.Lines, g *Grant, tok oauth.Token) string {
 // connection stays as it was.
 func (s *Server) endRenewal(ctx context.Context, g *Grant, why string) {
 	if err := s.dropRenewal(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "a new sign-in not dropped yet", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "a new sign-in not dropped yet", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	g.event(s.now(), why+"; the connection stays as it was")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "a new sign-in's end not saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "a new sign-in's end not saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
@@ -3199,7 +3200,7 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 	note := ""
 	if held {
 		if err := s.revokeAt(ctx, g, g.ClientID, old); err != nil {
-			s.log().WarnContext(ctx, "a replaced sign-in not revoked", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "a replaced sign-in not revoked", slog.String("grant", g.ID), logerr.Err(err))
 			note = "; " + vendorName(g) + " didn't confirm revoking the one it replaced: remove that one there if it's still listed"
 		}
 	}
@@ -3514,7 +3515,7 @@ func (s *Server) setupReads(ctx context.Context, key string, g *Grant) {
 	// Signed together with the Card (key_and_cards, tools_and_cards): the approve's own message, which the signed one names.
 	req.Approval.Request = g.Approval.Request
 	if err := s.KIFF.IssueSetupReads(ctx, key, req); err != nil {
-		s.log().WarnContext(ctx, "setup reads not issued", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "setup reads not issued", slog.String("grant", g.ID), logerr.Err(err))
 		g.event(s.now(), "Setup's reads weren't set up in KIFF: "+err.Error())
 		return
 	}

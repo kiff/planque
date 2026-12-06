@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // capManageTafs is what KIFF calls managing the account's tafs: only a
@@ -234,7 +235,7 @@ func (s *Server) endAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		g.event(s.now(), what)
 		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "agent end: a grant wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "agent end: a grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 			unfinished = append(unfinished, g.ID)
 		} else {
 			s.logEnded(ctx, g, was, "the taf's end, by "+me.Subject)

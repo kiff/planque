@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -61,7 +62,7 @@ func (s *Server) keepVendorTools(ctx context.Context, g *Grant, listed []mcpTool
 	rec.Tools, rec.Cut, rec.Left = boundVendorTools(listed)
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skVendorTools(g.ID), TTL: now.Add(vendorToolsKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "vendor tools not kept", slog.String("grant", g.ID), slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "vendor tools not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 )
 
@@ -352,7 +353,7 @@ func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why str
 		return CodeSignedOut, out.Error()
 	}
 	if err != nil {
-		s.log().WarnContext(ctx, "fields unread; refusing", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "fields unread; refusing", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 		return CodeDefinitionUnread, "planque couldn't read the operation's fields to check " + t.Name
 	}
 	if msg != "" {
@@ -360,7 +361,7 @@ func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why str
 	}
 	g.Tools[i].FieldsChecked = true
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "fields checked; mark not saved", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "fields checked; mark not saved", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 	}
 	return "", ""
 }

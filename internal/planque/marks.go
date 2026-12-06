@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/device"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -444,7 +445,7 @@ func (s *Server) putMark(w http.ResponseWriter, r *http.Request, m *managedMark)
 	// trailing zeros, and ".12Z" would sort after ".123Z").
 	at := s.now().UTC().Format("2006-01-02T15:04:05.000000000Z")
 	if err := s.KV.Put(r.Context(), store.Item{PK: markPK, SK: "LOG#" + at + "#" + m.Vendor, Doc: doc}, store.Cond{NotExists: true}); err != nil {
-		s.log().ErrorContext(r.Context(), "mark history not kept", "vendor", m.Vendor, "err", err.Error())
+		s.log().ErrorContext(r.Context(), "mark history not kept", "vendor", m.Vendor, "err", logerr.Text(err))
 	}
 	s.log().InfoContext(r.Context(), "managed mark "+m.State, "vendor", m.Vendor, "seq", m.Seq, "operator", m.Signed.Operator, "digest", m.Digest)
 	s.forgetMarks()

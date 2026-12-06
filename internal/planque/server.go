@@ -29,6 +29,7 @@ import (
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/permit"
@@ -632,11 +633,11 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	var cf connectFailed
 	if errors.As(err, &cf) {
-		s.log().WarnContext(r.Context(), "connect failed", slog.String("path", loggedPath(r.URL.Path)), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "connect failed", slog.String("path", loggedPath(r.URL.Path)), logerr.Err(err))
 		writeJSON(w, http.StatusConflict, map[string]string{"error": string(cf), "code": "connect_failed"})
 		return
 	}
-	s.log().ErrorContext(r.Context(), "request failed", slog.String("path", loggedPath(r.URL.Path)), slog.String("err", err.Error()))
+	s.log().ErrorContext(r.Context(), "request failed", slog.String("path", loggedPath(r.URL.Path)), logerr.Err(err))
 	writeErr(w, http.StatusInternalServerError, "planque could not complete this request")
 }
 
@@ -644,7 +645,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 // logged as fail logs it, and the person reads that it couldn't be
 // confirmed, in their language, never planque's JSON.
 func (s *Server) failPage(w http.ResponseWriter, r *http.Request, g *Grant, err error) {
-	s.log().ErrorContext(r.Context(), "request failed", slog.String("path", loggedPath(r.URL.Path)), slog.String("err", err.Error()))
+	s.log().ErrorContext(r.Context(), "request failed", slog.String("path", loggedPath(r.URL.Path)), logerr.Err(err))
 	lang, l := speech(r, g)
 	s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.CantConfirm)
 }
@@ -772,7 +773,7 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		}
 		v, err := s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
 		if err != nil {
-			s.log().ErrorContext(r.Context(), "device check failed", slog.String("tenant", tenant), slog.String("err", err.Error()))
+			s.log().ErrorContext(r.Context(), "device check failed", slog.String("tenant", tenant), logerr.Err(err))
 			return Approval{}, apiError{http.StatusBadGateway, "KIFF could not check the device that signed"}
 		}
 		if !v.Valid {

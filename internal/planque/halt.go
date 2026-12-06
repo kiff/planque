@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 )
 
@@ -26,12 +27,12 @@ func (s *Server) haltRefusal(ctx context.Context, tenant, agent string, issued t
 	if err != nil {
 		// Its own enrolment unread or unsealed: KIFF was never asked. Logged
 		// so the refusal names its reason, as KIFF's own answer does below.
-		s.log().WarnContext(ctx, "halt unknown: the connector key couldn't be read; refusing", slog.String("tenant", tenant), slog.String("agent", agent), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "halt unknown: the connector key couldn't be read; refusing", slog.String("tenant", tenant), slog.String("agent", agent), logerr.Err(err))
 		return CodeHaltUnknown, "planque couldn't check whether the owner halted this agent"
 	}
 	h, err := s.KIFF.HaltOf(ctx, key, agent)
 	if err != nil {
-		s.log().WarnContext(ctx, "halt unknown; refusing", slog.String("tenant", tenant), slog.String("agent", agent), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "halt unknown; refusing", slog.String("tenant", tenant), slog.String("agent", agent), logerr.Err(err))
 		return CodeHaltUnknown, "planque couldn't check whether the owner halted this agent"
 	}
 	if h.Halted {
