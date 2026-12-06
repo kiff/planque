@@ -18,6 +18,9 @@ import (
 // chrome is one headless Chromium, driven over its remote-debugging pipe
 // (fds 3 and 4, JSON messages ended by a NUL): the Chrome DevTools
 // Protocol with nothing but the standard library.
+// eventsKept is how many of the browser's latest events are kept for waits.
+const eventsKept = 500
+
 type chrome struct {
 	cmd     *exec.Cmd
 	w       *os.File
@@ -26,6 +29,7 @@ type chrome struct {
 	mu      sync.Mutex
 	pending map[int64]chan cdpMessage
 	events  []cdpMessage // kept for waits, bounded
+	dropped int          // events dropped from events' front: a wait's position counts them, so it holds across a drop
 	eventCh chan struct{}
 	done    chan struct{}
 	err     error
@@ -218,14 +222,7 @@ func (c *chrome) read(r *bufio.Reader) {
 				delete(c.pending, m.ID)
 			}
 		} else if m.Method != "" {
-			c.events = append(c.events, m)
-			if len(c.events) > 500 {
-				c.events = c.events[len(c.events)-500:]
-			}
-			select {
-			case c.eventCh <- struct{}{}:
-			default:
-			}
+			c.keep(m)
 			for _, h := range c.handlers {
 				go h(m)
 			}
@@ -279,19 +276,35 @@ func (c *chrome) call(ctx context.Context, session, method string, params any, o
 	}
 }
 
-// waitEvent waits for an event of a session, from the events kept since
-// index from; it returns the index after it, for the next wait.
+// keep adds an event for waits, dropping the oldest past eventsKept, and
+// wakes a wait. c.mu is held.
+func (c *chrome) keep(m cdpMessage) {
+	c.events = append(c.events, m)
+	if len(c.events) > eventsKept {
+		c.dropped += len(c.events) - eventsKept
+		c.events = c.events[len(c.events)-eventsKept:]
+	}
+	select {
+	case c.eventCh <- struct{}{}:
+	default:
+	}
+}
+
+// waitEvent waits for an event of a session from position from (as
+// eventsSeen gives it); it returns the position after it, for the next wait.
 func (c *chrome) waitEvent(ctx context.Context, session, method string, from int) (json.RawMessage, int, error) {
 	for {
 		c.mu.Lock()
-		for i := from; i < len(c.events); i++ {
-			e := c.events[i]
+		// from counts every event since the browser started, dropped ones
+		// too; one dropped before the wait looked is past.
+		for i := max(from, c.dropped); i < c.dropped+len(c.events); i++ {
+			e := c.events[i-c.dropped]
 			if e.Method == method && (session == "" || e.SessionID == session) {
 				c.mu.Unlock()
 				return e.Params, i + 1, nil
 			}
 		}
-		from = len(c.events)
+		from = c.dropped + len(c.events)
 		c.mu.Unlock()
 		select {
 		case <-c.eventCh:
@@ -303,11 +316,13 @@ func (c *chrome) waitEvent(ctx context.Context, session, method string, from int
 	}
 }
 
-// eventsSeen is how many events are kept now: the point a wait starts from.
+// eventsSeen is how many events the browser has sent: the point a wait
+// starts from. It counts the ones dropped from what's kept, so a wait that
+// starts after eventsKept events still sees the next one.
 func (c *chrome) eventsSeen() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.events)
+	return c.dropped + len(c.events)
 }
 
 // stop ends the browser and deletes its profile: nothing it wrote stays.

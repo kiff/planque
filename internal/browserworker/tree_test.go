@@ -350,6 +350,40 @@ func TestTheViewFenceListsAreTheVectors(t *testing.T) {
 	}
 }
 
+// The currency symbols the price check knows are the shared vector's, which
+// kiff/tafs generates from CLDR (scripts/currency_symbols.mjs): tree.js
+// carries the same list on one line, never one typed here.
+func TestTheCurrencySymbolsAreTheVectors(t *testing.T) {
+	raw, err := os.ReadFile("../browser/testdata/browser-read.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		CurrencySymbols []string `json:"currency_symbols"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("tree.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "  const CURRENCY_SYMBOLS = "
+	var line string
+	for _, l := range strings.Split(string(src), "\n") {
+		if strings.HasPrefix(l, prefix) {
+			line = strings.TrimSuffix(strings.TrimPrefix(l, prefix), ";")
+		}
+	}
+	var got []string
+	if err := json.Unmarshal([]byte(line), &got); err != nil {
+		t.Fatalf("tree.js has no CURRENCY_SYMBOLS list on one line: %v", err)
+	}
+	if len(v.CurrencySymbols) < 100 || strings.Join(got, "\x00") != strings.Join(v.CurrencySymbols, "\x00") {
+		t.Fatalf("tree.js's currency symbols (%d) aren't the vector's (%d)", len(got), len(v.CurrencySymbols))
+	}
+}
+
 // While a view act runs, every send is failed, and one to the sites or a
 // payment host marks the act as having sent data; a GET or HEAD goes on,
 // and nothing is fenced between acts.
