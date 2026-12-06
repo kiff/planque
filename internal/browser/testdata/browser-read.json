@@ -678,6 +678,12 @@
       "runs": true
     },
     {
+      "about": "a documented miss: a price in forints written Ft on an English page; Ft is also CLDR's symbol for feet, so CLDR's table leaves it out, and a Hungarian page still counts it; the markup gate and the send fence still hold",
+      "html": "<div lang=\"en\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Vásárlás 12 990 Ft</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": true
+    },
+    {
       "about": "a disclosure with a price in riyals written without the symbol's final dot, on an English page",
       "html": "<div lang=\"en\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">اشتر 1,200 ر.س</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
       "target": "#t",
