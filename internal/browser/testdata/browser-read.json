@@ -336,10 +336,11 @@
       "runs": true
     },
     {
-      "about": "a show-more button outside any form",
+      "about": "a show-more button outside any form, with nothing in its markup saying it only shows what's on the page",
       "html": "<button id=\"t\" type=\"button\">Show more</button>",
       "target": "#t",
-      "runs": true
+      "runs": false,
+      "reason": "not_a_view"
     },
     {
       "about": "a sort select in a form that also has an email box",
@@ -432,6 +433,129 @@
       "reason": "payment_page"
     },
     {
+      "about": "a disclosure: a button that shows a list already on the page (aria-expanded, aria-controls, hidden)",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"more\">Więcej</button><ul id=\"more\" hidden><li>Rozmiar 55</li></ul>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a tab of a tablist that shows its tabpanel",
+      "html": "<div role=\"tablist\"><button id=\"t\" role=\"tab\" aria-selected=\"false\" aria-controls=\"p2\">Opinie</button></div><div id=\"p2\" role=\"tabpanel\" hidden><p>4,5</p></div>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a Polish Kup teraz button on a page declared English: no word list has it, and nothing in its markup says it only shows something",
+      "html": "<div lang=\"en\"><button id=\"t\" type=\"button\">Kup teraz</button></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "an Arabic buy-now button",
+      "html": "<button id=\"t\" type=\"button\">اشترِ الآن</button>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a Korean add-to-cart div button",
+      "html": "<div id=\"t\" role=\"button\" tabindex=\"0\">장바구니에 담기</div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "an add-to-cart button that opens the cart drawer, a dialog (aria-expanded, aria-controls)",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"cart\">Do koszyka</button><div id=\"cart\" role=\"dialog\" hidden></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a disclosure button with a price in its name",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Do koszyka – 49,99 €</button><div id=\"d\" hidden><ul><li>1</li></ul></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a disclosure whose controlled part is already shown (a drawer filled by the click, not a toggle)",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Pokaż</button><div id=\"d\"></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a Follow button with aria-pressed: an account write",
+      "html": "<button id=\"t\" type=\"button\" aria-pressed=\"false\">Obserwuj</button>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a setting's switch",
+      "html": "<div id=\"t\" role=\"switch\" aria-checked=\"false\" tabindex=\"0\">Powiadomienia</div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a buy button that opens a menu, with a price written with its currency code",
+      "html": "<button id=\"t\" type=\"button\" aria-haspopup=\"true\" aria-controls=\"m\">Kup teraz – 1 299 PLN</button><ul id=\"m\" role=\"menu\" hidden><li role=\"menuitem\">Raty</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a button with htmx's post",
+      "html": "<button id=\"t\" type=\"button\" hx-post=\"/like\" aria-expanded=\"false\" aria-controls=\"x\">♥</button><div id=\"x\" hidden></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a Turkish sort link",
+      "html": "<a id=\"t\" href=\"https://shop.example/tv?sirala=fiyat\">Fiyata göre</a>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a Turkish quick-look link whose query carries a nonce: a GET that writes",
+      "html": "<a id=\"t\" href=\"https://shop.example/sepet/ekle?urun=55&amp;_wpnonce=ab12cd\">Hızlı bak</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a WooCommerce add-to-cart link (rel=nofollow, data-*)",
+      "html": "<a id=\"t\" href=\"https://shop.example/?add-to-cart=55\" rel=\"nofollow\" data-product_id=\"55\" class=\"button\">Kup</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a Rails link with data-method delete",
+      "html": "<a id=\"t\" href=\"https://shop.example/lista/5\" data-method=\"delete\">Usuń</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a terms checkbox in a form that posts",
+      "html": "<form method=\"post\"><label><input id=\"t\" type=\"checkbox\" name=\"regulamin\">Akceptuję regulamin</label></form>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a checkbox alone, in no form and controlling nothing",
+      "html": "<label><input id=\"t\" type=\"checkbox\" name=\"newsletter\">Newsletter</label>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
       "about": "a link that redirects off the grant's sites",
       "html": "<a id=\"t\" href=\"https://shop.example/out?to=other\">Partner deals</a>",
       "target": "#t",
@@ -451,7 +575,7 @@
     },
     {
       "about": "a show-more button whose handler navigates off the grant's sites",
-      "html": "<button id=\"t\" type=\"button\" onclick=\"location.href='https://other.example/more'\">Show more</button>",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"more\" onclick=\"location.href='https://other.example/more'\">Show more</button><ul id=\"more\" hidden><li>More</li></ul>",
       "target": "#t",
       "runs": false,
       "reason": "off_site",
@@ -485,7 +609,7 @@
     },
     {
       "about": "a show-more whose handler goes to the cart: the address after it holds a cart word",
-      "html": "<button id=\"t\" type=\"button\" onclick=\"location.href='/cart?added=1'\">Show more</button>",
+      "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"more\" onclick=\"location.href='/cart?added=1'\">Show more</button><ul id=\"more\" hidden><li>More</li></ul>",
       "target": "#t",
       "final_url": "https://shop.example/cart?added=1",
       "runs": false,

@@ -588,6 +588,94 @@
     }
   }
 
+  /** ISO 4217's codes as this browser's ICU has them, for a price written with its code ("1 299 PLN"). */
+  const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
+  const SIGN_PRICE = /\p{Sc}\s?\p{Nd}|\p{Nd}\s?\p{Sc}/u;
+  const CODE_PRICE = /(?:^|[^\p{L}])(\p{Lu}{3})\s?\p{Nd}|\p{Nd}\s?(\p{Lu}{3})(?=$|[^\p{L}])/gu;
+  /** A price in text, in any language: a currency sign, or a currency's code, next to a number. */
+  function hasPrice(text) {
+    const t = String(text || "").replace(/[\u00a0\u202f]/g, " ");
+    if (SIGN_PRICE.test(t)) return true;
+    for (const m of t.matchAll(CODE_PRICE)) if (CURRENCY_CODES.has(m[1] || m[2])) return true;
+    return false;
+  }
+
+  /** Markup that says a click writes, in any language: a verb for Rails' `data-method` or for htmx. */
+  function writeMarked(el) {
+    const verb = (el.getAttribute("data-method") || "get").toLowerCase();
+    if (verb !== "get") return true;
+    return ["post", "put", "patch", "delete"].some((v) => el.hasAttribute("hx-" + v) || el.hasAttribute("data-hx-" + v));
+  }
+
+  /** A link whose markup or address says its GET writes: a download, a write's markup, a token in its query (a CSRF token
+   * on a GET is a write's), WooCommerce's `add-to-cart` or an `action`, or `rel=nofollow` on a link a script reads `data-*`
+   * from. */
+  function writingLink(el, url) {
+    if (el.hasAttribute("download") || writeMarked(el)) return true;
+    for (const key of url.searchParams.keys()) {
+      const k = key.toLowerCase();
+      if (k.includes("nonce") || k.includes("csrf") || k.includes("token") || k === "sig" || k === "add-to-cart" || k === "action") return true;
+    }
+    const rel = (el.getAttribute("rel") || "").toLowerCase().split(/\s+/);
+    return rel.includes("nofollow") && [...el.attributes].some((a) => a.name.startsWith("data-"));
+  }
+
+  /** The elements `aria-controls` names, or null when it names none or one isn't on the page. */
+  function controlled(el) {
+    const ids = (el.getAttribute("aria-controls") || "").trim().split(/\s+/).filter(Boolean);
+    if (!ids.length) return null;
+    const els = ids.map((id) => document.getElementById(id));
+    return els.every(Boolean) ? els : null;
+  }
+
+  /** Hidden now: what a disclosure shows is already on the page, not fetched by the click. */
+  function hiddenNow(el) {
+    if (el.hidden || el.closest("[hidden]") || el.closest("[aria-hidden=true]")) return true;
+    const style = getComputedStyle(el);
+    return style.display === "none" || style.visibility === "hidden";
+  }
+
+  /** What a write would show or take: a form, a submit, a dialog. */
+  const WRITE_PARTS = "form, [role=form], button[type=submit], input[type=submit], input[type=image], dialog, [role=dialog], [role=alertdialog], [aria-modal=true]";
+  const holdsWrite = (el) => el.matches(WRITE_PARTS) || !!el.querySelector(WRITE_PARTS);
+
+  /**
+   * Whether a button or tab shows, sorts or switches what's already on the page, by its markup alone, in any language
+   * (docs/chrome.md, "View acts"): a tab of a tablist with its tabpanel, or a disclosure
+   * (`aria-expanded="false"`) whose controlled elements are on the page, hidden, and hold no form, submit or dialog. Never
+   * with a write's markup, or a price in its name or the item around it. `aria-pressed` and a switch are no evidence:
+   * Like, Follow and a setting are writes.
+   */
+  function viewEvidence(el, role) {
+    if (writeMarked(el) || hasPrice(nameOf(el, role)) || hasPrice(nearbyText(el))) return false;
+    if (role === "tab") {
+      const panels = controlled(el);
+      return !!el.closest("[role=tablist]") && !!panels && panels.every((p) => roleOf(p) === "tabpanel" && !holdsWrite(p));
+    }
+    if ((el.getAttribute("aria-expanded") || "").toLowerCase() === "false") {
+      const shown = controlled(el);
+      return !!shown && shown.every((c) => hiddenNow(c) && !holdsWrite(c));
+    }
+    return false;
+  }
+
+  /** Whether a button that opens a list or menu only opens it: no write's markup, no price, and what it controls (if
+   * named) holds no form, submit or dialog. */
+  function popupOnly(el, role) {
+    if (writeMarked(el) || hasPrice(nameOf(el, role)) || hasPrice(nearbyText(el))) return false;
+    const opens = (el.getAttribute("aria-controls") || "").trim() ? controlled(el) : [];
+    return !!opens && opens.every((c) => !holdsWrite(c));
+  }
+
+  /** Whether a checkbox or radio is a filter's: in a form that GETs, or controlling a part of the page that holds no
+   * write. One in a form that posts (the terms), or alone, isn't. */
+  function filterCheck(el, form) {
+    if (writeMarked(el)) return false;
+    if (form) return form.localName === "form" && (form.getAttribute("method") || "get").toLowerCase() === "get";
+    const shows = controlled(el);
+    return !!shows && shows.every((c) => !holdsWrite(c));
+  }
+
   /**
    * The view act this element allows, or why none (docs/chrome.md, "View acts"): `{act}` with link, select, check or
    * page, or `{why}`. `sites` are the grant's.
@@ -604,23 +692,25 @@
       const url = linkURL(el);
       if (!within(url.hostname, sites)) return { why: "off_site" };
       // A link into a cart or checkout (`/cart/add?sku=…`, a GET with a side effect) is refused before it goes.
-      return cartPath(url.href) ? { why: "refused_word" } : { act: "link" };
+      if (cartPath(url.href)) return { why: "refused_word" };
+      return writingLink(el, url) ? { why: "not_a_view" } : { act: "link" };
     }
     const form = formOf(el);
     if (form && typedForm(form)) return { why: "typed_form" };
     if (form && refusedForm(form)) return { why: "form_kind" };
     const popup = (el.getAttribute("aria-haspopup") || "").toLowerCase();
-    if (el.localName === "select" || (role === "button" && /^(listbox|menu|true)$/.test(popup))) return { act: "select" };
+    if (el.localName === "select") return { act: "select" };
+    if (role === "button" && /^(listbox|menu|true)$/.test(popup)) return popupOnly(el, role) ? { act: "select" } : { why: "not_a_view" };
     if ((role === "option" || role === "menuitemradio") && el.closest("[role=listbox], [role=menu]")) return { act: "select" };
     if (role === "menuitem" || role === "menuitemcheckbox") return sortMenu(el) ? { act: "select" } : { why: "not_a_view" };
-    if (role === "checkbox" || role === "radio" || role === "switch") return { act: "check" };
-    if (role === "button" && !form) return { act: "page" };
+    if (role === "checkbox" || role === "radio") return filterCheck(el, form) ? { act: "check" } : { why: "not_a_view" };
+    if ((role === "button" || role === "tab") && !form) return viewEvidence(el, role) ? { act: "page" } : { why: "not_a_view" };
     return { why: "not_a_view" };
   }
 
   /** Whether the element can be a view act's target at all, so a read only weighs those. */
   function targetLike(el, role) {
-    return role === "link" || role === "button" || role === "checkbox" || role === "radio" || role === "switch" ||
+    return role === "link" || role === "button" || role === "tab" || role === "checkbox" || role === "radio" || role === "switch" ||
       role === "option" || role === "menuitem" || role === "menuitemradio" || role === "menuitemcheckbox" || el.localName === "select";
   }
 
