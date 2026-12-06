@@ -19,6 +19,13 @@ var logMethods = map[string]bool{
 	"Log": true, "LogAttrs": true, "With": true,
 }
 
+// stdLog are the standard log package's functions, which write to the same
+// stderr as the JSON log.
+var stdLog = map[string]bool{
+	"Fatal": true, "Fatalf": true, "Fatalln": true, "Print": true, "Printf": true, "Println": true,
+	"Panic": true, "Panicf": true, "Panicln": true,
+}
+
 // attrFuncs are slog's attribute constructors that take a value.
 var attrFuncs = map[string]bool{"String": true, "Any": true, "Group": true}
 
@@ -37,7 +44,8 @@ func errName(s string) bool {
 
 // logCall says call writes a log line or builds one's attribute: a method
 // named as a slog.Logger's that writes (x.WarnContext(…), x.Error("…", …),
-// never the zero-argument err.Error()), or slog.String, slog.Any, slog.Group.
+// never the zero-argument err.Error()), slog.String, slog.Any, slog.Group, or
+// the standard log package's Fatal, Print and Panic.
 func logCall(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -45,6 +53,8 @@ func logCall(call *ast.CallExpr) bool {
 	}
 	if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "slog" {
 		return attrFuncs[sel.Sel.Name]
+	} else if ok && pkg.Name == "log" {
+		return stdLog[sel.Sel.Name]
 	} else if ok && pkg.Name == "http" {
 		return false // http.Error answers a request; it writes no log line
 	}
@@ -123,8 +133,9 @@ func exprText(e ast.Expr) string {
 	return "…"
 }
 
-// Invariant: no log line carries an error's text unmasked. In every log call
-// and slog attribute under internal/ and cmd/, an error reaches the line only
+// Invariant: no log line carries an error's text unmasked. In every log call,
+// slog attribute and standard log call under internal/ and cmd/, an error
+// reaches the line only
 // through this package (Err, Attr, Text, Mask) or a masker.
 func TestNoRawErrorInALogLine(t *testing.T) {
 	fset := token.NewFileSet()
@@ -173,6 +184,7 @@ func f() {
 	l.Info("e", slog.String("err", g.lastErr))
 	l.With("err", fmt.Sprint(err)).Info("f")
 	l.Warn("g", "err", cut(err.Error(), 200))
+	log.Fatal(err)
 
 	l.WarnContext(ctx, "ok", logerr.Err(err))
 	l.Warn("ok", "err", logerr.Text(err))
@@ -181,6 +193,7 @@ func f() {
 	http.Error(w, err.Error(), 400)
 	_ = fmt.Errorf("x: %w", err)
 	_ = errors.New(err.Error())
+	log.Fatal(logerr.Text(err))
 }
 `
 	fset := token.NewFileSet()
@@ -198,7 +211,7 @@ func f() {
 		lines = append(lines, n)
 	}
 	lines = slices.Compact(lines)
-	if want := []int{4, 5, 6, 7, 8, 9, 10}; !slices.Equal(lines, want) {
+	if want := []int{4, 5, 6, 7, 8, 9, 10, 11}; !slices.Equal(lines, want) {
 		t.Errorf("the guard found lines %v, want %v", lines, want)
 	}
 }
