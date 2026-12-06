@@ -556,6 +556,61 @@
       "reason": "not_a_view"
     },
     {
+      "about": "a disclosure with a price in złoty, as ICU writes it in Polish",
+      "html": "<div lang=\"pl\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Do koszyka 1299,00 zł</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a disclosure with a price in kronor, as ICU writes it in Swedish",
+      "html": "<div lang=\"sv\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Lägg i varukorgen 499 kr</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a disclosure with a price in riyals, as ICU writes it in Saudi Arabic",
+      "html": "<div lang=\"ar-SA\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">أضف إلى السلة ١٬٢٠٠٫٠٠ ر.س.</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a disclosure with a price in yen, as ICU writes it in Japanese",
+      "html": "<div lang=\"ja\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">カートへ 1,200円</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a Swedish disclosure with a number and no price runs",
+      "html": "<div lang=\"sv\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Visa 12 till</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a Turbo link with data-turbo-method delete",
+      "html": "<a id=\"t\" href=\"https://shop.example/lista/5\" data-turbo-method=\"delete\">Usuń</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "a link whose query carries Rails' _method",
+      "html": "<a id=\"t\" href=\"https://shop.example/lista/5?_method=delete\">Usuń</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
+      "about": "an on-site link with a ping: the click POSTs to the ping's address",
+      "html": "<a id=\"t\" href=\"https://shop.example/tv?page=2\" ping=\"https://track.other.example/p\">Następna</a>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view"
+    },
+    {
       "about": "a link that redirects off the grant's sites",
       "html": "<a id=\"t\" href=\"https://shop.example/out?to=other\">Partner deals</a>",
       "target": "#t",

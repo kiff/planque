@@ -592,29 +592,78 @@
   const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
   const SIGN_PRICE = /\p{Sc}\s?\p{Nd}|\p{Nd}\s?\p{Sc}/u;
   const CODE_PRICE = /(?:^|[^\p{L}])(\p{Lu}{3})\s?\p{Nd}|\p{Nd}\s?(\p{Lu}{3})(?=$|[^\p{L}])/gu;
-  /** A price in text, in any language: a currency sign, or a currency's code, next to a number. */
-  function hasPrice(text) {
-    const t = String(text || "").replace(/[\u00a0\u202f]/g, " ");
-    if (SIGN_PRICE.test(t)) return true;
-    for (const m of t.matchAll(CODE_PRICE)) if (CURRENCY_CODES.has(m[1] || m[2])) return true;
+  const BIDI_MARKS = /[\u200e\u200f\u061c\u2066-\u2069]/g;
+  const localSymbols = new Map();
+  /** The currency symbols and names ICU writes in a language with letters in them ("zł", "kr.", "ر.س.", "円"): the
+   * currency parts of `formatToParts` for every ISO 4217 code, as symbol, narrow symbol and name. Built once a language. */
+  function symbolsIn(lang) {
+    let tag;
+    try {
+      tag = Intl.getCanonicalLocales(lang)[0];
+    } catch {
+      return [];
+    }
+    if (!tag) return [];
+    if (!localSymbols.has(tag)) {
+      const found = new Set();
+      for (const currency of CURRENCY_CODES) {
+        for (const currencyDisplay of ["symbol", "narrowSymbol", "name"]) {
+          try {
+            for (const part of new Intl.NumberFormat(tag, { style: "currency", currency, currencyDisplay }).formatToParts(2)) {
+              const v = part.value.replace(BIDI_MARKS, "").trim();
+              if (part.type === "currency" && /\p{L}/u.test(v)) found.add(v);
+            }
+          } catch {
+            // A code this ICU can't format in that language: nothing to add.
+          }
+        }
+      }
+      localSymbols.set(tag, [...found]);
+    }
+    return localSymbols.get(tag);
+  }
+
+  /** Whether `sym` sits next to a number in `t` (one space between at most), and isn't part of a longer word. */
+  function nextToNumber(t, sym) {
+    for (let i = t.indexOf(sym); i >= 0; i = t.indexOf(sym, i + 1)) {
+      const before = t.slice(0, i).replace(/ $/, "");
+      const after = t.slice(i + sym.length).replace(/^ /, "");
+      const numberBefore = /\p{Nd}$/u.test(before) && !/^\p{L}/u.test(t.slice(i + sym.length));
+      const numberAfter = /^\p{Nd}/u.test(after) && !/\p{L}$/u.test(t.slice(0, i));
+      if (numberBefore || numberAfter) return true;
+    }
     return false;
   }
 
-  /** Markup that says a click writes, in any language: a verb for Rails' `data-method` or for htmx. */
+  /** A price in text, in any language: a currency sign or code next to a number, or a currency as ICU writes it in the
+   * element's language, the page's or the browser's ("1299,00 zł", "١٬٢٠٠٫٠٠ ر.س.", "1,200円"). */
+  function hasPrice(text, el) {
+    const t = String(text || "").replace(BIDI_MARKS, "").replace(/[\u00a0\u202f]/g, " ");
+    if (!/\p{Nd}/u.test(t)) return false;
+    if (SIGN_PRICE.test(t)) return true;
+    for (const m of t.matchAll(CODE_PRICE)) if (CURRENCY_CODES.has(m[1] || m[2])) return true;
+    const own = el && el.closest("[lang]");
+    const langs = new Set([own && own.getAttribute("lang"), document.documentElement.lang, ...(navigator.languages || [])].filter(Boolean));
+    for (const lang of langs) if (symbolsIn(lang).some((sym) => nextToNumber(t, sym))) return true;
+    return false;
+  }
+
+  /** Markup that says a click writes, in any language: a verb for Rails' `data-method` (or Turbo's), or for htmx. */
   function writeMarked(el) {
-    const verb = (el.getAttribute("data-method") || "get").toLowerCase();
+    const verb = (el.getAttribute("data-method") || el.getAttribute("data-turbo-method") || "get").toLowerCase();
     if (verb !== "get") return true;
     return ["post", "put", "patch", "delete"].some((v) => el.hasAttribute("hx-" + v) || el.hasAttribute("data-hx-" + v));
   }
 
-  /** A link whose markup or address says its GET writes: a download, a write's markup, a token in its query (a CSRF token
-   * on a GET is a write's), WooCommerce's `add-to-cart` or an `action`, or `rel=nofollow` on a link a script reads `data-*`
-   * from. */
+  /** A link whose markup or address says its GET writes, or whose click sends: a download, a ping, a write's markup, a
+   * token in its query (a CSRF token on a GET is a write's), Rails' `_method`, WooCommerce's `add-to-cart` or an `action`,
+   * or `rel=nofollow` on a link a script reads `data-*` from. */
   function writingLink(el, url) {
-    if (el.hasAttribute("download") || writeMarked(el)) return true;
+    // A ping is a POST on the click, to any address, off the sites included.
+    if (el.hasAttribute("download") || el.hasAttribute("ping") || writeMarked(el)) return true;
     for (const key of url.searchParams.keys()) {
       const k = key.toLowerCase();
-      if (k.includes("nonce") || k.includes("csrf") || k.includes("token") || k === "sig" || k === "add-to-cart" || k === "action") return true;
+      if (k.includes("nonce") || k.includes("csrf") || k.includes("token") || k === "sig" || k === "_method" || k === "add-to-cart" || k === "action") return true;
     }
     const rel = (el.getAttribute("rel") || "").toLowerCase().split(/\s+/);
     return rel.includes("nofollow") && [...el.attributes].some((a) => a.name.startsWith("data-"));
@@ -647,7 +696,7 @@
    * Like, Follow and a setting are writes.
    */
   function viewEvidence(el, role) {
-    if (writeMarked(el) || hasPrice(nameOf(el, role)) || hasPrice(nearbyText(el))) return false;
+    if (writeMarked(el) || hasPrice(nameOf(el, role), el) || hasPrice(nearbyText(el), el)) return false;
     if (role === "tab") {
       const panels = controlled(el);
       return !!el.closest("[role=tablist]") && !!panels && panels.every((p) => roleOf(p) === "tabpanel" && !holdsWrite(p));
@@ -662,7 +711,7 @@
   /** Whether a button that opens a list or menu only opens it: no write's markup, no price, and what it controls (if
    * named) holds no form, submit or dialog. */
   function popupOnly(el, role) {
-    if (writeMarked(el) || hasPrice(nameOf(el, role)) || hasPrice(nearbyText(el))) return false;
+    if (writeMarked(el) || hasPrice(nameOf(el, role), el) || hasPrice(nearbyText(el), el)) return false;
     const opens = (el.getAttribute("aria-controls") || "").trim() ? controlled(el) : [];
     return !!opens && opens.every((c) => !holdsWrite(c));
   }
