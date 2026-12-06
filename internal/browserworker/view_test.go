@@ -227,7 +227,7 @@ func TestNoWebSocketOpenedDuringAViewActReachesTheShop(t *testing.T) {
 		t.Run(c.about, func(t *testing.T) {
 			before := r.wsTries.Load()
 			html := `<script>function startWorker() { const src = "new WebSocket('wss://shop.example/ws'); setTimeout(() => new WebSocket('wss://shop.example/ws2'), 100);"; window.__w = new Worker(URL.createObjectURL(new Blob([src], {type: "text/javascript"}))); }</script>` +
-				`<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="` + c.handler + `; document.body.dataset.ran = '1'">Show more</button>`
+				`<ul><li><span>Pens</span></li></ul><button id="t" type="button" aria-expanded="false" aria-controls="more" onclick="` + c.handler + `; document.body.dataset.ran = '1'">Show more</button><ul id="more" hidden><li>More</li></ul>`
 			out := r.act(t, html, "#t", "")
 			if n := r.wsTries.Load() - before; n != 0 {
 				t.Fatalf("%d WebSocket handshakes reached the shop during the act (answer %v)", n, out)
@@ -243,7 +243,7 @@ func TestNoWebSocketOpenedDuringAViewActReachesTheShop(t *testing.T) {
 		})
 	}
 	// The same button, opening nothing, runs.
-	if out := r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="document.body.dataset.more = '1'">Show more</button>`, "#t", ""); out["error"] != nil {
+	if out := r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" aria-expanded="false" aria-controls="more" onclick="document.body.dataset.more = '1'">Show more</button><ul id="more" hidden><li>More</li></ul>`, "#t", ""); out["error"] != nil {
 		t.Fatalf("a view act with no socket: %v", out)
 	}
 	// Outside an act, the page's socket does try the shop.
@@ -288,7 +288,7 @@ func TestAHostedPageHasNoSharedWorker(t *testing.T) {
 func TestADedicatedWorkersPostDuringAViewActIsASend(t *testing.T) {
 	r := newViewRig(t)
 	html := `<script>function startWorker() { const src = "fetch('https://shop.example/cart/add', {method: 'POST', body: 'item=1'}).catch(() => {});"; window.__w = new Worker(URL.createObjectURL(new Blob([src], {type: "text/javascript"}))); }</script>` +
-		`<ul><li><span>Pens</span></li></ul><button id="t" type="button" onclick="startWorker()">Show more</button>`
+		`<ul><li><span>Pens</span></li></ul><button id="t" type="button" aria-expanded="false" aria-controls="more" onclick="startWorker()">Show more</button><ul id="more" hidden><li>More</li></ul>`
 	sends := r.shopSends.Load()
 	out := r.act(t, html, "#t", "")
 	if out["error"] != browser.CodeSentData {
