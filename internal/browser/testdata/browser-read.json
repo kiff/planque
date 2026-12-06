@@ -672,6 +672,12 @@
       "runs": true
     },
     {
+      "about": "a French size's disclosure runs: “Kg” is a currency's symbol, but a unit's symbol in CLDR (kg), so CLDR's table leaves it out",
+      "html": "<div lang=\"fr\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">Sac de 5 Kg</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
+      "target": "#t",
+      "runs": true
+    },
+    {
       "about": "a disclosure with a price in riyals written without the symbol's final dot, on an English page",
       "html": "<div lang=\"en\"><button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"d\">اشتر 1,200 ر.س</button><div id=\"d\" hidden><ul><li>1</li></ul></div></div>",
       "target": "#t",
@@ -1014,7 +1020,6 @@
     "FR",
     "Fdj",
     "Fl£",
-    "Ft",
     "F CFA",
     "G$",
     "GHC",
@@ -1037,10 +1042,8 @@
     "J$",
     "JM$",
     "JP¥",
-    "KM",
     "KR₩",
     "KY$",
-    "Kg",
     "Kg.",
     "Kn",
     "Kr",
@@ -1123,7 +1126,6 @@
     "£LB",
     "¥CN",
     "Íkr",
-    "КМ",
     "ЛСЛ",
     "ТМТ",
     "кр",
@@ -1182,7 +1184,6 @@
     "लेई",
     "રૂ",
     "રૂ.",
-    "ಲೀ",
     "රු",
     "රු.",
     "සිෆ්එ",
