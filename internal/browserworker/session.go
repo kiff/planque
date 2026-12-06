@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 //go:embed page.js
@@ -465,7 +466,7 @@ func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, logger *slog.
 			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil)
 		}
 		if err != nil {
-			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
+			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))
 			if err := c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
 				_ = c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
 			}

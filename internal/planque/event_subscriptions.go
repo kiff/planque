@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 	"net/http"
 	"regexp"
@@ -307,7 +308,7 @@ func (s *Server) awaitConfirmation(ctx context.Context, m madeTrigger) {
 	}
 	note := triggerUnconfirmed{Provider: m.record.Provider, Trigger: m.record.ID, Tenant: m.record.Tenant, Grant: m.record.Grant, Fence: m.ver, Deadline: s.now().Add(confirmWithin).UnixMilli()}
 	if err := putDoc(ctx, s.KV, store.Item{PK: triggerUnconfirmedPK, SK: note.Provider + "#" + note.Trigger}, note, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "a subscription's confirmation deadline was not noted", "trigger", note.Trigger, "err", err.Error())
+		s.log().WarnContext(ctx, "a subscription's confirmation deadline was not noted", "trigger", note.Trigger, "err", logerr.Text(err))
 	}
 }
 
@@ -417,7 +418,7 @@ func (s *Server) dropTrigger(ctx context.Context, tenant, grant, id string) {
 	g.TriggerIDs = slices.DeleteFunc(g.TriggerIDs, func(t string) bool { return t == id })
 	g.event(s.now(), "app event subscription removed: its caller never confirmed it")
 	if err := s.saveGrant(ctx, g); err != nil && !errors.Is(err, store.ErrCondition) {
-		s.log().WarnContext(ctx, "a removed subscription stayed on its connection", "trigger", id, "err", err.Error())
+		s.log().WarnContext(ctx, "a removed subscription stayed on its connection", "trigger", id, "err", logerr.Text(err))
 	}
 }
 
@@ -453,10 +454,10 @@ func (s *Server) takeBack(ctx context.Context, p connector.EventProvider, made [
 	for _, m := range made {
 		note := triggerCleanup{Provider: m.record.Provider, Trigger: m.record.ID, Tenant: m.record.Tenant, Grant: m.record.Grant, Fence: m.ver}
 		if err := putDoc(ctx, s.KV, store.Item{PK: triggerCleanupPK, SK: note.Provider + "#" + note.Trigger}, note, store.Cond{}); err != nil {
-			s.log().WarnContext(ctx, "an undone subscription was not noted for the sweep", "trigger", note.Trigger, "err", err.Error())
+			s.log().WarnContext(ctx, "an undone subscription was not noted for the sweep", "trigger", note.Trigger, "err", logerr.Text(err))
 		}
 		if _, err := s.removeTrigger(ctx, p, note); err != nil {
-			s.log().WarnContext(ctx, "an undone subscription is left for the sweep", "trigger", note.Trigger, "err", err.Error())
+			s.log().WarnContext(ctx, "an undone subscription is left for the sweep", "trigger", note.Trigger, "err", logerr.Text(err))
 		}
 	}
 }

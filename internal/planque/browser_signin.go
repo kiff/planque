@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -237,7 +238,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	sess, err := resumer.(browser.Worker).Start(r.Context(), browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
-		s.log().WarnContext(r.Context(), "sign-in view not started", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "sign-in view not started", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started: "+err.Error())
 		return
 	}
@@ -524,7 +525,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	}
 	_, l := speech(r, g)
 	if err != nil {
-		s.log().WarnContext(r.Context(), "a sign-in view's browser didn't hand its sign-in back", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "a sign-in view's browser didn't hand its sign-in back", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, l.NotHandedBack)
 		return
 	}
@@ -544,7 +545,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": wipedDoneWords})
 		return
 	} else if err != nil {
-		s.log().WarnContext(r.Context(), "the owner's view's sign-in not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "the owner's view's sign-in not kept", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, l.NotHandedBack)
 		return
 	}

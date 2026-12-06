@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
@@ -434,7 +435,7 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 			// The extension refused before filling anything.
 			return OpNotSent, chromeFailed(err, 0)
 		}
-		s.log().WarnContext(ctx, "sealed fill failed", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", cut(err.Error(), 200)))
+		s.log().WarnContext(ctx, "sealed fill failed", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", cut(logerr.Text(err), 200)))
 		return OpUnknown, toolResult("The fill failed in the owner's Chrome ("+chromeUnknownWhy(err)+"): what the page did isn't known. planque will not fill it again; read the page before a new call.", true)
 	}
 	page := cp.Page

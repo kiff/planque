@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 )
@@ -99,7 +100,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 	note := func(why string) {
 		g.event(s.now(), "its tools weren't declared to KIFF before the key: "+why+"; they're registered once the key is given")
 		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		}
 	}
 	listed, _, err := s.vendorTools(ctx, g, "")
@@ -128,7 +129,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 	g.Tools, g.Transport, g.Declared = tools, hex.EncodeToString(sum[:]), true
 	if err := s.saveGrant(ctx, g); err != nil {
 		g.Tools, g.Transport, g.Declared = nil, "", false
-		s.log().WarnContext(ctx, "declare: the grant wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare: the grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		return ""
 	}
 	var done, titles []string
@@ -141,7 +142,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 			if a := (*kiff.Answered)(nil); errors.As(err, &a) && a.Refused() {
 				why := "KIFF won't take " + t.Name + ": " + a.Msg
 				if err := s.failGrant(ctx, g, why); err != nil && err.Error() != why {
-					s.log().WarnContext(ctx, "declare: the refused grant wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+					s.log().WarnContext(ctx, "declare: the refused grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 				}
 				return why
 			}
@@ -153,7 +154,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 	}
 	g.event(s.now(), "Declared in KIFF, waiting for the key: "+strings.Join(titles, ", ")+"; nothing is usable until the key is given")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	return ""
 }
@@ -223,7 +224,7 @@ func (s *Server) declareAddition(ctx context.Context, g *Grant) {
 	note := func(why string) {
 		g.event(s.now(), "the added tools weren't declared to KIFF before the approval: "+why+"; they're registered once approved")
 		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "declare addition: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "declare addition: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		}
 	}
 	listed, _, why := s.signedInTools(ctx, g)
@@ -251,7 +252,7 @@ func (s *Server) declareAddition(ctx context.Context, g *Grant) {
 	g.Pending, g.PendingTransport = added, hex.EncodeToString(sum[:])
 	if err := s.saveGrant(ctx, g); err != nil {
 		g.Pending, g.PendingTransport = nil, ""
-		s.log().WarnContext(ctx, "declare addition: the grant wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare addition: the grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	var done, titles []string
@@ -269,7 +270,7 @@ func (s *Server) declareAddition(ctx context.Context, g *Grant) {
 	}
 	g.event(s.now(), "Declared in KIFF, waiting for the owner's approval: "+strings.Join(titles, ", ")+"; nothing is usable until approved")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "declare addition: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare addition: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
@@ -384,7 +385,7 @@ func (s *Server) declareFirst(ctx context.Context, g *Grant) {
 	note := func(why string) {
 		g.event(s.now(), "its tools weren't declared to KIFF before the approval: "+why+"; they're registered once approved")
 		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		}
 	}
 	listed, server, why := s.signedInTools(ctx, g)
@@ -414,7 +415,7 @@ func (s *Server) declareFirst(ctx context.Context, g *Grant) {
 	g.Tools, g.Transport, g.Declared = tools, hex.EncodeToString(sum[:]), true
 	if err := s.saveGrant(ctx, g); err != nil {
 		g.Tools, g.Transport, g.Declared = nil, "", false
-		s.log().WarnContext(ctx, "declare: the grant wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare: the grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	var done, titles []string
@@ -432,6 +433,6 @@ func (s *Server) declareFirst(ctx context.Context, g *Grant) {
 	}
 	g.event(s.now(), "Declared in KIFF, waiting for the owner's approval: "+strings.Join(titles, ", ")+"; nothing is usable until approved")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }

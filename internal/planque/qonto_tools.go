@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // qontoServed is every tool planque serves on Qonto's own sign-in (the
@@ -292,7 +294,7 @@ func (s *Server) signedInOrganization(ctx context.Context, g *Grant, access stri
 	}
 	res, err := s.callServed(ctx, g.Tenant, g.Request.Server, access, qontoOrganizationTool, json.RawMessage(`{}`))
 	if err != nil {
-		s.log().WarnContext(ctx, "the sign-in's organisation couldn't be read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "the sign-in's organisation couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		g.event(s.now(), "couldn't read the organisation's country")
 		return "", ""
 	}

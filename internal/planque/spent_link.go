@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -20,7 +21,7 @@ func (s *Server) keepUsedLink(ctx context.Context, state string, p pendingSignIn
 		until = min
 	}
 	if err := putDoc(ctx, s.KV, store.Item{PK: pkSignInUsed(state), SK: "-", TTL: until.Unix()}, usedSignIn{Tenant: p.Tenant, Grant: p.Grant}, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "used sign-in link not kept", slog.String("grant", p.Grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "used sign-in link not kept", slog.String("grant", p.Grant), logerr.Err(err))
 	}
 }
 

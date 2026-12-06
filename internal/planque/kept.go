@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -59,7 +60,7 @@ func (s *Server) SweepKept(ctx context.Context) (int, error) {
 			all, read := accounts[tenant]
 			if !read {
 				if all, err = s.accountGrants(ctx, tenant); err != nil {
-					s.log().WarnContext(ctx, "sweep: a kept sign-in waits for the next sweep", slog.String("grant", id), slog.String("err", err.Error()))
+					s.log().WarnContext(ctx, "sweep: a kept sign-in waits for the next sweep", slog.String("grant", id), logerr.Err(err))
 					first = cmpErr(first, err)
 					continue
 				}
@@ -67,7 +68,7 @@ func (s *Server) SweepKept(ctx context.Context) (int, error) {
 			}
 			done, did, err := s.settleKept(ctx, tenant, id, all)
 			if err != nil {
-				s.log().WarnContext(ctx, "sweep: a kept sign-in waits for the next sweep", slog.String("grant", id), slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: a kept sign-in waits for the next sweep", slog.String("grant", id), logerr.Err(err))
 				first = cmpErr(first, err)
 				continue
 			}

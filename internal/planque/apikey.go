@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/openapi"
@@ -754,7 +755,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		// Setup's reads, approved with the key, connect now, as for a sign-in: else Setup's first read is refused.
 		if len(g.Request.SetupReads) > 0 {
 			if err := s.connectSetupReads(r.Context(), g, key); err != nil {
-				s.log().WarnContext(r.Context(), "setup reads not connected", slog.String("grant", g.ID), slog.String("err", err.Error()))
+				s.log().WarnContext(r.Context(), "setup reads not connected", slog.String("grant", g.ID), logerr.Err(err))
 				writeErr(w, http.StatusBadGateway, cmp.Or(g.Reason, err.Error()))
 				return
 			}
@@ -763,7 +764,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	if err := s.connect(r.Context(), g, key); err != nil {
-		s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, g.Reason)
 		return
 	}
@@ -937,7 +938,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	case errors.As(err, &ce) && !ce.Sent:
 		return OpNotSent, refusal(CodeVendorUnreachable, "Not sent: "+host+" could not be reached.")
 	case err != nil:
-		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), logerr.Err(err))
 		return OpUnknown, unknownResult(g)
 	case ans.Status >= 500:
 		return OpUnknown, toolResult(fmt.Sprintf("Sent to %s, which answered %d: it may or may not have done it. planque will not send it again; check the account before making a new call.", host, ans.Status), true)

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -150,7 +151,7 @@ func (s *Server) releaseRun(ctx context.Context, c *chromeSession) {
 	it := store.Item{PK: tenantPK(c.tenant), SK: skChromeRun(&Grant{ID: c.grant}), Ver: c.held.ver + 1, TTL: now.Add(chromeRunPausedFor + chromeRunLease).Unix()}
 	ver := c.held.ver
 	if err := putDoc(ctx, s.KV, it, doc, store.Cond{Ver: &ver}); err != nil {
-		s.log().WarnContext(ctx, "chrome run not kept", slog.String("grant", c.grant), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome run not kept", slog.String("grant", c.grant), logerr.Err(err))
 	}
 	if c.ended && c.sent {
 		c.n++

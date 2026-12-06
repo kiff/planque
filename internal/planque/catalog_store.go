@@ -22,6 +22,7 @@ import (
 
 	"github.com/kiff/planque/internal/device"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/openapi"
 	"github.com/kiff/planque/internal/store"
 )
@@ -212,7 +213,7 @@ func (s *Server) readCatalogTable(c *catalogCache) {
 	defer cancel()
 	rows, err := s.catalogRows(ctx)
 	if err != nil {
-		s.log().Warn("catalog not read", "err", err.Error())
+		s.log().Warn("catalog not read", "err", logerr.Text(err))
 		return
 	}
 	published, retired := map[string]CatalogEntry{}, []string{}
@@ -541,7 +542,7 @@ func (s *Server) signCatalogEntry(action string) http.HandlerFunc {
 		// retired are each set once and never edited. This log of them is
 		// kept beside it, for reading in order.
 		if err := s.KV.Put(r.Context(), store.Item{PK: catalogPK, SK: "RECORD#" + at + "#" + id, Doc: record}, store.Cond{NotExists: true}); err != nil {
-			s.log().ErrorContext(r.Context(), "catalog record not kept", "entry", id, "action", action, "err", err.Error())
+			s.log().ErrorContext(r.Context(), "catalog record not kept", "entry", id, "action", action, "err", logerr.Text(err))
 		}
 		s.log().InfoContext(r.Context(), "catalog "+action, "entry", id, "operator", op.ID, "digest", in.Digest)
 		s.forgetCatalog()

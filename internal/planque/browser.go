@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/profile"
@@ -635,7 +636,7 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	}
 	sealed, err := s.Sealer.Seal(ctx, state, browserStateBinding(g))
 	if err != nil {
-		s.log().WarnContext(ctx, "browser state not sealed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "browser state not sealed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}
@@ -647,7 +648,7 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	var cur browserStateRecord
 	got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
 	if gerr != nil && !errors.Is(gerr, errNotFound) {
-		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), slog.String("err", gerr.Error()))
+		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(gerr))
 		return
 	}
 	if gerr == nil {
@@ -667,7 +668,7 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	if err := putDoc(ctx, s.KV, it, rec, cond); errors.Is(err, store.ErrCondition) {
 		s.log().InfoContext(ctx, "browser state not kept: a newer one was sealed meanwhile", slog.String("grant", g.ID))
 	} else if err != nil {
-		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
@@ -1132,7 +1133,7 @@ func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session,
 	s.endWatch(ctx, g)
 	state, err := sess.Close(ctx)
 	if err != nil {
-		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
 	s.keepBrowserState(ctx, g, state, &from)
@@ -1246,7 +1247,7 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 	case errors.Is(err, store.ErrCondition):
 		return browserRefusal(browser.CodeOutcomeUnknown, "another pay on this checkout is under way or ended without a known outcome, so it is not placed again: check the account for the order before a new call", false), false
 	default:
-		s.log().WarnContext(ctx, "the pay's checkout wasn't armed", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "the pay's checkout wasn't armed", slog.String("grant", g.ID), logerr.Err(err))
 		return browserRefusal(CodeRecordUnavailable, "planque could not mark the checkout before paying", false), false
 	}
 }
@@ -1285,12 +1286,12 @@ func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess bro
 	}
 	png, err := sess.Screenshot(ctx)
 	if err != nil {
-		s.log().WarnContext(ctx, "no screenshot", slog.String("grant", g.ID), slog.String("op", op), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "no screenshot", slog.String("grant", g.ID), slog.String("op", op), logerr.Err(err))
 		return ev
 	}
 	ref, err := s.Evidence.Put(ctx, g.Tenant, g.ID, op, png)
 	if err != nil {
-		s.log().WarnContext(ctx, "screenshot not kept", slog.String("grant", g.ID), slog.String("op", op), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "screenshot not kept", slog.String("grant", g.ID), slog.String("op", op), logerr.Err(err))
 		return ev
 	}
 	ev.Screenshot = ref
@@ -1412,9 +1413,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 				// The owner's Chrome: what the taf reads is planque's own words,
 				// never the extension's; its detail goes to the log, cut short.
 				why = chromeUnknownWhy(err)
-				err = errors.New(cut(err.Error(), 200))
+				err = errors.New(cut(logerr.Text(err), 200))
 			}
-			s.log().WarnContext(ctx, "browser step failed", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "browser step failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 			if tooLarge {
 				// A Chrome before it said page_dropped answers an act that ran,
 				// and whose page fit no cut, this way: the step may have run.
@@ -1448,7 +1449,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 	// data: the account's hosted browser takes them only when on.
 	if d, ok := sess.(browser.Downloader); ok && !chromeSess(sess) && s.downloadsOn(g.Tenant) {
 		if list, err := d.Downloads(ctx); err != nil {
-			s.log().WarnContext(ctx, "a step's downloads weren't read", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "a step's downloads weren't read", slog.String("grant", g.ID), logerr.Err(err))
 		} else if len(list) > 0 {
 			answer["downloads"] = s.keepDownloads(ctx, g, browser.Site(page.URL), list)
 			_ = s.saveGrant(ctx, g)
@@ -1610,7 +1611,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
 	if err != nil {
-		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)
 	}
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
@@ -1690,7 +1691,7 @@ func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page)
 	g.BrowserRefused = append(g.BrowserRefused, r)
 	g.event(s.now(), r.Site+" refused the hosted browser ("+r.Why+"): the taf stops there, and it isn't opened again in the hosted browser")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "a site's refusal wasn't kept", slog.String("grant", g.ID), slog.String("site", r.Site), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "a site's refusal wasn't kept", slog.String("grant", g.ID), slog.String("site", r.Site), logerr.Err(err))
 	}
 	s.log().InfoContext(ctx, "a site refused the hosted browser", slog.String("grant", g.ID), slog.String("site", r.Site), slog.String("why", r.Why))
 	return r

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
@@ -124,7 +125,7 @@ func (s *Server) wakeChrome(ctx context.Context, tenant, chrome string) (string,
 			c.Push = nil
 			_ = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, c, store.Cond{Ver: &it.Ver})
 		}
-		s.log().WarnContext(ctx, "chrome wake: not sent", slog.String("chrome", chrome), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "chrome wake: not sent", slog.String("chrome", chrome), logerr.Err(err))
 		return "", errChromeOffline
 	}
 	until := time.Now().Add(chromeWakeWait)

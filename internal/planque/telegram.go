@@ -20,6 +20,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/kiff/planque/internal/door"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/openapi"
 	"github.com/kiff/planque/internal/rest"
 	"github.com/kiff/planque/internal/store"
@@ -215,19 +216,19 @@ func (s *Server) setTelegramHook(ctx context.Context, g *Grant, token string, sa
 func (s *Server) repointTelegramHook(ctx context.Context, token, hook, drop string) {
 	var rec telegramHook
 	if _, err := getDoc(ctx, s.KV, telegramHookPK, hook, &rec); err != nil {
-		s.log().WarnContext(ctx, "telegram webhook not pointed back", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "telegram webhook not pointed back", logerr.Err(err))
 		return
 	}
 	secret, err := s.Sealer.Open(ctx, rec.Sealed, telegramHookContext(hook))
 	if err != nil {
-		s.log().WarnContext(ctx, "telegram webhook not pointed back", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "telegram webhook not pointed back", logerr.Err(err))
 		return
 	}
 	_, _, err = s.telegramCall(ctx, token, "setWebhook", map[string]any{
 		"url": s.BaseURL + "/telegram/" + hook, "secret_token": string(secret), "allowed_updates": []string{"message"}})
 	clear(secret)
 	if err != nil {
-		s.log().WarnContext(ctx, "telegram webhook not pointed back", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "telegram webhook not pointed back", logerr.Err(err))
 		return
 	}
 	_, _, _ = s.KV.Delete(ctx, telegramHookPK, drop)
@@ -496,7 +497,7 @@ func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, t
 		case i == 0 && status >= 400 && status < 500:
 			return OpDone, toolResult(fmt.Sprintf("Telegram refused it (%d): %s", status, err.Error()), true)
 		case i == 0:
-			s.log().WarnContext(ctx, "telegram answer lost", slog.String("grant", g.ID), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "telegram answer lost", slog.String("grant", g.ID), logerr.Err(err))
 			return OpUnknown, toolResult("Sent to Telegram, but its answer was lost: the message may or may not be in the chat. planque will not send it again.", true)
 		}
 		return OpDone, toolResult(fmt.Sprintf("Sent %d of %d parts (messages %s); part %d failed: %s. planque will not send the rest again.",

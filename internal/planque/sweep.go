@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -170,7 +171,7 @@ func (s *Server) Sweep(ctx context.Context) (int, error) {
 			done, n, err := s.settleDue(ctx, at, tenant, id)
 			ended += n
 			if err != nil {
-				s.log().WarnContext(ctx, "sweep: a grant's expiry waits for the next sweep", slog.String("grant", id), slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: a grant's expiry waits for the next sweep", slog.String("grant", id), logerr.Err(err))
 				first = cmpErr(first, err)
 				continue
 			}
@@ -257,7 +258,7 @@ func (s *Server) sweep(w http.ResponseWriter, r *http.Request) {
 		// A phase cut by time is out of time like any other; a store's own
 		// error still fails the run.
 		if err != nil && out {
-			s.log().WarnContext(ctx, "sweep: a phase stopped at its time", slog.String("phase", phases[i].name), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "sweep: a phase stopped at its time", slog.String("phase", phases[i].name), logerr.Err(err))
 			err = nil
 		}
 		return out, err != nil
@@ -357,17 +358,17 @@ type sweepSkipRuns struct {
 func (s *Server) sweepSkipped(ctx context.Context, skipped []string) {
 	if len(skipped) == 0 {
 		if _, _, err := s.KV.Delete(ctx, sweepSkips.PK, sweepSkips.SK); err != nil {
-			s.log().WarnContext(ctx, "sweep: the count of skipped runs not cleared", slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "sweep: the count of skipped runs not cleared", logerr.Err(err))
 		}
 		return
 	}
 	var c sweepSkipRuns
 	if _, err := getDoc(ctx, s.KV, sweepSkips.PK, sweepSkips.SK, &c); err != nil && !errors.Is(err, errNotFound) {
-		s.log().WarnContext(ctx, "sweep: the count of skipped runs not read", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sweep: the count of skipped runs not read", logerr.Err(err))
 	}
 	c.Runs++
 	if err := putDoc(ctx, s.KV, sweepSkips, c, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "sweep: the count of skipped runs not kept", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sweep: the count of skipped runs not kept", logerr.Err(err))
 	}
 	level := slog.LevelWarn
 	if c.Runs >= 2 {
@@ -414,7 +415,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		{"cards", func(ctx context.Context) {
 			s.checkCardsSweep(ctx)
 			if canceled, err := s.sweepCards(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: purchase cards not all checked", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: purchase cards not all checked", logerr.Err(err))
 			} else if canceled > 0 {
 				s.log().InfoContext(ctx, "sweep canceled purchase cards", slog.Int("canceled", canceled))
 			}
@@ -422,7 +423,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// Purchase tokens past their case, revoked.
 		{"tokens", func(ctx context.Context) {
 			if revoked, err := s.sweepTokens(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: purchase tokens not all revoked", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: purchase tokens not all revoked", logerr.Err(err))
 			} else if revoked > 0 {
 				s.log().InfoContext(ctx, "sweep revoked purchase tokens", slog.Int("revoked", revoked))
 			}
@@ -430,7 +431,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// Sign-outs KIFF didn't take when they happened, sent again.
 		{"sign-outs", func(ctx context.Context) {
 			if told, err := s.tellAgain(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: sign-outs not told again", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: sign-outs not told again", logerr.Err(err))
 			} else if told > 0 {
 				s.log().InfoContext(ctx, "sweep told sign-outs to KIFF", slog.Int("told", told))
 			}
@@ -438,7 +439,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// Sign-ins kept for another connection that no live grant uses now.
 		{"kept sign-ins", func(ctx context.Context) {
 			if revoked, err := s.SweepKept(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: kept sign-ins not all revoked yet", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: kept sign-ins not all revoked yet", logerr.Err(err))
 			} else if revoked > 0 {
 				s.log().InfoContext(ctx, "sweep revoked kept sign-ins", slog.Int("revoked", revoked))
 			}
@@ -446,7 +447,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// Screenshots an unpair, a re-pairing or a disconnect couldn't delete.
 		{"chrome screenshots", func(ctx context.Context) {
 			if done, err := s.sweepChromeShots(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: chrome screenshots not all deleted yet", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: chrome screenshots not all deleted yet", logerr.Err(err))
 			} else if done > 0 {
 				s.log().InfoContext(ctx, "sweep deleted chrome screenshots left", slog.Int("cleanups", done))
 			}
@@ -454,7 +455,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// Vendors' answers past answerTTL: each record keeps its outcome alone.
 		{"answers", func(ctx context.Context) {
 			if dropped, err := s.SweepAnswers(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: answers not all dropped yet", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: answers not all dropped yet", logerr.Err(err))
 			} else if dropped > 0 {
 				s.log().InfoContext(ctx, "sweep dropped answers", slog.Int("dropped", dropped))
 			}
@@ -468,17 +469,17 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		}},
 		{"door events", func(ctx context.Context) {
 			if _, err := s.deliverEvents(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: door events pending", "err", err.Error())
+				s.log().WarnContext(ctx, "sweep: door events pending", "err", logerr.Text(err))
 			}
 		}},
 		{"undone subscriptions", func(ctx context.Context) {
 			if _, err := s.cleanTriggers(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: undone subscriptions not deleted yet", "err", err.Error())
+				s.log().WarnContext(ctx, "sweep: undone subscriptions not deleted yet", "err", logerr.Text(err))
 			}
 		}},
 		{"unconfirmed subscriptions", func(ctx context.Context) {
 			if _, err := s.sweepUnconfirmed(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: unconfirmed subscriptions not all removed yet", "err", err.Error())
+				s.log().WarnContext(ctx, "sweep: unconfirmed subscriptions not all removed yet", "err", logerr.Text(err))
 			}
 		}},
 		// Whether every secret planque's settings name can still be read.
@@ -488,7 +489,7 @@ func (s *Server) sweepPhases(ended *int, err *error) []sweepPhase {
 		// the sweep's own work, which a slow clean-up never holds up.
 		{"stored answers", func(ctx context.Context) {
 			if _, _, err := s.CleanStoredAnswers(ctx); err != nil {
-				s.log().WarnContext(ctx, "sweep: the one-time clean-up of stored answers waits for the next sweep", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "sweep: the one-time clean-up of stored answers waits for the next sweep", logerr.Err(err))
 			}
 		}},
 	}
@@ -513,11 +514,11 @@ func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
 	}
 	canceled, err := s.sweepCards(r.Context())
 	if err != nil {
-		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "sweep: purchase cards not all checked", logerr.Err(err))
 	}
 	revoked, terr := s.sweepTokens(r.Context())
 	if terr != nil {
-		s.log().WarnContext(r.Context(), "sweep: purchase tokens not all revoked", slog.String("err", terr.Error()))
+		s.log().WarnContext(r.Context(), "sweep: purchase tokens not all revoked", logerr.Err(terr))
 	}
 	if canceled > 0 || revoked > 0 {
 		s.log().InfoContext(r.Context(), "sweep: purchase cards and tokens ended", slog.Int("canceled", canceled), slog.Int("revoked", revoked))
@@ -549,7 +550,7 @@ func (s *Server) cardsSweepDue(ctx context.Context) bool {
 	switch {
 	case errors.Is(err, errNotFound):
 	case err != nil:
-		s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its last run couldn't be read", slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its last run couldn't be read", logerr.Err(err))
 		return false
 	case s.now().Sub(last.At) < cardsSweepFloor:
 		return false // another run, under a minute ago
@@ -563,7 +564,7 @@ func (s *Server) cardsSweepDue(ctx context.Context) bool {
 	case errors.Is(err, store.ErrCondition):
 		return false // another run took it first
 	}
-	s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its run couldn't be written", slog.String("err", err.Error()))
+	s.log().WarnContext(ctx, "sweep: the cards' sweep skipped: its run couldn't be written", logerr.Err(err))
 	return false
 }
 
@@ -612,7 +613,7 @@ func (s *Server) sweepAnswersOnce(w http.ResponseWriter, r *http.Request) {
 	}
 	dropped, indexed, err := s.CleanStoredAnswers(r.Context())
 	if err != nil {
-		s.log().WarnContext(r.Context(), "sweep: the one-time clean-up of stored answers waits for the next sweep", slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "sweep: the one-time clean-up of stored answers waits for the next sweep", logerr.Err(err))
 	}
 	_, done, _ := s.KV.Get(r.Context(), onceAnswers.PK, onceAnswers.SK)
 	writeJSON(w, http.StatusOK, map[string]any{"dropped": dropped, "indexed": indexed, "done": done})

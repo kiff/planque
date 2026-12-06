@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // KIFF's operator switches (GET /v1/switches): an operator turns one off in
@@ -61,13 +63,13 @@ func (s *Server) switchOn(ctx context.Context, tenant, name string) bool {
 		s.switches.at = s.now()
 		s.switches.on, s.switches.read = nil, false
 		if key, err := s.connectorKey(ctx, tenant); err != nil {
-			s.log().WarnContext(ctx, "KIFF's switches unread: the connector key couldn't be read; counting them off", slog.String("tenant", tenant), slog.String("err", err.Error()))
+			s.log().WarnContext(ctx, "KIFF's switches unread: the connector key couldn't be read; counting them off", slog.String("tenant", tenant), logerr.Err(err))
 		} else {
 			read, cancel := context.WithTimeout(ctx, switchWait)
 			on, err := s.KIFF.Switches(read, key)
 			cancel()
 			if err != nil {
-				s.log().WarnContext(ctx, "KIFF's switches unread; counting them off", slog.String("err", err.Error()))
+				s.log().WarnContext(ctx, "KIFF's switches unread; counting them off", logerr.Err(err))
 			} else {
 				s.switches.on, s.switches.read = on, true
 			}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -221,7 +222,7 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 		rec.ExpiresAt = &exp
 	}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skHealth(g.ID, site), TTL: now.Add(healthEvery + healthBackoff + time.Hour).Unix()}, rec, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "sign-in check not kept", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "sign-in check not kept", slog.String("grant", g.ID), slog.String("site", site), logerr.Err(err))
 	}
 	s.log().InfoContext(ctx, "sign-in checked", slog.String("grant", g.ID), slog.String("site", site), slog.String("page_host", hostOfURL(page.URL)), slog.String("verdict", rec.Verdict))
 	return rec

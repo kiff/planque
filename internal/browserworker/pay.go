@@ -18,6 +18,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/cardfill"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // PayWorker is the payment-only worker (Thune v1, path (b), test mode only
@@ -344,7 +345,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	}
 	after, err := s.Do(ctx, browser.Step{Click: payRef})
 	if err != nil {
-		w.log().Warn("pay click: outcome unknown", slog.String("merchant", job.Merchant), slog.String("err", err.Error()))
+		w.log().Warn("pay click: outcome unknown", slog.String("merchant", job.Merchant), logerr.Err(err))
 		return unknown(errors.New("the order was placed, but what the site did with it isn't known"))
 	}
 	// Ordered only when the page after says so: it left the checkout, names
@@ -367,7 +368,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	}
 	clean, err := r.Clean(job.Card.Number)
 	if err != nil {
-		w.log().Warn("pay result dropped", slog.String("merchant", job.Merchant), slog.String("err", err.Error()))
+		w.log().Warn("pay result dropped", slog.String("merchant", job.Merchant), logerr.Err(err))
 		return clean, err
 	}
 	if clean.Outcome != "ordered" {

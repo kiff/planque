@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -216,13 +217,13 @@ func (s *Server) forgetSignIns(ctx context.Context, g *Grant, site string) (forg
 			return true, false
 		}
 	}
-	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), slog.String("err", err.Error()))
+	s.log().WarnContext(ctx, "browser sign-ins not forgotten after a payment page", slog.String("grant", g.ID), slog.String("site", site), logerr.Err(err))
 	for attempt := 0; attempt < 3; attempt++ {
 		if err = putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserForget(g.ID), Ver: 1}, map[string]string{"site": site}, store.Cond{}); err == nil {
 			return false, true
 		}
 	}
-	s.log().WarnContext(ctx, "browser sign-ins to forget not recorded", slog.String("grant", g.ID), slog.String("err", err.Error()))
+	s.log().WarnContext(ctx, "browser sign-ins to forget not recorded", slog.String("grant", g.ID), logerr.Err(err))
 	return false, false
 }
 
@@ -246,7 +247,7 @@ func (s *Server) forgetPending(ctx context.Context, g *Grant) error {
 		return nil
 	}
 	if err := s.wipeBrowserState(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "browser sign-ins still not forgotten: no session starts", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(ctx, "browser sign-ins still not forgotten: no session starts", slog.String("grant", g.ID), logerr.Err(err))
 		return errSignInsNotForgotten
 	}
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID))

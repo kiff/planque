@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/webbotauth"
 )
 
@@ -312,7 +313,7 @@ func (s *session) assetsTarget(ctx context.Context, p attachedTarget) bool {
 	if err == nil {
 		return true
 	}
-	s.log().Warn("a child frame couldn't be held to page assets: closed", slog.String("target", p.TargetInfo.TargetID), slog.String("err", err.Error()))
+	s.log().Warn("a child frame couldn't be held to page assets: closed", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))
 	if err := s.c.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetInfo.TargetID}, nil); err != nil {
 		_ = s.c.call(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": p.SessionID}, nil)
 	}

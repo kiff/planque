@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -196,7 +197,7 @@ func (s *Server) declineHand(w http.ResponseWriter, r *http.Request, sr signedRe
 		return
 	}
 	if err := s.answerHandAt(r.Context(), pkHostedHand(g.ID, open.Hand), handDeclined, nil); err != nil && !errors.Is(err, errHandAnswered) {
-		s.log().WarnContext(r.Context(), "a hand-over's Not now wasn't kept", slog.String("grant", g.ID), slog.String("err", err.Error()))
+		s.log().WarnContext(r.Context(), "a hand-over's Not now wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	s.dropSignIn(r.Context(), g)
 	g.event(s.now(), "the person put off the step handed to them at "+open.Site+"; nothing was kept")
