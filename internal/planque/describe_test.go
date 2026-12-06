@@ -551,3 +551,49 @@ func TestARefusedFieldIsToldWhereItGoes(t *testing.T) {
 		}
 	}
 }
+
+// A taf's own Stripe reads act only in the connection's account, as the
+// refund connection's do: pinned when asked, held to it at the call.
+func TestATafsStripeReadsActInTheConnectionsAccount(t *testing.T) {
+	g := &Grant{Account: "acct_one"}
+	for _, op := range []string{stripeListInvoices, stripeListPayouts} {
+		opv, _ := json.Marshal(op)
+		tools := []ToolRequest{{Tool: stripeRead, Name: "read", Fixed: map[string]json.RawMessage{stripeOperation: opv}}}
+		if msg := pinAccount(g, tools); msg != "" || string(tools[0].Fixed[stripeContext]) != `"acct_one"` {
+			t.Errorf("%s pinned: %q %s", op, msg, tools[0].Fixed[stripeContext])
+		}
+		other := []ToolRequest{{Tool: stripeRead, Name: "read", Fixed: map[string]json.RawMessage{stripeOperation: opv, stripeContext: json.RawMessage(`"acct_two"`)}}}
+		if msg := pinAccount(g, other); !strings.Contains(msg, "names another account") {
+			t.Errorf("%s, another account asked: %q", op, msg)
+		}
+		args := json.RawMessage(`{"stripe_api_operation_id":` + string(opv) + `,"stripe_context":"acct_two"}`)
+		if _, code, why := callAccount(g, stripeRead, args); code != CodeArgumentsRefused || why == "" {
+			t.Errorf("%s, another account at the call: %q %q", op, code, why)
+		}
+		out, _, why := callAccount(g, stripeRead, json.RawMessage(`{"stripe_api_operation_id":`+string(opv)+`}`))
+		if why != "" || !strings.Contains(string(out), `"stripe_context":"acct_one"`) {
+			t.Errorf("%s, left open at the call: %s %q", op, out, why)
+		}
+	}
+}
+
+// At the call, a Stripe read with expand in its fields is refused, whatever
+// reached it; the account read, of the owner's own account, is left alone.
+func TestAStripeReadsCallNeverExpands(t *testing.T) {
+	g := &Grant{Account: "acct_one"}
+	for _, op := range []string{stripeListInvoices, stripeListPayouts, stripeGetCharge, stripeListRefunds} {
+		for _, params := range []string{`{"expand":["data.customer"]}`, `{"expand[]":"data.customer"}`, `{"limit":3,"expand":[]}`} {
+			args := json.RawMessage(`{"stripe_api_operation_id":"` + op + `","parameters":` + params + `}`)
+			if _, code, why := callAccount(g, stripeRead, args); code != CodeArgumentsRefused || !strings.Contains(why, "doesn't expand") {
+				t.Errorf("%s %s: %q %q", op, params, code, why)
+			}
+		}
+		args := json.RawMessage(`{"stripe_api_operation_id":"` + op + `","parameters":{"limit":3,"status":"open","starting_after":"in_1"}}`)
+		if _, _, why := callAccount(g, stripeRead, args); why != "" {
+			t.Errorf("%s, a plain read: %q", op, why)
+		}
+	}
+	if _, _, why := callAccount(g, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetAccountsAccount","parameters":{"expand":["settings"]}}`)); why != "" {
+		t.Errorf("the account read: %q", why)
+	}
+}

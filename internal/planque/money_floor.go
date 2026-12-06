@@ -52,11 +52,25 @@ func K4From(v string) (bool, map[string]bool, error) {
 // reviewedHost says server has planque's own reviewed list of served tools.
 func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 
-// stripeReviewed are the operations of the refund connection's reviewed
-// tools on Stripe's own server (stripeRefundTools), by tool, and whether
-// each moves money. stripe_api_details only describes an operation.
+// stripeReviewed are the operations of the reviewed tools on Stripe's own
+// server, by tool, and whether each moves money. stripe_api_details only
+// describes an operation. The reads are each a GET in Stripe's own API
+// (stripeReadRoutes in the tests holds each one's method and path), and act
+// only in the connection's own account (callAccount):
+//   - the refund connection's case reads (stripeRefundTools): the account,
+//     one charge by id, and its refunds;
+//   - a taf's own reads, each for a recipe that only reads Stripe: the
+//     invoices (failed-card-payments: "once for each failed invoice", with
+//     its link to pay; chase-overdue-invoices: "find my overdue invoices"),
+//     and the payouts (payouts-matched-to-the-bank: "match each payout from
+//     my payment provider"). An invoice names its customer and their email,
+//     which the reminder is sent to; a payout names no person.
+//
+// A read a recipe doesn't call has no row, the customers and payment intents
+// lists included: each carries the owner's customers' personal data, and
+// gets a row only with a recipe that needs it.
 var stripeReviewed = map[string]map[string]bool{
-	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false},
+	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false, stripeListInvoices: false, stripeListPayouts: false},
 	stripeWrite: {stripeRefund: true},
 }
 
@@ -77,7 +91,75 @@ func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
 		return len(t.Fixed) == 0, false
 	}
 	money, reviewed = stripeReviewed[t.Tool][stripeOperationOf(t)]
+	if reviewed && stripeExpandHeld(t) {
+		return false, false
+	}
 	return reviewed, money
+}
+
+// stripeExpand is Stripe's parameter that returns a linked object whole in
+// place of its id: a balance transaction's charge, an invoice's customer.
+// What a reviewed read returns is reviewed without it, so a read whose
+// grant lets it be set, or fixes it, has no row (stripeExpands).
+const stripeExpand = "expand"
+
+// stripeExpandHeld says t is a reviewed Stripe read whose expand could
+// return customers' data, and its grant can send it. The account read
+// (GetAccountsAccount) is the one read left out: it reads the owner's own
+// account, whose linked objects are the owner's too, and the refund
+// connection's account read names expand only because a narrowed tool names
+// one argument (stripeRefundTools).
+func stripeExpandHeld(t ToolRequest) bool {
+	return t.Tool == stripeRead && stripeOperationOf(t) != stripeGetAccount && stripeExpands(t)
+}
+
+// stripeExpands says t's grant can send Stripe's expand: an argument or a
+// fixed value at a path with an expand step, or an object argument or fixed
+// object that names expand at any depth.
+func stripeExpands(t ToolRequest) bool {
+	hasStep := func(path string) bool {
+		parts, _ := pathParts(path)
+		return slices.Contains(parts, stripeExpand) || strings.Contains(path, stripeExpand)
+	}
+	var names func(v any) bool
+	names = func(v any) bool {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				if k == stripeExpand || names(e) {
+					return true
+				}
+			}
+		case []any:
+			return slices.ContainsFunc(x, names)
+		}
+		return false
+	}
+	for p, raw := range t.Fixed {
+		var v any
+		if hasStep(p) || json.Unmarshal(raw, &v) != nil || names(v) {
+			return true
+		}
+	}
+	for _, a := range t.Arguments {
+		var v any
+		if hasStep(a.Path) || len(a.Schema) > 0 && (json.Unmarshal(a.Schema, &v) != nil || names(v)) {
+			return true
+		}
+		// An object or array taken whole at the operation's fields, or above
+		// them, could carry expand whatever its schema says.
+		if (a.Type == "object" || a.Type == "array") && opensParams(a.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+// opensParams says path is the operation's fields (narrowedParams) or
+// holds them: an argument there sets them whole.
+func opensParams(path string) bool {
+	parts, _ := pathParts(path)
+	return len(parts) <= 1 && (len(parts) == 0 || parts[0] == narrowedParams)
 }
 
 // KIFFDefaultDenyFor says KIFF asks on every call of a tool without a reviewed
@@ -322,6 +404,11 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) string {
 	if reviewedHost(server) {
 		return "" // Qonto's own reviewed list (qonto_tools.go)
+	}
+	if sameServer(server, stripeServer) && stripeExpandHeld(t) {
+		if _, ok := stripeReviewed[stripeRead][stripeOperationOf(t)]; ok {
+			return t.Tool + " lets Stripe expand linked objects (" + stripeExpand + "), which can carry customers' personal data its reviewed row doesn't: leave " + stripeExpand + " out"
+		}
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
 		if !money {

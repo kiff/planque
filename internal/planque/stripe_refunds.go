@@ -178,6 +178,8 @@ const (
 	stripeGetAccount    = "GetAccountsAccount"
 	stripeGetCharge     = "GetChargesCharge"
 	stripeListRefunds   = "GetRefunds"
+	stripeListInvoices  = "GetInvoices" // a taf's own read (stripeReviewed)
+	stripeListPayouts   = "GetPayouts"  // a taf's own read (stripeReviewed)
 	stripeRefund        = "PostRefunds"
 	stripeRefundsLimit  = 100 // GetRefunds' most; its default is 10
 	stripeRefundsMarker = "metadata.kiff_op"

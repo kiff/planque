@@ -479,6 +479,14 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 			return nil, CodeArgumentsRefused, tool + " names another account than this connection's (" + g.Account + ")"
 		}
 	}
+	// A reviewed read never asks Stripe to expand a linked object, whatever
+	// reached the call (stripeExpandHeld): planque doesn't expand a Stripe
+	// read.
+	if tool == stripeRead {
+		if why := callExpands(in); why != "" {
+			return nil, CodeArgumentsRefused, why
+		}
+	}
 	// What's sent is always the decoded object, never the bytes as they
 	// came: a key given twice is sent once, as checked, whichever one
 	// another program's parser would have taken.
@@ -488,4 +496,28 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 		return nil, CodeBadArguments, tool + "'s arguments couldn't be sent"
 	}
 	return out, "", ""
+}
+
+// callExpands says why a Stripe read's call is refused for an expand key in
+// its operation's fields, or "". The account read is left out, as in
+// stripeExpandHeld: it reads the owner's own account.
+func callExpands(in map[string]json.RawMessage) string {
+	var op string
+	if json.Unmarshal(in[stripeOperation], &op) == nil && op == stripeGetAccount {
+		return ""
+	}
+	raw, ok := in[narrowedParams]
+	if !ok {
+		return ""
+	}
+	var params map[string]json.RawMessage
+	if json.Unmarshal(raw, &params) != nil {
+		return stripeRead + "'s " + narrowedParams + " aren't an object"
+	}
+	for k := range params {
+		if k == stripeExpand || strings.HasPrefix(k, stripeExpand+"[") {
+			return "planque doesn't expand a Stripe read: leave " + stripeExpand + " out"
+		}
+	}
+	return ""
 }
