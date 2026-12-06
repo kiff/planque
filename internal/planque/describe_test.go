@@ -576,3 +576,24 @@ func TestATafsStripeReadsActInTheConnectionsAccount(t *testing.T) {
 		}
 	}
 }
+
+// At the call, a Stripe read with expand in its fields is refused, whatever
+// reached it; the account read, of the owner's own account, is left alone.
+func TestAStripeReadsCallNeverExpands(t *testing.T) {
+	g := &Grant{Account: "acct_one"}
+	for _, op := range []string{stripeListInvoices, stripeListPayouts, stripeGetCharge, stripeListRefunds} {
+		for _, params := range []string{`{"expand":["data.customer"]}`, `{"expand[]":"data.customer"}`, `{"limit":3,"expand":[]}`} {
+			args := json.RawMessage(`{"stripe_api_operation_id":"` + op + `","parameters":` + params + `}`)
+			if _, code, why := callAccount(g, stripeRead, args); code != CodeArgumentsRefused || !strings.Contains(why, "doesn't expand") {
+				t.Errorf("%s %s: %q %q", op, params, code, why)
+			}
+		}
+		args := json.RawMessage(`{"stripe_api_operation_id":"` + op + `","parameters":{"limit":3,"status":"open","starting_after":"in_1"}}`)
+		if _, _, why := callAccount(g, stripeRead, args); why != "" {
+			t.Errorf("%s, a plain read: %q", op, why)
+		}
+	}
+	if _, _, why := callAccount(g, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetAccountsAccount","parameters":{"expand":["settings"]}}`)); why != "" {
+		t.Errorf("the account read: %q", why)
+	}
+}
