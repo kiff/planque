@@ -126,7 +126,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -145,6 +144,7 @@ import (
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/lambda"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/permit"
@@ -163,24 +163,30 @@ import (
 var appSecretPrefix = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]{1,200}/$`)
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// fatal ends planque on an error it can't start or serve past, its text
+	// masked as every logged error is.
+	fatal := func(msg string, err error) {
+		logger.Error(msg, logerr.Err(err))
+		os.Exit(1)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "guides" {
 		if err := guides(os.Args[2:]); err != nil {
-			log.Fatal(err)
+			fatal("guides not written", err)
 		}
 		return
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	s, err := build(logger)
 	if err != nil {
-		log.Fatal(err)
+		fatal("planque not started", err)
 	}
 	if lambda.Running() {
-		log.Fatal(lambda.Start(s.Handler(), s))
+		fatal("lambda ended", lambda.Start(s.Handler(), s))
 	}
 	addr := cmp.Or(os.Getenv("PLANQUE_ADDR"), ":8080")
 	logger.Info("planque listening", slog.String("addr", addr))
 	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	fatal("server ended", srv.ListenAndServe())
 }
 
 func build(logger *slog.Logger) (*planque.Server, error) {
