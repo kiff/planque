@@ -81,6 +81,7 @@ var approvals = map[string]Approval{
 		ChromeTailF:   "\nIt works with the sign-ins already in that Chrome, and never sees a password, a card number, a code or a cookie. %s Each step is sent only with KIFF's permit for that exact call. Disconnecting, or unpairing that Chrome, stops it at once.",
 		ChromeNoShots: "It takes no screenshots.",
 		ChromeShots:   "For each step that acts, it takes one screenshot of the page just before, with password, card and code fields hidden, and none on a bank, payment or other sensitive site. KIFF keeps it for 30 days under that step in the taf's Activity. To work on a page, the AI may also see a screenshot of it, with the same fields hidden and none on those sites.",
+		HostedShots:   "For each step that acts, it takes one picture of the page as the step left it, with password fields and other sites' frames covered, and none of a page that takes a payment or shows a code field or a secret such as a card number or a key, nor of a finance, adult or piracy site or a password manager. KIFF keeps it for 30 days under that step in the taf's Activity; it never goes to the AI. An admin or an editor can also watch the taf work in the app; that view keeps nothing.",
 
 		TelegramHookF: "Giving it points the bot's webhook at planque, replacing any the bot had: messages people send the bot in a private chat, " +
 			"and group messages that mention it, go to %s as they arrive. Other messages are dropped.",

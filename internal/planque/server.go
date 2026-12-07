@@ -126,6 +126,11 @@ type Server struct {
 	// own Chrome, for the taf's Activity (PLANQUE_CHROME_SCREENSHOTS=on,
 	// chrome_screenshot.go). Off, the routes answer 404 and nothing is kept.
 	ChromeScreenshots bool
+	// HostedScreenshots keeps a covered picture of the page each acting
+	// step in the hosted browser left, for the taf's Activity, through the
+	// same routes as the owner's Chrome's (PLANQUE_HOSTED_SCREENSHOTS=on,
+	// hosted_shots.go). Off, none is kept.
+	HostedScreenshots bool
 	// Pictures is whether an account's AI consent covers pictures, read
 	// from tafs cloud (pictures.go, PLANQUE_PICTURES_URL and its key). It's
 	// read when a Chrome grant is worded, before each Chrome step that acts

@@ -81,8 +81,12 @@ type chromeShotAllowed struct {
 
 // chromeShot is a kept image: what it belongs to, and its sealed bytes.
 type chromeShot struct {
-	Step   string    `json:"step"`
-	Chrome string    `json:"chrome"`
+	Step   string `json:"step"`
+	Chrome string `json:"chrome"`
+	// Hosted marks a picture of a step in the hosted browser
+	// (hosted_shots.go): no Chrome, and Type says what its bytes are.
+	Hosted bool      `json:"hosted,omitempty"`
+	Type   string    `json:"type,omitempty"`
 	Grant  string    `json:"grant"`
 	Run    string    `json:"run"`
 	SHA256 string    `json:"sha256"`
@@ -130,7 +134,11 @@ func signedShots(g *Grant) bool {
 	if g.Approval.Text == "" {
 		return true
 	}
-	shots := words.Approve(g.Approval.Lang).ChromeShots
+	w := words.Approve(g.Approval.Lang)
+	shots := w.ChromeShots
+	if g.Request.Browser.Driver != DriverExtension {
+		shots = w.HostedShots
+	}
 	return shots != "" && strings.Contains(g.Approval.Text, shots)
 }
 
@@ -265,7 +273,7 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 // base64url. One past its 30 days is gone, whether or not the store has
 // deleted it yet.
 func (s *Server) readChromeShot(w http.ResponseWriter, r *http.Request, sr signedRequest) {
-	if !s.ChromeScreenshots {
+	if !s.ChromeScreenshots && !s.HostedScreenshots {
 		writeErr(w, http.StatusNotFound, "screenshots aren't kept here")
 		return
 	}
@@ -291,8 +299,13 @@ func (s *Server) readChromeShot(w http.ResponseWriter, r *http.Request, sr signe
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"step": shot.Step, "run": shot.Run, "grant": shot.Grant,
-		"taken_at": shot.At.Format(time.RFC3339), "sha256": shot.SHA256, "image": base64.RawURLEncoding.EncodeToString(img)})
+	out := map[string]any{"step": shot.Step, "run": shot.Run, "grant": shot.Grant,
+		"taken_at": shot.At.Format(time.RFC3339), "sha256": shot.SHA256, "image": base64.RawURLEncoding.EncodeToString(img)}
+	if shot.Hosted {
+		// A JPEG from the hosted browser's worker, not the extension's WebP.
+		out["hosted"], out["type"] = true, cmp.Or(shot.Type, hostedShotType)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // shotsOf names whose images a cleanup deletes: a Chrome's (unpaired, or
@@ -398,13 +411,26 @@ func (s *Server) sweepChromeShots(ctx context.Context) (int, error) {
 // disconnect cuts access at once, whether or not its images are deleted yet,
 // and an image a restore from backup brings back stays unread.
 func (s *Server) shotReadable(ctx context.Context, tenant string, shot chromeShot) (bool, error) {
+	if !s.shotsKept(shot) {
+		return false, nil
+	}
+	if shot.Hosted {
+		// The hosted browser's: no Chrome to be paired, only its connection.
+		return s.grantReadable(ctx, tenant, shot.Grant)
+	}
 	var c Chrome
 	if _, err := getDoc(ctx, s.KV, tenantPK(tenant), skChrome(shot.Chrome), &c); errors.Is(err, errNotFound) {
 		return false, nil
 	} else if err != nil {
 		return false, err
 	}
-	g, err := s.loadGrant(ctx, tenant, shot.Grant)
+	return s.grantReadable(ctx, tenant, shot.Grant)
+}
+
+// grantReadable is whether a kept picture's connection is still there and
+// not disconnected.
+func (s *Server) grantReadable(ctx context.Context, tenant, grant string) (bool, error) {
+	g, err := s.loadGrant(ctx, tenant, grant)
 	if errors.Is(err, errNotFound) {
 		return false, nil
 	}
@@ -412,6 +438,16 @@ func (s *Server) shotReadable(ctx context.Context, tenant string, shot chromeSho
 		return false, err
 	}
 	return g.Status != StatusDisconnected, nil
+}
+
+// shotsKept is whether the kind of picture shot is, the owner's Chrome's or
+// the hosted browser's, is kept here now: one whose switch is off is never
+// read.
+func (s *Server) shotsKept(shot chromeShot) bool {
+	if shot.Hosted {
+		return s.HostedScreenshots
+	}
+	return s.ChromeScreenshots
 }
 
 // chromeShotsListed is the most images one operation's list names: the
@@ -437,9 +473,10 @@ func (s *Server) listChromeShots(w http.ResponseWriter, r *http.Request, sr sign
 		Step    string `json:"step"`
 		TakenAt string `json:"taken_at"`
 		SHA256  string `json:"sha256"`
+		Hosted  bool   `json:"hosted,omitempty"`
 	}
 	out := []listed{}
-	if !s.ChromeScreenshots {
+	if !s.ChromeScreenshots && !s.HostedScreenshots {
 		writeJSON(w, http.StatusOK, map[string]any{"shots": out})
 		return
 	}
@@ -474,7 +511,7 @@ func (s *Server) listChromeShots(w http.ResponseWriter, r *http.Request, sr sign
 		shots = shots[len(shots)-chromeShotsListed:]
 	}
 	for _, shot := range shots {
-		out = append(out, listed{Step: shot.Step, TakenAt: shot.At.Format(time.RFC3339), SHA256: shot.SHA256})
+		out = append(out, listed{Step: shot.Step, TakenAt: shot.At.Format(time.RFC3339), SHA256: shot.SHA256, Hosted: shot.Hosted})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shots": out})
 }
