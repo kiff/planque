@@ -72,6 +72,9 @@ type signInRecord struct {
 	Site        string    `json:"site,omitempty"`
 	Expires     time.Time `json:"expires"`
 	OpenedAt    time.Time `json:"opened_at"`
+	// SiteAt is when planque sent the session to Site: before the view's
+	// first page, or the hand-over's open (closeHosted's record of it).
+	SiteAt time.Time `json:"site_at,omitzero"`
 	// Lease is the account's browser session the view holds
 	// (browser_lease.go), freed when the view ends.
 	Lease *browserLease `json:"lease,omitempty"`
@@ -120,6 +123,17 @@ func (s *Server) openSignIn(ctx context.Context, g *Grant) (*signInRecord, error
 	return &rec, nil
 }
 
+// sent is the site the view or hand-over opened, as planque's record of
+// the hosts it sent the session to (closeHosted): the requests that
+// followed reached it through the owner's own inputs, which name no page
+// planque saw.
+func (rec *signInRecord) sent() browser.Pace {
+	if rec.Site == "" || rec.SiteAt.IsZero() {
+		return nil
+	}
+	return browser.Pace{browser.PaceKey("https://" + rec.Site): rec.SiteAt.UnixMilli()}
+}
+
 // dropSignIn forgets an open view and ends its session, best effort.
 func (s *Server) dropSignIn(ctx context.Context, g *Grant) {
 	var rec signInRecord
@@ -128,7 +142,7 @@ func (s *Server) dropSignIn(ctx context.Context, g *Grant) {
 	}
 	if r, ok := s.Browser.(browser.Resumer); ok && rec.Session != "" {
 		if sess, err := r.Resume(ctx, rec.Session); err == nil {
-			_, _ = sess.Close(ctx)
+			_, _ = s.closeHosted(ctx, sess, rec.Lease, rec.sent())
 		}
 	}
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skBrowserSignIn(g.ID))
@@ -235,16 +249,17 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		s.fail(w, r, err)
 		return
 	}
-	sess, err := resumer.(browser.Worker).Start(r.Context(), browser.Start{Grant: g.ID, State: state, Sites: sites})
+	sess, err := s.startHosted(r.Context(), resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		s.log().WarnContext(r.Context(), "sign-in view not started", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started: "+err.Error())
 		return
 	}
+	siteAt := time.Now()
 	if start != "" {
 		if err := sess.Input(r.Context(), browser.Input{Kind: "go", URL: start}); err != nil {
-			_, _ = sess.Close(r.Context())
+			_, _ = s.closeHosted(r.Context(), sess, lease, nil)
 			s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 			writeErr(w, http.StatusBadGateway, "the page couldn't be opened: "+err.Error())
 			return
@@ -252,16 +267,16 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	token := rand.Text()
 	now := s.now()
-	rec := signInRecord{TokenSHA256: tokenHash(token), Session: sess.ID(), Site: browser.Site(start), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), Lease: lease, From: from}
+	rec := signInRecord{TokenSHA256: tokenHash(token), Session: sess.ID(), Site: browser.Site(start), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), SiteAt: siteAt.UTC(), Lease: lease, From: from}
 	ttl := rec.Expires.Add(time.Minute).Unix()
 	if err := putDoc(r.Context(), s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID), Ver: 1, TTL: ttl}, rec, store.Cond{}); err != nil {
-		_, _ = sess.Close(r.Context())
+		_, _ = s.closeHosted(r.Context(), sess, lease, nil)
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		s.fail(w, r, err)
 		return
 	}
 	if err := putDoc(r.Context(), s.KV, store.Item{PK: pkSignInToken(rec.TokenSHA256), SK: "-", Ver: 1, TTL: ttl}, signInToken{Tenant: g.Tenant, Grant: g.ID, Expires: rec.Expires}, store.Cond{NotExists: true}); err != nil {
-		_, _ = sess.Close(r.Context())
+		_, _ = s.closeHosted(r.Context(), sess, lease, nil)
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		s.fail(w, r, err)
 		return
@@ -495,7 +510,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 			unchecked = true
 		}
 	}
-	state, err := sess.Close(r.Context())
+	state, err := s.closeHosted(r.Context(), sess, rec.Lease, rec.sent())
 	_, _, _ = s.KV.Delete(r.Context(), tenantPK(g.Tenant), skBrowserSignIn(g.ID))
 	_, _, _ = s.KV.Delete(r.Context(), pkSignInToken(rec.TokenSHA256), "-")
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)

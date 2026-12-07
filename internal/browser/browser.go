@@ -317,6 +317,10 @@ type Start struct {
 	// subdomains. planque gives them only from its reviewed list, as the
 	// owner approved them.
 	PageHosts []string
+	// Pace is the spacing the session starts with: each host's last page,
+	// as the session before it closed with (planque's warm browser). The
+	// worker keeps the later of it and its own for each host.
+	Pace Pace
 }
 
 // A sign-in health check opens one fixed page of a site with the grant's
@@ -335,6 +339,8 @@ type HealthCheck struct {
 	Site  string `json:"site"`
 	URL   string `json:"url"`
 	Shows string `json:"shows"`
+	// Pace is the spacing the check starts with, as a session's (Start.Pace).
+	Pace Pace `json:"pace,omitempty"`
 }
 
 // A health check's verdicts.
@@ -353,6 +359,8 @@ type HealthResult struct {
 	// seal as a session's are (a site may rotate the sign-in on each visit).
 	// None for any other verdict.
 	State []byte `json:"state,omitempty"`
+	// Pace is the worker's pace after the check, as a session's close gives.
+	Pace Pace `json:"pace,omitempty"`
 }
 
 // HealthChecker runs sign-in health checks (the worker's HealthCheck).

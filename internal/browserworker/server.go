@@ -24,11 +24,11 @@ import (
 // own after idle time, so a planque that died mid-call leaves no browser.
 //
 //	GET    /contract                                        → {contract}
-//	POST   /sessions                  {grant, state, sites, downloads} → {session}
+//	POST   /sessions                  {grant, state, sites, downloads, pace} → {session}
 //	POST   /sessions/{id}/open        {url}                 → {page}
 //	POST   /sessions/{id}/step        {step}                → {page}
 //	POST   /sessions/{id}/screenshot                        → {png (base64)}
-//	DELETE /sessions/{id}                                   → {state}
+//	DELETE /sessions/{id}                                   → {state, pace}
 type Server struct {
 	// Local runs the sessions: the in-process worker.
 	Local browser.Worker
@@ -113,6 +113,9 @@ func (s *Server) ended() {
 	})
 }
 
+// pacer is a worker that gives its pace (Local.PaceNow).
+type pacer interface{ PaceNow() browser.Pace }
+
 // KeyHeader carries the shared key.
 const KeyHeader = "Planque-Worker-Key"
 
@@ -134,8 +137,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
-		// The worker speaks every contract up to the structured read's.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.PictureContract, "commit": browser.WorkerCommit})
+		// The worker speaks every contract up to the pace handed on.
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.PaceContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -205,6 +208,8 @@ type startBody struct {
 	Downloads bool `json:"downloads,omitempty"`
 	// PageHosts are reached for a page's assets only (browser.Start).
 	PageHosts []string `json:"page_hosts,omitempty"`
+	// Pace is the spacing the session starts with (browser.Start.Pace).
+	Pace browser.Pace `json:"pace,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +226,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")
@@ -573,7 +578,13 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"state": json.RawMessage(st)})
+	out := map[string]any{"state": json.RawMessage(st)}
+	// The task's pace after the session, for planque to hand to the next
+	// one, whichever task serves it.
+	if p, ok := s.Local.(pacer); ok {
+		out["pace"] = p.PaceNow()
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // Shutdown ends every session.

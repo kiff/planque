@@ -60,7 +60,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	} else if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
-	sess, err := resumer.(browser.Worker).Start(ctx, browser.Start{Grant: g.ID, State: state, Sites: sites})
+	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 		return OpNotSent, s.browserDown(ctx, g, browseHand, "the browser couldn't be started", err)
@@ -68,13 +68,14 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	kept := false
 	defer func() {
 		if !kept {
-			_, _ = sess.Close(context.WithoutCancel(ctx))
+			_, _ = s.closeHosted(context.WithoutCancel(ctx), sess, lease, nil)
 			s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 		}
 	}()
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
+	siteAt := time.Now()
 	page, err := sess.Open(ctx, a.URL)
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browseHand, "the page couldn't be opened", err)
@@ -98,7 +99,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Words: a.Words, Ref: a.Ref, Opened: now}); err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
-	rec := signInRecord{Session: sess.ID(), Site: browser.Site(page.URL), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), Lease: lease,
+	rec := signInRecord{Session: sess.ID(), Site: browser.Site(page.URL), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), SiteAt: siteAt.UTC(), Lease: lease,
 		Hand: id, Words: a.Words, From: from}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID), Ver: 1, TTL: rec.Expires.Add(time.Minute).Unix()}, rec, store.Cond{}); err != nil {
 		_, _, _ = s.KV.Delete(ctx, pkHostedHand(g.ID, id), "-")
