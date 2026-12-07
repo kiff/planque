@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -379,7 +380,9 @@ func TestAWikipediaArticleOpensDirectlyOnlyForAGrantOnWikipedia(t *testing.T) {
 	}
 }
 
-// A Chrome that's closed or asleep is said at once, and nothing is sent.
+// A Chrome with no connection is said at once, and nothing is sent. The
+// words name no cause planque can't know: a Chrome open beside a side panel
+// that reads "Waiting for tafs" was told "closed, or the computer is asleep".
 func TestAChromeThatIsntConnectedIsChromeOfflineAtOnce(t *testing.T) {
 	c := newChromeRig(t)
 	g := c.grant(t)
@@ -387,6 +390,14 @@ func TestAChromeThatIsntConnectedIsChromeOfflineAtOnce(t *testing.T) {
 	out, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 	if code(sc) != CodeChromeOffline || sc["sent"] != false || time.Since(start) > time.Second {
 		t.Fatalf("offline: %s %v (%v)", out, sc, time.Since(start))
+	}
+	if !strings.Contains(out, "isn't connected to planque right now") || !strings.Contains(out, "can't tell why") {
+		t.Errorf("offline words: %s", out)
+	}
+	for _, guess := range []string{"closed", "asleep", "sleep", "off", "quit"} {
+		if regexp.MustCompile(`\b` + guess + `\b`).MatchString(strings.ToLower(out)) {
+			t.Errorf("offline words guess a cause (%q): %s", guess, out)
+		}
 	}
 }
 

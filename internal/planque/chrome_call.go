@@ -494,6 +494,12 @@ func (s *Server) noteChromeRead(ctx context.Context, g *Grant, op string, page b
 		slog.Int("controls", len(page.Controls)), slog.Int("links", len(page.Links)), slog.String("text_sha256", hex.EncodeToString(h[:])))
 }
 
+// chromeOfflineWhy is chrome_offline in planque's words. planque knows only
+// that the Chrome has no proven connection now, not why: Chrome may be open
+// with its side panel reading "Waiting for tafs". So it names no cause
+// (closed, asleep), and the taf, which repeats it, guesses none either.
+const chromeOfflineWhy = "the owner's Chrome isn't connected to planque right now, and planque can't tell why; its tafs side panel says whether it's connected. This step can run once it is"
+
 // chromeFailed is a step that failed in the owner's Chrome, in planque's own
 // words: the Chrome's detail is never passed on, so neither a page nor the
 // extension can change what the taf is told. ran is how many steps of the
@@ -502,7 +508,7 @@ func chromeFailed(err error, ran int) map[string]any {
 	var r *chromeRefusal
 	switch {
 	case errors.Is(err, errChromeOffline):
-		return browserRefusal(CodeChromeOffline, "the owner's Chrome isn't reachable (closed, or the computer is asleep); this step can run when it is", ran > 0)
+		return browserRefusal(CodeChromeOffline, chromeOfflineWhy, ran > 0)
 	case errors.Is(err, errPageDropped):
 		return browserRefusal("page_too_large", chromeWhy["page_too_large"], ran > 0)
 	case errors.As(err, &r) && r.Code == browser.CodeSiteRefused:
