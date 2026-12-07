@@ -876,13 +876,19 @@ func (s *Server) collectChromePairing(w http.ResponseWriter, r *http.Request) {
 	}{p.ID, p.Confirmed})
 }
 
+// runs is the build the Chrome runs: the one its last signed hello proved,
+// or the pairing's when no hello has differed from it.
+func (c Chrome) runs() (version, manifestHash string) {
+	if c.Running != nil {
+		return c.Running.Version, c.Running.ManifestHash
+	}
+	return c.Version, c.ManifestHash
+}
+
 // buildTakesShots is whether the build a Chrome last proved it runs (its
 // pairing, then each hello) is a released one that takes pictures.
 func (s *Server) buildTakesShots(c Chrome) bool {
-	version, hash := c.Version, c.ManifestHash
-	if c.Running != nil {
-		version, hash = c.Running.Version, c.Running.ManifestHash
-	}
+	version, hash := c.runs()
 	b, ok := s.ChromeBuilds[hash]
 	return ok && b.Version == version && b.Screenshots
 }

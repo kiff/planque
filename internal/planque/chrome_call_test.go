@@ -36,6 +36,11 @@ type chromeRig struct {
 
 const testSitesSig = "s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s"
 
+// rigChromeVersion is the build the Chrome rig's Chrome runs unless a test
+// puts it on another: one from before the structured read (treeVersion), so
+// a read is the page's text. A test of a later build says so (chromeVersion).
+const rigChromeVersion = "0.2.27"
+
 func newChromeRig(t *testing.T) *chromeRig {
 	t.Helper()
 	be := newBrowserEnv(t)
@@ -43,6 +48,7 @@ func newChromeRig(t *testing.T) *chromeRig {
 	be.s.ChromeOffer = ChromeOffer{All: true}
 	r := newRelayRigOn(t, be.env)
 	c := &chromeRig{browserEnv: be, r: r, stop: make(chan struct{})}
+	c.chromeVersion(t, rigChromeVersion)
 	old := chromeWaitFor
 	chromeWaitFor = 2 * time.Second
 	t.Cleanup(func() { chromeWaitFor = old; close(c.stop) })

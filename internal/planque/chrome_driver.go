@@ -228,7 +228,10 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	if g.ChromeSitesSig == "" && !carried {
 		return nil, CodeSitesUnsigned, "the owner's phone hasn't signed this connection's sites, so the Chrome would run nothing"
 	}
-	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: c.Version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedShots(g),
+	// What the Chrome can do is its running build's: one updated since it was
+	// paired reads pages as a tree without pairing again.
+	version, _ := c.runs()
+	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedShots(g),
 		signed: chromeSitesSigned{Sites: b.Sites, Sig: g.ChromeSitesSig, Carried: carried}, deadline: time.Now().Add(chromeCallBudget)}, "", ""
 }
 
