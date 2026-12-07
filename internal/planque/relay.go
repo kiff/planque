@@ -224,11 +224,15 @@ func (s *Server) relayTools(g *Grant) []mcp.Tool {
 		props[IdempotencyArg] = map[string]any{"type": "string", "description": "Set by KIFF: the call's operation id."}
 		// What KIFF holds as the tool's fixed arguments is one of its
 		// arguments, at the one value planque pins: KIFF registers it only
-		// so, and never lists it to the agent.
+		// so, and never lists it to the agent. KIFF takes a fixed argument
+		// only where the schema it reads types it a string (its
+		// CheckRelayFixed reads "type", not "const"), so it's typed too:
+		// listed as a bare const, KIFF refuses the tool's fixed arguments,
+		// at its registration and at a refresh alike.
 		for name, pin := range t.kiffFixed() {
 			var v any
 			_ = json.Unmarshal(pin, &v)
-			props[name] = map[string]any{"const": v, "description": "Set by KIFF: fixed by the grant."}
+			props[name] = map[string]any{"type": "string", "const": v, "description": "Set by KIFF: fixed by the grant."}
 		}
 		schema["properties"] = props
 		req, _ := schema["required"].([]any)

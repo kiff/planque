@@ -111,6 +111,13 @@ func TestTheRelayListsThePinAtItsOneValue(t *testing.T) {
 	if schema.Properties[stripeOperation]["const"] != stripeListInvoices {
 		t.Errorf("listed: %s", listed.InputSchema)
 	}
+	// KIFF holds a fixed argument only where the schema it reads types it a
+	// string ("type", as its CheckRelayFixed reads it; a bare const is
+	// refused): typed so, the tool's registration and its refresh both keep
+	// the operation. Fails when the pin is listed as a bare const.
+	if schema.Properties[stripeOperation]["type"] != "string" {
+		t.Errorf("the pin isn't typed a string, so KIFF refuses it: %s", listed.InputSchema)
+	}
 	if _, ok := schema.Properties[stripeContext]; ok {
 		t.Errorf("the account is listed: %s", listed.InputSchema)
 	}
