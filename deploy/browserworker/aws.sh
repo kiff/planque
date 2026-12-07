@@ -460,17 +460,20 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   local net="awsvpcConfiguration={subnets=[$PRIV_A,$PRIV_B],securityGroups=[$SG_W],assignPublicIp=DISABLED}"
   # The old task stops before a new one starts, on a deploy as after a
   # session: two tasks never run at once, so each fresh task's wait keeps a
-  # site's spacing.
+  # site's spacing. ECS refuses that (maximumPercent 100) on a service that
+  # rebalances its tasks across zones, which a service is made with by
+  # default: each call that sets it turns rebalancing off with it. With one
+  # task there is nothing to rebalance.
   local DEPLOY="maximumPercent=100,minimumHealthyPercent=0"
   if [[ "$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then
     have "ECS service worker"
     if step "roll the service onto the new task"; then
       aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$TASKS" --network-configuration "$net" \
-        --deployment-configuration "$DEPLOY" --query service.status >/dev/null
+        --deployment-configuration "$DEPLOY" --availability-zone-rebalancing DISABLED --query service.status >/dev/null
     fi
   elif step "create the ECS service worker: $TASKS task(s), private subnets, no public IP, named worker.$NS"; then
     aws ecs create-service --cluster "$W" --service-name worker --task-definition "$td" --desired-count "$TASKS" \
-      --deployment-configuration "$DEPLOY" --launch-type FARGATE --platform-version LATEST --network-configuration "$net" \
+      --deployment-configuration "$DEPLOY" --availability-zone-rebalancing DISABLED --launch-type FARGATE --platform-version LATEST --network-configuration "$net" \
       --service-registries "registryArn=$SVC_REG" --query service.status >/dev/null
   fi
   if [[ "$MODE" == up ]]; then aws ecs wait services-stable --cluster "$W" --services worker; fi
