@@ -1032,11 +1032,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	started := time.Now()
-	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}
-	defer s.endSession(ctx, g, sess, from)
+	defer s.endSession(ctx, g, sess, from, lease)
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
@@ -1131,10 +1131,10 @@ func checkoutName(g *Grant) string {
 
 // endSession closes the session and seals the sign-ins it ended with,
 // over the state it started from (from), never over a newer one.
-func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session, from int64) {
+func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease) {
 	// The call's end: its watch goes with its session.
 	s.endWatch(ctx, g)
-	state, err := sess.Close(ctx)
+	state, err := s.closeHosted(ctx, sess, lease, nil)
 	if err != nil {
 		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
@@ -1549,11 +1549,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.Browser.Start(ctx, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browsePay, "the browser couldn't be started", err)
 	}
-	defer s.endSession(ctx, g, sess, from)
+	defer s.endSession(ctx, g, sess, from, lease)
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}

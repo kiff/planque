@@ -140,6 +140,11 @@ type Server struct {
 	// BrowserSessions is how many sessions one account's hosted browser
 	// runs at once (PLANQUE_BROWSER_SESSIONS, 1 to 3; 1 when unset).
 	BrowserSessions int
+	// BrowserWarm (PLANQUE_BROWSER_WARM=on) runs one hosted session at a
+	// time across accounts and hands a site's spacing from each session to
+	// the next (browser_pace.go), so the worker may run a second task, kept
+	// warm.
+	BrowserWarm bool
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.
