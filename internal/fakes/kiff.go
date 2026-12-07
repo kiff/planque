@@ -612,7 +612,8 @@ func (k *KIFF) remove(w http.ResponseWriter, r *http.Request) {
 }
 
 // patch takes a relay's update of a tool's own fields: its app, destructive
-// hint and pins, nothing else, as the gateway's PATCH does.
+// hint and pins, and fixed arguments on a tool with none, as the gateway's
+// PATCH does.
 func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 	me, ok := k.who(r)
 	if !ok || !k.canManage(me) {
@@ -638,6 +639,14 @@ func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 	if k.RefusePatch != 0 {
 		writeJSON(w, k.RefusePatch, map[string]string{"error": "refused"})
 		return
+	}
+	if u.FixedArgs != nil {
+		// Add-only, as the gateway's: given to a tool with none, never changed.
+		if c.FixedArgs != nil && string(c.FixedArgs) != string(u.FixedArgs) {
+			writeJSON(w, 409, map[string]string{"error": "fixed arguments are kept as they are"})
+			return
+		}
+		c.FixedArgs = u.FixedArgs
 	}
 	c.App, c.DestructiveHint, c.VendorPins = u.App, u.DestructiveHint, u.VendorPins
 	k.conns[key] = c

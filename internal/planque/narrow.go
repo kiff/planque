@@ -256,6 +256,16 @@ func (t ToolRequest) kiffFixed() map[string]json.RawMessage {
 	return map[string]json.RawMessage{d.OpArg: t.Fixed[d.OpArg]}
 }
 
+// kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.
+func (t ToolRequest) kiffFixedJSON() json.RawMessage {
+	f := t.kiffFixed()
+	if f == nil {
+		return nil
+	}
+	b, _ := json.Marshal(f)
+	return b
+}
+
 // takeKIFFFixed takes the fixed arguments KIFF sends with a call out of args,
 // each only at the value t pins: one KIFF holds at another value (a pin that
 // changed after the tool was registered) is refused, so the operation KIFF

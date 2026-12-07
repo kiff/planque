@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,11 +20,7 @@ import (
 // kiffConnection is t as KIFF's gateway registers it: relayed to g, with
 // transport as the gateway's credential, and app as the app it belongs to.
 func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connection {
-	var fixed json.RawMessage
-	if f := t.kiffFixed(); f != nil {
-		fixed, _ = json.Marshal(f)
-	}
-	return kiff.Connection{FixedArgs: fixed, Name: t.Name, Title: t.Title, URL: g.Audience, Tool: t.Name,
+	return kiff.Connection{FixedArgs: t.kiffFixedJSON(), Name: t.Name, Title: t.Title, URL: g.Audience, Tool: t.Name,
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
