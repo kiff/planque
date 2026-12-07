@@ -263,13 +263,29 @@ func (s *Server) relayHello(ctx context.Context, connID string, it store.Item, c
 		return
 	}
 	var c Chrome
-	if _, err := getDoc(ctx, s.KV, tenantPK(conn.Tenant), skChrome(conn.Chrome), &c); err != nil {
+	cit, err := getDoc(ctx, s.KV, tenantPK(conn.Tenant), skChrome(conn.Chrome), &c)
+	if err != nil {
 		s.relayClose(ctx, connID, closeUnpaired, "this Chrome was unpaired")
 		return
 	}
 	if !stepkey.Verify(c.Key, labelHello, body, sig) {
 		s.relayClose(ctx, connID, closeUnknownChrome, "hello isn't signed by this Chrome's key")
 		return
+	}
+	// The build this Chrome now proves it runs, when it isn't the one it
+	// paired with (an extension update changes it without a new pairing):
+	// what decides whether its grants may be worded as keeping pictures
+	// (buildTakesShots). Kept only when it changed; a write that loses a
+	// race is taken again at the next hello.
+	run := &ChromeRunning{Version: hello.Version, ManifestHash: hello.ManifestHash}
+	if c.Version == run.Version && c.ManifestHash == run.ManifestHash {
+		run = nil
+	}
+	if (run == nil) != (c.Running == nil) || (run != nil && *run != *c.Running) {
+		c.Running = run
+		if err := putDoc(ctx, s.KV, store.Item{PK: cit.PK, SK: cit.SK, Ver: cit.Ver + 1, TTL: cit.TTL}, c, store.Cond{Ver: &cit.Ver}); err != nil {
+			s.log().WarnContext(ctx, "chrome relay: the Chrome's new build not kept", logerr.Err(err))
+		}
 	}
 	conn.Ready = true
 	next := store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}

@@ -39,7 +39,7 @@ const testSitesSig = "s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s1gnedB
 func newChromeRig(t *testing.T) *chromeRig {
 	t.Helper()
 	be := newBrowserEnv(t)
-	be.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0"}}
+	be.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0", Screenshots: true}}
 	be.s.ChromeOffer = ChromeOffer{All: true}
 	r := newRelayRigOn(t, be.env)
 	c := &chromeRig{browserEnv: be, r: r, stop: make(chan struct{})}

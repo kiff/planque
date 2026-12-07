@@ -34,7 +34,7 @@ func TestOneFingerprintConfirmsAChromeBesideKIFFsPairing(t *testing.T) {
 	if st, _ := e.enrolAs(phone); st != 201 {
 		t.Fatal("enrol")
 	}
-	e.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0"}}
+	e.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0", Screenshots: true}}
 	e.s.ChromeOffer = ChromeOffer{All: true}
 
 	acct := "/v1/accounts/" + tenant

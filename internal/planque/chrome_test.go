@@ -40,7 +40,7 @@ func chromeEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
 	e.enrol()
-	e.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0"}}
+	e.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0", Screenshots: true}}
 	e.s.ChromeOffer = ChromeOffer{All: true}
 	return e
 }
