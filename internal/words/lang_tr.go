@@ -145,6 +145,7 @@ func init() {
 		ChromeTailF:         "\nO Chrome'da zaten var olan oturumlarla çalışır ve asla bir parola, kart numarası, kod veya çerez görmez. %s Her adım yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı kesmek veya o Chrome'un eşlemesini kaldırmak onu hemen durdurur.",
 		ChromeNoShots:       "Ekran görüntüsü almaz.",
 		ChromeShots:         "Eylemde bulunan her adımdan hemen önce, parola, kart ve kod alanları gizlenmiş olarak sayfanın bir ekran görüntüsünü alır; banka, ödeme veya başka hassas sitelerde asla almaz. KIFF onu tafın Etkinlik bölümünde o adımın altında 30 gün saklar. Bir sayfada çalışmak için yapay zekâ onun ekran görüntüsünü de görebilir; aynı alanlar gizlenir ve o sitelerde asla.",
+		HostedShots:         "Eylemde bulunan her adım için sayfanın, adımın bıraktığı hâliyle bir resmini alır; parola alanları ve başka sitelerin çerçeveleri örtülür. Ödeme alan ya da bir kod alanı veya kart numarası ya da anahtar gibi bir sır gösteren bir sayfanın, ayrıca finans, yetişkin veya korsan içerik sitesinin ya da parola yöneticisinin resmini asla almaz. KIFF onu tafın Etkinlik bölümünde o adımın altında 30 gün saklar; resim asla yapay zekâya gitmez. Bir yönetici veya düzenleyici de uygulamada tafın çalışmasını izleyebilir; bu görünüm hiçbir şey saklamaz.",
 	}
 	connections["tr"] = Connections{
 		SignInAgain:      "Tekrar oturum aç",

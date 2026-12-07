@@ -145,6 +145,7 @@ func init() {
 		ChromeTailF:         "\nIa bekerja dengan proses masuk yang sudah ada di Chrome itu, dan tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. %s Setiap langkah dikirim hanya dengan izin KIFF untuk panggilan itu saja. Memutuskan koneksi, atau melepas pasangan Chrome itu, menghentikannya seketika.",
 		ChromeNoShots:       "Ia tidak mengambil tangkapan layar.",
 		ChromeShots:         "Untuk setiap langkah yang bertindak, ia mengambil satu tangkapan layar halaman tepat sebelumnya, dengan kolom kata sandi, kartu, dan kode disembunyikan, dan tidak pernah di situs bank, pembayaran, atau situs sensitif lainnya. KIFF menyimpannya selama 30 hari di bawah langkah itu di Aktivitas taf. Untuk bekerja di sebuah halaman, AI juga dapat melihat tangkapan layarnya, dengan kolom yang sama disembunyikan dan tidak pernah di situs-situs itu.",
+		HostedShots:         "Untuk setiap langkah yang bertindak, ia mengambil satu gambar halaman seperti yang ditinggalkan langkah itu, dengan kolom kata sandi dan bingkai situs lain ditutupi, dan tidak pernah dari halaman yang menerima pembayaran atau menampilkan kolom kode atau rahasia seperti nomor kartu atau kunci, maupun dari situs keuangan, dewasa, atau bajakan, atau pengelola kata sandi. KIFF menyimpannya selama 30 hari di bawah langkah itu di Aktivitas taf; gambar itu tidak pernah dikirim ke AI. Admin atau editor juga dapat menonton taf bekerja di aplikasi; tampilan itu tidak menyimpan apa pun.",
 	}
 	connections["id"] = Connections{
 		SignInAgain:      "Masuk lagi",

@@ -145,6 +145,7 @@ func init() {
 		ChromeTailF:         "\nTas strādā ar pierakstīšanās, kas šajā Chrome jau ir, un nekad neredz paroli, kartes numuru, kodu vai sīkdatni. %s Katrs solis tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Atvienošana vai šī Chrome atsaiste to aptur uzreiz.",
 		ChromeNoShots:       "Tas neveido ekrānuzņēmumus.",
 		ChromeShots:         "Pirms katra soļa, kas veic darbību, tas uzņem vienu lapas ekrānuzņēmumu ar paslēptiem paroles, kartes un koda laukiem un nekad bankas, maksājumu vai citā sensitīvā vietnē. KIFF to glabā 30 dienas zem šī soļa tafa aktivitātē. Lai strādātu lapā, mākslīgais intelekts var redzēt arī tās ekrānuzņēmumu ar tiem pašiem paslēptajiem laukiem un nekad šajās vietnēs.",
+		HostedShots:         "Katram solim, kas veic darbību, tas uzņem vienu lapas attēlu tādu, kādu solis to atstāja, ar aizsegtiem paroles laukiem un citu vietņu rāmjiem, un nevienu no lapas, kas pieņem maksājumu vai rāda koda lauku vai noslēpumu, piemēram, kartes numuru vai atslēgu, ne no finanšu, pieaugušo vai pirātisma vietnes, ne no paroļu pārvaldnieka. KIFF to glabā 30 dienas zem šī soļa tafa aktivitātē; tas nekad nenonāk pie mākslīgā intelekta. Administrators vai redaktors lietotnē var arī vērot, kā tafs strādā; šis skats neko neglabā.",
 	}
 	connections["lv"] = Connections{
 		SignInAgain:      "Pierakstīties vēlreiz",

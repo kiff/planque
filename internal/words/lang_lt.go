@@ -145,6 +145,7 @@ func init() {
 		ChromeTailF:         "\nJis dirba su prisijungimais, kurie tame Chrome jau yra, ir niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. %s Kiekvienas žingsnis siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Atjungimas arba to Chrome susiejimo nutraukimas jį sustabdo iš karto.",
 		ChromeNoShots:       "Ekrano nuotraukų nedaro.",
 		ChromeShots:         "Prieš kiekvieną veiksmą atliekantį žingsnį jis padaro vieną puslapio ekrano nuotrauką, paslėpęs slaptažodžio, kortelės ir kodo laukus, ir niekada banko, mokėjimų ar kitoje jautrioje svetainėje. KIFF ją saugo 30 dienų po tuo žingsniu tafo veikloje. Kad dirbtų puslapyje, dirbtinis intelektas taip pat gali matyti jo ekrano nuotrauką, su tais pačiais paslėptais laukais ir niekada tose svetainėse.",
+		HostedShots:         "Kiekvienam veiksmą atliekančiam žingsniui jis padaro vieną puslapio vaizdą tokį, kokį jį paliko žingsnis, uždengęs slaptažodžio laukus ir kitų svetainių rėmelius, ir nė vieno puslapio, kuris priima mokėjimą arba rodo kodo lauką ar paslaptį, pavyzdžiui, kortelės numerį ar raktą, nei finansų, suaugusiesiems skirtos ar piratinės svetainės, nei slaptažodžių tvarkyklės. KIFF jį saugo 30 dienų po tuo žingsniu tafo veikloje; jis niekada nepatenka dirbtiniam intelektui. Administratorius ar redaktorius taip pat gali programėlėje stebėti, kaip tafas dirba; tas vaizdas nieko nesaugo.",
 	}
 	connections["lt"] = Connections{
 		SignInAgain:      "Prisijungti dar kartą",
