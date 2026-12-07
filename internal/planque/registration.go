@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
@@ -103,4 +104,27 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 		// Updated in KIFF, not stamped here: the next call updates again, to the same values.
 		s.log().InfoContext(ctx, "registration updated, not stamped", slog.String("grant", g.ID), logerr.Err(err))
 	}
+}
+
+// refreshAllAtOnce bounds how many grants one read refreshes at the same time.
+const refreshAllAtOnce = 8
+
+// refreshAll runs refreshRegistration for each of gs together, at most
+// refreshAllAtOnce at a time, and returns when all are done. Each is bounded
+// by registrationTimeout, so a read waits about that long for up to
+// refreshAllAtOnce older grants (and that again for each such number past
+// it, once ever per grant); a grant already stamped costs one read of its
+// stamp.
+func (s *Server) refreshAll(ctx context.Context, gs []*Grant) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, refreshAllAtOnce)
+	for _, g := range gs {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(g *Grant) {
+			defer func() { <-slots; wg.Done() }()
+			s.refreshRegistration(ctx, g)
+		}(g)
+	}
+	wg.Wait()
 }
