@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/words"
 )
 
 // hostedShots is every hosted picture kept under the account, by step.
@@ -96,6 +97,15 @@ func TestAHostedStepsCoveredPictureIsKeptAndReadMarkedHosted(t *testing.T) {
 	if n := len(e.hostedShots()); n != 2 {
 		t.Fatalf("with the switch off, %d pictures", n)
 	}
+	// Chrome's switch on doesn't open the hosted pictures.
+	e.s.ChromeScreenshots = true
+	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/chromes/screenshots/"+op+".1?under=chrome", nil, e.phone, ""); st != 404 {
+		t.Fatalf("a hosted picture read under Chrome's switch: %d", st)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/chromes/screenshots?op="+op+"&under=chrome", nil, e.phone, ""); st != 200 || len(out["shots"].([]any)) != 0 {
+		t.Fatalf("hosted pictures listed under Chrome's switch: %d %v", st, out)
+	}
+	e.s.ChromeScreenshots = false
 	e.s.HostedScreenshots = true
 
 	// Disconnected: none can be read, and they're deleted.
@@ -174,8 +184,22 @@ func TestAHostedPictureIsKeptOnlyWhileEveryGateHolds(t *testing.T) {
 func TestAHostedGrantIsWordedWithItsOwnPicturesSentence(t *testing.T) {
 	e := hostedPicsEnv(t)
 	g := e.connect()
+	en := words.Approve("en")
+	g.Approval.Lang = "en"
+	g.Approval.Text = "the card's words, then " + en.HostedShots
+	if !signedShots(g) {
+		t.Fatal("a hosted grant approved with its pictures sentence isn't pictured")
+	}
+	g.Approval.Text = "the card's words, then " + en.ChromeShots
+	if signedShots(g) {
+		t.Fatal("a hosted grant approved with Chrome's sentence is pictured")
+	}
 	g.Approval.Text = "the card's words, without the hosted sentence"
 	if signedShots(g) {
 		t.Fatal("a hosted grant approved without its pictures sentence is pictured")
+	}
+	// The card it's asked with says it, after the hosted browser's tail.
+	if !strings.Contains(g.Text, en.BrowserTail+" "+en.HostedShots) {
+		t.Fatalf("the card's words: %q", g.Text)
 	}
 }
