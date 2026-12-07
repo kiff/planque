@@ -222,6 +222,14 @@ func (s *Server) relayTools(g *Grant) []mcp.Tool {
 			props = map[string]any{}
 		}
 		props[IdempotencyArg] = map[string]any{"type": "string", "description": "Set by KIFF: the call's operation id."}
+		// What KIFF holds as the tool's fixed arguments is one of its
+		// arguments, at the one value planque pins: KIFF registers it only
+		// so, and never lists it to the agent.
+		for name, pin := range t.kiffFixed() {
+			var v any
+			_ = json.Unmarshal(pin, &v)
+			props[name] = map[string]any{"const": v, "description": "Set by KIFF: fixed by the grant."}
+		}
 		schema["properties"] = props
 		req, _ := schema["required"].([]any)
 		schema["required"] = append(req, IdempotencyArg)
@@ -348,6 +356,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		return refused(CodeRecordUnavailable, "planque could not record the operation")
 	}
 	delete(args, IdempotencyArg)
+	if err := tool.takeKIFFFixed(args); err != nil {
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
+	}
 	// The agent was given names its model takes; the vendor gets its own.
 	fromAgent(tool.InputSchema, args)
 	// A call whose outcome comes later as an event the taf doesn't listen

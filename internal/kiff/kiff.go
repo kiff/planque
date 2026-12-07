@@ -265,6 +265,11 @@ type Connection struct {
 	// (a dispute's): the call carries no amount, and KIFF's Card counts the
 	// one read.
 	AmountLookup *UnitLookup `json:"amount_lookup,omitempty"`
+	// FixedArgs are the arguments KIFF sends on every call and the agent
+	// can't set (kiffFixed: the operation a broad tool is narrowed to). KIFF
+	// classes the call by them and signs them into the permit. Left out when
+	// there are none.
+	FixedArgs json.RawMessage `json:"fixed_arguments,omitempty"`
 	// VendorTool is the tool's own name at its vendor ("create_refund"),
 	// which KIFF's held-call words name it by.
 	VendorTool string `json:"vendor_tool,omitempty"`
