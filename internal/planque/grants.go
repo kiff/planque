@@ -4492,19 +4492,26 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, sr signedRequest
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="planque-oversight-`+s.now().UTC().Format("2006-01-02")+`.json"`)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"format":      "planque.oversight.v1",
-		"tenant":      sr.tenant,
-		"exported_at": s.now().UTC(),
-		"how_to_verify": "Each approval.message is the exact text the phone signed: its sixth line is the SHA-256 of approval.body, " +
-			"whose digest is the SHA-256 of the RFC 8785 form of request. approval.signature is a DER ECDSA P-256 signature " +
-			"over SHA-256(message), by the key of the device approval.device_id names, which KIFF keeps: KIFF checked it " +
-			"when the approval was made, and checks it again on request (POST /v1/devices/verify). An approval made before " +
-			"kiff/planque#12 may instead carry approval.device_key (SPKI DER), the key itself.",
+		"format":                "planque.oversight.v1",
+		"tenant":                sr.tenant,
+		"exported_at":           s.now().UTC(),
+		"how_to_verify":         howToVerify,
 		"grants":                gs,
 		"triggers":              triggers,
-		"trigger_how_to_verify": "Trigger approvals cover the exact subscription body, including connected account, definition, configuration and allowed channels. Check SHA-256(approval.body) against approval.message and verify its device signature as above; the signed route names this grant and trigger operation.",
+		"trigger_how_to_verify": triggerHowToVerify,
 	})
 }
+
+// howToVerify and triggerHowToVerify say how to check an exported approval
+// without planque, in the account's record and in a person's own.
+const (
+	howToVerify = "Each approval.message is the exact text the phone signed: its sixth line is the SHA-256 of approval.body, " +
+		"whose digest is the SHA-256 of the RFC 8785 form of request. approval.signature is a DER ECDSA P-256 signature " +
+		"over SHA-256(message), by the key of the device approval.device_id names, which KIFF keeps: KIFF checked it " +
+		"when the approval was made, and checks it again on request (POST /v1/devices/verify). An approval made before " +
+		"kiff/planque#12 may instead carry approval.device_key (SPKI DER), the key itself."
+	triggerHowToVerify = "Trigger approvals cover the exact subscription body, including connected account, definition, configuration and allowed channels. Check SHA-256(approval.body) against approval.message and verify its device signature as above; the signed route names this grant and trigger operation."
+)
 
 // MaxLabel bounds a name for people that a vendor gives: a name, not a text.
 const MaxLabel = 100
