@@ -1,5 +1,9 @@
 # The tafs Chrome extension's released builds, one per line:
-#   <SHA-256 of the packed manifest.json, lower-case hex> <version>
+#   <SHA-256 of the packed manifest.json, lower-case hex> <version> [screenshots]
+# "screenshots" marks a build released with its pictures of a run's acts
+# switched on (its config.js). A line without it is a build that takes none,
+# and a grant in a Chrome running it is never worded as keeping pictures. The
+# extension's release prints the line, field included, from the zip.
 # Only a build listed here pairs and connects (PLANQUE_CHROME_BUILDS_FILE).
 # A line is added by the extension's release, in a planque PR with two
 # reviews; removing one stops that build at the next deploy. With no line,

@@ -72,6 +72,11 @@ var (
 type ChromeBuild struct {
 	ManifestSHA256 string
 	Version        string
+	// Screenshots is whether this build was released with its pictures of
+	// a run's acts switched on (the extension's own build setting). A build
+	// without it takes none, whatever a grant says, so planque never words
+	// a grant in its Chrome as taking them.
+	Screenshots bool
 }
 
 // The shapes a refused build's own words are logged in: anything else is
@@ -107,10 +112,10 @@ func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 			continue
 		}
 		f := strings.Fields(line)
-		if len(f) != 2 || !manifestHashRe.MatchString(f[0]) {
-			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version>\"", n)
+		if len(f) < 2 || len(f) > 3 || (len(f) == 3 && f[2] != "screenshots") || !manifestHashRe.MatchString(f[0]) {
+			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version> [screenshots]\"", n)
 		}
-		out[f[0]] = ChromeBuild{ManifestSHA256: f[0], Version: f[1]}
+		out[f[0]] = ChromeBuild{ManifestSHA256: f[0], Version: f[1], Screenshots: len(f) == 3}
 	}
 	return out, sc.Err()
 }
@@ -221,6 +226,16 @@ type Chrome struct {
 	KiffPub    string     `json:"kiff_pub,omitempty"`
 	KiffDevice string     `json:"kiff_device,omitempty"`
 	KiffAsked  *time.Time `json:"kiff_asked,omitempty"`
+	// Running is the build its last hello proved, when that isn't the one it
+	// paired with (an extension update changes it without a new pairing).
+	// Only whether its grants may keep pictures reads it (buildTakesShots).
+	Running *ChromeRunning `json:"running,omitempty"`
+}
+
+// ChromeRunning is a released build a Chrome's hello was checked against.
+type ChromeRunning struct {
+	Version      string `json:"version"`
+	ManifestHash string `json:"manifest_hash"`
 }
 
 func skChromePairing(id string) string { return "CHROMEPAIRING#" + id }
@@ -861,6 +876,47 @@ func (s *Server) collectChromePairing(w http.ResponseWriter, r *http.Request) {
 	}{p.ID, p.Confirmed})
 }
 
+// buildTakesShots is whether the build a Chrome last proved it runs (its
+// pairing, then each hello) is a released one that takes pictures.
+func (s *Server) buildTakesShots(c Chrome) bool {
+	version, hash := c.Version, c.ManifestHash
+	if c.Running != nil {
+		version, hash = c.Running.Version, c.Running.ManifestHash
+	}
+	b, ok := s.ChromeBuilds[hash]
+	return ok && b.Version == version && b.Screenshots
+}
+
+// chromeTakesShots is whether a grant in the owner's Chrome may be worded
+// as keeping pictures, for its build: the named Chrome's, or, with none
+// named, every Chrome paired to the account (any of them may run it). A
+// read that fails says no, so the words never promise what a build won't do.
+func (s *Server) chromeTakesShots(ctx context.Context, tenant, chrome string) bool {
+	if chrome != "" {
+		var c Chrome
+		if _, err := getDoc(ctx, s.KV, tenantPK(tenant), skChrome(chrome), &c); err != nil {
+			return false
+		}
+		return s.buildTakesShots(c)
+	}
+	items, err := s.KV.Query(ctx, tenantPK(tenant), "CHROME#")
+	if err != nil {
+		return false
+	}
+	seen := 0
+	for _, it := range items {
+		var c Chrome
+		if json.Unmarshal(it.Doc, &c) != nil || c.ID == "" {
+			continue
+		}
+		if !s.buildTakesShots(c) {
+			return false
+		}
+		seen++
+	}
+	return seen > 0
+}
+
 // listChromes is the account's paired Chromes, for the phone.
 func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	if s.chromeOffFor(w, sr.tenant) {
@@ -879,13 +935,22 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		s.fail(w, r, err)
 		return
 	}
+	// Whether a grant in each Chrome would keep pictures of its acts, as
+	// grants.go words it: planque's switch, the Chrome's build, and the
+	// account's picture yes (read from tafs once, and only when it counts).
+	pictures, picturesRead := false, false
 	out := []map[string]any{}
 	for _, it := range items {
 		var c Chrome
 		if json.Unmarshal(it.Doc, &c) != nil {
 			continue
 		}
-		row := map[string]any{"chrome_id": c.ID, "name": c.Name, "browser": c.Browser, "os": c.OS, "version": c.Version, "paired_at": c.PairedAt}
+		shots := s.ChromeScreenshots && s.buildTakesShots(c)
+		if shots && !picturesRead {
+			pictures, picturesRead = s.Pictures.Yes(r.Context(), sr.tenant), true
+		}
+		row := map[string]any{"chrome_id": c.ID, "name": c.Name, "browser": c.Browser, "os": c.OS, "version": c.Version, "paired_at": c.PairedAt,
+			"shots": shots && pictures}
 		if c.ProfileID != "" {
 			row["profile_id"] = c.ProfileID
 		}
