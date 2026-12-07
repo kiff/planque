@@ -1,10 +1,12 @@
 package planque
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/mcp"
 )
 
@@ -133,5 +135,95 @@ func TestOnlyABroadToolsOperationGoesToKIFF(t *testing.T) {
 		if err := tool.takeKIFFFixed(args); err != nil || args["author"] == nil {
 			t.Errorf("%s: %v %v", name, err, args)
 		}
+	}
+}
+
+// pinnedReadGrant connects a grant holding a Stripe read narrowed to one
+// operation (get_charge, GetChargesCharge) beside the refund, and returns it.
+func (e *env) pinnedReadGrant() *Grant {
+	e.t.Helper()
+	e.enrol()
+	read := map[string]any{"tool": stripeRead, "name": "get_charge", "title": "Get charge", "read_only": true,
+		"fixed_arguments": map[string]any{stripeOperation: "GetChargesCharge"},
+		"arguments":       map[string]any{"charge": map[string]any{"path": "parameters.id", "type": "string", "required": true}}}
+	refund := map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+		"tools": []any{refund, read}}, nil, "k_setup")
+	if st != 201 {
+		e.t.Fatalf("request: %d %v", st, out)
+	}
+	if st, done := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 || done["status"] != StatusConnected {
+		e.t.Fatalf("confirm: %d %v", st, done)
+	}
+	g, err := e.s.loadGrant(context.Background(), tenant, out["id"].(string))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return g
+}
+
+// readThroughKIFF calls get_charge through the relay as KIFF's gateway does:
+// with the fixed arguments KIFF holds for it, at the value given, under a
+// permit over exactly those arguments. It returns the relay's answer and the
+// vendor's reads it made.
+func (e *env) readThroughKIFF(g *Grant, op, pin string) (string, []fakes.VendorCall) {
+	e.t.Helper()
+	c, ok := e.kiff.Connection(tenant, "get_charge")
+	if !ok {
+		e.t.Fatal("get_charge is not registered with KIFF")
+	}
+	args := map[string]any{"charge": "ch_1", stripeOperation: pin, IdempotencyArg: op}
+	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "get_charge", Sub: "agt_taf", Op: op, Args: mustJSON(args)})
+	reads, calls := len(e.vendor.Reads), e.vendor.CallCount()
+	b, _ := json.Marshal(args)
+	res, err := e.kiff.Forward(context.Background(), c, b, permit)
+	if err != nil {
+		e.t.Fatalf("forward: %v", err)
+	}
+	// The relay has answered, so what the vendor got is all in. A read is
+	// one of its reads, never one of its calls.
+	if e.vendor.CallCount() != calls {
+		e.t.Fatalf("a read reached the vendor as a call: %+v", e.vendor.Calls[calls:])
+	}
+	return string(res), e.vendor.Reads[reads:]
+}
+
+// Through the relay's call: KIFF forwards the pin it holds with the call, and
+// the relay takes it back and sends the vendor one call, at the grant's own
+// operation. Without the relay taking it, the pin would be an argument the
+// grant doesn't name, and every read KIFF classes by it would be refused.
+func TestTheRelayTakesKIFFsPinAndSendsItOnce(t *testing.T) {
+	e := newEnv(t)
+	g := e.pinnedReadGrant()
+	if c, _ := e.kiff.Connection(tenant, "get_charge"); !strings.Contains(string(mustJSON(c)), "GetChargesCharge") {
+		t.Fatalf("KIFF doesn't hold the read's operation: %+v", c)
+	}
+	out, sent := e.readThroughKIFF(g, "op_read", "GetChargesCharge")
+	if strings.Contains(out, `"sent":false`) || len(sent) != 1 {
+		t.Fatalf("the read at its pin: %s, vendor reads %+v", out, sent)
+	}
+	if sent[0].Tool != stripeRead || sent[0].Args[stripeOperation] != "GetChargesCharge" {
+		t.Fatalf("the vendor got %+v", sent[0])
+	}
+	if p, _ := sent[0].Args["parameters"].(map[string]any); p["id"] != "ch_1" {
+		t.Fatalf("the read's own argument: %+v", sent[0].Args)
+	}
+}
+
+// Through the relay's call: a pin KIFF holds at another operation than the
+// grant's is refused arguments_refused, by the fixed-argument check itself,
+// and nothing reaches the vendor.
+func TestTheRelayRefusesAnotherPinBeforeTheVendor(t *testing.T) {
+	e := newEnv(t)
+	g := e.pinnedReadGrant()
+	out, sent := e.readThroughKIFF(g, "op_stale", stripeListPayouts)
+	if !strings.Contains(out, `"code":"`+CodeArgumentsRefused+`"`) || !strings.Contains(out, `"sent":false`) || len(sent) != 0 {
+		t.Fatalf("another pin: %s, vendor reads %+v", out, sent)
+	}
+	if !strings.Contains(out, "is fixed by the grant to") {
+		t.Fatalf("refused, but not by the fixed-argument check: %s", out)
+	}
+	if rec := e.opRecord(g, "op_stale"); rec.State != OpNotSent {
+		t.Fatalf("the op's record: %+v", rec)
 	}
 }
