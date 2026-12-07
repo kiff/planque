@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -135,5 +136,121 @@ func TestAnOlderNarrowedReadGetsItsApprovedOperationInPlace(t *testing.T) {
 	e2.s.refreshRegistration(ctx, g2)
 	if e2.kiff.PatchTries != tries {
 		t.Fatalf("asked again: %d PATCHes, was %d", e2.kiff.PatchTries, tries)
+	}
+}
+
+// An older narrowed read is refused by KIFF until its operation is held, and
+// a relayed call was the only way in: so reading the grant refreshes it too,
+// with no call. Only a reader of the grant triggers it, it sends the grant's
+// own operation as the owner approved it, and once stamped it isn't sent again.
+//
+// Fails when getGrant doesn't refresh, or refreshes for a caller it refuses.
+func TestReadingAnOlderNarrowedReadsGrantGivesKIFFItsOperation(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	read := stripeReadPinned(stripeListInvoices)
+	g.Tools = append(g.Tools, read)
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/accounts/" + tenant + "/grants/" + g.ID
+
+	// A caller the read refuses refreshes nothing.
+	if st, _ := e.do("GET", path, nil, nil, "k_nobody"); st == http.StatusOK {
+		t.Fatal("an unknown key read the grant")
+	}
+	if c, _ := e.kiff.Connection(tenant, read.Name); c.FixedArgs != nil || e.kiff.PatchTries != 0 {
+		t.Fatalf("refreshed for a refused read: %s, %d PATCHes", c.FixedArgs, e.kiff.PatchTries)
+	}
+
+	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK {
+		t.Fatalf("read: %d", st)
+	}
+	if c, _ := e.kiff.Connection(tenant, read.Name); string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
+		t.Fatalf("KIFF holds %s after the grant was read, want the grant's own operation", c.FixedArgs)
+	}
+	tries := e.kiff.PatchTries
+	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK || e.kiff.PatchTries != tries {
+		t.Fatalf("read again: %d, %d PATCHes, was %d", st, e.kiff.PatchTries, tries)
+	}
+}
+
+// The account's connections list, which tafs cloud reads when a conversation
+// with Coach starts and when Connect opens, refreshes each connected grant it
+// reads the same way: so opening the app is enough, with no call, no Card and
+// no reconnect. A grant already stamped isn't sent again.
+//
+// Fails when the connections list doesn't refresh.
+func TestTheConnectionsListGivesAnOlderNarrowedReadItsOperation(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	read := stripeReadPinned(stripeListInvoices)
+	g.Tools = append(g.Tools, read)
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/accounts/" + tenant + "/connections"
+	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK {
+		t.Fatalf("connections: %d", st)
+	}
+	if c, _ := e.kiff.Connection(tenant, read.Name); string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
+		t.Fatalf("KIFF holds %s after the connections were read, want the grant's own operation", c.FixedArgs)
+	}
+	tries := e.kiff.PatchTries
+	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK || e.kiff.PatchTries != tries {
+		t.Fatalf("read again: %d, %d PATCHes, was %d", st, e.kiff.PatchTries, tries)
+	}
+}
+
+// The connections list refreshes its older grants together, so it waits for
+// one refresh at most, not one per grant: two older grants whose PATCHes are
+// slow at KIFF answer in about the time of one, both stamped.
+//
+// Fails when the list refreshes its grants one after another.
+func TestTheConnectionsListRefreshesItsOlderGrantsTogether(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	read := stripeReadPinned(stripeListInvoices)
+	g.Tools = append(g.Tools, read)
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	other := *g
+	other.ID, other.ver = g.ID+"b", 0
+	if err := e.s.saveGrant(ctx, &other); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+	for _, id := range []string{g.ID, other.ID} {
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(id)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One grant's refresh takes about 1.2 s, well inside registrationTimeout.
+	one := 1200 * time.Millisecond
+	e.kiff.PatchSlow = one / time.Duration(len(g.Tools))
+	start := time.Now()
+	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup"); st != http.StatusOK {
+		t.Fatalf("connections: %d", st)
+	}
+	if took := time.Since(start); took > one*3/2 {
+		t.Fatalf("the list took %v for two older grants of about %v each: refreshed one after another", took, one)
+	}
+	for _, id := range []string{g.ID, other.ID} {
+		var rec registrationRecord
+		if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(id), &rec); err != nil || rec.Version != kiffRegistration {
+			t.Fatalf("%s not stamped: %+v %v", id, rec, err)
+		}
 	}
 }

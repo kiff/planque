@@ -1665,6 +1665,11 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.expire(r.Context(), g)
+	// A grant registered before KIFF held what it holds now is updated in
+	// place here too, not only on a call: KIFF refuses a call of an older
+	// narrowed read until it holds its operation, so a call can't be the only
+	// way in. It sends the stored grant's own values, once (the stamp).
+	s.refreshRegistration(r.Context(), g)
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
@@ -4396,6 +4401,7 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []connection{}
+	var listed []*Grant
 	for _, it := range items {
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil || g.Request.Agent == "" {
@@ -4406,6 +4412,7 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		if !holdsSignIn(&g) {
 			continue
 		}
+		listed = append(listed, &g)
 		c := connectionOf(&g)
 		if ids {
 			c.Grant = g.ID
@@ -4414,6 +4421,12 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		c.OnDemand = g.OnDemand
 		out = append(out, c)
 	}
+	// Each listed grant is updated in place in KIFF as a grant read does
+	// (getGrant), so opening the app is enough for an older one, with no
+	// call. Together, so the list waits one registrationTimeout at most
+	// however many are older, and before the answer: on Lambda, work left
+	// after it may never run.
+	s.refreshAll(r.Context(), listed)
 	answer := map[string]any{"connections": out}
 	// While the owner's own Chrome is offered, its paired Chromes by name, so
 	// Coach offers a taf there only when one is paired, and says how to pair

@@ -96,6 +96,9 @@ type KIFF struct {
 	SwitchReads  int
 	// SwitchesSlow holds each switches answer this long.
 	SwitchesSlow time.Duration
+	// PatchSlow holds each PATCH of a tool this long before it's taken,
+	// outside the lock, so PATCHes sent together overlap as at KIFF.
+	PatchSlow time.Duration
 
 	mu      sync.Mutex
 	halts   map[string]halt       // tenant/agent ("" the account) → its halt
@@ -626,6 +629,16 @@ func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 	if dec.Decode(&u) != nil || u.VendorPins == nil {
 		writeJSON(w, 400, map[string]string{"error": "app, destructive_hint and vendor_pins, nothing else"})
 		return
+	}
+	k.mu.Lock()
+	slow := k.PatchSlow
+	k.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-r.Context().Done():
+			return
+		}
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
