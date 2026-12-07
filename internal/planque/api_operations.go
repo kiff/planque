@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/kiff/planque/internal/connector/evalconnect"
 	"github.com/kiff/planque/internal/openapi"
 	"github.com/kiff/planque/internal/rest"
 	"github.com/kiff/planque/internal/store"
@@ -19,6 +20,20 @@ import (
 
 // apiReadsADay is the most API descriptions an account reads a day.
 const apiReadsADay = 100
+
+// evalAPIReadsADay is the day's reads for an account the Eval runs on, one of
+// the Eval connector's named tenants (PLANQUE_EVAL_CONNECTOR_TENANTS): a whole
+// Eval sets up many tafs on one account, each reading its vendor's
+// description, and a run stopped at 100 judges nothing. Still a cap.
+const evalAPIReadsADay = 1000
+
+// apiReadsFor is tenant's day of description reads.
+func (s *Server) apiReadsFor(tenant string) int {
+	if tenant != "" && s.GatedConnectors[evalconnect.ProviderID][tenant] {
+		return evalAPIReadsADay
+	}
+	return apiReadsADay
+}
 
 // CodeAPIReadsCapped is the code on the 429 past the day's reads.
 const CodeAPIReadsCapped = "api_reads_capped"
@@ -39,7 +54,7 @@ func (s *Server) countAPIRead(ctx context.Context, tenant string) error {
 		if ok && json.Unmarshal(it.Doc, &a) != nil {
 			a = allowance{}
 		}
-		if a.Count >= apiReadsADay {
+		if a.Count >= s.apiReadsFor(tenant) {
 			return errAPIReads
 		}
 		a.Count++
@@ -98,7 +113,7 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	if err := s.countAPIRead(r.Context(), tenant); err != nil {
 		if errors.Is(err, errAPIReads) {
 			// The code is what a caller acts on (a test suite stops at once instead of retrying); the words stay for people.
-			s.fail(w, r, apiCoded{apiError{http.StatusTooManyRequests, "This account has read " + strconv.Itoa(apiReadsADay) + " API descriptions today. Try again tomorrow."}, CodeAPIReadsCapped, ""})
+			s.fail(w, r, apiCoded{apiError{http.StatusTooManyRequests, "This account has read " + strconv.Itoa(s.apiReadsFor(tenant)) + " API descriptions today. Try again tomorrow."}, CodeAPIReadsCapped, ""})
 			return
 		}
 		s.fail(w, r, err)
