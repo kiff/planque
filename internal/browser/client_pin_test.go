@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeTask is one worker task: it takes a session unless busy, and records
@@ -150,5 +152,69 @@ func TestAStartWithEveryTaskBusyIsRefused(t *testing.T) {
 	}
 	if len(a.got()) != 1 || len(b.got()) != 1 {
 		t.Fatalf("each task asked once: %v %v", a.got(), b.got())
+	}
+}
+
+// Sent is each host the session arrived on, at the time before the call
+// that loaded its first page there: an open, and a step that moved to
+// another host. A read, a look or a step that stays on the host notes
+// nothing, and a host's first arrival stays its time.
+func TestSentNamesEachHostsFirstLoadOnly(t *testing.T) {
+	page := "https://shop.example/cart"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			URL  string `json:"url"`
+			Step Step   `json:"step"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch {
+		case r.URL.Path == "/sessions":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"session":"s1"}`))
+			return
+		case strings.HasSuffix(r.URL.Path, "/open"):
+			page = in.URL
+		case strings.HasSuffix(r.URL.Path, "/step") && in.Step.Click == "away":
+			page = "https://pay.example/"
+		case strings.HasSuffix(r.URL.Path, "/step") && in.Step.Click == "back":
+			page = "https://shop.example/done"
+		case strings.HasSuffix(r.URL.Path, "/page"):
+			// A page script moved the tab to another host between calls.
+			page = "https://elsewhere.example/"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"page": map[string]string{"url": page}, "answer": map[string]string{"url": page}})
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Key: "k"}
+	ctx := context.Background()
+	sess, err := c.Start(ctx, Start{Grant: "g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().UnixMilli()
+	if _, err := sess.Open(ctx, "https://shop.example/cart"); err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now().UnixMilli()
+	time.Sleep(5 * time.Millisecond)
+	_, _ = sess.(TreeReader).ReadPage(ctx, TreeRequest{})
+	_, _ = sess.Do(ctx, Step{Click: "stay"})
+	sent := sess.(Paced).Sent()
+	if at := sent["shop.example"]; at < before || at > after || len(sent) != 1 {
+		t.Fatalf("after an open, a read and a step on the host: %v (open between %d and %d)", sent, before, after)
+	}
+	stepAt := time.Now().UnixMilli()
+	_, _ = sess.Do(ctx, Step{Click: "away"})
+	if at := sess.(Paced).Sent()["pay.example"]; at < stepAt {
+		t.Fatalf("a step to another host isn't noted from before it: %v", sess.(Paced).Sent())
+	}
+	_, _ = sess.Do(ctx, Step{Click: "back"})
+	if at := sess.(Paced).Sent()["shop.example"]; at > after {
+		t.Fatalf("a host's later arrival moved its first: %v", sess.(Paced).Sent())
+	}
+	_, _ = sess.(Looker).Look(ctx)
+	_, _ = sess.Do(ctx, Step{Click: "stay"})
+	if _, ok := sess.(Paced).Sent()["elsewhere.example"]; ok {
+		t.Fatalf("a host a page script moved to, between calls, is noted: %v", sess.(Paced).Sent())
 	}
 }

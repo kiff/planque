@@ -30,7 +30,8 @@ import (
 //     call to the worker, writes it.
 //   - planque checks that pace against its own record of the hosts it sent
 //     the session to (browser.Paced.Sent): a host the pace leaves out, or
-//     names at a time before planque's own last call there, counts as
+//     names at a time before planque's call that first loaded a page
+//     there, counts as
 //     lost, and the next session waits the longest spacing there.
 //   - A session that never handed its pace back (a task that ended, a close
 //     that failed, a planque that stopped) leaves the lease's record taken:
@@ -197,7 +198,8 @@ func (s *Server) keepPace(ctx context.Context, gl *globalLease, pace browser.Pac
 // is a real one (at most browser.PaceHosts hosts, each named at most
 // browser.PaceHostMax long, none past the longest spacing from now). A
 // host planque sent the session to that the worker's pace leaves out, or
-// names at a time before planque's own last call there, is lost: its last
+// names at a time before planque's call that first loaded a page there
+// (browser.Paced.Sent), is lost: its last
 // page is taken as now plus the longest spacing. It answers those hosts.
 func checkedPace(started, worker, sent browser.Pace, now time.Time) (browser.Pace, []string) {
 	out := browser.Pace{}

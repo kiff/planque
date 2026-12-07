@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -311,5 +315,118 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
 	if got := paceRecord(t, s).Pace["mail.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
 		t.Fatalf("a check's own page left out of its pace wasn't counted lost: %d", got)
+	}
+}
+
+// readWorker is a worker task over HTTP that spaces only page loads, as the
+// real one does: an open, and a step that moves to another host. Reads,
+// view acts and steps that stay on the host move no host's last page.
+type readWorker struct {
+	mu   sync.Mutex
+	at   browser.Pace
+	page string
+}
+
+func (w *readWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	rw.Header().Set("Content-Type", "application/json")
+	load := func(u string) {
+		if w.at == nil {
+			w.at = browser.Pace{}
+		}
+		w.at[browser.PaceKey(u)] = time.Now().UnixMilli()
+		w.page = u
+	}
+	var in struct {
+		URL  string `json:"url"`
+		Step struct {
+			Click string `json:"click"`
+		} `json:"step"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	switch {
+	case r.URL.Path == "/contract":
+		_ = json.NewEncoder(rw).Encode(map[string]int{"contract": browser.PaceContract})
+	case r.URL.Path == "/sessions":
+		rw.WriteHeader(http.StatusCreated)
+		_, _ = rw.Write([]byte(`{"session":"s1"}`))
+	case strings.HasSuffix(r.URL.Path, "/open"):
+		load(in.URL)
+		_ = json.NewEncoder(rw).Encode(map[string]any{"page": map[string]string{"url": w.page}})
+	case strings.HasSuffix(r.URL.Path, "/step"):
+		if in.Step.Click == "pay-link" {
+			// A link to another host: a page load.
+			load("https://pay.example/")
+		} else if strings.HasSuffix(w.page, "/cart") {
+			// A page script's move within the host: no load to space.
+			w.page = strings.TrimSuffix(w.page, "/cart") + "/checkout"
+		}
+		_ = json.NewEncoder(rw).Encode(map[string]any{"page": map[string]string{"url": w.page}})
+	case strings.HasSuffix(r.URL.Path, "/tree"), strings.HasSuffix(r.URL.Path, "/view"):
+		_ = json.NewEncoder(rw).Encode(map[string]any{"answer": map[string]string{"url": w.page}})
+	case strings.HasSuffix(r.URL.Path, "/page"):
+		_ = json.NewEncoder(rw).Encode(map[string]any{"page": map[string]string{"url": w.page}})
+	case r.Method == http.MethodDelete:
+		_ = json.NewEncoder(rw).Encode(map[string]any{"state": map[string]any{}, "pace": w.at})
+	default:
+		_, _ = rw.Write([]byte(`{}`))
+	}
+}
+
+// A session that opens a page, reads it, acts on it and moves within the
+// host loses nothing: the worker's pace names each host it loaded no
+// earlier than planque's own record, so the next session isn't held. A step
+// to another host is a load the record names, and the worker's pace has it.
+func TestASessionThatReadsAndActsLosesNothing(t *testing.T) {
+	ctx := context.Background()
+	w := &readWorker{}
+	srv := httptest.NewServer(w)
+	defer srv.Close()
+	c := &browser.Client{URL: srv.URL, Key: "k"}
+	now := time.Now()
+	s := warmServer(c, &now)
+	l, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.startHosted(ctx, c, l, browser.Start{Grant: "g_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Open(ctx, "https://shop.example/cart"); err != nil {
+		t.Fatal(err)
+	}
+	opened := w.at["shop.example"]
+	time.Sleep(5 * time.Millisecond)
+	if _, err := sess.(browser.TreeReader).ReadPage(ctx, browser.TreeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.(browser.Looker).Look(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Do(ctx, browser.Step{Click: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Do(ctx, browser.Step{Click: "pay-link"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.closeHosted(ctx, sess, l, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.dropBrowserLease(ctx, l)
+	rec := paceRecord(t, s)
+	if rec.Pace["shop.example"] != opened {
+		t.Fatalf("a host read and acted on was handed on as lost: %d, opened at %d", rec.Pace["shop.example"], opened)
+	}
+	if rec.Pace["pay.example"] != w.at["pay.example"] || rec.Pace["pay.example"] == 0 {
+		t.Fatalf("the host a step moved to: %v", rec.Pace)
+	}
+	if rec.Taken || rec.Lost != 0 {
+		t.Fatalf("the record after a session that lost nothing: %+v", rec)
+	}
+	// The next session isn't held.
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+		t.Fatalf("the next session after one that lost nothing: %v", err)
 	}
 }

@@ -392,7 +392,13 @@ AGENT_ORIGIN="" AGENT_ARN=""
 agent() {
   local now; now=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json 2>/dev/null || echo '{}')
   AGENT_ORIGIN=${PLANQUE_AGENT_ORIGIN:-$(printf %s "$now" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("Environment") or {}).get("Variables",{}).get("PLANQUE_AGENT_ORIGIN",""))')}
-  if [[ -z "$AGENT_ORIGIN" ]]; then have "no agent identity (PLANQUE_AGENT_ORIGIN unset): requests go unsigned"; return 0; fi
+  if [[ -z "$AGENT_ORIGIN" ]]; then
+    # Without the agent, the worker reads no robots.txt and keeps no pace:
+    # planque would count every host a session opened as lost, so a second
+    # task would only wait.
+    [[ "$TASKS" != 2 ]] || { echo "BROWSER_TASKS=2 needs the agent's identity (PLANQUE_AGENT_ORIGIN): without it the worker keeps no site's spacing to hand on" >&2; exit 2; }
+    have "no agent identity (PLANQUE_AGENT_ORIGIN unset): requests go unsigned"; return 0
+  fi
   [[ "$AGENT_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || { echo "PLANQUE_AGENT_ORIGIN is an https origin, such as https://agent.example" >&2; exit 2; }
   AGENT_ARN=$(aws secretsmanager describe-secret --secret-id "$NAME/agent-keys" --query ARN 2>/dev/null || true)
   if [[ -n "$AGENT_ARN" && "$AGENT_ARN" != None ]]; then have "the agent's key, in Secrets Manager ($NAME/agent-keys)"

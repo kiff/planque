@@ -343,9 +343,8 @@ func (r *remote) Look(ctx context.Context) (Page, error) {
 	var out struct {
 		Page Page `json:"page"`
 	}
-	t := time.Now()
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/page", nil, &out)
-	r.sent.note(out.Page.URL, t)
+	r.sent.saw(out.Page.URL)
 	return Mask(out.Page, 0), err
 }
 
@@ -421,9 +420,11 @@ func (r *remote) Open(ctx context.Context, url string) (Page, error) {
 	t := time.Now()
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/open", map[string]string{"url": url}, &out)
 	if err == nil {
-		r.sent.note(url, t)
-		r.sent.note(out.Page.URL, t)
+		// An open always loads a page: the worker spaces it after t.
+		r.sent.arrived(url, t)
+		r.sent.arrived(out.Page.URL, t)
 	}
+	r.sent.saw(out.Page.URL)
 	return out.Page, err
 }
 
@@ -431,9 +432,15 @@ func (r *remote) Do(ctx context.Context, step Step) (Page, error) {
 	var out struct {
 		Page Page `json:"page"`
 	}
-	t := time.Now()
+	t, before := time.Now(), r.sent.last()
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", map[string]any{"step": step}, &out)
-	r.sent.note(out.Page.URL, t)
+	if err == nil && PaceKey(out.Page.URL) != before {
+		// The step took the page to another host: a page load the worker
+		// spaced after t. A step that stays on the host (a click, a form, a
+		// page script's own move) isn't noted: the host's first arrival is.
+		r.sent.arrived(out.Page.URL, t)
+	}
+	r.sent.saw(out.Page.URL)
 	return out.Page, err
 }
 
@@ -442,9 +449,8 @@ func (r *remote) ReadPage(ctx context.Context, in TreeRequest) (json.RawMessage,
 	var out struct {
 		Answer json.RawMessage `json:"answer"`
 	}
-	t := time.Now()
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/tree", in, &out)
-	r.sent.noteRaw(out.Answer, t)
+	r.sent.sawRaw(out.Answer)
 	return out.Answer, err
 }
 
@@ -453,9 +459,8 @@ func (r *remote) View(ctx context.Context, in ViewRequest) (json.RawMessage, err
 	var out struct {
 		Answer json.RawMessage `json:"answer"`
 	}
-	t := time.Now()
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/view", in, &out)
-	r.sent.noteRaw(out.Answer, t)
+	r.sent.sawRaw(out.Answer)
 	return out.Answer, err
 }
 

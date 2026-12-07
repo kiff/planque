@@ -39,22 +39,26 @@ func PaceKey(u string) string {
 type Paced interface {
 	// ClosePace is Close, with the worker's pace after the session.
 	ClosePace(ctx context.Context) ([]byte, Pace, error)
-	// Sent is each host this session opened a page on, as planque saw it:
-	// the URL an open asked for and the page each answer names, with the
-	// time before the call was sent. A page the worker never opened (an
-	// open refused, a step that failed) isn't one: no page there means no
-	// spacing to keep.
+	// Sent is each host this session arrived on, as planque saw it, with
+	// the time before the call that loaded its first page there: an open's
+	// URL and the page it answers, and the page of a step that took the
+	// session to another host. The worker spaces each of those loads after
+	// that time, so its pace names the host no earlier. A read, a view act
+	// or a step that stays on the host isn't noted: a page script can move
+	// within a host without a load the worker spaces. A page the worker
+	// never loaded (an open or a step that failed) isn't one either.
 	Sent() Pace
 }
 
-// sentHosts records Sent.
+// sentHosts records Sent, and the host of the last page any answer named.
 type sentHosts struct {
-	mu sync.Mutex
-	at Pace
+	mu   sync.Mutex
+	at   Pace
+	host string
 }
 
-// note records u's host, at t, if later than the host's last.
-func (s *sentHosts) note(u string, t time.Time) {
+// arrived records u's host at t, unless the session arrived there before.
+func (s *sentHosts) arrived(u string, t time.Time) {
 	k := PaceKey(u)
 	if k == "" {
 		return
@@ -64,14 +68,24 @@ func (s *sentHosts) note(u string, t time.Time) {
 	if s.at == nil {
 		s.at = Pace{}
 	}
-	if ms := t.UnixMilli(); ms > s.at[k] {
-		s.at[k] = ms
+	if _, ok := s.at[k]; !ok {
+		s.at[k] = t.UnixMilli()
 	}
 }
 
-// noteRaw records the page URL a raw answer names (a tree read's or a view
-// act's: {url} or {page: {url}}).
-func (s *sentHosts) noteRaw(raw json.RawMessage, t time.Time) {
+// saw records the page an answer named, as the one the session is on.
+func (s *sentHosts) saw(u string) {
+	if u == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.host = PaceKey(u)
+}
+
+// sawRaw records the page a raw answer names (a tree read's or a view
+// act's), as saw.
+func (s *sentHosts) sawRaw(raw json.RawMessage) {
 	var a struct {
 		URL  string `json:"url"`
 		Page struct {
@@ -79,9 +93,16 @@ func (s *sentHosts) noteRaw(raw json.RawMessage, t time.Time) {
 		} `json:"page"`
 	}
 	if json.Unmarshal(raw, &a) == nil {
-		s.note(a.URL, t)
-		s.note(a.Page.URL, t)
+		s.saw(a.URL)
+		s.saw(a.Page.URL)
 	}
+}
+
+// last is the host of the last page an answer named.
+func (s *sentHosts) last() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.host
 }
 
 func (s *sentHosts) copy() Pace {
