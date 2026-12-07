@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -20,6 +22,10 @@ type Client struct {
 	URL string
 	// Key is the shared key the worker checks (its SHA-256 is configured there).
 	Key string
+	// Lookup resolves the worker's name to its tasks' addresses (the
+	// name's A records); nil, the system's resolver. A URL that names an
+	// address is that one task.
+	Lookup func(ctx context.Context, host string) ([]string, error)
 	// HTTP reaches the worker: a private address, so not planque's egress
 	// client. Nil, a default with a timeout.
 	HTTP *http.Client
@@ -36,6 +42,89 @@ func (c *Client) http() *http.Client {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	return c.doAt(ctx, strings.TrimRight(c.URL, "/"), method, path, in, out)
+}
+
+// workerError is the worker's answer to a request it didn't serve.
+type workerError struct {
+	status int
+	msg    string
+}
+
+func (e *workerError) Error() string { return e.msg }
+
+// unavailable says the task didn't take the request: it's busy with its one
+// session, or it couldn't start one. Another task may.
+func unavailable(err error) bool {
+	var we *workerError
+	return errors.As(err, &we) && we.status == http.StatusServiceUnavailable
+}
+
+// tasks are the worker's tasks, each as a base URL, in the order the name
+// gave them: one when the URL names an address.
+func (c *Client) tasks(ctx context.Context) ([]string, error) {
+	base := strings.TrimRight(c.URL, "/")
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return nil, errors.New("the browser worker's URL isn't one")
+	}
+	host := u.Hostname()
+	if net.ParseIP(host) != nil {
+		return []string{base}, nil
+	}
+	lookup := c.Lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupHost
+	}
+	addrs, err := lookup(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("the browser worker couldn't be reached: %w", err)
+	}
+	var out []string
+	for _, a := range addrs {
+		if net.ParseIP(a) == nil {
+			continue
+		}
+		t := *u
+		t.Host = hostPort(a, u.Port())
+		out = append(out, t.String())
+	}
+	if len(out) == 0 {
+		return nil, errors.New("the browser worker couldn't be reached: its name has no address")
+	}
+	return out, nil
+}
+
+func hostPort(addr, port string) string {
+	if port != "" {
+		return net.JoinHostPort(addr, port)
+	}
+	if strings.Contains(addr, ":") {
+		return "[" + addr + "]"
+	}
+	return addr
+}
+
+// onFreeTask sends a request that takes a task (a session's start, a health
+// check) to each of the worker's tasks in turn until one takes it: a task
+// busy with its one session answers 503, and another may be free. It
+// answers the base of the task that took it.
+func (c *Client) onFreeTask(ctx context.Context, send func(base string) error) (string, error) {
+	bases, err := c.tasks(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, b := range bases {
+		if err = send(b); err == nil {
+			return b, nil
+		} else if !unavailable(err) {
+			return "", err
+		}
+	}
+	return "", err
+}
+
+func (c *Client) doAt(ctx context.Context, base, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -44,7 +133,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
 	if err != nil {
 		return err
 	}
@@ -73,7 +162,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("the browser worker answered %d", res.StatusCode)
 		}
-		return errors.New(e.Error)
+		return &workerError{status: res.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		return json.Unmarshal(raw, out)
@@ -101,6 +190,11 @@ const TreeContract = 4
 // page (/sessions/{id}/picture, look.go). planque offers browse_look only on
 // a worker that reports it.
 const PictureContract = 5
+
+// PaceContract is the worker contract that takes a session's pace at its
+// start (Start.Pace, HealthCheck.Pace) and gives it back at its close: the
+// warm browser hands a site's spacing from one task to the next with it.
+const PaceContract = 6
 
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
@@ -162,40 +256,95 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)
 	}
-	if err := c.do(ctx, http.MethodPost, "/sessions", in, &out); err != nil {
+	// The pace only when there is one: a worker older than it refuses the
+	// field, and planque hands one only with its warm browser on.
+	if len(start.Pace) > 0 {
+		in["pace"] = start.Pace
+	}
+	base, err := c.onFreeTask(ctx, func(base string) error {
+		return c.doAt(ctx, base, http.MethodPost, "/sessions", in, &out)
+	})
+	if err != nil {
 		return nil, err
 	}
-	if out.Session == "" {
+	if out.Session == "" || strings.Contains(out.Session, "/") {
 		return nil, errors.New("the browser worker gave no session")
 	}
-	return &remote{c: c, id: out.Session}, nil
+	return c.remoteAt(base, out.Session), nil
 }
 
+// remote is a session at the worker task that started it: every call goes
+// to that task (base), never to the worker's name, which may answer
+// another task's address.
 type remote struct {
-	c  *Client
-	id string
+	c    *Client
+	id   string
+	base string
+	// addr is the task's address and port, when the worker's name was
+	// resolved to reach it: part of ID, so a Resume reaches the same task.
+	addr string
+	sent sentHosts
 }
 
-func (r *remote) ID() string { return r.id }
+func (c *Client) remoteAt(base, id string) *remote {
+	r := &remote{c: c, id: id, base: base}
+	if u, err := url.Parse(base); err == nil && u.Host != "" && base != strings.TrimRight(c.URL, "/") {
+		r.addr = u.Host
+	}
+	return r
+}
+
+// ID is the worker's session id, after the task's address when the
+// worker's name was resolved to reach it: "10.0.1.5:8787/<id>".
+func (r *remote) ID() string {
+	if r.addr != "" {
+		return r.addr + "/" + r.id
+	}
+	return r.id
+}
+
+func (r *remote) do(ctx context.Context, method, path string, in, out any) error {
+	return r.c.doAt(ctx, r.base, method, path, in, out)
+}
 
 // Resume is the session the worker holds under id, for the sign-in view's
-// next frame or input from another planque request.
-func (c *Client) Resume(_ context.Context, id string) (Session, error) {
+// next frame or input from another planque request: at the task that
+// started it, which must still be one the worker's name answers.
+func (c *Client) Resume(ctx context.Context, id string) (Session, error) {
 	if id == "" {
 		return nil, errors.New("no session")
 	}
-	return &remote{c: c, id: id}, nil
+	addr, sid, pinned := strings.Cut(id, "/")
+	if !pinned {
+		return &remote{c: c, id: id, base: strings.TrimRight(c.URL, "/")}, nil
+	}
+	if sid == "" || strings.Contains(sid, "/") {
+		return nil, errors.New("no session")
+	}
+	bases, err := c.tasks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bases {
+		if u, err := url.Parse(b); err == nil && u.Host == addr {
+			return c.remoteAt(b, sid), nil
+		}
+	}
+	return nil, errors.New("the browser worker's task that held this session is gone")
 }
 
+func (r *remote) Sent() Pace { return r.sent.copy() }
+
 func (r *remote) Input(ctx context.Context, in Input) error {
-	return r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/input", map[string]any{"input": in}, nil)
+	return r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/input", map[string]any{"input": in}, nil)
 }
 
 func (r *remote) Look(ctx context.Context) (Page, error) {
 	var out struct {
 		Page Page `json:"page"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/page", nil, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/page", nil, &out)
+	r.sent.saw(out.Page.URL)
 	return Mask(out.Page, 0), err
 }
 
@@ -203,7 +352,7 @@ func (r *remote) Downloads(ctx context.Context) ([]Download, error) {
 	var out struct {
 		Downloads []Download `json:"downloads"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/downloads", nil, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/downloads", nil, &out)
 	return out.Downloads, err
 }
 
@@ -214,7 +363,7 @@ func (r *remote) Covered(ctx context.Context, ref string, maxBytes int) ([]byte,
 		JPEG []byte `json:"jpeg"`
 		Why  string `json:"why"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/picture", map[string]any{"ref": ref, "max_bytes": maxBytes}, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/picture", map[string]any{"ref": ref, "max_bytes": maxBytes}, &out)
 	switch {
 	case err != nil && err.Error() == ErrRefUnknown.Error():
 		return nil, "", ErrRefUnknown
@@ -237,7 +386,7 @@ func (r *remote) LastCovered(ctx context.Context) (Held, bool, error) {
 	var out struct {
 		Held *Held `json:"held"`
 	}
-	if err := r.c.do(ctx, http.MethodGet, "/sessions/"+r.id+"/picture/last", nil, &out); err != nil {
+	if err := r.do(ctx, http.MethodGet, "/sessions/"+r.id+"/picture/last", nil, &out); err != nil {
 		return Held{}, false, err
 	}
 	if out.Held == nil {
@@ -260,7 +409,7 @@ func (r *remote) Frame(ctx context.Context) ([]byte, error) {
 	var out struct {
 		JPEG []byte `json:"jpeg"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/frame", nil, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/frame", nil, &out)
 	return out.JPEG, err
 }
 
@@ -268,7 +417,14 @@ func (r *remote) Open(ctx context.Context, url string) (Page, error) {
 	var out struct {
 		Page Page `json:"page"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/open", map[string]string{"url": url}, &out)
+	t := time.Now()
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/open", map[string]string{"url": url}, &out)
+	if err == nil {
+		// An open always loads a page: the worker spaces it after t.
+		r.sent.arrived(url, t)
+		r.sent.arrived(out.Page.URL, t)
+	}
+	r.sent.saw(out.Page.URL)
 	return out.Page, err
 }
 
@@ -276,7 +432,15 @@ func (r *remote) Do(ctx context.Context, step Step) (Page, error) {
 	var out struct {
 		Page Page `json:"page"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", map[string]any{"step": step}, &out)
+	t, before := time.Now(), r.sent.last()
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", map[string]any{"step": step}, &out)
+	if err == nil && PaceKey(out.Page.URL) != before {
+		// The step took the page to another host: a page load the worker
+		// spaced after t. A step that stays on the host (a click, a form, a
+		// page script's own move) isn't noted: the host's first arrival is.
+		r.sent.arrived(out.Page.URL, t)
+	}
+	r.sent.saw(out.Page.URL)
 	return out.Page, err
 }
 
@@ -285,7 +449,8 @@ func (r *remote) ReadPage(ctx context.Context, in TreeRequest) (json.RawMessage,
 	var out struct {
 		Answer json.RawMessage `json:"answer"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/tree", in, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/tree", in, &out)
+	r.sent.sawRaw(out.Answer)
 	return out.Answer, err
 }
 
@@ -294,7 +459,8 @@ func (r *remote) View(ctx context.Context, in ViewRequest) (json.RawMessage, err
 	var out struct {
 		Answer json.RawMessage `json:"answer"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/view", in, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/view", in, &out)
+	r.sent.sawRaw(out.Answer)
 	return out.Answer, err
 }
 
@@ -302,22 +468,32 @@ func (r *remote) Screenshot(ctx context.Context) ([]byte, error) {
 	var out struct {
 		PNG []byte `json:"png"`
 	}
-	err := r.c.do(ctx, http.MethodPost, "/sessions/"+r.id+"/screenshot", nil, &out)
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/screenshot", nil, &out)
 	return out.PNG, err
 }
 
 func (r *remote) Close(ctx context.Context) ([]byte, error) {
-	var out struct {
-		State json.RawMessage `json:"state"`
-	}
-	err := r.c.do(ctx, http.MethodDelete, "/sessions/"+r.id, nil, &out)
-	return out.State, err
+	st, _, err := r.ClosePace(ctx)
+	return st, err
 }
 
-// Health runs one sign-in health check at the worker (POST /health).
+func (r *remote) ClosePace(ctx context.Context) ([]byte, Pace, error) {
+	var out struct {
+		State json.RawMessage `json:"state"`
+		Pace  Pace            `json:"pace"`
+	}
+	err := r.do(ctx, http.MethodDelete, "/sessions/"+r.id, nil, &out)
+	return out.State, out.Pace, err
+}
+
+// Health runs one sign-in health check at the worker (POST /health), on
+// a task free to take it.
 func (c *Client) Health(ctx context.Context, check HealthCheck) (HealthResult, error) {
 	var out HealthResult
-	err := c.do(ctx, "POST", "/health", check, &out)
+	_, err := c.onFreeTask(ctx, func(base string) error {
+		out = HealthResult{}
+		return c.doAt(ctx, base, "POST", "/health", check, &out)
+	})
 	return out, err
 }
 

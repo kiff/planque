@@ -154,6 +154,9 @@ func (l *Local) forget(id string) {
 // Start begins a session: a proxy bound to the sites, a fresh browser
 // behind it, downloads denied, and the kept cookies restored.
 func (l *Local) Start(ctx context.Context, start browser.Start) (browser.Session, error) {
+	if err := l.seedPace(ctx, start.Pace); err != nil {
+		return nil, err
+	}
 	return l.start(ctx, start, false)
 }
 

@@ -43,6 +43,9 @@ const healthTimeout = 20 * time.Second
 func (l *Local) Health(ctx context.Context, check browser.HealthCheck) (browser.HealthResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()
+	if err := l.seedPace(ctx, check.Pace); err != nil {
+		return browser.HealthResult{}, err
+	}
 	s, err := l.start(ctx, browser.Start{Grant: check.Grant, State: check.State, Sites: []string{check.Site}}, true)
 	if err != nil {
 		return browser.HealthResult{}, err
@@ -74,6 +77,7 @@ func (l *Local) Health(ctx context.Context, check browser.HealthCheck) (browser.
 			res.State = st
 		}
 	}
+	res.Pace = l.PaceNow()
 	res.Blocked = int(s.blocked.Load())
 	if res.Blocked > 0 {
 		s.log().Info("health check failed requests that would write", slog.String("grant", check.Grant), slog.Int("blocked", res.Blocked))
