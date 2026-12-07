@@ -38,9 +38,19 @@ RUN apt-get update \
  && chromium-headless-shell --version \
  && useradd --create-home --uid 10001 worker
 COPY --from=build /out/browserworker /usr/local/bin/browserworker
+# /tmp is the task's own volume, over a read-only root: declared here, so the
+# volume takes this directory's mode (1777) and the worker can write to it.
+VOLUME ["/tmp"]
 USER worker
 ENV PLANQUE_CHROME=/usr/bin/chromium-headless-shell \
+    PLANQUE_WORKER_INIT=/usr/bin/tini \
     PLANQUE_WORKER_LISTEN=:8787 \
     HOME=/home/worker
 EXPOSE 8787
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/browserworker"]
+# The worker is the entrypoint, not tini: started first, it takes the agent's
+# seeds out of the environment, then becomes tini (PLANQUE_WORKER_INIT), which
+# starts it again as its child. A first process keeps the environment it was
+# started with in /proc/1/environ, readable by Chromium's user, so tini must
+# never be started with the seeds. deploy/browserworker/environ-check.sh reads
+# every process's environment in the running image.
+ENTRYPOINT ["/usr/local/bin/browserworker"]
