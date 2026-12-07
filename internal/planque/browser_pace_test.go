@@ -267,3 +267,49 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 		t.Fatalf("a drop wrote the pace: %v", got)
 	}
 }
+
+// pacedChecker is a worker that runs health checks with a pace.
+type pacedChecker struct {
+	pacedWorker
+	got browser.Pace
+	res browser.Pace
+}
+
+func (c *pacedChecker) Health(_ context.Context, chk browser.HealthCheck) (browser.HealthResult, error) {
+	c.got = chk.Pace
+	return browser.HealthResult{Verdict: browser.HealthUnknown, Pace: c.res}, nil
+}
+
+// A sign-in health check opens a page in a task as a session does: it takes
+// the warm browser's lease, starts with the pace, and hands its own on,
+// checked against the one page it opened.
+func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	last := time.Now().Add(-time.Second).UnixMilli()
+	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}}}
+	s := warmServer(c, &now)
+	a, _, _ := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	sess, _ := s.startHosted(ctx, c, a, browser.Start{Grant: "g_a"})
+	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.dropBrowserLease(ctx, a)
+
+	g := &Grant{ID: "g_b", Tenant: "t_b"}
+	c.res = browser.Pace{"shop.example": last, "mail.example": time.Now().UnixMilli()}
+	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
+	if c.got["shop.example"] != last {
+		t.Fatalf("the check started with %v, not the last session's pace", c.got)
+	}
+	rec := paceRecord(t, s)
+	if rec.Taken || rec.Lost != 0 || rec.Pace["mail.example"] != c.res["mail.example"] {
+		t.Fatalf("the record after a check: %+v", rec)
+	}
+	// A check whose pace leaves out the page it opened: that host is lost.
+	c.res = browser.Pace{"shop.example": last}
+	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
+	if got := paceRecord(t, s).Pace["mail.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
+		t.Fatalf("a check's own page left out of its pace wasn't counted lost: %d", got)
+	}
+}

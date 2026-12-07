@@ -82,6 +82,14 @@ func TestAHandedPaceIsCheckedBeforeItsTaken(t *testing.T) {
 	if _, ok := got["old.example"]; ok {
 		t.Errorf("a time past any spacing was taken: %v", got)
 	}
+	// Nor is it kept in memory: a handed pace can't grow the worker's.
+	l.paceMu.Lock()
+	_, oldKept := l.pace["old.example"]
+	_, longKept := l.pace[strings.Repeat("h", browser.PaceHostMax+1)]
+	l.paceMu.Unlock()
+	if oldKept || longKept {
+		t.Errorf("a host left out was kept in the worker's memory: old %v, long name %v", oldKept, longKept)
+	}
 	if a := time.UnixMilli(got["ahead.example"]); a.After(time.Now().Add(paceAhead)) || a.Before(now.Add(paceAhead-time.Second)) {
 		t.Errorf("a time an hour ahead: %v", a)
 	}
