@@ -25,7 +25,9 @@ const (
 // when the seeds are in the environment, the worker starts itself again
 // (execve, the same process) with an environment that has no seeds and a
 // pipe that holds them, and reads them from the pipe. They are then in the
-// worker's memory only. Returns the seeds, or "" with none.
+// worker's memory only, and the worker is made non-dumpable before it reads
+// them, so no process of its user can read that memory. Returns the seeds,
+// or "" with none.
 func hideKeys(self string, args, env []string) (string, error) {
 	if fd := os.Getenv(keysFD); fd != "" {
 		n, err := strconv.Atoi(fd)
@@ -34,6 +36,13 @@ func hideKeys(self string, args, env []string) (string, error) {
 		}
 		f := os.NewFile(uintptr(n), "agent-keys")
 		defer f.Close()
+		// Holding the seeds, the worker can't be read by another process of
+		// its user (its memory through /proc/<pid>/mem, process_vm_readv or
+		// ptrace): Chromium runs as the same user. A process Chromium
+		// starts gets its own setting back at its exec.
+		if err := nonDumpable(); err != nil {
+			return "", fmt.Errorf("the worker couldn't keep its memory to itself: %w", err)
+		}
 		b, err := io.ReadAll(io.LimitReader(f, 1<<16))
 		if err != nil {
 			return "", fmt.Errorf("the agent's keys couldn't be read: %w", err)

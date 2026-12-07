@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -99,24 +100,32 @@ func main() {
 	}
 	hs := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	// The one session over, the server stops once its last answer is
-	// written, and the process exits 0: ECS starts a fresh task.
-	srv.Ended = func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(ctx)
+	// written, and the process exits 0: ECS starts a fresh task. main waits
+	// for the shutdown to finish, so the close's own answer is never cut.
+	shutDown := make(chan struct{})
+	var once sync.Once
+	shutdown := func(browsers bool) {
+		once.Do(func() {
+			defer close(shutDown)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if browsers {
+				srv.Shutdown(ctx)
+			}
+			_ = hs.Shutdown(ctx)
+		})
 	}
+	srv.Ended = func() { shutdown(false) }
 	go func() {
 		stop := make(chan os.Signal, 1)
 		signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 		<-stop
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		srv.Shutdown(ctx)
-		_ = hs.Shutdown(ctx)
+		shutdown(true)
 	}()
 	logger.Info("browser worker listening", slog.String("addr", listen))
 	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("serve", logerr.Err(err))
 		os.Exit(1)
 	}
+	<-shutDown
 }

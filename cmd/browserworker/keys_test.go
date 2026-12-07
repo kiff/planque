@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,12 +26,17 @@ func TestHideKeysHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Stdout.WriteString("KEYS=" + keys + "\nENVIRON=" + strings.ReplaceAll(string(raw), "\x00", " ") + "\n")
+	d, err := dumpable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout.WriteString("KEYS=" + keys + "\nDUMPABLE=" + strconv.FormatBool(d) + "\nENVIRON=" + strings.ReplaceAll(string(raw), "\x00", " ") + "\n")
 }
 
 // The worker starts itself again without the seeds in its environment: its
-// /proc environ, which any process of its user can read, holds no seed, and
-// the seeds still reach the worker, whole.
+// /proc environ, which any process of its user can read, holds no seed, the
+// seeds still reach the worker, whole, and the worker holding them is
+// non-dumpable.
 func TestTheAgentsKeysLeaveTheEnvironment(t *testing.T) {
 	if _, err := os.Stat("/proc/self/environ"); err != nil {
 		t.Skip("no /proc here")
@@ -51,6 +58,11 @@ func TestTheAgentsKeysLeaveTheEnvironment(t *testing.T) {
 	}
 	if !strings.Contains(environ, "PLANQUE_AGENT_KEYS_FD=") {
 		t.Errorf("the worker wasn't started again with the pipe: %s", environ)
+	}
+	// Holding the seeds, the worker's memory is its own: no process of its
+	// user (Chromium's) may read it or trace it.
+	if runtime.GOOS == "linux" && !strings.Contains(got, "DUMPABLE=false\n") {
+		t.Errorf("the worker holding the seeds is still dumpable: %s", got)
 	}
 }
 

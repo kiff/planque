@@ -43,6 +43,11 @@
 #     (maximumPercent 100). BROWSER_MAX_SESSIONS is 1, nothing else.
 #   - the task's root filesystem is read-only: only /tmp, a volume of the
 #     task's own that ends with it, is written (the profiles).
+#   - no container health check: ECS would run it as a process of its own,
+#     beside Chromium as the same user and with the task's environment, the
+#     agent's seeds included, readable in its /proc/<pid>/environ. A worker
+#     that fails ends, and ECS replaces a stopped task; planque asks the
+#     worker's /healthz itself.
 #   - the agent's seeds come in as ECS puts a secret, in the environment, and
 #     the worker starts itself again without them at once (they're read from
 #     a pipe), and Chromium is given only a few variables by name: no process
@@ -409,9 +414,6 @@ discovery() {
   fi
 }
 
-# The image has no curl: bash asks /healthz itself.
-HEALTH="exec 3<>/dev/tcp/127.0.0.1/$PORT && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"
-
 worker() {
   if aws iam get-role --role-name "$EXEC_ROLE" --query Role.RoleName >/dev/null 2>&1; then
     have "task execution role (pull the image, write its logs)"
@@ -437,7 +439,7 @@ worker() {
   local td=""
   if step "register the task: arm64, $CPU CPU units, $MEM MB, one session in its life, a read-only root with /tmp its own, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
     td=$(python3 -c 'import json,sys
-img,logs,region,cpu,mem,port,ks,role,fam,health,mx,origin,arn=sys.argv[1:]
+img,logs,region,cpu,mem,port,ks,role,fam,mx,origin,arn=sys.argv[1:]
 env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx},{"name":"PLANQUE_WORKER_ONE_SESSION","value":"1"}]
 secrets=[]
 if origin and arn:
@@ -449,10 +451,9 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   "readonlyRootFilesystem":True,"mountPoints":[{"sourceVolume":"tmp","containerPath":"/tmp","readOnly":False}],
   "portMappings":[{"containerPort":int(port),"protocol":"tcp"}],
   "environment":env,"secrets":secrets,
-  "healthCheck":{"command":["CMD","bash","-c",health],"interval":30,"timeout":5,"retries":3,"startPeriod":20},
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"worker"}}}]}))' \
       "$IMAGE" "$LOGS" "$REGION" "$CPU" "$MEM" "$PORT" "$KEY_SUM" \
-      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$HEALTH" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
+      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
     live "$IMAGE"
   fi

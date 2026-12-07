@@ -38,6 +38,7 @@ aws() {
   case '` + answer + `' in
   missing) echo "An error occurred (ResourceNotFoundException)" >&2; return 254;;
   throttled) echo "An error occurred (TooManyRequestsException)" >&2; return 254;;
+  warned) echo "WARNING: this CLI is old" >&2; echo None;;
   *) echo '` + answer + `';;
   esac;;
  *) echo "unexpected deployment operation: $1 $2" >&2; return 1;;
@@ -57,6 +58,8 @@ echo "RELAY=[$RELAY]"
 		{"off", "", "https://abc123.execute-api.eu-west-1.amazonaws.com/v1", "RELAY=[off]"},
 		{"on", "", "None", "RELAY=[on]"},
 		{"", "shop", "https://abc123.execute-api.eu-west-1.amazonaws.com/v1", "RELAY=[]"},
+		// A warning beside a read that worked is never an endpoint.
+		{"", "", "warned", "RELAY=[]"},
 	} {
 		out, err := run(c.relay, c.fake, c.answer)
 		if err != nil || !strings.Contains(out, c.want) {

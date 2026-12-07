@@ -337,9 +337,6 @@ keypolicy() {
   aws kms put-key-policy --key-id "$id" --policy-name default --policy "$policy"
 }
 
-# stepkey makes the relay's signing key: ECC P-256, sign and verify only. An
-# asymmetric key can't rotate on its own; a new key is a new pairing of trust
-# (the extension reads planque's public half at each welcome).
 # relay_setting is what PLANQUE_CHROME_RELAY means for this run: as given
 # when it's given; unset, "on" when the function's settings name the relay's
 # WebSocket endpoint, else nothing. A function confirmed missing has no relay;
@@ -347,19 +344,27 @@ keypolicy() {
 # would lose the relay's statements.
 relay_setting() {
   if [[ -n "$RELAY" || -n "$FAKE" ]]; then echo "$RELAY"; return; fi
-  local ws
+  local ws errs
+  # Its errors apart from its answer: a warning on a read that worked is
+  # never taken for an endpoint.
+  errs=$(mktemp)
   if ! ws=$(aws lambda get-function-configuration --function-name "$FN" \
-    --query Environment.Variables.PLANQUE_CHROME_WS_ENDPOINT --output text 2>&1); then
-    [[ "$ws" == *ResourceNotFoundException* ]] && return
+    --query Environment.Variables.PLANQUE_CHROME_WS_ENDPOINT --output text 2>"$errs"); then
+    if grep -q ResourceNotFoundException "$errs"; then rm -f "$errs"; return; fi
+    rm -f "$errs"
     echo "whether the function has the Chrome relay couldn't be read; nothing was changed" >&2
     return 1
   fi
+  rm -f "$errs"
   if [[ -n "$ws" && "$ws" != None ]]; then
     echo "the function has the Chrome relay: kept (PLANQUE_CHROME_RELAY=on)" >&2
     echo on
   fi
 }
 
+# stepkey makes the relay's signing key: ECC P-256, sign and verify only. An
+# asymmetric key can't rotate on its own; a new key is a new pairing of trust
+# (the extension reads planque's public half at each welcome).
 stepkey() {
   if ! aws kms describe-key --key-id "$STEP_ALIAS" --query KeyMetadata.KeyId >/dev/null 2>&1; then
     local id; id=$(aws kms create-key --description "planque Chrome step signing" --key-spec ECC_NIST_P256 \
