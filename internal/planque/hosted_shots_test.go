@@ -37,7 +37,7 @@ func hostedPicsEnv(t *testing.T) *browserEnv {
 	return e
 }
 
-// The owner's 7 Dec "B": each step that acts in the hosted browser keeps the
+// The owner's decision: each step that acts in the hosted browser keeps the
 // worker's covered picture of the page it left, sealed for 30 days, read by
 // the owner's device through Chrome's routes, marked hosted. The model's
 // answer carries neither the picture nor a reference to it.

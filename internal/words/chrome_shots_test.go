@@ -28,7 +28,7 @@ func TestEveryLanguageSaysWhetherTheChromeKeepsPictures(t *testing.T) {
 	}
 }
 
-// The hosted browser's pictures sentence is the owner's 7 Dec words, in
+// The hosted browser's pictures sentence is the owner's words, in
 // every language, and says what the Privacy page says: 30 days, KIFF.
 func TestEveryLanguageSaysTheHostedBrowserKeepsPictures(t *testing.T) {
 	for lang, a := range approvals {

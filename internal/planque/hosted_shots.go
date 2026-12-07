@@ -13,7 +13,7 @@ import (
 )
 
 // A taf's acting steps in the hosted browser are kept as pictures too, for
-// the record (the owner's decision, 7 Dec), beside the owner's Chrome's
+// the record (the owner's decision), beside the owner's Chrome's
 // (chrome_screenshot.go) and read through the same routes, marked hosted.
 //
 //   - One per step that acts, of the page as the step left it, and only of a
