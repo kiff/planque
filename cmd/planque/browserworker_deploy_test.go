@@ -193,6 +193,7 @@ func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 	if fn == "" {
 		t.Fatal("function agent missing")
 	}
+	tasks := "1"
 	run := func(origin string, exists bool) (log, out string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -214,12 +215,18 @@ func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 			`REGION=eu-west-1 MODE=up NAME=planque FN=planque`,
 			`aws() ( command aws --region "$REGION" --output text "$@" )`,
 			`say() { echo "$*"; }; have() { echo "exists: $*"; }; step() { echo "$1"; return 0; }`,
-			`AGENT_ORIGIN="" AGENT_ARN=""`,
+			`AGENT_ORIGIN="" AGENT_ARN="" TASKS=${TASKS:-1}`,
 			fn, "agent", `echo "arn=$AGENT_ARN origin=$AGENT_ORIGIN"`,
 		}, "\n")
 		cmd := exec.Command("bash", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_AGENT_ORIGIN="+origin)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_AGENT_ORIGIN="+origin, "TASKS="+tasks)
 		o, err := cmd.CombinedOutput()
+		if tasks == "2" && origin == "" {
+			if err == nil || !strings.Contains(string(o), "BROWSER_TASKS=2 needs the agent's identity") {
+				t.Fatalf("two tasks without the agent's identity weren't refused: %v\n%s", err, o)
+			}
+			return "", string(o)
+		}
 		if err != nil {
 			t.Fatalf("agent failed: %v\n%s", err, o)
 		}
@@ -238,6 +245,11 @@ func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 	if strings.Contains(log, "secretsmanager") || !strings.Contains(out, "arn= origin=") {
 		t.Fatalf("no origin: %s\n%s", log, out)
 	}
+	// Two tasks without the agent: the worker would keep no pace to hand on,
+	// so every host would count lost. Refused before anything is made.
+	tasks = "2"
+	run("", false)
+	tasks = "1"
 	log, out = run("https://agent.example", false)
 	if !strings.Contains(log, "create-secret --name planque/agent-keys --secret-string file:///dev/stdin") || !strings.Contains(out, "arn=arn:aws:secretsmanager") || strings.Contains(log, "get-secret-value") {
 		t.Fatalf("made: %s\n%s", log, out)

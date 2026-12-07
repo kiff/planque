@@ -495,3 +495,40 @@ func TestASignInViewsSiteIsCheckedAtItsClose(t *testing.T) {
 		t.Fatalf("the view's site, left out of the worker's pace, wasn't counted lost: %d", got)
 	}
 }
+
+// The same at the view's Done, through its route: the owner's Done closes
+// the session, and the site the worker's pace leaves out counts lost.
+func TestASignInViewsSiteIsCheckedAtItsDone(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	w := resumingWorker{&pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"other.example": now.UnixMilli()}}}
+	s := warmServer(w, &now)
+	s.BrowserOffer = BrowserOffer{All: true}
+	g := &Grant{ID: "g_a", Tenant: "t_a", Status: StatusConnected}
+	if err := s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.startPace(ctx, lease)
+	const token = "view-token"
+	rec := signInRecord{TokenSHA256: tokenHash(token), Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := putDoc(ctx, s.KV, store.Item{PK: pkSignInToken(tokenHash(token)), SK: "-"}, signInToken{Tenant: g.Tenant, Grant: g.ID, Expires: now.Add(time.Minute)}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/browser/view/"+token+"/done", nil)
+	req.SetPathValue("token", token)
+	rw := httptest.NewRecorder()
+	s.browserViewDone(rw, req)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("done: %d %s", rw.Code, rw.Body)
+	}
+	if got := paceRecord(t, s).Pace["shop.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
+		t.Fatalf("the view's site, left out of the worker's pace, wasn't counted lost at Done: %d", got)
+	}
+}
