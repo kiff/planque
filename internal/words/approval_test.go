@@ -128,3 +128,23 @@ func TestTheConnectCardNamesNoServiceAndSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// TestTheAccessCardNamesNoInternalService: the browser and Telegram lines an
+// owner approves say who runs the browser and where the bot's webhook points
+// as KIFF, the name /privacy gives it, never planque's own name, in every
+// language.
+func TestTheAccessCardNamesNoInternalService(t *testing.T) {
+	if len(approvals) < 40 {
+		t.Fatalf("only %d languages", len(approvals))
+	}
+	for lang, a := range approvals {
+		for name, s := range map[string]string{"AnySiteF": a.AnySiteF, "TheseSitesF": a.TheseSitesF, "TelegramHookF": a.TelegramHookF} {
+			if strings.Contains(strings.ToLower(s), "planque") {
+				t.Errorf("%s %s names planque: %q", lang, name, s)
+			}
+			if !strings.Contains(s, "KIFF") {
+				t.Errorf("%s %s doesn't say KIFF runs it: %q", lang, name, s)
+			}
+		}
+	}
+}

@@ -145,7 +145,7 @@ func TestATelegramBotEndToEnd(t *testing.T) {
 	}
 	id, digest := out["id"].(string), out["digest"].(string)
 	// The owner reads what giving the token does, never planque's placement of it.
-	if txt := out["text"].(string); !strings.Contains(txt, "points the bot's webhook at planque") || strings.Contains(txt, telegramTokenHeader) || strings.Contains(txt, "nothing is changed") {
+	if txt := out["text"].(string); !strings.Contains(txt, "points the bot's webhook at KIFF") || strings.Contains(txt, telegramTokenHeader) || strings.Contains(txt, "nothing is changed") {
 		t.Fatalf("text: %s", txt)
 	}
 

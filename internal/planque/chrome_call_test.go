@@ -603,7 +603,7 @@ func TestAGrantForTheOwnersChromeIsAskedAndApprovedOnItsOwnTerms(t *testing.T) {
 		t.Fatalf("ask: %d %v", st, out)
 	}
 	g, _ := c.s.loadGrant(context.Background(), tenant, out["id"].(string))
-	if strings.Contains(g.Text, "planque runs") || !strings.Contains(g.Text, `your own Chrome "Work Mac"`) || strings.Contains(g.Text, "Not this") {
+	if strings.Contains(g.Text, "KIFF runs") || !strings.Contains(g.Text, `your own Chrome "Work Mac"`) || strings.Contains(g.Text, "Not this") {
 		t.Errorf("words: %s", g.Text)
 	}
 	if slicesHas(g.Tools, browsePay) {

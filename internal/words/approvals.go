@@ -57,8 +57,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nAccess at %s:",
 		ReviewedFromF: "\nThe approved operations are the reviewed definitions from %s.",
 
-		AnySiteF:        "%[1]s may use websites, in a browser planque runs for it alone. Any public site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
-		TheseSitesF:     "%[1]s may use these sites, in a browser planque runs for it alone: %[2]s. No other site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
+		AnySiteF:        "%[1]s may use websites, in a browser KIFF runs for it alone. Any public site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
+		TheseSitesF:     "%[1]s may use these sites, in a browser KIFF runs for it alone: %[2]s. No other site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
 		PageHostsF:      "\nPages on these sites also load files from: %s (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, no form is sent, and nothing is uploaded to them.\n",
 		OpensPages:      "opens pages; it fills in and sends nothing itself",
 		TitleOpen:       "Open a page",
@@ -82,7 +82,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "It takes no screenshots.",
 		ChromeShots:   "For each step that acts, it takes one screenshot of the page just before, with password, card and code fields hidden, and none on a bank, payment or other sensitive site. KIFF keeps it for 30 days under that step in the taf's Activity. To work on a page, the AI may also see a screenshot of it, with the same fields hidden and none on those sites.",
 
-		TelegramHookF: "Giving it points the bot's webhook at planque, replacing any the bot had: messages people send the bot in a private chat, " +
+		TelegramHookF: "Giving it points the bot's webhook at KIFF, replacing any the bot had: messages people send the bot in a private chat, " +
 			"and group messages that mention it, go to %s as they arrive. Other messages are dropped.",
 		TelegramVault: "The token is kept in a sealed vault and is never shown again; the taf never sees it. It's sent only to Telegram.",
 		TelegramConnectF: "Connect a Telegram bot with its token from BotFather, for %s. Telegram checks the token first.\n\n" +
@@ -162,8 +162,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nZugriff bei %s:",
 		ReviewedFromF: "\nDie genehmigten Operationen sind die geprüften Definitionen von %s.",
 
-		AnySiteF:        "%[1]s darf Websites nutzen, in einem Browser, den planque nur für ihn betreibt. Jede öffentliche Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
-		TheseSitesF:     "%[1]s darf diese Seiten nutzen, in einem Browser, den planque nur für ihn betreibt: %[2]s. Keine andere Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
+		AnySiteF:        "%[1]s darf Websites nutzen, in einem Browser, den KIFF nur für ihn betreibt. Jede öffentliche Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
+		TheseSitesF:     "%[1]s darf diese Seiten nutzen, in einem Browser, den KIFF nur für ihn betreibt: %[2]s. Keine andere Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
 		PageHostsF:      "\nSeiten dieser Websites laden auch Dateien von: %s (Bilder, Skripte, Stile, Schriften, Medien und die eigenen Abrufe der Seite). Dort werden nur Dateien abgerufen: Dort wird keine Seite geöffnet, kein Formular gesendet und nichts zu ihnen hochgeladen.\n",
 		OpensPages:      "öffnet Seiten; füllt selbst nichts aus und sendet selbst nichts",
 		TitleOpen:       "Eine Seite öffnen",
@@ -187,7 +187,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Er macht keine Screenshots.",
 		ChromeShots:   "Für jeden Schritt, der etwas tut, macht er kurz davor einen Screenshot der Seite, mit verborgenen Passwort-, Karten- und Codefeldern, und nie auf einer Bank-, Zahlungs- oder anderen sensiblen Seite. KIFF bewahrt ihn 30 Tage unter diesem Schritt in der Aktivität des taf auf. Um auf einer Seite zu arbeiten, kann die KI auch einen Screenshot davon sehen, mit denselben verborgenen Feldern und nie auf diesen Seiten.",
 
-		TelegramHookF: "Damit zeigt der Webhook des Bots auf planque und ersetzt einen, den der Bot hatte: Nachrichten, die Leute dem Bot privat schicken, " +
+		TelegramHookF: "Damit zeigt der Webhook des Bots auf KIFF und ersetzt einen, den der Bot hatte: Nachrichten, die Leute dem Bot privat schicken, " +
 			"und Gruppennachrichten, die ihn erwähnen, gehen an %s, sobald sie ankommen. Andere Nachrichten werden verworfen.",
 		TelegramVault: "Das Token liegt in einem versiegelten Tresor und wird nie wieder angezeigt; der taf sieht es nie. Es wird nur an Telegram gesendet.",
 		TelegramConnectF: "Verbinde einen Telegram-Bot mit seinem Token von BotFather, für %s. Telegram prüft das Token zuerst.\n\n" +
@@ -267,8 +267,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nAccès chez %s :",
 		ReviewedFromF: "\nLes opérations approuvées sont les définitions revues de %s.",
 
-		AnySiteF:        "%[1]s pourra utiliser des sites web, dans un navigateur que planque fait tourner pour lui seul. N'importe quel site public ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
-		TheseSitesF:     "%[1]s pourra utiliser ces sites, dans un navigateur que planque fait tourner pour lui seul : %[2]s. Aucun autre site ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
+		AnySiteF:        "%[1]s pourra utiliser des sites web, dans un navigateur que KIFF fait tourner pour lui seul. N'importe quel site public ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
+		TheseSitesF:     "%[1]s pourra utiliser ces sites, dans un navigateur que KIFF fait tourner pour lui seul : %[2]s. Aucun autre site ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
 		PageHostsF:      "\nLes pages de ces sites chargent aussi des fichiers depuis : %s (images, scripts, styles, polices, médias et les lectures propres à la page). Seuls des fichiers y sont récupérés : aucune page n'y est ouverte, aucun formulaire n'y est envoyé et rien n'y est téléversé.\n",
 		OpensPages:      "ouvre des pages ; ne remplit et n'envoie rien lui-même",
 		TitleOpen:       "Ouvrir une page",
@@ -292,7 +292,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Il ne fait aucune capture d'écran.",
 		ChromeShots:   "Pour chaque étape qui agit, il prend juste avant une capture d'écran de la page, avec les champs de mot de passe, de carte et de code masqués, et jamais sur un site de banque, de paiement ou un autre site sensible. KIFF la conserve 30 jours sous cette étape dans l'Activité du taf. Pour travailler sur une page, l'IA peut aussi en voir une capture d'écran, avec les mêmes champs masqués et jamais sur ces sites.",
 
-		TelegramHookF: "Le donner fait pointer le webhook du bot vers planque, en remplaçant celui que le bot avait : les messages qu'on envoie au bot en privé, " +
+		TelegramHookF: "Le donner fait pointer le webhook du bot vers KIFF, en remplaçant celui que le bot avait : les messages qu'on envoie au bot en privé, " +
 			"et les messages de groupe qui le mentionnent, vont à %s dès leur arrivée. Les autres messages sont ignorés.",
 		TelegramVault: "Le jeton est gardé dans un coffre scellé et n'est plus jamais affiché ; le taf ne le voit jamais. Il n'est envoyé qu'à Telegram.",
 		TelegramConnectF: "Connectez un bot Telegram avec son jeton de BotFather, pour %s. Telegram vérifie d'abord le jeton.\n\n" +
@@ -372,8 +372,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nAcceso en %s:",
 		ReviewedFromF: "\nLas operaciones aprobadas son las definiciones revisadas de %s.",
 
-		AnySiteF:        "%[1]s podrá usar sitios web, en un navegador que planque ejecuta solo para él. Cualquier sitio público; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
-		TheseSitesF:     "%[1]s podrá usar estos sitios, en un navegador que planque ejecuta solo para él: %[2]s. Ningún otro sitio; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
+		AnySiteF:        "%[1]s podrá usar sitios web, en un navegador que KIFF ejecuta solo para él. Cualquier sitio público; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
+		TheseSitesF:     "%[1]s podrá usar estos sitios, en un navegador que KIFF ejecuta solo para él: %[2]s. Ningún otro sitio; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
 		PageHostsF:      "\nLas páginas de estos sitios también cargan archivos desde: %s (imágenes, scripts, estilos, fuentes, medios y las lecturas propias de la página). Allí solo se obtienen archivos: no se abre ninguna página allí, no se envía ningún formulario y no se les sube nada.\n",
 		OpensPages:      "abre páginas; no rellena ni envía nada por sí mismo",
 		TitleOpen:       "Abrir una página",
@@ -397,7 +397,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "No hace capturas de pantalla.",
 		ChromeShots:   "Por cada paso que actúa, toma justo antes una captura de pantalla de la página, con los campos de contraseña, tarjeta y código ocultos, y nunca en un sitio de banco, de pagos u otro sitio sensible. KIFF la guarda 30 días bajo ese paso en la Actividad del taf. Para trabajar en una página, la IA también puede ver una captura de pantalla de ella, con los mismos campos ocultos y nunca en esos sitios.",
 
-		TelegramHookF: "Darlo apunta el webhook del bot a planque, en lugar del que tuviera: los mensajes que la gente envía al bot en un chat privado, " +
+		TelegramHookF: "Darlo apunta el webhook del bot a KIFF, en lugar del que tuviera: los mensajes que la gente envía al bot en un chat privado, " +
 			"y los mensajes de grupo que lo mencionan, van a %s en cuanto llegan. Los demás mensajes se descartan.",
 		TelegramVault: "El token se guarda en una caja fuerte sellada y no se vuelve a mostrar; el taf nunca lo ve. Solo se envía a Telegram.",
 		TelegramConnectF: "Conecta un bot de Telegram con su token de BotFather, para %s. Telegram comprueba primero el token.\n\n" +
@@ -477,8 +477,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nAccesso su %s:",
 		ReviewedFromF: "\nLe operazioni approvate sono le definizioni revisionate da %s.",
 
-		AnySiteF:        "%[1]s potrà usare siti web, in un browser che planque esegue solo per lui. Qualsiasi sito pubblico; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
-		TheseSitesF:     "%[1]s potrà usare questi siti, in un browser che planque esegue solo per lui: %[2]s. Nessun altro sito; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
+		AnySiteF:        "%[1]s potrà usare siti web, in un browser che KIFF esegue solo per lui. Qualsiasi sito pubblico; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
+		TheseSitesF:     "%[1]s potrà usare questi siti, in un browser che KIFF esegue solo per lui: %[2]s. Nessun altro sito; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
 		PageHostsF:      "\nLe pagine di questi siti caricano anche file da: %s (immagini, script, stili, caratteri, media e le letture proprie della pagina). Da lì si prendono solo file: lì non si apre nessuna pagina, non si invia alcun modulo e non si carica nulla su di loro.\n",
 		OpensPages:      "apre pagine; non compila né invia nulla da sé",
 		TitleOpen:       "Aprire una pagina",
@@ -502,7 +502,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Non fa screenshot.",
 		ChromeShots:   "Per ogni passo che agisce, scatta subito prima uno screenshot della pagina, con i campi password, carta e codice nascosti, e mai su un sito di banca, di pagamenti o un altro sito sensibile. KIFF lo conserva per 30 giorni sotto quel passo nell'Attività del taf. Per lavorare su una pagina, l'IA può anche vederne uno screenshot, con gli stessi campi nascosti e mai su quei siti.",
 
-		TelegramHookF: "Darlo punta il webhook del bot su planque, sostituendo quello che il bot aveva: i messaggi che le persone inviano al bot in una chat privata, " +
+		TelegramHookF: "Darlo punta il webhook del bot su KIFF, sostituendo quello che il bot aveva: i messaggi che le persone inviano al bot in una chat privata, " +
 			"e i messaggi di gruppo che lo menzionano, vanno a %s appena arrivano. Gli altri messaggi vengono scartati.",
 		TelegramVault: "Il token è custodito in una cassaforte sigillata e non viene più mostrato; il taf non lo vede mai. Viene inviato solo a Telegram.",
 		TelegramConnectF: "Collega un bot Telegram con il suo token di BotFather, per %s. Telegram verifica prima il token.\n\n" +
@@ -582,8 +582,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nAcesso em %s:",
 		ReviewedFromF: "\nAs operações aprovadas são as definições revistas de %s.",
 
-		AnySiteF:        "%[1]s poderá usar sites, num navegador que planque executa só para ele. Qualquer site público; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
-		TheseSitesF:     "%[1]s poderá usar estes sites, num navegador que planque executa só para ele: %[2]s. Nenhum outro site; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
+		AnySiteF:        "%[1]s poderá usar sites, num navegador que KIFF executa só para ele. Qualquer site público; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
+		TheseSitesF:     "%[1]s poderá usar estes sites, num navegador que KIFF executa só para ele: %[2]s. Nenhum outro site; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
 		PageHostsF:      "\nAs páginas destes sites também carregam ficheiros de: %s (imagens, scripts, estilos, tipos de letra, multimédia e as leituras da própria página). Só se obtêm ficheiros aí: nenhuma página é aberta aí, nenhum formulário é enviado e nada é carregado para lá.\n",
 		OpensPages:      "abre páginas; não preenche nem envia nada por si",
 		TitleOpen:       "Abrir uma página",
@@ -607,7 +607,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Não faz capturas de ecrã.",
 		ChromeShots:   "Por cada passo que age, tira mesmo antes uma captura de ecrã da página, com os campos de palavra-passe, cartão e código ocultos, e nunca num site de banco, de pagamentos ou outro site sensível. A KIFF guarda-a durante 30 dias sob esse passo na Atividade do taf. Para trabalhar numa página, a IA pode também ver uma captura de ecrã dela, com os mesmos campos ocultos e nunca nesses sites.",
 
-		TelegramHookF: "Dá-lo aponta o webhook do bot para planque, substituindo o que o bot tinha: as mensagens que as pessoas enviam ao bot num chat privado, " +
+		TelegramHookF: "Dá-lo aponta o webhook do bot para KIFF, substituindo o que o bot tinha: as mensagens que as pessoas enviam ao bot num chat privado, " +
 			"e as mensagens de grupo que o mencionam, vão para %s assim que chegam. As outras mensagens são descartadas.",
 		TelegramVault: "O token fica num cofre selado e nunca mais é mostrado; o taf nunca o vê. Só é enviado para o Telegram.",
 		TelegramConnectF: "Ligue um bot do Telegram com o seu token do BotFather, para %s. O Telegram verifica primeiro o token.\n\n" +
@@ -687,8 +687,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nToegang bij %s:",
 		ReviewedFromF: "\nDe goedgekeurde bewerkingen zijn de beoordeelde definities van %s.",
 
-		AnySiteF:        "%[1]s mag websites gebruiken, in een browser die planque alleen ervoor draait. Elke openbare site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
-		TheseSitesF:     "%[1]s mag deze sites gebruiken, in een browser die planque alleen ervoor draait: %[2]s. Geen andere site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
+		AnySiteF:        "%[1]s mag websites gebruiken, in een browser die KIFF alleen ervoor draait. Elke openbare site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
+		TheseSitesF:     "%[1]s mag deze sites gebruiken, in een browser die KIFF alleen ervoor draait: %[2]s. Geen andere site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
 		PageHostsF:      "\nPagina's van deze sites laden ook bestanden van: %s (afbeeldingen, scripts, stijlen, lettertypen, media en de eigen opvragingen van de pagina). Daar worden alleen bestanden opgehaald: er wordt daar geen pagina geopend, geen formulier verstuurd en niets naartoe geüpload.\n",
 		OpensPages:      "opent pagina's; vult zelf niets in en verstuurt zelf niets",
 		TitleOpen:       "Een pagina openen",
@@ -712,7 +712,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Hij maakt geen schermafbeeldingen.",
 		ChromeShots:   "Voor elke stap die iets doet, maakt hij vlak ervoor één screenshot van de pagina, met wachtwoord-, kaart- en codevelden verborgen, en nooit op een bank-, betaal- of andere gevoelige site. KIFF bewaart hem 30 dagen onder die stap in de Activiteit van de taf. Om op een pagina te werken, kan de AI er ook een screenshot van zien, met dezelfde velden verborgen en nooit op die sites.",
 
-		TelegramHookF: "Daarmee wijst de webhook van de bot naar planque, in plaats van een die de bot had: berichten die mensen de bot in een privéchat sturen, " +
+		TelegramHookF: "Daarmee wijst de webhook van de bot naar KIFF, in plaats van een die de bot had: berichten die mensen de bot in een privéchat sturen, " +
 			"en groepsberichten die hem noemen, gaan naar %s zodra ze binnenkomen. Andere berichten worden genegeerd.",
 		TelegramVault: "Het token wordt in een verzegelde kluis bewaard en nooit meer getoond; het taf ziet het nooit. Het wordt alleen naar Telegram gestuurd.",
 		TelegramConnectF: "Koppel een Telegram-bot met het token van BotFather, voor %s. Telegram controleert het token eerst.\n\n" +
@@ -792,8 +792,8 @@ var approvals = map[string]Approval{
 		AccessAtF:     "\n\nDostęp w %s:",
 		ReviewedFromF: "\nZatwierdzone operacje to sprawdzone definicje z %s.",
 
-		AnySiteF:        "%[1]s może korzystać ze stron internetowych, w przeglądarce, którą planque uruchamia tylko dla niego. Dowolna publiczna strona; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
-		TheseSitesF:     "%[1]s może korzystać z tych stron, w przeglądarce, którą planque uruchamia tylko dla niego: %[2]s. Żadnej innej strony; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
+		AnySiteF:        "%[1]s może korzystać ze stron internetowych, w przeglądarce, którą KIFF uruchamia tylko dla niego. Dowolna publiczna strona; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
+		TheseSitesF:     "%[1]s może korzystać z tych stron, w przeglądarce, którą KIFF uruchamia tylko dla niego: %[2]s. Żadnej innej strony; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
 		PageHostsF:      "\nStrony tych witryn wczytują też pliki z: %s (obrazy, skrypty, style, czcionki, multimedia i własne odczyty strony). Stamtąd pobierane są tylko pliki: żadna strona nie jest tam otwierana, żaden formularz nie jest wysyłany i nic nie jest tam przesyłane.\n",
 		OpensPages:      "otwiera strony; sam niczego nie wypełnia ani nie wysyła",
 		TitleOpen:       "Otwórz stronę",
@@ -817,7 +817,7 @@ var approvals = map[string]Approval{
 		ChromeNoShots: "Nie robi zrzutów ekranu.",
 		ChromeShots:   "Dla każdego kroku, który działa, robi tuż przed nim jeden zrzut ekranu strony, z ukrytymi polami hasła, karty i kodu, i nigdy na stronie banku, płatności ani innej wrażliwej stronie. KIFF przechowuje go przez 30 dni pod tym krokiem w Aktywności tafa. Aby pracować na stronie, AI może też zobaczyć jej zrzut ekranu, z tymi samymi polami ukrytymi i nigdy na tych stronach.",
 
-		TelegramHookF: "Podanie go kieruje webhook bota do planque, zastępując ten, który bot miał: wiadomości, które ludzie wysyłają botowi na czacie prywatnym, " +
+		TelegramHookF: "Podanie go kieruje webhook bota do KIFF, zastępując ten, który bot miał: wiadomości, które ludzie wysyłają botowi na czacie prywatnym, " +
 			"i wiadomości grupowe, które go wspominają, trafiają do %s, gdy tylko dotrą. Inne wiadomości są odrzucane.",
 		TelegramVault: "Token jest przechowywany w zapieczętowanym sejfie i nigdy więcej nie jest pokazywany; taf nigdy go nie widzi. Jest wysyłany tylko do Telegrama.",
 		TelegramConnectF: "Połącz bota Telegrama jego tokenem od BotFather, dla %s. Telegram najpierw sprawdza token.\n\n" +
