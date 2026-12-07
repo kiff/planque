@@ -84,3 +84,27 @@ func TestTheWorkersTaskDefinition(t *testing.T) {
 		t.Errorf("the seeds aren't the one secret: env %v, secrets %+v", got, secrets)
 	}
 }
+
+// The worker's service rolls with one task at a time (maximumPercent 100):
+// the old task stops before a new one starts. ECS refuses that on a service
+// that rebalances its tasks across zones, so every call in aws.sh that sets
+// the deployment also turns rebalancing off, in the same call.
+func TestTheWorkersServiceRollsWithOneTaskAndNoRebalancing(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(string(raw), " ")
+	if !regexp.MustCompile(`(?m)^\s*local DEPLOY="maximumPercent=100,minimumHealthyPercent=0"$`).MatchString(script) {
+		t.Fatal("the service's deployment isn't one task at a time")
+	}
+	calls := regexp.MustCompile(`(?m)^.*aws ecs (?:create|update)-service .*--deployment-configuration.*$`).FindAllString(script, -1)
+	if len(calls) != 2 {
+		t.Fatalf("want the roll and the create, got %d calls: %q", len(calls), calls)
+	}
+	for _, c := range calls {
+		if !regexp.MustCompile(`--availability-zone-rebalancing DISABLED(\s|$)`).MatchString(c) {
+			t.Errorf("a call sets maximumPercent 100 with zone rebalancing left as it is: %s", c)
+		}
+	}
+}
