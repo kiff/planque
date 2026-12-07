@@ -72,6 +72,11 @@ func TestExportMineIsWhatThePersonSigned(t *testing.T) {
 	if a := ex.Grants[0].Approval; a.DeviceID != "dev_phone" || !e.phone.Verifies([]byte(a.Message), a.Signature) {
 		t.Fatal("the owner's approval doesn't verify with the device it names")
 	}
+	// Which tafs use it, and which connections share its sign-in, are the
+	// account's: not in a person's own part.
+	if row := out["grants"].([]any)[0].(map[string]any); row["used_by"] != nil || row["shares_sign_in"] != nil {
+		t.Fatalf("a person's own part names the account's tafs or connections: %v", row)
+	}
 	if out["how_to_verify"] != howToVerify {
 		t.Fatal("the owner's own part doesn't say how to check it")
 	}
@@ -126,5 +131,18 @@ func TestExportMineIsWhatThePersonSigned(t *testing.T) {
 	}
 	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/export/mine", nil, nil, "k_setup"); st != 401 {
 		t.Fatalf("without a phone: %d, want 401", st)
+	}
+}
+
+// A device KIFF names no person for gets nothing: not the approvals made
+// before KIFF named people, which carry no person either.
+func TestExportMineRefusesADeviceWithNoPerson(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	e.putTrigger(g, "tr_before", "", "dev_before") // approved before KIFF named people
+	nobody := e.person("dev_nobody", "", "holds.answer")
+	st, ex, out := e.mine(nobody)
+	if st != 403 || len(ex.Triggers) != 0 || len(ex.Grants) != 0 {
+		t.Fatalf("a device with no person: %d %v", st, out)
 	}
 }

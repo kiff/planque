@@ -9,7 +9,7 @@ import (
 // exportMine is one person's own part of the oversight record: the
 // connections and triggers their own devices approved, each with the
 // approval and what is needed to check it, and nothing else of the
-// account. Anyone who may answer a hold may ask it, for themself only; the
+// account (not which tafs use a connection, nor what shares its sign-in). Anyone who may answer a hold may ask it, for themself only; the
 // whole account's record stays export's, for those who may export the
 // account. planque keeps no devices and no person per Chrome, so a
 // person's own part here is what they signed.
@@ -41,6 +41,12 @@ func (s *Server) exportMine(w http.ResponseWriter, r *http.Request, sr signedReq
 		return
 	}
 	gs = slices.DeleteFunc(gs, func(g grantView) bool { return !mine[g.ID] })
+	// Which tafs use a connection, and which others share its sign-in, are
+	// the account's, not what the person signed: the account's list and its
+	// export carry them.
+	for i := range gs {
+		gs[i].UsedBy, gs[i].SharesSignIn = nil, nil
+	}
 	triggers, err := s.accountTriggers(r.Context(), sr.tenant)
 	if err != nil {
 		s.fail(w, r, err)
