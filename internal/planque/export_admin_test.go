@@ -129,6 +129,10 @@ func TestExportCarriesOperationsAndPictures(t *testing.T) {
 	if len(items) != 1 || strings.Contains(items[0].SK, token) || strings.Contains(string(items[0].Doc), token) {
 		t.Fatalf("the kept token: %+v", items)
 	}
+	// Its record goes on its own a minute after the token's end.
+	if items[0].TTL != now.Add(pictureTokenFor+time.Minute).Unix() {
+		t.Fatalf("the token record's TTL: %d, want %d", items[0].TTL, now.Add(pictureTokenFor+time.Minute).Unix())
+	}
 
 	// With the token, each listed picture, as the owner's own read gives it.
 	st, got := c.picture(tenant, "stp_two", token)
@@ -153,6 +157,12 @@ func TestExportCarriesOperationsAndPictures(t *testing.T) {
 	if st, mine := c.do("GET", "/v1/accounts/"+tenant+"/export/mine", nil, c.phone, ""); st != 200 || mine["picture_token"] != nil || mine["pictures"] != nil || mine["operations"] != nil {
 		t.Fatalf("export/mine: %d %v", st, mine)
 	}
+	// Screenshots switched off, a token minted before reads nothing.
+	c.s.ChromeScreenshots = false
+	if st, _ := c.picture(tenant, "stp_one", token); st != 404 {
+		t.Errorf("screenshots off: %d, want 404", st)
+	}
+	c.s.ChromeScreenshots = true
 	// Its 15 minutes over, the token reads nothing.
 	now = now.Add(pictureTokenFor)
 	if st, _ := c.picture(tenant, "stp_one", token); st != 404 {
@@ -183,5 +193,47 @@ func TestPictureTokenEndsWithTheAccount(t *testing.T) {
 	}
 	if items, _ := c.s.KV.Query(context.Background(), tenantPK(tenant), "EXPORTPICS#"); len(items) != 0 {
 		t.Fatalf("the token outlived the account: %+v", items)
+	}
+}
+
+// Past its caps, the export carries the newest operations and pictures and
+// says it was cut; the token reads only the pictures it lists.
+func TestExportSaysWhenItWasCut(t *testing.T) {
+	ops, pics := exportOpsMax, exportPicturesMax
+	exportOpsMax, exportPicturesMax = 1, 1
+	t.Cleanup(func() { exportOpsMax, exportPicturesMax = ops, pics })
+	c := newChromeRig(t)
+	c.s.ChromeScreenshots = true
+	c.r.connect(t, "c1")
+	g := c.grant(t, browseOpen, browseAct)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, id := range []string{"op_old", "op_new"} {
+		o := operation{Tool: browseOpen, State: OpDone, StartedAt: now.Add(time.Duration(i-2) * time.Hour)}
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skOp(g.ID, id)}, o, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.putShot(t, tenant, "stp_old", g, now.Add(-2*time.Hour), webp(640, 2<<10))
+	c.putShot(t, tenant, "stp_new", g, now.Add(-time.Hour), webp(640, 2<<10))
+	st, out := c.do("GET", "/v1/accounts/"+tenant+"/export", nil, c.phone, "")
+	if st != 200 || out["operations_truncated"] != true || out["pictures_truncated"] != true {
+		t.Fatalf("the export past its caps: %d %v %v", st, out["operations_truncated"], out["pictures_truncated"])
+	}
+	raw, _ := json.Marshal(out["operations"])
+	var gotOps []exportOp
+	_ = json.Unmarshal(raw, &gotOps)
+	raw, _ = json.Marshal(out["pictures"])
+	var gotPics []exportPicture
+	_ = json.Unmarshal(raw, &gotPics)
+	if len(gotOps) != 1 || gotOps[0].Op != "op_new" || len(gotPics) != 1 || gotPics[0].Step != "stp_new" {
+		t.Fatalf("not the newest: %+v %+v", gotOps, gotPics)
+	}
+	token, _ := out["picture_token"].(string)
+	if st, _ := c.picture(tenant, "stp_new", token); st != 200 {
+		t.Fatalf("the listed picture: %d", st)
+	}
+	if st, _ := c.picture(tenant, "stp_old", token); st != 404 {
+		t.Fatalf("a picture cut from the list: %d, want 404", st)
 	}
 }

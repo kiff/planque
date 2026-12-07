@@ -32,7 +32,8 @@ import (
 //     404, as a step that doesn't exist does. The account's erasure deletes
 //     it with the rest of the account's records.
 
-const (
+// The most one export carries; variables only so a test can reach them.
+var (
 	// exportOpsMax is the most operation records one export carries, the
 	// newest; past it, operations_truncated says so.
 	exportOpsMax = 10000
@@ -40,6 +41,9 @@ const (
 	// so the token's list stays one small record; past it,
 	// pictures_truncated says so.
 	exportPicturesMax = 5000
+)
+
+const (
 	// pictureTokenFor is how long a picture token reads.
 	pictureTokenFor = 15 * time.Minute
 	// PictureTokenHeader carries a picture token.
