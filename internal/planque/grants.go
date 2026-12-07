@@ -4490,8 +4490,17 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, sr signedRequest
 		s.fail(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Disposition", `attachment; filename="planque-oversight-`+s.now().UTC().Format("2006-01-02")+`.json"`)
-	writeJSON(w, http.StatusOK, map[string]any{
+	ops, opsTruncated, err := s.exportOperations(r.Context(), sr.tenant)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pics, token, until, picsTruncated, err := s.exportPictures(r.Context(), sr.tenant, sr.approval.Subject)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer := map[string]any{
 		"format":                "planque.oversight.v1",
 		"tenant":                sr.tenant,
 		"exported_at":           s.now().UTC(),
@@ -4499,8 +4508,23 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, sr signedRequest
 		"grants":                gs,
 		"triggers":              triggers,
 		"trigger_how_to_verify": triggerHowToVerify,
-	})
+		"operations":            ops,
+		"operations_truncated":  opsTruncated,
+		"pictures":              pics,
+		"pictures_truncated":    picsTruncated,
+	}
+	if token != "" {
+		answer["picture_token"], answer["picture_token_until"] = token, until
+		answer["pictures_how_to_read"] = picturesHowToRead
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="planque-oversight-`+s.now().UTC().Format("2006-01-02")+`.json"`)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, answer)
 }
+
+// picturesHowToRead says how the export's pictures are read.
+const picturesHowToRead = "Each picture is GET /v1/accounts/{tenant}/export/pictures/{step}, with picture_token in the " +
+	PictureTokenHeader + " header, until picture_token_until: {step, run, grant, taken_at, sha256, image}, the image a WebP in base64url whose SHA-256 is sha256."
 
 // howToVerify and triggerHowToVerify say how to check an exported approval
 // without planque, in the account's record and in a person's own.
