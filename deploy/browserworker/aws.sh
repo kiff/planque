@@ -32,10 +32,26 @@
 #     are denied, so a page that breaks out of Chromium can't reach anything
 #     in the VPC but planque's port. (AWS doesn't filter the VPC resolver or
 #     the task metadata endpoint with ACLs; the worker has no task role.)
-#   - one browser session per task (BROWSER_MAX_SESSIONS=1): Chromium runs
+#   - one browser session per task, in the task's whole life: Chromium runs
 #     without its sandbox in the container, so a renderer exploit owns the
-#     task; one session per task keeps it from reaching another account's
-#     session. More sessions at once means more tasks (BROWSER_TASKS).
+#     task. The worker (PLANQUE_WORKER_ONE_SESSION=1) serves one session, a
+#     health check included, then exits, and ECS starts a fresh task for the
+#     next; so a page that broke out never meets another account's session.
+#     A fresh task waits out the longest spacing the agent keeps (a minute)
+#     before its session, so a site's spacing holds from task to task. The
+#     service stops the old task before it starts a new one, on a deploy too
+#     (maximumPercent 100). BROWSER_MAX_SESSIONS is 1, nothing else.
+#   - the task's root filesystem is read-only: only /tmp, a volume of the
+#     task's own that ends with it, is written (the profiles).
+#   - no container health check: ECS would run it as a process of its own,
+#     beside Chromium as the same user and with the task's environment, the
+#     agent's seeds included, readable in its /proc/<pid>/environ. A worker
+#     that fails ends, and ECS replaces a stopped task; planque asks the
+#     worker's /healthz itself.
+#   - the agent's seeds come in as ECS puts a secret, in the environment, and
+#     the worker starts itself again without them at once (they're read from
+#     a pipe), and Chromium is given only a few variables by name: no process
+#     a page can reach reads them from /proc.
 #   - the image is rebuilt each ISO week: its tag is the commit plus the
 #     week, and the base and Chromium are pulled fresh, so Debian's security
 #     updates land by the next `up` (run it weekly).
@@ -71,7 +87,7 @@ NS=${BROWSER_NAMESPACE:-planque.internal}
 CPU=${BROWSER_CPU:-1024}
 MEM=${BROWSER_MEMORY:-2048}
 MAX=${BROWSER_MAX_SESSIONS:-1}
-[[ "$MAX" =~ ^[1-9][0-9]*$ ]] || { echo "BROWSER_MAX_SESSIONS is a count of at least 1" >&2; exit 2; }
+[[ "$MAX" == 1 ]] || { echo "BROWSER_MAX_SESSIONS is 1: the worker serves one session in its life, so one at a time" >&2; exit 2; }
 TASKS=${BROWSER_TASKS:-1}
 # The worker keeps each site's spacing and robots.txt in memory (one task's
 # own), so the agent page's "one page at a time on a site" holds only with
@@ -398,9 +414,6 @@ discovery() {
   fi
 }
 
-# The image has no curl: bash asks /healthz itself.
-HEALTH="exec 3<>/dev/tcp/127.0.0.1/$PORT && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"
-
 worker() {
   if aws iam get-role --role-name "$EXEC_ROLE" --query Role.RoleName >/dev/null 2>&1; then
     have "task execution role (pull the image, write its logs)"
@@ -424,34 +437,40 @@ worker() {
     aws ecs create-cluster --cluster-name "$W" --query cluster.status >/dev/null
   fi
   local td=""
-  if step "register the task: arm64, $CPU CPU units, $MEM MB, at most $MAX sessions, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
+  if step "register the task: arm64, $CPU CPU units, $MEM MB, one session in its life, a read-only root with /tmp its own, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
     td=$(python3 -c 'import json,sys
-img,logs,region,cpu,mem,port,ks,role,fam,health,mx,origin,arn=sys.argv[1:]
-env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx}]
+img,logs,region,cpu,mem,port,ks,role,fam,mx,origin,arn=sys.argv[1:]
+env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx},{"name":"PLANQUE_WORKER_ONE_SESSION","value":"1"}]
 secrets=[]
 if origin and arn:
   env.append({"name":"PLANQUE_AGENT_ORIGIN","value":origin}); secrets.append({"name":"PLANQUE_AGENT_KEYS","valueFrom":arn+":keys::"})
 print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMode":"awsvpc","cpu":cpu,"memory":mem,
  "runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},"executionRoleArn":role,
+ "volumes":[{"name":"tmp"}],
  "containerDefinitions":[{"name":"worker","image":img,"essential":True,"stopTimeout":30,
+  "readonlyRootFilesystem":True,"mountPoints":[{"sourceVolume":"tmp","containerPath":"/tmp","readOnly":False}],
   "portMappings":[{"containerPort":int(port),"protocol":"tcp"}],
   "environment":env,"secrets":secrets,
-  "healthCheck":{"command":["CMD","bash","-c",health],"interval":30,"timeout":5,"retries":3,"startPeriod":20},
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"worker"}}}]}))' \
       "$IMAGE" "$LOGS" "$REGION" "$CPU" "$MEM" "$PORT" "$KEY_SUM" \
-      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$HEALTH" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
+      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
     live "$IMAGE"
   fi
   local net="awsvpcConfiguration={subnets=[$PRIV_A,$PRIV_B],securityGroups=[$SG_W],assignPublicIp=DISABLED}"
+  # The old task stops before a new one starts, on a deploy as after a
+  # session: two tasks never run at once, so each fresh task's wait keeps a
+  # site's spacing.
+  local DEPLOY="maximumPercent=100,minimumHealthyPercent=0"
   if [[ "$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then
     have "ECS service worker"
     if step "roll the service onto the new task"; then
-      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$TASKS" --network-configuration "$net" --query service.status >/dev/null
+      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$TASKS" --network-configuration "$net" \
+        --deployment-configuration "$DEPLOY" --query service.status >/dev/null
     fi
   elif step "create the ECS service worker: $TASKS task(s), private subnets, no public IP, named worker.$NS"; then
     aws ecs create-service --cluster "$W" --service-name worker --task-definition "$td" --desired-count "$TASKS" \
-      --launch-type FARGATE --platform-version LATEST --network-configuration "$net" \
+      --deployment-configuration "$DEPLOY" --launch-type FARGATE --platform-version LATEST --network-configuration "$net" \
       --service-registries "registryArn=$SVC_REG" --query service.status >/dev/null
   fi
   if [[ "$MODE" == up ]]; then aws ecs wait services-stable --cluster "$W" --services worker; fi

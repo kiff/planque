@@ -10,6 +10,10 @@
 //	PLANQUE_CHROME             the browser's path (default: looked up)
 //	PLANQUE_WORKER_IDLE        how long an unused session lives (default 2m)
 //	PLANQUE_WORKER_MAX_SESSIONS how many sessions run at once (default 3)
+//	PLANQUE_WORKER_ONE_SESSION  "1": serve one session, then end (the hosted
+//	                            worker: each session gets a fresh task)
+//	PLANQUE_WORKER_INIT         an init (the image's tini) the worker, as a
+//	                            container's first process, starts itself under
 package main
 
 import (
@@ -19,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -58,7 +63,26 @@ func main() {
 	}
 	// The agent's identity (Web Bot Auth): each request signed, the
 	// product token in the User-Agent, robots.txt obeyed. Unset, none.
-	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), os.Getenv("PLANQUE_AGENT_KEYS"))
+	// The seeds leave the environment first: started again without them,
+	// they're read from a pipe (hideKeys), so no process can read them from
+	// this one's /proc environ.
+	self, err := os.Executable()
+	if err != nil {
+		logger.Error("the worker's own path couldn't be read", logerr.Err(err))
+		os.Exit(2)
+	}
+	// As a container's first process, the worker becomes its init first,
+	// with the seeds already out of the environment (underInit).
+	if err := underInit(self, os.Args, os.Environ()); err != nil {
+		logger.Error("the worker couldn't start its init", logerr.Err(err))
+		os.Exit(2)
+	}
+	keys, err := hideKeys(self, os.Args, os.Environ())
+	if err != nil {
+		logger.Error(logerr.Text(err))
+		os.Exit(2)
+	}
+	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), keys)
 	if err != nil {
 		logger.Error(logerr.Text(err))
 		os.Exit(2)
@@ -68,21 +92,48 @@ func main() {
 		agent = &browserworker.Agent{Signer: signer, Token: webbotauth.AgentToken}
 		logger.Info("web bot auth on", slog.String("agent", signer.Agent), slog.String("keyid", signer.KeyID()))
 	}
+	oneSession := os.Getenv("PLANQUE_WORKER_ONE_SESSION") == "1"
+	if oneSession && maxSessions != 1 {
+		// One session in the task's life means one at a time too.
+		logger.Error("PLANQUE_WORKER_ONE_SESSION needs PLANQUE_WORKER_MAX_SESSIONS=1")
+		os.Exit(2)
+	}
 	srv := &browserworker.Server{Local: &browserworker.Local{Options: browserworker.Options{Chrome: os.Getenv("PLANQUE_CHROME"), Logger: logger, Agent: agent}, MaxSessions: maxSessions},
-		KeySHA256: keySum, Idle: idle, Logger: logger}
+		KeySHA256: keySum, Idle: idle, Logger: logger, OneSession: oneSession}
+	if oneSession {
+		// The task before this one ended before it started: waiting out the
+		// longest spacing the agent keeps first means no site is visited
+		// sooner than it asks, though each task keeps its pace in memory.
+		srv.NotBefore = time.Now().Add(browserworker.MaxCrawlDelay)
+	}
 	hs := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// The one session over, the server stops once its last answer is
+	// written, and the process exits 0: ECS starts a fresh task. main waits
+	// for the shutdown to finish, so the close's own answer is never cut.
+	shutDown := make(chan struct{})
+	var once sync.Once
+	shutdown := func(browsers bool) {
+		once.Do(func() {
+			defer close(shutDown)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if browsers {
+				srv.Shutdown(ctx)
+			}
+			_ = hs.Shutdown(ctx)
+		})
+	}
+	srv.Ended = func() { shutdown(false) }
 	go func() {
 		stop := make(chan os.Signal, 1)
 		signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 		<-stop
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		srv.Shutdown(ctx)
-		_ = hs.Shutdown(ctx)
+		shutdown(true)
 	}()
 	logger.Info("browser worker listening", slog.String("addr", listen))
 	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("serve", logerr.Err(err))
 		os.Exit(1)
 	}
+	<-shutDown
 }

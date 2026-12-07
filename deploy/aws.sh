@@ -89,7 +89,10 @@
 # gets PLANQUE_CHROME_STEP_KEY and PLANQUE_CHROME_WS_ENDPOINT, and up prints
 # the wss:// address the extension connects to. PLANQUE_CHROME_RELAY=off
 # drops both settings (the relay refuses every connect) and keeps the key and
-# the API; unset, a rerun keeps what the function has.
+# the API; unset, a rerun keeps what the function has: when its settings name
+# the relay's WebSocket endpoint, the run is PLANQUE_CHROME_RELAY=on, so the
+# role keeps the statements the relay needs (a rerun that left them out kept
+# the settings and lost the right to post to the Chrome).
 #
 # Which accounts the owner's Chrome is offered to is its own setting:
 # PLANQUE_CHROME_OFFER=on (every account), test (only the accounts in
@@ -332,6 +335,31 @@ keypolicy() {
   local admin='"kms:DescribeKey","kms:GetKeyPolicy","kms:PutKeyPolicy","kms:ListKeyPolicies","kms:GetKeyRotationStatus","kms:EnableKeyRotation","kms:DisableKeyRotation","kms:ListKeyRotations","kms:RotateKeyOnDemand","kms:EnableKey","kms:DisableKey","kms:ListAliases","kms:CreateAlias","kms:UpdateAlias","kms:DeleteAlias","kms:UpdateKeyDescription","kms:ListGrants","kms:RevokeGrant","kms:RetireGrant","kms:ListResourceTags","kms:TagResource","kms:UntagResource","kms:ScheduleKeyDeletion","kms:CancelKeyDeletion"'
   local policy="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AdministerNeverUse\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::$ACCOUNT:root\"},\"Action\":[$admin],\"Resource\":\"*\"},{\"Sid\":\"PlanqueSealsAndOpens\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"$role_arn\"},\"Action\":[\"kms:GenerateDataKey\",\"kms:Decrypt\"],\"Resource\":\"*\"}]}"
   aws kms put-key-policy --key-id "$id" --policy-name default --policy "$policy"
+}
+
+# relay_setting is what PLANQUE_CHROME_RELAY means for this run: as given
+# when it's given; unset, "on" when the function's settings name the relay's
+# WebSocket endpoint, else nothing. A function confirmed missing has no relay;
+# any other failure to read it stops the run, since read as none the role
+# would lose the relay's statements.
+relay_setting() {
+  if [[ -n "$RELAY" || -n "$FAKE" ]]; then echo "$RELAY"; return; fi
+  local ws errs
+  # Its errors apart from its answer: a warning on a read that worked is
+  # never taken for an endpoint.
+  errs=$(mktemp)
+  if ! ws=$(aws lambda get-function-configuration --function-name "$FN" \
+    --query Environment.Variables.PLANQUE_CHROME_WS_ENDPOINT --output text 2>"$errs"); then
+    if grep -q ResourceNotFoundException "$errs"; then rm -f "$errs"; return; fi
+    rm -f "$errs"
+    echo "whether the function has the Chrome relay couldn't be read; nothing was changed" >&2
+    return 1
+  fi
+  rm -f "$errs"
+  if [[ -n "$ws" && "$ws" != None ]]; then
+    echo "the function has the Chrome relay: kept (PLANQUE_CHROME_RELAY=on)" >&2
+    echo on
+  fi
 }
 
 # stepkey makes the relay's signing key: ECC P-256, sign and verify only. An
@@ -796,6 +824,7 @@ check_secrets() {
 
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
+  RELAY=$(relay_setting) || exit 1
   if [[ -z "$FAKE" || "$FAKE" == shop || "$FAKE" == vendor ]]; then kept_settings; fi
   if [[ -z "$FAKE" ]]; then check_secrets; fi
   if [[ -z "$FAKE" ]]; then table; kmskey; fi

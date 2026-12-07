@@ -130,7 +130,7 @@ func launchIn(ctx context.Context, path, proxy string, testCerts bool, root, pre
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.ExtraFiles = []*os.File{toChrome, fromChrome}
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+dir)
+	cmd.Env = chromeEnv(os.Getenv, dir)
 	ownGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		os.RemoveAll(dir)
@@ -142,6 +142,26 @@ func launchIn(ctx context.Context, path, proxy string, testCerts bool, root, pre
 	go c.read(bufio.NewReaderSize(r, 1<<20))
 	return c, nil
 }
+
+// chromeEnv is the browser's whole environment: the few variables it reads
+// (where programs, fonts, the zone and the language are), its home in its
+// own profile, and nothing else. Its temporary files go where the system's
+// do (/tmp, a volume of the task's own). Never the worker's
+// environment: that holds the agent's signing keys and the worker's
+// settings, and a page that broke out of a renderer reads its own process's
+// environment first.
+func chromeEnv(getenv func(string) string, dir string) []string {
+	env := []string{"HOME=" + dir}
+	for _, k := range chromeEnvKept {
+		if v := getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+// chromeEnvKept are the worker's variables the browser is given, by name.
+var chromeEnvKept = []string{"PATH", "TZ", "LANG", "LC_ALL", "FONTCONFIG_FILE", "FONTCONFIG_PATH", "XDG_CACHE_HOME"}
 
 // launchArgs are the browser's flags: headless, a profile of its own, and
 // every way out through the proxy. Chromium's headless shell (the image's

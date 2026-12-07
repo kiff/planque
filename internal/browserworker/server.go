@@ -38,9 +38,79 @@ type Server struct {
 	// Idle is how long a session may go unused before the worker ends it.
 	Idle   time.Duration
 	Logger *slog.Logger
+	// OneSession makes the worker serve one session, a health check
+	// included, and no other: once it has started one, every other start is
+	// refused as busy, and once it has ended (closed, reaped when idle, or
+	// failed to start), Ended is called, so the task ends and a fresh one
+	// serves the next. Chromium runs without its sandbox here, so a page
+	// that broke out of it stays in this task and never meets the next
+	// session, another account's.
+	OneSession bool
+	// Ended is called once, in its own goroutine, when OneSession's session
+	// has ended.
+	Ended func()
+	// NotBefore refuses every start as busy until then. A fresh task sets it
+	// to its own start plus the longest spacing the agent keeps between two
+	// pages on a host (MaxCrawlDelay): the task before it ended before it
+	// started, so a site's spacing holds from one task to the next with the
+	// pace kept in memory, and the worker needs no store and no credentials.
+	NotBefore time.Time
 
 	mu       sync.Mutex
 	sessions map[string]*held
+	// used: OneSession's session has been started; endOnce calls Ended.
+	used    bool
+	endOnce sync.Once
+}
+
+// claim takes this worker's one session, or false when it's taken. Without
+// OneSession, always true.
+func (s *Server) claim() bool {
+	if time.Now().Before(s.NotBefore) {
+		return false
+	}
+	if !s.OneSession {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used {
+		return false
+	}
+	s.used = true
+	return true
+}
+
+// unclaim gives the session back: the browser never started (the worker
+// was busy), so nothing ran in this task.
+func (s *Server) unclaim() {
+	if !s.OneSession {
+		return
+	}
+	s.mu.Lock()
+	s.used = false
+	s.mu.Unlock()
+}
+
+// claimRefused is why a start was refused: still settling, or served.
+func (s *Server) claimRefused() string {
+	if time.Now().Before(s.NotBefore) {
+		return "session not started: a fresh worker keeps a site's spacing first"
+	}
+	return "session not started: this worker served its one session"
+}
+
+// ended says OneSession's session is over: Ended is called, once.
+func (s *Server) ended() {
+	if !s.OneSession {
+		return
+	}
+	s.endOnce.Do(func() {
+		s.log().Info("this worker's one session has ended: the worker ends, and a fresh one serves the next")
+		if s.Ended != nil {
+			go s.Ended()
+		}
+	})
 }
 
 // KeyHeader carries the shared key.
@@ -146,13 +216,21 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
 		return
 	}
+	if !s.claim() {
+		s.log().Warn(s.claimRefused())
+		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		return
+	}
 	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts})
 	if errors.Is(err, ErrBusy) {
+		s.unclaim()
 		s.log().Warn("session not started: busy")
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
 	if err != nil {
+		// A browser may have started and stopped: the task ends all the same.
+		defer s.ended()
 		s.log().Warn("session not started", logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started")
 		return
@@ -194,6 +272,7 @@ func (s *Server) reapLater(id string) {
 			_, _ = h.sess.Close(context.Background())
 			h.mu.Unlock()
 			s.log().Info("idle session ended", slog.String("session", id))
+			s.ended()
 			return
 		}
 	}()
@@ -485,6 +564,8 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such session")
 		return
 	}
+	// Ended once its answer is written: the task ends after the session.
+	defer s.ended()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st, err := h.sess.Close(r.Context())
@@ -521,7 +602,18 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "this worker runs no health checks")
 		return
 	}
+	// A health check opens a site in a browser too: it is the worker's one
+	// session.
+	if !s.claim() {
+		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		return
+	}
 	res, err := checker.Health(r.Context(), in)
+	if errors.Is(err, ErrBusy) {
+		s.unclaim()
+	} else {
+		defer s.ended()
+	}
 	if errors.Is(err, ErrBusy) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
