@@ -120,6 +120,22 @@ func TestAHostedStepsCoveredPictureIsKeptAndReadMarkedHosted(t *testing.T) {
 // No picture is kept on a grant not worded with them, while the account's
 // AI consent doesn't cover pictures, or of a page the worker won't picture.
 func TestAHostedPictureIsKeptOnlyWhileEveryGateHolds(t *testing.T) {
+	t.Run("a worker before covered pictures", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		e.b.ReportsContract = browser.PictureContract - 1
+		// Read the worker again: the grant was worded while it took pictures.
+		e.s.worker.mu.Lock()
+		e.s.worker.state = ""
+		e.s.worker.mu.Unlock()
+		e.act(g)
+		if n := len(e.hostedShots()); n != 0 {
+			t.Fatalf("%d pictures from a worker before contract %d", n, browser.PictureContract)
+		}
+		if len(e.b.PicturesAsked) != 0 {
+			t.Fatalf("a worker before covered pictures was asked for %v", e.b.PicturesAsked)
+		}
+	})
 	t.Run("asked while off", func(t *testing.T) {
 		e := hostedPicsEnv(t)
 		e.s.HostedScreenshots = false

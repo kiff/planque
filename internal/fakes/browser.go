@@ -28,6 +28,9 @@ type Browser struct {
 	// OldContract: the worker predates planque's contract (WorkerContract
 	// reports 1, older than browser.Contract).
 	OldContract bool
+	// ReportsContract, when set, is the contract the fake worker reports,
+	// whatever else it can do: a worker older than what it's asked for.
+	ReportsContract int
 	// Total is the shop's checkout total now; a test changes it between a
 	// read and a pay.
 	Total string
@@ -221,6 +224,8 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
+	case b.ReportsContract != 0:
+		return b.ReportsContract, nil
 	case b.Picture != nil || b.PictureWhy != "":
 		return browser.PictureContract, nil
 	case b.Tree != nil:
