@@ -227,3 +227,29 @@ func TestTheRelayRefusesAnotherPinBeforeTheVendor(t *testing.T) {
 		t.Fatalf("the op's record: %+v", rec)
 	}
 }
+
+// A broad tool whose operation is pinned by a dotted argument keeps the pin
+// planque's alone: KIFF holds a fixed argument by its top-level name, so a
+// nested one can't be classed, signed or taken back at its value. The same
+// describer with a top-level name sends its pin to KIFF, so the dot is what
+// keeps it out.
+func TestADottedOperationPinStaysPlanques(t *testing.T) {
+	saved := describers
+	t.Cleanup(func() { describers = saved })
+	for opArg, toKIFF := range map[string]bool{"operation": true, "request.operation": false} {
+		describers = []describer{{Tool: "vendor_details", OpArg: opArg, Params: "parameters", Reads: []string{"vendor_read"}}}
+		tool := ToolRequest{Tool: "vendor_read", Name: "list_orders", ReadOnly: true,
+			Fixed: map[string]json.RawMessage{opArg: json.RawMessage(`"ListOrders"`)}}
+		f := tool.kiffFixed()
+		if got := f != nil; got != toKIFF {
+			t.Errorf("%s: sent to KIFF %v, want %v (%s)", opArg, got, toKIFF, f)
+		}
+		if c := kiffConnection(&Grant{}, GrantedTool{ToolRequest: tool}, "transport", ""); (c.FixedArgs != nil) != toKIFF {
+			t.Errorf("%s: fixed_arguments %s", opArg, c.FixedArgs)
+		}
+		args := map[string]any{opArg: "DeleteOrders"}
+		if err := tool.takeKIFFFixed(args); (err != nil) != toKIFF {
+			t.Errorf("%s: another value taken back: %v", opArg, err)
+		}
+	}
+}
