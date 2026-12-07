@@ -31,6 +31,20 @@ func (c *chromeRig) putShot(t *testing.T, account, step string, g *Grant, at tim
 	}
 }
 
+// headerRec keeps the headers of the last answer its client got.
+type headerRec struct {
+	base http.RoundTripper
+	last http.Header
+}
+
+func (h *headerRec) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := h.base.RoundTrip(r)
+	if err == nil {
+		h.last = resp.Header
+	}
+	return resp, err
+}
+
 // picture reads one exported picture with token (none when "").
 func (c *chromeRig) picture(account, step, token string) (int, map[string]any) {
 	c.t.Helper()
@@ -67,6 +81,11 @@ func TestExportCarriesOperationsAndPictures(t *testing.T) {
 	c.s.Now = func() time.Time { return now }
 	tick := 0
 	c.phone.Now = func() time.Time { tick++; return now.Add(time.Duration(tick) * time.Second) }
+	rec := &headerRec{base: http.DefaultTransport}
+	if c.client != nil && c.client.Transport != nil {
+		rec.base = c.client.Transport
+	}
+	c.client = &http.Client{Transport: rec}
 
 	// Two operations: the newer one held an IBAN in its answer, and a hand-over.
 	for _, op := range []struct {
@@ -100,6 +119,10 @@ func TestExportCarriesOperationsAndPictures(t *testing.T) {
 	st, out := c.do("GET", "/v1/accounts/"+tenant+"/export", nil, c.phone, "")
 	if st != 200 {
 		t.Fatalf("the export: %d %v", st, out)
+	}
+	// It carries a live token: no cache keeps it.
+	if cc := rec.last.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("the export's Cache-Control: %q", cc)
 	}
 	raw, _ := json.Marshal(out["operations"])
 	if strings.Contains(string(raw), "SECRETANSWER") || strings.Contains(string(raw), "args") || strings.Contains(string(raw), "result") {
@@ -138,6 +161,9 @@ func TestExportCarriesOperationsAndPictures(t *testing.T) {
 	st, got := c.picture(tenant, "stp_two", token)
 	if st != 200 || got["image"] != base64.RawURLEncoding.EncodeToString(second) || got["sha256"] != pics[1].SHA256 {
 		t.Fatalf("a listed picture: %d %v", st, got)
+	}
+	if cc := rec.last.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("a picture's Cache-Control: %q", cc)
 	}
 	// Everything else is the same 404.
 	c.putShot(t, tenant, "stp_later", g, now, first) // kept after the export: not in its list
