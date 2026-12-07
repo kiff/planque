@@ -38,6 +38,9 @@ RUN apt-get update \
  && chromium-headless-shell --version \
  && useradd --create-home --uid 10001 worker
 COPY --from=build /out/browserworker /usr/local/bin/browserworker
+# /tmp is the task's own volume, over a read-only root: declared here, so the
+# volume takes this directory's mode (1777) and the worker can write to it.
+VOLUME ["/tmp"]
 USER worker
 ENV PLANQUE_CHROME=/usr/bin/chromium-headless-shell \
     PLANQUE_WORKER_LISTEN=:8787 \
