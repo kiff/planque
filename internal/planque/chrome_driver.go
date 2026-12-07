@@ -158,6 +158,8 @@ type chromePage struct {
 	NextPrint string         `json:"-"`
 	Matches   []browser.Node `json:"-"`
 	InAddress *bool          `json:"-"`
+	// Look is a look step's answer (chrome_look.go).
+	Look *chromeLookAnswer `json:"-"`
 }
 
 // chromeSession is a call's run in the owner's Chrome: its own tab group,
@@ -406,6 +408,11 @@ func (c *chromeSession) result(ctx context.Context, id, op string) (chromePage, 
 	}
 	if op == "hand" {
 		return chromePage{}, true, readHandedResult(body)
+	}
+	if op == "look" {
+		p, err := readChromeLook(body)
+		c.after(p, err)
+		return p, true, err
 	}
 	if treeOps[op] {
 		p, err := readChromeTree(body, op)

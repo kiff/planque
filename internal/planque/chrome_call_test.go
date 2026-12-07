@@ -151,12 +151,22 @@ func (c *chromeRig) grantAs(t *testing.T, agent string, tools ...string) *Grant 
 // grantOn is grantAs on other sites.
 func (c *chromeRig) grantOn(t *testing.T, agent string, sites []string, tools ...string) *Grant {
 	t.Helper()
+	return c.grantWith(t, agent, sites, nil, tools...)
+}
+
+// grantWith is grantOn with more of the ask's browser fields (look, ...).
+func (c *chromeRig) grantWith(t *testing.T, agent string, sites []string, more map[string]any, tools ...string) *Grant {
+	t.Helper()
 	asked := []any{}
 	for _, name := range tools {
 		asked = append(asked, map[string]any{"tool": name})
 	}
+	b := map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": sites}
+	for k, v := range more {
+		b[k] = v
+	}
 	st, out := c.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"kind": KindBrowser, "agent": agent, "agent_name": "Shop runs",
-		"tools": asked, "browser": map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": sites}}, nil, "k_setup")
+		"tools": asked, "browser": b}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("ask: %d %v", st, out)
 	}

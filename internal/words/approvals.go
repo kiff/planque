@@ -710,7 +710,7 @@ var approvals = map[string]Approval{
 		ChromeSitesF:  "%[1]s mag deze sites gebruiken, in je eigen Chrome \"%[3]s\", in een eigen tabbladgroep die je kunt zien, pauzeren of stoppen: %[2]s. Geen andere site, en nooit je andere tabbladen.\n\n%[1]s mag:\n",
 		ChromeTailF:   "\nHij werkt met de aanmeldingen die al in die Chrome staan en ziet nooit een wachtwoord, kaartnummer, code of cookie. %s Elke stap wordt alleen verstuurd met KIFF's toestemming voor precies die aanroep. Loskoppelen, of die Chrome ontkoppelen, stopt hem meteen.",
 		ChromeNoShots: "Hij maakt geen schermafbeeldingen.",
-		ChromeShots:   "Voor elke stap die iets doet, maakt hij vlak ervoor één screenshot van de pagina, met wachtwoord-, kaart- en codevelden verborgen, en nooit op een bank-, betaal- of andere gevoelige site. KIFF bewaart hem 30 dagen onder die stap in de Activiteit van de taf. Om op een pagina te werken, kan de AI er ook een screenshot van zien, met dezelfde velden verborgen en nooit op die sites.",
+		ChromeShots:   "Voor elke stap die iets doet, maakt hij vlak ervoor één screenshot van de pagina, met wachtwoord-, kaart- en codevelden verborgen, en nooit op een bank-, betaal- of andere gevoelige site. KIFF bewaart hem 30 dagen onder die stap in de Activiteit van het taf. Om op een pagina te werken, kan de AI er ook een screenshot van zien, met dezelfde velden verborgen en nooit op die sites.",
 
 		TelegramHookF: "Daarmee wijst de webhook van de bot naar planque, in plaats van een die de bot had: berichten die mensen de bot in een privéchat sturen, " +
 			"en groepsberichten die hem noemen, gaan naar %s zodra ze binnenkomen. Andere berichten worden genegeerd.",

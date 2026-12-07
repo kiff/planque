@@ -530,6 +530,13 @@ func (s *Server) sendChromeStep(ctx context.Context, tenant string, step chromeS
 		return err
 	}
 	s.allowChromeShot(ctx, tenant, step, pictured)
+	// A look's picture is taken only against its own allowance: no
+	// allowance, no step.
+	if step.Op == "look" {
+		if err := s.allowChromeLook(ctx, tenant, step); err != nil {
+			return err
+		}
+	}
 	b, _ := json.Marshal(map[string]any{"type": "step", "step": step, "sig": sig})
 	return s.ChromePoster.Post(ctx, live.Conn, b)
 }

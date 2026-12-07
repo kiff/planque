@@ -202,10 +202,13 @@ var browserTools = []browserTool{
 		Schema:      `{"type":"object","required":["hand"],"properties":{"hand":{"type":"string","description":"The id browse_hand answered"}}}`},
 }
 
-// lookOffered says browse_look is offered for b: the hosted browser's, on an
-// ask that carries browser.look (the server's PLANQUE_LOOK is checked
-// before the ask is read).
-func lookOffered(b *BrowserRequest) bool { return b.Look && b.Driver == "" }
+// lookOffered says browse_look is offered for b: on an ask that carries
+// browser.look (the server's PLANQUE_LOOK is checked before the ask is
+// read), in the hosted browser or the owner's Chrome. In the owner's Chrome
+// it stays only on a grant worded with the pictures sentence (grants.go).
+func lookOffered(b *BrowserRequest) bool {
+	return b.Look && (b.Driver == "" || b.Driver == DriverExtension)
+}
 
 // handTool says t is one of the hand-over's two tools.
 func handTool(t string) bool { return t == browseHand || t == browseHandResult }
@@ -338,7 +341,7 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 		}
 		pays = pays || t.Tool == browsePay
 		if t.Tool == browseLook && !lookOffered(b) {
-			return nil, nil, nil, browseLook + " goes only with browser.look, in the hosted browser"
+			return nil, nil, nil, browseLook + " goes only with browser.look"
 		}
 		if handTool(t.Tool) && !handOffered(b, hand, hostedHand) {
 			if b.Driver != DriverExtension {
