@@ -240,6 +240,41 @@ func resolveLookups(tools []ToolRequest) {
 // (a read of fulfilled orders, its status fixed), so the taf sets nothing.
 func (t ToolRequest) narrowed() bool { return len(t.Arguments) > 0 || len(t.Fixed) > 0 }
 
+// kiffFixed is what KIFF holds as t's fixed arguments: the operation a broad
+// tool is narrowed to (stripe_api_read's GetInvoices), by its top-level name,
+// as t pins it. KIFF classes the call by it (a read pinned to a read is a
+// read), signs it into the permit, sends it on every call and refuses an
+// agent that sets it; the relay takes it back only at this same value
+// (takeKIFFFixed), and planque sets its own pin into the vendor's body as
+// before. A dotted pin, or any other, stays planque's alone. nil when there
+// is none.
+func (t ToolRequest) kiffFixed() map[string]json.RawMessage {
+	d, _, _, ok := narrowedTo(t)
+	if !ok || strings.Contains(d.OpArg, ".") {
+		return nil
+	}
+	return map[string]json.RawMessage{d.OpArg: t.Fixed[d.OpArg]}
+}
+
+// takeKIFFFixed takes the fixed arguments KIFF sends with a call out of args,
+// each only at the value t pins: one KIFF holds at another value (a pin that
+// changed after the tool was registered) is refused, so the operation KIFF
+// classed and the one the vendor runs are always the same.
+func (t ToolRequest) takeKIFFFixed(args map[string]any) error {
+	for name, pin := range t.kiffFixed() {
+		v, sent := args[name]
+		if !sent {
+			continue
+		}
+		got, err := json.Marshal(v)
+		if err != nil || !sameJSON(got, pin) {
+			return fmt.Errorf("argument %s is fixed by the grant to %s, not %s", name, pin, got)
+		}
+		delete(args, name)
+	}
+	return nil
+}
+
 // schema is the input schema of a narrowed tool: its arguments, nothing
 // else.
 func (t ToolRequest) schema() json.RawMessage { return t.schemaOver(nil) }
