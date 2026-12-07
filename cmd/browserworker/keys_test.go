@@ -18,11 +18,15 @@ func TestHideKeysHelper(t *testing.T) {
 		t.Skip("run by TestTheAgentsKeysLeaveTheEnvironment")
 	}
 	self, _ := os.Executable()
-	keys, err := hideKeys(self, os.Args, os.Environ())
+	// The environ is read before hideKeys: once the worker holds the seeds it
+	// is non-dumpable, and a process that isn't root may then not open its own
+	// /proc entries. The process that returns from hideKeys is the one started
+	// again, so what it read here is the environment it was started with.
+	raw, err := os.ReadFile("/proc/self/environ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("/proc/self/environ")
+	keys, err := hideKeys(self, os.Args, os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
