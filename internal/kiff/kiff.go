@@ -293,6 +293,10 @@ type Update struct {
 	App             string `json:"app"`
 	DestructiveHint bool   `json:"destructive_hint"`
 	VendorPins      []Pin  `json:"vendor_pins"`
+	// FixedArgs is the operation the tool is narrowed to, for a tool
+	// registered before planque sent it (kiffFixed). KIFF keeps it only on a
+	// tool with none, and never changes it after. Left out when there's none.
+	FixedArgs json.RawMessage `json:"fixed_arguments,omitempty"`
 }
 
 // UpdateConnection updates a registered tool's relay-owned fields in place,

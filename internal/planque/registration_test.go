@@ -2,8 +2,13 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/store"
 )
 
 // A grant registered before KIFF read its tools' app, hint and pins is updated in KIFF in place, once: every tool,
@@ -82,5 +87,53 @@ func TestAnUpdateThatIsntOursIsNotAskedAgain(t *testing.T) {
 	var rec registrationRecord
 	if _, err := getDoc(context.Background(), e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != kiffRegistration {
 		t.Fatalf("not stamped after 403: %+v, %v", rec, err)
+	}
+}
+
+// A narrowed read registered before planque sent KIFF its operation gets it in place, from the grant's own approved
+// pin, never from a call: the refresh reads only the stored grant. A tool with no narrowed operation sends none, and
+// a tool KIFF already holds at another operation is refused for good, never sent another value.
+func TestAnOlderNarrowedReadGetsItsApprovedOperationInPlace(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	read := stripeReadPinned(stripeListInvoices)
+	g.Tools = append(g.Tools, read)
+	// As KIFF holds it, registered before the operation was sent.
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+	// Its grant was stamped by the update that sent app, hint and pins only: that stamp is older now.
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.refreshRegistration(ctx, g)
+	c, _ := e.kiff.Connection(tenant, read.Name)
+	if string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
+		t.Fatalf("KIFF holds %s, want the grant's own operation", c.FixedArgs)
+	}
+	for _, other := range g.Tools[:len(g.Tools)-1] {
+		if c, _ := e.kiff.Connection(tenant, other.Name); c.FixedArgs != nil {
+			t.Fatalf("%s: fixed arguments %s sent for a tool with no narrowed operation", other.Name, c.FixedArgs)
+		}
+	}
+
+	// KIFF already holds another operation for it: refused (409), stamped, and not sent again.
+	e2 := newEnv(t)
+	g2 := e2.connect()
+	payouts := stripeReadPinned(stripeListPayouts)
+	g2.Tools = append(g2.Tools, payouts)
+	e2.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: payouts.Name, Tool: payouts.Name, URL: g2.Audience,
+		FixedArgs: json.RawMessage(`{"stripe_api_operation_id":"GetInvoices"}`)}})
+	e2.s.refreshRegistration(ctx, g2)
+	tries := e2.kiff.PatchTries
+	if c, _ := e2.kiff.Connection(tenant, payouts.Name); string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
+		t.Fatalf("KIFF's operation changed: %s", c.FixedArgs)
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e2.s.KV, tenantPK(tenant), skRegistration(g2.ID), &rec); err != nil || rec.Version != kiffRegistration {
+		t.Fatalf("a refusal for good isn't stamped: %+v %v", rec, err)
+	}
+	e2.s.refreshRegistration(ctx, g2)
+	if e2.kiff.PatchTries != tries {
+		t.Fatalf("asked again: %d PATCHes, was %d", e2.kiff.PatchTries, tries)
 	}
 }
