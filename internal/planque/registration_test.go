@@ -254,3 +254,35 @@ func TestTheConnectionsListRefreshesItsOlderGrantsTogether(t *testing.T) {
 		}
 	}
 }
+
+// Only a connected grant is refreshed. Reading a grant that's still being
+// signed, that failed, or that's being ended or is disconnected sends KIFF
+// nothing, even when its registration predates the current one: its tools
+// aren't KIFF's to hold, or are on their way out. Since a grant read and the
+// connections list now refresh, this is what stands between a read and a
+// PATCH for a grant that isn't connected.
+//
+// Fails when refreshRegistration stops checking the grant's status.
+func TestReadingAGrantThatIsNotConnectedSendsKIFFNothing(t *testing.T) {
+	for _, status := range []string{StatusApproved, StatusFailed, StatusEnding, StatusDisconnected} {
+		t.Run(status, func(t *testing.T) {
+			e := newEnv(t)
+			g := e.connect()
+			ctx := context.Background()
+			read := stripeReadPinned(stripeListInvoices)
+			g.Tools = append(g.Tools, read)
+			g.Status = status
+			if err := e.s.saveGrant(ctx, g); err != nil {
+				t.Fatal(err)
+			}
+			e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+			if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			e.do("GET", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, nil, "k_setup")
+			if c, _ := e.kiff.Connection(tenant, read.Name); c.FixedArgs != nil || e.kiff.PatchTries != 0 {
+				t.Fatalf("a %s grant's read sent KIFF %s, %d PATCHes", status, c.FixedArgs, e.kiff.PatchTries)
+			}
+		})
+	}
+}
