@@ -539,6 +539,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BrowserPaySites: paySites,
 		// Sessions per account in the hosted browser: 1 to 3, 1 unset.
 		BrowserSessions: browserSessions,
+		// One hosted session at a time across accounts, a site's spacing
+		// handed from each to the next: what lets the browser worker run a
+		// second task, kept warm (deploy/browserworker/aws.sh, BROWSER_TASKS).
+		BrowserWarm: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_WARM")) == "on",
 		// The accounts whose hosted browser keeps downloads, listed.
 		BrowserDownloads: refundTenants(os.Getenv("PLANQUE_BROWSER_DOWNLOADS")),
 		// The accounts whose calls are refused on a pin difference: tenants:a,b, or all.

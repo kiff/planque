@@ -1,0 +1,154 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeTask is one worker task: it takes a session unless busy, and records
+// which session's calls reached it.
+type fakeTask struct {
+	busy  bool
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.URL.Path == "/sessions" && f.busy:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"the browser worker is busy: every session is in use"}`))
+	case r.URL.Path == "/sessions":
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"session":"s1"}`))
+	case strings.HasSuffix(r.URL.Path, "/open"):
+		_, _ = w.Write([]byte(`{"page":{"url":"https://shop.example/cart","title":"Cart"}}`))
+	case r.Method == http.MethodDelete:
+		_, _ = w.Write([]byte(`{"state":{},"pace":{"shop.example":1700000000000}}`))
+	default:
+		_, _ = w.Write([]byte(`{}`))
+	}
+}
+
+func (f *fakeTask) got() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
+// twoTasks serves two fake tasks on one port, at 127.0.0.1 and 127.0.0.2,
+// as the worker's name answers two tasks' addresses, and a client that
+// reaches them by name.
+func twoTasks(t *testing.T) (*Client, *fakeTask, *fakeTask, string) {
+	t.Helper()
+	l1, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(l1.Addr().(*net.TCPAddr).Port)
+	l2, err := net.Listen("tcp", "127.0.0.2:"+port)
+	if err != nil {
+		l1.Close()
+		t.Skip("no second loopback address here: ", err)
+	}
+	a, b := &fakeTask{}, &fakeTask{}
+	s1, s2 := &http.Server{Handler: a}, &http.Server{Handler: b}
+	go func() { _ = s1.Serve(l1) }()
+	go func() { _ = s2.Serve(l2) }()
+	t.Cleanup(func() { s1.Close(); s2.Close() })
+	c := &Client{URL: "http://worker.test:" + port, Key: "k", Lookup: func(_ context.Context, host string) ([]string, error) {
+		if host != "worker.test" {
+			t.Errorf("looked up %q", host)
+		}
+		return []string{"127.0.0.1", "127.0.0.2"}, nil
+	}}
+	return c, a, b, port
+}
+
+// A start goes to a task that takes it: one busy with its one session
+// passes it to the next. Every call of that session, and its close, reaches
+// that task and no other, and its id names the task for a Resume.
+func TestASessionsCallsAllReachTheTaskThatStartedIt(t *testing.T) {
+	c, a, b, port := twoTasks(t)
+	a.busy = true
+	ctx := context.Background()
+	sess, err := c.Start(ctx, Start{Grant: "g", Pace: Pace{"shop.example": 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sess.ID(); got != "127.0.0.2:"+port+"/s1" {
+		t.Fatalf("the session's id: %q", got)
+	}
+	if _, err := sess.Open(ctx, "https://shop.example/cart"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Do(ctx, Step{Click: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	st, pace, err := sess.(Paced).ClosePace(ctx)
+	if err != nil || string(st) != "{}" || pace["shop.example"] != 1700000000000 {
+		t.Fatalf("the close: %s %v %v", st, pace, err)
+	}
+	if got := a.got(); len(got) != 1 || got[0] != "POST /sessions" {
+		t.Fatalf("the busy task saw %v", got)
+	}
+	want := []string{"POST /sessions", "POST /sessions/s1/open", "POST /sessions/s1/step", "DELETE /sessions/s1"}
+	if got := b.got(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("the task that took it saw %v", got)
+	}
+	if sent := sess.(Paced).Sent(); sent["shop.example"] == 0 {
+		t.Fatalf("the page planque opened isn't in its record: %v", sent)
+	}
+
+	// A Resume reaches the same task, from another request.
+	again, err := c.Resume(ctx, sess.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Frame(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.got(); got[len(got)-1] != "POST /sessions/s1/frame" {
+		t.Fatalf("the resumed session's call went elsewhere: %v / %v", got, a.got())
+	}
+}
+
+// A Resume reaches only a task the worker's name still answers: an address
+// it doesn't list (a task gone, or an id that names another host) is
+// refused, and nothing is sent.
+func TestAResumeRefusesAnAddressTheNameDoesntAnswer(t *testing.T) {
+	c, a, b, port := twoTasks(t)
+	for _, id := range []string{"127.0.0.9:" + port + "/s1", "127.0.0.1:1/s1", "evil.example:" + port + "/s1", "127.0.0.1:" + port + "/", "127.0.0.1:" + port + "/s1/x"} {
+		if _, err := c.Resume(context.Background(), id); err == nil {
+			t.Errorf("Resume(%q) was taken", id)
+		}
+	}
+	if len(a.got())+len(b.got()) != 0 {
+		t.Fatalf("a refused Resume sent something: %v %v", a.got(), b.got())
+	}
+}
+
+// Every task busy: the start is refused as busy, and a task that fails
+// otherwise (not a 503) ends the tries there.
+func TestAStartWithEveryTaskBusyIsRefused(t *testing.T) {
+	c, a, b, _ := twoTasks(t)
+	a.busy, b.busy = true, true
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("every task busy: %v", err)
+	}
+	if len(a.got()) != 1 || len(b.got()) != 1 {
+		t.Fatalf("each task asked once: %v %v", a.got(), b.got())
+	}
+}
