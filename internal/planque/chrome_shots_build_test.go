@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,5 +98,57 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 	c.pics.later(picturesFresh)
 	if listed() {
 		t.Error("with no picture yes, the list says pictures")
+	}
+}
+
+// failingReads is a store whose reads fail: a Chrome's pairing that can't be read.
+type failingReads struct{ store.KV }
+
+func (failingReads) Get(context.Context, string, string) (store.Item, bool, error) {
+	return store.Item{}, false, errors.New("the store is unreachable")
+}
+
+func (failingReads) Query(context.Context, string, string) ([]store.Item, error) {
+	return nil, errors.New("the store is unreachable")
+}
+
+// A grant is worded as keeping pictures only when every Chrome it may run
+// in takes them: with none named, every Chrome paired to the account must,
+// and there must be one; a Chrome whose pairing can't be read says no.
+func TestPicturesNeedEveryChromeAGrantMayRunInToTakeThem(t *testing.T) {
+	ctx := context.Background()
+	s := &Server{KV: &store.Memory{}, ChromeBuilds: map[string]ChromeBuild{
+		releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0", Screenshots: true},
+		plainManifest:    {ManifestSHA256: plainManifest, Version: "1.0.1"},
+	}}
+	pair := func(id, hash, version string) {
+		t.Helper()
+		c := Chrome{ID: id, Tenant: tenant, Name: id, Version: version, ManifestHash: hash}
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(id)}, c, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if s.chromeTakesShots(ctx, tenant, "") {
+		t.Error("no Chrome is paired, and a grant is worded as keeping pictures")
+	}
+	pair("chr_shots", releasedManifest, "1.0.0")
+	if !s.chromeTakesShots(ctx, tenant, "") || !s.chromeTakesShots(ctx, tenant, "chr_shots") {
+		t.Fatal("the one Chrome paired takes pictures, and the grant isn't worded so")
+	}
+	pair("chr_plain", plainManifest, "1.0.1")
+	if s.chromeTakesShots(ctx, tenant, "") {
+		t.Error("with no Chrome named, a grant may run in the one that takes none, and is worded as keeping pictures")
+	}
+	if !s.chromeTakesShots(ctx, tenant, "chr_shots") || s.chromeTakesShots(ctx, tenant, "chr_plain") {
+		t.Error("a named Chrome is judged by another's build")
+	}
+	if s.chromeTakesShots(ctx, tenant, "chr_gone") {
+		t.Error("a Chrome that isn't paired is worded as keeping pictures")
+	}
+
+	s.KV = failingReads{s.KV}
+	if s.chromeTakesShots(ctx, tenant, "chr_shots") || s.chromeTakesShots(ctx, tenant, "") {
+		t.Error("a pairing that can't be read is worded as keeping pictures")
 	}
 }
