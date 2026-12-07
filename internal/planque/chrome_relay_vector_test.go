@@ -21,8 +21,8 @@ const (
 	relayVectorPath = "testdata/chrome-relay.json"
 	// relayVectorSHA256 is the vendored file's hash, from kiff/tafs at
 	// relayVectorCommit: a copy edited here, not taken again from there, fails.
-	relayVectorSHA256 = "03aba0cc30c4b7e88de2c8e4687cd3366305e9b28377ffae4102339862e42318"
-	relayVectorCommit = "12752c1b8f0c5fe28ee663574332e1cf65f89ac4"
+	relayVectorSHA256 = "7f39d566d5492c15ad9c26fe399925f3b67373d1d592fc578faf94d305e8670b"
+	relayVectorCommit = "4a5445b8413d620f0a70ef56eec76a2451c7775a"
 )
 
 type relayVectorEntry struct {
@@ -41,6 +41,7 @@ type relayVector struct {
 	Steps        []relayVectorEntry `json:"steps"`
 	Results      []relayVectorEntry `json:"results"`
 	HandResults  []relayVectorEntry `json:"hand_results"`
+	LookUploads  []relayVectorEntry `json:"look_uploads"`
 }
 
 func readRelayVector(t *testing.T) relayVector {
@@ -56,8 +57,8 @@ func readRelayVector(t *testing.T) relayVector {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Steps) == 0 || len(v.Results) == 0 || len(v.HandResults) == 0 {
-		t.Fatal("the vector has no steps, results or hand results")
+	if len(v.Steps) == 0 || len(v.Results) == 0 || len(v.HandResults) == 0 || len(v.LookUploads) == 0 {
+		t.Fatal("the vector has no steps, results, hand results or look uploads")
 	}
 	return v
 }
@@ -111,6 +112,19 @@ func TestEveryStepInTheRelayVectorIsOnePlanqueSignsAndSends(t *testing.T) {
 
 func TestEveryResultInTheRelayVectorIsOnePlanqueVerifiesAndReads(t *testing.T) {
 	v := readRelayVector(t)
+	// Each result's step, by id: a look's answer is read as one.
+	ops := map[string]string{}
+	for _, e := range v.Steps {
+		var st chromeStep
+		_ = json.Unmarshal(e.Wire["step"], &st)
+		ops[st.ID] = st.Op
+	}
+	uploaded := map[string]bool{}
+	for _, e := range v.LookUploads {
+		var b map[string]string
+		_ = json.Unmarshal(e.Body, &b)
+		uploaded[b["sha256"]] = true
+	}
 	for _, e := range v.Results {
 		if e.Label != labelResult {
 			t.Fatalf("%s: label %q", e.Name, e.Label)
@@ -149,6 +163,16 @@ func TestEveryResultInTheRelayVectorIsOnePlanqueVerifiesAndReads(t *testing.T) {
 			if err := readHandedResult(body); err == nil {
 				t.Fatalf("%s: an answer without handed was taken as handed", e.Name)
 			}
+		case okField && ops[resultID(body)] == "look":
+			// A look answers in its signed page: a picture's hash and address, or why none.
+			p, err := readChromeLook(body)
+			if err != nil || p.Look == nil || (p.Look.Why == "") == (p.Look.SHA256 == "") {
+				t.Fatalf("%s: a look reads as %+v, %v", e.Name, p.Look, err)
+			}
+			// A picture's answer names the picture the upload carried.
+			if p.Look.SHA256 != "" && !uploaded[p.Look.SHA256] {
+				t.Fatalf("%s: the answer's hash %s is no upload's", e.Name, p.Look.SHA256)
+			}
 		case okField:
 			if _, err := readChromeResult(body); err != nil {
 				t.Fatalf("%s: a page reads as %v", e.Name, err)
@@ -182,4 +206,56 @@ func TestEveryHandResultInTheRelayVectorIsOnePlanqueVerifies(t *testing.T) {
 			t.Fatalf("%s: verified with another outcome", e.Name)
 		}
 	}
+}
+
+func TestEveryLookUploadInTheRelayVectorIsOnePlanqueVerifies(t *testing.T) {
+	v := readRelayVector(t)
+	for _, e := range v.LookUploads {
+		if e.Label != labelLook {
+			t.Fatalf("%s: label %q", e.Name, e.Label)
+		}
+		// What postChromeLook verifies: {chrome_id, step, sha256}, the step
+		// from the address and the hash from the picture's own bytes.
+		var signed map[string]string
+		dec := json.NewDecoder(bytes.NewReader(e.Body))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&signed); err != nil || len(signed) != 3 || signed["chrome_id"] != v.ChromeID || signed["step"] == "" || !sha256Hex.MatchString(signed["sha256"]) {
+			t.Fatalf("%s: the signed body isn't {chrome_id, step, sha256}: %s", e.Name, e.Body)
+		}
+		signedBytes(t, e, signed)
+		var sig string
+		_ = json.Unmarshal(e.Wire["sig"], &sig)
+		if sig != e.Sig || !stepkey.Verify(v.ExtensionKey, labelLook, signed, sig) {
+			t.Fatalf("%s: the upload's signature doesn't verify under extension_key", e.Name)
+		}
+		var wire map[string]json.RawMessage
+		raw, _ := json.Marshal(e.Wire)
+		_ = json.Unmarshal(raw, &wire)
+		for _, k := range []string{"chrome_id", "image", "sig"} {
+			if _, ok := wire[k]; !ok || len(wire) != 3 {
+				t.Fatalf("%s: the upload travels as {chrome_id, image, sig}, got %v", e.Name, e.Wire)
+			}
+		}
+		// Not a kept screenshot's, nor another step's or Chrome's.
+		if stepkey.Verify(v.ExtensionKey, labelScreenshot, signed, sig) {
+			t.Fatalf("%s: verified under the screenshots' label", e.Name)
+		}
+		for _, k := range []string{"step", "chrome_id"} {
+			other := map[string]string{}
+			for x, y := range signed {
+				other[x] = y
+			}
+			other[k] += "x"
+			if stepkey.Verify(v.ExtensionKey, labelLook, other, sig) {
+				t.Fatalf("%s: verified with another %s", e.Name, k)
+			}
+		}
+	}
+}
+
+// resultID is the id a result answers.
+func resultID(body map[string]json.RawMessage) string {
+	var id string
+	_ = json.Unmarshal(body["id"], &id)
+	return id
 }
