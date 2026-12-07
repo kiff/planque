@@ -3,6 +3,11 @@ package planque
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -58,7 +63,8 @@ func lookRig(t *testing.T) (*chromeRig, *Grant, *lookChrome) {
 		defer lc.mu.Unlock()
 		lc.step = id
 		if lc.img != nil {
-			lc.upload = c.uploadLook(id, lc.img, c.r.ext, c.r.chrome)
+			to, _ := base64.RawURLEncoding.DecodeString(step["look_key"].(string))
+			lc.upload = c.uploadLook(id, lc.img, c.r.ext, c.r.chrome, to)
 		}
 		if lc.fail != "" {
 			return false, nil, lc.fail
@@ -79,15 +85,51 @@ func lookRig(t *testing.T) (*chromeRig, *Grant, *lookChrome) {
 
 // uploadLook posts a look's picture as the extension does, signed by key
 // over {chrome_id, step, sha256}.
-func (c *chromeRig) uploadLook(step string, img []byte, key stepkey.Local, chrome string) int {
+func (c *chromeRig) uploadLook(step string, img []byte, key stepkey.Local, chrome string, to []byte) int {
 	sum := sha256.Sum256(img)
-	sig, err := stepkey.SignBody(context.Background(), key, labelLook, map[string]string{"chrome_id": chrome, "step": step, "sha256": hex.EncodeToString(sum[:])})
+	return c.uploadLookSealed(step, sealLook(c.t, to, chrome, step, img), hex.EncodeToString(sum[:]), key, chrome)
+}
+
+// uploadLookSealed posts an encrypted picture and the hash its upload is
+// signed over, as given.
+func (c *chromeRig) uploadLookSealed(step string, image map[string]any, sum string, key stepkey.Local, chrome string) int {
+	sig, err := stepkey.SignBody(context.Background(), key, labelLook, map[string]string{"chrome_id": chrome, "step": step, "sha256": sum})
 	if err != nil {
 		return 0
 	}
-	st, _ := c.do("POST", "/v1/extension/steps/"+step+"/look", map[string]any{"chrome_id": chrome,
-		"image": base64.RawURLEncoding.EncodeToString(img), "sig": sig}, nil, "")
+	st, _ := c.do("POST", "/v1/extension/steps/"+step+"/look", map[string]any{"chrome_id": chrome, "image": image, "sha256": sum, "sig": sig}, nil, "")
 	return st
+}
+
+// sealLook encrypts img as the extension does, to the step's one-time key
+// to (raw uncompressed P-256): a fresh key of its own, ECDH, HKDF-SHA256 with
+// label ‖ 0 ‖ chrome ‖ 0 ‖ step, and AES-256-GCM with that as its data.
+func sealLook(t *testing.T, to []byte, chrome, step string, img []byte) map[string]any {
+	t.Helper()
+	pub, err := ecdh.P256().NewPublicKey(to)
+	if err != nil {
+		t.Fatalf("look_key: %v", err)
+	}
+	eph, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := eph.ECDH(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := labelLook + "\x00" + chrome + "\x00" + step
+	key, err := hkdf.Key(sha256.New, secret, nil, info, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	iv := make([]byte, 12)
+	_, _ = rand.Read(iv)
+	ct := gcm.Seal(nil, iv, img, []byte(info))
+	b64 := base64.RawURLEncoding.EncodeToString
+	return map[string]any{"epk": b64(eph.PublicKey().Bytes()), "iv": b64(iv), "ct": b64(ct)}
 }
 
 // lookAnswer is a call's answer: its text, structured part and picture.
@@ -221,7 +263,8 @@ func TestALookThatEndsWithoutAPictureKeepsNothing(t *testing.T) {
 			}
 			// A picture that comes after the call is refused.
 			if lc.img != nil {
-				if st := c.uploadLook(lc.step, lc.img, c.r.ext, c.r.chrome); st != http.StatusNotFound {
+				rk, _ := ecdh.P256().GenerateKey(rand.Reader)
+				if st := c.uploadLook(lc.step, lc.img, c.r.ext, c.r.chrome, rk.PublicKey().Bytes()); st != http.StatusNotFound {
 					t.Errorf("a late picture: %d", st)
 				}
 			}
@@ -277,7 +320,7 @@ func TestASensitiveSiteIsNeverLookedAtInTheOwnersChrome(t *testing.T) {
 }
 
 // The picture is taken only against its step's allowance, for that Chrome,
-// signed by its key, once.
+// signed by its key, once, and waits only as ciphertext.
 func TestALooksPictureIsTakenOnceOnlyForItsStepAndChrome(t *testing.T) {
 	c := newChromeRig(t)
 	c.s.ChromeScreenshots, c.s.Look = true, true
@@ -290,37 +333,66 @@ func TestALooksPictureIsTakenOnceOnlyForItsStepAndChrome(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	rk, _ := ecdh.P256().GenerateKey(rand.Reader)
+	to := rk.PublicKey().Bytes()
 	img := webp(640, 10<<10)
 	send("stp_look1", "look")
 	send("stp_read1", "read")
 	other := stepkey.Local{Key: c.r.planque.Key}
 	for name, got := range map[string]int{
-		"a read step":      c.uploadLook("stp_read1", img, c.r.ext, c.r.chrome),
-		"never sent":       c.uploadLook("stp_nope", img, c.r.ext, c.r.chrome),
-		"another key":      c.uploadLook("stp_look1", img, other, c.r.chrome),
-		"another Chrome":   c.uploadLook("stp_look1", img, c.r.ext, "chr_"+strings.Repeat("b", 26)),
-		"a step's twin id": c.uploadLook("stp_look1x", img, c.r.ext, c.r.chrome),
+		"a read step":      c.uploadLook("stp_read1", img, c.r.ext, c.r.chrome, to),
+		"never sent":       c.uploadLook("stp_nope", img, c.r.ext, c.r.chrome, to),
+		"another key":      c.uploadLook("stp_look1", img, other, c.r.chrome, to),
+		"another Chrome":   c.uploadLook("stp_look1", img, c.r.ext, "chr_"+strings.Repeat("b", 26), to),
+		"a step's twin id": c.uploadLook("stp_look1x", img, c.r.ext, c.r.chrome, to),
 	} {
 		if got != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", name, got)
 		}
 	}
-	if st := c.uploadLook("stp_look1", []byte("plain text bytes, not a WebP picture at all, nothing like one"), c.r.ext, c.r.chrome); st != http.StatusUnsupportedMediaType {
-		t.Errorf("not WebP: %d", st)
+	sum := sha256.Sum256(img)
+	hash := hex.EncodeToString(sum[:])
+	sealed := sealLook(t, to, c.r.chrome, "stp_look1", img)
+	with := func(k, v string) map[string]any {
+		out := map[string]any{}
+		for x, y := range sealed {
+			out[x] = y
+		}
+		out[k] = v
+		return out
 	}
-	if st := c.uploadLook("stp_look1", webp(800, 121<<10), c.r.ext, c.r.chrome); st != http.StatusRequestEntityTooLarge {
-		t.Errorf("over 120 KB: %d", st)
+	b64 := base64.RawURLEncoding.EncodeToString
+	for name, tc := range map[string]struct {
+		image map[string]any
+		sum   string
+		want  int
+	}{
+		"an iv of 8 bytes":       {with("iv", b64(make([]byte, 8))), hash, http.StatusBadRequest},
+		"an epk off the curve":   {with("epk", b64(append([]byte{4}, make([]byte, 64)...))), hash, http.StatusBadRequest},
+		"no ciphertext":          {with("ct", ""), hash, http.StatusBadRequest},
+		"a hash in upper case":   {sealed, strings.ToUpper(hash), http.StatusBadRequest},
+		"over 120 KB, encrypted": {with("ct", b64(make([]byte, chromeShotMax+lookTagSize+1))), hash, http.StatusRequestEntityTooLarge},
+	} {
+		if got := c.uploadLookSealed("stp_look1", tc.image, tc.sum, c.r.ext, c.r.chrome); got != tc.want {
+			t.Errorf("%s: %d, want %d", name, got, tc.want)
+		}
+	}
+	// The signature covers the hash the body names: another hash fails it.
+	sig, _ := stepkey.SignBody(ctx, c.r.ext, labelLook, map[string]string{"chrome_id": c.r.chrome, "step": "stp_look1", "sha256": strings.Repeat("0", 64)})
+	if st, _ := c.do("POST", "/v1/extension/steps/stp_look1/look", map[string]any{"chrome_id": c.r.chrome, "image": sealed, "sha256": hash, "sig": sig}, nil, ""); st != http.StatusNotFound {
+		t.Errorf("signed over another hash: %d", st)
 	}
 	// Refused uploads leave the allowance: the right one still goes, once.
-	if st := c.uploadLook("stp_look1", img, c.r.ext, c.r.chrome); st != http.StatusNoContent {
+	if st := c.uploadLookSealed("stp_look1", sealed, hash, c.r.ext, c.r.chrome); st != http.StatusNoContent {
 		t.Fatalf("the look's picture: %d", st)
 	}
-	if st := c.uploadLook("stp_look1", img, c.r.ext, c.r.chrome); st != http.StatusNotFound {
+	if st := c.uploadLook("stp_look1", img, c.r.ext, c.r.chrome, to); st != http.StatusNotFound {
 		t.Errorf("the same step again: %d, want 404", st)
 	}
-	// Sealed while it waits: the stored record never holds the bytes.
+	// Only ciphertext waits: never the picture's bytes, sealed or not.
 	var pic chromeLookPicture
-	if _, err := getDoc(ctx, c.s.KV, pkChromeLookPicture(c.r.chrome, "stp_look1"), "-", &pic); err != nil || len(pic.Sealed) == 0 || bytes.Contains(pic.Sealed, []byte("RIFF")) {
+	raw, _, _ := c.s.KV.Get(ctx, pkChromeLookPicture(c.r.chrome, "stp_look1"), "-")
+	if err := json.Unmarshal(raw.Doc, &pic); err != nil || len(pic.CT) == 0 || bytes.Contains(raw.Doc, []byte("RIFF")) || bytes.Contains(pic.CT, img[:64]) || pic.SHA256 != hash {
 		t.Errorf("the waiting picture: %v", err)
 	}
 	// Once even after the call has taken the picture: the allowance went
@@ -328,18 +400,52 @@ func TestALooksPictureIsTakenOnceOnlyForItsStepAndChrome(t *testing.T) {
 	if _, _, err := c.s.KV.Delete(ctx, pkChromeLookPicture(c.r.chrome, "stp_look1"), "-"); err != nil {
 		t.Fatal(err)
 	}
-	if st := c.uploadLook("stp_look1", img, c.r.ext, c.r.chrome); st != http.StatusNotFound {
+	if st := c.uploadLook("stp_look1", img, c.r.ext, c.r.chrome, to); st != http.StatusNotFound {
 		t.Errorf("again once the picture was taken: %d, want 404", st)
 	}
 	send("stp_look3", "look")
-	if st := c.uploadLook("stp_look3", img, c.r.ext, c.r.chrome); st != http.StatusNoContent {
+	if st := c.uploadLook("stp_look3", img, c.r.ext, c.r.chrome, to); st != http.StatusNoContent {
 		t.Fatalf("the third look's picture: %d", st)
 	}
 	// With the look switched off, nothing is taken, even for a step sent.
 	send("stp_look2", "look")
 	c.s.Look = false
-	if st := c.uploadLook("stp_look2", img, c.r.ext, c.r.chrome); st != http.StatusNotFound {
+	if st := c.uploadLook("stp_look2", img, c.r.ext, c.r.chrome, to); st != http.StatusNotFound {
 		t.Errorf("look off: %d", st)
+	}
+}
+
+// The look's label and the kept screenshots' are not one: an upload signed
+// under either is refused at the other's route.
+func TestALookAndAKeptScreenshotAreSignedUnderTheirOwnLabels(t *testing.T) {
+	c := newChromeRig(t)
+	c.s.ChromeScreenshots, c.s.Look = true, true
+	c.r.connect(t, "c1")
+	g := c.grant(t, browseOpen)
+	ctx := context.Background()
+	for _, st := range []chromeStep{
+		{ID: "stp_look1", Op: "look"}, {ID: "stp_act1", Op: "act", Shots: true},
+	} {
+		st.ChromeID, st.Run, st.Grant, st.Sites = c.r.chrome, "run_x", g.ID, []string{"shop.example"}
+		if err := c.s.sendChromeStep(ctx, tenant, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rk, _ := ecdh.P256().GenerateKey(rand.Reader)
+	img := webp(640, 10<<10)
+	sum := sha256.Sum256(img)
+	hash := hex.EncodeToString(sum[:])
+	body := map[string]string{"chrome_id": c.r.chrome, "step": "stp_look1", "sha256": hash}
+	underShot, _ := stepkey.SignBody(ctx, c.r.ext, labelScreenshot, body)
+	if st, _ := c.do("POST", "/v1/extension/steps/stp_look1/look", map[string]any{"chrome_id": c.r.chrome,
+		"image": sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_look1", img), "sha256": hash, "sig": underShot}, nil, ""); st != http.StatusNotFound {
+		t.Errorf("a look signed under the screenshots' label: %d", st)
+	}
+	body["step"] = "stp_act1"
+	underLook, _ := stepkey.SignBody(ctx, c.r.ext, labelLook, body)
+	if st, _ := c.do("POST", "/v1/extension/steps/stp_act1/screenshot", map[string]any{"chrome_id": c.r.chrome,
+		"image": base64.RawURLEncoding.EncodeToString(img), "sig": underLook}, nil, ""); st == http.StatusNoContent || st/100 == 2 {
+		t.Errorf("a screenshot signed under the look's label: %d", st)
 	}
 }
 
@@ -370,30 +476,142 @@ func TestALookInTheOwnersChromeGoesOnlyWithThePicturesSentence(t *testing.T) {
 	}
 }
 
-// A waiting picture is handed over only when its sealed bytes are the ones
-// the answer names: a record whose hash and bytes disagree gives nothing.
-func TestAWaitingPictureIsCheckedAgainstItsOwnBytes(t *testing.T) {
+// A waiting picture is handed over only when it opens with the look's own
+// key, for its own Chrome and step, untouched, and is a WebP within the
+// limits whose bytes are the named hash: anything else gives nothing, and
+// it's deleted.
+func TestAWaitingPictureOpensOnlyWithItsLooksKeyUntouched(t *testing.T) {
 	c := newChromeRig(t)
 	ctx := context.Background()
-	a, b := webp(640, 4<<10), webp(641, 4<<10)
-	sumA := sha256.Sum256(a)
-	sealed, err := c.s.Sealer.Seal(ctx, b, chromeLookBinding(tenant, "stp_x"))
-	if err != nil {
-		t.Fatal(err)
+	b64 := base64.RawURLEncoding.EncodeToString
+	rk, _ := ecdh.P256().GenerateKey(rand.Reader)
+	otherKey, _ := ecdh.P256().GenerateKey(rand.Reader)
+	a := webp(640, 4<<10)
+	hashOf := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	waiting := func(step string, image map[string]any, sum string) {
+		t.Helper()
+		var pic chromeLookPicture
+		pic.SHA256 = sum
+		for k, dst := range map[string]*[]byte{"epk": &pic.EPK, "iv": &pic.IV, "ct": &pic.CT} {
+			*dst, _ = base64.RawURLEncoding.DecodeString(image[k].(string))
+		}
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: pkChromeLookPicture(c.r.chrome, step), SK: "-"}, pic, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := putDoc(ctx, c.s.KV, store.Item{PK: pkChromeLookPicture(c.r.chrome, "stp_x"), SK: "-"}, chromeLookPicture{SHA256: hex.EncodeToString(sumA[:]), Sealed: sealed}, store.Cond{}); err != nil {
-		t.Fatal(err)
+	take := func(step, sum string, priv *ecdh.PrivateKey) bool {
+		t.Helper()
+		img, ok := c.s.takeChromeLook(ctx, c.r.chrome, step, sum, priv)
+		if _, found, _ := c.s.KV.Get(ctx, pkChromeLookPicture(c.r.chrome, step), "-"); found {
+			t.Errorf("%s: the picture was kept after the take", step)
+		}
+		return ok && img != nil
 	}
-	if img, ok := c.s.takeChromeLook(ctx, tenant, c.r.chrome, "stp_x", hex.EncodeToString(sumA[:])); ok || img != nil {
-		t.Fatal("bytes that aren't the named picture were handed over")
+	flip := func(image map[string]any, k string) map[string]any {
+		out := map[string]any{}
+		for x, y := range image {
+			out[x] = y
+		}
+		raw, _ := base64.RawURLEncoding.DecodeString(image[k].(string))
+		raw[len(raw)-1] ^= 1
+		out[k] = b64(raw)
+		return out
 	}
-	if _, found, _ := c.s.KV.Get(ctx, pkChromeLookPicture(c.r.chrome, "stp_x"), "-"); found {
-		t.Error("the refused picture was kept")
+
+	good := sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_ok", a)
+	waiting("stp_ok", good, hashOf(a))
+	if !take("stp_ok", hashOf(a), rk) {
+		t.Fatal("the look's own picture didn't open")
 	}
-	// Sealed for another account or step, it doesn't open.
-	sealed, _ = c.s.Sealer.Seal(ctx, a, chromeLookBinding("tnt_other", "stp_y"))
-	_ = putDoc(ctx, c.s.KV, store.Item{PK: pkChromeLookPicture(c.r.chrome, "stp_y"), SK: "-"}, chromeLookPicture{SHA256: hex.EncodeToString(sumA[:]), Sealed: sealed}, store.Cond{})
-	if _, ok := c.s.takeChromeLook(ctx, tenant, c.r.chrome, "stp_y", hex.EncodeToString(sumA[:])); ok {
-		t.Fatal("a picture sealed for another account was handed over")
+	other := sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_other", a)
+	swapped := map[string]any{"epk": sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_s", a)["epk"], "iv": good["iv"], "ct": good["ct"]}
+	notWebP := []byte("plain text bytes, not a WebP picture at all, nothing like one")
+	wide := webp(chromeShotWidth+1, 4<<10)
+	for name, tc := range map[string]struct {
+		image map[string]any
+		sum   string
+		priv  *ecdh.PrivateKey
+	}{
+		"another look's key":         {good, hashOf(a), otherKey},
+		"no key in the call":         {good, hashOf(a), nil},
+		"encrypted for another step": {other, hashOf(a), rk},
+		"a tampered ct":              {flip(good, "ct"), hashOf(a), rk},
+		"a tampered iv":              {flip(good, "iv"), hashOf(a), rk},
+		"an epk swapped":             {swapped, hashOf(a), rk},
+		"not a WebP":                 {sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_x", notWebP), hashOf(notWebP), rk},
+		"wider than 1280":            {sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_x", wide), hashOf(wide), rk},
+		"over 120 KB":                {sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_x", webp(640, 121<<10)), hashOf(webp(640, 121<<10)), rk},
+		"bytes that aren't the hash": {sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_x", webp(641, 4<<10)), hashOf(a), rk},
+	} {
+		waiting("stp_x", tc.image, tc.sum)
+		if take("stp_x", tc.sum, tc.priv) {
+			t.Errorf("%s: handed over", name)
+		}
+	}
+	// The upload was signed over another hash than its bytes': even when the
+	// answer names the bytes' own, nothing is handed over.
+	waiting("stp_signed", sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_signed", a), hashOf(webp(641, 4<<10)))
+	if take("stp_signed", hashOf(a), rk) {
+		t.Error("a picture whose upload was signed over another hash was handed over")
+	}
+	// The answer's hash must be the one the upload was signed over.
+	waiting("stp_ok2", sealLook(t, rk.PublicKey().Bytes(), c.r.chrome, "stp_ok2", a), hashOf(a))
+	if take("stp_ok2", hashOf(webp(641, 4<<10)), rk) {
+		t.Error("an answer naming another hash was handed the picture")
+	}
+}
+
+// The look's one-time private key lives only in its call: after a look,
+// with its picture handed over or refused, no item in the table holds it in
+// any encoding, and the step carried only its public half, signed.
+func TestNoLookKeyIsEverWrittenToTheTable(t *testing.T) {
+	var made []*ecdh.PrivateKey
+	was := newLookKey
+	newLookKey = func() (*ecdh.PrivateKey, error) {
+		k, err := was()
+		made = append(made, k)
+		return k, err
+	}
+	t.Cleanup(func() { newLookKey = was })
+	c, g, lc := lookRig(t)
+	if a := c.look(g, "https://shop.example/"); a.IsError {
+		t.Fatalf("the look: %+v", a)
+	}
+	lc.sum = strings.Repeat("0", 64) // the second answer names another hash: refused
+	if a := c.look(g, "https://shop.example/"); !a.IsError {
+		t.Fatal("a picture under another hash was handed over")
+	}
+	if len(made) != 2 {
+		t.Fatalf("%d one-time keys made for two looks", len(made))
+	}
+	mem, ok := c.s.KV.(*store.Memory)
+	if !ok {
+		t.Skip("the rig's table isn't the in-memory one")
+	}
+	items, _, err := mem.ScanPage(context.Background(), "", "", 100000)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("scan: %d items, %v", len(items), err)
+	}
+	for i, k := range made {
+		raw := k.Bytes()
+		forms := [][]byte{raw, []byte(hex.EncodeToString(raw)), []byte(base64.StdEncoding.EncodeToString(raw)),
+			[]byte(base64.RawURLEncoding.EncodeToString(raw)), []byte(base64.RawStdEncoding.EncodeToString(raw))}
+		for _, it := range items {
+			for _, f := range forms {
+				if bytes.Contains(it.Doc, f) || strings.Contains(it.PK+it.SK, string(f)) {
+					t.Fatalf("look %d's private key is in %s/%s", i+1, it.PK, it.SK)
+				}
+			}
+		}
+	}
+	// The steps carried each public half, under planque's signature.
+	var keys []string
+	for _, s := range c.sent() {
+		if s["op"] == "look" {
+			keys = append(keys, s["look_key"].(string))
+		}
+	}
+	if len(keys) != 2 || keys[0] != base64.RawURLEncoding.EncodeToString(made[0].PublicKey().Bytes()) || keys[1] == keys[0] {
+		t.Fatalf("the steps' look keys: %v", keys)
 	}
 }

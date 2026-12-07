@@ -2,6 +2,11 @@ package planque
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -32,6 +37,13 @@ import (
 //     Chrome. The extension uploads the picture against it (postChromeLook),
 //     signed with its own key under its own label, then answers the step
 //     with the picture's SHA-256 and the tab's address.
+//   - The picture is never stored readable, not even sealed: the table's
+//     backups would keep a readable copy for weeks. Each look step carries a
+//     one-time P-256 key (look_key, signed with the step), whose private half
+//     lives only in the call that sent it. The extension encrypts the WebP to
+//     it (ECDH, HKDF-SHA256, AES-256-GCM, bound to the label, the Chrome and
+//     the step), and only that ciphertext waits in the table; once the call
+//     ends, nothing can open it.
 //   - planque hands the picture to the model only when the signed answer
 //     names its hash and the address is the page the call read, then
 //     deletes it. Every other way the call ends deletes it too, and one never
@@ -68,9 +80,13 @@ type chromeLookAllowed struct {
 	Run    string `json:"run"`
 }
 
+// chromeLookPicture is an uploaded picture as it waits: the hash its upload
+// was signed over, and the ciphertext only the look's call can open.
 type chromeLookPicture struct {
 	SHA256 string `json:"sha256"`
-	Sealed []byte `json:"sealed"`
+	EPK    []byte `json:"epk"`
+	IV     []byte `json:"iv"`
+	CT     []byte `json:"ct"`
 }
 
 // chromeLookHash is what's kept of a picture the model was given.
@@ -86,9 +102,38 @@ type chromeLookHash struct {
 // sha256Hex is a SHA-256 in lower-case hex, as a look's answer names its picture.
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func chromeLookBinding(tenant, step string) map[string]string {
-	return map[string]string{"tenant": tenant, "kind": "chrome_look", "step": step}
+// lookInfo binds a look's encryption to its label, Chrome and step: HKDF's
+// info and AES-GCM's additional data, label ‖ 0 ‖ chrome_id ‖ 0 ‖ step.
+func lookInfo(chrome, step string) []byte {
+	return []byte(labelLook + "\x00" + chrome + "\x00" + step)
 }
+
+// lookGCM is the AES-256-GCM a look's picture is encrypted with: from ECDH
+// between priv and epk, through HKDF-SHA256 (no salt, lookInfo).
+func lookGCM(priv *ecdh.PrivateKey, epk *ecdh.PublicKey, chrome, step string) (cipher.AEAD, error) {
+	secret, err := priv.ECDH(epk)
+	if err != nil {
+		return nil, err
+	}
+	key, err := hkdf.Key(sha256.New, secret, nil, string(lookInfo(chrome, step)), 32)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// newLookKey makes a look's one-time key (a test watches what it makes).
+var newLookKey = func() (*ecdh.PrivateKey, error) { return ecdh.P256().GenerateKey(rand.Reader) }
+
+const (
+	// lookIVSize is AES-GCM's nonce, and lookTagSize its tag, in bytes.
+	lookIVSize  = 12
+	lookTagSize = 16
+)
 
 // chromeLookAnswer is a look step's signed answer: why there's no picture,
 // or the picture's hash and the address it was taken on.
@@ -148,16 +193,24 @@ func (s *Server) dropChromeLook(ctx context.Context, chrome, step string) {
 // look sends a look step on the run's tab, for ref's element or the whole
 // view, and waits for the Chrome's signed answer. The step's id comes back
 // with it, whatever the answer, for the picture to be taken or dropped.
-func (c *chromeSession) look(ctx context.Context, ref string) (chromeLookAnswer, string, error) {
-	p, err := c.stepPage(ctx, chromeStep{Op: "look", Ref: ref})
+//
+// The step carries a one-time key, made here; its private half is answered
+// to the caller, the only one that may open the picture, and is never
+// written anywhere.
+func (c *chromeSession) look(ctx context.Context, ref string) (chromeLookAnswer, string, *ecdh.PrivateKey, error) {
+	priv, err := newLookKey()
+	if err != nil {
+		return chromeLookAnswer{}, "", nil, err
+	}
+	p, err := c.stepPage(ctx, chromeStep{Op: "look", Ref: ref, LookKey: base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())})
 	step := chromeStepID(c.run, c.n)
 	if err != nil {
-		return chromeLookAnswer{}, step, err
+		return chromeLookAnswer{}, step, priv, err
 	}
 	if p.Look == nil {
-		return chromeLookAnswer{}, step, &chromeRefusal{Code: browser.CodeBrowserDown, Detail: "the Chrome's answer to a look didn't say whether it took a picture"}
+		return chromeLookAnswer{}, step, priv, &chromeRefusal{Code: browser.CodeBrowserDown, Detail: "the Chrome's answer to a look didn't say whether it took a picture"}
 	}
-	return *p.Look, step, nil
+	return *p.Look, step, priv, nil
 }
 
 // readChromeLook is a look step's signed answer: its page field holds
@@ -203,7 +256,7 @@ func (s *Server) chromeLook(ctx context.Context, g *Grant, sess *chromeSession, 
 	if ref != "" && !browser.LookRef.MatchString(ref) {
 		return OpNotSent, browserRefusal(CodeBadArguments, "ref is a field, control or link of the latest read, such as f12, c3 or l7", false)
 	}
-	ans, step, err := sess.look(ctx, ref)
+	ans, step, priv, err := sess.look(ctx, ref)
 	defer s.dropChromeLook(context.WithoutCancel(ctx), sess.chrome, step)
 	switch {
 	case err != nil:
@@ -214,7 +267,7 @@ func (s *Server) chromeLook(ctx context.Context, g *Grant, sess *chromeSession, 
 		// The tab moved between the call's read and the picture.
 		return OpNotSent, browserRefusal(browser.CodePageChanged, "the page moved before its picture was taken: read it again", false)
 	}
-	img, ok := s.takeChromeLook(ctx, g.Tenant, sess.chrome, step, ans.SHA256)
+	img, ok := s.takeChromeLook(ctx, sess.chrome, step, ans.SHA256, priv)
 	if !ok {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the owner's Chrome's picture of the page didn't arrive: read the page with browse_read", false)
 	}
@@ -235,19 +288,32 @@ func samePlace(a, b string) bool {
 	return errA == nil && errB == nil && ua.Scheme == ub.Scheme && ua.Host == ub.Host && ua.EscapedPath() == ub.EscapedPath()
 }
 
-// takeChromeLook is step's uploaded picture, opened, when its hash is the one
-// the signed answer names; it's deleted either way.
-func (s *Server) takeChromeLook(ctx context.Context, tenant, chrome, step, sum string) ([]byte, bool) {
+// takeChromeLook is step's uploaded picture, opened with the look's one-time
+// key, when it decrypts, is a WebP within the limits, and its bytes are the
+// hash the upload was signed over and the signed answer names; it's deleted
+// either way.
+func (s *Server) takeChromeLook(ctx context.Context, chrome, step, sum string, priv *ecdh.PrivateKey) ([]byte, bool) {
 	var pic chromeLookPicture
 	if _, err := getDoc(ctx, s.KV, pkChromeLookPicture(chrome, step), "-", &pic); err != nil {
 		return nil, false
 	}
 	_, _, _ = s.KV.Delete(ctx, pkChromeLookPicture(chrome, step), "-")
-	if pic.SHA256 != sum {
+	if priv == nil || pic.SHA256 != sum || len(pic.IV) != lookIVSize {
 		return nil, false
 	}
-	img, err := s.Sealer.Open(ctx, pic.Sealed, chromeLookBinding(tenant, step))
+	epk, err := ecdh.P256().NewPublicKey(pic.EPK)
 	if err != nil {
+		return nil, false
+	}
+	gcm, err := lookGCM(priv, epk, chrome, step)
+	if err != nil {
+		return nil, false
+	}
+	img, err := gcm.Open(nil, pic.IV, pic.CT, lookInfo(chrome, step))
+	if err != nil || len(img) > chromeShotMax {
+		return nil, false
+	}
+	if width, height, ok := webpSize(img); !ok || width < 1 || width > chromeShotWidth || height < 1 || height > chromeShotHeight {
 		return nil, false
 	}
 	got := sha256.Sum256(img)
@@ -258,10 +324,11 @@ func (s *Server) takeChromeLook(ctx context.Context, tenant, chrome, step, sum s
 }
 
 // postChromeLook is POST /v1/extension/steps/{step}/look: the extension's
-// picture for a look step planque sent it, signed with its key over
-// {chrome_id, step, sha256} under labelLook. It's taken once, only against
-// the step's allowance for that Chrome, and held sealed until the call takes
-// it, at most chromeLookAfter.
+// picture for a look step planque sent it, encrypted to the step's look_key,
+// signed with its key over {chrome_id, step, sha256} under labelLook, sha256
+// being the plain WebP's. It's taken once, only against the step's allowance
+// for that Chrome, and held as ciphertext until the call takes it, at most
+// chromeLookAfter.
 func (s *Server) postChromeLook(w http.ResponseWriter, r *http.Request) {
 	if !s.Look || !s.ChromeScreenshots || s.chromeOff(w) {
 		if !s.Look || !s.ChromeScreenshots {
@@ -285,28 +352,34 @@ func (s *Server) postChromeLook(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		ChromeID string `json:"chrome_id"`
-		Image    string `json:"image"`
-		Sig      string `json:"sig"`
+		Image    struct {
+			EPK string `json:"epk"`
+			IV  string `json:"iv"`
+			CT  string `json:"ct"`
+		} `json:"image"`
+		SHA256 string `json:"sha256"`
+		Sig    string `json:"sig"`
 	}
-	if step == "" || json.Unmarshal(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image == "" || in.Sig == "" {
-		writeErr(w, http.StatusBadRequest, "send {chrome_id, image, sig}: the Chrome's id, the WebP picture in base64url, and its key's signature over {chrome_id, step, sha256}")
+	if step == "" || json.Unmarshal(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image.CT == "" || in.Sig == "" {
+		writeErr(w, http.StatusBadRequest, "send {chrome_id, image: {epk, iv, ct}, sha256, sig}: the Chrome's id, the WebP encrypted to the step's look_key, the WebP's SHA-256, and its key's signature over {chrome_id, step, sha256}")
 		return
 	}
-	img, err := base64.RawURLEncoding.DecodeString(in.Image)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "image is the WebP bytes in base64url, unpadded")
+	epk, errE := base64.RawURLEncoding.DecodeString(in.Image.EPK)
+	iv, errI := base64.RawURLEncoding.DecodeString(in.Image.IV)
+	ct, errC := base64.RawURLEncoding.DecodeString(in.Image.CT)
+	if errE != nil || errI != nil || errC != nil || len(iv) != lookIVSize || len(ct) <= lookTagSize || !sha256Hex.MatchString(in.SHA256) {
+		writeErr(w, http.StatusBadRequest, "image's epk, iv and ct are base64url, unpadded; iv is 12 bytes; sha256 is lower-case hex")
 		return
 	}
-	if len(img) > chromeShotMax {
+	if _, err := ecdh.P256().NewPublicKey(epk); err != nil {
+		writeErr(w, http.StatusBadRequest, "image.epk is a P-256 public key, raw and uncompressed")
+		return
+	}
+	if len(ct) > chromeShotMax+lookTagSize {
 		writeErr(w, http.StatusRequestEntityTooLarge, "the picture is over 120 KB: nothing was taken")
 		return
 	}
-	if width, height, ok := webpSize(img); !ok || width < 1 || width > chromeShotWidth || height < 1 || height > chromeShotHeight {
-		writeErr(w, http.StatusUnsupportedMediaType, "the picture is a WebP image at most 1280 pixels wide and 8000 high: nothing was taken")
-		return
-	}
-	sum := sha256.Sum256(img)
-	digest := hex.EncodeToString(sum[:])
+	digest := in.SHA256
 	gone := func() { writeErr(w, http.StatusNotFound, "no step of this Chrome takes a picture") }
 	var ok chromeLookAllowed
 	if _, err := getDoc(r.Context(), s.KV, pkChromeLookAllowed(in.ChromeID, step), "-", &ok); err != nil || ok.Tenant == "" {
@@ -330,13 +403,10 @@ func (s *Server) postChromeLook(w http.ResponseWriter, r *http.Request) {
 		gone()
 		return
 	}
-	sealed, err := s.Sealer.Seal(r.Context(), img, chromeLookBinding(ok.Tenant, step))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	// Only ciphertext waits: the look's call alone holds the key that opens
+	// it, and checks what it opens (takeChromeLook).
 	item := store.Item{PK: pkChromeLookPicture(in.ChromeID, step), SK: "-", TTL: s.now().Add(chromeLookAfter).Unix() + 1}
-	if err := putDoc(r.Context(), s.KV, item, chromeLookPicture{SHA256: digest, Sealed: sealed}, store.Cond{NotExists: true}); err != nil {
+	if err := putDoc(r.Context(), s.KV, item, chromeLookPicture{SHA256: digest, EPK: epk, IV: iv, CT: ct}, store.Cond{NotExists: true}); err != nil {
 		if errors.Is(err, store.ErrCondition) {
 			gone()
 			return

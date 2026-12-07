@@ -2,7 +2,10 @@ package planque
 
 import (
 	"bytes"
+	"context"
+	"crypto/ecdsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/stepkey"
+	"github.com/kiff/planque/internal/store"
 )
 
 // The relay's contract, shared with the extension: kiff/tafs
@@ -21,8 +25,8 @@ const (
 	relayVectorPath = "testdata/chrome-relay.json"
 	// relayVectorSHA256 is the vendored file's hash, from kiff/tafs at
 	// relayVectorCommit: a copy edited here, not taken again from there, fails.
-	relayVectorSHA256 = "7f39d566d5492c15ad9c26fe399925f3b67373d1d592fc578faf94d305e8670b"
-	relayVectorCommit = "4a5445b8413d620f0a70ef56eec76a2451c7775a"
+	relayVectorSHA256 = "c5f5a85efd558836b8df51b119b49ea0f8ff6bcb1a5a6f086a4ea8cb1b5aeaf7"
+	relayVectorCommit = "d5cc34b8fcc02e8f3ad2a152f2ff109c26164f74"
 )
 
 type relayVectorEntry struct {
@@ -231,10 +235,20 @@ func TestEveryLookUploadInTheRelayVectorIsOnePlanqueVerifies(t *testing.T) {
 		var wire map[string]json.RawMessage
 		raw, _ := json.Marshal(e.Wire)
 		_ = json.Unmarshal(raw, &wire)
-		for _, k := range []string{"chrome_id", "image", "sig"} {
-			if _, ok := wire[k]; !ok || len(wire) != 3 {
-				t.Fatalf("%s: the upload travels as {chrome_id, image, sig}, got %v", e.Name, e.Wire)
+		for _, k := range []string{"chrome_id", "image", "sha256", "sig"} {
+			if _, ok := wire[k]; !ok || len(wire) != 4 {
+				t.Fatalf("%s: the upload travels as {chrome_id, image, sha256, sig}, got %v", e.Name, e.Wire)
 			}
+		}
+		// The picture travels encrypted, never as its bytes, and the hash it
+		// names is the one signed.
+		var image map[string]string
+		var sum string
+		if json.Unmarshal(wire["image"], &image) != nil || len(image) != 3 || image["epk"] == "" || image["iv"] == "" || image["ct"] == "" {
+			t.Fatalf("%s: image isn't {epk, iv, ct}: %s", e.Name, wire["image"])
+		}
+		if json.Unmarshal(wire["sha256"], &sum) != nil || sum != signed["sha256"] {
+			t.Fatalf("%s: the body's sha256 isn't the signed one", e.Name)
 		}
 		// Not a kept screenshot's, nor another step's or Chrome's.
 		if stepkey.Verify(v.ExtensionKey, labelScreenshot, signed, sig) {
@@ -258,4 +272,91 @@ func resultID(body map[string]json.RawMessage) string {
 	var id string
 	_ = json.Unmarshal(body["id"], &id)
 	return id
+}
+
+// The extension's sealed look (kiff/tafs vectors/chrome-look-seal.json,
+// vendored byte for byte): planque opens it with the vector's test-only
+// recipient key as takeChromeLook opens an upload, and gets the plain WebP;
+// the relay vector's look step carries that recipient's look_key.
+const lookSealSHA256 = "c86023e9cce672a9dcccc8440306b3a13bd36504dc7d8e0fac98a120e0d21ef2"
+
+func TestTheExtensionsSealedLookOpensWithItsStepsKey(t *testing.T) {
+	raw, err := os.ReadFile("testdata/chrome-look-seal.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != lookSealSHA256 {
+		t.Fatalf("testdata/chrome-look-seal.json isn't kiff/tafs' at %s: take it again and pin its hash", relayVectorCommit[:7])
+	}
+	var v struct {
+		ChromeID string            `json:"chrome_id"`
+		Step     string            `json:"step"`
+		LookKey  string            `json:"look_key"`
+		Private  string            `json:"test_only_recipient_private_key"`
+		Info     string            `json:"info"`
+		Image    map[string]string `json:"image"`
+		SHA256   string            `json:"sha256"`
+		Plain    string            `json:"plain"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	der, _ := base64.RawURLEncoding.DecodeString(v.Private)
+	k, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ek, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		t.Fatalf("the recipient key is a %T", k)
+	}
+	priv, err := ek.ECDH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()) != v.LookKey {
+		t.Fatal("look_key isn't the recipient key's public half")
+	}
+	if info, _ := base64.RawURLEncoding.DecodeString(v.Info); !bytes.Equal(info, lookInfo(v.ChromeID, v.Step)) {
+		t.Fatalf("the extension binds %q, planque %q", info, lookInfo(v.ChromeID, v.Step))
+	}
+	c := newChromeRig(t)
+	ctx := context.Background()
+	put := func(image map[string]string) {
+		t.Helper()
+		var pic chromeLookPicture
+		pic.SHA256 = v.SHA256
+		pic.EPK, _ = base64.RawURLEncoding.DecodeString(image["epk"])
+		pic.IV, _ = base64.RawURLEncoding.DecodeString(image["iv"])
+		pic.CT, _ = base64.RawURLEncoding.DecodeString(image["ct"])
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: pkChromeLookPicture(v.ChromeID, v.Step), SK: "-"}, pic, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(v.Image)
+	img, ok := c.s.takeChromeLook(ctx, v.ChromeID, v.Step, v.SHA256, priv)
+	plain, _ := base64.RawURLEncoding.DecodeString(v.Plain)
+	if !ok || !bytes.Equal(img, plain) {
+		t.Fatal("planque didn't open the extension's sealed look to its plain bytes")
+	}
+	// Opened for another step, it doesn't.
+	put(v.Image)
+	if _, ok := c.s.takeChromeLook(ctx, v.ChromeID, v.Step+"x", v.SHA256, priv); ok {
+		t.Fatal("the sealed look opened for another step")
+	}
+
+	// The relay vector's look step carries this look_key, and its picture
+	// answer names this hash.
+	rv := readRelayVector(t)
+	var found bool
+	for _, e := range rv.Steps {
+		var st chromeStep
+		_ = json.Unmarshal(e.Wire["step"], &st)
+		if st.Op == "look" {
+			found = st.LookKey == v.LookKey && st.ID == v.Step
+		}
+	}
+	if !found {
+		t.Fatal("the relay vector's look step doesn't carry the sealed look's key")
+	}
 }
