@@ -430,3 +430,68 @@ func TestASessionThatReadsAndActsLosesNothing(t *testing.T) {
 		t.Fatalf("the next session after one that lost nothing: %v", err)
 	}
 }
+
+// A worker's pace never moves a host earlier than the pace the session
+// started with: a host this session never opened, which the record of what
+// planque sent can't vouch for, keeps the later time.
+func TestAWorkersPaceNeverMovesAHostEarlier(t *testing.T) {
+	now := time.Now()
+	started := now.Add(-10 * time.Second).UnixMilli()
+	out, lost := checkedPace(browser.Pace{"shop.example": started}, browser.Pace{"shop.example": now.Add(-40 * time.Second).UnixMilli()}, browser.Pace{}, now)
+	if out["shop.example"] != started || len(lost) != 0 {
+		t.Fatalf("a worker's earlier time for a host never opened: %v, lost %v", out, lost)
+	}
+}
+
+// A record planque can't read is a pace it doesn't have: the next take
+// waits the longest spacing past that lease's end, as after a lost pace.
+func TestAnUnreadablePaceRecordWaitsTheLongestSpacing(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
+	ended := now.Add(-time.Second)
+	if err := s.KV.Put(ctx, store.Item{PK: pkBrowsers, SK: skBrowsersLease, Doc: []byte("{not json"), Ver: 1, Lease: ended.UnixMilli()}, store.Cond{NotExists: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, wait, err := s.takeGlobalLease(ctx, now.Add(time.Minute))
+	if !errors.Is(err, errBrowserBusy) || wait < browserPaceSpare-2*time.Second {
+		t.Fatalf("an unreadable record: %v, wait %v", err, wait)
+	}
+	now = ended.Add(browserPaceSpare + time.Second)
+	if _, _, err := s.takeGlobalLease(ctx, now.Add(time.Minute)); err != nil {
+		t.Fatalf("after the longest spacing: %v", err)
+	}
+}
+
+// resumingWorker is a paced worker whose sessions another request resumes,
+// as the sign-in view's are.
+type resumingWorker struct{ *pacedWorker }
+
+func (w resumingWorker) Resume(context.Context, string) (browser.Session, error) {
+	return &pacedSession{w: w.pacedWorker}, nil
+}
+
+// The sign-in view's site is in planque's record of what it sent: the
+// owner's own inputs name no page planque saw, so a view whose worker hands
+// back a pace without its site counts that site lost, at the view's end as
+// at its Done.
+func TestASignInViewsSiteIsCheckedAtItsClose(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	w := resumingWorker{&pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"other.example": now.UnixMilli()}}}
+	s := warmServer(w, &now)
+	g := &Grant{ID: "g_a", Tenant: "t_a"}
+	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.startPace(ctx, lease)
+	rec := signInRecord{TokenSHA256: "t", Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	s.dropSignIn(ctx, g)
+	if got := paceRecord(t, s).Pace["shop.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
+		t.Fatalf("the view's site, left out of the worker's pace, wasn't counted lost: %d", got)
+	}
+}

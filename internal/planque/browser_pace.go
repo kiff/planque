@@ -165,7 +165,10 @@ func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *brows
 	if err != nil {
 		return state, err
 	}
-	sent := paced.Sent()
+	sent := browser.Pace{}
+	for host, ms := range paced.Sent() {
+		sent[host] = ms
+	}
 	for host, ms := range also {
 		sent[host] = max(sent[host], ms)
 	}
