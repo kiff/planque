@@ -10,9 +10,9 @@ import (
 
 // The worker's task definition, as deploy/browserworker/aws.sh writes it:
 // one session in the task's life, a read-only root with /tmp its own, the
-// agent's seeds a secret, and no container health check, which ECS would
-// run as a process with the task's environment (the seeds in it) beside
-// Chromium, as the same user.
+// agent's seeds a secret, and no container health check, entryPoint or
+// ECS init, each of which would be a process with the task's environment
+// (the seeds in it) beside Chromium, as the same user.
 func TestTheWorkersTaskDefinition(t *testing.T) {
 	py, err := exec.LookPath("python3")
 	if err != nil {
@@ -43,6 +43,20 @@ func TestTheWorkersTaskDefinition(t *testing.T) {
 	c := td.Containers[0]
 	if _, ok := c["healthCheck"]; ok {
 		t.Error("the container has a health check: a process with the task's environment, the seeds in it, beside Chromium")
+	}
+	// The image's entrypoint is the worker, which takes the seeds out of
+	// the environment before it starts its init. An entryPoint here, or
+	// ECS's own init, would put a first process in front of it that holds
+	// them in its /proc environ for the task's life.
+	if _, ok := c["entryPoint"]; ok {
+		t.Errorf("the container sets its own entryPoint: %s", c["entryPoint"])
+	}
+	var lp struct {
+		InitProcessEnabled bool `json:"initProcessEnabled"`
+	}
+	_ = json.Unmarshal(c["linuxParameters"], &lp)
+	if lp.InitProcessEnabled {
+		t.Error("the container runs ECS's init in front of the worker, with the task's environment, the seeds in it")
 	}
 	if string(c["readonlyRootFilesystem"]) != "true" {
 		t.Errorf("the root filesystem isn't read-only: %s", c["readonlyRootFilesystem"])

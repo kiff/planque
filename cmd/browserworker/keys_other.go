@@ -11,3 +11,6 @@ func hideKeys(_ string, _, _ []string) (string, error) {
 }
 
 const keysVar = "PLANQUE_AGENT_KEYS"
+
+// underInit, where there's no execve: the worker runs as it was started.
+func underInit(_ string, _, _ []string) error { return nil }

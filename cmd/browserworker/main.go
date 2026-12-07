@@ -12,6 +12,8 @@
 //	PLANQUE_WORKER_MAX_SESSIONS how many sessions run at once (default 3)
 //	PLANQUE_WORKER_ONE_SESSION  "1": serve one session, then end (the hosted
 //	                            worker: each session gets a fresh task)
+//	PLANQUE_WORKER_INIT         an init (the image's tini) the worker, as a
+//	                            container's first process, starts itself under
 package main
 
 import (
@@ -67,6 +69,12 @@ func main() {
 	self, err := os.Executable()
 	if err != nil {
 		logger.Error("the worker's own path couldn't be read", logerr.Err(err))
+		os.Exit(2)
+	}
+	// As a container's first process, the worker becomes its init first,
+	// with the seeds already out of the environment (underInit).
+	if err := underInit(self, os.Args, os.Environ()); err != nil {
+		logger.Error("the worker couldn't start its init", logerr.Err(err))
 		os.Exit(2)
 	}
 	keys, err := hideKeys(self, os.Args, os.Environ())

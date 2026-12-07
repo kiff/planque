@@ -13,10 +13,34 @@ import (
 
 // keysVar holds the agent's signing seeds as ECS puts a secret in a task: in
 // the environment. keysFD names the pipe they're read from after hideKeys.
+// initVar names the init the worker starts under when it is a container's
+// first process (tini in the image): see underInit.
 const (
 	keysVar = "PLANQUE_AGENT_KEYS"
 	keysFD  = "PLANQUE_AGENT_KEYS_FD"
+	initVar = "PLANQUE_WORKER_INIT"
 )
+
+// underInit makes a container's first process the named init, with the
+// worker as its child, and the agent's seeds out of every environment on
+// the way. The container's first process keeps, in /proc/1/environ, the
+// environment it was started with for the task's whole life, and Chromium
+// runs as the same user: an init started with the seeds would hold them
+// there. So the worker is the image's entrypoint, and as the first process
+// it moves the seeds into a pipe and becomes the init (execve, the same
+// process) with an environment that has none: the init's environ, and the
+// worker's under it, never held them. The init passes the pipe on to the
+// worker it starts, which reads the seeds from it (hideKeys). Returns only
+// on an error; when this process isn't the first one, or no init is named,
+// it does nothing and returns nil.
+func underInit(self string, args, env []string) error {
+	init := os.Getenv(initVar)
+	if init == "" || os.Getpid() != 1 {
+		return nil
+	}
+	argv := append([]string{init, "--", self}, args[1:]...)
+	return startClean(init, argv, env)
+}
 
 // hideKeys takes the agent's seeds out of this process's environment for
 // good. A process's /proc/<pid>/environ keeps the environment it was
@@ -49,30 +73,40 @@ func hideKeys(self string, args, env []string) (string, error) {
 		}
 		return string(b), nil
 	}
-	keys := os.Getenv(keysVar)
-	if keys == "" {
+	if os.Getenv(keysVar) == "" {
 		return "", nil
 	}
-	r, w, err := os.Pipe()
-	if err != nil {
-		return "", err
-	}
-	// The seeds are a few hundred bytes, far under a pipe's buffer: written
-	// whole before the exec, read whole after it.
-	if _, err := io.WriteString(w, keys); err != nil {
-		return "", err
-	}
-	w.Close()
-	// The read end survives the exec (no close-on-exec), at its own number.
-	if _, _, e := syscall.Syscall(syscall.SYS_FCNTL, r.Fd(), syscall.F_SETFD, 0); e != 0 {
-		return "", e
-	}
+	return "", startClean(self, args, env)
+}
+
+// startClean starts exe in this process (execve) with an environment that
+// holds no seed: the seeds, when there are any, go into a pipe whose read
+// end exe inherits, its number in keysFD. Returns only on an error.
+func startClean(exe string, argv, env []string) error {
+	keys := os.Getenv(keysVar)
 	clean := make([]string, 0, len(env)+1)
 	for _, kv := range env {
 		if !strings.HasPrefix(kv, keysVar+"=") && !strings.HasPrefix(kv, keysFD+"=") {
 			clean = append(clean, kv)
 		}
 	}
+	if keys == "" {
+		return syscall.Exec(exe, argv, clean)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	// The seeds are a few hundred bytes, far under a pipe's buffer: written
+	// whole before the exec, read whole after it.
+	if _, err := io.WriteString(w, keys); err != nil {
+		return err
+	}
+	w.Close()
+	// The read end survives the exec (no close-on-exec), at its own number.
+	if _, _, e := syscall.Syscall(syscall.SYS_FCNTL, r.Fd(), syscall.F_SETFD, 0); e != 0 {
+		return e
+	}
 	clean = append(clean, keysFD+"="+strconv.Itoa(int(r.Fd())))
-	return "", syscall.Exec(self, args, clean)
+	return syscall.Exec(exe, argv, clean)
 }

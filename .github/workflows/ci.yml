@@ -87,19 +87,35 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: bash tools/test-shard.sh "$SHARD"
-  # One result for the whole: green only when the checks and every shard are.
+  # The browser worker's image, built as it ships and started as its task starts it, with
+  # synthetic seeds: no process in it, tini and Chromium's included, holds the agent's seeds in its
+  # environment, where any process of the worker's user could read them.
+  worker-image:
+    name: worker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the worker's image
+        run: docker build -q -f deploy/browserworker/Dockerfile -t browserworker:check .
+      - name: No process in the running image holds the agent's seeds
+        run: bash deploy/browserworker/environ-check.sh browserworker:check
+  # One result for the whole: green only when the checks, every shard and the worker's image are.
   test:
-    needs: [checks, shard]
+    needs: [checks, shard, worker-image]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: The checks and every shard passed
+      - name: The checks, every shard and the worker's image passed
         env:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.shard.result }}
+          IMAGE: ${{ needs.worker-image.result }}
         run: |
-          if [ "$CHECKS" != success ] || [ "$SHARDS" != success ]; then
-            echo "::error::checks: $CHECKS, shards: $SHARDS"; exit 1
+          if [ "$CHECKS" != success ] || [ "$SHARDS" != success ] || [ "$IMAGE" != success ]; then
+            echo "::error::checks: $CHECKS, shards: $SHARDS, worker image: $IMAGE"; exit 1
           fi
   deploy:
     needs: test
