@@ -1032,7 +1032,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	started := time.Now()
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}
@@ -1406,6 +1406,21 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 			}
 			return state, res
 		}
+		if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
+			// The step's page tried to send, and the worker failed the request
+			// before it left the browser: nothing of this step was sent.
+			state := OpNotSent
+			if ran > 0 {
+				state = OpDone
+			}
+			res := browserRefusal(browser.CodeHeldSend, fmt.Sprintf("step %d: the page tried to send (%s to %s), and planque held it before it left the browser; a send like it isn't one this connection makes", i+1, held.Method, held.Origin), ran > 0)
+			res["structuredContent"].(map[string]any)["steps_run"] = ran
+			res["structuredContent"].(map[string]any)["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
+			if ran > 0 {
+				res["structuredContent"].(map[string]any)["evidence"] = s.keepEvidence(ctx, g, p.Op, sess, before, page)
+			}
+			return state, res
+		}
 		if err != nil {
 			why := err.Error()
 			tooLarge := false
@@ -1549,7 +1564,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browsePay, "the browser couldn't be started", err)
 	}
@@ -1613,6 +1628,13 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
+	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
+		// The click's send was failed before it left the browser: no order
+		// was placed, so the checkout isn't marked unknown. It's read again
+		// before any new pay.
+		_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+		return OpNotSent, browserRefusal(browser.CodeHeldSend, fmt.Sprintf("the click that places the order tried to send (%s to %s), and planque held it before it left the browser, so no order was placed; read the checkout again before a new call", held.Method, held.Origin), false)
+	}
 	if err != nil {
 		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)

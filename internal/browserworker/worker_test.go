@@ -39,6 +39,15 @@ func startFor(s *httptest.Server, sites ...string) browser.Start {
 	return browser.Start{Grant: "grt_test", Sites: sites}
 }
 
+// posting is st with reviewed rows that let a POST to each of the shop's
+// paths through the send fence (fence.go), and nothing else.
+func posting(st browser.Start, base string, paths ...string) browser.Start {
+	for _, p := range paths {
+		st.Submits = append(st.Submits, browser.SubmitRow{Method: "POST", Origin: base, Path: p})
+	}
+	return st
+}
+
 // find is the field or control with that label.
 func find[T browser.Field | browser.Control](items []T, label string) *T {
 	for i := range items {
@@ -76,7 +85,8 @@ func stepClick(ref string) browser.Step       { return browser.Step{Click: ref} 
 func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	w, s := worker(t), shop(t)
 	ctx := context.Background()
-	sess, err := w.Start(ctx, startFor(s))
+	// The cart and the order are sends: reviewed rows let exactly them through.
+	sess, err := w.Start(ctx, posting(startFor(s), s.URL, "/cart", "/place"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +157,9 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(png, []byte("\x89PNG")) {
 		t.Errorf("screenshot: %v %d bytes", err, len(png))
 	}
-	// The worker itself places the order when asked to click: the guard
-	// is planque's. The confirmation page reads as one.
+	// With its reviewed row, the worker places the order when asked to
+	// click: what the click may do is planque's to judge. The confirmation
+	// page reads as one.
 	p, err = sess.Do(ctx, stepClick(place.Ref))
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +308,7 @@ func TestWorkerReadsTheWholeFigure(t *testing.T) {
 func TestWorkerKeepsASignInAsTheState(t *testing.T) {
 	w, s := worker(t), shop(t)
 	ctx := context.Background()
-	sess, err := w.Start(ctx, startFor(s))
+	sess, err := w.Start(ctx, posting(startFor(s), s.URL, "/login"))
 	if err != nil {
 		t.Fatal(err)
 	}

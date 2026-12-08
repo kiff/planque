@@ -138,7 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.PaceContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.FenceContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -210,6 +210,8 @@ type startBody struct {
 	PageHosts []string `json:"page_hosts,omitempty"`
 	// Pace is the spacing the session starts with (browser.Start.Pace).
 	Pace browser.Pace `json:"pace,omitempty"`
+	// Submits are the sends reviewed rows let through (browser.Start.Submits).
+	Submits []browser.SubmitRow `json:"submits,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +228,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")
@@ -347,6 +349,11 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.release(h)
 	p, err := h.sess.Do(r.Context(), in.Step)
+	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) {
+		// What was held, by what it is: never the page's words.
+		writeJSON(w, http.StatusConflict, map[string]any{"error": browser.CodeHeldSend, "method": held.Method, "origin": held.Origin, "passed": held.Passed})
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
