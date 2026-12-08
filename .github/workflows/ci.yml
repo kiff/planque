@@ -158,7 +158,7 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags=-s -o out/bootstrap ./cmd/planque
           cp deploy/server-apps.json deploy/catalog.json deploy/apps.json deploy/chrome-builds.txt out/
           (cd out && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt)
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           # The account id stays out of this public repository.
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
@@ -329,7 +329,7 @@ jobs:
           parts=$(bash tools/parts.sh "$base" HEAD | awk '{print $1}')
           if grep -qxE 'worker|pay' <<<"$parts"; then echo "build=yes" >> "$GITHUB_OUTPUT"; else echo "no image to build"; fi
       - if: steps.parts.outputs.build == 'yes'
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           # The account id stays out of this public repository.
           role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
