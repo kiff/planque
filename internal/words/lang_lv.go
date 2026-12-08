@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Šī izvēles saite nav zināma, ir beigusies vai jau izmantota. Sāc no jauna tafs.",
 		PickUnavailable: "Pašlaik failus nevar izvēlēties. Nekas netika piešķirts.",
 		PickedChange:    "Izvēlēts. Atgriezies tafs, lai apstiprinātu izmaiņu: līdz tam nekas nemainās.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Sūtīt šo uz %s?",
+		SendNote:         "Vēl nekas nav aizgājis. Tas, kas tiktu nosūtīts, ir uzskaitīts zem lapas: pati lapa var rādīt ko citu.",
+		SendFields:       "Kas tiktu nosūtīts",
+		SendMaskedF:      "paslēpts: noslēpums (garums %d, beidzas ar %s)",
+		SendMaskedShortF: "paslēpts: noslēpums (garums %d)",
+		DontSend:         "Nesūtīt",
+		SendIt:           "Sūtīt",
+		SentTitleF:       "Nosūtīts uz %s",
+		SentNote:         "Nosūtīts tikai tas, kas bija aizturēts, vienu reizi. Viss pārējais, ko šī lapa mēģina nosūtīt, tiek atkal aizturēts.",
+		NotSent:          "Nekas netika nosūtīts",
+		NotSentDeclined:  "Tava izvēle: nesūtīt.",
+		NotSentNotNow:    "Tava izvēle: „Ne tagad“, tāpēc tas tika atmests. Ja taf mēģinās vēlreiz, tev jautās atkal.",
+		NotSentLapsedF:   "Līdz %s neviens neatbildēja, tāpēc tas tika atmests.",
+		NotSentGaveUp:    "Lapa pārstāja to gaidīt, tāpēc to nevarēja nosūtīt.",
+		NotSentMoved:     "Lapa pārgāja uz maksājumu vai uz citu vietni, tāpēc šī sūtīšana tika atmesta.",
 	}
 	approvals["lv"] = Approval{
 		ThisTaf:             "šo taf",

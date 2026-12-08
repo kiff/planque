@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Ova poveznica za odabir nije poznata, istekla je ili je već iskorištena. Počnite ponovno iz tafs.",
 		PickUnavailable: "Datoteke se trenutačno ne mogu odabrati. Ništa nije dodijeljeno.",
 		PickedChange:    "Odabrano. Vratite se u tafs da potvrdite promjenu: dotad se ništa ne mijenja.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Poslati ovo na %s?",
+		SendNote:         "Još ništa nije otišlo. Ono što bi se poslalo navedeno je ispod stranice: sama stranica može prikazivati nešto drugo.",
+		SendFields:       "Što bi se poslalo",
+		SendMaskedF:      "skriveno: tajna (duljina %d, završava s %s)",
+		SendMaskedShortF: "skriveno: tajna (duljina %d)",
+		DontSend:         "Ne šalji",
+		SendIt:           "Pošalji",
+		SentTitleF:       "Poslano na %s",
+		SentNote:         "Poslano je samo ono što je bilo zadržano, jednom. Sve ostalo što ova stranica pokuša poslati ponovno se zadržava.",
+		NotSent:          "Ništa nije poslano",
+		NotSentDeclined:  "Odlučili ste to ne poslati.",
+		NotSentNotNow:    "Odabrali ste „Ne sada“, pa je odbačeno. Ako taf pokuša ponovno, ponovno ćete biti upitani.",
+		NotSentLapsedF:   "Nitko nije odgovorio do %s, pa je odbačeno.",
+		NotSentGaveUp:    "Stranica ga je prestala čekati, pa ga nije bilo moguće poslati.",
+		NotSentMoved:     "Stranica je prešla na plaćanje ili na drugo web-mjesto, pa je ovo slanje odbačeno.",
 	}
 	approvals["hr"] = Approval{
 		ThisTaf:             "ovaj taf",

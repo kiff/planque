@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Ky link zgjedhjeje është i panjohur, ka skaduar ose është përdorur tashmë. Filloni përsëri nga tafs.",
 		PickUnavailable: "Skedarët nuk mund të zgjidhen tani. Asgjë nuk u dha.",
 		PickedChange:    "U zgjodhën. Kthehuni te tafs për të konfirmuar ndryshimin: deri atëherë asgjë nuk ndryshon.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Të dërgohet kjo te %s?",
+		SendNote:         "Ende nuk ka dalë asgjë. Ajo që do të dërgohej renditet poshtë faqes: vetë faqja mund të tregojë diçka tjetër.",
+		SendFields:       "Çfarë do të dërgohej",
+		SendMaskedF:      "i fshehur: një sekret (gjatësia %d, mbaron me %s)",
+		SendMaskedShortF: "i fshehur: një sekret (gjatësia %d)",
+		DontSend:         "Mos e dërgo",
+		SendIt:           "Dërgoje",
+		SentTitleF:       "U dërgua te %s",
+		SentNote:         "U dërgua vetëm ajo që ishte mbajtur, një herë. Çdo gjë tjetër që kjo faqe përpiqet të dërgojë mbahet përsëri.",
+		NotSent:          "Nuk u dërgua asgjë",
+		NotSentDeclined:  "Zgjodhët të mos dërgohej.",
+		NotSentNotNow:    "Zgjodhët të mos përgjigjeni tani, ndaj u hodh poshtë. Nëse taf provon përsëri, do të pyeteni sërish.",
+		NotSentLapsedF:   "Askush nuk u përgjigj deri në %s, ndaj u hodh poshtë.",
+		NotSentGaveUp:    "Faqja pushoi së prituri për të, ndaj nuk mund të dërgohej.",
+		NotSentMoved:     "Faqja kaloi te një pagesë ose te një sajt tjetër, ndaj kjo dërgesë u hodh poshtë.",
 	}
 	approvals["sq"] = Approval{
 		ThisTaf:             "këtë taf",

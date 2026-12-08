@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -28,6 +29,9 @@ type fenceRig struct {
 	js         atomic.Value // the case's script at /s.js (a worker's)
 	mu         sync.Mutex
 	sends      map[string]int // "host path" → sends that arrived
+	// arrived is each send that arrived, as the server read it: "METHOD
+	// host path?query body" (hold_test.go).
+	arrived []string
 }
 
 func (r *fenceRig) sent(key string) int {
@@ -55,6 +59,13 @@ func newFenceRig(t *testing.T, rows ...browser.SubmitRow) *fenceRig {
 // newFenceRigOn is the rig on the worker w: one with no agent, too.
 func newFenceRigOn(t *testing.T, w *Local, rows ...browser.SubmitRow) *fenceRig {
 	t.Helper()
+	return newFenceRigWith(t, w, false, rows...)
+}
+
+// newFenceRigWith is the rig whose session holds sends for the person when
+// hold is set (hold.go).
+func newFenceRigWith(t *testing.T, w *Local, hold bool, rows ...browser.SubmitRow) *fenceRig {
+	t.Helper()
 	r := &fenceRig{sends: map[string]int{}}
 	r.page.Store("")
 	r.js.Store("")
@@ -69,8 +80,10 @@ func newFenceRigOn(t *testing.T, w *Local, rows ...browser.SubmitRow) *fenceRig 
 				return
 			}
 			if q.Method != http.MethodGet && q.Method != http.MethodHead {
+				body, _ := io.ReadAll(q.Body)
 				r.mu.Lock()
 				r.sends[host+" "+q.URL.Path]++
+				r.arrived = append(r.arrived, q.Method+" "+host+" "+q.URL.RequestURI()+" "+string(body))
 				r.mu.Unlock()
 			}
 			switch q.URL.Path {
@@ -108,7 +121,7 @@ func newFenceRigOn(t *testing.T, w *Local, rows ...browser.SubmitRow) *fenceRig 
 		return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
 	}
 	ctx := context.Background()
-	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, PageHosts: []string{"cdn.example"}, Submits: rows})
+	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, PageHosts: []string{"cdn.example"}, Submits: rows, HoldSends: hold})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,12 +326,12 @@ func TestTheSendFenceRule(t *testing.T) {
 		{Method: "POST", Origin: "https://shop.example/cart", Path: "/x"},     // an origin with a path lets nothing through
 		{Method: "POST", Origin: "https://shop.example", Path: "x"},           // a path that isn't absolute either
 		{Method: "POST", Origin: "https://shop.example", Path: "/submit?a=1"}, // nor one with a query
-	}, []string{"shop.example"}, nil)
+	}, []string{"shop.example"}, nil, false)
 	if len(f.rows) != 1 || f.rows[0] != (browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/submit"}) {
 		t.Fatalf("the rows made exact: %+v", f.rows)
 	}
 	pre := map[string]string{"access-control-request-method": "post"}
-	end := f.step()
+	end := f.step(nil)
 	for _, c := range []struct {
 		method, url string
 		body, held  bool
@@ -351,7 +364,7 @@ func TestTheSendFenceRule(t *testing.T) {
 		t.Fatalf("the step's first held send: %+v", h)
 	}
 	// Only sends held quietly, or only a reviewed one: nothing to answer.
-	end = f.step()
+	end = f.step(nil)
 	f.blocks("POST", "https://other.example/beacon", true, nil)
 	f.blocks("POST", "https://shop.example/submit", true, nil)
 	if h := end(); h != nil {
@@ -359,7 +372,7 @@ func TestTheSendFenceRule(t *testing.T) {
 	}
 	// A WebSocket the step opens replaces the request it held, and isn't
 	// replaced by one held after it.
-	end = f.step()
+	end = f.step(nil)
 	f.blocks("POST", "https://shop.example/a", true, nil)
 	f.socket("wss://Shop.Example:443/live")
 	f.blocks("PUT", "https://shop.example/b", true, nil)

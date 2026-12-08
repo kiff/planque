@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Liên kết chọn này không xác định, đã hết hạn hoặc đã được dùng. Hãy bắt đầu lại từ tafs.",
 		PickUnavailable: "Hiện không thể chọn tệp. Không có gì được cấp.",
 		PickedChange:    "Đã chọn. Quay lại tafs để xác nhận thay đổi: không có gì thay đổi cho đến khi bạn xác nhận.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Gửi nội dung này tới %s?",
+		SendNote:         "Chưa có gì được gửi đi. Những gì sẽ được gửi được liệt kê bên dưới trang: bản thân trang có thể hiển thị thứ khác.",
+		SendFields:       "Những gì sẽ được gửi",
+		SendMaskedF:      "đã ẩn: một bí mật (dài %d, kết thúc bằng %s)",
+		SendMaskedShortF: "đã ẩn: một bí mật (dài %d)",
+		DontSend:         "Không gửi",
+		SendIt:           "Gửi",
+		SentTitleF:       "Đã gửi tới %s",
+		SentNote:         "Chỉ những gì bị giữ lại mới được gửi, một lần. Mọi thứ khác mà trang này cố gửi sẽ lại bị giữ.",
+		NotSent:          "Không có gì được gửi",
+		NotSentDeclined:  "Bạn đã chọn không gửi.",
+		NotSentNotNow:    "Bạn đã chọn \"Để sau\", nên nó đã bị hủy. Nếu taf thử lại, bạn sẽ được hỏi lại.",
+		NotSentLapsedF:   "Không ai trả lời trước %s, nên nó đã bị hủy.",
+		NotSentGaveUp:    "Trang đã ngừng chờ, nên không thể gửi.",
+		NotSentMoved:     "Trang đã chuyển sang thanh toán hoặc sang trang web khác, nên lần gửi này đã bị hủy.",
 	}
 	approvals["vi"] = Approval{
 		ThisTaf:             "taf này",

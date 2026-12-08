@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Ez a kiválasztási hivatkozás ismeretlen, lejárt vagy már felhasználták. Kezdd újra a tafs-ból.",
 		PickUnavailable: "Most nem lehet fájlokat kiválasztani. Semmilyen hozzáférés nem lett megadva.",
 		PickedChange:    "Kiválasztva. Térj vissza a tafs-ba, és erősítsd meg a módosítást: addig semmi sem változik.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Elküldöd ezt ide: %s?",
+		SendNote:         "Még semmi sem ment el. Ami elmenne, az oldal alatt látható: maga az oldal mást is mutathat.",
+		SendFields:       "Ami elmenne",
+		SendMaskedF:      "rejtett: titok (hossza %d, vége %s)",
+		SendMaskedShortF: "rejtett: titok (hossza %d)",
+		DontSend:         "Ne küldd el",
+		SendIt:           "Küldd el",
+		SentTitleF:       "Elküldve ide: %s",
+		SentNote:         "Csak a visszatartott tartalom ment el, egyszer. Minden mást, amit ez az oldal küldeni próbál, a KIFF újra visszatart.",
+		NotSent:          "Semmi sem ment el",
+		NotSentDeclined:  "Úgy döntöttél, hogy nem küldöd el.",
+		NotSentNotNow:    "A „Most nem” lehetőséget választottad, ezért törlődött. Ha a taf újra próbálkozik, ismét eléd kerül.",
+		NotSentLapsedF:   "Senki sem válaszolt eddig: %s, ezért törlődött.",
+		NotSentGaveUp:    "Az oldal már nem várt rá, ezért nem lehetett elküldeni.",
+		NotSentMoved:     "Az oldal fizetésre vagy másik webhelyre lépett, ezért ez a küldés törlődött.",
 	}
 	approvals["hu"] = Approval{
 		ThisTaf:             "ezt a tafot",

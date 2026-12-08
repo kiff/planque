@@ -309,7 +309,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		return s.chromeLook(ctx, g, sess, page, a.Ref)
 	case browseAct:
 		s.dropTree(ctx, g)
-		state, res := s.browseAct(ctx, g, p, sess, a, page)
+		state, res := s.browseAct(ctx, g, p, nil, sess, a, page)
 		after, ok := answerPage(res)
 		if ok {
 			s.keepChromeRead(ctx, g, after, sess.readID, "", true, nil)

@@ -2,6 +2,9 @@ package fakes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +72,25 @@ type Browser struct {
 	// HoldSends: a step on one of these refs tried to send, and the worker's
 	// send fence held it: the step answers that, and nothing of it happens.
 	HoldSends map[string]*browser.HeldSendError
+	// Holds: a step on one of these refs sends this request, and a session
+	// that holds sends (browser.Start.HoldSends) keeps it paused for the
+	// person, as the worker does (browser.HoldContract): one hold at a
+	// time, released exactly as held, once, with its digest, within
+	// browser.HoldWindow (Clock's). One with Unshown set is failed and
+	// never kept; a session that doesn't hold sends fails each, as the
+	// fence does. Arrived are the released requests as the site saw them
+	// ("METHOD origin path body"); Dropped counts the holds failed.
+	Holds          map[string]*HeldRequest
+	Arrived        []string
+	Dropped        int
+	StartedHolding []bool
+	Kept           map[string]time.Time
+	// Clock, when set, is the fake worker's clock, for a hold's window.
+	Clock func() time.Time
+	// LaxHolds: the fake worker releases a hold whatever digest it's given,
+	// past its window, and more than once: a test of planque's own guards,
+	// with the worker's (internal/browserworker) taken away.
+	LaxHolds bool
 	// States are the storage states sessions were started with.
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
@@ -105,8 +127,78 @@ type Browser struct {
 	Checks     []browser.HealthCheck
 	HealthDown bool
 	// held are the open sessions by id, for Resume.
-	held map[string]*browserSession
-	seq  int
+	held        map[string]*browserSession
+	seq         int
+	lastStarted int
+}
+
+// HeldRequest is a request a step's page sends, as the fake worker holds it:
+// what it is, the fields the view shows, the page after its release, and
+// Unshown when it can't be shown (browser.UnshownUnreadable,
+// browser.UnshownPassword).
+type HeldRequest struct {
+	Method, Origin, Path, Body string
+	Fields                     []browser.HeldField
+	After                      string
+	Unshown                    string
+}
+
+// fakeHold is a session's open hold.
+type fakeHold struct {
+	id, digest string
+	req        *HeldRequest
+	at         time.Time
+	done       bool
+}
+
+func (b *Browser) clock() time.Time {
+	if b.Clock != nil {
+		return b.Clock()
+	}
+	return time.Now()
+}
+
+// HeldDigest is the digest of a held request, as the worker works it out:
+// length-prefixed method, origin, path and the body's own SHA-256.
+func HeldDigest(method, origin, path, body string) string {
+	sum := sha256.Sum256([]byte(body))
+	h := sha256.New()
+	for _, part := range []string{strings.ToUpper(method), origin, path, hex.EncodeToString(sum[:])} {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
+		h.Write(n[:])
+		h.Write([]byte(part))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// GiveUp is the page giving up on its held send (its own timeout, a
+// navigation): the paused request is gone and nothing was sent.
+func (b *Browser) GiveUp(session string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.held[session]; s != nil && s.hold != nil {
+		s.hold.done = true
+	}
+}
+
+// LastSession is the id of the latest session started.
+func (b *Browser) LastSession() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return fmt.Sprintf("fake_%d", b.lastStarted)
+}
+
+// MovePage is the page moving on its own while its send is held (its own
+// script): the session shows u's page, and the hold stays as it was.
+func (b *Browser) MovePage(session, u string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.held[session]; s != nil {
+		if p, ok := b.page(u); ok {
+			s.page = p
+		}
+	}
 }
 
 // BrowserStep is one step a session ran.
@@ -238,9 +330,10 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	case b.Contract != 0:
 		return b.Contract, nil
 	}
-	// The fake takes pictures and trees, and holds a step's sends as the
-	// fence does (HoldSends): today's worker.
-	return browser.FenceContract, nil
+	// The fake takes pictures and trees, holds a step's sends as the fence
+	// does (HoldSends), and keeps one paused for the person (Holds): today's
+	// worker.
+	return browser.HoldContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -253,7 +346,9 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	b.States = append(b.States, start.State)
 	b.PageHosts = append(b.PageHosts, start.PageHosts)
 	b.seq++
-	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads}
+	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
+	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
+	b.lastStarted = b.seq
 	if start.Downloads {
 		b.StartedWithDownloads++
 	}
@@ -288,6 +383,10 @@ type browserSession struct {
 	downloads     bool
 	// covered is Covered's latest answer, in the worker's memory only.
 	covered *browser.Held
+	// holding: the session keeps a held send for the person; hold is its
+	// open one.
+	holding bool
+	hold    *fakeHold
 }
 
 func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error) {
@@ -318,6 +417,23 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	if held := s.b.HoldSends[ref]; held != nil {
 		h := *held
 		return browser.Page{}, &h
+	}
+	if req := s.b.Holds[ref]; req != nil {
+		e := &browser.HeldSendError{Method: req.Method, Origin: req.Origin}
+		switch {
+		case !s.holding || (s.hold != nil && !s.hold.done):
+			// Failed, as the fence fails it: a session that doesn't hold, or
+			// one already holding a send.
+			s.b.Dropped++
+		case req.Unshown != "":
+			s.b.Dropped++
+			e.Unshown = req.Unshown
+		default:
+			s.b.seq++
+			s.hold = &fakeHold{id: fmt.Sprintf("hs_%d", s.b.seq), digest: HeldDigest(req.Method, req.Origin, req.Path, req.Body), req: req, at: s.b.clock()}
+			e.Hold, e.Digest = s.hold.id, s.hold.digest
+		}
+		return browser.Page{}, e
 	}
 	if step.Fill != "" || step.Select != "" {
 		for i := range s.page.Fields {
@@ -372,6 +488,80 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 }
 
 func (s *browserSession) ID() string { return s.id }
+
+// openHold is the session's hold still open, or an answer that it's gone.
+func (s *browserSession) openHold() (*fakeHold, error) {
+	h := s.hold
+	switch {
+	case h == nil || h.done || s.closed:
+		return nil, browser.ErrHeldGone
+	case s.b.clock().Sub(h.at) >= browser.HoldWindow:
+		h.done = true
+		s.b.Dropped++
+		return nil, browser.ErrHeldLapsed
+	}
+	return h, nil
+}
+
+// Held is the open hold's view, its fields as the request carries them.
+func (s *browserSession) Held(context.Context) (browser.HeldView, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	h, err := s.openHold()
+	if err != nil {
+		return browser.HeldView{}, err
+	}
+	return browser.HeldView{Hold: h.id, Digest: h.digest, Method: h.req.Method, Origin: h.req.Origin, Path: h.req.Path, Fields: h.req.Fields, Held: h.at}, nil
+}
+
+// Release lets the held request go, as held, once: the site sees it.
+func (s *browserSession) Release(_ context.Context, hold, digest string) (browser.Page, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if h := s.hold; s.b.LaxHolds && h != nil && !s.closed {
+		s.b.Arrived = append(s.b.Arrived, h.req.Method+" "+h.req.Origin+" "+h.req.Path+" "+h.req.Body)
+		return s.page, nil
+	}
+	h, err := s.openHold()
+	if err != nil {
+		return browser.Page{}, err
+	}
+	if hold != h.id || digest != h.digest {
+		h.done = true
+		s.b.Dropped++
+		return browser.Page{}, browser.ErrHeldMismatch
+	}
+	h.done = true
+	s.b.Arrived = append(s.b.Arrived, h.req.Method+" "+h.req.Origin+" "+h.req.Path+" "+h.req.Body)
+	if h.req.After != "" {
+		if p, ok := s.b.page(h.req.After); ok {
+			s.page = p
+		}
+	}
+	return s.page, nil
+}
+
+// Drop fails the held request: nothing is sent.
+func (s *browserSession) Drop(_ context.Context, hold string) error {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if h := s.hold; h != nil && !h.done && h.id == hold {
+		h.done = true
+		s.b.Dropped++
+	}
+	return nil
+}
+
+// Keep records until when planque asked the session be kept.
+func (s *browserSession) Keep(_ context.Context, until time.Time) error {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.b.Kept == nil {
+		s.b.Kept = map[string]time.Time{}
+	}
+	s.b.Kept[s.id] = until
+	return nil
+}
 
 // Downloads hands over the browser's Files, once, to a session started with
 // downloads on; none otherwise.
@@ -488,6 +678,11 @@ func (s *browserSession) Close(context.Context) ([]byte, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	s.closed = true
+	// A held send whose session ends is failed: nothing is sent.
+	if h := s.hold; h != nil && !h.done {
+		h.done = true
+		s.b.Dropped++
+	}
 	delete(s.b.held, s.id)
 	if s.state == nil {
 		return []byte(`{"cookies":[]}`), nil

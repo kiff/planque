@@ -157,13 +157,19 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			Method     string `json:"method"`
 			Origin     string `json:"origin"`
 			Passed     bool   `json:"passed"`
+			Hold       string `json:"hold"`
+			Digest     string `json:"digest"`
+			Unshown    string `json:"unshown"`
 		}
 		_ = json.Unmarshal(raw, &e)
 		if e.RetryAfter > 0 {
 			return &PacedError{RetryAfter: e.RetryAfter}
 		}
 		if e.Error == CodeHeldSend {
-			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed}
+			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed, Hold: e.Hold, Digest: e.Digest, Unshown: e.Unshown}
+		}
+		if held := HeldError(e.Error); held != nil {
+			return held
 		}
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("the browser worker answered %d", res.StatusCode)
@@ -270,6 +276,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	if len(start.Submits) > 0 {
 		in["submits"] = start.Submits
 	}
+	// A held send kept for the person likewise: only a worker of
+	// HoldContract takes it, and planque asks for it only of one.
+	if start.HoldSends {
+		in["hold_sends"] = true
+	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)
 	}
@@ -354,6 +365,42 @@ func (r *remote) Sent() Pace { return r.sent.copy() }
 
 func (r *remote) Input(ctx context.Context, in Input) error {
 	return r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/input", map[string]any{"input": in}, nil)
+}
+
+// Held is the send the session keeps paused for the person.
+func (r *remote) Held(ctx context.Context) (HeldView, error) {
+	var out struct {
+		Held HeldView `json:"held"`
+	}
+	if err := r.do(ctx, http.MethodGet, "/sessions/"+r.id+"/held", nil, &out); err != nil {
+		return HeldView{}, err
+	}
+	return out.Held, nil
+}
+
+// Release lets the held send go on, as it was held, once.
+func (r *remote) Release(ctx context.Context, hold, digest string) (Page, error) {
+	var out struct {
+		Page Page `json:"page"`
+	}
+	if err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/held/release", map[string]string{"hold": hold, "digest": digest}, &out); err != nil {
+		return Page{}, err
+	}
+	return out.Page, nil
+}
+
+// Drop fails the held send: nothing is sent.
+func (r *remote) Drop(ctx context.Context, hold string) error {
+	return r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/held/drop", map[string]string{"hold": hold}, nil)
+}
+
+// Keep asks the worker not to end the session for idleness until until.
+func (r *remote) Keep(ctx context.Context, until time.Time) error {
+	secs := int(time.Until(until).Seconds() + 0.5)
+	if secs < 1 {
+		return nil
+	}
+	return r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/keep", map[string]int{"seconds": secs}, nil)
 }
 
 func (r *remote) Look(ctx context.Context) (Page, error) {

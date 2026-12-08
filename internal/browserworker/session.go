@@ -216,7 +216,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	}
 	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
 		agent: l.Agent, ua: ua}
-	s.fence.init(start.Submits, start.Sites, assets)
+	s.fence.init(start.Submits, start.Sites, assets, start.HoldSends)
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
 			s.end()
@@ -293,6 +293,9 @@ type session struct {
 	tree treeState
 	// fence holds the session's sends (fence.go).
 	fence sendFence
+	// holds is the send a step's page tried, kept paused for the person
+	// (hold.go).
+	holds holdState
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -505,6 +508,8 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	// A new act ends a held send that waits for the person: it's failed.
+	s.dropOpenHold("a new act")
 	s.fence.arm()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
@@ -668,10 +673,14 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	s.dropOpenHold("a new act")
 	// The step's sends are held (fence.go), and so is a WebSocket it opens,
-	// which no pause sees.
+	// which no pause sees. A send kept for the person (hold.go) ends the
+	// step's wait for its page at once: the page waits on it.
 	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
-	heldSend := s.fence.step()
+	waitCtx, cut := context.WithCancel(ctx)
+	defer cut()
+	heldSend := s.fence.step(cut)
 	defer heldSend()
 	// A step that ends in an error after its page tried to send answers
 	// what was held: that's what the step did.
@@ -691,6 +700,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
+	s.prepareHold(ctx)
 	before := s.c.eventsSeen()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "(" + strings.TrimSpace(stepJS) + ")(" + string(arg) + ")", "returnByValue": true, "awaitPromise": true}, &ev); err != nil {
@@ -712,16 +722,16 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// A click may start a navigation: give it a moment to begin, then
 	// wait for the document to be complete.
 	if step.Click != "" {
-		waitCtx, cancelWait := context.WithTimeout(ctx, 400*time.Millisecond)
-		_, _, _ = s.c.waitEvent(waitCtx, s.sid, "Page.frameStartedNavigating", before)
+		navCtx, cancelWait := context.WithTimeout(waitCtx, 400*time.Millisecond)
+		_, _, _ = s.c.waitEvent(navCtx, s.sid, "Page.frameStartedNavigating", before)
 		cancelWait()
 	}
-	if err := s.settle(ctx); err != nil {
+	if err := s.settle(waitCtx); err != nil {
 		return fail(err)
 	}
 	// What the click set off once its page settled (a read, then a post)
 	// still meets the step's watch.
-	s.fence.quiet(ctx, stepQuiet, stepQuietMost)
+	s.fence.quiet(waitCtx, stepQuiet, stepQuietMost)
 	// The step's page tried to send: nothing left the browser, and the step
 	// says what was held.
 	if held := heldSend(); held != nil {
@@ -742,6 +752,12 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
+	}
+	// A form's post held for the person holds its page mid-navigation, and
+	// the browser answers no read of it until then: said at once, never
+	// waited out.
+	if s.holdingNavigation() {
+		return browser.Page{}, browser.ErrHeldNavigation
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
@@ -778,6 +794,8 @@ func (s *session) Close(ctx context.Context) ([]byte, error) {
 	if s.closed {
 		return nil, errors.New("the session is closed")
 	}
+	// A held send still paused is failed before the browser ends.
+	s.dropOpenHold("the session ended")
 	var got struct {
 		Cookies []json.RawMessage `json:"cookies"`
 	}
@@ -843,9 +861,18 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	if err := in.Check(); err != nil {
 		return err
 	}
+	// A held send's view takes scrolling only (hold.go): nothing the person
+	// does there reaches the page, and nothing opens the fence.
+	if s.holdOpen() && in.Kind != "scroll" {
+		return errHeldInput
+	}
 	// What the owner does in the live view is theirs: the send fence stands
-	// aside until the session's next act (fence.go).
-	s.fence.disarm()
+	// aside for a moment after each tap, key, text or address (fence.go). A
+	// scroll moves the page and sends nothing of the owner's, so it leaves
+	// the fence armed.
+	if in.Kind != "scroll" {
+		s.fence.disarm()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	switch in.Kind {

@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Ši pasirinkimo nuoroda nežinoma, nebegalioja arba jau panaudota. Pradėkite iš naujo tafs.",
 		PickUnavailable: "Šiuo metu failų pasirinkti negalima. Niekas nesuteikta.",
 		PickedChange:    "Pasirinkta. Grįžkite į tafs ir patvirtinkite pakeitimą: iki tol niekas nesikeičia.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Siųsti tai į %s?",
+		SendNote:         "Kol kas niekas neišsiųsta. Tai, kas būtų išsiųsta, išvardyta po puslapiu: pats puslapis gali rodyti ką kita.",
+		SendFields:       "Kas būtų išsiųsta",
+		SendMaskedF:      "paslėpta: paslaptis (ilgis %d, baigiasi %s)",
+		SendMaskedShortF: "paslėpta: paslaptis (ilgis %d)",
+		DontSend:         "Nesiųsti",
+		SendIt:           "Siųsti",
+		SentTitleF:       "Išsiųsta į %s",
+		SentNote:         "Išsiųsta tik tai, kas buvo sulaikyta, vieną kartą. Visa kita, ką šis puslapis bandys išsiųsti, vėl sulaikoma.",
+		NotSent:          "Niekas neišsiųsta",
+		NotSentDeclined:  "Pasirinkote to nesiųsti.",
+		NotSentNotNow:    "Pasirinkote „Ne dabar“, todėl tai atmesta. Jei taf bandys dar kartą, jūsų vėl bus paklausta.",
+		NotSentLapsedF:   "Iki %s niekas neatsakė, todėl tai atmesta.",
+		NotSentGaveUp:    "Puslapis nustojo to laukti, todėl to nepavyko išsiųsti.",
+		NotSentMoved:     "Puslapis perėjo prie mokėjimo arba į kitą svetainę, todėl šis siuntimas atmestas.",
 	}
 	approvals["lt"] = Approval{
 		ThisTaf:             "šį taf",

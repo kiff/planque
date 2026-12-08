@@ -83,6 +83,8 @@ const (
 	handDone     = "done"
 	handDeclined = "declined"
 	handExpired  = "expired"
+	// handSent: a held send's hand-over, sent by the person (send_hand.go).
+	handSent = "sent"
 )
 
 func pkChromeHand(chrome, hand string) string { return "CHROMEHAND#" + chrome + "#" + hand }
@@ -162,6 +164,11 @@ type chromeHand struct {
 	Site     string `json:"site,omitempty"`
 	Total    string `json:"total,omitempty"`
 	Currency string `json:"currency,omitempty"`
+	// Send is a held send's hand-over (send_hand.go): where the held request
+	// goes, and Why, how it ended when nothing was sent (sendGaveUp,
+	// sendMoved, sendLapsed). No body or field value is ever kept here.
+	Send *handSend `json:"send,omitempty"`
+	Why  string    `json:"why,omitempty"`
 }
 
 var (
@@ -231,6 +238,13 @@ func (s *Server) answerHandAt(ctx context.Context, pk, outcome string, page *bro
 	if outcome != handDone && outcome != handDeclined {
 		return errHandUnknown
 	}
+	return s.settleHandAt(ctx, pk, outcome, "", page)
+}
+
+// settleHandAt keeps outcome as the hand-over's answer, with why it ended
+// when nothing was done: planque's own, for a held send's hand-over, whose
+// outcome no extension message names.
+func (s *Server) settleHandAt(ctx context.Context, pk, outcome, why string, page *browser.Page) error {
 	var h chromeHand
 	it, err := getDoc(ctx, s.KV, pk, "-", &h)
 	if errors.Is(err, errNotFound) {
@@ -244,8 +258,8 @@ func (s *Server) answerHandAt(ctx context.Context, pk, outcome string, page *bro
 	if s.now().Sub(h.Opened) >= handOpenFor {
 		return errHandExpired
 	}
-	h.Outcome = outcome
-	if page != nil && outcome == handDone {
+	h.Outcome, h.Why = outcome, why
+	if page != nil && (outcome == handDone || outcome == handSent) {
 		blank := blankFields(*page)
 		// A page that takes a payment, sent with its text (a Chrome before 0.2.31, or a hand-over begun on the cart that
 		// ended on the payment page): planque keeps its facts only, never what a card preview mirrored of what was typed.
@@ -390,6 +404,11 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the hand-over", false)
 	}
 	out := map[string]any{"hand": a.Hand, "state": h.Outcome}
+	// A held send that ended with nothing sent says why: it lapsed, its page
+	// stopped waiting, or its page moved to a payment or off the sites.
+	if h.Why != "" {
+		out["why"] = h.Why
+	}
 	if h.Outcome == handWaiting {
 		// Asked again at once, the answer is the same: a taf that polls keeps the
 		// owner's Chrome busy and the person waiting on it.

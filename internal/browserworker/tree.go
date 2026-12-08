@@ -166,6 +166,7 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	s.dropOpenHold("a new act")
 	s.fence.arm()
 	before, err := s.address(ctx)
 	if err != nil {

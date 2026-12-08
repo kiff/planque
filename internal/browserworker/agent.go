@@ -116,21 +116,35 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		return
 	}
 	// The send fence (fence.go): no send goes on that a reviewed row doesn't
-	// let through.
-	if s.fence.blocks(p.Request.Method, p.Request.URL, p.Request.HasPostData, p.Request.Headers) {
+	// let through. A step's first held send to one of the session's sites
+	// may be kept paused for the person (hold.go).
+	if block, first := s.fence.check(p.Request.Method, p.Request.URL, p.Request.HasPostData, p.Request.Headers, true); block {
+		if first != nil && s.hold(ctx, sid, p, first) {
+			return
+		}
 		s.blocked.Add(1)
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}
+	_ = s.proceed(ctx, sid, p)
+}
+
+// errNotSent is a request proceed failed: robots.txt, or the site's spacing.
+var errNotSent = errors.New("the request was refused before it left")
+
+// proceed lets a request the fences passed go on: signed when the session
+// has an agent, after robots.txt allowed a page. A held send's release comes
+// here too (hold.go), so it goes on as every request does, and nothing else:
+// its method, address and body are never given again. It answers whether it
+// went on.
+func (s *session) proceed(ctx context.Context, sid string, p requestPaused) error {
 	cont := map[string]any{"requestId": p.RequestID}
 	if s.agent == nil {
-		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
-		return
+		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
 	u, err := url.Parse(p.Request.URL)
 	if err != nil || u.Scheme != "https" && u.Scheme != "http" {
-		_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
-		return
+		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
 	if p.ResourceType == "Document" {
 		switch s.robotsAllow(ctx, u) {
@@ -139,13 +153,13 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 			s.robotsRefused.Store(true)
 			s.log().Info("robots.txt refused a page", slog.String("host", u.Hostname()), slog.String("method", p.Request.Method))
 			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
-			return
+			return errNotSent
 		case robotsClosed:
 			s.blocked.Add(1)
 			s.paceClosed.Store(true)
 			s.log().Info("robots.txt asks for a longer pause than the agent honours: the site is treated as not open to it", slog.String("host", u.Hostname()))
 			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
-			return
+			return errNotSent
 		case robotsBusy:
 			// The site's spacing doesn't come round within the call's time: said as
 			// a pause to wait for (paceWait, its seconds), never as a robots.txt
@@ -153,11 +167,11 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 			s.paceBusy.Store(true)
 			s.log().Info("a page waited past its call's time for the site's spacing", slog.String("host", u.Hostname()))
 			_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
-			return
+			return errNotSent
 		}
 	}
 	cont["headers"] = signedHeaders(p.Request.Headers, s.agent.Signer.Request(webbotauth.Authority(u.Scheme, u.Host)))
-	_ = s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
+	return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 }
 
 // signedHeaders is a request's headers with the signature's added, in a
