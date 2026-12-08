@@ -145,11 +145,21 @@ func TestAnotherDigestSendsNothing(t *testing.T) {
 	}
 }
 
-// newHoldRigLogged is newHoldRig with the worker's log kept in buf.
+// newHoldRigLogged is newHoldRig with the worker's log kept in buf. The
+// log keeps no time: a clock reading like 14:30:41.500 would otherwise
+// match a value the test looks for.
 func newHoldRigLogged(t *testing.T, buf *lockedBuf) *fenceRig {
 	t.Helper()
 	w, _ := agentWorker(t)
-	w.Logger = slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	w.Logger = slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
 	return newFenceRigWith(t, w, true)
 }
 
