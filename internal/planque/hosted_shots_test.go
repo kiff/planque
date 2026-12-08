@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/words"
 )
 
@@ -241,4 +242,111 @@ func TestAHostedGrantIsWordedWithItsOwnPicturesSentence(t *testing.T) {
 	if !strings.Contains(g.Text, en.BrowserTail+" "+en.HostedShots) {
 		t.Fatalf("the card's words: %q", g.Text)
 	}
+}
+
+// Each gate of a hosted picture on its own, where an act can't reach it: a
+// worker that acts holds sends (FenceContract) and so takes pictures, and the
+// owner's Chrome's session takes none of the hosted kind.
+func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
+	ctx := context.Background()
+	start := func(e *browserEnv, g *Grant) browser.Session {
+		t.Helper()
+		sess, err := e.b.Start(ctx, browser.Start{Grant: g.ID, Sites: g.Request.Browser.Sites})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+	t.Run("the owner's Chrome's session", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		if !e.s.hostedShotsWanted(ctx, g, start(e, g)) {
+			t.Fatal("the hosted session isn't pictured")
+		}
+		if e.s.hostedShotsWanted(ctx, g, &chromeSession{}) {
+			t.Fatal("the owner's Chrome's session is pictured as the hosted browser")
+		}
+	})
+	t.Run("a worker before covered pictures", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		sess := start(e, g)
+		e.b.Contract = browser.PictureContract - 1
+		e.s.worker.mu.Lock()
+		e.s.worker.state = ""
+		e.s.worker.mu.Unlock()
+		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+		if n := len(e.hostedShots()); n != 0 || len(e.b.PicturesAsked) != 0 {
+			t.Fatalf("a worker before contract %d: %d pictures, asked %v", browser.PictureContract, n, e.b.PicturesAsked)
+		}
+		// The same step with today's worker keeps one.
+		e.b.Contract = 0
+		e.s.worker.mu.Lock()
+		e.s.worker.state = ""
+		e.s.worker.mu.Unlock()
+		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+		if n := len(e.hostedShots()); n != 1 {
+			t.Fatalf("today's worker kept %d pictures", n)
+		}
+	})
+	t.Run("each kind under its own switch", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		for _, c := range []struct{ chrome, hosted, chromeKept, hostedKept bool }{
+			{false, true, false, true}, {true, false, true, false}, {true, true, true, true}, {false, false, false, false},
+		} {
+			e.s.ChromeScreenshots, e.s.HostedScreenshots = c.chrome, c.hosted
+			if got := e.s.shotsKept(chromeShot{Chrome: "chr_1"}); got != c.chromeKept {
+				t.Fatalf("Chrome's switch %v, hosted %v: a Chrome picture read %v", c.chrome, c.hosted, got)
+			}
+			if got := e.s.shotsKept(chromeShot{Hosted: true}); got != c.hostedKept {
+				t.Fatalf("Chrome's switch %v, hosted %v: a hosted picture read %v", c.chrome, c.hosted, got)
+			}
+		}
+	})
+	t.Run("kept 30 days", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		e.act(g)
+		items, err := e.s.KV.Query(ctx, tenantPK(tenant), "CHROMESHOT#")
+		if err != nil || len(items) != 2 {
+			t.Fatalf("%d pictures: %v", len(items), err)
+		}
+		for _, it := range items {
+			var shot chromeShot
+			if err := json.Unmarshal(it.Doc, &shot); err != nil {
+				t.Fatal(err)
+			}
+			if want := shot.At.Add(chromeShotKept).Unix(); it.TTL != want {
+				t.Fatalf("%s: kept until %d, not 30 days (%d)", shot.Step, it.TTL, want)
+			}
+		}
+	})
+	t.Run("a disconnected grant's stored picture", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		e.act(g)
+		shots := e.hostedShots()
+		if len(shots) != 2 {
+			t.Fatalf("%d pictures", len(shots))
+		}
+		var op string
+		for _, shot := range shots {
+			op = shot.Run
+		}
+		if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/chromes/screenshots/"+op+".1", nil, e.phone, ""); st != 200 {
+			t.Fatalf("read while connected: %d", st)
+		}
+		// Disconnected, with its pictures still stored (a delete that hasn't
+		// run yet): the other one isn't read.
+		g.Status = StatusDisconnected
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		if len(e.hostedShots()) != 2 {
+			t.Fatal("the pictures went with the status")
+		}
+		if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/chromes/screenshots/"+op+".2", nil, e.phone, ""); st != 404 {
+			t.Fatalf("a disconnected grant's stored picture: %d", st)
+		}
+	})
 }
