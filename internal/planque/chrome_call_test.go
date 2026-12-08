@@ -36,6 +36,11 @@ type chromeRig struct {
 
 const testSitesSig = "s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s1gnedByThePhone_s"
 
+// rigChromeVersion is the build the Chrome rig's Chrome runs unless a test
+// puts it on another: one from before the structured read (treeVersion), so
+// a read is the page's text. A test of a later build says so (chromeVersion).
+const rigChromeVersion = "0.2.27"
+
 func newChromeRig(t *testing.T) *chromeRig {
 	t.Helper()
 	be := newBrowserEnv(t)
@@ -43,6 +48,7 @@ func newChromeRig(t *testing.T) *chromeRig {
 	be.s.ChromeOffer = ChromeOffer{All: true}
 	r := newRelayRigOn(t, be.env)
 	c := &chromeRig{browserEnv: be, r: r, stop: make(chan struct{})}
+	c.chromeVersion(t, rigChromeVersion)
 	old := chromeWaitFor
 	chromeWaitFor = 2 * time.Second
 	t.Cleanup(func() { chromeWaitFor = old; close(c.stop) })
@@ -145,12 +151,22 @@ func (c *chromeRig) grantAs(t *testing.T, agent string, tools ...string) *Grant 
 // grantOn is grantAs on other sites.
 func (c *chromeRig) grantOn(t *testing.T, agent string, sites []string, tools ...string) *Grant {
 	t.Helper()
+	return c.grantWith(t, agent, sites, nil, tools...)
+}
+
+// grantWith is grantOn with more of the ask's browser fields (look, ...).
+func (c *chromeRig) grantWith(t *testing.T, agent string, sites []string, more map[string]any, tools ...string) *Grant {
+	t.Helper()
 	asked := []any{}
 	for _, name := range tools {
 		asked = append(asked, map[string]any{"tool": name})
 	}
+	b := map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": sites}
+	for k, v := range more {
+		b[k] = v
+	}
 	st, out := c.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"kind": KindBrowser, "agent": agent, "agent_name": "Shop runs",
-		"tools": asked, "browser": map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": sites}}, nil, "k_setup")
+		"tools": asked, "browser": b}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("ask: %d %v", st, out)
 	}

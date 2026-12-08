@@ -77,6 +77,9 @@ type ChromeBuild struct {
 	// without it takes none, whatever a grant says, so planque never words
 	// a grant in its Chrome as taking them.
 	Screenshots bool
+	// Look is whether this build answers a look step (chrome_look.go): a
+	// picture of its page for the model, covered as page-look.json says.
+	Look bool
 }
 
 // The shapes a refused build's own words are logged in: anything else is
@@ -99,7 +102,8 @@ func shown(v string, shape *regexp.Regexp) string {
 }
 
 // ChromeBuildsFrom reads the release allowlist: one build per line,
-// "<manifest sha256> <version>", # comments and blank lines skipped.
+// "<manifest sha256> <version> [screenshots] [look]", # comments and blank
+// lines skipped.
 func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 	out := map[string]ChromeBuild{}
 	sc := bufio.NewScanner(r)
@@ -112,10 +116,28 @@ func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 			continue
 		}
 		f := strings.Fields(line)
-		if len(f) < 2 || len(f) > 3 || (len(f) == 3 && f[2] != "screenshots") || !manifestHashRe.MatchString(f[0]) {
-			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version> [screenshots]\"", n)
+		b, ok := ChromeBuild{}, len(f) >= 2 && len(f) <= 4 && manifestHashRe.MatchString(f[0])
+		// Each mark at most once, in either order: what the build takes.
+		for i := 2; ok && i < len(f); i++ {
+			switch {
+			case f[i] == "screenshots" && !b.Screenshots:
+				b.Screenshots = true
+			case f[i] == "look" && !b.Look:
+				b.Look = true
+			default:
+				ok = false
+			}
 		}
-		out[f[0]] = ChromeBuild{ManifestSHA256: f[0], Version: f[1], Screenshots: len(f) == 3}
+		if !ok {
+			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version> [screenshots] [look]\"", n)
+		}
+		// A look is asked only on a grant worded with the pictures sentence,
+		// so a build that looks takes pictures too.
+		if b.Look && !b.Screenshots {
+			return nil, fmt.Errorf("chrome builds line %d: \"look\" goes with \"screenshots\"", n)
+		}
+		b.ManifestSHA256, b.Version = f[0], f[1]
+		out[f[0]] = b
 	}
 	return out, sc.Err()
 }
@@ -876,15 +898,29 @@ func (s *Server) collectChromePairing(w http.ResponseWriter, r *http.Request) {
 	}{p.ID, p.Confirmed})
 }
 
+// runs is the build the Chrome runs: the one its last signed hello proved,
+// or the pairing's when no hello has differed from it.
+func (c Chrome) runs() (version, manifestHash string) {
+	if c.Running != nil {
+		return c.Running.Version, c.Running.ManifestHash
+	}
+	return c.Version, c.ManifestHash
+}
+
 // buildTakesShots is whether the build a Chrome last proved it runs (its
 // pairing, then each hello) is a released one that takes pictures.
 func (s *Server) buildTakesShots(c Chrome) bool {
-	version, hash := c.Version, c.ManifestHash
-	if c.Running != nil {
-		version, hash = c.Running.Version, c.Running.ManifestHash
-	}
+	version, hash := c.runs()
 	b, ok := s.ChromeBuilds[hash]
 	return ok && b.Version == version && b.Screenshots
+}
+
+// buildTakesLook is whether the build a Chrome last proved it runs is a
+// released one that answers a look step.
+func (s *Server) buildTakesLook(c Chrome) bool {
+	version, hash := c.runs()
+	b, ok := s.ChromeBuilds[hash]
+	return ok && b.Version == version && b.Look
 }
 
 // chromeTakesShots is whether a grant in the owner's Chrome may be worded

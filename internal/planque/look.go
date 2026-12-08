@@ -31,14 +31,21 @@ var lookWhy = map[string]string{
 	browser.LookPayment:    "the page takes a payment, and no picture is taken of one: read it with browse_read or browse_checkout",
 	browser.LookCode:       "the page asks for a one-time code, and no picture is taken of one: hand that step to the person",
 	browser.LookSecretText: "the page shows a card number, an IBAN or a key in its text, which a picture can't cover: read it with browse_read, where it's masked",
+	browser.LookHidden:     "the tab isn't shown in its window, and it's never brought forward for a picture: read the page with browse_read",
+	browser.LookSensitive:  "the page is on a bank, payment or other sensitive site, and no picture is taken of one: read it with browse_read",
+	lookTooLarge:           "the picture wouldn't fit in one answer: read the page with browse_read",
 }
+
+// lookTooLarge: the owner's Chrome couldn't make the picture small enough to
+// send (chromeLookMax).
+const lookTooLarge = "look_too_large"
 
 // lookRefusal says why browse_look isn't run on g now, before any browser
 // opens: "" when it may be.
 func (s *Server) lookRefusal(ctx context.Context, g *Grant) (string, string) {
 	switch {
 	case chromeGrant(g):
-		return CodeNotGranted, "browse_look is the hosted browser's: the owner's Chrome takes no pictures for the model"
+		return s.chromeLookRefusal(ctx, g)
 	case !s.Look:
 		return CodeLookOff, "pictures of pages aren't offered now: read the page with browse_read"
 	case g.Request.Browser == nil || !g.Request.Browser.Look:

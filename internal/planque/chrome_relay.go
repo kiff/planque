@@ -455,9 +455,12 @@ type chromeStep struct {
 	URL      string `json:"url,omitempty"`
 	// Offset is where a paged read starts in the page's text, bound to the
 	// read it came from (ReadID).
-	Offset int             `json:"offset,omitempty"`
-	ReadID string          `json:"read_id,omitempty"`
-	Act    json.RawMessage `json:"act,omitempty"`
+	Offset int    `json:"offset,omitempty"`
+	ReadID string `json:"read_id,omitempty"`
+	// LookKey is a look's one-time P-256 public key, raw and uncompressed, in
+	// base64url: the extension encrypts the picture to it (chrome_look.go).
+	LookKey string          `json:"look_key,omitempty"`
+	Act     json.RawMessage `json:"act,omitempty"`
 	// The structured read's (0.2.27, chrome_tree.go): read_page's subtree
 	// (Ref) or the read it goes on from (From and FromPrint, a read's
 	// next_ref and next_print), and its most elements; find's query; a
@@ -530,6 +533,13 @@ func (s *Server) sendChromeStep(ctx context.Context, tenant string, step chromeS
 		return err
 	}
 	s.allowChromeShot(ctx, tenant, step, pictured)
+	// A look's picture is taken only against its own allowance: no
+	// allowance, no step.
+	if step.Op == "look" {
+		if err := s.allowChromeLook(ctx, tenant, step); err != nil {
+			return err
+		}
+	}
 	b, _ := json.Marshal(map[string]any{"type": "step", "step": step, "sig": sig})
 	return s.ChromePoster.Post(ctx, live.Conn, b)
 }
