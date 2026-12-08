@@ -187,11 +187,12 @@ func treeTail(p chromePage) map[string]any {
 }
 
 // treeFailed is a structured step's refusal in words: the reader's code,
-// with planque's detail when it gave one. ran says a view act may have run
-// on the page.
+// with planque's detail when it gave one. A consent wall is always said in
+// planque's own words, with the banner's name in the fence: the owner's
+// Chrome answers it with a detail of its own, which isn't planque's.
 func treeFailed(err error, chrome bool) map[string]any {
 	var r *chromeRefusal
-	if errors.As(err, &r) && r.Detail != "" {
+	if errors.As(err, &r) && r.Detail != "" && r.Code != browser.CodeConsentWall {
 		return browserRefusal(r.Code, r.Detail, false)
 	}
 	if chrome {
