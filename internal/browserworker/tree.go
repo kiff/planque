@@ -163,12 +163,10 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	if s.closed {
 		return nil, errors.New("the session is closed")
 	}
-	if !s.fenced() {
-		return treeError(browser.CodeBrowserDown), nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	s.fence.arm()
 	before, err := s.address(ctx)
 	if err != nil {
 		return nil, err
@@ -254,13 +252,6 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	return json.Marshal(page)
 }
 
-// fenced says the session's requests pass the worker (its Fetch pause), so
-// a view act's sends can be stopped and seen; a session whose requests
-// don't takes no view act.
-func (s *session) fenced() bool {
-	return s.agent != nil || len(s.assets) > 0 || s.health
-}
-
 // viewBlocks is the fence on a request while a view act runs: true when
 // it's a send, or a page or frame off the session's sites, which is then
 // failed. A send to the sites or a payment host marks the act as having
@@ -342,13 +333,21 @@ func cmpOr(a, b string) string {
 	return b
 }
 
-// watchSockets marks the view act running on this session as a send when
-// its page opens a WebSocket meanwhile.
+// watchSockets marks the view act or step running on this session as a
+// send when its page opens a WebSocket meanwhile.
 func (s *session) watchSockets(m cdpMessage) {
-	if m.Method != "Network.webSocketCreated" || !s.tree.viewing.Load() {
+	if m.Method != "Network.webSocketCreated" {
 		return
 	}
-	if _, worker := s.tree.workers.Load(m.SessionID); m.SessionID == s.sid || worker {
+	if _, worker := s.tree.workers.Load(m.SessionID); m.SessionID != s.sid && !worker {
+		return
+	}
+	if s.tree.viewing.Load() {
 		s.tree.sent.Store(true)
 	}
+	var ws struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal(m.Params, &ws)
+	s.fence.socket(ws.URL)
 }

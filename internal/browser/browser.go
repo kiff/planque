@@ -321,7 +321,47 @@ type Start struct {
 	// as the session before it closed with (planque's warm browser). The
 	// worker keeps the later of it and its own for each host.
 	Pace Pace
+	// Submits are the sends a reviewed row lets the session's acts make:
+	// each lets through exactly its method to its origin and path, and
+	// every other send is held (HeldSendError). planque gives none until
+	// KIFF serves reviewed rows.
+	Submits []SubmitRow
 }
+
+// SubmitRow is one send a reviewed row allows: its method, its origin
+// (scheme, host and port as a URL gives them) and its path, each matched
+// exactly.
+type SubmitRow struct {
+	Method string `json:"method"`
+	Origin string `json:"origin"`
+	Path   string `json:"path"`
+}
+
+// HeldSendError is a step whose page tried to send: the request was failed
+// before it left the browser, so nothing was sent. It names what was held
+// by what it is (its method and where it went), never by a page's words.
+type HeldSendError struct {
+	Method string
+	Origin string
+	// Passed: a send a reviewed row let through went during the same step,
+	// so the step did send something.
+	Passed bool
+}
+
+func (e *HeldSendError) Error() string {
+	switch {
+	case e.Method == "WEBSOCKET":
+		return "the page opened a WebSocket to " + e.Origin + ": what it carried isn't known"
+	case e.Passed:
+		return "the page tried to send (" + e.Method + " to " + e.Origin + "): held, after a reviewed send went"
+	}
+	return "the page tried to send (" + e.Method + " to " + e.Origin + "): held, nothing was sent"
+}
+
+// Stopped says nothing of the step left the browser: its send was failed
+// before it left, and no reviewed send went beside it. A WebSocket (Method
+// "WEBSOCKET") is seen only once it's opened, so what it carried isn't known.
+func (e *HeldSendError) Stopped() bool { return e.Method != "WEBSOCKET" && !e.Passed }
 
 // A sign-in health check opens one fixed page of a site with the grant's
 // sign-ins and reads only whether they still hold. It takes no input, fills
@@ -512,6 +552,7 @@ const (
 	CodePayNotApproved   = "pay_not_approved"    // a pay's permit names no approval by its owner
 	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
 	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
+	CodeHeldSend         = "held_send"           // a step's page tried to send (a request that isn't a GET or HEAD, or one with a body): it was held, never sent
 )
 
 // Read is a page read's fingerprint: its address and title, and every

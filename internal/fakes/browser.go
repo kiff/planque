@@ -63,6 +63,9 @@ type Browser struct {
 	// LoseAnswer: a click on "Place order" places the order and then fails, as a
 	// lost answer does: the order exists and the caller can't know it.
 	LoseAnswer bool
+	// HoldSends: a step on one of these refs tried to send, and the worker's
+	// send fence held it: the step answers that, and nothing of it happens.
+	HoldSends map[string]*browser.HeldSendError
 	// States are the storage states sessions were started with.
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
@@ -301,6 +304,10 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	}
 	s.b.Steps = append(s.b.Steps, BrowserStep{Grant: s.grant, URL: s.page.URL, Step: step})
 	ref := step.Ref()
+	if held := s.b.HoldSends[ref]; held != nil {
+		h := *held
+		return browser.Page{}, &h
+	}
 	if step.Fill != "" || step.Select != "" {
 		for i := range s.page.Fields {
 			if s.page.Fields[i].Ref == ref {
