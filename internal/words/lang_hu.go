@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Listák rendezése, szűrése és lapozása",
 		BrowserViews:        "rendezi, szűri és lapozza a listákat ezeken az oldalakon; soha nem jelentkezik be, nem vásárol, és nem küldi el, amit beírtál",
 		TitleLook:           "Oldal megtekintése úgy, ahogy megjelenik",
+		TitleProduct:        "Termékoldal olvasása",
 		BrowserLooks:        "képet küld az MI-nek egy oldalról úgy, ahogy megjelenik, a jelszó-, kártya- és kódmezőket letakarva; soha nem olyan oldalról, amely fizetést fogad",
 		BrowserPaysF:        "csak itt fizet ki egy rendelést: %s, az oldalról leolvasott végösszeggel, minden alkalommal a jóváhagyásodra visszatartva",
 		BrowserTail:         "\nHa egy oldal bejelentkezést kér, magad jelentkezel be, a telefonodon; a taf soha nem lát jelszót, kártyaszámot, kódot vagy sütit. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot, ami törli a megőrzött bejelentkezéseket.",

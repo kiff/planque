@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Siyahıları sıralamaq, süzmək və səhifələmək",
 		BrowserViews:        "bu saytlarda siyahıları sıralayır, süzür və səhifələyir; heç vaxt daxil olmur, almır və yazdığınızı göndərmir",
 		TitleLook:           "Səhifəni göründüyü kimi görmək",
+		TitleProduct:        "Məhsul səhifəsini oxumaq",
 		BrowserLooks:        "süni intellektə səhifənin göründüyü kimi şəklini göndərir, parol, kart və kod sahələri örtülü olmaqla; heç vaxt ödəniş qəbul edən səhifənin şəklini yox",
 		BrowserPaysF:        "sifarişi yalnız %s ilə ödəyir, yekun məbləğ səhifədən oxunur, hər dəfə sizin təsdiqiniz üçün saxlanılır",
 		BrowserTail:         "\nSayt giriş tələb edəndə özünüz, telefonunuzda daxil olursunuz; taf heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da saxlanılmış girişləri silir.",

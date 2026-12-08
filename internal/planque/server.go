@@ -176,6 +176,10 @@ type Server struct {
 	// consent covers pictures, and the owner signs it with the grant. Off
 	// unless PLANQUE_LOOK=on (cmd/planque).
 	Look bool
+	// Product offers browse_product (product.go), a product page's own
+	// facts kept for a pick, to the hosted browser's new connections that
+	// ask for it by name. Off unless PLANQUE_PRODUCT=on (cmd/planque).
+	Product bool
 	// SealedFill takes a sealed fill in the owner's Chrome: the gateway's
 	// describe of it, and its act with the phone's release (chrome_sealed.go).
 	// Off unless PLANQUE_SEALED_FILL=on (cmd/planque); off, every sealed step

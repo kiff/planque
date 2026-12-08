@@ -401,6 +401,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, msg)
 			return
 		}
+		// A product read only while it's on (PLANQUE_PRODUCT): asked for by
+		// name before that, it's refused, never dropped from what the owner signs.
+		if !s.Product && slices.ContainsFunc(tools, func(t ToolRequest) bool { return t.Tool == browseProduct }) {
+			writeErr(w, http.StatusBadRequest, browseProduct+" isn't offered yet")
+			return
+		}
 		// Pictures of the acts in the owner's Chrome: only while planque
 		// keeps them, the Chrome's extension build takes them, and the
 		// account's AI consent covers pictures (read from tafs, never from

@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Rikiuoti, filtruoti ir versti sąrašus",
 		BrowserViews:        "rikiuoja, filtruoja ir verčia sąrašų puslapius šiose svetainėse; niekada neprisijungia, neperka ir nesiunčia to, ką įvedėte",
 		TitleLook:           "Matyti puslapį taip, kaip jis rodomas",
+		TitleProduct:        "Perskaityti produkto puslapį",
 		BrowserLooks:        "siunčia DI puslapio vaizdą taip, kaip jis rodomas, su uždengtais slaptažodžių, kortelių ir kodų laukais; niekada puslapio, kuris priima mokėjimą",
 		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui",
 		BrowserTail:         "\nKai svetainė reikalauja prisijungti, prisijungiate patys, telefone; taf niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada, tai ištrina išsaugotus prisijungimus.",
