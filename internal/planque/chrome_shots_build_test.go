@@ -82,7 +82,7 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch2, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
-	ch2.Version, ch2.ManifestHash = "1.0.0", releasedManifest
+	ch2.Version, ch2.ManifestHash = c.r.version, releasedManifest
 	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch2, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
@@ -150,5 +150,37 @@ func TestPicturesNeedEveryChromeAGrantMayRunInToTakeThem(t *testing.T) {
 	s.KV = failingReads{s.KV}
 	if s.chromeTakesShots(ctx, tenant, "chr_shots") || s.chromeTakesShots(ctx, tenant, "") {
 		t.Error("a pairing that can't be read is worded as keeping pictures")
+	}
+}
+
+// The structured read is asked of a Chrome by the build it runs: one paired
+// before the tree read and updated since reads pages as a tree without
+// pairing again, and one that never updated is still told to update.
+func TestATreeReadFollowsTheBuildTheChromeRuns(t *testing.T) {
+	ctx := context.Background()
+	c := newChromeRig(t)
+	c.r.connect(t, "c1")
+	g := c.grantOn(t, "agt_taf", []string{"shop.example"}, browseOpen, browseAct)
+	var ch Chrome
+	if _, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(running *ChromeRunning) bool {
+		t.Helper()
+		ch.Version, ch.Running = "0.2.27", running
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		sess, code, why := c.s.startChrome(ctx, g, "op_tree", "taf", "")
+		if sess == nil {
+			t.Fatalf("no session: %s %s", code, why)
+		}
+		return sess.readsTrees()
+	}
+	if !reads(&ChromeRunning{Version: "1.0.0", ManifestHash: releasedManifest}) {
+		t.Error("a Chrome paired at 0.2.27 that runs 1.0.0 is refused the tree read")
+	}
+	if reads(nil) {
+		t.Error("a Chrome still on 0.2.27 is asked for a tree read")
 	}
 }

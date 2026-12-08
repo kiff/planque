@@ -45,8 +45,14 @@ func chromeEnv(t *testing.T) *env {
 	return e
 }
 
+// extensionPosts is the extension's post of its key, from the build the
+// manifest's line lists (1.0.0 for one that isn't listed).
 func extensionPosts(e *env, lookup, key string, manifest string) (int, map[string]any) {
-	return e.do("POST", "/v1/extension/pairings/"+lookup, map[string]any{"key": key, "version": "1.0.0", "manifest_hash": manifest,
+	version := "1.0.0"
+	if b, ok := e.s.ChromeBuilds[manifest]; ok {
+		version = b.Version
+	}
+	return e.do("POST", "/v1/extension/pairings/"+lookup, map[string]any{"key": key, "version": version, "manifest_hash": manifest,
 		"browser": "Chrome 131", "os": "macOS 15", "proof": b64(32)}, nil, "")
 }
 

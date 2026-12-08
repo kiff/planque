@@ -408,6 +408,21 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// (BrowserRequest.Shots). Without the yes the grant is worded with
 		// no screenshots.
 		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.chromeTakesShots(r.Context(), tenant, b.Chrome) && s.Pictures.Yes(r.Context(), tenant)
+		// A look in the owner's Chrome goes only on a grant worded with the
+		// pictures sentence, which says the AI may see one: otherwise it's
+		// dropped, so no owner reads "no screenshots" beside a look.
+		if b.Driver == DriverExtension && b.Look && !b.Shots {
+			b.Look = false
+			tools = slices.DeleteFunc(tools, func(t ToolRequest) bool { return t.Tool == browseLook })
+			if len(tools) == 0 {
+				writeErr(w, http.StatusBadRequest, "browse_look in the owner's Chrome goes only where its build takes pictures and the account's AI consent covers them")
+				return
+			}
+			if raw, err = browserProfile(b, tools); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {

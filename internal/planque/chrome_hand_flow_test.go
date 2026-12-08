@@ -324,16 +324,21 @@ func TestADoneWithTheCheckoutsFactsOnlySaysSo(t *testing.T) {
 	}
 }
 
-// chromeVersion sets the rig's paired Chrome's extension version, as it paired.
+// chromeVersion puts the rig's Chrome on build v, a released one: it is
+// paired at it, and its next hello says it.
 func (c *chromeRig) chromeVersion(t *testing.T, v string) {
 	t.Helper()
 	ctx := context.Background()
+	b := c.s.ChromeBuilds[releasedManifest]
+	b.Version = v
+	c.s.ChromeBuilds[releasedManifest] = b
+	c.r.version = v
 	var ch Chrome
 	it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch.Version = v
+	ch.Version, ch.ManifestHash, ch.Running = v, releasedManifest, nil
 	if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK}, ch, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}

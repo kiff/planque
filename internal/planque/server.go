@@ -445,6 +445,7 @@ func (s *Server) Handler() http.Handler {
 	// An acting step's image in the owner's own Chrome: the extension sends
 	// it, the owner reads it (chrome_screenshot.go; off unless switched on).
 	mux.HandleFunc("POST /v1/extension/steps/{step}/screenshot", extensionCORS(s.postChromeShot))
+	mux.HandleFunc("POST /v1/extension/steps/{step}/look", extensionCORS(s.postChromeLook))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/screenshots/{step}", s.signedSafe(s.readChromeShot))
 	// One operation's images, listed for a taf's Activity row by its proposal_id.
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/screenshots", s.signedSafe(s.listChromeShots))
