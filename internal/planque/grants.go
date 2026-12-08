@@ -4405,13 +4405,24 @@ func seesGrantIDs(me kiff.Me) bool {
 	return me.DevicePlatform != "chrome"
 }
 
+// seesChromeIDs says whether me reads each paired Chrome's id beside its
+// name: a person's own session, from any device, the account's own Chrome
+// included, since tafs cloud keeps each Chrome's choices by it and sets one
+// only when the caller's own list names it. Never a key, nor a key or
+// session bound to an agent: a taf reads its account's Chromes by name
+// alone, as before.
+func seesChromeIDs(me kiff.Me) bool {
+	return !me.APIKey && me.AgentID == ""
+}
+
 // accountConnections is how the account's tafs reach their vendors, for any
 // of the account's keys or sessions, as its catalog is: each grant that holds
 // a sign-in, with its taf agent, vendor, kind, what asks for the same again
 // and its mode, with no approval, text or tool, and its grant id only for
 // whoever manages billing (seesGrantIDs); and, while the owner's own Chrome
-// is offered, the paired Chromes' names alone. tafs cloud gives it to Coach
-// when a conversation starts, for the tafs the person may see, so a new taf
+// is offered, the paired Chromes' names, with their ids for a person's own
+// session (seesChromeIDs). tafs cloud gives it to Coach when a conversation
+// starts, for the tafs the person may see, so a new taf
 // is offered the kind of connection the account already uses for a vendor,
 // and lists the app connections Settings → Buying may send documents to.
 func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
@@ -4465,11 +4476,16 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		ids := seesChromeIDs(me)
 		names := []map[string]string{}
 		for _, it := range chromes {
 			var c Chrome
 			if json.Unmarshal(it.Doc, &c) == nil && c.ID != "" {
-				names = append(names, map[string]string{"name": c.Name})
+				row := map[string]string{"name": c.Name}
+				if ids {
+					row["chrome_id"] = c.ID
+				}
+				names = append(names, row)
 			}
 		}
 		answer["chromes"] = names

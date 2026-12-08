@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -457,5 +458,24 @@ func TestTheConnectionsNameThePairedChromesOnlyWhileOffered(t *testing.T) {
 	list := out["chromes"].([]any)
 	if len(list) != 1 || list[0].(map[string]any)["name"] != "Work Mac" || len(list[0].(map[string]any)) != 1 {
 		t.Fatalf("paired: %v", out)
+	}
+	// A person's own session reads each Chrome's id beside its name, from any
+	// device, the account's own Chrome included: tafs cloud keeps a Chrome's
+	// choices by it. A key, or a key or session bound to an agent, reads the
+	// name alone.
+	e.kiff.Keys["s_person"] = kiff.Me{TenantID: tenant, Capabilities: []string{"read"}}
+	e.kiff.Keys["s_phone"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "android", Capabilities: []string{"read"}}
+	e.kiff.Keys["s_chrome"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "chrome", Capabilities: []string{"read"}}
+	e.kiff.Keys["s_agent"] = kiff.Me{TenantID: tenant, AgentID: "agt_taf", Capabilities: []string{"read"}}
+	e.kiff.Keys["k_api"] = kiff.Me{TenantID: tenant, APIKey: true, Capabilities: []string{"read"}}
+	for key, want := range map[string]bool{"s_person": true, "s_phone": true, "s_chrome": true, "s_agent": false, "k_api": false, "k_setup": false} {
+		st, out := e.do("GET", path, nil, nil, key)
+		row := out["chromes"].([]any)[0].(map[string]any)
+		if st != 200 || row["name"] != "Work Mac" {
+			t.Fatalf("%s: %d %v", key, st, out)
+		}
+		if id, ok := row["chrome_id"]; ok != want || ok && id != c.ID || !want && len(row) != 1 {
+			t.Fatalf("%s reads %v, want the id: %v", key, row, want)
+		}
 	}
 }
