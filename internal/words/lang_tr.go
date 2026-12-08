@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Listeleri sırala, filtrele ve sayfalarında gezin",
 		BrowserViews:        "bu sitelerde listeleri sıralar, filtreler ve sayfalarında gezinir; asla oturum açmaz, satın almaz ve yazdıklarınızı göndermez",
 		TitleLook:           "Bir sayfayı göründüğü gibi gör",
+		TitleProduct:        "Bir ürün sayfasını oku",
 		BrowserLooks:        "yapay zekâya bir sayfanın göründüğü gibi resmini gönderir, parola, kart ve kod alanları örtülü olarak; asla ödeme alan bir sayfanın değil",
 		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur",
 		BrowserTail:         "\nBir site oturum açmayı istediğinde oturumu kendiniz açarsınız, telefonunuzda; taf asla bir parola, kart numarası, kod veya çerez görmez. Her çağrı yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, tutulan oturumları siler.",

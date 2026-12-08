@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Sortează, filtrează și răsfoiește liste",
 		BrowserViews:        "sortează, filtrează și răsfoiește liste pe aceste site-uri; nu se conectează, nu cumpără și nu trimite niciodată ce ați scris",
 		TitleLook:           "Vezi o pagină așa cum apare",
+		TitleProduct:        "Citește o pagină de produs",
 		BrowserLooks:        "trimite AI-ului o imagine a unei pagini așa cum apare, cu câmpurile de parolă, card și cod acoperite; niciodată a unei pagini care primește o plată",
 		BrowserPaysF:        "plătește o comandă în %s doar, cu totalul citit din pagină, reținută pentru aprobarea dvs. de fiecare dată",
 		BrowserTail:         "\nCând un site cere o conectare, vă conectați dvs. înșivă, pe telefon; taful nu vede niciodată o parolă, un număr de card, un cod sau un cookie. Fiecare apel este trimis doar cu autorizarea KIFF pentru exact acel apel. Vă puteți deconecta oricând, ceea ce șterge conectările păstrate.",

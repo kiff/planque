@@ -332,7 +332,12 @@ every other site's frame covered by a box painted onto the image, never
 in the page. There's no picture of a page that takes a payment, asks for
 a one-time code, shows a card number, IBAN or key in its text, is still
 loading, or whose covers moved while it was taken
-(`look_payment`, `look_code`, `look_secret_text`, `look_uncovered`). `sites` are the only hosts (and subdomains) the browser
+(`look_payment`, `look_code`, `look_secret_text`, `look_uncovered`). `browse_product` (only where planque runs with `PLANQUE_PRODUCT=on`,
+in the hosted browser, and only when `tools` names it) reads the page's one
+schema.org `Product` and answers its typed facts: name, picture, price and
+currency, a struck-through `was` price, seller, delivery days and returns,
+never the page's prose. Each read is kept for an hour under a `read_id`
+with the account, connection, taf, run, call, final address and time. `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
 registry's suffix (`co.uk`): the Public Suffix List

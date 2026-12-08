@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Ordenar, filtrar i passar pàgines de llistes",
 		BrowserViews:        "ordenar, filtrar i passar pàgines de llistes en aquests llocs, sense iniciar mai la sessió, comprar ni enviar el que has escrit",
 		TitleLook:           "Veure una pàgina tal com es mostra",
+		TitleProduct:        "Llegir una pàgina de producte",
 		BrowserLooks:        "enviar a la IA una imatge d'una pàgina tal com es mostra, amb els camps de contrasenya, targeta i codi tapats; mai d'una pàgina que rep un pagament",
 		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació",
 		BrowserTail:         "\nQuan un lloc demana iniciar la sessió, la inicies tu mateix, al telèfon; el taf no veu mai una contrasenya, un número de targeta, un codi ni una galeta. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment, cosa que elimina els inicis de sessió conservats.",

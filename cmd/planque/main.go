@@ -530,6 +530,9 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// browse_look, pictures of a page for the model: on only when set to
 		// on, and then only on a grant the owner signed with browser.look.
 		Look: strings.TrimSpace(os.Getenv("PLANQUE_LOOK")) == "on",
+		// browse_product, a product page's own facts for a pick: on only
+		// when set to on, and then only on an ask that names it.
+		Product: strings.TrimSpace(os.Getenv("PLANQUE_PRODUCT")) == "on",
 		// Paying in the hosted browser: on only when set to on.
 		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
 		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
