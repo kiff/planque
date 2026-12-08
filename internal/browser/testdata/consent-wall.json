@@ -120,6 +120,18 @@
       "expect": {
         "code": ""
       }
+    },
+    {
+      "name": "a banner's name is masked before it goes out",
+      "html": "<main><h1>Your order</h1><p>Paid with the card ending 1111.</p></main><div id=\"cookie-notice\" style=\"position:fixed;left:0;right:0;bottom:0;height:180px;background:#fff;z-index:1000\"><h2>Cookies for card 4111 1111 1111 1111</h2><button type=\"button\">Accept all</button><button type=\"button\">Refuse all</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "Accept all"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "Cookies for card •••• 1111"
+      }
     }
   ]
 }
