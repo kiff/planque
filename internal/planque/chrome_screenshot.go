@@ -127,12 +127,17 @@ func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chrome
 // carries the words it was shown (digest_v 2), they hold ChromeShots. A grant
 // approved while the words said "no screenshots" is never pictured: it stays
 // that way until the owner approves a new connection that says so.
+//
+// The hosted browser's pictures need those signed words: an approval under
+// digest v1 signed the request alone, never the pictures sentence, so a
+// hosted grant approved that way is never pictured, whatever its request
+// asked. The owner's Chrome still takes a v1 approval of a request that asks.
 func signedShots(g *Grant) bool {
 	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil {
 		return false
 	}
 	if g.Approval.Text == "" {
-		return true
+		return g.Request.Browser.Driver == DriverExtension
 	}
 	w := words.Approve(g.Approval.Lang)
 	shots := w.ChromeShots
