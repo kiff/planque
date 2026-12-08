@@ -1495,7 +1495,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		}
 		// The hosted browser's kept picture of the page this step left, on
 		// the grant's sites (hosted_shots.go).
-		s.keepHostedShot(ctx, g, p, sess, ran)
+		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
 	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),

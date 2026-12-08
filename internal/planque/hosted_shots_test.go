@@ -33,6 +33,9 @@ func (e *browserEnv) hostedShots() map[string]chromeShot {
 
 // hostedPicsEnv is a hosted browser whose worker takes covered pictures,
 // with planque keeping them.
+// hostedShopPage is a page on the test grant's shop.
+var hostedShopPage = browser.Page{URL: "https://shop.example/basket"}
+
 func hostedPicsEnv(t *testing.T) *browserEnv {
 	e := newBrowserEnv(t)
 	e.b.Picture = []byte("\xff\xd8COVERED shop.example")
@@ -276,7 +279,7 @@ func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
 		e.s.worker.mu.Lock()
 		e.s.worker.state = ""
 		e.s.worker.mu.Unlock()
-		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1, hostedShopPage)
 		if n := len(e.hostedShots()); n != 0 || len(e.b.PicturesAsked) != 0 {
 			t.Fatalf("a worker before contract %d: %d pictures, asked %v", browser.PictureContract, n, e.b.PicturesAsked)
 		}
@@ -285,9 +288,29 @@ func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
 		e.s.worker.mu.Lock()
 		e.s.worker.state = ""
 		e.s.worker.mu.Unlock()
-		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1, hostedShopPage)
 		if n := len(e.hostedShots()); n != 1 {
 			t.Fatalf("today's worker kept %d pictures", n)
+		}
+	})
+	// A page on a sensitive site (the owner's Chrome's list: finance, adult and
+	// pirated sites, password managers) is never pictured: planque reads the
+	// list itself, whatever list the worker was built with, so the worker isn't
+	// even asked.
+	t.Run("a sensitive site", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		sess := start(e, g)
+		for i, host := range []string{"pornhub.com", "www.thepiratebay.org", "hsbc.com", "online.fidelity.com", "1password.com"} {
+			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, i+1, browser.Page{URL: "https://" + host + "/account"})
+		}
+		if n := len(e.hostedShots()); n != 0 || len(e.b.PicturesAsked) != 0 {
+			t.Fatalf("sensitive sites: %d pictures, asked %v", n, e.b.PicturesAsked)
+		}
+		// The same step on the grant's shop keeps one.
+		e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 9, hostedShopPage)
+		if n := len(e.hostedShots()); n != 1 {
+			t.Fatalf("the shop kept %d pictures", n)
 		}
 	})
 	// A step whose picture fails, or comes back empty, keeps nothing, even
@@ -305,13 +328,13 @@ func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
 			sess := start(e, g)
 			picture := e.b.Picture
 			c.set(e)
-			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1, hostedShopPage)
 			if n := len(e.hostedShots()); n != 0 || len(e.b.PicturesAsked) != 1 {
 				t.Fatalf("%d pictures kept, asked %v", n, e.b.PicturesAsked)
 			}
 			// The same step with a picture that comes keeps one.
 			e.b.Picture, e.b.PictureErr = picture, nil
-			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 2)
+			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 2, hostedShopPage)
 			if n := len(e.hostedShots()); n != 1 {
 				t.Fatalf("a picture that came: %d kept", n)
 			}
