@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"net/url"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
@@ -49,9 +50,16 @@ func (s *Server) hostedShotsWanted(ctx context.Context, g *Grant, sess browser.S
 // acting step left, under the step's id (chromeStepID(p.Op, n), so the
 // operation's Activity row lists it). Best effort: nothing here changes the
 // call, and a stop (a payment page, a code field, a sensitive site) keeps
-// nothing.
-func (s *Server) keepHostedShot(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, n int) {
+// nothing. A page on a sensitive site isn't even asked for.
+func (s *Server) keepHostedShot(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, n int, page browser.Page) {
 	if !s.hostedShotsWanted(ctx, g, sess) {
+		return
+	}
+	// A sensitive site (browser.SensitiveHost, the owner's Chrome's list) is
+	// never pictured. planque reads it here, whatever list the worker that
+	// answers was built with, so the grant card's sentence holds before and
+	// after a worker rollout.
+	if u, err := url.Parse(page.URL); err != nil || browser.SensitiveHost(u.Hostname()) {
 		return
 	}
 	pic, ok := sess.(browser.Picturer)
