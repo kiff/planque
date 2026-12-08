@@ -277,10 +277,16 @@ type pacedChecker struct {
 	pacedWorker
 	got browser.Pace
 	res browser.Pace
+	// loads are the hosts the check loads a page on: each is stamped in
+	// its pace when the check runs, as a worker does, after planque sent it.
+	loads []string
 }
 
 func (c *pacedChecker) Health(_ context.Context, chk browser.HealthCheck) (browser.HealthResult, error) {
 	c.got = chk.Pace
+	for _, host := range c.loads {
+		c.res[host] = time.Now().UnixMilli()
+	}
 	return browser.HealthResult{Verdict: browser.HealthUnknown, Pace: c.res}, nil
 }
 
@@ -301,7 +307,7 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 	s.dropBrowserLease(ctx, a)
 
 	g := &Grant{ID: "g_b", Tenant: "t_b"}
-	c.res = browser.Pace{"shop.example": last, "mail.example": time.Now().UnixMilli()}
+	c.res, c.loads = browser.Pace{"shop.example": last}, []string{"mail.example"}
 	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
 	if c.got["shop.example"] != last {
 		t.Fatalf("the check started with %v, not the last session's pace", c.got)
@@ -311,7 +317,7 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 		t.Fatalf("the record after a check: %+v", rec)
 	}
 	// A check whose pace leaves out the page it opened: that host is lost.
-	c.res = browser.Pace{"shop.example": last}
+	c.res, c.loads = browser.Pace{"shop.example": last}, nil
 	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
 	if got := paceRecord(t, s).Pace["mail.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
 		t.Fatalf("a check's own page left out of its pace wasn't counted lost: %d", got)
