@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "See valimise link on tundmatu, aegunud või juba kasutatud. Alusta uuesti tafsist.",
 		PickUnavailable: "Faile ei saa praegu valida. Midagi ei antud.",
 		PickedChange:    "Valitud. Mine tagasi tafsi, et muudatus kinnitada: seni ei muutu midagi.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Kas saata see saidile %s?",
+		SendNote:         "Veel pole midagi läinud. See, mis saadetaks, on loetletud lehe all: leht ise võib näidata midagi muud.",
+		SendFields:       "Mis saadetaks",
+		SendMaskedF:      "peidetud: saladus (pikkus %d, lõpeb %s)",
+		SendMaskedShortF: "peidetud: saladus (pikkus %d)",
+		DontSend:         "Ära saada",
+		SendIt:           "Saada",
+		SentTitleF:       "Saadetud saidile %s",
+		SentNote:         "Saadeti ainult see, mis oli kinni peetud, üks kord. Kõik muu, mida see leht püüab saata, peetakse taas kinni.",
+		NotSent:          "Midagi ei saadetud",
+		NotSentDeclined:  "Sa otsustasid seda mitte saata.",
+		NotSentNotNow:    "Sa valisid „Mitte praegu“, seega sellest loobuti. Kui taf proovib uuesti, küsitakse sinult uuesti.",
+		NotSentLapsedF:   "Keegi ei vastanud kella %s-ks, seega sellest loobuti.",
+		NotSentGaveUp:    "Leht lõpetas selle ootamise, seega seda ei saanud saata.",
+		NotSentMoved:     "Leht liikus makse juurde või teisele saidile, seega sellest saatmisest loobuti.",
 	}
 	approvals["et"] = Approval{
 		ThisTaf:             "seda tafi",

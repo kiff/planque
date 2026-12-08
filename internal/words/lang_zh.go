@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "這個選擇連結不明、已過期或已經用過。請從 tafs 重新開始。",
 		PickUnavailable: "目前無法選擇檔案。沒有授予任何權限。",
 		PickedChange:    "已選擇。請回到 tafs 確認這項變更:在你確認之前,不會有任何改變。",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "要將這項內容傳送到 %s 嗎？",
+		SendNote:         "尚未送出任何內容。將傳送的內容列在頁面下方：頁面本身可能顯示其他內容。",
+		SendFields:       "將傳送的內容",
+		SendMaskedF:      "已隱藏：一項機密（長度 %d，結尾 %s）",
+		SendMaskedShortF: "已隱藏：一項機密（長度 %d）",
+		DontSend:         "不要傳送",
+		SendIt:           "傳送",
+		SentTitleF:       "已傳送到 %s",
+		SentNote:         "只傳送了暫留的內容，且只傳送一次。此頁面嘗試傳送的其他任何內容都會再次暫留。",
+		NotSent:          "未傳送任何內容",
+		NotSentDeclined:  "您選擇了不傳送。",
+		NotSentNotNow:    "您選擇了「稍後再說」，因此已捨棄。如果 taf 再次嘗試，會再次詢問您。",
+		NotSentLapsedF:   "到 %s 前無人回應，因此已捨棄。",
+		NotSentGaveUp:    "頁面已停止等候，因此無法傳送。",
+		NotSentMoved:     "頁面已轉到付款或其他網站，因此這次傳送已捨棄。",
 	}
 	approvals["zh"] = Approval{
 		ThisTaf:             "此 taf",

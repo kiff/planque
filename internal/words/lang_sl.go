@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Ta povezava za izbiro je neznana, je potekla ali je že uporabljena. Začnite znova v tafs.",
 		PickUnavailable: "Datotek trenutno ni mogoče izbrati. Nič ni bilo dodeljeno.",
 		PickedChange:    "Izbrano. Vrnite se v tafs in potrdite spremembo: do takrat se nič ne spremeni.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Želite to poslati na %s?",
+		SendNote:         "Nič še ni odšlo. Kar bi bilo poslano, je navedeno pod stranjo: stran sama lahko prikazuje kaj drugega.",
+		SendFields:       "Kaj bi bilo poslano",
+		SendMaskedF:      "skrito: skrivnost (dolžina %d, konča se z %s)",
+		SendMaskedShortF: "skrito: skrivnost (dolžina %d)",
+		DontSend:         "Ne pošlji",
+		SendIt:           "Pošlji",
+		SentTitleF:       "Poslano na %s",
+		SentNote:         "Poslano je bilo le to, kar je bilo zadržano, in to enkrat. Vse drugo, kar bo ta stran poskušala poslati, bo spet zadržano.",
+		NotSent:          "Nič ni bilo poslano",
+		NotSentDeclined:  "Odločili ste se, da tega ne pošljete.",
+		NotSentNotNow:    "Izbrali ste »Ne zdaj«, zato je bilo opuščeno. Če bo taf poskusil znova, vas bo KIFF spet vprašal.",
+		NotSentLapsedF:   "Do %s ni nihče odgovoril, zato je bilo opuščeno.",
+		NotSentGaveUp:    "Stran je nehala čakati nanj, zato ga ni bilo mogoče poslati.",
+		NotSentMoved:     "Stran je prešla na plačilo ali na drugo spletno mesto, zato je bilo to pošiljanje opuščeno.",
 	}
 	approvals["sl"] = Approval{
 		ThisTaf:             "ta taf",

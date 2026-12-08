@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Tautan pilihan ini tidak dikenal, sudah kedaluwarsa, atau sudah dipakai. Mulai lagi dari tafs.",
 		PickUnavailable: "File tidak bisa dipilih saat ini. Tidak ada yang diberikan.",
 		PickedChange:    "Sudah dipilih. Kembali ke tafs untuk mengonfirmasi perubahan: tidak ada yang berubah sebelum itu.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Kirim ini ke %s?",
+		SendNote:         "Belum ada yang terkirim. Yang akan dikirim tercantum di bawah halaman: halaman itu sendiri bisa menampilkan hal lain.",
+		SendFields:       "Yang akan dikirim",
+		SendMaskedF:      "disembunyikan: rahasia (panjang %d, berakhir %s)",
+		SendMaskedShortF: "disembunyikan: rahasia (panjang %d)",
+		DontSend:         "Jangan kirim",
+		SendIt:           "Kirim",
+		SentTitleF:       "Terkirim ke %s",
+		SentNote:         "Hanya yang ditahan yang dikirim, satu kali. Apa pun lainnya yang coba dikirim halaman ini akan ditahan lagi.",
+		NotSent:          "Tidak ada yang dikirim",
+		NotSentDeclined:  "Anda memilih untuk tidak mengirimnya.",
+		NotSentNotNow:    "Anda memilih \"Nanti saja\", jadi dibatalkan. Jika taf mencoba lagi, Anda akan ditanya lagi.",
+		NotSentLapsedF:   "Tidak ada yang menjawab sampai %s, jadi dibatalkan.",
+		NotSentGaveUp:    "Halaman berhenti menunggunya, jadi tidak bisa dikirim.",
+		NotSentMoved:     "Halaman beralih ke pembayaran atau ke situs lain, jadi pengiriman ini dibatalkan.",
 	}
 	approvals["id"] = Approval{
 		ThisTaf:             "taf ini",

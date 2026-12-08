@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Aquest enllaç per triar és desconegut, ha caducat o ja s'ha fet servir. Torna a començar des de tafs.",
 		PickUnavailable: "Ara mateix no es poden triar fitxers. No s'ha concedit res.",
 		PickedChange:    "Triats. Torna a tafs per confirmar el canvi: fins aleshores no canvia res.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Vols enviar això a %s?",
+		SendNote:         "Encara no ha sortit res. El que s'enviaria apareix sota la pàgina: la mateixa pàgina pot mostrar una altra cosa.",
+		SendFields:       "El que s'enviaria",
+		SendMaskedF:      "amagat: un secret (longitud %d, acaba en %s)",
+		SendMaskedShortF: "amagat: un secret (longitud %d)",
+		DontSend:         "No ho enviïs",
+		SendIt:           "Envia-ho",
+		SentTitleF:       "Enviat a %s",
+		SentNote:         "Només s'ha enviat el que estava retingut, una vegada. Qualsevol altra cosa que aquesta pàgina intenti enviar es torna a retenir.",
+		NotSent:          "No s'ha enviat res",
+		NotSentDeclined:  "Has triat no enviar-ho.",
+		NotSentNotNow:    "Has triat «Ara no», així que s'ha descartat. Si el taf ho torna a intentar, se't tornarà a preguntar.",
+		NotSentLapsedF:   "Ningú no ha respost abans de les %s, així que s'ha descartat.",
+		NotSentGaveUp:    "La pàgina ha deixat d'esperar-ho, així que no s'ha pogut enviar.",
+		NotSentMoved:     "La pàgina ha passat a un pagament o a un altre lloc, així que aquest enviament s'ha descartat.",
 	}
 	approvals["ca"] = Approval{
 		ThisTaf:             "aquest taf",
