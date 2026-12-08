@@ -87,8 +87,12 @@ type Browser struct {
 	// a worker that broke its contract would: the caller must still keep
 	// nothing.
 	PictureAndWhy bool
-	TreeAsked     []browser.TreeRequest
-	Views         []browser.ViewRequest
+	// PictureErr makes Covered fail with it while still answering Picture,
+	// as a worker that broke its contract would: the caller must keep
+	// nothing.
+	PictureErr error
+	TreeAsked  []browser.TreeRequest
+	Views      []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
 	// handed back: a test interleaves another act there (the owner's Done
 	// while a call is still running).
@@ -422,6 +426,9 @@ func (s *browserSession) Covered(_ context.Context, ref string, _ int) ([]byte, 
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	s.b.PicturesAsked = append(s.b.PicturesAsked, ref)
+	if s.b.PictureErr != nil {
+		return s.b.Picture, "", s.b.PictureErr
+	}
 	h := browser.Held{Why: s.b.PictureWhy, At: time.Now()}
 	if h.Why == "" || s.b.PictureAndWhy {
 		h.JPEG = s.b.Picture

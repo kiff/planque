@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -289,6 +290,33 @@ func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
 			t.Fatalf("today's worker kept %d pictures", n)
 		}
 	})
+	// A step whose picture fails, or comes back empty, keeps nothing, even
+	// when the worker hands bytes over with its error.
+	for _, c := range []struct {
+		name string
+		set  func(*browserEnv)
+	}{
+		{"a picture that fails", func(e *browserEnv) { e.b.PictureErr = errors.New("the page went away") }},
+		{"an empty picture", func(e *browserEnv) { e.b.Picture = []byte{} }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := hostedPicsEnv(t)
+			g := e.connect()
+			sess := start(e, g)
+			picture := e.b.Picture
+			c.set(e)
+			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 1)
+			if n := len(e.hostedShots()); n != 0 || len(e.b.PicturesAsked) != 1 {
+				t.Fatalf("%d pictures kept, asked %v", n, e.b.PicturesAsked)
+			}
+			// The same step with a picture that comes keeps one.
+			e.b.Picture, e.b.PictureErr = picture, nil
+			e.s.keepHostedShot(ctx, g, permit.Permit{Op: "op_gate"}, sess, 2)
+			if n := len(e.hostedShots()); n != 1 {
+				t.Fatalf("a picture that came: %d kept", n)
+			}
+		})
+	}
 	t.Run("each kind under its own switch", func(t *testing.T) {
 		e := hostedPicsEnv(t)
 		for _, c := range []struct{ chrome, hosted, chromeKept, hostedKept bool }{
