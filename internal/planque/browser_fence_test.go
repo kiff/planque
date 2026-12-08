@@ -87,3 +87,42 @@ func TestAHeldPayClickPlacesNoOrderAndLeavesTheCheckoutPayable(t *testing.T) {
 		t.Fatalf("the socket's checkout read as payable: %v", sc)
 	}
 }
+
+// A worker older than the fence (browser.FenceContract) runs every click
+// unfenced, with no sign: no step and no pay's click runs on it. The act is
+// refused with its fixed code before anything runs, and nothing was sent.
+// Reads still open pages there.
+func TestNoStepRunsOnAWorkerThatWouldntHoldItsSends(t *testing.T) {
+	for _, old := range []struct {
+		name string
+		set  func(b *fakes.Browser)
+	}{
+		{"a worker of the contract before the fence", func(b *fakes.Browser) { b.Contract = browser.FenceContract - 1 }},
+		{"a worker older than planque", func(b *fakes.Browser) { b.OldContract = true }},
+	} {
+		t.Run(old.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			old.set(e.b)
+			steps := []map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}, {"click": "add", "label": "Add to cart", "submits": true}}
+			out, sc := e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": steps})
+			if code(sc) != browser.CodeUnfenced || sc["sent"] != false || len(e.b.Steps) != 0 {
+				t.Fatalf("a step on it: %s %v (steps run %v)", out, sc, e.b.Steps)
+			}
+			if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] != "2.50" {
+				t.Fatalf("a read on it: %v", sc)
+			}
+			out, sc = e.call(g, "browse_pay", map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+			if code(sc) != browser.CodeUnfenced || sc["sent"] != false || len(e.b.Orders) != 0 || len(e.b.Steps) != 0 {
+				t.Fatalf("a pay on it: %s %v (orders %v)", out, sc, e.b.Orders)
+			}
+		})
+	}
+	// Today's worker runs them.
+	e := newBrowserEnv(t)
+	g := e.connect()
+	steps := []map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}}
+	if out, sc := e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": steps}); code(sc) != "" || len(e.b.Steps) != 1 {
+		t.Fatalf("a step on today's worker: %s %v", out, sc)
+	}
+}

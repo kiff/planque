@@ -1332,6 +1332,12 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 	if g.Request.Browser != nil {
 		sites = g.Request.Browser.Sites
 	}
+	// No step runs on a worker that wouldn't hold its sends.
+	if len(a.Steps) > 0 {
+		if r := s.unfenced(ctx, sess); r != nil {
+			return OpNotSent, r
+		}
+	}
 	before, ran := page, 0
 	for i, st := range a.Steps {
 		code, why := "", ""
@@ -1620,6 +1626,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// choice) is nobody's on a checkout.
 	if c := page.Controls[i]; !browser.Pays(c) {
 		return OpNotSent, browserRefusal(browser.CodeRefUnknown, "control "+a.Ref+" ("+c.Label+") doesn't say it places the order; name the one that does", false)
+	}
+	// No pay's click on a worker that wouldn't hold its sends: one that isn't
+	// the order's would leave unfenced.
+	if r := s.unfenced(ctx, sess); r != nil {
+		return OpNotSent, r
 	}
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
