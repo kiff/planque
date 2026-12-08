@@ -523,6 +523,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/accounts/{tenant}/export", s.signedAs(kindSafe, capExport, s.export))
 	// A person's own part of it, for anyone who may answer a hold (export_mine.go).
 	mux.HandleFunc("GET /v1/accounts/{tenant}/export/mine", s.signedAs(kindSafe, capHoldsAnswer, s.exportMine))
+	mux.HandleFunc("GET /v1/accounts/{tenant}/export/pictures/{step}", s.exportPicture)
 	// Deleting the account (kiff/tafs#185): everything planque keeps for it.
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}", s.eraseAccount)
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/finished-grants", s.signedFor(capDelete, s.eraseFinished))
