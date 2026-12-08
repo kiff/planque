@@ -27,12 +27,19 @@ type actsMarks struct {
 }
 
 type actsMark struct {
-	Name     string `json:"name"`
-	HTML     string `json:"html"`
-	Control  string `json:"control"`
-	Field    string `json:"field"`
-	Submits  *bool  `json:"submits"`
-	Personal *bool  `json:"personal"`
+	Name        string `json:"name"`
+	HTML        string `json:"html"`
+	Control     string `json:"control"`
+	Field       string `json:"field"`
+	Submits     *bool  `json:"submits"`
+	Personal    *bool  `json:"personal"`
+	PlacesOrder *bool  `json:"places_order"`
+}
+
+// The vector's marks where planque's read pays and the extension's doesn't: a control in a card form that isn't the form's
+// submit. Never the other way round.
+var stricterPlacesOrder = map[string]bool{
+	"a button that sends in a card form isn't the form's submit, so it places no order": true,
 }
 
 func readActsMarks(t *testing.T) actsMarks {
@@ -126,6 +133,15 @@ func TestEachActsMarkThroughTheRead(t *testing.T) {
 						// submits by its words, so a read that leaves it out is caught here.
 						if c.Submits != *m.Submits {
 							t.Errorf("the read marks submits %v, the vector says %v", c.Submits, *m.Submits)
+						}
+						// Left out, it isn't checked (the vector's note). Given, the read's own places_order mark is
+						// the extension's, except where planque's read is the stricter one on purpose: any control in a
+						// form with a card field pays here (a script can send the card from a type=button), so it's
+						// never less than the extension's, only more, and only in the cases named.
+						if m.PlacesOrder != nil && c.PlacesOrder != *m.PlacesOrder {
+							if !(c.PlacesOrder && stricterPlacesOrder[m.Name]) {
+								t.Errorf("the read marks places_order %v, the vector says %v", c.PlacesOrder, *m.PlacesOrder)
+							}
 						}
 						return
 					}
