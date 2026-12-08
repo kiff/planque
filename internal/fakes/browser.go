@@ -83,6 +83,10 @@ type Browser struct {
 	Picture       []byte
 	PictureWhy    string
 	PicturesAsked []string
+	// PictureAndWhy makes Covered answer Picture along with PictureWhy, as
+	// a worker that broke its contract would: the caller must still keep
+	// nothing.
+	PictureAndWhy bool
 	TreeAsked     []browser.TreeRequest
 	Views         []browser.ViewRequest
 	// BeforeClose, when set, runs as a session closes, before its state is
@@ -419,7 +423,7 @@ func (s *browserSession) Covered(_ context.Context, ref string, _ int) ([]byte, 
 	defer s.b.mu.Unlock()
 	s.b.PicturesAsked = append(s.b.PicturesAsked, ref)
 	h := browser.Held{Why: s.b.PictureWhy, At: time.Now()}
-	if h.Why == "" {
+	if h.Why == "" || s.b.PictureAndWhy {
 		h.JPEG = s.b.Picture
 	}
 	s.covered = &h

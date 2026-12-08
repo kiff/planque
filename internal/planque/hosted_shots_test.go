@@ -198,6 +198,15 @@ func TestAHostedPictureIsKeptOnlyWhileEveryGateHolds(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a stop that comes with a picture", func(t *testing.T) {
+		e := hostedPicsEnv(t)
+		g := e.connect()
+		e.b.PictureWhy, e.b.PictureAndWhy = browser.LookPayment, true
+		e.act(g)
+		if n := len(e.hostedShots()); n != 0 {
+			t.Fatalf("%d pictures kept with the worker's stop", n)
+		}
+	})
 	t.Run("too large", func(t *testing.T) {
 		e := hostedPicsEnv(t)
 		g := e.connect()
