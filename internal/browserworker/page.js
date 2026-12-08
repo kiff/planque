@@ -127,12 +127,25 @@
     return 'text';
   };
   const secret = k => k === 'password' || k === 'card' || k === 'code';
+  // The person's own details, by the field's input type or autocomplete
+  // token: an email, a phone, a name, a street address or a birthday
+  // (kiff/tafs vectors/browser-acts.json `personal`, the extension's lists
+  // word for word; a test keeps them the same). A fill into one sends it
+  // (browser.Submitting). A search or filter box isn't one.
+  const PERSONAL_TYPES = ['email', 'tel'];
+  const PERSONAL_AUTOCOMPLETE = ['email', 'tel', 'tel-country-code', 'tel-national', 'tel-area-code', 'tel-local', 'tel-extension', 'name', 'given-name', 'additional-name', 'family-name', 'honorific-prefix', 'honorific-suffix', 'nickname', 'street-address', 'address-line1', 'address-line2', 'address-line3', 'address-level1', 'address-level2', 'address-level3', 'address-level4', 'postal-code', 'bday', 'bday-day', 'bday-month', 'bday-year'];
+  const personalField = el => {
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return false;
+    if (PERSONAL_TYPES.includes((el.getAttribute('type') || '').toLowerCase())) return true;
+    return (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).some(w => PERSONAL_AUTOCOMPLETE.includes(w));
+  };
   const skip = t => ['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(t);
   const fields = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => !skip((el.type || '').toLowerCase()) && !el.disabled && visible(el))
     .map(el => {
       const k = kindOf(el);
       const f = {ref: ref(el, 'f'), label: name(el), kind: k};
+      if (personalField(el)) f.personal = true;
       if (secret(k)) {
         // Whether it holds anything, never what: no picture is taken while
         // a card, password or code field holds a value.
