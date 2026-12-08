@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"mime"
 	"net/url"
@@ -221,6 +222,11 @@ func readBody(headers map[string]string, body []byte) ([]heldPair, []string, boo
 		pairs, ok := readQuery(string(body))
 		return pairs, nil, ok
 	case mt == "application/json" || strings.HasSuffix(mt, "+json"):
+		// A key an object repeats is read once by a map, while the request
+		// carries every value: such a body isn't read in full.
+		if !jsonKeysOnce(body) {
+			return nil, nil, false
+		}
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.UseNumber()
 		var v any
@@ -235,6 +241,56 @@ func readBody(headers map[string]string, body []byte) ([]heldPair, []string, boo
 		return pairs, keys, fieldsFit(pairs)
 	}
 	return nil, nil, false
+}
+
+// jsonKeysOnce is whether body is one JSON value in which no object, at any
+// depth, names a key twice (as the decoder reads keys, escapes undone).
+func jsonKeysOnce(body []byte) bool {
+	type level struct {
+		seen    map[string]bool // nil in an array
+		wantKey bool
+	}
+	var stack []*level
+	// valueEnds is a value read in full: in an object, a key comes next.
+	valueEnds := func() {
+		if n := len(stack); n > 0 && stack[n-1].seen != nil {
+			stack[n-1].wantKey = true
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return len(stack) == 0
+		}
+		if err != nil {
+			return false
+		}
+		switch t := tok.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				stack = append(stack, &level{seen: map[string]bool{}, wantKey: true})
+			case '[':
+				stack = append(stack, &level{})
+			default:
+				stack = stack[:len(stack)-1]
+				valueEnds()
+			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].seen != nil && stack[n-1].wantKey {
+				if stack[n-1].seen[t] {
+					return false
+				}
+				stack[n-1].seen[t], stack[n-1].wantKey = true, false
+				continue
+			}
+			valueEnds()
+		default:
+			valueEnds()
+		}
+	}
 }
 
 // readQuery is a form's or a query's pairs, in their order, or false when

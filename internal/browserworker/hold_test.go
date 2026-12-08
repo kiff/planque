@@ -274,11 +274,13 @@ func TestASendTiedToAPasswordIsNeverHandedOver(t *testing.T) {
 func TestABodyThatCantBeReadIsNeverHandedOver(t *testing.T) {
 	long := strings.Repeat("a", browser.HeldMaxValue+1)
 	for name, script := range map[string]string{
-		"multipart":  `const d = new FormData(); d.append('a', '1'); fetch('/submit', {method: 'POST', body: d})`,
-		"plain text": `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: 'hello'})`,
-		"binary":     `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: new Uint8Array([0, 255, 1])})`,
-		"too long":   `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({a: '` + long + `'})})`,
-		"too many":   `const o = {}; for (let i = 0; i < 51; i++) o['k' + i] = i; fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o)})`,
+		"multipart":               `const d = new FormData(); d.append('a', '1'); fetch('/submit', {method: 'POST', body: d})`,
+		"plain text":              `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: 'hello'})`,
+		"binary":                  `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: new Uint8Array([0, 255, 1])})`,
+		"too long":                `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({a: '` + long + `'})})`,
+		"too many":                `const o = {}; for (let i = 0; i < 51; i++) o['k' + i] = i; fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o)})`,
+		"a repeated key":          `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"iban":"DE00 1111","iban":"GB99 2222","amount":"10"}'})`,
+		"a repeated key at depth": `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"to":{"iban":"A"},"to":{"iban":"B"}}'})`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHoldRig(t)
@@ -509,6 +511,34 @@ func TestEachPasswordTieHoldsOnItsOwn(t *testing.T) {
 	} {
 		if got := passwordTied(c.sec, c.pairs, c.keys, c.query); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A JSON body whose objects repeat a key, at any depth, isn't read: a map
+// keeps one value while the request carries each, so the view and the
+// password checks would miss one. The same key in two objects is fine.
+func TestAJSONBodyThatRepeatsAKeyIsntRead(t *testing.T) {
+	json := map[string]string{"Content-Type": "application/json"}
+	for _, body := range []string{
+		`{"iban":"DE00 1111","iban":"GB99 2222","amount":"10"}`,
+		`{"to":{"iban":"A"},"to":{"iban":"B"}}`,
+		`{"to":{"iban":"A","iban":"B"}}`,
+		`{"a":[{"x":1},{"y":{"k":1,"k":2}}]}`,
+		`{"iban":"A","\u0069ban":"B"}`,
+	} {
+		if _, _, ok := readBody(json, []byte(body)); ok {
+			t.Errorf("read: %s", body)
+		}
+	}
+	for _, body := range []string{
+		`{"to":{"iban":"A"},"from":{"iban":"B"}}`,
+		`[{"iban":"A"},{"iban":"B"}]`,
+		`{"a":{"a":{"a":1}}}`,
+		`{"k":"k","v":["k","k"]}`,
+	} {
+		if _, _, ok := readBody(json, []byte(body)); !ok {
+			t.Errorf("not read: %s", body)
 		}
 	}
 }
