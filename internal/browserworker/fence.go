@@ -24,8 +24,11 @@ import (
 //     path, another method or another origin is held.
 //   - The fence is armed from the session's start and stays armed between
 //     acts, so a send a page puts off (a timer, a retry) is held too. The
-//     owner's own act in the live view (Input) disarms it until the session's
-//     next act: what the owner does there is theirs.
+//     owner's own act in the live view (Input) opens it for ownerSends, from
+//     each of their inputs: what the owner does there is theirs (a sign-in's
+//     post above all). It closes again by itself once they stop, so a view
+//     that ends (Done, put off, or lapsed while the session lingers) leaves
+//     it armed, and the session's next act arms it at once.
 //   - A step (Do) waits for its page to go quiet, then answers what it tried
 //     to send to the session's sites, page hosts or a payment host:
 //     held_send, with its method and origin. A send anywhere else is failed
@@ -33,9 +36,16 @@ import (
 //     have left. A WebSocket opened during a step, and a reviewed send let
 //     through alongside a held one, mean the step may have sent something,
 //     so its answer says so (HeldSendError.Stopped is false).
+//   - The limit: a WebSocket isn't held. No pause sees its handshake, so it
+//     is seen once the browser creates it, and the step that opened it ends
+//     as one that may have sent (planque answers it unknown), never as held.
 type sendFence struct {
-	armed  atomic.Bool
-	acting atomic.Bool
+	// on is set by init and every act: a fence never set up holds nothing.
+	on atomic.Bool
+	// openUntil is when the owner's last input stops letting sends through
+	// (unix ns); 0 once an act arms the fence.
+	openUntil atomic.Int64
+	acting    atomic.Bool
 	// last is when the session's page last asked for anything (unix ns),
 	// for a step's quiet wait.
 	last   atomic.Int64
@@ -96,11 +106,29 @@ func sendOrigin(u *url.URL) string {
 	return scheme + "://" + host
 }
 
-// arm is called by every act (Open, Do, View) before it runs.
-func (f *sendFence) arm() { f.armed.Store(true) }
+// ownerSends is how long after the owner's input in the live view the page
+// may send: what a tap, a key or typing sets off leaves at once, and a page
+// left alone is fenced again.
+var ownerSends = 30 * time.Second
 
-// disarm is the owner's act in the live view.
-func (f *sendFence) disarm() { f.armed.Store(false) }
+// arm is called by every act (Open, Do, View) before it runs.
+func (f *sendFence) arm() {
+	f.openUntil.Store(0)
+	f.on.Store(true)
+}
+
+// disarm is the owner's act in the live view: it opens the fence for
+// ownerSends from now.
+func (f *sendFence) disarm() { f.openUntil.Store(time.Now().Add(ownerSends).UnixNano()) }
+
+// armed says whether the fence holds sends now.
+func (f *sendFence) armed() bool {
+	if !f.on.Load() {
+		return false
+	}
+	until := f.openUntil.Load()
+	return until == 0 || time.Now().UnixNano() >= until
+}
 
 // seen notes that the page asked for something now.
 func (f *sendFence) seen() { f.last.Store(time.Now().UnixNano()) }
@@ -167,7 +195,7 @@ func (f *sendFence) note(method, origin string, passed bool) {
 // blocks says whether the fence holds a request: true for a send no
 // reviewed row lets through, while the fence is armed.
 func (f *sendFence) blocks(method, raw string, hasBody bool, headers map[string]string) bool {
-	if !f.armed.Load() {
+	if !f.armed() {
 		return false
 	}
 	method = strings.ToUpper(method)

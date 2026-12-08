@@ -49,6 +49,12 @@ func (r *fenceRig) total() int {
 func newFenceRig(t *testing.T, rows ...browser.SubmitRow) *fenceRig {
 	t.Helper()
 	w, _ := agentWorker(t)
+	return newFenceRigOn(t, w, rows...)
+}
+
+// newFenceRigOn is the rig on the worker w: one with no agent, too.
+func newFenceRigOn(t *testing.T, w *Local, rows ...browser.SubmitRow) *fenceRig {
+	t.Helper()
 	r := &fenceRig{sends: map[string]int{}}
 	r.page.Store("")
 	r.js.Store("")
@@ -410,5 +416,117 @@ func TestAHeldSendCrossesTheWorkersAPI(t *testing.T) {
 			heldAs(t, err, "POST", s.URL)
 		}
 		_, _ = sess.Close(ctx)
+	}
+}
+
+// waitSent waits up to five seconds for key's sends to reach n.
+func (r *fenceRig) waitSent(key string, n int) int {
+	deadline := time.Now().Add(5 * time.Second)
+	for r.sent(key) < n && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return r.sent(key)
+}
+
+// A step arms the fence by itself: the owner's input in the live view,
+// followed at once by the taf's step on the same page with no page opened
+// between them, still has the step's send held.
+func TestAStepAfterTheOwnersInputIsFenced(t *testing.T) {
+	r := newFenceRig(t)
+	ctx := context.Background()
+	r.page.Store(`<button type=button style="position:fixed;left:0;top:0;width:300px;height:200px" onclick="fetch('/mine',{method:'POST',body:'m'})">Mine</button>` +
+		`<button type=button style="position:fixed;left:0;top:300px" onclick="fetch('/taf',{method:'POST',body:'t'})">Taf</button>`)
+	p, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ""
+	for _, c := range p.Controls {
+		if c.Label == "Taf" {
+			ref = c.Ref
+		}
+	}
+	if err := r.sess.Input(ctx, browser.Input{Kind: "tap", X: 50, Y: 50}); err != nil {
+		t.Fatal(err)
+	}
+	if r.waitSent("shop.example /mine", 1) != 1 {
+		t.Fatalf("the owner's own send was fenced: %v", r.sends)
+	}
+	_, err = r.sess.Do(ctx, browser.Step{Click: ref})
+	time.Sleep(300 * time.Millisecond)
+	heldAs(t, err, "POST", "https://shop.example")
+	if r.sent("shop.example /taf") != 0 {
+		t.Fatalf("the taf's step right after the owner's input sent: %v", r.sends)
+	}
+}
+
+// The owner's input opens the fence only for a moment: a send the page puts
+// off past it (the view ended, put off or lapsed, and the session lingers)
+// is held, with no act between.
+func TestTheOwnersInputOpensTheFenceOnlyForAMoment(t *testing.T) {
+	before := ownerSends
+	ownerSends = 500 * time.Millisecond
+	t.Cleanup(func() { ownerSends = before })
+	r := newFenceRig(t)
+	ctx := context.Background()
+	r.page.Store(`<button type=button style="position:fixed;left:0;top:0;width:300px;height:200px" onclick="fetch('/mine',{method:'POST',body:'m'});setTimeout(function(){fetch('/later',{method:'POST',body:'l'})},1500)">Mine</button>`)
+	if _, err := r.sess.Open(ctx, "https://shop.example/p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sess.Input(ctx, browser.Input{Kind: "tap", X: 50, Y: 50}); err != nil {
+		t.Fatal(err)
+	}
+	if r.waitSent("shop.example /mine", 1) != 1 {
+		t.Fatalf("the owner's own send was fenced: %v", r.sends)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if r.sent("shop.example /later") != 0 {
+		t.Fatalf("a send put off past the owner's input went: %v", r.sends)
+	}
+}
+
+// A session with no agent fences its dedicated workers too: a worker's post
+// is held before it leaves, and the step says so.
+func TestTheSendFenceHoldsANoAgentSessionsWorker(t *testing.T) {
+	r := newFenceRigOn(t, worker(t))
+	r.js.Store(`fetch('https://shop.example/w',{method:'POST',body:'w'})`)
+	heldAs(t, r.click(t, `<button type=button onclick="new Worker('/s.js')">Start</button>`, "Start"), "POST", "https://shop.example")
+	time.Sleep(500 * time.Millisecond)
+	if r.sent("shop.example /w") != 0 {
+		t.Fatalf("a no-agent session's worker sent: %v", r.sends)
+	}
+}
+
+// A WebSocket a step's page opens reaches the step's answer: the step may
+// have sent through it, so it isn't said to have stopped.
+func TestAStepThatOpensAWebSocketSaysSo(t *testing.T) {
+	r := newFenceRig(t)
+	err := r.click(t, `<button type=button onclick="new WebSocket('wss://shop.example/live')">Live</button>`, "Live")
+	var held *browser.HeldSendError
+	if !errors.As(err, &held) || held.Method != "WEBSOCKET" || held.Origin != "wss://shop.example" || held.Stopped() {
+		t.Fatalf("a step that opened a socket answered %v", err)
+	}
+}
+
+// A session with no agent fences its out-of-process frames too: a cross-site
+// frame gets its own pause, and its post is held before it leaves.
+func TestTheSendFenceHoldsANoAgentSessionsCrossSiteFrame(t *testing.T) {
+	r := newFenceRigOn(t, worker(t))
+	const html = `<script>
+if (location.host === 'other.example') {
+  window.addEventListener('message', function () { fetch('/f', {method: 'POST', body: 'f'}) });
+} else {
+  document.write('<iframe src="https://other.example/p"></iframe><button type=button onclick="frames[0].postMessage(1, \'*\')">Ping</button>');
+}
+</script>`
+	r.page.Store(html)
+	if _, err := r.sess.Open(context.Background(), "https://shop.example/p"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the frame loads
+	heldAs(t, r.click(t, html, "Ping"), "POST", "https://other.example")
+	time.Sleep(500 * time.Millisecond)
+	if r.sent("other.example /f") != 0 {
+		t.Fatalf("a no-agent session's cross-site frame sent: %v", r.sends)
 	}
 }

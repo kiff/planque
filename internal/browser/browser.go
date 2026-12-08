@@ -553,6 +553,7 @@ const (
 	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
 	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
 	CodeHeldSend         = "held_send"           // a step's page tried to send (a request that isn't a GET or HEAD, or one with a body): it was held, never sent
+	CodeUnfenced         = "worker_unfenced"     // the browser worker isn't known to hold a step's sends (FenceContract), so no step runs on it
 )
 
 // Read is a page read's fingerprint: its address and title, and every

@@ -148,7 +148,7 @@ func TestBrowseLookIsRefusedWithoutTheOwnersLook(t *testing.T) {
 	}
 	// A worker that doesn't take pictures yet: the browser is down for it.
 	e.s.Look = true
-	e.b.Picture = nil
+	e.b.Picture, e.b.Contract = nil, browser.TreeContract
 	if _, out := e.call(g, browseLook, map[string]any{"url": "https://shop.example/"}); out["code"] != browser.CodeBrowserDown {
 		t.Fatalf("an older worker: %v", out)
 	}
