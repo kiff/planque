@@ -13,6 +13,10 @@ func TestABannersNameIsCutAtWallMaxCharacters(t *testing.T) {
 	if got := []rune(WallName(long)); len(got) != wallMax {
 		t.Fatalf("a 200-character name came back at %d characters", len(got))
 	}
+	// One past the cut is cut: an off-by-one keeps 81.
+	if got := []rune(WallName(strings.Repeat("ü", wallMax+1))); len(got) != wallMax {
+		t.Fatalf("a %d-character name came back at %d characters", wallMax+1, len(got))
+	}
 	exact := strings.Repeat("ö", wallMax)
 	if got := WallName(exact); got != exact {
 		t.Fatalf("a name of exactly %d characters was changed: %q", wallMax, got)
