@@ -225,3 +225,26 @@ func TestTheImageIsAnHTTPSAddressOnly(t *testing.T) {
 		}
 	}
 }
+
+// An image's address is masked as any answered address is: a credential
+// parameter in its query or fragment is never answered, nor kept with the
+// read.
+func TestTheImageAddressIsMaskedAsAnyAddress(t *testing.T) {
+	for _, raw := range []string{
+		"https://img.shop.example/tv.jpg?token=sk_live_0123456789abcdef&w=800",
+		"https://img.shop.example/tv.jpg?w=800#access_token=0123456789abcdef0123",
+	} {
+		r := one()
+		r.Image = raw
+		p, _ := CheckProduct(r)
+		if p.Image == "" || !strings.HasPrefix(p.Image, "https://img.shop.example/tv.jpg") {
+			t.Errorf("%q: %q", raw, p.Image)
+		}
+		if strings.Contains(p.Image, "0123456789abcdef") {
+			t.Errorf("%q: the credential kept: %q", raw, p.Image)
+		}
+		if want := MaskText(MaskURL(raw)); p.Image != want {
+			t.Errorf("%q: %q, want %q", raw, p.Image, want)
+		}
+	}
+}

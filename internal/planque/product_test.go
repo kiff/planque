@@ -156,3 +156,31 @@ func TestAPageWithNoOneProductGivesNoneAndKeepsNothing(t *testing.T) {
 		t.Errorf("browse_open carries the raw product read: %s", out)
 	}
 }
+
+// The kept read holds the address as the taf was given it, masked: a
+// signed-in shop's token in the final address's query or fragment is
+// never kept for a pick.
+func TestAProductReadKeepsItsAddressMasked(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product = true
+	g, _, _ := e.connectTools(browseOpen, browseProduct)
+	landed := productPage + "?variant=black&token=0123456789abcdef0123#access_token=fedcba9876543210fedc"
+	e.b.Pages = map[string]browser.Page{productPage: {URL: landed, Title: "TV", Product: productRead()}}
+	out, sc := e.call(g, browseProduct, map[string]any{"url": productPage})
+	id, _ := sc["read_id"].(string)
+	if id == "" {
+		t.Fatalf("read: %s", out)
+	}
+	var rec productRecord
+	if _, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skProduct(id), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.URL != answerURL(landed) || !strings.Contains(rec.URL, "variant=black") {
+		t.Errorf("kept: %q, want %q", rec.URL, answerURL(landed))
+	}
+	for _, secret := range []string{"0123456789abcdef0123", "fedcba9876543210fedc"} {
+		if strings.Contains(rec.URL, secret) || strings.Contains(out, secret) {
+			t.Errorf("the token %s kept or answered: %q", secret, rec.URL)
+		}
+	}
+}

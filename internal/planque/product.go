@@ -45,7 +45,9 @@ type productRecord struct {
 	Run    string `json:"run,omitempty"`
 	Op     string `json:"op,omitempty"`
 	// Site is the grant's site the page is on; URL the page's final address
-	// after redirects, as the browser landed on it: the shop's real page.
+	// after redirects, as the browser landed on it (the shop's real page),
+	// masked as the taf was given it (answerURL): a token in its query or
+	// fragment is never kept.
 	Site    string          `json:"site"`
 	URL     string          `json:"url"`
 	Product browser.Product `json:"product"`
@@ -67,7 +69,7 @@ func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, s
 			"product": nil, "code": browser.CodeNoProduct, "why": why})
 	}
 	rec := productRecord{ID: productReadID(), Tenant: g.Tenant, Grant: g.ID, Agent: g.Request.Agent, Run: p.Run, Op: p.Op,
-		Site: site, URL: page.URL, Product: pr, Source: page.Product.Source, ReadAt: s.now().UTC()}
+		Site: site, URL: answerURL(page.URL), Product: pr, Source: page.Product.Source, ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skProduct(rec.ID), Ver: 1, TTL: rec.ReadAt.Add(productKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
 		return OpDone, browserRefusal(CodeRecordUnavailable, "the product was read but couldn't be kept for a pick", true)

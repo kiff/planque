@@ -482,8 +482,8 @@
         currency: str(o.priceCurrency || plain && plain.priceCurrency),
         was: strike ? {price: str(strike.price), currency: str(strike.priceCurrency)} : null,
         seller: nameOf(o.seller),
-        shipping: list(o.shippingDetails).map(shippingOf).filter(Boolean),
-        returns: list(o.hasMerchantReturnPolicy).map(returnsOf).filter(Boolean),
+        shipping: list(o.shippingDetails).slice(0, 5).map(shippingOf).filter(Boolean),
+        returns: list(o.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
       };
     };
     if (found.length) {
@@ -491,7 +491,7 @@
       return {
         source: 'json-ld', count: found.length, name: str(p.name), image: urlOf(list(p.image)[0]),
         offers: list(p.offers).map(offerOf).filter(Boolean).slice(0, 20),
-        returns: list(p.hasMerchantReturnPolicy).map(returnsOf).filter(Boolean),
+        returns: list(p.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
       };
     }
     // Microdata: each Product item's own properties, never a nested item's.

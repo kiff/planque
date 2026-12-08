@@ -331,7 +331,9 @@ func agreed(offers []OfferRead, f func(OfferRead) string) string {
 }
 
 // httpsURL is an image's address when it's an absolute https URL of a
-// size a URL has, else "": no other scheme, no credentials in it.
+// size a URL has, else "": no other scheme, no credentials in it, and
+// masked as any address an answer carries (MaskURL, then MaskText), so a
+// credential parameter in its query or fragment is never answered or kept.
 func httpsURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > maxProductImage {
@@ -341,7 +343,11 @@ func httpsURL(raw string) string {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return ""
 	}
-	return u.String()
+	m := MaskURL(u.String())
+	if m == "" {
+		return ""
+	}
+	return MaskText(m)
 }
 
 // plainLine is page text as one plain line: format and control characters
