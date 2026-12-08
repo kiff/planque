@@ -502,6 +502,11 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 			fmt.Fprintf(&out, w.PageHostsF, strings.Join(b.PageHosts, ", "))
 		}
 		out.WriteString(w.BrowserTail)
+		// The pictures sentence the grant is approved with: a grant worded
+		// without it is never pictured (signedShots).
+		if b.Shots {
+			out.WriteString(" " + w.HostedShots)
+		}
 	}
 	return out.String()
 }
@@ -1488,6 +1493,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			res["structuredContent"].(map[string]any)["steps_run"] = ran
 			return OpDone, res
 		}
+		// The hosted browser's kept picture of the page this step left, on
+		// the grant's sites (hosted_shots.go).
+		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
 	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),

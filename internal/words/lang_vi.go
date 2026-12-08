@@ -162,6 +162,7 @@ func init() {
 		ChromeTailF:         "\nNó làm việc với các đăng nhập đã có sẵn trong Chrome đó, và không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. %s Mỗi bước chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Ngắt kết nối, hoặc hủy ghép đôi Chrome đó, sẽ dừng nó ngay.",
 		ChromeNoShots:       "Nó không chụp ảnh màn hình.",
 		ChromeShots:         "Với mỗi bước hành động, ngay trước đó nó chụp một ảnh màn hình của trang, với các ô mật khẩu, thẻ và mã được ẩn, và không bao giờ trên trang ngân hàng, thanh toán hay trang nhạy cảm khác. KIFF lưu ảnh đó 30 ngày dưới bước đó trong Hoạt động của taf. Để làm việc trên một trang, AI cũng có thể xem ảnh chụp màn hình của trang đó, với cùng các ô được ẩn và không bao giờ trên những trang đó.",
+		HostedShots:         "Với mỗi bước hành động, nó chụp một hình của trang đúng như bước đó để lại, với các ô mật khẩu và khung của trang web khác được che, và không chụp trang nào nhận thanh toán hoặc hiển thị ô mã hay một bí mật như số thẻ hoặc khóa, cũng không chụp trang tài chính, người lớn hoặc vi phạm bản quyền, hay trình quản lý mật khẩu. KIFF lưu hình đó 30 ngày dưới bước đó trong Hoạt động của taf; hình không bao giờ được gửi tới AI. Quản trị viên hoặc người chỉnh sửa cũng có thể xem taf làm việc trong ứng dụng; chế độ xem đó không lưu gì.",
 	}
 	connections["vi"] = Connections{
 		SignInAgain:      "Đăng nhập lại",

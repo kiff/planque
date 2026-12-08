@@ -162,6 +162,7 @@ func init() {
 		ChromeTailF:         "\nRadi s prijavama koje u tom Chromeu već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki se korak šalje samo s dozvolom KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chromea zaustavlja ga odmah.",
 		ChromeNoShots:       "Ne snima zaslon.",
 		ChromeShots:         "Za svaki korak koji djeluje, neposredno prije njega snimi jednu snimku zaslona stranice, sa skrivenim poljima za zaporku, karticu i kod, i nikada na stranici banke, plaćanja ili drugoj osjetljivoj stranici. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa. Kako bi radila na stranici, umjetna inteligencija može vidjeti i njezinu snimku zaslona, s istim skrivenim poljima i nikada na tim stranicama.",
+		HostedShots:         "Za svaki korak koji djeluje, snimi jednu sliku stranice onakvu kakvom ju je korak ostavio, s pokrivenim poljima za zaporku i okvirima drugih stranica, i nijednu stranice koja prima plaćanje ili prikazuje polje za kod ili tajnu poput broja kartice ili ključa, ni financijske ili piratske stranice, stranice za odrasle ili upravitelja lozinki. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa; nikada ne ide umjetnoj inteligenciji. Administrator ili urednik također može gledati kako taf radi u aplikaciji; taj prikaz ništa ne čuva.",
 	}
 	connections["hr"] = Connections{
 		SignInAgain:      "Prijavite se ponovno",

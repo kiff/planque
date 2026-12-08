@@ -408,6 +408,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// (BrowserRequest.Shots). Without the yes the grant is worded with
 		// no screenshots.
 		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.chromeTakesShots(r.Context(), tenant, b.Chrome) && s.Pictures.Yes(r.Context(), tenant)
+		// The hosted browser's, the same way: while planque keeps them, its
+		// worker takes covered pictures, and the account's AI consent covers
+		// pictures (hosted_shots.go).
+		if b.Driver == "" && s.HostedScreenshots && s.workerTakesPictures(r.Context()) && s.Pictures.Yes(r.Context(), tenant) {
+			b.Shots = true
+		}
 		// A look in the owner's Chrome goes only on a grant worded with the
 		// pictures sentence, which says the AI may see one: otherwise it's
 		// dropped, so no owner reads "no screenshots" beside a look.
@@ -3692,12 +3698,17 @@ func (s *Server) revoke(ctx context.Context, g *Grant) []string {
 	// A new sign-in still waiting for the phone's confirmation is this
 	// connection's own, whoever shares the one in use: it ends with it.
 	problems := s.dropRenewalAtEnd(ctx, g)
-	if g.Request.Kind == KindBrowser && g.Request.Browser != nil && g.Request.Browser.Driver == DriverExtension {
-		// An ended connection in the owner's Chrome keeps no images of its acts
-		// (chrome_screenshot.go). None can be read from now on; one not deleted
+	if g.Request.Kind == KindBrowser && g.Request.Browser != nil {
+		// An ended browser connection keeps no images of its acts, in the
+		// owner's Chrome (chrome_screenshot.go) or the hosted browser
+		// (hosted_shots.go). None can be read from now on; one not deleted
 		// is left to the hourly sweep, and said.
 		if s.dropChromeShots(ctx, g.Tenant, shotsOf{Grant: g.ID}) != nil {
-			problems = append(problems, "some images of its acts in the owner's Chrome could not be deleted yet: none can be read, and planque deletes them within the hour")
+			where := "in the owner's Chrome"
+			if g.Request.Browser.Driver != DriverExtension {
+				where = "in the hosted browser"
+			}
+			problems = append(problems, "some images of its acts "+where+" could not be deleted yet: none can be read, and planque deletes them within the hour")
 		}
 	}
 	return append(problems, s.revokeTokens(ctx, g)...)

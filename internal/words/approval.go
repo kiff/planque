@@ -98,6 +98,9 @@ type Approval struct {
 	// The pictures sentence: none, or one per step that acts (chrome_screenshot.go).
 	ChromeNoShots string
 	ChromeShots   string
+	// HostedShots is the hosted browser's pictures sentence, after
+	// BrowserTail, only on a grant worded with pictures (hosted_shots.go).
+	HostedShots string
 
 	// A Telegram bot.
 	TelegramHookF     string // the taf

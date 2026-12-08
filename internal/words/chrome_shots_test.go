@@ -27,3 +27,17 @@ func TestEveryLanguageSaysWhetherTheChromeKeepsPictures(t *testing.T) {
 		t.Errorf("the English tail with pictures off changed: %q", got)
 	}
 }
+
+// The hosted browser's pictures sentence is the owner's words, in
+// every language, and says what the Privacy page says: 30 days, KIFF.
+func TestEveryLanguageSaysTheHostedBrowserKeepsPictures(t *testing.T) {
+	for lang, a := range approvals {
+		if a.HostedShots == "" {
+			t.Errorf("%s: no hosted pictures sentence", lang)
+			continue
+		}
+		if !strings.Contains(a.HostedShots, "30") || !strings.Contains(a.HostedShots, "KIFF") || a.HostedShots == a.ChromeShots {
+			t.Errorf("%s: the hosted pictures sentence names no 30 days or no KIFF, or is Chrome's: %q", lang, a.HostedShots)
+		}
+	}
+}

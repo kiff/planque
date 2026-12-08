@@ -162,6 +162,7 @@ func init() {
 		ChromeTailF:         "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. %s Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
 		ChromeNoShots:       "Ekran görüntüsü çəkmir.",
 		ChromeShots:         "Hərəkət edən hər addımdan dərhal əvvəl səhifənin bir ekran görüntüsünü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır. Səhifədə işləmək üçün süni intellekt onun ekran görüntüsünü də görə bilər; eyni sahələr gizlədilir və o saytlarda heç vaxt.",
+		HostedShots:         "Hərəkət edən hər addım üçün səhifənin, addımın onu buraxdığı vəziyyətdə, bir şəklini çəkir; parol sahələri və başqa saytların çərçivələri örtülür. Ödəniş qəbul edən, kod sahəsi və ya kart nömrəsi, açar kimi bir sirr göstərən səhifənin, həmçinin maliyyə, böyüklər üçün və ya piratçılıq saytının, ya da parol menecerinin şəklini heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır; o heç vaxt süni intellektə getmir. Admin və ya redaktor da tətbiqdə tafın işləməsinə baxa bilər; bu baxış heç nə saxlamır.",
 	}
 	connections["az"] = Connections{
 		SignInAgain:      "Yenidən daxil ol",

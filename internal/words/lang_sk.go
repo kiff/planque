@@ -162,6 +162,7 @@ func init() {
 		ChromeTailF:         "\nPracuje s prihláseniami, ktoré v tom Chrome už sú, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok sa posiela len s povolením KIFF pre práve to volanie. Odpojenie alebo zrušenie spárovania toho Chrome ho okamžite zastaví.",
 		ChromeNoShots:       "Nerobí snímky obrazovky.",
 		ChromeShots:         "Pri každom kroku, ktorý niečo robí, urobí tesne pred ním jeden snímok obrazovky stránky so skrytými poľami hesla, karty a kódu, a nikdy na webe banky, platieb ani inom citlivom webe. KIFF ho uchováva 30 dní pod tým krokom v Aktivite tafu. Aby mohla na stránke pracovať, môže AI vidieť aj jej snímok obrazovky, s rovnakými skrytými poľami a nikdy na týchto weboch.",
+		HostedShots:         "Pri každom kroku, ktorý niečo robí, urobí jeden obrázok stránky tak, ako ju krok zanechal, so zakrytými poľami hesla a rámcami iných webov, a žiadny zo stránky, ktorá prijíma platbu alebo zobrazuje pole pre kód či tajomstvo ako číslo karty alebo kľúč, ani z finančného webu, webu pre dospelých, pirátskeho webu či správcu hesiel. KIFF ho uchováva 30 dní pod tým krokom v Aktivite tafu; nikdy nejde k AI. Administrátor alebo editor môže v aplikácii aj sledovať, ako taf pracuje; toto zobrazenie nič neuchováva.",
 	}
 	connections["sk"] = Connections{
 		SignInAgain:      "Prihlásiť sa znova",

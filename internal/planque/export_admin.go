@@ -83,6 +83,9 @@ type exportPicture struct {
 	TakenAt time.Time `json:"taken_at"`
 	SHA256  string    `json:"sha256"`
 	Bytes   int       `json:"bytes"`
+	// Hosted marks a picture the hosted browser took (a JPEG), not the
+	// owner's Chrome.
+	Hosted bool `json:"hosted,omitempty"`
 }
 
 // exportOperations is the account's operation records, newest first, at most
@@ -113,7 +116,7 @@ func (s *Server) exportOperations(ctx context.Context, tenant string) ([]exportO
 // subject. No pictures, no token.
 func (s *Server) exportPictures(ctx context.Context, tenant, subject string) (pics []exportPicture, token string, until time.Time, truncated bool, err error) {
 	pics = []exportPicture{}
-	if !s.ChromeScreenshots {
+	if !s.ChromeScreenshots && !s.HostedScreenshots {
 		return pics, "", time.Time{}, false, nil
 	}
 	items, err := s.KV.Query(ctx, tenantPK(tenant), "CHROMESHOT#")
@@ -135,7 +138,7 @@ func (s *Server) exportPictures(ctx context.Context, tenant, subject string) (pi
 			readable[k] = ok
 		}
 		if ok {
-			pics = append(pics, exportPicture{Step: shot.Step, Grant: shot.Grant, Run: shot.Run, TakenAt: shot.At, SHA256: shot.SHA256, Bytes: shot.Bytes})
+			pics = append(pics, exportPicture{Step: shot.Step, Grant: shot.Grant, Run: shot.Run, TakenAt: shot.At, SHA256: shot.SHA256, Bytes: shot.Bytes, Hosted: shot.Hosted})
 		}
 	}
 	slices.SortStableFunc(pics, func(a, b exportPicture) int { return a.TakenAt.Compare(b.TakenAt) })
@@ -176,7 +179,7 @@ func (s *Server) exportPicture(w http.ResponseWriter, r *http.Request) {
 	none := func() { writeErr(w, http.StatusNotFound, "no such picture") }
 	tenant, step := r.PathValue("tenant"), r.PathValue("step")
 	token := r.Header.Get(PictureTokenHeader)
-	if !s.ChromeScreenshots || token == "" || len(token) > pictureTokenMax {
+	if (!s.ChromeScreenshots && !s.HostedScreenshots) || token == "" || len(token) > pictureTokenMax {
 		none()
 		return
 	}

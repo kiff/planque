@@ -520,6 +520,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeOffer:        chromeOffer,
 		Agent:              agent,
 		ChromeScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_CHROME_SCREENSHOTS")) == "on",
+		HostedScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_HOSTED_SCREENSHOTS")) == "on",
 		Pictures:           pictures,
 		// The hand-over's tools, offered to new Chrome connections only: on
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
