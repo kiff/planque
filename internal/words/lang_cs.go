@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Tento odkaz k výběru je neznámý, vypršel nebo už byl použit. Začněte znovu v tafs.",
 		PickUnavailable: "Soubory teď nelze vybírat. Nic nebylo uděleno.",
 		PickedChange:    "Vybráno. Vraťte se do tafs a potvrďte změnu: do té doby se nic nemění.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Odeslat tohle na %s?",
+		SendNote:         "Zatím nic neodešlo. Co by se odeslalo, je uvedeno pod stránkou: samotná stránka může ukazovat něco jiného.",
+		SendFields:       "Co by se odeslalo",
+		SendMaskedF:      "skryto: tajný údaj (délka %d, končí na %s)",
+		SendMaskedShortF: "skryto: tajný údaj (délka %d)",
+		DontSend:         "Neodesílat",
+		SendIt:           "Odeslat",
+		SentTitleF:       "Odesláno na %s",
+		SentNote:         "Odesláno bylo jen to, co bylo zadrženo, a to jednou. Cokoli dalšího, co se tato stránka pokusí odeslat, bude znovu zadrženo.",
+		NotSent:          "Nic nebylo odesláno",
+		NotSentDeclined:  "Rozhodli jste se to neodeslat.",
+		NotSentNotNow:    "Zvolili jste „Teď ne“, takže to bylo zahozeno. Pokud to taf zkusí znovu, budete znovu dotázáni.",
+		NotSentLapsedF:   "Do %s nikdo neodpověděl, takže to bylo zahozeno.",
+		NotSentGaveUp:    "Stránka na to přestala čekat, takže to nešlo odeslat.",
+		NotSentMoved:     "Stránka přešla k platbě nebo na jiný web, takže toto odeslání bylo zahozeno.",
 	}
 	approvals["cs"] = Approval{
 		ThisTaf:             "tento taf",

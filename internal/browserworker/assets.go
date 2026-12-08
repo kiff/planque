@@ -248,11 +248,17 @@ func (s *session) holdAssets(ctx context.Context) error {
 type assetPaused struct {
 	RequestID    string `json:"requestId"`
 	ResourceType string `json:"resourceType"`
+	FrameID      string `json:"frameId"`
 	Request      struct {
 		URL         string            `json:"url"`
 		Method      string            `json:"method"`
 		Headers     map[string]string `json:"headers"`
 		HasPostData bool              `json:"hasPostData"`
+		// The body, as the pause gives it: a held send's (hold.go).
+		PostData        string `json:"postData"`
+		PostDataEntries []struct {
+			Bytes string `json:"bytes"`
+		} `json:"postDataEntries"`
 	} `json:"request"`
 }
 

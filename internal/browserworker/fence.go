@@ -57,13 +57,25 @@ type sendFence struct {
 	// anyHost is a session with no sites: its proxy reaches any public
 	// host, so a send to any host fails a step.
 	anyHost bool
+	// holding: the session keeps a step's first held send to its sites
+	// paused for the person (hold.go). sites are those sites.
+	holding bool
+	sites   []string
+	// deciding is open while the step's first held send is being judged
+	// for a hold: the step's answer waits for it (hold.go).
+	deciding chan struct{}
+	// cut ends a step's wait for its page once it has a held send, when
+	// the session holds sends: the page waits on that request, so it won't
+	// go quiet.
+	cut func()
 }
 
 // init arms a session's fence, with its reviewed rows made exact
 // (normalRow) and the hosts a held send fails a step for: its sites (all
 // hosts when it has none, as its proxy allows), its page hosts and the
 // payment hosts.
-func (f *sendFence) init(rows []browser.SubmitRow, sites, pageHosts []string) {
+func (f *sendFence) init(rows []browser.SubmitRow, sites, pageHosts []string, holding bool) {
+	f.holding, f.sites = holding, sites
 	for _, r := range rows {
 		if n, ok := normalRow(r); ok {
 			f.rows = append(f.rows, n)
@@ -135,22 +147,46 @@ func (f *sendFence) seen() { f.last.Store(time.Now().UnixNano()) }
 
 // step starts a step's watch; the function it returns ends it and gives
 // what the step tried to send, or nil.
-func (f *sendFence) step() func() *browser.HeldSendError {
+// cut, when the session holds sends, ends the step's wait for its page as
+// soon as it has a held send.
+func (f *sendFence) step(cut func()) func() *browser.HeldSendError {
 	f.arm()
 	f.mu.Lock()
-	f.held, f.passed = nil, false
+	f.held, f.passed, f.deciding, f.cut = nil, false, nil, cut
 	f.mu.Unlock()
 	f.acting.Store(true)
 	return func() *browser.HeldSendError {
 		f.acting.Store(false)
+		// A hold being judged is part of the step's answer: wait for it.
+		f.mu.Lock()
+		d := f.deciding
+		f.mu.Unlock()
+		if d != nil {
+			select {
+			case <-d:
+			case <-time.After(holdDecideMost):
+			}
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		h := f.held
 		if h != nil {
 			h.Passed = h.Passed || f.passed
 		}
-		f.held, f.passed = nil, false
+		f.held, f.passed, f.deciding, f.cut = nil, false, nil, nil
 		return h
+	}
+}
+
+// decided ends a hold's judging (hold.go), with what it decided written
+// into h under the fence's lock.
+func (f *sendFence) decided(h *browser.HeldSendError, hold, digest, unshown string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h.Hold, h.Digest, h.Unshown = hold, digest, unshown
+	if f.deciding != nil {
+		close(f.deciding)
+		f.deciding = nil
 	}
 }
 
@@ -176,9 +212,13 @@ func (f *sendFence) quiet(ctx context.Context, still, most time.Duration) {
 // send held to a host the step answers for, or a WebSocket it opened (which
 // replaces a held request: the step may have sent through it), and whether a
 // reviewed send went (passed).
-func (f *sendFence) note(method, origin string, passed bool) {
+//
+// It answers the step's held send when this request is its first, to a
+// site of a session that holds sends, and starts judging it for a hold
+// (deciding): the caller must end that with decided.
+func (f *sendFence) note(method, origin string, passed bool, holdable bool) *browser.HeldSendError {
 	if !f.acting.Load() {
-		return
+		return nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -189,23 +229,39 @@ func (f *sendFence) note(method, origin string, passed bool) {
 		f.held = &browser.HeldSendError{Method: method, Origin: origin}
 	case f.held == nil:
 		f.held = &browser.HeldSendError{Method: method, Origin: origin}
+		if f.holding && holdable {
+			f.deciding = make(chan struct{})
+			if f.cut != nil {
+				f.cut()
+			}
+			return f.held
+		}
 	}
+	return nil
 }
 
 // blocks says whether the fence holds a request: true for a send no
 // reviewed row lets through, while the fence is armed.
 func (f *sendFence) blocks(method, raw string, hasBody bool, headers map[string]string) bool {
+	block, _ := f.check(method, raw, hasBody, headers, false)
+	return block
+}
+
+// check is blocks, with the step's held send when this request is the one
+// the step answers for and it may be held for the person (holdable, of a
+// handler that can keep it paused): the caller judges it and calls decided.
+func (f *sendFence) check(method, raw string, hasBody bool, headers map[string]string, holdable bool) (bool, *browser.HeldSendError) {
 	if !f.armed() {
-		return false
+		return false, nil
 	}
 	method = strings.ToUpper(method)
 	if (method == "GET" || method == "HEAD") && !hasBody {
-		return false
+		return false, nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		// Not a site's address (data:, blob:): nothing it carries can leave.
-		return true
+		return true, nil
 	}
 	origin, path := sendOrigin(u), u.EscapedPath()
 	if path == "" {
@@ -224,15 +280,19 @@ func (f *sendFence) blocks(method, raw string, hasBody bool, headers map[string]
 	for _, r := range f.rows {
 		if r.Origin == origin && r.Path == path && (r.Method == method || asked != "" && r.Method == asked) {
 			if r.Method == method {
-				f.note(method, origin, true)
+				f.note(method, origin, true, false)
 			}
-			return false
+			return false, nil
 		}
 	}
 	if host := strings.TrimSuffix(strings.ToLower(u.Hostname()), "."); f.anyHost || listed(host, f.hosts) || listed(host, paymentHosts) {
-		f.note(method, origin, false)
+		// Only a send to one of the session's own sites, never a payment
+		// host's, and never a browser's preflight (it isn't the send), is
+		// kept for the person.
+		holdable = holdable && method != "OPTIONS" && listed(host, f.sites) && !listed(host, paymentHosts)
+		return true, f.note(method, origin, false, holdable)
 	}
-	return true
+	return true, nil
 }
 
 // socket is a WebSocket the session's page or a worker of it opened: seen
@@ -242,5 +302,5 @@ func (f *sendFence) socket(raw string) {
 	if u, err := url.Parse(raw); err == nil && u.Host != "" {
 		origin = sendOrigin(u)
 	}
-	f.note("WEBSOCKET", origin, false)
+	f.note("WEBSOCKET", origin, false, false)
 }

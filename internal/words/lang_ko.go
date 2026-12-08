@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "이 선택 링크는 알 수 없거나 만료되었거나 이미 사용되었습니다. tafs에서 다시 시작하세요.",
 		PickUnavailable: "지금은 파일을 고를 수 없습니다. 허용된 것은 없습니다.",
 		PickedChange:    "골랐습니다. tafs로 돌아가 변경을 확인하세요. 그때까지는 아무것도 바뀌지 않습니다.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "%s에 이것을 보낼까요?",
+		SendNote:         "아직 아무것도 나가지 않았습니다. 보낼 내용은 페이지 아래에 나와 있습니다. 페이지 자체에는 다른 내용이 보일 수 있습니다.",
+		SendFields:       "보낼 내용",
+		SendMaskedF:      "숨김: 비밀 값 (길이 %d, 끝 %s)",
+		SendMaskedShortF: "숨김: 비밀 값 (길이 %d)",
+		DontSend:         "보내지 않기",
+		SendIt:           "보내기",
+		SentTitleF:       "%s에 보냈습니다",
+		SentNote:         "보류된 내용만 한 번 보냈습니다. 이 페이지가 보내려는 다른 것은 모두 다시 보류됩니다.",
+		NotSent:          "아무것도 보내지 않았습니다",
+		NotSentDeclined:  "보내지 않기로 선택했습니다.",
+		NotSentNotNow:    "'나중에'를 선택해서 취소되었습니다. taf가 다시 시도하면 다시 묻습니다.",
+		NotSentLapsedF:   "%s까지 아무도 응답하지 않아 취소되었습니다.",
+		NotSentGaveUp:    "페이지가 기다리기를 멈춰서 보낼 수 없었습니다.",
+		NotSentMoved:     "페이지가 결제 또는 다른 사이트로 이동해서 이 전송은 취소되었습니다.",
 	}
 	approvals["ko"] = Approval{
 		ThisTaf:             "이 taf",

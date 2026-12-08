@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "קישור הבחירה הזה לא מוכר, פג תוקפו או שכבר נעשה בו שימוש. התחל מחדש מ-tafs.",
 		PickUnavailable: "אי אפשר לבחור קבצים כרגע. שום דבר לא ניתן.",
 		PickedChange:    "נבחרו. חזור ל-tafs כדי לאשר את השינוי: עד אז שום דבר לא משתנה.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "לשלוח את זה ל-%s?",
+		SendNote:         "עדיין לא יצא דבר. מה שיישלח מופיע מתחת לדף: הדף עצמו יכול להציג משהו אחר.",
+		SendFields:       "מה יישלח",
+		SendMaskedF:      "מוסתר: סוד (אורך %d, מסתיים ב-%s)",
+		SendMaskedShortF: "מוסתר: סוד (אורך %d)",
+		DontSend:         "לא לשלוח",
+		SendIt:           "לשלוח",
+		SentTitleF:       "נשלח ל-%s",
+		SentNote:         "נשלח רק מה שנעצר, פעם אחת. כל דבר אחר שהדף הזה ינסה לשלוח ייעצר שוב.",
+		NotSent:          "שום דבר לא נשלח",
+		NotSentDeclined:  "בחרת לא לשלוח את זה.",
+		NotSentNotNow:    "בחרת \"לא עכשיו\", ולכן זה בוטל. אם ה-taf ינסה שוב, השאלה תוצג לך שוב.",
+		NotSentLapsedF:   "אף אחד לא ענה עד %s, ולכן זה בוטל.",
+		NotSentGaveUp:    "הדף הפסיק לחכות לזה, ולכן לא ניתן היה לשלוח.",
+		NotSentMoved:     "הדף עבר לתשלום או לאתר אחר, ולכן השליחה הזו בוטלה.",
 	}
 	approvals["he"] = Approval{
 		ThisTaf:             "ה-taf הזה",

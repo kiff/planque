@@ -1030,13 +1030,27 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	} else if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
-	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
+	// A held send handed to the person keeps the session, and the lease,
+	// past the call (send_hand.go): neither is ended here then.
+	call := &hostedCall{lease: lease}
+	defer func() {
+		if !call.kept {
+			s.dropBrowserLease(context.WithoutCancel(ctx), lease)
+		}
+	}()
 	started := time.Now()
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}
-	defer s.endSession(ctx, g, sess, from, lease)
+	defer func() {
+		if call.kept {
+			s.endWatch(ctx, g)
+			return
+		}
+		s.endSession(ctx, g, sess, from, lease)
+	}()
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
@@ -1111,7 +1125,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return s.browseCheckout(ctx, g, a.URL, site, page)
 	case browseAct:
 		s.dropTree(ctx, g)
-		return s.browseAct(ctx, g, p, sess, a, page)
+		return s.browseAct(ctx, g, p, call, sess, a, page)
 	case browseLook:
 		return hostedLook(ctx, sess, site, page.URL, a.Ref)
 	}
@@ -1327,7 +1341,7 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
-func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
+func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
 	sites := []string(nil)
 	if g.Request.Browser != nil {
 		sites = g.Request.Browser.Sites
@@ -1414,15 +1428,24 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 		}
 		if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
 			// The step's page tried to send, and the worker failed the request
-			// before it left the browser: nothing of this step was sent.
+			// before it left the browser, or kept it paused for the person:
+			// nothing of this step was sent.
 			state := OpNotSent
 			if ran > 0 {
 				state = OpDone
 			}
-			res := browserRefusal(browser.CodeHeldSend, fmt.Sprintf("step %d: the page tried to send (%s to %s), and planque held it before it left the browser; a send like it isn't one this connection makes", i+1, held.Method, held.Origin), ran > 0)
-			res["structuredContent"].(map[string]any)["steps_run"] = ran
-			res["structuredContent"].(map[string]any)["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
-			if ran > 0 {
+			hand := ""
+			if held.Hold != "" {
+				// Kept paused: handed to the person, or dropped when it can't be.
+				// No picture of a page whose send is paused: the hand-over's view
+				// is what the person sees of it.
+				hand, _ = s.handSend(ctx, g, p, call, sess, held, page)
+			} else if held.Unshown != "" {
+				s.sendNotShown(ctx, g, held, page)
+				_ = s.saveGrant(ctx, g)
+			}
+			res := s.heldSendAnswer(ctx, g, i+1, ran, held, hand)
+			if ran > 0 && hand == "" {
 				res["structuredContent"].(map[string]any)["evidence"] = s.keepEvidence(ctx, g, p.Op, sess, before, page)
 			}
 			return state, res

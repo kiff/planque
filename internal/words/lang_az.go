@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Bu seçim keçidi naməlumdur, vaxtı keçib və ya artıq istifadə olunub. tafs-dan yenidən başlayın.",
 		PickUnavailable: "Hazırda fayl seçmək mümkün deyil. Heç nəyə icazə verilmədi.",
 		PickedChange:    "Seçildi. Dəyişikliyi təsdiq etmək üçün tafs-a qayıdın: o vaxta qədər heç nə dəyişmir.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Bu, %s saytına göndərilsin?",
+		SendNote:         "Hələ heç nə getməyib. Göndəriləcək olanlar səhifənin altında sadalanır: səhifənin özü başqa bir şey göstərə bilər.",
+		SendFields:       "Nə göndəriləcək",
+		SendMaskedF:      "gizli: sirr (uzunluq %d, sonu %s)",
+		SendMaskedShortF: "gizli: sirr (uzunluq %d)",
+		DontSend:         "Göndərmə",
+		SendIt:           "Göndər",
+		SentTitleF:       "%s saytına göndərildi",
+		SentNote:         "Yalnız saxlanılan göndərildi, bir dəfə. Bu səhifənin göndərməyə çalışdığı başqa hər şey yenidən saxlanılır.",
+		NotSent:          "Heç nə göndərilmədi",
+		NotSentDeclined:  "Göndərməməyi seçdiniz.",
+		NotSentNotNow:    "İndi cavab verməməyi seçdiniz, ona görə də ləğv edildi. taf yenidən cəhd etsə, sizdən yenə soruşulacaq.",
+		NotSentLapsedF:   "%s vaxtınadək heç kim cavab vermədi, ona görə də ləğv edildi.",
+		NotSentGaveUp:    "Səhifə onu gözləməyi dayandırdı, ona görə də göndərilə bilmədi.",
+		NotSentMoved:     "Səhifə ödənişə və ya başqa sayta keçdi, ona görə də bu göndərmə ləğv edildi.",
 	}
 	approvals["az"] = Approval{
 		ThisTaf:             "bu taf-ı",

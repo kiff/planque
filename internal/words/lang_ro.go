@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "Acest link de alegere este necunoscut, a expirat sau a fost deja folosit. Începeți din nou din tafs.",
 		PickUnavailable: "Fișierele nu pot fi alese acum. Nu s-a acordat nimic.",
 		PickedChange:    "Ales. Reveniți în tafs pentru a confirma modificarea: până atunci nu se schimbă nimic.",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "Trimiteți asta către %s?",
+		SendNote:         "Încă nu a plecat nimic. Ce s-ar trimite este listat sub pagină: pagina însăși poate arăta altceva.",
+		SendFields:       "Ce s-ar trimite",
+		SendMaskedF:      "ascuns: un secret (lungime %d, se termină cu %s)",
+		SendMaskedShortF: "ascuns: un secret (lungime %d)",
+		DontSend:         "Nu trimiteți",
+		SendIt:           "Trimiteți",
+		SentTitleF:       "Trimis către %s",
+		SentNote:         "S-a trimis doar ce era reținut, o singură dată. Orice altceva încearcă această pagină să trimită este reținut din nou.",
+		NotSent:          "Nu s-a trimis nimic",
+		NotSentDeclined:  "Ați ales să nu fie trimis.",
+		NotSentNotNow:    "Ați ales „Nu acum”, așa că s-a renunțat la el. Dacă taf încearcă din nou, vi se va cere din nou părerea.",
+		NotSentLapsedF:   "Nimeni nu a răspuns până la %s, așa că s-a renunțat la el.",
+		NotSentGaveUp:    "Pagina a încetat să-l aștepte, așa că nu a putut fi trimis.",
+		NotSentMoved:     "Pagina a trecut la o plată sau pe alt site, așa că s-a renunțat la această trimitere.",
 	}
 	approvals["ro"] = Approval{
 		ThisTaf:             "acest taf",

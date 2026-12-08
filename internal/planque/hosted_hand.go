@@ -106,6 +106,12 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
 	kept = true
+	// The worker ends an idle session after its idle time (2 minutes by
+	// default), sooner than the person may open the view: a worker that
+	// keeps sessions keeps this one until the view lapses.
+	if k, ok := sess.(browser.Keeper); ok {
+		_ = k.Keep(context.WithoutCancel(ctx), rec.Expires)
+	}
 	g.event(now, "the taf handed the person a step at "+rec.Site+": "+a.Words)
 	_ = s.saveGrant(ctx, g)
 	return OpDone, browserAnswer(map[string]any{"state": "handed", "hand": id, "site": rec.Site,
@@ -124,6 +130,13 @@ func (s *Server) readHostedHand(ctx context.Context, g *Grant, hand string) (chr
 	if open, err := s.openSignIn(ctx, g); err == nil && (open == nil || open.Hand != hand) {
 		_, _, _ = s.KV.Delete(ctx, pkHostedHand(g.ID, hand), "-")
 		h.Outcome = handExpired
+		// A held send's window ended with no answer: the worker failed it at
+		// its window's end, and nothing was sent.
+		if h.Send != nil && h.Why == "" {
+			h.Why = sendLapsed
+			g.event(s.now(), "the held send to "+h.Send.Origin+" lapsed; nothing was sent")
+			_ = s.saveGrant(ctx, g)
+		}
 	}
 	return h, nil
 }
@@ -160,6 +173,19 @@ func (s *Server) startHandView(w http.ResponseWriter, r *http.Request, sr signed
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "planque's hosted browser is paused for now: no view was opened", "code": CodeBrowserPaused})
 		return
 	}
+	// A held send's view shows what it would send, read from the paused
+	// request now: a hold that's gone ends the hand-over, nothing sent.
+	var held *sendView
+	if open.Kind == kindSend {
+		v, why, err := s.heldView(r.Context(), open)
+		if err != nil {
+			s.endSend(r.Context(), g, open, handExpired, why)
+			_, l := speech(r, g)
+			writeJSON(w, http.StatusGone, map[string]any{"error": "this send is no longer waiting for you", "code": notSentCode(why), "title": l.NotSent, "words": notSentWords(l, open, why)})
+			return
+		}
+		held = &v
+	}
 	token := rand.Text()
 	var cur signInRecord
 	it, err := getDoc(r.Context(), s.KV, tenantPK(g.Tenant), skBrowserSignIn(g.ID), &cur)
@@ -184,17 +210,38 @@ func (s *Server) startHandView(w http.ResponseWriter, r *http.Request, sr signed
 	g.event(s.now(), "the view of the step handed over was opened "+sr.approval.Who())
 	keepLang(r, g)
 	_ = s.saveGrant(r.Context(), g)
-	writeJSON(w, http.StatusOK, map[string]any{"view": s.BaseURL + "/browser/view/" + token, "expires": cur.Expires.UTC().Format(time.RFC3339),
-		"site": cur.Site, "words": cur.Words})
+	out := map[string]any{"view": s.BaseURL + "/browser/view/" + token, "expires": cur.Expires.UTC().Format(time.RFC3339), "site": cur.Site}
+	if held != nil {
+		// What would be sent: shown in the view and here, kept nowhere.
+		out["kind"], out["digest"], out["method"], out["origin"], out["to"], out["path"], out["fields"] = kindSend, held.Digest, held.Method, held.Origin, held.To, held.Path, held.Fields
+		if len(held.Query) > 0 {
+			out["query"] = held.Query
+		}
+	} else {
+		out["words"] = cur.Words
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // declineHand is the phone's signed Not now on a hosted hand-over: POST
 // …/grants/{id}/hands/{hand}/decline. The session ends, nothing is kept,
 // and the taf reads "declined".
 func (s *Server) declineHand(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+	// OK on a held send that couldn't be shown clears it: nothing was sent.
+	if g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id")); err == nil && s.clearNotice(r.Context(), g, r.PathValue("hand")) {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	g, open, status, why := s.openHand(r, sr)
 	if why != "" {
 		writeErr(w, status, why)
+		return
+	}
+	// Not now on a held send fails it: nothing is sent, and the taf reads
+	// declined.
+	if open.Kind == kindSend {
+		s.endSend(r.Context(), g, open, handDeclined, "")
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
 	if err := s.answerHandAt(r.Context(), pkHostedHand(g.ID, open.Hand), handDeclined, nil); err != nil && !errors.Is(err, errHandAnswered) {
@@ -221,6 +268,13 @@ func (s *Server) handOnPaymentPage(ctx context.Context, g *Grant, sess browser.S
 		return "this browser can't check the page, so nothing is sent to it", false
 	}
 	page, err := l.Look(ctx)
+	if rec.Kind == kindSend && errors.Is(err, browser.ErrHeldNavigation) {
+		// A form's own post, held: the page is mid-navigation, and stays the
+		// page the act ran on until its post goes on or is failed. The held
+		// request's own checks (the connection's sites, no payment host)
+		// stand.
+		return "", false
+	}
 	if err != nil {
 		return "the page couldn't be checked, so nothing was sent to it; try again in a moment", false
 	}
@@ -231,6 +285,10 @@ func (s *Server) handOnPaymentPage(ctx context.Context, g *Grant, sess browser.S
 	code, _ := browser.Allowed(page.URL, sites)
 	if !browser.Payment(page) && code == "" {
 		return "", false
+	}
+	if rec.Kind == kindSend {
+		s.endSend(ctx, g, rec, handExpired, sendMoved)
+		return "The page moved to a payment or to another site, so this send was dropped.", true
 	}
 	_ = s.answerHandAt(ctx, pkHostedHand(g.ID, rec.Hand), handDeclined, nil)
 	s.dropSignIn(ctx, g)
@@ -243,11 +301,17 @@ func (s *Server) handOnPaymentPage(ctx context.Context, g *Grant, sess browser.S
 // tafs cloud lists it in Needs you: no URL and no token, since the view is
 // the phone's signed ask, made fresh on each open.
 type waitingHand struct {
-	Grant   string `json:"grant"`
-	Agent   string `json:"agent"`
-	Hand    string `json:"hand"`
+	Grant string `json:"grant"`
+	Agent string `json:"agent"`
+	Hand  string `json:"hand"`
+	// Kind is kindSend or kindSendNotShown for a held send, absent for a
+	// "Your turn" step; a send has no taf words, and gives where it goes:
+	// Origin, and To, its host.
+	Kind    string `json:"kind,omitempty"`
 	Site    string `json:"site"`
-	Words   string `json:"words"`
+	Origin  string `json:"origin,omitempty"`
+	To      string `json:"to,omitempty"`
+	Words   string `json:"words,omitempty"`
 	Since   string `json:"since"`
 	Expires string `json:"expires"`
 }
@@ -277,8 +341,24 @@ func (s *Server) accountHands(w http.ResponseWriter, r *http.Request) {
 		if err != nil || g.Status != StatusConnected {
 			continue
 		}
-		out = append(out, waitingHand{Grant: g.ID, Agent: g.Request.Agent, Hand: rec.Hand, Site: rec.Site, Words: rec.Words,
-			Since: rec.OpenedAt.UTC().Format(time.RFC3339), Expires: rec.Expires.UTC().Format(time.RFC3339)})
+		hand := waitingHand{Grant: g.ID, Agent: g.Request.Agent, Hand: rec.Hand, Site: rec.Site, Words: rec.Words,
+			Since: rec.OpenedAt.UTC().Format(time.RFC3339), Expires: rec.Expires.UTC().Format(time.RFC3339)}
+		if rec.Kind == kindSend && rec.Send != nil {
+			_, to, _ := sendOrigin(rec.Send.Origin)
+			hand.Kind, hand.Origin, hand.To, hand.Words = kindSend, rec.Send.Origin, to, ""
+		}
+		out = append(out, hand)
+	}
+	// The held sends that couldn't be shown, each listed until its window
+	// ends or the person's OK.
+	for _, n := range s.sendNotices(r.Context(), tenant, now) {
+		g, err := s.loadGrant(r.Context(), tenant, n.Grant)
+		if err != nil || g.Status != StatusConnected {
+			continue
+		}
+		_, to, _ := sendOrigin(n.Origin)
+		out = append(out, waitingHand{Grant: g.ID, Agent: g.Request.Agent, Hand: n.Hand, Kind: kindSendNotShown, Site: n.Site, Origin: n.Origin, To: to,
+			Since: n.Since.UTC().Format(time.RFC3339), Expires: n.Expires.UTC().Format(time.RFC3339)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"hands": out})
 }

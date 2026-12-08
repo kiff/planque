@@ -59,6 +59,23 @@ func init() {
 		PickUnknown:     "この選択リンクは不明か、期限切れか、すでに使われています。tafsからやり直してください。",
 		PickUnavailable: "今はファイルを選べません。何も許可されていません。",
 		PickedChange:    "選びました。tafsに戻って変更を確定してください。それまでは何も変わりません。",
+
+		// The held send's view, and what it says after.
+		SendTitleF:       "これを%sに送信しますか？",
+		SendNote:         "まだ何も送信されていません。送信される内容はページの下に一覧表示されます。ページ自体には別の内容が表示されることがあります。",
+		SendFields:       "送信される内容",
+		SendMaskedF:      "非表示：秘密の値（長さ %d、末尾 %s）",
+		SendMaskedShortF: "非表示：秘密の値（長さ %d）",
+		DontSend:         "送信しない",
+		SendIt:           "送信する",
+		SentTitleF:       "%sに送信しました",
+		SentNote:         "保留されていた内容だけを、一度送信しました。このページがほかに送信しようとするものは、再び保留されます。",
+		NotSent:          "何も送信されませんでした",
+		NotSentDeclined:  "送信しないことを選びました。",
+		NotSentNotNow:    "「今はしない」を選んだため、取り消されました。tafがもう一度試すと、また確認されます。",
+		NotSentLapsedF:   "%sまでに誰も応答しなかったため、取り消されました。",
+		NotSentGaveUp:    "ページが待つのをやめたため、送信できませんでした。",
+		NotSentMoved:     "ページが支払いまたは別のサイトに移動したため、この送信は取り消されました。",
 	}
 	approvals["ja"] = Approval{
 		ThisTaf:             "このtaf",

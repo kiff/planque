@@ -75,6 +75,40 @@ type Lines struct {
 	PickUnknown     string
 	PickUnavailable string
 	PickedChange    string
+
+	// The held send's view: a send the page made that the hosted browser
+	// held, shown to the owner before it goes, and what the view says after.
+	// The site is where the send goes. A masked value shows its length and,
+	// above 8 characters, its last 4 (data, never translated). The lapse
+	// line takes the time the window ended, as the owner's clock says it.
+	SendTitleF       string // where the send goes
+	SendNote         string
+	SendFields       string
+	SendMaskedF      string // the value's length, then its last 4 characters
+	SendMaskedShortF string // the value's length: 8 characters or fewer
+	DontSend         string
+	SendIt           string
+	SentTitleF       string // where it went
+	SentNote         string
+	NotSent          string
+	NotSentDeclined  string // Don't send
+	NotSentNotNow    string // Not now, quoting the Needs you button
+	NotSentLapsedF   string // the time no one had answered by
+	NotSentGaveUp    string // the page stopped waiting
+	NotSentMoved     string // the page moved to a payment or off the grant's sites
+}
+
+func (l Lines) SendTitle(to string) string     { return fmt.Sprintf(l.SendTitleF, to) }
+func (l Lines) SentTitle(to string) string     { return fmt.Sprintf(l.SentTitleF, to) }
+func (l Lines) NotSentLapsed(hm string) string { return fmt.Sprintf(l.NotSentLapsedF, hm) }
+
+// SendMasked is a masked value's line: its length always, and its last 4
+// above 8 characters. The length is in ASCII digits, as every count here.
+func (l Lines) SendMasked(length int, last4 string) string {
+	if length <= 8 {
+		return fmt.Sprintf(l.SendMaskedShortF, length)
+	}
+	return fmt.Sprintf(l.SendMaskedF, length, last4)
 }
 
 func (l Lines) PickTitleFor(vendor string) string { return fmt.Sprintf(l.PickTitleF, vendor) }
