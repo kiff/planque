@@ -81,6 +81,8 @@ var chromeNotRun = map[string]bool{
 	"payment_page": true,
 	// The extension never runs a step whose turn came after planque stopped waiting.
 	"step_expired": true,
+	// A consent banner holds or covers the act's element: nothing was clicked or typed.
+	browser.CodeConsentWall: true,
 }
 
 // chromeRefusal is a step the Chrome answered with an error: its code, and
@@ -92,6 +94,10 @@ type chromeRefusal struct {
 	// Why is a site_refused answer's reason, one of browser.RefusedReason's
 	// four, or "" when the Chrome sent none or another.
 	Why string
+	// Wall is a consent_wall's banner name, as the page gives it (masked,
+	// cut: browser.WallName), "" when it gives none: the page's words, said
+	// to the taf only inside the page-words fence (consentWallWhy).
+	Wall string
 }
 
 func (r *chromeRefusal) Error() string {
@@ -456,6 +462,7 @@ func readChromeResult(body map[string]json.RawMessage) (chromePage, error) {
 			Code   string `json:"code"`
 			Detail string `json:"detail"`
 			Why    string `json:"why"`
+			Wall   string `json:"wall"`
 		}
 		_ = json.Unmarshal(body["error"], &e)
 		if !chromeCodeRe.MatchString(e.Code) {
@@ -466,6 +473,9 @@ func readChromeResult(body map[string]json.RawMessage) (chromePage, error) {
 		// uses, or nothing: the Chrome's own words never reach the taf.
 		if e.Code == browser.CodeSiteRefused && browser.RefusedReason(e.Why) {
 			r.Why = e.Why
+		}
+		if e.Code == browser.CodeConsentWall {
+			r.Wall = browser.WallName(e.Wall)
 		}
 		if e.Code == "dialog_open" {
 			var p chromePage

@@ -377,6 +377,16 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, out)
 		return
 	}
+	if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
+		// The page's own check refused the step before anything was done:
+		// its code, and a consent wall's banner name, masked.
+		out := map[string]any{"error": refused.Code}
+		if refused.Code == browser.CodeConsentWall {
+			out["wall"] = refused.Wall
+		}
+		writeJSON(w, http.StatusConflict, out)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

@@ -269,7 +269,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		}
 		after, err := sess.view(ctx, a.Ref, a.Kind, a.Choose)
 		if err != nil {
-			return OpNotSent, treeFailed(err, true)
+			return OpNotSent, s.withConsentLine(ctx, g, true, treeFailed(err, true), err)
 		}
 		s.keepTree(ctx, g, after)
 		return OpDone, fencedAnswer(treeResult(browser.Site(after.URL), after), tag)
@@ -523,6 +523,9 @@ func chromeFailed(err error, ran int) map[string]any {
 		if r.Dialog != nil {
 			why += ". The dialog says, as the page's own words: " + fence(r.Dialog.Text, fenceTag())
 		}
+		if r.Code == browser.CodeConsentWall {
+			why = consentWallWhy(r.Wall)
+		}
 		res := browserRefusal(r.Code, why, ran > 0)
 		if dontRoute[r.Code] {
 			res = notRouted(res)
@@ -556,12 +559,49 @@ func notRouted(res map[string]any) map[string]any {
 	return res
 }
 
+// consentWall is planque's words for a consent wall, the same in both
+// browsers (tafs docs/chrome.md, "A consent wall").
+const consentWall = "a consent banner (cookies or consent) holds that element or is on top of it where the act would land: " +
+	"its buttons, accepting or refusing, are the person's to answer, never a taf's, so nothing was clicked or typed"
+
+// consentWallWhy is consentWall, then the banner's own name when the page
+// gives one: a page's words, so only inside the page-words fence, never
+// beside planque's.
+func consentWallWhy(wall string) string {
+	if wall == "" {
+		return consentWall
+	}
+	return consentWall + ". The banner's name, as the page's own words: " + fence(wall, fenceTag())
+}
+
+// consentLine is what the taf does next on a consent wall: the person
+// answers the banner. In the owner's Chrome a taf with the hand-over hands
+// them the page; the hosted browser has no hand-over for a banner yet, so
+// the taf tells the person and stops on this site.
+func (s *Server) consentLine(ctx context.Context, g *Grant, chrome bool) string {
+	if !chrome {
+		return "Tell the person, in one plain line in their language, that this site asks them to answer its cookie or consent banner, which you never do, and make no other step on this site."
+	}
+	if hand := s.sharedToolName(ctx, g, browseHand); hand != "" && s.ChromeHand {
+		return "Hand the banner to the person with " + hand + " (in your words, such as: answer this site's cookie banner, then tap Done), end your turn, and go on from their Done."
+	}
+	return "Ask the person to answer the banner themselves in this tab (such as: answer this site's cookie banner, then tell me), end your turn, and go on once they say they have."
+}
+
+// withConsentLine is res with consentLine when err is a consent wall.
+func (s *Server) withConsentLine(ctx context.Context, g *Grant, chrome bool, res map[string]any, err error) map[string]any {
+	if r := (*chromeRefusal)(nil); errors.As(err, &r) && r.Code == browser.CodeConsentWall {
+		return withLine(res, s.consentLine(ctx, g, chrome)).(map[string]any)
+	}
+	return res
+}
+
 // notAnotherWay is planque's, never a page's or the Chrome's: a refusal by
 // the owner or their Chrome isn't to be worked around.
 const notAnotherWay = "Don't try to reach the same result another way: the owner decides it."
 
 // dontRoute are the refusals the owner made, or their Chrome made for them.
-var dontRoute = map[string]bool{"paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true, codeExtensionUpdate: true}
+var dontRoute = map[string]bool{browser.CodeConsentWall: true, "paused_by_owner": true, "stopped": true, "site_blocked": true, "needs_site_permission": true, "paused_failures": true, "paused_no_progress": true, "given_back": true, "hand_open": true, "payment_page": true, codeExtensionUpdate: true}
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
@@ -574,6 +614,7 @@ var chromeWhy = map[string]string{
 	"page_changed":          "the page isn't the read the step was built from",
 	"ref_unknown":           "the page has no such field or control any more",
 	"not_visible":           "that element is hidden or covered on the page",
+	browser.CodeConsentWall: consentWall,
 	"secret_field":          "the step would type into a password or code field",
 	"payment_step":          "the step would pay or place an order",
 	"dialog_open":           "the page raised a dialog, which the owner answers",

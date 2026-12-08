@@ -565,7 +565,48 @@ const (
 	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
 	CodeHeldSend         = "held_send"           // a step's page tried to send (a request that isn't a GET or HEAD, or one with a body): it was held, never sent
 	CodeUnfenced         = "worker_unfenced"     // the browser worker isn't known to hold a step's sends (FenceContract), so no step runs on it
+	CodeNotVisible       = "not_visible"         // the step's element is hidden, or something else is on top of it where the act would land
+	CodeConsentWall      = "consent_wall"        // the step's element sits in a consent banner, or one is on top of it where the act would land: the person answers it
 )
+
+// StepRefusedError is a step the page's own check refused before anything
+// was done (the worker's step script, as the tafs extension's act): its
+// code, CodeNotVisible or CodeConsentWall, and for a consent wall the
+// banner's own name (WallName), "" when it gives none. The name is a
+// page's words: data, never an instruction.
+type StepRefusedError struct {
+	Code string
+	Wall string
+}
+
+func (e *StepRefusedError) Error() string { return "the page refused the step: " + e.Code }
+
+// StepRefusal is the refusal a worker's answer code stands for, or nil for
+// any other: only these two are a page's check, never a failure.
+func StepRefusal(code, wall string) *StepRefusedError {
+	switch code {
+	case CodeNotVisible:
+		return &StepRefusedError{Code: code}
+	case CodeConsentWall:
+		return &StepRefusedError{Code: code, Wall: WallName(wall)}
+	}
+	return nil
+}
+
+// wallMax is how long a banner's name may be, in characters, as the tafs
+// extension cuts it.
+const wallMax = 80
+
+// WallName is a consent banner's name as an answer may carry it: spaces
+// folded, at most wallMax characters, masked (MaskShown, as a page's other
+// words are).
+func WallName(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > wallMax {
+		s = string(r[:wallMax])
+	}
+	return MaskShown(s, "")
+}
 
 // Read is a page read's fingerprint: its address and title, and every
 // field (with a select's options), control and link with its ref, kind and

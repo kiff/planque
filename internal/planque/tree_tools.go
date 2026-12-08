@@ -187,11 +187,12 @@ func treeTail(p chromePage) map[string]any {
 }
 
 // treeFailed is a structured step's refusal in words: the reader's code,
-// with planque's detail when it gave one. ran says a view act may have run
-// on the page.
+// with planque's detail when it gave one. A consent wall is always said in
+// planque's own words, with the banner's name in the fence: the owner's
+// Chrome answers it with a detail of its own, which isn't planque's.
 func treeFailed(err error, chrome bool) map[string]any {
 	var r *chromeRefusal
-	if errors.As(err, &r) && r.Detail != "" {
+	if errors.As(err, &r) && r.Detail != "" && r.Code != browser.CodeConsentWall {
 		return browserRefusal(r.Code, r.Detail, false)
 	}
 	if chrome {
@@ -201,6 +202,9 @@ func treeFailed(err error, chrome bool) map[string]any {
 		why, ok := treeWhy[r.Code]
 		if !ok {
 			why = "the hosted browser refused the step (" + r.Code + ")"
+		}
+		if r.Code == browser.CodeConsentWall {
+			return notRouted(browserRefusal(r.Code, consentWallWhy(r.Wall), false))
 		}
 		return browserRefusal(r.Code, why, false)
 	}
@@ -218,6 +222,7 @@ var treeWhy = map[string]string{
 	browser.CodeFormKind:       "the control is in a form with a typed field, or a sign-in, address, cart or checkout form",
 	browser.CodeConnectionHeld: "the act needed a new connection while the page was fenced, so it didn't run; for a link, open its address with browse_open instead",
 	browser.CodeBrowserDown:    "the browser couldn't take the structured step",
+	browser.CodeConsentWall:    consentWall,
 }
 
 // viewCall is a view act's plan, checked before the browser opened: the

@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-//go:embed tree.js
-var treeJSForTest string
+// treeJSForTest is the structured read as the worker runs it, the consent
+// wall's rule in it.
+var treeJSForTest = treeJS
 
 // readVector is the shared vector's part a reader runs (internal/browser,
 // testdata/browser-read.json).

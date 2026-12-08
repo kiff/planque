@@ -107,6 +107,11 @@ func (c *chromeRig) online(t *testing.T) {
 					// "site_refused:bot_check" is a site's refusal with its why.
 					if c, why, found := strings.Cut(code, ":"); found {
 						e["code"], e["why"] = c, why
+						// "consent_wall:Cookie preferences" is a consent wall with its banner's name.
+						if c == browser.CodeConsentWall {
+							delete(e, "why")
+							e["wall"] = why
+						}
 					}
 					body["error"] = e
 				}

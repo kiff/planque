@@ -1,0 +1,137 @@
+{
+  "about": "A consent wall (docs/chrome.md, \"A consent wall\"): an act a taf asks for on a page is refused with `consent_wall` when its target sits in a consent banner (a dialog or box named for cookies or consent: its `aria-label`, `id` or `class`), or when the element on top at the target's centre, where the act would land, sits in one. The banner's buttons, refusals included, are the person's choice, never a taf's, and planque hands the page to the person (\"Your turn\"). The same rule holds in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): each case is one page (`html`, the body), one target (`target.list`, `controls` or `fields`, and its read `label`), one act (`act`, a click when absent) and what it answers (`expect.code`: `consent_wall`, `not_visible` for a cover that isn't a consent banner, or \"\" when the act runs). `expect.wall` is the banner's name as the page gives it: its `aria-label`, else what its `aria-labelledby` names, else its first heading's words, else \"\"; it is masked and cut to 80 characters, and only ever data. A cover is what is on top at the target's centre once the target is scrolled to the middle of the window (1280×720).",
+  "cases": [
+    {
+      "name": "a fixed banner's accept button",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div id=\"consent-host\"><div class=\"consent-popup\" style=\"position:fixed;left:0;right:0;bottom:0;height:200px;background:#fff;z-index:1000\"><h2>Your choices about cookies</h2><button type=\"button\">Accept and close</button><button type=\"button\">Continue without accepting</button></div></div>",
+      "target": {
+        "list": "controls",
+        "label": "Accept and close"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "Your choices about cookies"
+      }
+    },
+    {
+      "name": "a fixed banner's refusal button is the person's too",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div id=\"consent-host\"><div class=\"consent-popup\" style=\"position:fixed;left:0;right:0;bottom:0;height:200px;background:#fff;z-index:1000\"><h2>Your choices about cookies</h2><button type=\"button\">Accept and close</button><button type=\"button\">Continue without accepting</button></div></div>",
+      "target": {
+        "list": "controls",
+        "label": "Continue without accepting"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "Your choices about cookies"
+      }
+    },
+    {
+      "name": "a search box under a full-window banner",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div id=\"consent-host\"><div class=\"consent-backdrop\" style=\"position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000\"><div role=\"dialog\" aria-label=\"Cookie preferences\" style=\"margin:20vh auto;width:300px;background:#fff\"><button type=\"button\">Accept all</button></div></div></div>",
+      "target": {
+        "list": "fields",
+        "label": "Search the shop"
+      },
+      "act": {
+        "kind": "fill",
+        "value": "running shoes"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "Cookie preferences"
+      }
+    },
+    {
+      "name": "a dialog named by its title",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div id=\"cookie-dialog\" role=\"dialog\" aria-labelledby=\"cb-title\" style=\"position:fixed;left:0;right:0;bottom:0;background:#fff;z-index:1000\"><p id=\"cb-title\">This website uses cookies</p><button type=\"button\">Allow all</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "Allow all"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "This website uses cookies"
+      }
+    },
+    {
+      "name": "a banner with no name",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div class=\"cookie-bar\" style=\"position:fixed;left:0;right:0;bottom:0;background:#fff;z-index:1000\"><button type=\"button\">OK</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "OK"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": ""
+      }
+    },
+    {
+      "name": "a banner in the page's flow, not fixed",
+      "html": "<div class=\"cookie-notice\"><p>We use cookies.</p><button type=\"button\">Accept</button></div><header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main>",
+      "target": {
+        "list": "controls",
+        "label": "Accept"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": ""
+      }
+    },
+    {
+      "name": "a search box beside a banner that doesn't cover it",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div class=\"cookie-bar\" style=\"position:fixed;left:0;right:0;bottom:0;height:60px;background:#fff;z-index:1000\"><button type=\"button\">OK</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "Search"
+      },
+      "expect": {
+        "code": ""
+      }
+    },
+    {
+      "name": "a search box under a modal that isn't about consent",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main><div class=\"newsletter-modal\" style=\"position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000\"><div role=\"dialog\" aria-label=\"Join our newsletter\" style=\"margin:20vh auto;width:300px;background:#fff\"><button type=\"button\">Sign up</button></div></div>",
+      "target": {
+        "list": "controls",
+        "label": "Search"
+      },
+      "expect": {
+        "code": "not_visible"
+      }
+    },
+    {
+      "name": "a page with no banner",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><main><h1>Running shoes</h1><p>Light shoes for every day.</p></main>",
+      "target": {
+        "list": "controls",
+        "label": "Search"
+      },
+      "expect": {
+        "code": ""
+      }
+    },
+    {
+      "name": "a box with no consent or cookie name isn't read as a consent wall: the words only type the box",
+      "html": "<header><label for=\"q\">Search the shop</label><input id=\"q\" type=\"search\"><button id=\"go\" type=\"button\">Search</button></header><div class=\"popup\" style=\"position:fixed;left:0;right:0;bottom:0;height:200px;background:#fff;z-index:1000\"><h2>Your choices</h2><button type=\"button\">Accept and close</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "Accept and close"
+      },
+      "expect": {
+        "code": ""
+      }
+    },
+    {
+      "name": "a banner's name is masked before it goes out",
+      "html": "<main><h1>Your order</h1><p>Paid with the card ending 1111.</p></main><div id=\"cookie-notice\" style=\"position:fixed;left:0;right:0;bottom:0;height:180px;background:#fff;z-index:1000\"><h2>Cookies for card 4111 1111 1111 1111</h2><button type=\"button\">Accept all</button><button type=\"button\">Refuse all</button></div>",
+      "target": {
+        "list": "controls",
+        "label": "Accept all"
+      },
+      "expect": {
+        "code": "consent_wall",
+        "wall": "Cookies for card •••• 1111"
+      }
+    }
+  ]
+}

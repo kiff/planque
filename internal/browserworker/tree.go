@@ -20,7 +20,10 @@ import (
 // replace or call it), one per document.
 
 //go:embed tree.js
-var treeJS string
+var treeSrc string
+
+// treeJS is tree.js with the consent wall's rule in it (consent.go).
+var treeJS = withConsent("tree.js", treeSrc)
 
 // treeWorld is the isolated world's name.
 const treeWorld = "planque-tree"
@@ -198,8 +201,14 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	var done struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
+		Wall  string `json:"wall"`
 	}
 	if json.Unmarshal(raw, &done) != nil || !done.OK {
+		if done.Error == browser.CodeConsentWall {
+			// A banner over the target: its name, masked, goes with the code.
+			b, _ := json.Marshal(map[string]string{"error": done.Error, "wall": browser.WallName(done.Wall)})
+			return b, nil
+		}
 		return treeError(cmpOr(done.Error, "page_unresponsive")), nil
 	}
 	// The page's handlers, or the navigation, run their course.
