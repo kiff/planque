@@ -25,6 +25,7 @@ import (
 	_ "embed"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // A held send, kept for the person (browser.HoldContract; work design
@@ -433,7 +434,7 @@ func (s *session) hold(ctx context.Context, sid string, p requestPaused, h *brow
 	sec, err := s.secretsFor(ctx, sid, p)
 	if err != nil {
 		unshown = browser.UnshownUnreadable
-		s.log().Info("a held send wasn't kept: the page couldn't be checked", slog.String("origin", sendOrigin(u)), slog.String("why", err.Error()))
+		s.log().Info("a held send wasn't kept: the page couldn't be checked", slog.String("origin", sendOrigin(u)), logerr.Err(err))
 		return false
 	}
 	if rule := passwordTied(sec, pairs, keys, query); rule != "" {
@@ -499,6 +500,16 @@ func (s *session) holdOpen() bool {
 	s.holds.mu.Lock()
 	defer s.holds.mu.Unlock()
 	return s.holds.h != nil && !s.holds.h.done
+}
+
+// holdingNavigation says the open hold is the main frame's own navigation
+// (a form's post): the page is mid-navigation, and the browser answers no
+// read of it until the navigation goes on or is failed.
+func (s *session) holdingNavigation() bool {
+	s.holds.mu.Lock()
+	defer s.holds.mu.Unlock()
+	h := s.holds.h
+	return h != nil && !h.done && h.sid == s.sid && h.req.ResourceType == "Document"
 }
 
 // Held is the open hold, as the view shows it (browser.Holder): its fields
@@ -617,7 +628,7 @@ func (s *session) releaseHeld(ctx context.Context, hold, digest string) error {
 	if err := s.proceed(cctx, h.sid, h.req); err != nil {
 		// The page stopped waiting (a navigation, its own timeout, a closed
 		// frame), or robots.txt refused the page: nothing was sent.
-		s.log().Info("a held send couldn't be released: nothing was sent", slog.String("origin", h.origin), slog.String("why", err.Error()))
+		s.log().Info("a held send couldn't be released: nothing was sent", slog.String("origin", h.origin), logerr.Err(err))
 		return browser.ErrHeldGone
 	}
 	s.log().Info("a held send was released by the person", slog.String("origin", h.origin))

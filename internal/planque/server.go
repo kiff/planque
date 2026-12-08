@@ -512,10 +512,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/watch", s.signed(s.startWatch))
 	mux.HandleFunc("GET /browser/watch/{token}/frame", s.watchNow)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signed(s.declineHand))
+	// A held send's Send it (send_hand.go): the phone's, signed, or its
+	// view's own, with the view's token; each with the digest it showed.
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send", s.signed(s.sendHand))
 	mux.HandleFunc("GET /browser/view/{token}", s.browserView)
 	mux.HandleFunc("POST /browser/view/{token}/frame", s.browserViewFrame)
 	mux.HandleFunc("POST /browser/view/{token}/input", s.browserViewInput)
 	mux.HandleFunc("POST /browser/view/{token}/done", s.browserViewDone)
+	mux.HandleFunc("POST /browser/view/{token}/send", s.browserViewSend)
+	mux.HandleFunc("POST /browser/view/{token}/dont-send", s.browserViewDontSend)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants", s.signedSafe(s.listGrants))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/agents/{agent}/grants", s.agentGrants)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/agents/{agent}/end", s.endAgent)

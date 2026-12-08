@@ -753,6 +753,12 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
 	}
+	// A form's post held for the person holds its page mid-navigation, and
+	// the browser answers no read of it until then: said at once, never
+	// waited out.
+	if s.holdingNavigation() {
+		return browser.Page{}, browser.ErrHeldNavigation
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	var ev struct {

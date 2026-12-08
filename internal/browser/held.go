@@ -80,12 +80,16 @@ var (
 	ErrHeldMismatch = errors.New("held_mismatch")
 	// ErrHeldLapsed: the hold's window ended: the request was failed.
 	ErrHeldLapsed = errors.New("held_lapsed")
+	// ErrHeldNavigation answers a read of a page whose own navigation (a
+	// form's post) is held: the page is mid-navigation, and the browser
+	// reads none of it until the navigation goes on or is failed.
+	ErrHeldNavigation = errors.New("held_navigation")
 )
 
 // HeldError is a held-send answer by its code (ErrHeldGone and the rest), or
 // nil for any other.
 func HeldError(code string) error {
-	for _, e := range []error{ErrHeldGone, ErrHeldMismatch, ErrHeldLapsed} {
+	for _, e := range []error{ErrHeldGone, ErrHeldMismatch, ErrHeldLapsed, ErrHeldNavigation} {
 		if code == e.Error() {
 			return e
 		}

@@ -92,6 +92,16 @@ type signInRecord struct {
 	// (owner_pays.go). The grant's sealed sign-ins were deleted then, and
 	// Done seals nothing from this view.
 	Paid bool `json:"paid,omitempty"`
+	// Kind is kindSend for a held send's hand-over (send_hand.go): Hold is
+	// the worker's hold and Send what it is. Its view takes scrolling only,
+	// has no Done, and keeps no sign-in.
+	Kind string    `json:"kind,omitempty"`
+	Hold string    `json:"hold,omitempty"`
+	Send *handSend `json:"send,omitempty"`
+	// Answering: one answer to the held send (Send it, Don't send, Not now,
+	// a page that pays) took it, by a conditional write (claimSend); any
+	// other finds it taken and does nothing.
+	Answering bool `json:"answering,omitempty"`
 }
 
 // signInToken is the view's token, hashed, pointing at its grant.
@@ -348,6 +358,10 @@ func (s *Server) browserView(w http.ResponseWriter, r *http.Request) {
 		s.page(w, lang, http.StatusNotFound, l.SignInView, why)
 		return
 	}
+	if rec.Kind == kindSend {
+		s.sendViewPage(w, r, g, rec)
+		return
+	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	lang, l := speech(r, g)
@@ -428,6 +442,12 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// A held send's view takes scrolling only, here on the server, whatever
+	// the page sends: no tap, text, key or address reaches the page.
+	if rec.Kind == kindSend && in.Kind != "scroll" {
+		writeErr(w, http.StatusConflict, "a send held for you takes scrolling only: nothing reaches the page")
+		return
+	}
 	// A card is never typed through planque (owner_pays.go): a card number
 	// on any page, and anything on a page that takes a payment, stops here.
 	// The owner's own view on such a page also forgets the grant's sign-ins.
@@ -491,6 +511,11 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	g, sess, rec, why := s.viewOf(r, r.PathValue("token"))
 	if why != "" {
 		writeErr(w, http.StatusNotFound, why)
+		return
+	}
+	// A held send's view has no Done, and keeps no sign-in.
+	if rec.Kind == kindSend {
+		writeErr(w, http.StatusConflict, "a send held for you has no Done: send it, or don't")
 		return
 	}
 	// Done on a page that pays seals nothing: the hand-over ends put off.

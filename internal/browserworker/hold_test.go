@@ -306,6 +306,15 @@ func TestAFormsPostIsHeldAndReleased(t *testing.T) {
 	if err != nil || len(v.Fields) != 1 || v.Fields[0] != (browser.HeldField{Name: "qty", Value: "3"}) {
 		t.Fatalf("the view: %+v, %v", v, err)
 	}
+	// The page is mid-navigation: a read of it says so at once, never
+	// waited out, and its frames still come.
+	t0 := time.Now()
+	if _, err := r.sess.Look(ctx); !errors.Is(err, browser.ErrHeldNavigation) || time.Since(t0) > time.Second {
+		t.Fatalf("a read of a page whose post is held: %v after %v", err, time.Since(t0))
+	}
+	if f, err := r.sess.Frame(ctx); err != nil || len(f) == 0 {
+		t.Fatalf("a frame of a page whose post is held: %d bytes, %v", len(f), err)
+	}
 	p, err := r.sess.Release(ctx, held.Hold, held.Digest)
 	if err != nil {
 		t.Fatal(err)
