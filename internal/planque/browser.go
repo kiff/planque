@@ -1037,7 +1037,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	started := time.Now()
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
 	}
@@ -1337,6 +1337,12 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 	if g.Request.Browser != nil {
 		sites = g.Request.Browser.Sites
 	}
+	// No step runs on a worker that wouldn't hold its sends.
+	if len(a.Steps) > 0 {
+		if r := s.unfenced(ctx, sess); r != nil {
+			return OpNotSent, r
+		}
+	}
 	before, ran := page, 0
 	for i, st := range a.Steps {
 		code, why := "", ""
@@ -1408,6 +1414,21 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, sess 
 				if now, err := c.read(ctx, 0); err == nil && sameAddress(now.Page.URL, page.URL) {
 					res = s.withPage(ctx, g, c, res, now.Page)
 				}
+			}
+			return state, res
+		}
+		if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
+			// The step's page tried to send, and the worker failed the request
+			// before it left the browser: nothing of this step was sent.
+			state := OpNotSent
+			if ran > 0 {
+				state = OpDone
+			}
+			res := browserRefusal(browser.CodeHeldSend, fmt.Sprintf("step %d: the page tried to send (%s to %s), and planque held it before it left the browser; a send like it isn't one this connection makes", i+1, held.Method, held.Origin), ran > 0)
+			res["structuredContent"].(map[string]any)["steps_run"] = ran
+			res["structuredContent"].(map[string]any)["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
+			if ran > 0 {
+				res["structuredContent"].(map[string]any)["evidence"] = s.keepEvidence(ctx, g, p.Op, sess, before, page)
 			}
 			return state, res
 		}
@@ -1557,7 +1578,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g)})
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browsePay, "the browser couldn't be started", err)
 	}
@@ -1614,6 +1635,11 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if c := page.Controls[i]; !browser.Pays(c) {
 		return OpNotSent, browserRefusal(browser.CodeRefUnknown, "control "+a.Ref+" ("+c.Label+") doesn't say it places the order; name the one that does", false)
 	}
+	// No pay's click on a worker that wouldn't hold its sends: one that isn't
+	// the order's would leave unfenced.
+	if r := s.unfenced(ctx, sess); r != nil {
+		return OpNotSent, r
+	}
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
@@ -1621,6 +1647,13 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
+	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
+		// The click's send was failed before it left the browser: no order
+		// was placed, so the checkout isn't marked unknown. It's read again
+		// before any new pay.
+		_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+		return OpNotSent, browserRefusal(browser.CodeHeldSend, fmt.Sprintf("the click that places the order tried to send (%s to %s), and planque held it before it left the browser, so no order was placed; read the checkout again before a new call", held.Method, held.Origin), false)
+	}
 	if err != nil {
 		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)

@@ -302,6 +302,12 @@ type Server struct {
 	// BrowserPay on: paying on means paying in test until a real shop is
 	// listed on purpose.
 	BrowserPaySites []string
+	// BrowserSubmits gives the reviewed rows that let a hosted session's
+	// sends through the worker's send fence (browser.Start.Submits), each an
+	// exact method, origin and path. Nil gives none, so every send a taf's
+	// act makes in the hosted browser is held: none until KIFF serves
+	// reviewed rows.
+	BrowserSubmits func(ctx context.Context, g *Grant) []browser.SubmitRow
 	// worker is the browser worker's contract as last checked
 	// (browser_worker.go), at most once a minute.
 	worker workerCheck

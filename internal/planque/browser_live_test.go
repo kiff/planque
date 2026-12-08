@@ -28,6 +28,11 @@ func newLiveBrowserEnv(t *testing.T) (*browserEnv, *fakes.Shop) {
 	e := newBrowserEnv(t)
 	e.s.BrowserPay = true // this test pays
 	e.s.BrowserPaySites = []string{"shop.example"}
+	// The test shop's cart and order are sends: reviewed rows let exactly
+	// them through the worker's send fence.
+	e.s.BrowserSubmits = func(context.Context, *Grant) []browser.SubmitRow {
+		return []browser.SubmitRow{{Method: "POST", Origin: "https://shop.example", Path: "/cart"}, {Method: "POST", Origin: "https://shop.example", Path: "/place"}}
+	}
 	e.s.Browser = &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
 		Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {

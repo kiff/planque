@@ -108,8 +108,16 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	s.fence.seen()
 	// A view act's fence (tree.go): no send goes on while it runs.
 	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType) {
+		s.blocked.Add(1)
+		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		return
+	}
+	// The send fence (fence.go): no send goes on that a reviewed row doesn't
+	// let through.
+	if s.fence.blocks(p.Request.Method, p.Request.URL, p.Request.HasPostData, p.Request.Headers) {
 		s.blocked.Add(1)
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return

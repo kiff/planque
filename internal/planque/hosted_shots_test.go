@@ -137,7 +137,7 @@ func TestAHostedPictureIsKeptOnlyWhileEveryGateHolds(t *testing.T) {
 	t.Run("a worker before covered pictures", func(t *testing.T) {
 		e := hostedPicsEnv(t)
 		g := e.connect()
-		e.b.ReportsContract = browser.PictureContract - 1
+		e.b.Contract = browser.PictureContract - 1
 		// Read the worker again: the grant was worded while it took pictures.
 		e.s.worker.mu.Lock()
 		e.s.worker.state = ""
@@ -165,7 +165,7 @@ func TestAHostedPictureIsKeptOnlyWhileEveryGateHolds(t *testing.T) {
 	})
 	t.Run("a worker without covered pictures", func(t *testing.T) {
 		e := hostedPicsEnv(t)
-		e.b.Picture = nil
+		e.b.Picture, e.b.Contract = nil, browser.PictureContract-1
 		if g := e.connect(); g.Request.Browser.Shots {
 			t.Fatal("worded with pictures on a worker that takes none")
 		}

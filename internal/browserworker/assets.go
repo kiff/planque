@@ -249,9 +249,10 @@ type assetPaused struct {
 	RequestID    string `json:"requestId"`
 	ResourceType string `json:"resourceType"`
 	Request      struct {
-		URL     string            `json:"url"`
-		Method  string            `json:"method"`
-		Headers map[string]string `json:"headers"`
+		URL         string            `json:"url"`
+		Method      string            `json:"method"`
+		Headers     map[string]string `json:"headers"`
+		HasPostData bool              `json:"hasPostData"`
 	} `json:"request"`
 }
 
@@ -277,10 +278,16 @@ func (s *session) assetsOnly(m cdpMessage) {
 		s.goOn(ctx, m.SessionID, p)
 		return
 	}
+	s.fence.seen()
 	fail := func(why string) {
 		s.blocked.Add(1)
 		s.log().Info("page host refused", slog.String("host", host), slog.String("method", p.Request.Method), slog.String("type", p.ResourceType), slog.String("why", why))
 		_ = s.c.call(ctx, m.SessionID, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+	}
+	// A send to a page host is the send fence's, and a step's answer.
+	if s.fence.blocks(p.Request.Method, p.Request.URL, p.Request.HasPostData, p.Request.Headers) {
+		fail("a send")
+		return
 	}
 	if !https || !asAsset(p.Request.Method, p.ResourceType) || streams(p.Request.Headers) || s.fetch == nil {
 		fail("not an asset")

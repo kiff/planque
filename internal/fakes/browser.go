@@ -28,9 +28,9 @@ type Browser struct {
 	// OldContract: the worker predates planque's contract (WorkerContract
 	// reports 1, older than browser.Contract).
 	OldContract bool
-	// ReportsContract, when set, is the contract the fake worker reports,
-	// whatever else it can do: a worker older than what it's asked for.
-	ReportsContract int
+	// Contract, when set, is the contract the fake reports: a worker of
+	// that age (OldContract wins).
+	Contract int
 	// Total is the shop's checkout total now; a test changes it between a
 	// read and a pay.
 	Total string
@@ -66,6 +66,9 @@ type Browser struct {
 	// LoseAnswer: a click on "Place order" places the order and then fails, as a
 	// lost answer does: the order exists and the caller can't know it.
 	LoseAnswer bool
+	// HoldSends: a step on one of these refs tried to send, and the worker's
+	// send fence held it: the step answers that, and nothing of it happens.
+	HoldSends map[string]*browser.HeldSendError
 	// States are the storage states sessions were started with.
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
@@ -224,14 +227,12 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return 0, errors.New("the browser worker is down")
 	case b.OldContract:
 		return 1, nil
-	case b.ReportsContract != 0:
-		return b.ReportsContract, nil
-	case b.Picture != nil || b.PictureWhy != "":
-		return browser.PictureContract, nil
-	case b.Tree != nil:
-		return browser.TreeContract, nil
+	case b.Contract != 0:
+		return b.Contract, nil
 	}
-	return browser.Contract, nil
+	// The fake takes pictures and trees, and holds a step's sends as the
+	// fence does (HoldSends): today's worker.
+	return browser.FenceContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -306,6 +307,10 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	}
 	s.b.Steps = append(s.b.Steps, BrowserStep{Grant: s.grant, URL: s.page.URL, Step: step})
 	ref := step.Ref()
+	if held := s.b.HoldSends[ref]; held != nil {
+		h := *held
+		return browser.Page{}, &h
+	}
 	if step.Fill != "" || step.Select != "" {
 		for i := range s.page.Fields {
 			if s.page.Fields[i].Ref == ref {
