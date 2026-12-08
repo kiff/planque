@@ -124,7 +124,7 @@ func TestTheSellerOnlyWhenEveryOfferNamesTheSameOne(t *testing.T) {
 // characters taken out, whitespace made one space, a long one cut.
 func TestPageTextIsOnePlainCappedLine(t *testing.T) {
 	r := one()
-	r.Name = "  55\" TV‮,​ model A\n\tby⁦ shop\u0007 "
+	r.Name = "  55\" TV\u202e,​ model A\n\tby\u2066 shop\u0007 "
 	p, _ := CheckProduct(r)
 	if p.Name != "55\" TV, model A by shop" {
 		t.Errorf("name: %q", p.Name)
