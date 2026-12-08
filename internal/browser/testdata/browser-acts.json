@@ -1,7 +1,9 @@
 {
   "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs).",
   "notes": [
-    "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list."
+    "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
+    "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
+    "Marks may say `places_order`: whether the read marks the control as placing an order (a payment provider's button, or a form's own submit in a form with a card field). Left out, it isn't checked."
   ],
   "submit_words": {
     "en": [
@@ -139,6 +141,27 @@
       "submits": false
     },
     {
+      "name": "a button that sends in a card form isn't the form's submit, so it places no order",
+      "html": "<form><label for=\"k\">Card</label><input id=\"k\" autocomplete=\"cc-number\"><button type=\"button\">Send</button></form>",
+      "control": "Send",
+      "submits": true,
+      "places_order": false
+    },
+    {
+      "name": "a card form's own submit places an order",
+      "html": "<form><label for=\"k\">Card</label><input id=\"k\" autocomplete=\"cc-number\"><button type=\"submit\">Pay</button></form>",
+      "control": "Pay",
+      "submits": true,
+      "places_order": true
+    },
+    {
+      "name": "a booking button that isn't a provider's places no order",
+      "html": "<button type=\"button\" class=\"btn-primary\">Book now</button>",
+      "control": "Book now",
+      "submits": true,
+      "places_order": false
+    },
+    {
       "name": "an email field",
       "html": "<label for=\"e\">Your email</label><input id=\"e\" type=\"email\">",
       "field": "Your email",
@@ -215,6 +238,11 @@
         "ref": "c2",
         "label": "Send",
         "submits": true
+      },
+      {
+        "ref": "c3",
+        "label": "",
+        "submits": false
       }
     ],
     "links": [
@@ -222,6 +250,11 @@
         "ref": "l1",
         "label": "Next",
         "url": "https://shop.example/2"
+      },
+      {
+        "ref": "l2",
+        "label": "",
+        "url": "https://shop.example/3"
       }
     ]
   },
@@ -447,6 +480,52 @@
       },
       "submitting": false,
       "answer": "label_mismatch"
+    },
+    {
+      "name": "a control with no words on the page is never named",
+      "act": {
+        "kind": "click",
+        "ref": "c3",
+        "label": ""
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a link with no words on the page is never named",
+      "act": {
+        "kind": "click",
+        "ref": "l2",
+        "label": "",
+        "to": "shop.example"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter on a link without submits",
+      "act": {
+        "kind": "press",
+        "ref": "l1",
+        "value": "Enter",
+        "label": "Next",
+        "to": "shop.example"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter on a link with submits",
+      "act": {
+        "kind": "press",
+        "ref": "l1",
+        "value": "Enter",
+        "label": "Next",
+        "to": "shop.example",
+        "submits": true
+      },
+      "submitting": true,
+      "answer": null
     },
     {
       "name": "a step that declares no label, submits or to is left to planque",
