@@ -83,3 +83,26 @@ func TestSeesGrantIDsIsAPersonsOwnBillingSession(t *testing.T) {
 		}
 	}
 }
+
+// The Chromes' ids: a person's own session, from any device, the account's
+// own Chrome included; never a key, nor a key or session bound to an agent.
+func TestSeesChromeIDsIsAPersonsOwnSession(t *testing.T) {
+	cases := []struct {
+		me   kiff.Me
+		want bool
+	}{
+		{kiff.Me{}, true},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "ios"}, true},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "chrome"}, true},
+		{kiff.Me{DeviceSession: true}, true},
+		{kiff.Me{APIKey: true}, false},
+		{kiff.Me{AgentID: "agt"}, false},
+		{kiff.Me{APIKey: true, AgentID: "agt_setup"}, false},
+		{kiff.Me{DeviceSession: true, DevicePlatform: "chrome", AgentID: "agt"}, false},
+	}
+	for i, c := range cases {
+		if got := seesChromeIDs(c.me); got != c.want {
+			t.Errorf("case %d %+v: %v, want %v", i, c.me, got, c.want)
+		}
+	}
+}
