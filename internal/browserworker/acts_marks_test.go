@@ -23,14 +23,16 @@ type actsMarks struct {
 		Types        []string `json:"types"`
 		Autocomplete []string `json:"autocomplete"`
 	} `json:"personal"`
-	Marks []struct {
-		Name     string `json:"name"`
-		HTML     string `json:"html"`
-		Control  string `json:"control"`
-		Field    string `json:"field"`
-		Submits  *bool  `json:"submits"`
-		Personal *bool  `json:"personal"`
-	} `json:"marks"`
+	Marks []actsMark `json:"marks"`
+}
+
+type actsMark struct {
+	Name     string `json:"name"`
+	HTML     string `json:"html"`
+	Control  string `json:"control"`
+	Field    string `json:"field"`
+	Submits  *bool  `json:"submits"`
+	Personal *bool  `json:"personal"`
 }
 
 func readActsMarks(t *testing.T) actsMarks {
@@ -79,6 +81,14 @@ func TestThePersonalListsAreTheExtensions(t *testing.T) {
 // a control's (browser.Refuse), so for those marks the words alone decide.
 func TestEachActsMarkThroughTheRead(t *testing.T) {
 	v := readActsMarks(t)
+	// planque's own cases beside the vector's: a type=button "Send" outside any form, which only its words make submit
+	// (session.page's marking, not page.js's form rule), and a phone field by its type alone.
+	yes, no := true, false
+	v.Marks = append(v.Marks,
+		actsMark{Name: "a type=button Send outside a form submits by its words", HTML: `<button type="button">Send</button>`, Control: "Send", Submits: &yes},
+		actsMark{Name: "a type=button Show more outside a form submits nothing", HTML: `<button type="button">Show more</button>`, Control: "Show more", Submits: &no},
+		actsMark{Name: "a tel field by its type alone", HTML: `<label for="p">Phone</label><input id="p" type="tel">`, Field: "Phone", Personal: &yes},
+	)
 	w := worker(t)
 	ctx := context.Background()
 	for _, m := range v.Marks {
@@ -112,8 +122,10 @@ func TestEachActsMarkThroughTheRead(t *testing.T) {
 			default:
 				for _, c := range p.Controls {
 					if c.Label == m.Control {
-						if got := browser.ControlSubmits(c); got != *m.Submits {
-							t.Errorf("submits %v, the vector says %v", got, *m.Submits)
+						// The read's own mark, as the step check gets it: session.page marks a control that
+						// submits by its words, so a read that leaves it out is caught here.
+						if c.Submits != *m.Submits {
+							t.Errorf("the read marks submits %v, the vector says %v", c.Submits, *m.Submits)
 						}
 						return
 					}

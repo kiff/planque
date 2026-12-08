@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -144,5 +145,26 @@ func TestControlsSubmitByTheirWords(t *testing.T) {
 		if got := SubmitsByName(text); got != want {
 			t.Errorf("%q: %v, want %v", text, got, want)
 		}
+	}
+}
+
+// A control the read doesn't mark (a type=button "Send", outside any form) submits by its own words alone: Submitting
+// says so, and Matches asks the step to say submits: true, while "Show more" beside it submits nothing.
+func TestAControlSubmitsByItsWordsInMatches(t *testing.T) {
+	p := Page{Controls: []Control{{Ref: "c1", Label: "Send"}, {Ref: "c2", Label: "Show more"}}}
+	if !Submitting(p, Step{Click: "c1", Label: "Send"}) {
+		t.Error(`a click on an unmarked "Send" isn't submitting`)
+	}
+	if code, why := Matches(p, Step{Click: "c1", Label: "Send"}); code != CodeLabelMismatch || !strings.Contains(why, "submits: true") {
+		t.Errorf(`"Send" without submits: %q (%s), want label_mismatch asking for submits: true`, code, why)
+	}
+	if code, why := Matches(p, Step{Click: "c1", Label: "Send", Submits: true}); code != "" {
+		t.Errorf(`"Send" with submits: %q (%s)`, code, why)
+	}
+	if Submitting(p, Step{Click: "c2", Label: "Show more"}) {
+		t.Error(`"Show more" is submitting`)
+	}
+	if code, why := Matches(p, Step{Click: "c2", Label: "Show more", Submits: true}); code != CodeLabelMismatch {
+		t.Errorf(`"Show more" with submits: %q (%s), want label_mismatch`, code, why)
 	}
 }
