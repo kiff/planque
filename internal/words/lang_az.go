@@ -72,7 +72,7 @@ func init() {
 		SentNote:         "Yalnız saxlanılan göndərildi, bir dəfə. Bu səhifənin göndərməyə çalışdığı başqa hər şey yenidən saxlanılır.",
 		NotSent:          "Heç nə göndərilmədi",
 		NotSentDeclined:  "Göndərməməyi seçdiniz.",
-		NotSentNotNow:    "«İndi yox» seçdiniz, ona görə də ləğv edildi. taf yenidən cəhd etsə, sizdən yenə soruşulacaq.",
+		NotSentNotNow:    "İndi cavab verməməyi seçdiniz, ona görə də ləğv edildi. taf yenidən cəhd etsə, sizdən yenə soruşulacaq.",
 		NotSentLapsedF:   "%s vaxtınadək heç kim cavab vermədi, ona görə də ləğv edildi.",
 		NotSentGaveUp:    "Səhifə onu gözləməyi dayandırdı, ona görə də göndərilə bilmədi.",
 		NotSentMoved:     "Səhifə ödənişə və ya başqa sayta keçdi, ona görə də bu göndərmə ləğv edildi.",

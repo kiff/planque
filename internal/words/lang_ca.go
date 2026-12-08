@@ -72,7 +72,7 @@ func init() {
 		SentNote:         "Només s'ha enviat el que estava retingut, una vegada. Qualsevol altra cosa que aquesta pàgina intenti enviar es torna a retenir.",
 		NotSent:          "No s'ha enviat res",
 		NotSentDeclined:  "Has triat no enviar-ho.",
-		NotSentNotNow:    "Has triat «Ara no», així que s'ha descartat. Si el taf ho torna a intentar, se't tornarà a preguntar.",
+		NotSentNotNow:    "Has triat no respondre ara, així que s'ha descartat. Si el taf ho torna a intentar, se't tornarà a preguntar.",
 		NotSentLapsedF:   "Ningú no ha respost abans de les %s, així que s'ha descartat.",
 		NotSentGaveUp:    "La pàgina ha deixat d'esperar-ho, així que no s'ha pogut enviar.",
 		NotSentMoved:     "La pàgina ha passat a un pagament o a un altre lloc, així que aquest enviament s'ha descartat.",

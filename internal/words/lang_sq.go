@@ -72,7 +72,7 @@ func init() {
 		SentNote:         "U dërgua vetëm ajo që ishte mbajtur, një herë. Çdo gjë tjetër që kjo faqe përpiqet të dërgojë mbahet përsëri.",
 		NotSent:          "Nuk u dërgua asgjë",
 		NotSentDeclined:  "Zgjodhët të mos dërgohej.",
-		NotSentNotNow:    "Zgjodhët „Jo tani”, ndaj u hodh poshtë. Nëse taf provon përsëri, do të pyeteni sërish.",
+		NotSentNotNow:    "Zgjodhët të mos përgjigjeni tani, ndaj u hodh poshtë. Nëse taf provon përsëri, do të pyeteni sërish.",
 		NotSentLapsedF:   "Askush nuk u përgjigj deri në %s, ndaj u hodh poshtë.",
 		NotSentGaveUp:    "Faqja pushoi së prituri për të, ndaj nuk mund të dërgohej.",
 		NotSentMoved:     "Faqja kaloi te një pagesë ose te një sajt tjetër, ndaj kjo dërgesë u hodh poshtë.",

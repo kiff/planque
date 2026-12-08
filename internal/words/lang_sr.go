@@ -72,7 +72,7 @@ func init() {
 		SentNote:         "Poslato je samo ono što je bilo zadržano, jednom. Sve ostalo što ova stranica pokuša da pošalje ponovo se zadržava.",
 		NotSent:          "Ništa nije poslato",
 		NotSentDeclined:  "Odlučili ste da to ne pošaljete.",
-		NotSentNotNow:    "Izabrali ste „Ne sada“, pa je odbačeno. Ako taf pokuša ponovo, bićete ponovo upitani.",
+		NotSentNotNow:    "Izabrali ste da sada ne odgovorite, pa je odbačeno. Ako taf pokuša ponovo, bićete ponovo upitani.",
 		NotSentLapsedF:   "Niko nije odgovorio do %s, pa je odbačeno.",
 		NotSentGaveUp:    "Stranica je prestala da čeka, pa nije moglo da se pošalje.",
 		NotSentMoved:     "Stranica je prešla na plaćanje ili na drugi sajt, pa je ovo slanje odbačeno.",
