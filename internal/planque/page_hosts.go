@@ -127,6 +127,27 @@ func pageHostsOf(sites []string) []string {
 // once, without asking again), and only on a worker known to take them
 // (contract 3; one whose contract can't be read gets none). Nil for the
 // owner's Chrome, which loads pages as the owner does.
+// submitsFor is the reviewed rows a grant's hosted session starts with
+// (Server.BrowserSubmits), given only to a worker known to take them (its
+// contract is browser.FenceContract or later): an older one refuses the
+// field, and one that can't be read is never sent it.
+func (s *Server) submitsFor(ctx context.Context, g *Grant) []browser.SubmitRow {
+	if s.BrowserSubmits == nil {
+		return nil
+	}
+	rows := s.BrowserSubmits(ctx, g)
+	if len(rows) == 0 {
+		return nil
+	}
+	if _, reads := s.Browser.(contractReader); reads {
+		if state, n := s.workerState(ctx); state != workerCurrent || n < browser.FenceContract {
+			s.log().InfoContext(ctx, "reviewed sends left out: the browser worker isn't known to take them", slog.String("grant", g.ID), slog.String("worker", state), slog.Int("worker_contract", n))
+			return nil
+		}
+	}
+	return rows
+}
+
 func (s *Server) pageHostsFor(ctx context.Context, g *Grant) []string {
 	b := g.Request.Browser
 	if b == nil || b.Driver != "" || len(b.PageHosts) == 0 {

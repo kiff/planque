@@ -64,7 +64,7 @@ func TestTheAgentSignsWhatItLetsThroughAndObeysRobots(t *testing.T) {
 	s := agentShop(t, "User-agent: *\nDisallow: /checkout\n")
 	authority := strings.TrimPrefix(s.URL, "http://")
 	ctx := context.Background()
-	sess, err := w.Start(ctx, startFor(s.Server))
+	sess, err := w.Start(ctx, posting(startFor(s.Server), s.URL, "/login"))
 	if err != nil {
 		t.Fatal(err)
 	}

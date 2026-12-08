@@ -94,6 +94,29 @@ func (s *Server) workerCommit() string {
 	return s.worker.commit
 }
 
+// unfenced is the refusal for an act that can send (a step, a pay) in a
+// hosted session whose worker isn't known to hold its sends: a worker older
+// than browser.FenceContract runs every click unfenced, with no sign, so
+// nothing that can send runs on it. One whose contract can't be read is
+// treated the same. Nil when the worker holds its sends, for the owner's
+// Chrome (its sends are the owner's browser's), and for a worker that
+// reports no contract because it runs in this process, built with this
+// planque's fence (browserworker.Local).
+func (s *Server) unfenced(ctx context.Context, sess browser.Session) map[string]any {
+	if _, chrome := sess.(*chromeSession); chrome {
+		return nil
+	}
+	if _, reads := s.Browser.(contractReader); !reads {
+		return nil
+	}
+	state, n := s.workerState(ctx)
+	if state == workerCurrent && n >= browser.FenceContract {
+		return nil
+	}
+	s.log().WarnContext(ctx, "a step refused: the browser worker isn't known to hold its sends", slog.String("worker", state), slog.Int("worker_contract", n), slog.Int("fence_contract", browser.FenceContract))
+	return browserRefusal(browser.CodeUnfenced, "planque's browser isn't known to hold a page's sends (it runs older code, or can't say which), so no step runs on it and nothing was sent; it needs redeploying", false)
+}
+
 // browserDown is the refusal for a browser that couldn't start or open a
 // page, said once in the log with the worker's own words (never a key): what
 // failed, for which grant and tool, and the worker's contract when it's

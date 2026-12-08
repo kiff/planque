@@ -216,6 +216,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	}
 	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
 		agent: l.Agent, ua: ua}
+	s.fence.init(start.Submits, start.Sites, assets)
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
 			s.end()
@@ -290,6 +291,8 @@ type session struct {
 	// tree is the structured read's isolated world, and a view act's fence
 	// (tree.go).
 	tree treeState
+	// fence holds the session's sends (fence.go).
+	fence sendFence
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -372,9 +375,10 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 		if err := s.holdAssets(ctx); err != nil {
 			return err
 		}
-	} else if s.agent != nil {
-		// Every request is paused to be signed as it goes on (agent.go). A
-		// service worker's requests can't be paused, so none is registered.
+	} else {
+		// Every request is paused, to be held by the send fence (fence.go)
+		// and, with an agent, signed as it goes on (agent.go). A service
+		// worker's requests can't be paused, so none is registered.
 		if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorkerHere}, nil); err != nil {
 			return err
 		}
@@ -451,7 +455,7 @@ func (s *session) armChild(m cdpMessage) {
 	if !s.health && len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
 		return
 	}
-	if !s.health && len(s.assets) == 0 && s.agent != nil && !s.agentTarget(ctx, p) {
+	if !s.health && len(s.assets) == 0 && !s.agentTarget(ctx, p) {
 		return
 	}
 	armTarget(ctx, s.c, p, s.log())
@@ -501,6 +505,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	s.fence.arm()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
@@ -645,6 +650,13 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	return browser.Mask(p, 0), nil
 }
 
+// stepQuiet is how long a step's page asks for nothing before the step
+// ends, at most stepQuietMost after it settled (fence.go).
+const (
+	stepQuiet     = 400 * time.Millisecond
+	stepQuietMost = 3 * time.Second
+)
+
 // Do runs one step on the open page and returns the page after.
 func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, error) {
 	if s.closed {
@@ -656,6 +668,20 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()
+	// The step's sends are held (fence.go), and so is a WebSocket it opens,
+	// which no pause sees.
+	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
+	heldSend := s.fence.step()
+	defer heldSend()
+	// A step that ends in an error after its page tried to send answers
+	// what was held: that's what the step did.
+	fail := func(err error) (browser.Page, error) {
+		if held := heldSend(); held != nil {
+			s.clearAgentRefusal()
+			return browser.Page{}, held
+		}
+		return browser.Page{}, err
+	}
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {
@@ -668,17 +694,17 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	before := s.c.eventsSeen()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "(" + strings.TrimSpace(stepJS) + ")(" + string(arg) + ")", "returnByValue": true, "awaitPromise": true}, &ev); err != nil {
-		return browser.Page{}, err
+		return fail(err)
 	}
 	if ev.Exception != nil {
-		return browser.Page{}, errors.New("the step failed: " + ev.Exception.Text)
+		return fail(errors.New("the step failed: " + ev.Exception.Text))
 	}
 	switch ev.Result.Value {
 	case "ok":
 	case "ref_unknown":
 		return browser.Page{}, errors.New("the page has no element " + step.Ref())
 	default:
-		return browser.Page{}, errors.New("the step failed: " + ev.Result.Value)
+		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
 	// A step may have started a download whose first event hasn't come:
 	// Downloads waits a moment for it (download.go).
@@ -691,7 +717,16 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		cancelWait()
 	}
 	if err := s.settle(ctx); err != nil {
-		return browser.Page{}, err
+		return fail(err)
+	}
+	// What the click set off once its page settled (a read, then a post)
+	// still meets the step's watch.
+	s.fence.quiet(ctx, stepQuiet, stepQuietMost)
+	// The step's page tried to send: nothing left the browser, and the step
+	// says what was held.
+	if held := heldSend(); held != nil {
+		s.clearAgentRefusal()
+		return browser.Page{}, held
 	}
 	// A page the step navigated to that robots.txt or the site's spacing
 	// held back is said as Open says it: a pause is a PacedError.
@@ -808,6 +843,9 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	if err := in.Check(); err != nil {
 		return err
 	}
+	// What the owner does in the live view is theirs: the send fence stands
+	// aside until the session's next act (fence.go).
+	s.fence.disarm()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	switch in.Kind {

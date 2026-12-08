@@ -154,10 +154,16 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 		var e struct {
 			Error      string `json:"error"`
 			RetryAfter int    `json:"retry_after"`
+			Method     string `json:"method"`
+			Origin     string `json:"origin"`
+			Passed     bool   `json:"passed"`
 		}
 		_ = json.Unmarshal(raw, &e)
 		if e.RetryAfter > 0 {
 			return &PacedError{RetryAfter: e.RetryAfter}
+		}
+		if e.Error == CodeHeldSend {
+			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed}
 		}
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("the browser worker answered %d", res.StatusCode)
@@ -195,6 +201,13 @@ const PictureContract = 5
 // start (Start.Pace, HealthCheck.Pace) and gives it back at its close: the
 // warm browser hands a site's spacing from one task to the next with it.
 const PaceContract = 6
+
+// FenceContract is the worker contract that holds every act's sends (a
+// request that isn't a GET or HEAD, or one with a body) unless a reviewed
+// row in Start.Submits lets it through, answers a step that tried with
+// held_send, and takes submits at /sessions. planque sends submits only to
+// a worker that reports it.
+const FenceContract = 7
 
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
@@ -252,6 +265,10 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// planque gives them only to one (Server.pageHostsFor).
 	if len(start.PageHosts) > 0 {
 		in["page_hosts"] = start.PageHosts
+	}
+	// Reviewed sends likewise: only a worker of FenceContract takes them.
+	if len(start.Submits) > 0 {
+		in["submits"] = start.Submits
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)
