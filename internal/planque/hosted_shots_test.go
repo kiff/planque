@@ -40,6 +40,8 @@ func hostedPicsEnv(t *testing.T) *browserEnv {
 	e := newBrowserEnv(t)
 	e.b.Picture = []byte("\xff\xd8COVERED shop.example")
 	e.s.HostedScreenshots = true
+	// The phones sign the card's words (digest_v 2): hosted pictures need them.
+	e.signWords = true
 	return e
 }
 
@@ -400,4 +402,31 @@ func TestAHostedPicturesGatesHoldOnTheirOwn(t *testing.T) {
 			t.Fatalf("a disconnected grant's stored picture: %d", st)
 		}
 	})
+}
+
+// A hosted grant approved under digest v1 signed its request alone, never
+// the pictures sentence: it's never pictured, even though its request asks
+// for pictures and every other gate is open. The worker isn't asked either.
+func TestAHostedGrantApprovedWithoutItsSignedWordsIsNeverPictured(t *testing.T) {
+	e := hostedPicsEnv(t)
+	e.signWords = false
+	g := e.connect()
+	if !g.Request.Browser.Shots || g.Approval == nil || g.Approval.Text != "" {
+		t.Fatalf("want a v1 approval of a request that asks for pictures: shots %v, approval %+v", g.Request.Browser.Shots, g.Approval)
+	}
+	if signedShots(g) {
+		t.Fatal("a hosted grant approved without its signed words is pictured")
+	}
+	e.act(g)
+	if n := len(e.hostedShots()); n != 0 {
+		t.Fatalf("%d pictures kept on a v1 approval", n)
+	}
+	if n := len(e.b.PicturesAsked); n != 0 {
+		t.Fatalf("the worker was asked for %d pictures on a v1 approval", n)
+	}
+	// The same request, approved with its words signed, is pictured.
+	e.signWords = true
+	if g := e.connect(); !signedShots(g) || g.Approval.Lang != "en" || !strings.Contains(g.Approval.Text, words.Approve("en").HostedShots) {
+		t.Fatalf("a hosted grant approved with its signed words isn't pictured: %+v", g.Approval)
+	}
 }
