@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -457,5 +458,20 @@ func TestTheConnectionsNameThePairedChromesOnlyWhileOffered(t *testing.T) {
 	list := out["chromes"].([]any)
 	if len(list) != 1 || list[0].(map[string]any)["name"] != "Work Mac" || len(list[0].(map[string]any)) != 1 {
 		t.Fatalf("paired: %v", out)
+	}
+	// A person's own session is told each Chrome's id beside its name, so tafs
+	// cloud checks a Chrome a person changes is one of the account's own. Any
+	// key, an agent's or an API key, gets the name alone.
+	e.kiff.Keys["s_person"] = kiff.Me{TenantID: tenant, Capabilities: []string{"read"}}
+	_, out = e.do("GET", path, nil, nil, "s_person")
+	row := out["chromes"].([]any)[0].(map[string]any)
+	if row["name"] != "Work Mac" || row["chrome_id"] != "chr_workmac0001" || len(row) != 2 {
+		t.Fatalf("a person's session: %v", out)
+	}
+	for _, key := range []string{"k_setup", "k_taf", "k_admin"} {
+		_, out := e.do("GET", path, nil, nil, key)
+		if row := out["chromes"].([]any)[0].(map[string]any); row["chrome_id"] != nil || len(row) != 1 {
+			t.Fatalf("%s is told a Chrome's id: %v", key, out)
+		}
 	}
 }

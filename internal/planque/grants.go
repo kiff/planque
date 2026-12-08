@@ -4405,6 +4405,13 @@ func seesGrantIDs(me kiff.Me) bool {
 	return me.DevicePlatform != "chrome"
 }
 
+// seesChromeIDs is whether a caller of the account's connections is told its
+// paired Chromes' ids: a person's own session only, never an API key or an
+// agent's key, so a taf's model sees the Chromes by name alone.
+func seesChromeIDs(me kiff.Me) bool {
+	return !me.APIKey && me.AgentID == ""
+}
+
 // accountConnections is how the account's tafs reach their vendors, for any
 // of the account's keys or sessions, as its catalog is: each grant that holds
 // a sign-in, with its taf agent, vendor, kind, what asks for the same again
@@ -4458,18 +4465,25 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 	// While the owner's own Chrome is offered, its paired Chromes by name, so
 	// Coach offers a taf there only when one is paired, and says how to pair
 	// one when none is. Nothing about them while it isn't offered to this
-	// account.
+	// account. A person's own session also gets each Chrome's id
+	// (seesChromeIDs), so what it changes for one of them is checked against
+	// the account's own; a key gets the names alone.
 	if s.chromeOnFor(tenant) {
 		chromes, err := s.KV.Query(r.Context(), tenantPK(tenant), "CHROME#")
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		withIDs := seesChromeIDs(me)
 		names := []map[string]string{}
 		for _, it := range chromes {
 			var c Chrome
 			if json.Unmarshal(it.Doc, &c) == nil && c.ID != "" {
-				names = append(names, map[string]string{"name": c.Name})
+				row := map[string]string{"name": c.Name}
+				if withIDs {
+					row["chrome_id"] = c.ID
+				}
+				names = append(names, row)
 			}
 		}
 		answer["chromes"] = names
