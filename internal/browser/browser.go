@@ -326,6 +326,10 @@ type Start struct {
 	// every other send is held (HeldSendError). planque gives none until
 	// KIFF serves reviewed rows.
 	Submits []SubmitRow
+	// HoldSends keeps a step's first held send to the session's sites paused
+	// for the person (held.go): only of a worker of HoldContract, and only
+	// when planque keeps the session as a view.
+	HoldSends bool
 }
 
 // SubmitRow is one send a reviewed row allows: its method, its origin
@@ -346,6 +350,13 @@ type HeldSendError struct {
 	// Passed: a send a reviewed row let through went during the same step,
 	// so the step did send something.
 	Passed bool
+	// Hold and Digest name the send kept paused for the person (held.go):
+	// set only of a session that holds sends.
+	Hold   string
+	Digest string
+	// Unshown is why the step's held send wasn't kept for the person
+	// (UnshownUnreadable, UnshownPassword): it was failed.
+	Unshown string
 }
 
 func (e *HeldSendError) Error() string {

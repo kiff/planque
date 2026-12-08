@@ -28,6 +28,10 @@ import (
 //	POST   /sessions/{id}/open        {url}                 → {page}
 //	POST   /sessions/{id}/step        {step}                → {page}
 //	POST   /sessions/{id}/screenshot                        → {png (base64)}
+//	GET    /sessions/{id}/held                              → {held}: the send kept for the person
+//	POST   /sessions/{id}/held/release {hold, digest}       → {page}: it goes on, once
+//	POST   /sessions/{id}/held/drop    {hold}               → {}: it's failed
+//	POST   /sessions/{id}/keep         {seconds}            → {}: not ended for idleness until then
 //	DELETE /sessions/{id}                                   → {state, pace}
 type Server struct {
 	// Local runs the sessions: the in-process worker.
@@ -138,7 +142,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.FenceContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.HoldContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -153,6 +157,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/picture", s.keyed(s.picture))
 	mux.HandleFunc("GET /sessions/{id}/picture/last", s.keyed(s.lastPicture))
 	mux.HandleFunc("POST /sessions/{id}/downloads", s.keyed(s.downloads))
+	mux.HandleFunc("GET /sessions/{id}/held", s.keyed(s.held))
+	mux.HandleFunc("POST /sessions/{id}/held/release", s.keyed(s.releaseHeld))
+	mux.HandleFunc("POST /sessions/{id}/held/drop", s.keyed(s.dropHeld))
+	mux.HandleFunc("POST /sessions/{id}/keep", s.keyed(s.keep))
 	mux.HandleFunc("DELETE /sessions/{id}", s.keyed(s.close))
 	return mux
 }
@@ -212,6 +220,8 @@ type startBody struct {
 	Pace browser.Pace `json:"pace,omitempty"`
 	// Submits are the sends reviewed rows let through (browser.Start.Submits).
 	Submits []browser.SubmitRow `json:"submits,omitempty"`
+	// HoldSends keeps a step's first held send for the person (hold.go).
+	HoldSends bool `json:"hold_sends,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +238,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")
@@ -270,7 +280,13 @@ func (s *Server) reapLater(id string) {
 			}
 			// A session in a call is never idle, however long the call
 			// takes: idle time counts from the end of the last call.
-			if time.Since(h.last) < idle || !h.mu.TryLock() {
+			// A session planque keeps as a view, or one holding a send for
+			// the person, isn't idle until its keep ends (hold.go).
+			kept := false
+			if k, ok := h.sess.(interface{ keptUntil() time.Time }); ok && time.Now().Before(k.keptUntil()) {
+				kept = true
+			}
+			if kept || time.Since(h.last) < idle || !h.mu.TryLock() {
 				s.mu.Unlock()
 				continue
 			}
@@ -351,7 +367,14 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 	p, err := h.sess.Do(r.Context(), in.Step)
 	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) {
 		// What was held, by what it is: never the page's words.
-		writeJSON(w, http.StatusConflict, map[string]any{"error": browser.CodeHeldSend, "method": held.Method, "origin": held.Origin, "passed": held.Passed})
+		out := map[string]any{"error": browser.CodeHeldSend, "method": held.Method, "origin": held.Origin, "passed": held.Passed}
+		if held.Hold != "" {
+			out["hold"], out["digest"] = held.Hold, held.Digest
+		}
+		if held.Unshown != "" {
+			out["unshown"] = held.Unshown
+		}
+		writeJSON(w, http.StatusConflict, out)
 		return
 	}
 	if err != nil {
@@ -642,4 +665,124 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// holder is the session's held send, or an answer that it has none.
+func (s *Server) holder(w http.ResponseWriter, h *held) (browser.Holder, bool) {
+	hd, ok := h.sess.(browser.Holder)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this browser keeps no held send")
+		return nil, false
+	}
+	return hd, true
+}
+
+// heldAnswer writes a held-send error by its code.
+func heldAnswer(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, browser.ErrHeldGone):
+		writeErr(w, http.StatusGone, browser.ErrHeldGone.Error())
+	case errors.Is(err, browser.ErrHeldMismatch), errors.Is(err, browser.ErrHeldLapsed):
+		writeErr(w, http.StatusConflict, err.Error())
+	default:
+		writeErr(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+// held is the send kept for the person, as the view shows it.
+func (s *Server) held(w http.ResponseWriter, r *http.Request) {
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	hd, ok := s.holder(w, h)
+	if !ok {
+		return
+	}
+	v, err := hd.Held(r.Context())
+	if err != nil {
+		heldAnswer(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"held": v})
+}
+
+// releaseHeld lets the held send go on, once, as it was held.
+func (s *Server) releaseHeld(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Hold   string `json:"hold"`
+		Digest string `json:"digest"`
+	}
+	if err := decode(r, &in); err != nil || in.Hold == "" || in.Digest == "" {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	hd, ok := s.holder(w, h)
+	if !ok {
+		return
+	}
+	p, err := hd.Release(r.Context(), in.Hold, in.Digest)
+	if err != nil {
+		heldAnswer(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"page": p})
+}
+
+// dropHeld fails the held send: nothing is sent.
+func (s *Server) dropHeld(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Hold string `json:"hold"`
+	}
+	if err := decode(r, &in); err != nil || in.Hold == "" {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	hd, ok := s.holder(w, h)
+	if !ok {
+		return
+	}
+	if err := hd.Drop(r.Context(), in.Hold); err != nil {
+		heldAnswer(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// keep keeps the session from its idle end for seconds, at most a held
+// send's window and a minute.
+func (s *Server) keep(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Seconds int `json:"seconds"`
+	}
+	if err := decode(r, &in); err != nil || in.Seconds <= 0 {
+		writeErr(w, http.StatusBadRequest, "bad body")
+		return
+	}
+	h, ok := s.take(w, r)
+	if !ok {
+		return
+	}
+	defer s.release(h)
+	k, ok := h.sess.(browser.Keeper)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "this browser keeps no session")
+		return
+	}
+	if err := k.Keep(r.Context(), time.Now().Add(time.Duration(in.Seconds)*time.Second)); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
