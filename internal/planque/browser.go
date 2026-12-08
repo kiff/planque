@@ -935,6 +935,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if tool.Tool == browsePay && !chromeGrant(g) && !s.BrowserPay {
 		return OpNotSent, browserRefusal(CodePayOff, "paying in the hosted browser is off: nothing was paid", false)
 	}
+	// A product read runs only while PLANQUE_PRODUCT is on, at each call, not
+	// only when the connection was granted: turned off, a grant that holds
+	// browse_product reads and keeps nothing.
+	if tool.Tool == browseProduct && !s.Product {
+		return OpNotSent, browserRefusal(CodeProductOff, "product reads aren't offered now: nothing was opened or kept; read the page with browse_read", false)
+	}
 	// It pays only at a listed test shop (PLANQUE_BROWSER_PAY_SITES), before
 	// any browser starts: any other shop, however the grant reads, is refused.
 	if tool.Tool == browsePay && !chromeGrant(g) && !s.paysAt(a.URL) {

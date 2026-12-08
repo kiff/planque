@@ -79,6 +79,31 @@ func TestAProductReadIsOfferedOnlyWhenOnAndAskedForByName(t *testing.T) {
 	}
 }
 
+// The switch is read at each call, not only at the grant: a connection
+// that took browse_product while it was on reads nothing once it's off, and
+// no browser opens and nothing is kept.
+func TestAProductReadIsRefusedOnceTheSwitchIsOff(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product = true
+	g, _, _ := e.connectTools(browseOpen, browseProduct)
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Product: productRead()}}
+	e.s.Product = false
+	sessions := e.b.Sessions
+	out, sc := e.call(g, browseProduct, map[string]any{"url": productPage})
+	if code(sc) != CodeProductOff || sc["sent"] != false || sc["read_id"] != nil || e.b.Sessions != sessions || strings.Contains(out, "379") {
+		t.Fatalf("off after the grant: %s %v", out, sc)
+	}
+	items, err := e.kv.Query(context.Background(), tenantPK(tenant), "PRODUCT#")
+	if err != nil || len(items) != 0 {
+		t.Errorf("kept: %d %v", len(items), err)
+	}
+	// On again, the same grant reads.
+	e.s.Product = true
+	if _, sc := e.call(g, browseProduct, map[string]any{"url": productPage}); code(sc) != "" || sc["read_id"] == nil {
+		t.Errorf("on again: %v", sc)
+	}
+}
+
 // A read keeps the page's typed facts under a new read_id, with the
 // account, connection, taf, run and call it was made in, the final address
 // after redirects and when it was read, for an hour; the taf reads the same

@@ -27,6 +27,10 @@ import (
 // signed-in session can carry the person's own name and address. A fact the
 // page doesn't state is absent.
 
+// CodeProductOff: a browse_product refused while PLANQUE_PRODUCT is off,
+// before any browser opens, on a grant that took the tool while it was on.
+const CodeProductOff = "product_off"
+
 // productKept is how long a product read counts for a pick: a run's window.
 // After it the read is gone, and a pick that names it names nothing.
 const productKept = time.Hour

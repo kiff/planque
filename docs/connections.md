@@ -337,7 +337,9 @@ in the hosted browser, and only when `tools` names it) reads the page's one
 schema.org `Product` and answers its typed facts: name, picture, price and
 currency, a struck-through `was` price, seller, delivery days and returns,
 never the page's prose. Each read is kept for an hour under a `read_id`
-with the account, connection, taf, run, call, final address and time. `sites` are the only hosts (and subdomains) the browser
+with the account, connection, taf, run, call, final address and time. The
+switch is read at each call: once it's off, a connection that took the tool
+reads nothing (`product_off`, before any browser opens, nothing kept). `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
 registry's suffix (`co.uk`): the Public Suffix List
