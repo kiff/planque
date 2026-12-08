@@ -72,6 +72,10 @@ type Browser struct {
 	// HoldSends: a step on one of these refs tried to send, and the worker's
 	// send fence held it: the step answers that, and nothing of it happens.
 	HoldSends map[string]*browser.HeldSendError
+	// Refuse: a step on one of these refs is refused by the page's own
+	// check before anything is done (a consent wall, or not_visible), as
+	// the worker's step script refuses it.
+	Refuse map[string]*browser.StepRefusedError
 	// Holds: a step on one of these refs sends this request, and a session
 	// that holds sends (browser.Start.HoldSends) keeps it paused for the
 	// person, as the worker does (browser.HoldContract): one hold at a
@@ -417,6 +421,10 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	if held := s.b.HoldSends[ref]; held != nil {
 		h := *held
 		return browser.Page{}, &h
+	}
+	if refused := s.b.Refuse[ref]; refused != nil {
+		r := *refused
+		return browser.Page{}, &r
 	}
 	if req := s.b.Holds[ref]; req != nil {
 		e := &browser.HeldSendError{Method: req.Method, Origin: req.Origin}

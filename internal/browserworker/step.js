@@ -1,9 +1,19 @@
 // One step on the page: fill a field, select an option, click a control
-// or a link, by the ref page.js gave it. Returns "ok" or why not.
+// or a link, by the ref page.js gave it. Returns "ok" or why not; a consent
+// wall is "consent_wall", a line break, then the banner's name.
 ((step) => {
+  /* consent.js */
+
   const ref = step.fill || step.select || step.click;
   const el = document.querySelector('[data-planque-ref="' + ref + '"]');
   if (!el) return 'ref_unknown';
+  // A consent banner, around the element or over it, is the person's to answer: before seen or unseen, since under a banner
+  // the element is also never on top, and the taf is told what covers it (tafs docs/chrome.md, "A consent wall").
+  const shown = consentVisible(el);
+  const wall = consentWall(el, shown);
+  if (wall) return 'consent_wall\n' + wall.name;
+  // Hidden, or under something else where a person's click would land: never acted on unseen.
+  if (!shown || !topAt(el).on) return 'not_visible';
   const fire = (name) => el.dispatchEvent(new Event(name, {bubbles: true}));
   if (step.fill !== undefined && step.fill !== '') {
     const t = (el.type || '').toLowerCase();

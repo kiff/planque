@@ -26,7 +26,10 @@ import (
 var pageJS string
 
 //go:embed step.js
-var stepJS string
+var stepSrc string
+
+// stepJS is step.js with the consent wall's rule in it (consent.go).
+var stepJS = withConsent("step.js", stepSrc)
 
 // noWebRTC takes WebRTC away from a document: a page's script can't open
 // a peer connection, so no UDP leaves the browser for any address.
@@ -713,7 +716,14 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	case "ok":
 	case "ref_unknown":
 		return browser.Page{}, errors.New("the page has no element " + step.Ref())
+	case browser.CodeNotVisible:
+		return fail(browser.StepRefusal(browser.CodeNotVisible, ""))
 	default:
+		// A consent wall carries the banner's name after its code: masked
+		// and cut here, and again in planque.
+		if name, ok := strings.CutPrefix(ev.Result.Value, browser.CodeConsentWall+"\n"); ok {
+			return fail(browser.StepRefusal(browser.CodeConsentWall, name))
+		}
 		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
 	// A step may have started a download whose first event hasn't come:

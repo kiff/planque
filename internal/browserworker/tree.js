@@ -558,14 +558,7 @@
     return paymentFrame() || cartPath(location.href);
   }
 
-  /** A consent banner: a dialog, or a box named for cookies or consent. */
-  function inConsent(el) {
-    for (let box = el.closest("[role=dialog], [role=alertdialog], dialog, [aria-modal=true], [id], [class]"); box; box = box.parentElement && box.parentElement.closest("[role=dialog], [role=alertdialog], dialog, [aria-modal=true], [id], [class]")) {
-      const named = [box.getAttribute("aria-label"), box.id, typeof box.className === "string" ? box.className : ""].join(" ");
-      if (/(cookie|consent|gdpr|privacy|datenschutz|confidentialit|privacidad|クッキー)/i.test(named)) return true;
-    }
-    return false;
-  }
+  /* consent.js */
 
   /** A sort or filter menu: the menu's, or the button that opens it, named with a sort or filter word. */
   function sortMenu(el) {
@@ -736,7 +729,8 @@
    * page, or `{why}`. `sites` are the grant's.
    */
   function viewOf(el, role, sites) {
-    if (inConsent(el)) return { why: "consent" };
+    // A consent banner's own buttons and links (`consent`, as the shared read vector says it): the person's choice, never a taf's.
+    if (consentBox(el)) return { why: "consent" };
     if (paymentFrame()) return { why: "payment_page" };
     if (el.localName === "a" && !linkURL(el)) return { why: "not_a_link" };
     if (el.matches("button[type=submit], input[type=submit], input[type=image]") || (el.localName === "button" && !el.getAttribute("type") && formOf(el))) {
@@ -1002,6 +996,9 @@
     const view = viewOf(el, role, Array.isArray(opts.sites) ? opts.sites : []);
     if (view.why) return { error: view.why };
     if (opts.kind && opts.kind !== view.act) return { error: "not_a_view" };
+    // A banner over the target: the click would land on the banner, so it's the person's, as a banner's own buttons are.
+    const wall = consentWall(el, true);
+    if (wall) return { error: "consent_wall", wall: wall.name };
     if (view.act === "link") {
       // A plain navigation to its address, never a click a script could turn into something else.
       location.assign(linkURL(el).href);

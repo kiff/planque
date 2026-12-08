@@ -202,6 +202,9 @@ func treeFailed(err error, chrome bool) map[string]any {
 		if !ok {
 			why = "the hosted browser refused the step (" + r.Code + ")"
 		}
+		if r.Code == browser.CodeConsentWall {
+			return notRouted(browserRefusal(r.Code, consentWallWhy(r.Wall), false))
+		}
 		return browserRefusal(r.Code, why, false)
 	}
 	return browserRefusal(browser.CodeBrowserDown, "the hosted browser didn't answer the structured read", false)
@@ -218,6 +221,7 @@ var treeWhy = map[string]string{
 	browser.CodeFormKind:       "the control is in a form with a typed field, or a sign-in, address, cart or checkout form",
 	browser.CodeConnectionHeld: "the act needed a new connection while the page was fenced, so it didn't run; for a link, open its address with browse_open instead",
 	browser.CodeBrowserDown:    "the browser couldn't take the structured step",
+	browser.CodeConsentWall:    consentWall,
 }
 
 // viewCall is a view act's plan, checked before the browser opened: the

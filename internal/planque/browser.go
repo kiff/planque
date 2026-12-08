@@ -1122,7 +1122,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		}
 		after, err := s.hostedView(ctx, sess, read, a.Ref, view.target.Name, a.Kind, a.Choose, sites)
 		if err != nil {
-			return OpNotSent, treeFailed(err, false)
+			return OpNotSent, s.withConsentLine(ctx, g, false, treeFailed(err, false), err)
 		}
 		s.keepTree(ctx, g, after)
 		return OpDone, browserAnswer(treeResult(browser.Site(after.URL), after))
@@ -1395,6 +1395,12 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			return state, res
 		}
 		next, err := sess.Do(ctx, st)
+		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
+			// The hosted page's own check refused the step before anything was
+			// done (a consent wall, or an element hidden or covered): said as
+			// the owner's Chrome says it, the same code and words.
+			err = &chromeRefusal{Code: refused.Code, Wall: refused.Wall}
+		}
 		if errors.Is(err, errPageDropped) {
 			// The owner's Chrome ran the step and couldn't send the page after
 			// it: the step is done, never a failure (a taf told its Submit
@@ -1418,6 +1424,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			if _, ok := sess.(*chromeSession); ok && cr != nil && cr.Code == browser.CodeSecretField {
 				res = withLine(res, s.handOverWords(ctx, g)).(map[string]any)
 			}
+			res = s.withConsentLine(ctx, g, chromeSess(sess), res, err)
 			if c, ok := sess.(*chromeSession); ok && cr != nil && recoverable[cr.Code] {
 				// The Chrome refused before doing anything: the page is read
 				// again (a read changes nothing), so the taf gets it with the why,

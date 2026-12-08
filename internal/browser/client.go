@@ -160,8 +160,12 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			Hold       string `json:"hold"`
 			Digest     string `json:"digest"`
 			Unshown    string `json:"unshown"`
+			Wall       string `json:"wall"`
 		}
 		_ = json.Unmarshal(raw, &e)
+		if refused := StepRefusal(e.Error, e.Wall); refused != nil && res.StatusCode == http.StatusConflict {
+			return refused
+		}
 		if e.RetryAfter > 0 {
 			return &PacedError{RetryAfter: e.RetryAfter}
 		}

@@ -107,13 +107,18 @@ func readChromeTree(body map[string]json.RawMessage, op string) (chromePage, err
 func treeAnswer(raw json.RawMessage, op string) (chromePage, error) {
 	var refused struct {
 		Error string `json:"error"`
+		Wall  string `json:"wall"`
 	}
 	if json.Unmarshal(raw, &refused) == nil && refused.Error != "" {
 		code := refused.Error
 		if !chromeCodeRe.MatchString(code) {
 			code = browser.CodeBrowserDown
 		}
-		return chromePage{}, &chromeRefusal{Code: code}
+		r := &chromeRefusal{Code: code}
+		if code == browser.CodeConsentWall {
+			r.Wall = browser.WallName(refused.Wall)
+		}
+		return chromePage{}, r
 	}
 	var a struct {
 		ReadID    string          `json:"read_id"`
