@@ -27,6 +27,9 @@ type browserEnv struct {
 	b    *fakes.Browser
 	ev   *fakes.Evidence
 	pics *fakePictures
+	// signWords approves with digest_v 2 (the card's English words signed
+	// with the request) in place of digest v1 (the request alone).
+	signWords bool
 }
 
 func newBrowserEnv(t *testing.T) *browserEnv {
@@ -96,7 +99,13 @@ func (e *browserEnv) connectPaying(currency string, sites ...string) *Grant {
 	}
 	hash, _ := profile.Digest(g.Request.Profile)
 	approved := ProfileDigests{ProfileSHA256: hash, WordsSHA256: strings.Repeat("a", 64)}
-	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": approved}, e.phone, "")
+	signed := g.Digest
+	if e.signWords {
+		if signed, err = g.digestIn("en"); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": signed, "kiff_profile": approved}, e.phone, "")
 	if st != 200 || out["status"] != StatusConnected {
 		e.t.Fatalf("approve: %d %v", st, out)
 	}
