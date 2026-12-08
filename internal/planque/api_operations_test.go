@@ -1,10 +1,12 @@
 package planque
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/connector/evalconnect"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -84,6 +86,57 @@ func TestAnAccountsAPIReadsAreCountedADay(t *testing.T) {
 	st, out := e.do("POST", path, map[string]any{"api": api}, nil, "k_setup")
 	if st != 429 || !strings.Contains(mustJSONString(out), "today") || out["code"] != "api_reads_capped" {
 		t.Fatalf("past the day's reads: %d %v", st, out)
+	}
+}
+
+// The Eval's account (a tenant named for the Eval's connector) has its own
+// day of reads, 1,000: a whole Eval reads its vendors' descriptions on one
+// account. Past it, 429 as for any account. Another account keeps 100, and a
+// tenant named for another gated connector isn't the Eval's.
+func TestTheEvalsAccountHasItsOwnDayOfAPIReads(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	e.enrol()
+	day := e.s.now().UTC().Format("2006-01-02")
+	key := store.Item{PK: tenantPK(tenant), SK: "APIREADS#" + day}
+	api := map[string]any{"url": v.URL + "/openapi.json", "auth": map[string]any{"in": "header", "name": "X-API-Key"}}
+	path := "/v1/accounts/" + tenant + "/api/operations"
+	read := func() (int, map[string]any) { return e.do("POST", path, map[string]any{"api": api}, nil, "k_setup") }
+	// Named for another gated connector only: still 100.
+	e.s.GatedConnectors = map[string]map[string]bool{"other": {tenant: true}, evalconnect.ProviderID: {"tnt_eval_other": true}}
+	if err := putDoc(t.Context(), e.s.KV, key, allowance{Count: apiReadsADay}, store.Cond{NotExists: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := read(); st != 429 || out["code"] != "api_reads_capped" {
+		t.Fatalf("an account that isn't the Eval's, past 100: %d %v", st, out)
+	}
+	// The Eval's: past 100 it reads on.
+	e.s.GatedConnectors[evalconnect.ProviderID][tenant] = true
+	if st, out := read(); st != 200 {
+		t.Fatalf("the Eval's account past 100: %d %v", st, out)
+	}
+	it, _, err := e.s.KV.Get(t.Context(), key.PK, key.SK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a allowance
+	_ = json.Unmarshal(it.Doc, &a)
+	if a.Count != apiReadsADay+1 {
+		t.Fatalf("the read wasn't counted: %d", a.Count)
+	}
+	// Its last of the day, then 429 with its own figure.
+	a.Count = evalAPIReadsADay - 1
+	ver := it.Ver
+	key.Ver = ver + 1
+	if err := putDoc(t.Context(), e.s.KV, key, a, store.Cond{Ver: &ver}); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := read(); st != 200 {
+		t.Fatalf("the Eval's last of the day: %d %v", st, out)
+	}
+	st, out := read()
+	if st != 429 || out["code"] != "api_reads_capped" || !strings.Contains(mustJSONString(out), "1000 API descriptions today") {
+		t.Fatalf("the Eval's account past its day: %d %v", st, out)
 	}
 }
 

@@ -1,0 +1,15 @@
+{
+ "about": "A look's picture sealed to planque's one-time key (docs/chrome.md, \"The look\"): P-256 ECDH from a fresh ephemeral key (image.epk, raw uncompressed) to look_key, HKDF-SHA256 with an empty salt and info = tafs-chrome/look/v1, 0x00, chrome_id, 0x00, step (UTF-8), then AES-256-GCM with image.iv and info as the AAD; image.ct carries the 16-byte tag. sha256 is the plain WebP's, the hash the upload's signature and the step's answer name. test_only_recipient_private_key (PKCS#8, base64url) is a throwaway key made for this file alone, so planque's test can open image: it was never planque's and opens nothing else. Made with chrome/src/look.js sealLook; read by chrome/test/look.test.js and planque's look test.",
+ "chrome_id": "chr_1",
+ "step": "run_1.10",
+ "look_key": "BL5XEUY93iBSqwtxw12Y6s6qEb1rmr0_ydxkbwtflvLO88DaW-fNOB3DzKttq2qRLbVYwN6WK3Q92oj8ttAEDgw",
+ "test_only_recipient_private_key": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg-a_sQh7B5FfDssPNVBe2L3ME517Lfc3m6kptsJhZeBChRANCAAS-VxFGPd4gUqsLccNdmOrOqhG9a5q9P8ncZG8LX5byzvPA2lvnzTgdw8yrbatqkS21WMDelit0PdqI_LbQBA4M",
+ "info": "dGFmcy1jaHJvbWUvbG9vay92MQBjaHJfMQBydW5fMS4xMA",
+ "image": {
+  "epk": "BB6j6dkF3mcQCfquE756c54VnfgsjC5RVxYjqnlVsRQJQ7PuTJOCI975tUPGmgZQKj2asSc-i4KT2OYf8iFEM0I",
+  "iv": "a0oAfqhgBLVPG64p",
+  "ct": "5uv5jwF86yMGJxs7vWGvHkDu3kFO1y13Twopr5p0pLDy0SWNh8DM6OYnux6-yCfRdCE"
+ },
+ "sha256": "86be52bdb7547413cafb3ed175a806a798c65de98b40849e0b974c47d187de65",
+ "plain": "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA"
+}

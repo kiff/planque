@@ -66,6 +66,9 @@ type relayRig struct {
 	planque stepkey.Local
 	ext     stepkey.Local
 	chrome  string
+	// version is the build the rig's Chrome runs: it paired at it, and its
+	// hello says it.
+	version string
 }
 
 func newRelayRig(t *testing.T) *relayRig {
@@ -78,10 +81,10 @@ func newRelayRigOn(t *testing.T, e *env) *relayRig {
 	t.Helper()
 	pk, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	ek, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	r := &relayRig{e: e, poster: &fakePoster{}, planque: stepkey.Local{Key: pk}, ext: stepkey.Local{Key: ek}, chrome: "chr_workmac0001"}
+	r := &relayRig{e: e, poster: &fakePoster{}, planque: stepkey.Local{Key: pk}, ext: stepkey.Local{Key: ek}, chrome: "chr_workmac0001", version: "1.0.0"}
 	e.s.ChromeSigner, e.s.ChromePoster = r.planque, r.poster
 	der, _ := x509.MarshalPKIXPublicKey(&ek.PublicKey)
-	c := Chrome{ID: r.chrome, Tenant: tenant, Name: "Work Mac", Key: base64.RawURLEncoding.EncodeToString(der)}
+	c := Chrome{ID: r.chrome, Tenant: tenant, Name: "Work Mac", Key: base64.RawURLEncoding.EncodeToString(der), Version: r.version, ManifestHash: releasedManifest}
 	ctx := context.Background()
 	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.ID)}, c, store.Cond{}); err != nil {
 		t.Fatal(err)
@@ -109,7 +112,7 @@ func (r *relayRig) event(route, conn string, msg any) int {
 // Each edit changes the body before it's signed.
 func (r *relayRig) hello(t *testing.T, key stepkey.Local, nonceP, manifest string, edits ...func(map[string]any)) map[string]any {
 	t.Helper()
-	body := map[string]any{"chrome_id": r.chrome, "nonce_p": nonceP, "nonce_e": "ne-123", "version": "1.0.0", "manifest_hash": manifest}
+	body := map[string]any{"chrome_id": r.chrome, "nonce_p": nonceP, "nonce_e": "ne-123", "version": r.version, "manifest_hash": manifest}
 	for _, edit := range edits {
 		edit(body)
 	}

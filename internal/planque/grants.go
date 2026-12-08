@@ -414,6 +414,21 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if b.Driver == "" && s.HostedScreenshots && s.workerTakesPictures(r.Context()) && s.Pictures.Yes(r.Context(), tenant) {
 			b.Shots = true
 		}
+		// A look in the owner's Chrome goes only on a grant worded with the
+		// pictures sentence, which says the AI may see one: otherwise it's
+		// dropped, so no owner reads "no screenshots" beside a look.
+		if b.Driver == DriverExtension && b.Look && !b.Shots {
+			b.Look = false
+			tools = slices.DeleteFunc(tools, func(t ToolRequest) bool { return t.Tool == browseLook })
+			if len(tools) == 0 {
+				writeErr(w, http.StatusBadRequest, "browse_look in the owner's Chrome goes only where its build takes pictures and the account's AI consent covers them")
+				return
+			}
+			if raw, err = browserProfile(b, tools); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
@@ -4501,21 +4516,52 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, sr signedRequest
 		s.fail(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Disposition", `attachment; filename="planque-oversight-`+s.now().UTC().Format("2006-01-02")+`.json"`)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"format":      "planque.oversight.v1",
-		"tenant":      sr.tenant,
-		"exported_at": s.now().UTC(),
-		"how_to_verify": "Each approval.message is the exact text the phone signed: its sixth line is the SHA-256 of approval.body, " +
-			"whose digest is the SHA-256 of the RFC 8785 form of request. approval.signature is a DER ECDSA P-256 signature " +
-			"over SHA-256(message), by the key of the device approval.device_id names, which KIFF keeps: KIFF checked it " +
-			"when the approval was made, and checks it again on request (POST /v1/devices/verify). An approval made before " +
-			"kiff/planque#12 may instead carry approval.device_key (SPKI DER), the key itself.",
+	ops, opsTruncated, err := s.exportOperations(r.Context(), sr.tenant)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pics, token, until, picsTruncated, err := s.exportPictures(r.Context(), sr.tenant, sr.approval.Subject)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer := map[string]any{
+		"format":                "planque.oversight.v1",
+		"tenant":                sr.tenant,
+		"exported_at":           s.now().UTC(),
+		"how_to_verify":         howToVerify,
 		"grants":                gs,
 		"triggers":              triggers,
-		"trigger_how_to_verify": "Trigger approvals cover the exact subscription body, including connected account, definition, configuration and allowed channels. Check SHA-256(approval.body) against approval.message and verify its device signature as above; the signed route names this grant and trigger operation.",
-	})
+		"trigger_how_to_verify": triggerHowToVerify,
+		"operations":            ops,
+		"operations_truncated":  opsTruncated,
+		"pictures":              pics,
+		"pictures_truncated":    picsTruncated,
+	}
+	if token != "" {
+		answer["picture_token"], answer["picture_token_until"] = token, until
+		answer["pictures_how_to_read"] = picturesHowToRead
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="planque-oversight-`+s.now().UTC().Format("2006-01-02")+`.json"`)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, answer)
 }
+
+// picturesHowToRead says how the export's pictures are read.
+const picturesHowToRead = "Each picture is GET /v1/accounts/{tenant}/export/pictures/{step}, with picture_token in the " +
+	PictureTokenHeader + " header, until picture_token_until: {step, run, grant, taken_at, sha256, image}, the image a WebP in base64url whose SHA-256 is sha256."
+
+// howToVerify and triggerHowToVerify say how to check an exported approval
+// without planque, in the account's record and in a person's own.
+const (
+	howToVerify = "Each approval.message is the exact text the phone signed: its sixth line is the SHA-256 of approval.body, " +
+		"whose digest is the SHA-256 of the RFC 8785 form of request. approval.signature is a DER ECDSA P-256 signature " +
+		"over SHA-256(message), by the key of the device approval.device_id names, which KIFF keeps: KIFF checked it " +
+		"when the approval was made, and checks it again on request (POST /v1/devices/verify). An approval made before " +
+		"kiff/planque#12 may instead carry approval.device_key (SPKI DER), the key itself."
+	triggerHowToVerify = "Trigger approvals cover the exact subscription body, including connected account, definition, configuration and allowed channels. Check SHA-256(approval.body) against approval.message and verify its device signature as above; the signed route names this grant and trigger operation."
+)
 
 // MaxLabel bounds a name for people that a vendor gives: a name, not a text.
 const MaxLabel = 100

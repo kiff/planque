@@ -145,6 +145,11 @@ type Server struct {
 	// BrowserSessions is how many sessions one account's hosted browser
 	// runs at once (PLANQUE_BROWSER_SESSIONS, 1 to 3; 1 when unset).
 	BrowserSessions int
+	// BrowserWarm (PLANQUE_BROWSER_WARM=on) runs one hosted session at a
+	// time across accounts and hands a site's spacing from each session to
+	// the next (browser_pace.go), so the worker may run a second task, kept
+	// warm.
+	BrowserWarm bool
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.
@@ -445,6 +450,7 @@ func (s *Server) Handler() http.Handler {
 	// An acting step's image in the owner's own Chrome: the extension sends
 	// it, the owner reads it (chrome_screenshot.go; off unless switched on).
 	mux.HandleFunc("POST /v1/extension/steps/{step}/screenshot", extensionCORS(s.postChromeShot))
+	mux.HandleFunc("POST /v1/extension/steps/{step}/look", extensionCORS(s.postChromeLook))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/screenshots/{step}", s.signedSafe(s.readChromeShot))
 	// One operation's images, listed for a taf's Activity row by its proposal_id.
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/screenshots", s.signedSafe(s.listChromeShots))
@@ -521,6 +527,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/accounts/{tenant}/hands", s.accountHands)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/sessions/{session}/agents", s.sessionAgents)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/export", s.signedAs(kindSafe, capExport, s.export))
+	// A person's own part of it, for anyone who may answer a hold (export_mine.go).
+	mux.HandleFunc("GET /v1/accounts/{tenant}/export/mine", s.signedAs(kindSafe, capHoldsAnswer, s.exportMine))
+	mux.HandleFunc("GET /v1/accounts/{tenant}/export/pictures/{step}", s.exportPicture)
 	// Deleting the account (kiff/tafs#185): everything planque keeps for it.
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}", s.eraseAccount)
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/finished-grants", s.signedFor(capDelete, s.eraseFinished))
@@ -705,16 +714,18 @@ type signedRequest struct {
 // enrolled its own key before KIFF kept devices, is no longer taken
 // (kiff/planque#12).
 // What KIFF is asked a signer may do, as KIFF's own roles say: connect a
-// vendor, or, only for those who may in KIFF too, export or delete the
-// account (kiff/tafs#185, kiff/planque#46).
+// vendor; answer a hold, which every role that may approve holds, to read
+// their own part of the record; or, only for those who may in KIFF too,
+// export or delete the account (kiff/tafs#185, kiff/planque#46).
 const (
-	capConnect = "tools.connect"
-	capExport  = "account.export"
-	capDelete  = "account.delete"
+	capConnect     = "tools.connect"
+	capHoldsAnswer = "holds.answer"
+	capExport      = "account.export"
+	capDelete      = "account.delete"
 )
 
 // capWords says what a capability lets the signer do, for a refusal.
-var capWords = map[string]string{capConnect: "connect tools", capExport: "export the account", capDelete: "delete the account"}
+var capWords = map[string]string{capConnect: "connect tools", capHoldsAnswer: "answer holds", capExport: "export the account", capDelete: "delete the account"}
 
 // The kinds of a signed route (kiff/tafs#494), decided here, never by the
 // caller: safe takes authority away or reads, so the device key alone

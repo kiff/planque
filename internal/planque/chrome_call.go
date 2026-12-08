@@ -305,6 +305,8 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		s.dropTree(ctx, g)
 		state, res := s.browseHand(ctx, g, sess, a, page, latest, p.Op)
 		return state, fenceResult(res, tag)
+	case browseLook:
+		return s.chromeLook(ctx, g, sess, page, a.Ref)
 	case browseAct:
 		s.dropTree(ctx, g)
 		state, res := s.browseAct(ctx, g, p, sess, a, page)

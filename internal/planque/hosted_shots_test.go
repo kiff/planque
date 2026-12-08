@@ -88,6 +88,20 @@ func TestAHostedStepsCoveredPictureIsKeptAndReadMarkedHosted(t *testing.T) {
 		t.Fatalf("read without the owner's device: %d", st)
 	}
 
+	// The account's export lists them, marked hosted, and its token reads
+	// each, as the owner's own read gives it.
+	st, out = e.do("GET", "/v1/accounts/"+tenant+"/export", nil, e.phone, "")
+	pics, _ := out["pictures"].([]any)
+	token, _ := out["picture_token"].(string)
+	if st != 200 || len(pics) != 2 || token == "" || pics[0].(map[string]any)["hosted"] != true {
+		t.Fatalf("export: %d %v", st, out)
+	}
+	st, out = (&chromeRig{browserEnv: e}).picture(tenant, op+".1", token)
+	img, _ = base64.RawURLEncoding.DecodeString(out["image"].(string))
+	if st != 200 || string(img) != string(e.b.Picture) || out["hosted"] != true || out["type"] != "image/jpeg" {
+		t.Fatalf("export's picture: %d %v", st, out)
+	}
+
 	// planque's switch off: none is read, nor kept.
 	e.s.HostedScreenshots = false
 	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/chromes/screenshots/"+op+".2", nil, e.phone, ""); st != 404 {

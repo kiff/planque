@@ -72,6 +72,9 @@ var errBrowserBusy = errors.New("this account's browser is busy with another cal
 type browserLease struct {
 	PK, SK string
 	Ver    int64
+	// Global is the warm browser's lease, held with the account's while the
+	// warm browser is on (browser_pace.go).
+	Global *globalLease `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
@@ -108,7 +111,18 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, until time
 		} else if err != nil {
 			return nil, 0, err
 		}
-		return &browserLease{PK: pk, SK: sk, Ver: next.Ver}, 0, nil
+		l := &browserLease{PK: pk, SK: sk, Ver: next.Ver}
+		if s.BrowserWarm {
+			// One hosted session at a time across accounts, as the warm
+			// browser keeps a site's spacing (browser_pace.go).
+			gl, left, err := s.takeGlobalLease(ctx, until)
+			if err != nil {
+				s.dropBrowserLease(context.WithoutCancel(ctx), l)
+				return nil, left, err
+			}
+			l.Global = gl
+		}
+		return l, 0, nil
 	}
 	return nil, max(soonest, time.Second), errBrowserBusy
 }
@@ -118,6 +132,7 @@ func (s *Server) dropBrowserLease(ctx context.Context, l *browserLease) {
 	if l == nil {
 		return
 	}
+	s.dropGlobalLease(ctx, l.Global)
 	ver := l.Ver
 	_ = s.KV.Put(ctx, store.Item{PK: l.PK, SK: l.SK, Doc: []byte("{}"), Ver: l.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver})
 }

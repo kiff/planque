@@ -277,28 +277,42 @@ func (s *Server) readChromeShot(w http.ResponseWriter, r *http.Request, sr signe
 		writeErr(w, http.StatusNotFound, "screenshots aren't kept here")
 		return
 	}
-	step := r.PathValue("step")
-	var shot chromeShot
-	if _, err := getDoc(r.Context(), s.KV, tenantPK(sr.tenant), skChromeShot(step), &shot); err != nil || s.now().Sub(shot.At) > chromeShotKept {
-		if err != nil && !errors.Is(err, errNotFound) {
-			s.fail(w, r, err)
-			return
-		}
-		writeErr(w, http.StatusNotFound, "no image for that step")
-		return
-	}
-	if ok, err := s.shotReadable(r.Context(), sr.tenant, shot); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if !ok {
-		writeErr(w, http.StatusNotFound, "no image for that step")
-		return
-	}
-	img, err := s.Sealer.Open(r.Context(), shot.Sealed, chromeShotBinding(sr.tenant, step))
+	shot, img, found, err := s.openShot(r.Context(), sr.tenant, r.PathValue("step"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "no image for that step")
+		return
+	}
+	writeShot(w, shot, img)
+}
+
+// openShot is step's kept image on tenant's account, opened: not found when
+// there's none, it's past its 30 days, or its Chrome or connection is gone.
+func (s *Server) openShot(ctx context.Context, tenant, step string) (chromeShot, []byte, bool, error) {
+	var shot chromeShot
+	if _, err := getDoc(ctx, s.KV, tenantPK(tenant), skChromeShot(step), &shot); err != nil || s.now().Sub(shot.At) > chromeShotKept {
+		if err != nil && !errors.Is(err, errNotFound) {
+			return shot, nil, false, err
+		}
+		return shot, nil, false, nil
+	}
+	if ok, err := s.shotReadable(ctx, tenant, shot); err != nil || !ok {
+		return shot, nil, false, err
+	}
+	img, err := s.Sealer.Open(ctx, shot.Sealed, chromeShotBinding(tenant, step))
+	if err != nil {
+		return shot, nil, false, err
+	}
+	return shot, img, true, nil
+}
+
+// writeShot answers one opened image: {step, run, grant, taken_at, sha256,
+// image}, the WebP bytes in base64url; a hosted browser's picture adds
+// {hosted: true, type}, its bytes a JPEG.
+func writeShot(w http.ResponseWriter, shot chromeShot, img []byte) {
 	out := map[string]any{"step": shot.Step, "run": shot.Run, "grant": shot.Grant,
 		"taken_at": shot.At.Format(time.RFC3339), "sha256": shot.SHA256, "image": base64.RawURLEncoding.EncodeToString(img)}
 	if shot.Hosted {

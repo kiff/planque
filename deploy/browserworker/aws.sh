@@ -89,11 +89,14 @@ MEM=${BROWSER_MEMORY:-2048}
 MAX=${BROWSER_MAX_SESSIONS:-1}
 [[ "$MAX" == 1 ]] || { echo "BROWSER_MAX_SESSIONS is 1: the worker serves one session in its life, so one at a time" >&2; exit 2; }
 TASKS=${BROWSER_TASKS:-1}
-# The worker keeps each site's spacing and robots.txt in memory (one task's
-# own), so the agent page's "one page at a time on a site" holds only with
-# one task: more is refused until the spacing moves to a shared store.
-[[ "$TASKS" == 0 || "$TASKS" == 1 ]] || { echo "BROWSER_TASKS is 0 or 1: the spacing between pages on a site is kept per task, so a second task would open pages on a site at once" >&2; exit 2; }
-[[ "$TASKS" =~ ^[1-9][0-9]*$ ]] || { echo "BROWSER_TASKS is a count of at least 1" >&2; exit 2; }
+# The worker keeps each site's spacing and robots.txt in a task's memory, so
+# the agent page's "one page at a time on a site, and its crawl-delay" holds
+# across tasks only through planque: with its warm browser on
+# (PLANQUE_BROWSER_WARM=on), one hosted session runs at a time across
+# accounts and hands its spacing to the next, whichever task serves it. So a
+# second task, kept warm, is taken only when planque has it on (checked
+# below, by that one setting's name); more than two never.
+[[ "$TASKS" == 0 || "$TASKS" == 1 || "$TASKS" == 2 ]] || { echo "BROWSER_TASKS is 0, 1 or 2: a site's spacing is handed from one session to the next through planque, one session at a time, so more tasks would only wait" >&2; exit 2; }
 W=$NAME-browser
 FN=$NAME
 LAMBDA_ROLE=$NAME-lambda
@@ -109,6 +112,12 @@ case "$MODE" in
     [[ "${BROWSER_WORKER_APPLY:-}" == 1 ]] || { echo "$MODE changes AWS: set BROWSER_WORKER_APPLY=1 once the owner has said go" >&2; exit 2; } ;;
   *) echo "usage: $0 [plan|up|down]" >&2; exit 2 ;;
 esac
+
+if [[ "$TASKS" == 2 ]]; then
+  WARM=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" \
+    --query 'Environment.Variables.PLANQUE_BROWSER_WARM' --output text 2>/dev/null || true)
+  [[ "$WARM" == on ]] || { echo "BROWSER_TASKS=2 needs planque's warm browser on (PLANQUE_BROWSER_WARM=on, read: ${WARM:-none}): without it a second task would open pages on a site before its spacing has passed" >&2; exit 2; }
+fi
 
 ACCOUNT=$(aws sts get-caller-identity --query Account)
 BASE=${CIDR%/*}; BASE=${BASE%.*.*}
@@ -383,7 +392,13 @@ AGENT_ORIGIN="" AGENT_ARN=""
 agent() {
   local now; now=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json 2>/dev/null || echo '{}')
   AGENT_ORIGIN=${PLANQUE_AGENT_ORIGIN:-$(printf %s "$now" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("Environment") or {}).get("Variables",{}).get("PLANQUE_AGENT_ORIGIN",""))')}
-  if [[ -z "$AGENT_ORIGIN" ]]; then have "no agent identity (PLANQUE_AGENT_ORIGIN unset): requests go unsigned"; return 0; fi
+  if [[ -z "$AGENT_ORIGIN" ]]; then
+    # Without the agent, the worker reads no robots.txt and keeps no pace:
+    # planque would count every host a session opened as lost, so a second
+    # task would only wait.
+    [[ "$TASKS" != 2 ]] || { echo "BROWSER_TASKS=2 needs the agent's identity (PLANQUE_AGENT_ORIGIN): without it the worker keeps no site's spacing to hand on" >&2; exit 2; }
+    have "no agent identity (PLANQUE_AGENT_ORIGIN unset): requests go unsigned"; return 0
+  fi
   [[ "$AGENT_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || { echo "PLANQUE_AGENT_ORIGIN is an https origin, such as https://agent.example" >&2; exit 2; }
   AGENT_ARN=$(aws secretsmanager describe-secret --secret-id "$NAME/agent-keys" --query ARN 2>/dev/null || true)
   if [[ -n "$AGENT_ARN" && "$AGENT_ARN" != None ]]; then have "the agent's key, in Secrets Manager ($NAME/agent-keys)"
