@@ -6,6 +6,7 @@
 # for a run by hand, the merge base with BASE_REF. It builds when the change touches a path the worker is
 # built from (tools/parts.sh worker: its packages, go.mod, go.sum, deploy/browserworker/), this script, or
 # the workflow that runs it. It fails closed: no base, a base it can't read, or a diff that fails, builds.
+# REMOTE names where the target is fetched from (origin; the tests fetch a ref of this repository, ".").
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,9 +20,9 @@ push)
 	if [[ -z "$base" || "$base" =~ ^0+$ ]]; then build "no previous commit for this push"; fi
 	;;
 pull_request | workflow_dispatch)
-	ref=${BASE_REF:-main}
-	git fetch --quiet --no-tags origin "$ref" 2>/dev/null || build "origin/$ref couldn't be fetched"
-	base=$(git merge-base HEAD FETCH_HEAD 2>/dev/null) || build "no merge base with origin/$ref"
+	ref=${BASE_REF:-main} remote=${REMOTE:-origin}
+	git fetch --quiet --no-tags "$remote" "$ref" 2>/dev/null || build "$remote/$ref couldn't be fetched"
+	base=$(git merge-base HEAD FETCH_HEAD 2>/dev/null) || build "no merge base with $remote/$ref"
 	;;
 *) build "event ${EVENT:-none}: no base to compare" ;;
 esac

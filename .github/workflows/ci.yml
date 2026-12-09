@@ -13,6 +13,11 @@ on:
         type: choice
         options: [main]
         default: main
+  # Weekly, on main: the worker's image is built and its seeds check run again, since apt's packages
+  # (Chromium among them) move without a change here. It never deploys: the deploy job runs only on a
+  # push to main.
+  schedule:
+    - cron: '17 3 * * 1'
 permissions:
   contents: read
 jobs:
