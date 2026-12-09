@@ -41,11 +41,30 @@ func vendorToolOf(t GrantedTool) string {
 	return t.Tool
 }
 
+// browserApp is the app a browser grant's tools belong to, as KIFF's class
+// table for them names it (classes/browser.json): what lets KIFF read a
+// browse_act's steps for its class. Only a browser grant is it.
+const browserApp = "browser"
+
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):
-// Qonto's or Stripe's own server, or one of their entries, by its name; a
-// managed app by its toolkit; a reviewed catalog entry by its vendor. A
-// lowercase slug, or "" when planque can't name the app.
+// a browser grant's is browserApp; Qonto's or Stripe's own server, or one of
+// their entries, by its name; a managed app by its toolkit; a reviewed catalog
+// entry by its vendor. A lowercase slug, or "" when planque can't name the
+// app. No grant but a browser grant is ever browserApp, whatever its server or
+// entry is called.
 func (s *Server) appSlug(g *Grant) string {
+	if g.Request.Kind == KindBrowser {
+		return browserApp
+	}
+	slug := s.vendorSlug(g)
+	if slug == browserApp {
+		return ""
+	}
+	return slug
+}
+
+// vendorSlug is a grant's app by its vendor, its toolkit or its entry.
+func (s *Server) vendorSlug(g *Grant) string {
 	name := grantVendor(g, entryOf(g))
 	if name == "" && g.Request.Connector != nil {
 		name = g.Request.Connector.Toolkit

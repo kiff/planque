@@ -11,7 +11,8 @@ import (
 // KIFF classes each call by the tool's app and its own name (K4), so a tool's
 // registration names its app as a lowercase slug, the one KIFF's class tables
 // use: Qonto's and Stripe's own servers by their name, a managed app by its
-// toolkit. A name planque can't make a slug of is left out, never guessed.
+// toolkit, a browser grant as browser and nothing else as browser. A name
+// planque can't make a slug of is left out, never guessed.
 func TestEachRegistrationNamesItsAppAsKIFFsTablesDo(t *testing.T) {
 	e := newEnv(t)
 	cases := []struct {
@@ -24,6 +25,12 @@ func TestEachRegistrationNamesItsAppAsKIFFsTablesDo(t *testing.T) {
 		{"Qonto's entry", &Grant{Request: Request{CatalogEntry: QontoEntry, Server: qontoServer}}, "qonto"},
 		{"a managed app", &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "GMAIL"}}}, "gmail"},
 		{"another server", &Grant{Request: Request{Server: "https://mcp.vendor.example/mcp"}}, ""},
+		{"the hosted browser", &Grant{Request: Request{Kind: KindBrowser, Browser: &BrowserRequest{Sites: []string{"shop.example"}}}}, browserApp},
+		{"the owner's Chrome", &Grant{Request: Request{Kind: KindBrowser, Browser: &BrowserRequest{Sites: []string{"shop.example"}, Driver: DriverExtension}}}, browserApp},
+		// No other grant is the browser app, whatever it's called: KIFF reads a
+		// browse_act's steps for its class only under it.
+		{"a managed app called browser", &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "BROWSER"}}}, ""},
+		{"a managed app called Browser", &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "Browser"}}}, ""},
 	}
 	for _, c := range cases {
 		if got := e.s.appSlug(c.g); got != c.want {
