@@ -5,6 +5,7 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
+#   deploy/aws.sh hand-key  make the hand-note key (once); prints its public half
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
 #   deploy/aws.sh rollback [version] [--with-config]
@@ -80,6 +81,19 @@
 # (PLANQUE_CATALOG_FILE). Each key entry pins its description's SHA-256; the
 # descriptions it names live in deploy/specs.
 #
+# deploy/aws.sh hand-key makes planque's hand-note key, once, on the owner's
+# word: an asymmetric KMS key (alias/$PLANQUE_NAME-hand-notes, ECC P-256,
+# sign and verify only) apart from the Chrome step key, whose policy lets
+# the account's administrators administer it but never sign, and planque's
+# role alone sign with it and read its public half. It prints that public
+# half, SPKI DER base64url, for kiff/agents' PLANQUE_HAND_KEYS: read back
+# there before planque sends a note. Run after up (the role must exist).
+# PLANQUE_HANDS_URL (tafs cloud's https URL for the notes) then turns the
+# notes on: the role may sign with the hand key, and the function gets
+# PLANQUE_HAND_KEY and PLANQUE_HANDS_URL. PLANQUE_HANDS_URL=off drops both
+# settings and the role's statement, and keeps the key; unset, a rerun keeps
+# what the function has.
+#
 # PLANQUE_CHROME_RELAY=on sets up the relay to the owner's own Chrome: an
 # asymmetric KMS key that signs each step (alias/$PLANQUE_NAME-chrome-steps,
 # ECC P-256, sign and verify only; planque's role may sign with it and read
@@ -154,6 +168,9 @@ ACCOUNT=$(aws sts get-caller-identity --query Account)
 TABLE=$NAME
 ALIAS=alias/$NAME
 STEP_ALIAS=alias/$NAME-chrome-steps
+HAND_ALIAS=alias/$NAME-hand-notes
+HANDS=${PLANQUE_HANDS_URL:-}
+[[ -z "$HANDS" || "$HANDS" == off || "$HANDS" =~ ^https://[^[:space:]]+$ ]] || { echo "PLANQUE_HANDS_URL is tafs cloud's https URL, or off" >&2; exit 2; }
 WSAPI=$NAME-chrome
 WS_STAGE=v1
 RELAY=${PLANQUE_CHROME_RELAY:-}
@@ -229,6 +246,12 @@ role() {
     stmts="$stmts,{\"Effect\":\"Allow\",\"Action\":[\"secretsmanager:GetSecretValue\"],\"Resource\":\"arn:aws:secretsmanager:$REGION:$ACCOUNT:secret:planque/apps/*\"}"
     # The Chrome relay: sign steps with its own key, and post to or drop the
     # WebSocket API's connections, nothing else on either.
+    # Hand notes: sign with the hand key alone (hand-key made it, with its own policy).
+    if [[ "${HAND:-}" == on ]]; then
+      local hand_key; hand_key=$(aws kms describe-key --key-id "$HAND_ALIAS" --query KeyMetadata.Arn) ||
+        { echo "PLANQUE_HANDS_URL needs the hand key: run deploy/aws.sh hand-key first, and read its public half back" >&2; return 1; }
+      stmts="$stmts,{\"Effect\":\"Allow\",\"Action\":[\"kms:Sign\",\"kms:GetPublicKey\"],\"Resource\":\"$hand_key\"}"
+    fi
     if [[ "${RELAY:-}" == on ]]; then
       local step_key api; step_key=$(aws kms describe-key --key-id "$STEP_ALIAS" --query KeyMetadata.Arn); api=$(wsapi_id)
       stmts="$stmts,{\"Effect\":\"Allow\",\"Action\":[\"kms:Sign\",\"kms:GetPublicKey\"],\"Resource\":\"$step_key\"}"
@@ -383,6 +406,58 @@ stepkeypolicy() {
   local admin='"kms:DescribeKey","kms:GetKeyPolicy","kms:PutKeyPolicy","kms:ListKeyPolicies","kms:EnableKey","kms:DisableKey","kms:ListAliases","kms:CreateAlias","kms:UpdateAlias","kms:DeleteAlias","kms:UpdateKeyDescription","kms:ListGrants","kms:RevokeGrant","kms:RetireGrant","kms:ListResourceTags","kms:TagResource","kms:UntagResource","kms:ScheduleKeyDeletion","kms:CancelKeyDeletion"'
   local policy="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AdministerNeverSign\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::$ACCOUNT:root\"},\"Action\":[$admin],\"Resource\":\"*\"},{\"Sid\":\"PlanqueSignsSteps\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"$role_arn\"},\"Action\":[\"kms:Sign\",\"kms:GetPublicKey\"],\"Resource\":\"*\"}]}"
   aws kms put-key-policy --key-id "$id" --policy-name default --policy "$policy"
+}
+
+# hand_setting is what PLANQUE_HANDS_URL means for this run: "on" for an
+# https URL, "off" for off; unset, "on" when the function's settings have
+# one, else nothing. A function confirmed missing has none; any other failure
+# to read it stops the run, as relay_setting.
+hand_setting() {
+  if [[ -n "$FAKE" ]]; then return; fi
+  if [[ "$HANDS" == off ]]; then echo off; return; fi
+  if [[ -n "$HANDS" ]]; then echo on; return; fi
+  local url errs; errs=$(mktemp)
+  if ! url=$(aws lambda get-function-configuration --function-name "$FN" \
+    --query Environment.Variables.PLANQUE_HANDS_URL --output text 2>"$errs"); then
+    if grep -q ResourceNotFoundException "$errs"; then rm -f "$errs"; return; fi
+    rm -f "$errs"
+    echo "whether the function sends hand notes couldn't be read; nothing was changed" >&2
+    return 1
+  fi
+  rm -f "$errs"
+  if [[ "$url" == https://* ]]; then echo "the function sends hand notes: kept" >&2; echo on; fi
+}
+
+# handkey makes the hand-note key: ECC P-256, sign and verify only, never the
+# step key. Its policy (handkeypolicy): the account's administrators
+# administer it but can't sign; planque's role signs and reads its public
+# half, nothing else.
+handkey() {
+  if ! aws kms describe-key --key-id "$HAND_ALIAS" --query KeyMetadata.KeyId >/dev/null 2>&1; then
+    local id; id=$(aws kms create-key --description "planque hand-over notes signing" --key-spec ECC_NIST_P256 \
+      --key-usage SIGN_VERIFY --query KeyMetadata.KeyId)
+    aws kms create-alias --alias-name "$HAND_ALIAS" --target-key-id "$id"
+  fi
+}
+
+handkeypolicy() {
+  local id role_arn
+  id=$(aws kms describe-key --key-id "$HAND_ALIAS" --query KeyMetadata.KeyId)
+  role_arn=$(aws iam get-role --role-name "$ROLE" --query Role.Arn)
+  local admin='"kms:DescribeKey","kms:GetKeyPolicy","kms:PutKeyPolicy","kms:ListKeyPolicies","kms:EnableKey","kms:DisableKey","kms:ListAliases","kms:CreateAlias","kms:UpdateAlias","kms:DeleteAlias","kms:UpdateKeyDescription","kms:ListGrants","kms:RevokeGrant","kms:RetireGrant","kms:ListResourceTags","kms:TagResource","kms:UntagResource","kms:ScheduleKeyDeletion","kms:CancelKeyDeletion"'
+  local policy="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AdministerNeverSign\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::$ACCOUNT:root\"},\"Action\":[$admin],\"Resource\":\"*\"},{\"Sid\":\"PlanqueSignsHandNotes\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"$role_arn\"},\"Action\":[\"kms:Sign\",\"kms:GetPublicKey\"],\"Resource\":\"*\"}]}"
+  aws kms put-key-policy --key-id "$id" --policy-name default --policy "$policy"
+}
+
+# hand_key makes the hand-note key and its policy, and prints its public
+# half as kiff/agents pins it: SPKI DER, base64url without padding.
+hand_key() {
+  if [[ -n "$FAKE" ]]; then echo "the hand key is for planque itself, not a fake" >&2; exit 2; fi
+  aws iam get-role --role-name "$ROLE" --query Role.RoleName >/dev/null || { echo "run deploy/aws.sh up first: the key's policy names planque's role" >&2; exit 1; }
+  handkey
+  handkeypolicy
+  aws kms get-public-key --key-id "$HAND_ALIAS" --query PublicKey | tr '+/' '-_' | tr -d '=\n'
+  echo
 }
 
 # wsapi_id is the relay's WebSocket API's id, empty when there's none.
@@ -699,11 +774,13 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
     # setting the code reads is named here.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"PLANQUE_BASE_URL": os.environ.get("PLANQUE_PUBLIC_URL") or sys.argv[1], "PLANQUE_TABLE": sys.argv[2], "PLANQUE_KMS_KEY": sys.argv[3], "PLANQUE_SERVER_APPS_FILE": "/var/task/server-apps.json", "PLANQUE_CATALOG_FILE": "/var/task/catalog.json", "PLANQUE_APPS_FILE": "/var/task/apps.json", "PLANQUE_CHROME_BUILDS_FILE": "/var/task/chrome-builds.txt", "PLANQUE_APP_SECRET_PREFIX": "planque/apps/"}
-for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_K4","PLANQUE_KIFF_DEFAULT_DENY","PLANQUE_EVAL_CONNECTOR_URL","PLANQUE_EVAL_CONNECTOR_TENANTS","PLANQUE_EVAL_CONNECTOR_SECRET","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_PRODUCT","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH","PLANQUE_BROWSER_WARM","PLANQUE_HOSTED_SCREENSHOTS"):
+for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_RETURN","PLANQUE_COMPOSIO_SECRET","PLANQUE_DOOR_URL","PLANQUE_DOOR_SECRET","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_KIFF_EVENT_SECRET","PLANQUE_PICTURES_URL","PLANQUE_PICTURES_KEY","PLANQUE_SECRET","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_SIGNIN_READER_SHA256","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_K4","PLANQUE_KIFF_DEFAULT_DENY","PLANQUE_EVAL_CONNECTOR_URL","PLANQUE_EVAL_CONNECTOR_TENANTS","PLANQUE_EVAL_CONNECTOR_SECRET","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_PRODUCT","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH","PLANQUE_BROWSER_WARM","PLANQUE_HOSTED_SCREENSHOTS","PLANQUE_HAND_KEY","PLANQUE_HANDS_URL"):
     if os.environ.get(k): v[k]=os.environ[k]
 now=json.load(sys.stdin) or {}
-for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PIN","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_K4","PLANQUE_KIFF_DEFAULT_DENY","PLANQUE_EVAL_CONNECTOR_URL","PLANQUE_EVAL_CONNECTOR_TENANTS","PLANQUE_EVAL_CONNECTOR_SECRET","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_PRODUCT","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH","PLANQUE_BROWSER_WARM","PLANQUE_HOSTED_SCREENSHOTS"):
+for k in ("PLANQUE_BROWSER_URL","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PIN","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_FULL_SCOPES","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_K4","PLANQUE_KIFF_DEFAULT_DENY","PLANQUE_EVAL_CONNECTOR_URL","PLANQUE_EVAL_CONNECTOR_TENANTS","PLANQUE_EVAL_CONNECTOR_SECRET","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_PRODUCT","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_QONTO_ALL_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_WATCH","PLANQUE_BROWSER_WARM","PLANQUE_HOSTED_SCREENSHOTS","PLANQUE_HAND_KEY","PLANQUE_HANDS_URL"):
     if now.get(k) and not v.get(k): v[k]=now[k]
+if os.environ.get("PLANQUE_HANDS_URL") == "off":
+    v.pop("PLANQUE_HAND_KEY", None); v.pop("PLANQUE_HANDS_URL", None)
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
     v.pop("PLANQUE_CHROME_STEP_KEY", None); v.pop("PLANQUE_CHROME_WS_ENDPOINT", None)
 for k in ("PLANQUE_DIGEST","PLANQUE_WINDOW_REQUIRED","PLANQUE_COMPUTER_WINDOW_REQUIRED","PLANQUE_LIVE_GSI","PLANQUE_LIVE_LIST"):
@@ -825,6 +902,7 @@ check_secrets() {
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
   RELAY=$(relay_setting) || exit 1
+  HAND=$(hand_setting) || exit 1
   if [[ -z "$FAKE" || "$FAKE" == shop || "$FAKE" == vendor ]]; then kept_settings; fi
   if [[ -z "$FAKE" ]]; then check_secrets; fi
   if [[ -z "$FAKE" ]]; then table; kmskey; fi
@@ -864,6 +942,7 @@ up() {
   local url; url=$(lambda_q get-function-url-config --function-name "$FN" --query FunctionUrl)
   url=${url%/}
   local ws=""
+  if [[ "$HAND" == on ]]; then export PLANQUE_HAND_KEY="$HAND_ALIAS"; fi
   if [[ "$RELAY" == on ]]; then
     wsapi_wire
     ws="$(wsapi_id).execute-api.$REGION.amazonaws.com/$WS_STAGE"
@@ -903,6 +982,11 @@ down() {
   if [[ -z "$FAKE" ]]; then
     local api; api=$(wsapi_id 2>/dev/null || true)
     if [[ -n "$api" ]]; then aws apigatewayv2 delete-api --api-id "$api"; fi
+    local hand; hand=$(aws kms describe-key --key-id "$HAND_ALIAS" --query KeyMetadata.KeyId 2>/dev/null || true)
+    if [[ -n "$hand" ]]; then
+      aws kms delete-alias --alias-name "$HAND_ALIAS"
+      aws kms schedule-key-deletion --key-id "$hand" --pending-window-in-days 7 --query KeyState >/dev/null
+    fi
     local step; step=$(aws kms describe-key --key-id "$STEP_ALIAS" --query KeyMetadata.KeyId 2>/dev/null || true)
     if [[ -n "$step" ]]; then
       aws kms delete-alias --alias-name "$STEP_ALIAS"
@@ -921,5 +1005,6 @@ case "${1:-}" in
   up) up ;;
   down) down ;;
   rollback) shift; rollback "$@" ;;
-  *) echo "usage: $0 up|down|rollback [version] [--with-config]" >&2; exit 2 ;;
+  hand-key) hand_key ;;
+  *) echo "usage: $0 up|down|hand-key|rollback [version] [--with-config]" >&2; exit 2 ;;
 esac

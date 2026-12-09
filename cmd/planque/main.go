@@ -400,6 +400,16 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 			Target: "TrentService", JSONType: "application/x-amz-json-1.1", Creds: creds, RetryDropped: true}}
 		chromePoster = wsapi.API{Endpoint: strings.TrimRight(wsEndpoint, "/"), Region: region, Creds: creds}
 	}
+	// Hand-over notes (hand_note.go): planque's hand-note key in KMS, never the
+	// step key, and tafs cloud's https URL for them. Both or neither; with
+	// neither, no note is sent.
+	handNotes, err := handNotesFrom(os.Getenv("PLANQUE_HAND_KEY"), os.Getenv("PLANQUE_HANDS_URL"), stepKey, func(key string) stepkey.Signer {
+		return stepkey.KMS{KeyID: key, Client: &awsapi.Client{Service: "kms", Region: region,
+			Target: "TrentService", JSONType: "application/x-amz-json-1.1", Creds: creds, RetryDropped: true}}
+	})
+	if err != nil {
+		return nil, err
+	}
 	// Which accounts planque's hosted browser is offered to: every one, a
 	// few, or none (the default), whatever worker is configured.
 	// A refused list pays nowhere and stops nothing else (PaySitesOrNone).
@@ -573,6 +583,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		SealedFill:   os.Getenv("PLANQUE_SEALED_FILL") == "on",
 		ChromeSigner: chromeSigner,
 		ChromePoster: chromePoster,
+		HandNotes:    handNotes,
 		// The wake's VAPID contact: planque's own public address. Its key is planque's own (chrome_vapid.go).
 		VAPIDSubject:  base,
 		DoorSink:      doorSink,
@@ -633,6 +644,27 @@ func browserSessionsFrom(v string) (int, error) {
 // now that KIFF's Coach names its tools for the person's own step (kiff/agents
 // browse_hand words, tafs a-browser-taf@3). Only "off" turns it off, so a
 // typo never turns it off by accident and the env can still stop it at once.
+// handNotesFrom is planque's hand notes from PLANQUE_HAND_KEY and
+// PLANQUE_HANDS_URL: both or neither, the key never the Chrome step key, the
+// URL https. Neither is nil: no note is sent.
+func handNotesFrom(key, rawURL, stepKey string, signer func(string) stepkey.Signer) (*planque.HandNotes, error) {
+	key = strings.TrimSpace(key)
+	url, err := planque.HandNotesURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if key == "" && url == "" {
+		return nil, nil
+	}
+	if key == "" || url == "" {
+		return nil, errors.New("PLANQUE_HAND_KEY and PLANQUE_HANDS_URL go together: the hand-note key and tafs cloud's https URL, or neither")
+	}
+	if key == strings.TrimSpace(stepKey) {
+		return nil, errors.New("PLANQUE_HAND_KEY is the hand-note key, never the Chrome step key")
+	}
+	return &planque.HandNotes{URL: url, Signer: signer(key)}, nil
+}
+
 func chromeHandOn(v string) bool {
 	return strings.TrimSpace(v) != "off"
 }
