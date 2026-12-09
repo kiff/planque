@@ -138,10 +138,27 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 		ReadOnly  bool       `json:"read_only"`
 		Arguments []argument `json:"arguments"`
 	}
-	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(snap.Operations)}
-	found := snap.Operations
+	// An operation the money floor holds on the API's server whatever it's
+	// fixed to is never listed, as a grant's listing never lists it
+	// (servedFor): a request that named it would be refused, so Coach never
+	// sees its name. The server is the one a request is judged on (readAPI):
+	// the base asked for, else the description's first. With neither (an API
+	// at each account's own address), no server has a row yet, so each is
+	// judged as on a server with none.
+	base := strings.TrimSpace(a.Base)
+	if base == "" && len(snap.Servers) > 0 {
+		base = snap.Servers[0]
+	}
+	all := slices.DeleteFunc(slices.Clone(snap.Operations), func(o openapi.Operation) bool {
+		return s.listedHeld(tenant, base, o.Name)
+	})
+	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}
+	if held := len(snap.Operations) - len(all); held > 0 {
+		answer["held"] = strconv.Itoa(held) + " operations planque holds on this server aren't listed: a request can't name them"
+	}
+	found := all
 	if q := strings.TrimSpace(req.Q); q != "" {
-		found = matching(snap.Operations, q)
+		found = matching(all, q)
 		answer["matched"] = len(found)
 		if len(found) > maxFound {
 			found = found[:maxFound]
