@@ -163,6 +163,13 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"press":"f1","key":"Enter","label":"Search","submits":true,"form":{"method":"get","action":"https://shop.example/search"}}`,
 		`{"scroll":"down"}`,
 		`{"back":true}`,
+		// A select, a check and back may say they submit nothing, so KIFF
+		// reads the call as one that sends nothing.
+		`{"select":"s1","option":"Large","label":"Size","submits":false}`,
+		`{"check":"f2","label":"I agree","submits":false}`,
+		`{"back":true,"submits":false}`,
+		`{"click":"c1","label":"Next page","submits":false}`,
+		`{"press":"f1","key":"ArrowDown","label":"City","submits":false}`,
 	} {
 		if n := count(ok); n != 1 {
 			t.Errorf("%s matches %d kinds", ok, n)
@@ -195,6 +202,12 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		// a form with no action, and one with a key of its own
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post"}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","target":"_blank"}}`,
+		// a select, a check and back submit nothing: only false
+		`{"select":"s1","option":"Large","label":"Size","submits":true}`,
+		`{"check":"f2","label":"I agree","submits":true}`,
+		`{"back":true,"submits":true}`,
+		// a scroll says nothing of submitting
+		`{"scroll":"down","submits":false}`,
 		// a form that isn't an object
 		`{"click":"c1","label":"Go","submits":true,"form":"post https://shop.example/"}`,
 	} {

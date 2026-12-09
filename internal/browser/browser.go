@@ -340,6 +340,10 @@ func (s Step) Check() error {
 		return errors.New("sealed is a handle from a read's page.sealed: sec_…:password or sec_…:username")
 	case len(s.Value) > 4096:
 		return errors.New("a value is at most 4,096 characters")
+	case s.Submits && (s.Select != "" || s.Tick != "" || s.Back || s.Scroll != ""):
+		// A select, a check, back and a scroll send nothing: a step that says
+		// they submit runs nothing, in either browser.
+		return errors.New("a select, a check, back and a scroll submit nothing: say submits: false, or leave it out")
 	}
 	return nil
 }
