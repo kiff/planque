@@ -1675,11 +1675,12 @@ func statusIn(w words.Approval, g *Grant) string {
 	return g.Status
 }
 
-// getGrant shows a grant to an agent of its account, so the setup agent
-// can follow it.
+// getGrant shows a grant to its account: to a person's session or an
+// account key, and to a key bound to an agent only by mayRead.
 func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -1690,6 +1691,10 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !mayRead(me, g) {
+		writeErr(w, http.StatusForbidden, "only the agent that asked for this grant, the taf it's for, or the account's Setup may read it")
 		return
 	}
 	_, _ = s.expire(r.Context(), g)
@@ -4421,8 +4426,26 @@ func seesChromeIDs(me kiff.Me) bool {
 	return !me.APIKey && me.AgentID == ""
 }
 
-// accountConnections is how the account's tafs reach their vendors, for any
-// of the account's keys or sessions, as its catalog is: each grant that holds
+// mayRead says whether me reads g's view: a person's session or an account
+// key, and a key bound to an agent only when it may act on g (mayAct) or g is
+// its own taf's.
+func mayRead(me kiff.Me, g *Grant) bool {
+	return me.AgentID == "" || mayAct(me, g) || me.AgentID == g.Request.Agent
+}
+
+// listsFor says whether the connections list shows g to me: every one to a
+// person's session, an account key or the account's Setup; to a key bound to
+// another agent, only that agent's own.
+func listsFor(me kiff.Me, g *Grant) bool {
+	if me.AgentID == "" || slices.Contains(me.Roles, "setup_reader") {
+		return true
+	}
+	return g.Request.Agent == me.AgentID || g.Request.AskedBy == me.AgentID
+}
+
+// accountConnections is how the account's tafs reach their vendors, for a
+// person's session, an account key or the account's Setup, and for a key
+// bound to an agent its own only (listsFor): each grant that holds
 // a sign-in, with its taf agent, vendor, kind, what asks for the same again
 // and its mode, with no approval, text or tool, and its grant id only for
 // whoever manages billing (seesGrantIDs); and, while the owner's own Chrome
@@ -4453,7 +4476,7 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		}
 		g.ver = it.Ver
 		_, _ = s.expire(r.Context(), &g)
-		if !holdsSignIn(&g) {
+		if !holdsSignIn(&g) || !listsFor(me, &g) {
 			continue
 		}
 		listed = append(listed, &g)
