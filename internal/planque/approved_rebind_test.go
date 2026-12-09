@@ -120,3 +120,66 @@ func TestAnApprovedCallThatCantBeFoundAgainRunsNothing(t *testing.T) {
 		}
 	})
 }
+
+// busyPage is a page at the owner's Chrome's limits: 200 fields, 200
+// controls and 200 links, each with long words and addresses. n changes its
+// read.
+func busyPage(n int) browser.Page {
+	long := strings.Repeat("w", 200)
+	p := browser.Page{URL: "https://shop.example/s", Title: "Shop"}
+	for i := range 200 {
+		p.Fields = append(p.Fields, browser.Field{Ref: fmt.Sprintf("f%d", i), Label: fmt.Sprintf("%s %d %d", long, i, n), Kind: "search"})
+		p.Controls = append(p.Controls, browser.Control{Ref: fmt.Sprintf("c%d", i), Label: fmt.Sprintf("%s %d", long, i)})
+		p.Links = append(p.Links, browser.Link{Ref: fmt.Sprintf("l%d", i), Label: long, URL: "https://shop.example/" + strings.Repeat("p", 400) + fmt.Sprint(i)})
+	}
+	return p
+}
+
+// Invariant: the read kept for a connection fits one store item whatever the page, the latest whole and the oldest earlier reads dropped first, so a busy page's read is never lost
+func TestAKeptReadFitsOneItemOnABusyPage(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t, browseOpen, browseAct)
+	ctx := context.Background()
+	var last string
+	for n := range 5 {
+		page := busyPage(n)
+		c.s.keepChromeRead(ctx, g, page, "", "", true, nil)
+		last = browser.Read(page)
+	}
+	r := latestOf(t, c, g)
+	if r.Read != last || len(r.Parts) != 600 {
+		t.Fatalf("the latest read isn't kept whole: %q, %d parts", r.Read, len(r.Parts))
+	}
+	if size := keptReadSize(r); size > keptReadBytes {
+		t.Fatalf("kept read is %d bytes, over %d", size, keptReadBytes)
+	}
+	// Earlier reads keep refs and kinds alone, so all of them fit.
+	if len(r.Earlier) != keptEarlier || r.Earlier[0].Parts[0].Label != "" {
+		t.Fatalf("earlier reads kept: %d, first part %+v", len(r.Earlier), r.Earlier[0].Parts[0])
+	}
+	// Past the budget, the oldest go first and the latest stays whole.
+	big := r
+	big.Earlier = nil
+	for i := range keptEarlier {
+		big.Earlier = append(big.Earlier, chromeSnap{Read: fmt.Sprint("rd_old", i), URL: r.URL, Parts: r.Parts})
+	}
+	fitKept(&big)
+	if size := keptReadSize(big); size > keptReadBytes || len(big.Earlier) == keptEarlier || len(big.Parts) != 600 {
+		t.Fatalf("over the budget: %d bytes, %d earlier, %d parts", size, len(big.Earlier), len(big.Parts))
+	}
+	if len(big.Earlier) > 0 && big.Earlier[0].Read != "rd_old0" {
+		t.Fatalf("the newest earlier read was dropped first: %s", big.Earlier[0].Read)
+	}
+}
+
+// A link kept for the re-bind is never where a hand-over lands.
+func TestAHandOverNeverMatchesAKeptLink(t *testing.T) {
+	page := busyPage(0)
+	prev := &chromeRead{Read: "rd", URL: page.URL, Parts: readParts(page)}
+	if sameHandTarget(prev, browserArgs{Read: "rd", Ref: "l3"}, page) {
+		t.Fatal("a hand-over on a link matched")
+	}
+	if !sameHandTarget(prev, browserArgs{Read: "rd", Ref: "c3"}, page) {
+		t.Fatal("a hand-over on a control didn't match")
+	}
+}
