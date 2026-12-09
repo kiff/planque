@@ -820,6 +820,30 @@
       "fence": true
     },
     {
+      "about": "a menu item whose handler loads another path of the page's own host in a frame (an action behind a GET, through a frame): the frame's page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Compte</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"var f=document.createElement('iframe');f.src='/compte/deconnexion';document.body.appendChild(f)\">Suite</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler submits a GET form to another path of the page's own host into a frame: the frame's page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Cuenta</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"document.getElementById('s').submit()\">Seguir</li></ul><form id=\"s\" action=\"/cuenta/salir\" target=\"marco\"></form><iframe name=\"marco\" title=\"marco\"></iframe>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler moves the address to another path with history.pushState, no request at all: the act is refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Konto</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"history.pushState({},'','/konto/abmelden')\">Weiter</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
       "about": "a menu item whose handler changes only the query on the same path: it runs",
       "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Ansicht</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"location.search='?ansicht=kacheln'\">Kacheln</li></ul>",
       "target": "#t",
