@@ -43,7 +43,8 @@ type HandNotes struct {
 	Signer stepkey.Signer
 	// URL is tafs cloud's POST /v1/planque/hands, https.
 	URL string
-	// Client posts the note; nil is a client with handNoteTimeout.
+	// Client posts the note; nil is a client with handNoteTimeout. Either
+	// way a redirect is never followed.
 	Client *http.Client
 }
 
@@ -138,10 +139,13 @@ func (s *Server) tellHand(ctx context.Context, h chromeHand) {
 // post sends one note: nil when tafs cloud took it, errHandNoteFinal when it
 // refused it for good, any other error when it may be sent again.
 func (n *HandNotes) post(ctx context.Context, body []byte, sig string) error {
-	c := n.Client
-	if c == nil {
-		c = &http.Client{Timeout: handNoteTimeout}
+	// A redirect is never followed, a caller's client's included: the note
+	// and its signature go to tafs cloud's URL alone, and a 3xx is final.
+	c := http.Client{Timeout: handNoteTimeout}
+	if n.Client != nil {
+		c = *n.Client
 	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	ctx, cancel := context.WithTimeout(ctx, handNoteTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.URL, bytes.NewReader(body))

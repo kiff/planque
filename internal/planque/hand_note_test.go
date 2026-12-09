@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,7 +81,9 @@ func spkiOf(t *testing.T, k *ecdsa.PrivateKey) string {
 func TestAnAnsweredHandOverIsToldFromWhatPlanqueKept(t *testing.T) {
 	r, sink, key := handNotesRig(t)
 	ctx := context.Background()
-	now := time.Date(2026, 12, 9, 20, 30, 0, 0, time.UTC)
+	// The store keeps a hand-over by the wall clock, so the test's own time
+	// is now: a fixed date is gone once it is an hour old.
+	now := time.Now().UTC().Truncate(time.Second)
 	r.e.s.Now = func() time.Time { return now }
 	if err := r.e.s.keepHand(ctx, r.chrome, "st_h1", chromeHand{Tenant: tenant, Grant: "g1", Run: "chrome_run", Words: "Fill in the card", Opened: now.Add(-time.Minute), Hand: "st_h1", AgentRun: "run_9f2c"}); err != nil {
 		t.Fatal(err)
@@ -97,7 +100,7 @@ func TestAnAnsweredHandOverIsToldFromWhatPlanqueKept(t *testing.T) {
 		t.Fatalf("%d notes", len(got))
 	}
 	n := got[0]
-	want := `{"answer":"done","at":"2026-12-09T20:30:00Z","hand":"st_h1","run":"run_9f2c","tenant":"` + tenant + `"}`
+	want := `{"answer":"done","at":"` + now.Format(time.RFC3339) + `","hand":"st_h1","run":"run_9f2c","tenant":"` + tenant + `"}`
 	if n.body != want {
 		t.Fatalf("the note:\n got %s\nwant %s", n.body, want)
 	}
@@ -306,5 +309,36 @@ func TestHandNotesURLIsHTTPSOrNone(t *testing.T) {
 		if _, err := HandNotesURL(bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
+	}
+}
+
+// A note is posted to tafs cloud's URL alone: a redirect is final, and the
+// note and its signature never reach where it points, whether the client is
+// planque's own or a caller's.
+func TestAHandNoteNeverFollowsARedirect(t *testing.T) {
+	var reached sync.Mutex
+	hits := 0
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached.Lock()
+		hits++
+		reached.Unlock()
+	}))
+	t.Cleanup(elsewhere.Close)
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect, http.StatusFound} {
+		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere.URL+"/v1/planque/hands", code)
+		}))
+		t.Cleanup(redirect.Close)
+		for _, client := range []*http.Client{nil, {}} {
+			n := &HandNotes{URL: redirect.URL + "/v1/planque/hands", Client: client}
+			if err := n.post(context.Background(), []byte(`{}`), "SIG"); !errors.Is(err, errHandNoteFinal) {
+				t.Fatalf("%d (own client %v): %v, want final", code, client == nil, err)
+			}
+		}
+	}
+	reached.Lock()
+	defer reached.Unlock()
+	if hits != 0 {
+		t.Fatalf("a redirect was followed %d times", hits)
 	}
 }
