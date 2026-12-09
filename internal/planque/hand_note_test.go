@@ -290,8 +290,12 @@ func TestTheHandOversNextStepSaysTheRunWaitsOnlyWhenItWillBeTold(t *testing.T) {
 	if got := r.e.s.handNext(g, "run_7"); !strings.Contains(got, "your run waits") || strings.Contains(got, "End your turn") {
 		t.Fatalf("notes on: %s", got)
 	}
-	if got := r.e.s.handNext(g, ""); !strings.Contains(got, "End your turn") {
-		t.Fatalf("no run: %s", got)
+	for _, run := range []string{"", "run/7", "run 7", strings.Repeat("r", 129)} {
+		// No run, or one a note can't carry: no note comes, so the run isn't
+		// told to wait for one.
+		if got := r.e.s.handNext(g, run); !strings.Contains(got, "End your turn") {
+			t.Fatalf("run %q: %s", run, got)
+		}
 	}
 	r.e.s.HandNotes = nil
 	if got := r.e.s.handNext(g, "run_7"); !strings.Contains(got, "End your turn") {

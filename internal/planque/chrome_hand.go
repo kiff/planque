@@ -366,13 +366,13 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 }
 
 // handNext is what the taf does once a step is handed over. When its run
-// will be told the person's answer (HandNotes, and a run KIFF named), it
-// reads the answer now: its run waits on "waiting" and goes on by itself
-// once the person answers. Otherwise it ends its turn and reads the answer
-// once the person writes that they're done, as before.
+// will be told the person's answer (HandNotes, and a run KIFF named that a
+// note can carry), it reads the answer now: its run waits on "waiting" and
+// goes on by itself once the person answers. Otherwise it ends its turn and
+// reads the answer once the person writes that they're done, as before.
 func (s *Server) handNext(g *Grant, agentRun string) string {
 	read := grantToolName(g, browseHandResult)
-	if s.HandNotes.on() && agentRun != "" {
+	if s.HandNotes.on() && noteID(agentRun) {
 		return "The person does it in their Chrome, in their own time. Tell them in a line what to do there, then read their answer now with " + read +
 			" and this hand: while they haven't answered, your run waits, and it goes on by itself once they do."
 	}
