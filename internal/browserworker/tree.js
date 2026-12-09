@@ -469,21 +469,14 @@
     return node === document.body ? path : null;
   }
 
-  // The words that refuse a view act, and those that make a menu a sort or filter one (vectors/browser-read.json, the
-  // same lists planque runs), lower case.
+  // The words that refuse a view act (vectors/browser-read.json `refused_words`, the same list the extension runs), lower
+  // case. They only ever refuse: what makes a click a view is what it does while it runs (tree.go `View`), never its words.
   const REFUSED_WORDS = {
     en: ["buy", "add to cart", "add to basket", "checkout", "pay", "order", "subscribe", "sign up", "sign in", "log in", "log out", "delete", "remove", "confirm", "accept"],
     de: ["kaufen", "in den warenkorb", "zur kasse", "bezahlen", "bestellen", "abonnieren", "registrieren", "anmelden", "abmelden", "löschen", "entfernen", "bestätigen", "akzeptieren"],
     fr: ["acheter", "ajouter au panier", "commander", "payer", "s'abonner", "s'inscrire", "se connecter", "se déconnecter", "supprimer", "confirmer", "accepter"],
     es: ["comprar", "añadir al carrito", "pagar", "pedido", "suscribirse", "registrarse", "iniciar sesión", "cerrar sesión", "eliminar", "confirmar", "aceptar"],
     ja: ["カートに入れる", "購入", "購入する", "注文", "レジに進む", "支払", "ログイン", "ログアウト", "登録", "削除", "同意"],
-  };
-  const SORT_FILTER_WORDS = {
-    en: ["sort", "sort by", "filter", "filters", "price", "order by"],
-    de: ["sortieren", "sortierung", "filter", "preis"],
-    fr: ["trier", "tri", "filtrer", "filtres", "prix"],
-    es: ["ordenar", "filtrar", "filtros", "precio"],
-    ja: ["並び替え", "絞り込み", "価格"],
   };
   const escapeRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   /** A word list as one test: a whole word in scripts written with spaces, anywhere in those written without. */
@@ -497,13 +490,7 @@
       return re.test(t) || unspaced.some((w) => t.includes(w));
     };
   }
-  const hasSortWord = wordTest(SORT_FILTER_WORDS);
-  const hasRefusedRaw = wordTest(REFUSED_WORDS);
-  const SORT_PHRASES = new RegExp("(" + Object.values(SORT_FILTER_WORDS).flat().filter((w) => w.includes(" ")).map(escapeRe).join("|") + ")", "giu");
-  /** A refused word in `text`; a sort phrase ("order by") isn't one. */
-  function refusedIn(text) {
-    return hasRefusedRaw(String(text || "").toLowerCase().replace(SORT_PHRASES, " "));
-  }
+  const refusedIn = wordTest(REFUSED_WORDS);
 
   /** The text a target sits in: its own list item, tile or article. */
   function nearbyText(el) {
@@ -559,15 +546,6 @@
   }
 
   /* consent.js */
-
-  /** A sort or filter menu: the menu's, or the button that opens it, named with a sort or filter word. */
-  function sortMenu(el) {
-    const menu = el.closest("[role=menu], [role=listbox], [role=menubar]");
-    if (!menu) return false;
-    const names = [nameOf(menu, roleOf(menu))];
-    if (menu.id) for (const b of document.querySelectorAll(`[aria-controls="${CSS.escape(menu.id)}"], [aria-owns="${CSS.escape(menu.id)}"]`)) names.push(nameOf(b, "button"));
-    return hasSortWord(names.join(" "));
-  }
 
   /** The address a link goes to, when it's a real https one, else null. */
   function linkURL(el) {
@@ -751,7 +729,8 @@
     if (el.localName === "select") return { act: "select" };
     if (role === "button" && /^(listbox|menu|true)$/.test(popup)) return popupOnly(el, role) ? { act: "select" } : { why: "not_a_view" };
     if ((role === "option" || role === "menuitemradio") && el.closest("[role=listbox], [role=menu]")) return { act: "select" };
-    if (role === "menuitem" || role === "menuitemcheckbox") return sortMenu(el) ? { act: "select" } : { why: "not_a_view" };
+    // A menu's item, in any menu: a view by what it does, held while it runs to no send and to the page's own host and path.
+    if (role === "menuitem" || role === "menuitemcheckbox") return el.closest("[role=menu], [role=menubar]") ? { act: "select" } : { why: "not_a_view" };
     if (role === "checkbox" || role === "radio") return filterCheck(el, form) ? { act: "check" } : { why: "not_a_view" };
     if ((role === "button" || role === "tab") && !form) return viewEvidence(el, role) ? { act: "page" } : { why: "not_a_view" };
     return { why: "not_a_view" };

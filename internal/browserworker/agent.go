@@ -117,7 +117,7 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		return
 	}
 	// A view act's fence (tree.go): no send goes on while it runs.
-	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType) {
+	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType, p.FrameID == s.target) {
 		s.blocked.Add(1)
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return

@@ -39,8 +39,12 @@ func loadReadVector(t *testing.T) readVector {
 // exactly the vector's keys.
 func TestTheTreeIsTheVectorsShape(t *testing.T) {
 	v := loadReadVector(t)
-	if !reflect.DeepEqual(v.RefusedWords, refusedWords) || !reflect.DeepEqual(v.SortFilterWords, sortFilterWords) {
-		t.Fatal("planque's word lists aren't the vector's")
+	if !reflect.DeepEqual(v.RefusedWords, refusedWords) {
+		t.Fatal("planque's refused words aren't the vector's")
+	}
+	// No list makes a click a view: the only words left only refuse.
+	if v.SortFilterWords != nil {
+		t.Fatal("the vector still has sort_filter_words")
 	}
 	var keys []string
 	ty := reflect.TypeOf(Node{})
@@ -53,7 +57,8 @@ func TestTheTreeIsTheVectorsShape(t *testing.T) {
 }
 
 // A refused word is a whole word in a spaced script and anywhere in an
-// unspaced one, in every list's language; a sort phrase isn't one.
+// unspaced one, in every list's language. No phrase is set apart: "Order
+// by price" holds "order", so it refuses, as the extension's list does.
 func TestRefusedWords(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Buy now":              true,
@@ -62,7 +67,7 @@ func TestRefusedWords(t *testing.T) {
 		"S’abonner":            true,
 		"カートに入れる":              true,
 		"今すぐ購入":                true,
-		"Order by price":       false,
+		"Order by price":       true,
 		"Sort by: price":       false,
 		"Buyers' guide":        false,
 		"Payment-free returns": false,
@@ -71,11 +76,6 @@ func TestRefusedWords(t *testing.T) {
 	} {
 		if got := RefusedIn(text); got != want {
 			t.Errorf("RefusedIn(%q) = %v", text, got)
-		}
-	}
-	for text, want := range map[string]bool{"Sortieren nach": true, "並び替え": true, "Filtres": true, "Fernseher": false} {
-		if got := SortOrFilter(text); got != want {
-			t.Errorf("SortOrFilter(%q) = %v", text, got)
 		}
 	}
 }
