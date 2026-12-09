@@ -376,6 +376,11 @@ func sameHandTarget(prev *chromeRead, a browserArgs, page browser.Page) bool {
 		if was.Ref != a.Ref {
 			continue
 		}
+		if was.Kind == "link" {
+			// A hand-over is a field or a control; a link is kept for an
+			// approved step's re-bind only.
+			return false
+		}
 		for _, now := range readParts(page) {
 			if now.Ref == a.Ref {
 				return now == was

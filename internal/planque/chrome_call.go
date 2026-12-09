@@ -73,7 +73,25 @@ type chromeRead struct {
 	Shown string       `json:"shown,omitempty"`
 	Links []string     `json:"links,omitempty"`
 	Parts []chromePart `json:"parts,omitempty"`
+	// Pays: the page took a payment as read (a checkout, a payment page).
+	Pays bool `json:"pays,omitempty"`
+	// Earlier are the reads shown to the taf before this one, newest first,
+	// at most keptEarlier: what an approved step was built on, for its
+	// re-bind on a page that changed since (approved_rebind.go).
+	Earlier []chromeSnap `json:"earlier,omitempty"`
 }
+
+// chromeSnap is a read shown to the taf, as an approved step's re-bind
+// checks it: its address, whether it took a payment, and its parts.
+type chromeSnap struct {
+	Read  string       `json:"read"`
+	URL   string       `json:"url"`
+	Pays  bool         `json:"pays,omitempty"`
+	Parts []chromePart `json:"parts,omitempty"`
+}
+
+// keptEarlier is how many earlier shown reads a grant keeps.
+const keptEarlier = 3
 
 // chromePart is one field or control of a read: what a ref named on it.
 type chromePart struct {
@@ -161,7 +179,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 			// on: one that came with no refs (browse_read's, browse_checkout's)
 			// or an older one the page may show again. It's set aside, and the
 			// refusal shows the page as it reads now.
-			a.Read, a.unshown = "", true
+			a.named, a.Read, a.unshown = a.Read, "", true
 		}
 	}
 	// The run's tab group is named for people: the taf's name, as the owner
@@ -459,14 +477,49 @@ func (s *Server) keepChromeRead(ctx context.Context, g *Grant, page browser.Page
 		}
 	}
 	r.Parts = readParts(page)
+	r.Pays = pagePays(page)
+	// The read this one replaces, if it was shown with its refs, is kept
+	// among the earlier ones: an approved step built on it may land after.
+	if prev == nil {
+		prev, _ = s.latestChromeRead(ctx, g)
+	}
+	if prev != nil {
+		r.Earlier = earlierReads(prev, r.Read)
+	}
+	// One item holds them all: the oldest earlier read goes first until it
+	// fits, so a busy page's read is always kept, if with fewer behind it.
+	fitKept(&r)
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skChromeRead(g), TTL: s.now().Add(latestReadKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, r, store.Cond{}); err != nil {
 		s.log().WarnContext(ctx, "chrome read not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
-// readParts are page's fields and controls by ref, kind and label: a
-// control's kind is "control", so it never matches a field of that ref.
+// keptReadBytes is the most a kept read, its earlier reads included, may
+// take as JSON: under the store's 400 KB item (stored as raw bytes), beside its own
+// keys and the document's envelope.
+const keptReadBytes = 350_000
+
+// fitKept drops r's oldest earlier reads until r fits keptReadBytes, or
+// none is left: the latest read is always kept whole.
+func fitKept(r *chromeRead) {
+	for len(r.Earlier) > 0 && keptReadSize(*r) > keptReadBytes {
+		r.Earlier = r.Earlier[:len(r.Earlier)-1]
+	}
+}
+
+// keptReadSize is r's size as JSON.
+func keptReadSize(r chromeRead) int {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return keptReadBytes + 1
+	}
+	return len(b)
+}
+
+// readParts are page's fields, controls and links by ref, kind and label: a
+// control's kind is "control" and a link's "link", so neither matches a
+// field of that ref.
 func readParts(page browser.Page) []chromePart {
 	parts := make([]chromePart, 0, len(page.Fields)+len(page.Controls))
 	for _, f := range page.Fields {
@@ -475,7 +528,63 @@ func readParts(page browser.Page) []chromePart {
 	for _, c := range page.Controls {
 		parts = append(parts, chromePart{Ref: c.Ref, Kind: "control", Label: c.Label})
 	}
+	for _, l := range page.Links {
+		parts = append(parts, chromePart{Ref: l.Ref, Kind: "link", Label: l.Label})
+	}
 	return parts
+}
+
+// pagePays says the page takes a payment as read.
+func pagePays(page browser.Page) bool { return page.Checkout != nil || browser.Payment(page) }
+
+// earlierReads are prev's earlier reads with prev itself in front when it
+// was shown with its refs and isn't the read now kept, newest first, at
+// most keptEarlier, each once.
+func earlierReads(prev *chromeRead, now string) []chromeSnap {
+	out := make([]chromeSnap, 0, keptEarlier)
+	seen := map[string]bool{now: true}
+	if prev.Shown != "" && prev.Shown == prev.Read && !seen[prev.Read] {
+		out = append(out, chromeSnap{Read: prev.Read, URL: prev.URL, Pays: prev.Pays, Parts: refKinds(prev.Parts)})
+		seen[prev.Read] = true
+	}
+	for _, e := range prev.Earlier {
+		if len(out) == keptEarlier {
+			break
+		}
+		if !seen[e.Read] {
+			out = append(out, e)
+			seen[e.Read] = true
+		}
+	}
+	return out
+}
+
+// refKinds are parts by ref and kind alone: all an earlier read keeps,
+// since a re-bind reads only the kind a step's ref had there, and its words
+// from the step the owner signed.
+func refKinds(parts []chromePart) []chromePart {
+	out := make([]chromePart, len(parts))
+	for i, p := range parts {
+		out[i] = chromePart{Ref: p.Ref, Kind: p.Kind}
+	}
+	return out
+}
+
+// shownSnap is the kept read named read: the latest, if it was shown, or
+// an earlier one; nil when none is kept.
+func shownSnap(latest *chromeRead, read string) *chromeSnap {
+	if latest == nil || read == "" {
+		return nil
+	}
+	if latest.Read == read && latest.Shown == read {
+		return &chromeSnap{Read: latest.Read, URL: latest.URL, Pays: latest.Pays, Parts: latest.Parts}
+	}
+	for i := range latest.Earlier {
+		if latest.Earlier[i].Read == read {
+			return &latest.Earlier[i]
+		}
+	}
+	return nil
 }
 
 // noteChromeRefusal records a call planque refused before anything reached
