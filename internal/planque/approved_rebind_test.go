@@ -107,6 +107,29 @@ func TestAnApprovedCallThatCantBeFoundAgainRunsNothing(t *testing.T) {
 			}
 		})
 	}
+	// Where the check named is the only thing that refuses: the step is a
+	// plain fill, which any field of its kind takes, on a page that
+	// otherwise fits.
+	fillOnly := func(r *rebindRig) map[string]any {
+		return map[string]any{"url": "https://shop.example/s?tile=1", "read": r.read, "steps": []any{
+			map[string]any{"fill": "f11", "value": "lamp", "label": "Search"}}}
+	}
+	for name, page := range map[string]map[string]any{
+		// The search box is a text field now: same words, another kind.
+		"kind alone": movedPage(2, map[string]any{"fields": []any{map[string]any{"ref": "f12", "label": "Search", "kind": "text"}}}),
+		// The page embeds a payment provider's frame now, and a fill there
+		// is no payment step of its own.
+		"payment alone": movedPage(2, map[string]any{"payment_frame": true}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRebindRig(t)
+			r.page = page
+			out, sc := r.c.callApproved(r.g, browseAct, fillOnly(r))
+			if code(sc) != browser.CodeApprovedStepGone || len(r.acts) != 0 {
+				t.Fatalf("%s: %s (sent %s)", name, out, r.sent())
+			}
+		})
+	}
 	t.Run("never shown", func(t *testing.T) {
 		r := newRebindRig(t)
 		r.page = movedPage(2, nil)
