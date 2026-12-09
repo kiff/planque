@@ -132,7 +132,7 @@ func main() {
 	// never kills the worker mid-close.
 	drain, err := drainFor(os.Getenv("PLANQUE_WORKER_DRAIN"))
 	if err != nil {
-		logger.Error(err.Error())
+		logger.Error(logerr.Text(err))
 		os.Exit(2)
 	}
 	shutDown := make(chan struct{})
