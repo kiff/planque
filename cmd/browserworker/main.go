@@ -20,6 +20,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -123,16 +124,34 @@ func main() {
 	// The one session over, the server stops once its last answer is
 	// written, and the process exits 0: ECS starts a fresh task. main waits
 	// for the shutdown to finish, so the close's own answer is never cut.
+	//
+	// Stopped (a deploy or the weekly roll: SIGTERM), it drains first: no
+	// new session, while the open one runs on for up to drain, then the
+	// browsers close. drain plus the two 10-second closes fit inside the
+	// task's stopTimeout (deploy/browserworker/aws.sh sets both), so ECS
+	// never kills the worker mid-close.
+	drain, err := drainFor(os.Getenv("PLANQUE_WORKER_DRAIN"))
+	if err != nil {
+		logger.Error(logerr.Text(err))
+		os.Exit(2)
+	}
 	shutDown := make(chan struct{})
 	var once sync.Once
 	shutdown := func(browsers bool) {
 		once.Do(func() {
 			defer close(shutDown)
+			if browsers {
+				dctx, dcancel := context.WithTimeout(context.Background(), drain)
+				if !srv.Drain(dctx) {
+					logger.Warn("stopping: a session was still open after the drain, so it's closed", slog.Duration("drain", drain))
+				}
+				dcancel()
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				srv.Shutdown(ctx)
+				cancel()
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if browsers {
-				srv.Shutdown(ctx)
-			}
 			_ = hs.Shutdown(ctx)
 		})
 	}
@@ -153,4 +172,18 @@ func main() {
 		os.Exit(1)
 	}
 	<-shutDown
+}
+
+// drainFor is how long a stopped worker lets its open session run on
+// (PLANQUE_WORKER_DRAIN, whole seconds, 0 for none): 15 seconds unset,
+// which fits ECS's default stopTimeout of 30 with the closes after it.
+func drainFor(v string) (time.Duration, error) {
+	if v == "" {
+		return 15 * time.Second, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 100 {
+		return 0, fmt.Errorf("PLANQUE_WORKER_DRAIN is whole seconds from 0 to 100, not %q", v)
+	}
+	return time.Duration(n) * time.Second, nil
 }
