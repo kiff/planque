@@ -42,10 +42,10 @@ var evalAppKeys = map[string]evalApp{
 
 // The keys of the fake vendor's four app servers, as serverKey gives them.
 const (
-	evalSheetsKey  = "EVAL_SHEETS_KEY"
-	evalDeskKey    = "EVAL_DESK_KEY"
-	evalMailKey    = "EVAL_MAIL_KEY"
-	evalBillingKey = "EVAL_BILLING_KEY"
+	evalSheetsKey  = "b0f2698ddce0fdd8e6e4fbcff094e6ac014ba1f41dde1d7decb6a1575a6f9226"
+	evalDeskKey    = "bbe53a4ac097da6b46f615bf49e654ce0222c3d0d2126e3b2c367d2c7b56f99c"
+	evalMailKey    = "97cd8fb922d8fc01e6a6cd600728637ec68fce7243d000e5ae73abc61d3a4dba"
+	evalBillingKey = "f457cee12f442e5ef4fdb7f6ba75c962df07b5c188df6b3700ab589c1fa0f3a5"
 )
 
 // evalDraft is the only status create_invoice's row takes.
