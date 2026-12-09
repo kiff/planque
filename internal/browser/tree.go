@@ -509,9 +509,10 @@ func maskQuery(raw string) string {
 }
 
 // refusedWords are the words that make a target no view act's, in the
-// languages of the shared vector; sortFilterWords tell a sort or filter
-// control. Both are the extension's lists, word for word
-// (testdata/browser-read.json; a test keeps them the same).
+// languages of the shared vector: the extension's list, word for word
+// (testdata/browser-read.json; a test keeps them the same). They only ever
+// refuse: no word makes a click a view, what it does while it runs does
+// (a send fails it, and so does a page off its host and path).
 var (
 	refusedWords = map[string][]string{
 		"en": {"buy", "add to cart", "add to basket", "checkout", "pay", "order", "subscribe", "sign up", "sign in", "log in", "log out", "delete", "remove", "confirm", "accept"},
@@ -519,13 +520,6 @@ var (
 		"fr": {"acheter", "ajouter au panier", "commander", "payer", "s'abonner", "s'inscrire", "se connecter", "se déconnecter", "supprimer", "confirmer", "accepter"},
 		"es": {"comprar", "añadir al carrito", "pagar", "pedido", "suscribirse", "registrarse", "iniciar sesión", "cerrar sesión", "eliminar", "confirmar", "aceptar"},
 		"ja": {"カートに入れる", "購入", "購入する", "注文", "レジに進む", "支払", "ログイン", "ログアウト", "登録", "削除", "同意"},
-	}
-	sortFilterWords = map[string][]string{
-		"en": {"sort", "sort by", "filter", "filters", "price", "order by"},
-		"de": {"sortieren", "sortierung", "filter", "preis"},
-		"fr": {"trier", "tri", "filtrer", "filtres", "prix"},
-		"es": {"ordenar", "filtrar", "filtros", "precio"},
-		"ja": {"並び替え", "絞り込み", "価格"},
 	}
 	// submitWords are the words that send or book, beside the refused ones:
 	// a control named by one submits (SubmitsByName). The extension's list,
@@ -542,8 +536,6 @@ var (
 	}
 	refusedTest = wordTest(refusedWords)
 	submitTest  = wordTest(submitWords)
-	sortTest    = wordTest(sortFilterWords)
-	sortPhrases = phrases(sortFilterWords)
 )
 
 // wordTest is one test for a word list, as the extension's: a whole word
@@ -579,35 +571,15 @@ var (
 	latin      = regexp.MustCompile(`\p{Latin}`)
 )
 
-// phrases is a list's words with a space in them, as one pattern.
-func phrases(lists map[string][]string) *regexp.Regexp {
-	var ps []string
-	for _, l := range []string{"en", "de", "fr", "es", "ja"} {
-		for _, w := range lists[l] {
-			if strings.Contains(w, " ") {
-				ps = append(ps, regexp.QuoteMeta(w))
-			}
-		}
-	}
-	return regexp.MustCompile(`(` + strings.Join(ps, "|") + `)`)
-}
-
-// RefusedIn says text holds a refused word, in any of the lists' languages:
-// a sort phrase ("order by") isn't one.
+// RefusedIn says text holds a refused word, in any of the lists' languages.
 func RefusedIn(text string) bool {
-	t := strings.ReplaceAll(strings.ToLower(text), "’", "'")
-	return refusedTest(sortPhrases.ReplaceAllString(t, " "))
+	return refusedTest(strings.ReplaceAll(strings.ToLower(text), "’", "'"))
 }
 
 // SubmitsByName says a control named text submits by its own words: a
 // refused word, or one that sends or books (submitWords).
 func SubmitsByName(text string) bool {
 	return RefusedIn(text) || submitTest(strings.ReplaceAll(strings.ToLower(text), "’", "'"))
-}
-
-// SortOrFilter says text holds a sort or filter word.
-func SortOrFilter(text string) bool {
-	return sortTest(strings.ReplaceAll(strings.ToLower(text), "’", "'"))
 }
 
 // CheckView is planque's guard on a view step, before it goes out: the

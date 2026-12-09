@@ -161,6 +161,12 @@ func TestTheHostedViewFenceHoldsTheSharedVector(t *testing.T) {
 				if string(ctl) != "false" || (out["error"] != nil && out["error"] != c.Reason) {
 					t.Fatalf("a service worker: controller %s, answer %v", ctl, out)
 				}
+			} else if c.Runs {
+				// A case that runs under the fence (a menu item that changes only the query or the fragment): no error,
+				// and the read after it.
+				if out["error"] != nil || out["read_id"] == nil {
+					t.Fatalf("answered %v, want the read after it", out)
+				}
 			} else if out["error"] != c.Reason {
 				t.Fatalf("answered %v, want %s", out, c.Reason)
 			}

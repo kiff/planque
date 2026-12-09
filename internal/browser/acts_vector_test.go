@@ -257,11 +257,13 @@ func TestAMarkIsMaskedAndHeldToHTTPS(t *testing.T) {
 }
 
 // A control's own words make it submit, in each of the vector's languages:
-// a refused word or one that sends or books, and never a sort.
+// a refused word or one that sends or books. "Order by price" holds
+// "order", a refused word, so it submits, as in the extension: no phrase
+// is set apart from the refused words any more.
 func TestControlsSubmitByTheirWords(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Send": true, "Book now": true, "Delete account": true, "Réserver": true, "Absenden": true, "Guardar": true, "送信する": true,
-		"Show more": false, "Sort by price": false, "Order by price": false, "Sender address": false, "Odeslat": false,
+		"Show more": false, "Sort by price": false, "Order by price": true, "Sender address": false, "Odeslat": false,
 	} {
 		if got := SubmitsByName(text); got != want {
 			t.Errorf("%q: %v, want %v", text, got, want)

@@ -49,11 +49,20 @@ type treeState struct {
 	viewing atomic.Bool
 	sent    atomic.Bool
 	offSite atomic.Bool
+	// stay, while a view act other than a link runs, is the host and path
+	// its page started on: the tab's own page loads only as a GET of that
+	// host and path, with any query. offPath: a page of the same host at
+	// another path was asked for meanwhile, and refused (not_a_view).
+	stay    atomic.Pointer[stayAt]
+	offPath atomic.Bool
 	// sockets watches the session's new WebSockets, once per session;
 	// workers are the session's dedicated workers' sessions, watched too.
 	sockets sync.Once
 	workers sync.Map
 }
+
+// stayAt is the address a view act holds the tab's own page to.
+type stayAt struct{ host, path string }
 
 // treeContext is the isolated world for the main frame's current document,
 // made (and tree.js loaded in it) when the document is new.
@@ -177,6 +186,21 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	}
 	s.tree.sent.Store(false)
 	s.tree.offSite.Store(false)
+	s.tree.offPath.Store(false)
+	// Every view act but a link (which goes where it says, on the sites) is
+	// held to the host and path its page is on: what makes a menu item, an
+	// option or a check a view is that it sends nothing and only the query
+	// (or the fragment) changes. An action behind a GET (/logout,
+	// /orders/123/cancel) changes the path.
+	s.tree.stay.Store(nil)
+	if v.Kind != browser.ViewLink {
+		b, err := url.Parse(before)
+		if err != nil || b.Scheme != "https" || b.Hostname() == "" {
+			return treeError(browser.CodeNotAView), nil
+		}
+		s.tree.stay.Store(&stayAt{host: strings.TrimSuffix(strings.ToLower(b.Hostname()), "."), path: b.EscapedPath()})
+	}
+	defer s.tree.stay.Store(nil)
 	s.tree.viewing.Store(true)
 	// A WebSocket isn't a request the pause sees, and Chrome's blocked URLs
 	// don't stop its handshake: a new one while the act runs fails the act
@@ -223,6 +247,10 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 		s.clearAgentRefusal()
 		return treeError(browser.CodeOffSite), nil
 	}
+	if s.tree.offPath.Load() {
+		s.clearAgentRefusal()
+		return treeError(browser.CodeNotAView), nil
+	}
 	if err := s.agentRefusal(); err != nil {
 		return nil, err
 	}
@@ -251,6 +279,12 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	if s.tree.sent.Load() {
 		return treeError(browser.CodeSentData), nil
 	}
+	if s.tree.offSite.Load() {
+		return treeError(browser.CodeOffSite), nil
+	}
+	if s.tree.offPath.Load() {
+		return treeError(browser.CodeNotAView), nil
+	}
 	var page map[string]json.RawMessage
 	if json.Unmarshal(read, &page) != nil {
 		return nil, errors.New("the page couldn't be read")
@@ -265,18 +299,34 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 // viewBlocks is the fence on a request while a view act runs: true when
 // it's a send, or a page or frame off the session's sites, which is then
 // failed. A send to the sites or a payment host marks the act as having
-// sent data; a page off the sites, as having left them.
-func (s *session) viewBlocks(method, raw, kind string) bool {
+// sent data; a page off the sites, as having left them. While a view act
+// other than a link runs (stay), the tab's own page (main) is held to its
+// host and path too: a GET of the same https host and path, with any
+// query, goes on; another host, a subdomain included, is off_site, and
+// the same host at another path not_a_view. A send to the same address is
+// left to the send fence below.
+func (s *session) viewBlocks(method, raw, kind string, main bool) bool {
 	if !s.tree.viewing.Load() {
 		return false
 	}
 	host := ""
-	if u, err := url.Parse(raw); err == nil {
+	u, err := url.Parse(raw)
+	if err == nil {
 		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	}
 	if kind == "Document" && !listed(host, s.sites) {
 		s.tree.offSite.Store(true)
 		return true
+	}
+	if at := s.tree.stay.Load(); at != nil && kind == "Document" && main {
+		switch {
+		case u == nil || u.Scheme != "https" || host != at.host:
+			s.tree.offSite.Store(true)
+			return true
+		case u.EscapedPath() != at.path:
+			s.tree.offPath.Store(true)
+			return true
+		}
 	}
 	if method == "GET" || method == "HEAD" {
 		return false
