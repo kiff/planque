@@ -109,6 +109,13 @@ type requestPaused = assetPaused
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 	s.fence.seen()
+	// A click that says what its form sends (formhold.go): the tab's pages
+	// are held to that mark while it runs.
+	if s.form.blocks(p, s.target) {
+		s.blocked.Add(1)
+		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		return
+	}
 	// A view act's fence (tree.go): no send goes on while it runs.
 	if s.viewBlocks(p.Request.Method, p.Request.URL, p.ResourceType) {
 		s.blocked.Add(1)

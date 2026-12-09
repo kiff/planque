@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ import (
 // refuses fails one of the two suites.
 const (
 	actsVectorPath   = "testdata/browser-acts.json"
-	actsVectorSHA256 = "45dc8925fc435716158805edc99f3fbbdf8a682e24948bb27842fd7e305e7b26"
+	actsVectorSHA256 = "6a7b97440c294bf98874e5d6b5b0fabca4ffc2413871d574b42d00a97c50e483"
 )
 
 // ActsVector is the vector as both browsers read it. Its marks run through
@@ -43,6 +44,15 @@ type ActsVector struct {
 		Submitting bool    `json:"submitting"`
 		Answer     *string `json:"answer"`
 	} `json:"steps"`
+	// FormPage and FormSteps: a read page with form marks, a step that says
+	// form, and its answer (null: it runs). The marks' own pages are the
+	// worker's to read (internal/browserworker, `forms`).
+	FormPage  Page `json:"form_page"`
+	FormSteps []struct {
+		Name   string  `json:"name"`
+		Act    vecAct  `json:"act"`
+		Answer *string `json:"answer"`
+	} `json:"form_steps"`
 }
 
 // vecAct is a step as the extension writes it: a kind, a ref and the step's
@@ -55,6 +65,8 @@ type vecAct struct {
 	Label   *string `json:"label"`
 	Submits *bool   `json:"submits"`
 	To      *string `json:"to"`
+	// Form is the step's form as written, kept byte for byte.
+	Form json.RawMessage `json:"form"`
 }
 
 // step is the act as planque's Step.
@@ -67,7 +79,10 @@ func (a vecAct) step() Step {
 		s.Press, s.Key = a.Ref, a.Value
 	case "click":
 		s.Click = a.Ref
+	case "back":
+		s.Back = true
 	}
+	s.Form = a.Form
 	if a.Label != nil {
 		s.Label = *a.Label
 	}
@@ -94,8 +109,8 @@ func ReadActsVector(t testing.TB, path string) ActsVector {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Steps) == 0 || len(v.Marks) == 0 {
-		t.Fatal("no steps or marks")
+	if len(v.Steps) == 0 || len(v.Marks) == 0 || len(v.FormSteps) == 0 {
+		t.Fatal("no steps, marks or form steps")
 	}
 	return v
 }
@@ -132,6 +147,112 @@ func TestEachActsVectorStep(t *testing.T) {
 		if code, why := Matches(v.Page, st); code != want {
 			t.Errorf("%s: %q (%s), the vector says %q", c.Name, code, why, want)
 		}
+	}
+}
+
+// Each form step of the vector: planque's answer for a step that says what
+// its form sends, against a read whose controls and fields carry the marks
+// (the owner's Chrome answers the same, chrome/src/guard.js `formOff`).
+func TestEachFormStep(t *testing.T) {
+	v := ReadActsVector(t, actsVectorPath)
+	if !slices.ContainsFunc(v.FormPage.Controls, func(c Control) bool { return c.Form != nil }) {
+		t.Fatal("the form page carries no control's mark: Control.Form isn't read")
+	}
+	for _, c := range v.FormSteps {
+		st := c.Act.step()
+		want := ""
+		if c.Answer != nil {
+			want = *c.Answer
+		}
+		code, why := Matches(v.FormPage, st)
+		if code == "" && c.Act.Kind != "back" {
+			// A step that runs gets through the rest of planque's checks too.
+			code, why = Refuse(v.FormPage, st)
+		}
+		if code != want {
+			t.Errorf("%s: %q (%s), the vector says %q", c.Name, code, why, want)
+		}
+	}
+}
+
+// A step's form survives planque's read of the call and its relay as
+// written: no key added, dropped or reordered, so what the owner's Chrome
+// checks is what the taf said.
+func TestAStepsFormIsKeptAsWritten(t *testing.T) {
+	for _, raw := range []string{
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/search"}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"action":"https://shop.example/search","method":"GET","target":"_self"}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":null}`,
+	} {
+		var st Step
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != raw {
+			t.Errorf("%s came back as %s", raw, out)
+		}
+	}
+	// Said as null, the form is still said: no form a step may name is null.
+	var st Step
+	_ = json.Unmarshal([]byte(`{"click":"c1","label":"Go","submits":true,"form":null}`), &st)
+	v := ReadActsVector(t, actsVectorPath)
+	if code, _ := Matches(v.FormPage, st); code != CodeFormMismatch {
+		t.Errorf("form: null answered %q", code)
+	}
+}
+
+// SameForm is exact: lower-case method, the same action, both strings, and
+// no other key.
+func TestSameFormIsExact(t *testing.T) {
+	mark := FormMark{Method: "get", Action: "https://shop.example/search"}
+	for said, want := range map[string]bool{
+		`{"method":"get","action":"https://shop.example/search"}`:     true,
+		`{"action":"https://shop.example/search","method":"get"}`:     true,
+		`{"method":"GET","action":"https://shop.example/search"}`:     false,
+		`{"method":"get","action":"https://shop.example/search/"}`:    false,
+		`{"method":"get","action":"https://shop.example/search?q=1"}`: false,
+		`{"method":"get"}`: false,
+		`{"method":"get","action":"https://shop.example/search","target":"_self"}`: false,
+		`{"method":"get","action":null}`:                                           false,
+		`{"method":["get"],"action":"https://shop.example/search"}`:                false,
+		`"get https://shop.example/search"`:                                        false,
+		`null`:                                                                     false,
+	} {
+		if got := SameForm(mark, json.RawMessage(said)); got != want {
+			t.Errorf("%s: %v, want %v", said, got, want)
+		}
+	}
+}
+
+// A read's mark is masked as any address is, and one that isn't https, or
+// whose method isn't get, post or dialog, is dropped: no step can name it.
+func TestAMarkIsMaskedAndHeldToHTTPS(t *testing.T) {
+	p := Mask(Page{
+		Controls: []Control{
+			{Ref: "c1", Label: "Go", Submits: true, Form: &FormMark{Method: "get", Action: "https://shop.example/search"}},
+			{Ref: "c2", Label: "Plain", Submits: true, Form: &FormMark{Method: "get", Action: "http://shop.example/search"}},
+			{Ref: "c3", Label: "Odd", Submits: true, Form: &FormMark{Method: "put", Action: "https://shop.example/search"}},
+			{Ref: "c4", Label: "Token", Submits: true, Form: &FormMark{Method: "post", Action: "https://user:pw@shop.example/s"}},
+		},
+		Fields: []Field{{Ref: "f1", Label: "Find", Kind: "text", Form: &FormMark{Method: "get", Action: "javascript:alert(1)"}}},
+	}, 0)
+	if f := p.Controls[0].Form; f == nil || *f != (FormMark{Method: "get", Action: "https://shop.example/search"}) {
+		t.Errorf("c1: %+v", f)
+	}
+	for _, i := range []int{1, 2} {
+		if p.Controls[i].Form != nil {
+			t.Errorf("%s keeps %+v", p.Controls[i].Ref, p.Controls[i].Form)
+		}
+	}
+	if f := p.Controls[3].Form; f == nil || strings.Contains(f.Action, "pw") {
+		t.Errorf("c4's credentials aren't masked: %+v", f)
+	}
+	if p.Fields[0].Form != nil {
+		t.Errorf("f1 keeps %+v", p.Fields[0].Form)
 	}
 }
 

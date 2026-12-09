@@ -139,6 +139,79 @@
     if (PERSONAL_TYPES.includes((el.getAttribute('type') || '').toLowerCase())) return true;
     return (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).some(w => PERSONAL_AUTOCOMPLETE.includes(w));
   };
+  // What a submit sends (row 5, `form`; the owner's Chrome's formMark, case
+  // for case in vectors/browser-acts.json `forms`): {method, action}, from
+  // the submitter's own formmethod and formaction when it has them, else the
+  // form's, read with the prototypes' own getters so a field the page names
+  // method or action never stands in. method is get, post or dialog (one
+  // that can't be read is post); action is the absolute address with no
+  // query or fragment, which planque masks and holds to https. Null when the
+  // form holds a password, card, code, personal or file field. The page's
+  // structure decides, never a word on it.
+  const formSubmits = el => {
+    if (el.tagName === 'BUTTON') return (el.type || 'submit') === 'submit' && !!el.form;
+    return el.tagName === 'INPUT' && (el.type === 'submit' || el.type === 'image');
+  };
+  // The form's default button, as the browser picks it for Enter: the first
+  // control in tree order that sends this form, an image button or one
+  // outside it that names it by form= included.
+  const defaultButton = form => [...document.querySelectorAll('button, input[type=submit], input[type=image]')].find(x => x.form === form && formSubmits(x)) || null;
+  const getterOf = (proto, key) => Object.getOwnPropertyDescriptor(proto, key).get;
+  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action')};
+  const SUBMITTER_GETS = {
+    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction')},
+    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction')},
+  };
+  const FORM_UNHELD = ['hidden', 'submit', 'button', 'image', 'reset'];
+  const formMark = (submitter, form) => {
+    if (!(form instanceof HTMLFormElement)) return null;
+    const held = [...document.querySelectorAll('input, textarea, select')].some(x => {
+      if (x.form !== form) return false;
+      const t = (x.getAttribute('type') || '').toLowerCase();
+      if (x.tagName === 'INPUT' && FORM_UNHELD.includes(t)) return false;
+      if (t === 'file') return true;
+      return secret(kindOf(x)) || personalField(x);
+    });
+    if (held) return null;
+    const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
+    let method, action;
+    try {
+      method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
+      action = own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form);
+    } catch (e) {
+      return null;
+    }
+    method = typeof method === 'string' ? method.toLowerCase() : '';
+    if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
+    let to;
+    try {
+      to = new URL(String(action));
+    } catch (e) {
+      return null;
+    }
+    to.search = '';
+    to.hash = '';
+    return {method, action: to.href};
+  };
+  const formMarks = new Map();
+  // Run with formWant (session.go Do: a click whose step says what its form
+  // sends, a mark Matches found to be the read's), this script reads nothing.
+  // It arms the submit guard and answers "armed": a submit whose own
+  // submitter and form send otherwise than the mark (the page's script
+  // changed the form after the read) is stopped before anything goes, and
+  // the act then fails at its request (formhold.go). formWant is bound by the
+  // worker around this script, never a name the page can set.
+  if (formWant) {
+    const same = m => !!m && m.method === formWant.method && m.action === formWant.action;
+    const guard = e => {
+      if (same(formMark(e.submitter || null, e.target))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('submit', guard, true);
+    setTimeout(() => window.removeEventListener('submit', guard, true), 10000);
+    return 'armed';
+  }
   const skip = t => ['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(t);
   const fields = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => !skip((el.type || '').toLowerCase()) && !el.disabled && visible(el))
@@ -146,6 +219,12 @@
       const k = kindOf(el);
       const f = {ref: ref(el, 'f'), label: name(el), kind: k};
       if (personalField(el)) f.personal = true;
+      // Enter in a one-line field sends its form as its default button would.
+      if (el.tagName === 'INPUT' && el.form) {
+        if (!formMarks.has(el.form)) formMarks.set(el.form, formMark(defaultButton(el.form), el.form));
+        const mark = formMarks.get(el.form);
+        if (mark) f.form = mark;
+      }
       if (secret(k)) {
         // Whether it holds anything, never what: no picture is taken while
         // a card, password or code field holds a value.
@@ -187,6 +266,10 @@
       const t = (el.type || '').toLowerCase();
       if (formOf(el) && ((el.tagName === 'BUTTON' && t !== 'button') || t === 'submit' || t === 'image')) c.submits = true;
       if (placesOrder(el)) c.places_order = true;
+      if (formSubmits(el) && el.form) {
+        const mark = formMark(el, el.form);
+        if (mark) c.form = mark;
+      }
       return c;
     });
   const links = [...document.querySelectorAll('a[href]')]

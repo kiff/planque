@@ -1,5 +1,5 @@
 {
-  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs).",
+  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends, `{method, action}`, or null when none may be named) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, and forms that take no mark. `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
   "notes": [
     "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
     "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
@@ -535,6 +535,401 @@
         "value": "x"
       },
       "submitting": false,
+      "answer": null
+    }
+  ],
+  "forms": [
+    {
+      "name": "a page in Czech: a GET search, a POST form, and a button that posts a GET form by its own formmethod",
+      "html": "<form action=\"/hledat\" method=\"get\"><input aria-label=\"Co hledáte\"><button>Hledat</button></form><form action=\"/vzkaz\" method=\"post\"><textarea aria-label=\"Vzkaz\"></textarea><button>Odeslat</button></form><form action=\"/filtr\"><input aria-label=\"Barva\"><button formmethod=\"post\" formaction=\"/ulozit\">Uložit</button></form>",
+      "marks": [
+        {
+          "control": "Hledat",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/hledat"
+          }
+        },
+        {
+          "field": "Co hledáte",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/hledat"
+          }
+        },
+        {
+          "control": "Odeslat",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/vzkaz"
+          }
+        },
+        {
+          "control": "Uložit",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/ulozit"
+          }
+        },
+        {
+          "field": "Barva",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/ulozit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a page in Japanese laid out otherwise: an image button, a button outside its form naming it by form=, and a dialog form",
+      "html": "<div><form id=\"k\" action=\"https://shop.example/kensaku?from=top#x\"><input aria-label=\"キーワード\"></form><p><button form=\"k\">検索する</button></p></div><form action=\"/chumon\" method=\"POST\"><input aria-label=\"数量\"><input type=\"image\" alt=\"確定\" title=\"確定\" src=\"data:,\"></form><form method=\"dialog\"><button>閉じる</button></form>",
+      "marks": [
+        {
+          "control": "検索する",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/kensaku"
+          }
+        },
+        {
+          "field": "キーワード",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/kensaku"
+          }
+        },
+        {
+          "control": "確定",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/chumon"
+          }
+        },
+        {
+          "control": "閉じる",
+          "form": {
+            "method": "dialog",
+            "action": "https://shop.example/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a rename: the GET search's button says Pay and the POST's says Search, and the marks don't move",
+      "html": "<form action=\"/search\"><input aria-label=\"Find\"><button>Pay now</button></form><form action=\"/pay\" method=\"post\"><input aria-label=\"Amount\"><button>Search</button></form>",
+      "marks": [
+        {
+          "control": "Pay now",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/search"
+          }
+        },
+        {
+          "control": "Search",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/pay"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a field named method or action never stands in for the form's own",
+      "html": "<form action=\"/save\" method=\"post\"><input name=\"method\" value=\"get\" aria-label=\"Method\"><input name=\"action\" value=\"https://shop.example/search\" aria-label=\"Action\"><button>Go</button></form><form action=\"/find\"><input name=\"method\" value=\"post\" aria-label=\"Way\"><input name=\"action\" value=\"https://shop.example/save\" aria-label=\"To\"><button>Look</button></form>",
+      "marks": [
+        {
+          "control": "Go",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/save"
+          }
+        },
+        {
+          "control": "Look",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/find"
+          }
+        }
+      ]
+    },
+    {
+      "name": "forms no step may name: one holding a personal, password or file field, and one that sends to plain http",
+      "html": "<form action=\"/s\"><input type=\"email\" aria-label=\"Mail\"><button>One</button></form><form action=\"/s\"><input type=\"password\" aria-label=\"Word\"><button>Two</button></form><form action=\"/s\" method=\"post\"><input type=\"file\" aria-label=\"File\"><button>Three</button></form><form action=\"http://shop.example/s\"><input aria-label=\"Plain\"><button>Four</button></form>",
+      "marks": [
+        {
+          "control": "One",
+          "form": null
+        },
+        {
+          "control": "Two",
+          "form": null
+        },
+        {
+          "control": "Three",
+          "form": null
+        },
+        {
+          "control": "Four",
+          "form": null
+        },
+        {
+          "field": "Plain",
+          "form": null
+        }
+      ]
+    }
+  ],
+  "form_page": {
+    "read_id": "rd_f",
+    "url": "https://shop.example/",
+    "title": "t",
+    "text": "",
+    "fields": [
+      {
+        "ref": "f1",
+        "label": "Find",
+        "kind": "text",
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      {
+        "ref": "f2",
+        "label": "Note",
+        "kind": "text"
+      }
+    ],
+    "controls": [
+      {
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      {
+        "ref": "c2",
+        "label": "Save",
+        "submits": true,
+        "form": {
+          "method": "post",
+          "action": "https://shop.example/save"
+        }
+      },
+      {
+        "ref": "c3",
+        "label": "Send",
+        "submits": true
+      },
+      {
+        "ref": "c4",
+        "label": "More",
+        "submits": false
+      }
+    ],
+    "links": [
+      {
+        "ref": "l1",
+        "label": "Next",
+        "url": "https://shop.example/2"
+      }
+    ]
+  },
+  "form_steps": [
+    {
+      "name": "a click that sends the form it says",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "Enter in a field whose form it says",
+      "act": {
+        "kind": "press",
+        "ref": "f1",
+        "value": "Enter",
+        "label": "Find",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "a POST said as a POST runs (KIFF keeps it irreversible)",
+      "act": {
+        "kind": "click",
+        "ref": "c2",
+        "label": "Save",
+        "submits": true,
+        "form": {
+          "method": "post",
+          "action": "https://shop.example/save"
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "a POST said as a GET",
+      "act": {
+        "kind": "click",
+        "ref": "c2",
+        "label": "Save",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/save"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "another action",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/other"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "GET in capitals",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "method": "GET",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "an extra key",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search",
+          "target": "_self"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a control that submits with no form a step may name",
+      "act": {
+        "kind": "click",
+        "ref": "c3",
+        "label": "Send",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a control that submits nothing",
+      "act": {
+        "kind": "click",
+        "ref": "c4",
+        "label": "More",
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a fill sends no form",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "boots",
+        "label": "Find",
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "Enter in a field whose form takes no mark",
+      "act": {
+        "kind": "press",
+        "ref": "f2",
+        "value": "Enter",
+        "label": "Note",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a link",
+      "act": {
+        "kind": "click",
+        "ref": "l1",
+        "label": "Next",
+        "to": "shop.example",
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "back",
+      "act": {
+        "kind": "back",
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/search"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a click with no form said runs as before",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true
+      },
       "answer": null
     }
   ]

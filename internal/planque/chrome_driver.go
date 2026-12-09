@@ -91,6 +91,9 @@ type chromeRefusal struct {
 	Code   string
 	Detail string
 	Dialog *chromeDialog
+	// unsent: the hosted worker refused the step and vouches nothing of it
+	// was sent (browser.StepRefusedError).
+	unsent bool
 	// Why is a site_refused answer's reason, one of browser.RefusedReason's
 	// four, or "" when the Chrome sent none or another.
 	Why string
@@ -108,7 +111,7 @@ func (r *chromeRefusal) Error() string {
 }
 
 // NotRun says the extension refused the step before doing anything.
-func (r *chromeRefusal) NotRun() bool { return chromeNotRun[r.Code] }
+func (r *chromeRefusal) NotRun() bool { return chromeNotRun[r.Code] || r.unsent }
 
 type chromeDialog struct {
 	Kind string `json:"kind"`
