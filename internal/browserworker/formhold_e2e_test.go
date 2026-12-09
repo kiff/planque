@@ -46,6 +46,9 @@ func newFormRig(t *testing.T, rows ...browser.SubmitRow) *formRig {
 			switch {
 			case host == "shop.example" && q.URL.Path == "/p":
 				_, _ = rw.Write([]byte("<!doctype html><html lang=en><head><title>Form</title></head><body>" + r.page.Load().(string) + "</body></html>"))
+			case q.URL.Path == "/framed":
+				// The form's answer has a frame of its own.
+				_, _ = rw.Write([]byte(`<!doctype html><title>Answer</title><p>Answer</p><iframe src="/inner"></iframe>`))
 			case q.URL.Path == "/away":
 				// The form's answer sends its page to another host.
 				http.Redirect(rw, q, "https://other.example/landed", http.StatusFound)
@@ -249,20 +252,42 @@ func TestAFormWhosePageLeavesItsHostIsNotVouchedFor(t *testing.T) {
 	}
 }
 
-// A get form sent into a frame: the frame's request is one the hold doesn't
-// see, and the send fence lets a get with no body through, so the fields
-// may reach the site. The tab made no page request of the form's, so the
-// step isn't said as unsent: never NotRun, never sent again on a re-read.
-func TestAFormSentIntoAFrameIsNotSaidAsUnsent(t *testing.T) {
+// A form sent into a frame: until the mark's own request has gone, a frame's
+// page load is failed too, so the fields never leave, and the step is said
+// as unsent truthfully. The same when the page also moves the tab: neither
+// the frame's load nor the tab's goes.
+func TestAFormSentIntoAFrameSendsNothing(t *testing.T) {
 	r := newFormRig(t)
 	for _, html := range []string{
 		`<iframe name="f"></iframe><form action="/find" target="f"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
 		`<iframe name="f"></iframe><form action="/find"><input name="q" value="tea" aria-label="Search"><button formtarget="f">Search</button></form>`,
+		`<iframe name="f"></iframe><form action="/find" target="f"><input name="q" value="tea" aria-label="Search"><button onclick="setTimeout(()=>location.href='/elsewhere',50)">Search</button></form>`,
+		`<iframe name="f"></iframe><form action="/find"><input name="q" value="tea" aria-label="Search"><button formtarget="f" onclick="setTimeout(()=>location.href='/elsewhere',50)">Search</button></form>`,
 	} {
-		_, err, _ := r.click(t, html, "Search", `{"method":"get","action":"https://shop.example/find"}`)
-		if err == nil || mismatched(err) || !strings.HasPrefix(err.Error(), browser.CodeFormMismatch+":") {
-			t.Fatalf("%s: the step answered %v, want form_mismatch not said as unsent", html, err)
+		_, err, got := r.click(t, html, "Search", `{"method":"get","action":"https://shop.example/find"}`)
+		if !mismatched(err) {
+			t.Fatalf("%s: the step answered %v, want form_mismatch, unsent", html, err)
 		}
+		if len(got) != 0 {
+			t.Fatalf("%s: the sites got %q", html, got)
+		}
+	}
+}
+
+// Once the mark's own request went, the answer's own iframes load as any
+// page's do: the hold doesn't stop them, and the step goes.
+func TestAFormAnswerWithAFrameGoes(t *testing.T) {
+	r := newFormRig(t)
+	p, err, got := r.click(t, `<form action="/framed"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
+		"Search", `{"method":"get","action":"https://shop.example/framed"}`)
+	if err != nil {
+		t.Fatalf("the step answered %v", err)
+	}
+	if len(got) != 2 || got[0] != "GET shop.example/framed?q=tea" || got[1] != "GET shop.example/inner" {
+		t.Fatalf("the sites got %q", got)
+	}
+	if !strings.HasPrefix(p.URL, "https://shop.example/framed") {
+		t.Fatalf("the page after is %s", p.URL)
 	}
 }
 

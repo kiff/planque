@@ -27,13 +27,13 @@ import (
 //     so the server's redirect and the page it lands on load as any page
 //     does, except that a get mark keeps the tab's pages on exactly the
 //     form's host (no other host, none of its subdomains) until the act's
-//     page has settled. No page request at all fails the act too, and not
-//     as unsent: a page that sends the form by its own script sends what
-//     its script says, not what the mark says, and a form sent into a frame
-//     makes a request the hold doesn't see (only the tab's main frame is
-//     held), which the send fence lets through as a get. A dialog mark
-//     sends nothing, so every page request is failed, and it passes only
-//     when none was made.
+//     page has settled. Until the mark's request has gone, a page load in
+//     any frame (a form sent into an iframe) is failed too, so a form can't
+//     go where the hold doesn't look. No page request at all fails the act
+//     too, and not as unsent: a page that sends the form by its own script
+//     sends what its script says, not what the mark says. A dialog mark
+//     sends nothing, so every page load, in the tab or a frame, is failed,
+//     and it passes only when none was made.
 //
 // A post mark's request still meets the send fence after the hold: with no
 // reviewed row it's held there (held_send), as any form post is.
@@ -52,8 +52,9 @@ type formState struct {
 	method, origin, path, host string
 	// seen: the act's first page request came; went: it was the mark's, and
 	// the hold let it on; off: a page request the hold doesn't allow was
-	// failed.
-	seen, went, off bool
+	// failed; frameOff: a page load in a frame (not the tab's own) was
+	// failed before the mark's request went.
+	seen, went, off, frameOff bool
 }
 
 // arm holds the act to mark. It answers false, holding nothing, for a mark
@@ -76,24 +77,36 @@ func (h *formHold) arm(mark browser.FormMark) bool {
 }
 
 // end takes the hold down and says what the act's page requests were:
-// went, the mark's own request went on; off, a page request the hold
-// doesn't allow was failed.
-func (h *formHold) end() (went, off bool) {
+// went, the mark's own request went on; off, a page request of the tab's
+// the hold doesn't allow was failed; frameOff, a frame's page load was
+// failed before the mark's request went.
+func (h *formHold) end() (went, off, frameOff bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	went, off = h.st.went, h.st.off
+	went, off, frameOff = h.st.went, h.st.off, h.st.frameOff
 	h.st = formState{}
-	return went, off
+	return went, off, frameOff
 }
 
-// blocks is the hold on a paused request: true for one it fails. Only the
-// tab's own pages (the main frame's documents) are held; everything else
-// meets the send fence as before.
+// blocks is the hold on a paused request: true for one it fails. Only page
+// loads (documents) are held; everything else meets the send fence as
+// before. A frame's page load (an iframe's, not the tab's own) is failed
+// until the mark's own request has gone, and always under a dialog mark:
+// a form sent into a frame never goes, so a step the hold refused sent
+// nothing. Once the mark's request went, a frame loads as any does (the
+// answer's own iframes).
 func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := &h.st
-	if !st.on || p.ResourceType != "Document" || p.FrameID != mainFrame {
+	if !st.on || p.ResourceType != "Document" {
+		return false
+	}
+	if p.FrameID != mainFrame {
+		if st.mark.Method == "dialog" || !st.went {
+			st.frameOff = true
+			return true
+		}
 		return false
 	}
 	u, err := url.Parse(p.Request.URL)

@@ -407,11 +407,12 @@ page, a submit whose own submitter and form now send otherwise (the page's
 script moved the action, changed the method or added a field after the
 read) is stopped; and at the request, the tab's first page request must be
 the mark's method to its exact origin and path, and one that isn't is
-failed before it leaves. Where the hold failed the request, the step
-answers `form_mismatch` and nothing of it was sent. A click that made no
-page request in the tab at all (the page stopped the submit, or the form
-went into a frame, whose requests the hold doesn't see) also answers
-`form_mismatch`, but not as unsent: what it sent can't be said. A `get` mark then keeps the tab on the form's host
+failed before it leaves. Until that request has gone, a page load in any
+frame is failed too, so a form sent into an iframe never leaves; after it,
+the answer's own frames load as any page's do. Where the hold failed a
+request, the step answers `form_mismatch` and nothing of it was sent. A
+click that made no page load at all (the page stopped the submit) also
+answers `form_mismatch`, but not as unsent: what it sent can't be said. A `get` mark then keeps the tab on the form's host
 until the page settles: an answer that moves the page to another host is
 stopped there, and since the form did go, the step's outcome is one planque
 can't vouch for. A `dialog` mark sends nothing, so any page request fails

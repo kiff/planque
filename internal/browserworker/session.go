@@ -795,17 +795,18 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		return browser.Page{}, held
 	}
 	// A click held to its form's mark. Unsent only where the hold itself
-	// stopped the form's one page request: a dialog mark's, or a first page
-	// request that wasn't the mark's. A click that made no page request in
-	// the tab at all may still have sent its form elsewhere (into a frame,
-	// whose requests the hold doesn't see, or by a script's fetch the send
-	// fence let through), and a get mark's request that went and whose page
-	// then left the form's host was sent, and not as said: neither outcome
-	// is one planque can vouch for, and neither is said as unsent.
+	// stopped the form's page loads: a dialog mark's, a first page request
+	// of the tab's that wasn't the mark's, or a frame's page load before the
+	// mark's request went (every frame's is failed until then, so nothing
+	// went into a frame either). A click that made no page load at all may
+	// still have sent its form by a script's fetch the send fence let
+	// through, and a get mark's request that went and whose page then left
+	// the form's host was sent, and not as said: neither outcome is one
+	// planque can vouch for, and neither is said as unsent.
 	if len(step.Form) > 0 {
-		went, off := s.form.end()
+		went, off, frameOff := s.form.end()
 		switch {
-		case off && (mark.Method == "dialog" || !went):
+		case (off || frameOff) && (mark.Method == "dialog" || !went):
 			s.clearAgentRefusal()
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		case off:
@@ -828,10 +829,10 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 // went to another host than the form's (formhold.go).
 var errFormLeft = errors.New(browser.CodeFormMismatch + ": the form was sent, then its page went to another host than the form's")
 
-// errFormUnseen: a click held to a get or post mark made no page request in
-// the tab, so the hold saw no request of the form's; what the click sent,
-// if anything, isn't one planque can say (formhold.go).
-var errFormUnseen = errors.New(browser.CodeFormMismatch + ": the click made no page request of the form's in the tab, so what it sent can't be said")
+// errFormUnseen: a click held to a get or post mark made no page load, in
+// the tab or a frame, so the hold saw no request of the form's; what the
+// click sent, if anything, isn't one planque can say (formhold.go).
+var errFormUnseen = errors.New(browser.CodeFormMismatch + ": the click made no page request of the form's, so what it sent can't be said")
 
 // Look is the page as it is now, read without acting (browser.Looker). A
 // page still loading isn't read: its next page may not be the one shown,
