@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -321,5 +323,60 @@ func TestALinkActThatNeedsANewConnectionSaysSo(t *testing.T) {
 	page, err := r.sess.Open(context.Background(), "https://www.shop.example/tv2?sort=price_asc")
 	if err != nil || !strings.Contains(page.URL, "www.shop.example") {
 		t.Fatalf("the address opened outside an act: %v %v", page.URL, err)
+	}
+}
+
+// A view act other than a link runs only on an https page with a host: the
+// address its page is held to. On the browser's own error page (a host, but
+// not https) it answers not_a_view, and runs nothing.
+func TestAViewActOffAnHTTPSPageRunsNothing(t *testing.T) {
+	r := newViewRig(t)
+	ctx := context.Background()
+	r.page.Store(`<div role="menubar"><div role="menuitem" id="t" onclick="document.title='ran'">Newest</div></div>`)
+	if _, err := r.sess.Open(ctx, "https://shop.example/tv"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := r.sess.ReadPage(ctx, browser.TreeRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read struct {
+		ReadID string     `json:"read_id"`
+		Tree   []treeNode `json:"tree"`
+	}
+	if err := json.Unmarshal(raw, &read); err != nil || read.ReadID == "" {
+		t.Fatalf("the read: %v %s", err, raw)
+	}
+	var ref string
+	for _, n := range flat(read.Tree, nil) {
+		if n.Act == "select" {
+			ref = n.Ref
+		}
+	}
+	if ref == "" {
+		t.Fatalf("no select act in the read: %s", raw)
+	}
+	// The tab is sent to a plain http address: it ends on the browser's
+	// error page, which has a host but isn't https.
+	_ = r.sess.c.call(ctx, r.sess.sid, "Page.navigate", map[string]any{"url": "http://shop.example/tv"}, nil)
+	var at string
+	for i := 0; i < 50; i++ {
+		at, _ = r.sess.address(ctx)
+		if u, err := url.Parse(at); err == nil && u.Scheme != "https" && u.Hostname() != "" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if u, err := url.Parse(at); err != nil || u.Scheme == "https" || u.Hostname() == "" {
+		t.Fatalf("the tab isn't on a page with a host that isn't https: %q", at)
+	}
+	out, err := r.sess.View(ctx, browser.ViewRequest{ReadID: read.ReadID, Ref: ref, Kind: "select"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if m["error"] != browser.CodeNotAView {
+		t.Fatalf("a view act on %q answered %v, want %s", at, m, browser.CodeNotAView)
 	}
 }

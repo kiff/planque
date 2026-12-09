@@ -276,14 +276,13 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	if err != nil {
 		return nil, err
 	}
+	// A send that went during the read still fails the act. A load the hold
+	// stopped during the read isn't checked again here: a stopped load never
+	// changes the page, so the read is the page as it is, and one stopped
+	// just after the read would go unnoticed all the same. What holds the
+	// act is the stop itself, not its answer.
 	if s.tree.sent.Load() {
 		return treeError(browser.CodeSentData), nil
-	}
-	if s.tree.offSite.Load() {
-		return treeError(browser.CodeOffSite), nil
-	}
-	if s.tree.offPath.Load() {
-		return treeError(browser.CodeNotAView), nil
 	}
 	var page map[string]json.RawMessage
 	if json.Unmarshal(read, &page) != nil {
