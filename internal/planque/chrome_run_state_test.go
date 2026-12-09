@@ -157,3 +157,103 @@ func TestAPausedRunOutlivesItsIdleTime(t *testing.T) {
 		}
 	}
 }
+
+// A run whose taf waits for the person's answer to its question (waiting, from
+// its Chrome) stays the grant's for that same kiff/agents run's next call, an
+// hour later or more, within chromeRunWaitingFor: the run goes on in its tab
+// after the answer. Never for a call whose permit named no run, nor another
+// kiff/agents run's; never past the wait, nor once its Chrome said stopped; and
+// a pause still lasts its own 15 minutes only. The records it stands on live as
+// long as the wait.
+func TestAWaitingRunIsKeptForItsQuestionsAnswer(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name          string
+		states        []string
+		gap           time.Duration
+		first, second string
+		kept          bool
+		// lastNow: the last state comes from the Chrome just before the call (the
+		// person answered or resumed), the others tc.gap before it.
+		lastNow bool
+	}{
+		{"waiting, the same run, an hour later", []string{runWaiting}, time.Hour, "run_a", "run_a", true, false},
+		{"waiting, the same run, just within the wait", []string{runWaiting}, chromeRunWaitingFor - time.Minute, "run_a", "run_a", true, false},
+		{"waiting, past the wait", []string{runWaiting}, chromeRunWaitingFor + time.Minute, "run_a", "run_a", false, false},
+		{"waiting, another run's call", []string{runWaiting}, time.Hour, "run_a", "run_b", false, false},
+		{"waiting, a permit with no run", []string{runWaiting}, time.Hour, "", "", false, false},
+		{"waiting, then stopped", []string{runWaiting, runStopped}, time.Hour, "run_a", "run_a", false, false},
+		{"waiting, then answered and working", []string{runWaiting, runWorking}, time.Hour, "run_a", "run_a", false, false},
+		{"paused, an hour later", []string{runPaused}, time.Hour, "run_a", "run_a", false, false},
+		{"waiting an hour, answered just now", []string{runWaiting, runWorking}, time.Hour, "run_a", "run_a", true, true},
+		{"waiting an hour, answered just now, another run's call", []string{runWaiting, runWorking}, time.Hour, "run_a", "run_b", false, true},
+		{"paused ten minutes, resumed just now", []string{runPaused, runWorking}, 10 * time.Minute, "run_a", "run_a", true, true},
+		{"waiting an hour, stopped just now", []string{runWaiting, runStopped}, time.Hour, "run_a", "run_a", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, g := tabRig(t)
+			if _, sc := c.callInRun(g, browseOpen, tc.first, map[string]any{"url": "https://shop.example/"}); sc["read"] == nil {
+				t.Fatalf("open: %v", sc)
+			}
+			runs, _ := c.runs()
+			run := runs[0]
+			now := c.s.now()
+			states := tc.states
+			if tc.lastNow {
+				states = states[:len(states)-1]
+			}
+			for i, st := range states {
+				if m := c.sendRunState(c.r.ext, run, st, now.Add(time.Duration(i)*time.Second)); m["type"] != "run_state_kept" {
+					t.Fatalf("%s: %v", st, m)
+				}
+			}
+			if tc.states[0] == runWaiting {
+				if _, out := c.readRun(g, "k_taf"); len(tc.states) == 1 && out["state"] != runWaiting {
+					t.Fatalf("the taf's read of a waiting run: %v", out)
+				}
+			}
+			// The records live as long as the wait: whether the run is kept is decided above, never by a lapsed item.
+			var doc chromeRunDoc
+			it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChromeRun(g), &doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if min := now.Add(chromeRunWaitingFor).Unix(); it.TTL < min {
+				t.Fatalf("the grant's run record lapses before the wait ends: TTL %d < %d", it.TTL, min)
+			}
+			var st chromeRunState
+			sit, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChromeRunState(doc.Chrome, run), &st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if min := now.Add(chromeRunWaitingFor).Unix(); sit.TTL < min {
+				t.Fatalf("the run's state lapses before the wait ends: TTL %d < %d", sit.TTL, min)
+			}
+			// The question's answer comes tc.gap later: the run's last call and its state are that old.
+			doc.At = doc.At.Add(-tc.gap)
+			ver := it.Ver
+			if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: ver + 1, TTL: it.TTL}, doc, store.Cond{Ver: &ver}); err != nil {
+				t.Fatal(err)
+			}
+			st.Received = st.Received.Add(-tc.gap)
+			sver := sit.Ver
+			if err := putDoc(ctx, c.s.KV, store.Item{PK: sit.PK, SK: sit.SK, Ver: sver + 1, TTL: sit.TTL}, st, store.Cond{Ver: &sver}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.lastNow {
+				last := tc.states[len(tc.states)-1]
+				if m := c.sendRunState(c.r.ext, run, last, now.Add(time.Minute)); m["type"] != "run_state_kept" {
+					t.Fatalf("%s just now: %v", last, m)
+				}
+			}
+			if _, sc := c.callInRun(g, browseRead, tc.second, map[string]any{"url": "https://shop.example/"}); sc["read"] == nil {
+				t.Fatalf("read: %v", sc)
+			}
+			after, _ := c.runs()
+			if same := after[len(after)-1] == run; same != tc.kept {
+				t.Errorf("kept %v, want %v: runs %v", same, tc.kept, after)
+			}
+		})
+	}
+}

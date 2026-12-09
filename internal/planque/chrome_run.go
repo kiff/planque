@@ -39,6 +39,12 @@ const chromeRunIdle = 2 * time.Minute
 // margin, so a call that died lets go on its own.
 const chromeRunLease = chromeCallBudget + 10*time.Second
 
+// chromeRunKeptFor is how long a grant's run record lives after a call: as
+// long as a run is ever held (a waiting one), and the lease. Only a clean-up:
+// whether the next call takes the run is decided by its idle time and its
+// Chrome's signed state (claimRun).
+const chromeRunKeptFor = chromeRunWaitingFor + chromeRunLease
+
 // skChromeRun is a grant's run in its Chrome.
 func skChromeRun(g *Grant) string { return "CHROMERUN#" + g.ID }
 
@@ -96,17 +102,19 @@ func (s *Server) claimRun(ctx context.Context, g *Grant, c *chromeSession) {
 	if found && it.Lease >= now.UnixMilli() {
 		return
 	}
-	next := store.Item{PK: pk, SK: sk, Ver: it.Ver + 1, Lease: now.Add(chromeRunLease).UnixMilli(), TTL: now.Add(chromeRunPausedFor + chromeRunLease).Unix()}
+	next := store.Item{PK: pk, SK: sk, Ver: it.Ver + 1, Lease: now.Add(chromeRunLease).UnixMilli(), TTL: now.Add(chromeRunKeptFor).Unix()}
 	cond := store.Cond{NotExists: true}
 	if found {
 		cond = store.Cond{Ver: &it.Ver, LeaseFreeAt: now.UnixMilli()}
 	}
 	// A run the person paused stays the grant's past its idle time
-	// (chromeRunPausedFor), so the step sent again on Resume goes on in its tab.
+	// (chromeRunPausedFor), so the step sent again on Resume goes on in its tab;
+	// one whose taf waits for the person's answer stays as long as the question
+	// waits (chromeRunWaitingFor), so the run goes on in its tab after the answer.
 	// Never another kiff/agents run's: a schedule's, the phone's or the watch's
 	// call right after the person's panel run gets a run, and a tab, of its own.
 	if found && doc.Run != "" && doc.Chrome == c.chrome && doc.Sites == c.sitesKey() && doc.AgentRun == c.agentRun &&
-		(now.Sub(doc.At) < chromeRunIdle || s.runPaused(ctx, g.Tenant, doc.Chrome, doc.Run, now)) {
+		(now.Sub(doc.At) < chromeRunIdle || s.runHeld(ctx, g.Tenant, doc.Chrome, doc.Run, doc.AgentRun, now)) {
 		if putDoc(ctx, s.KV, next, doc, cond) != nil {
 			return
 		}
@@ -148,7 +156,7 @@ func (s *Server) releaseRun(ctx context.Context, c *chromeSession) {
 	if c.ended {
 		doc = chromeRunDoc{Sites: doc.Sites, Chrome: c.chrome, AgentRun: c.agentRun, At: now}
 	}
-	it := store.Item{PK: tenantPK(c.tenant), SK: skChromeRun(&Grant{ID: c.grant}), Ver: c.held.ver + 1, TTL: now.Add(chromeRunPausedFor + chromeRunLease).Unix()}
+	it := store.Item{PK: tenantPK(c.tenant), SK: skChromeRun(&Grant{ID: c.grant}), Ver: c.held.ver + 1, TTL: now.Add(chromeRunKeptFor).Unix()}
 	ver := c.held.ver
 	if err := putDoc(ctx, s.KV, it, doc, store.Cond{Ver: &ver}); err != nil {
 		s.log().WarnContext(ctx, "chrome run not kept", slog.String("grant", c.grant), logerr.Err(err))
