@@ -278,7 +278,70 @@ func (k *KIFF) haltHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// Handler serves the fake's routes.
+// connectorRoutes are the routes of KIFF's API a connector key reaches, as
+// KIFF's auth middleware lists them (its connectorRoutes, plus PUT
+// /v1/me/domains/{name} and GET /v1/agents/{id}/halt): KIFF refuses a
+// connector key anywhere else with 403 connector_key_forbidden, before the
+// route's own handler runs. A KIFF route planque starts calling with a
+// connector key goes here only once KIFF's list has it, or planque's call is
+// refused in production while every test here passes.
+var connectorRoutes = []string{
+	"GET /v1/me",
+	"POST /v1/me/domains",
+	"PUT /v1/me/permit-targets",
+	"POST /v1/devices/verify",
+	"POST /v1/devices/by-key",
+	"GET /v1/halt",
+	"GET /v1/switches",
+	"POST /v1/me/setup-reads",
+	"POST /v1/me/connections/signed-out",
+	"POST /v1/profiles/words",
+	"POST /v1/me/profile-approvals",
+}
+
+// connectorAllowed says whether KIFF serves r to a connector key, as KIFF's
+// ConnectorRouteAllowed does.
+func connectorAllowed(r *http.Request) bool {
+	path := strings.TrimRight(r.URL.Path, "/")
+	if r.Method == http.MethodPut {
+		if name, ok := strings.CutPrefix(path, "/v1/me/domains/"); ok && name != "" && !strings.Contains(name, "/") {
+			return true
+		}
+	}
+	if r.Method == http.MethodGet {
+		if rest, ok := strings.CutPrefix(path, "/v1/agents/"); ok {
+			if agent, ok := strings.CutSuffix(rest, "/halt"); ok && agent != "" && !strings.Contains(agent, "/") {
+				return true
+			}
+		}
+	}
+	return slices.Contains(connectorRoutes, r.Method+" "+path)
+}
+
+// kiffAPI says whether r is for KIFF's API, whose middleware checks a
+// connector key's route, and not for the gateway (/v1/connections, which
+// checks its caller itself), the permit keys, or the fake's test-only routes.
+func kiffAPI(r *http.Request) bool {
+	p := r.URL.Path
+	return !(p == "/v1/connections" || strings.HasPrefix(p, "/v1/connections/") ||
+		strings.HasPrefix(p, "/.well-known/") || strings.HasPrefix(p, "/fake/"))
+}
+
+// connectorGate refuses a connector key on any route of KIFF's API outside
+// connectorRoutes, as KIFF does: 403 connector_key_forbidden.
+func (k *KIFF) connectorGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if me, ok := k.who(r); ok && me.APIKey && slices.Contains(me.Roles, "connector") && kiffAPI(r) && !connectorAllowed(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "connector_key_forbidden",
+				"message": "a connector key connects tools to the gateway and does nothing else"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Handler serves the fake's routes. A connector key is refused on KIFF's
+// API routes outside connectorRoutes, as at KIFF.
 func (k *KIFF) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/me", k.me)
@@ -303,7 +366,7 @@ func (k *KIFF) Handler() http.Handler {
 	// browser with its confirmation code.
 	mux.HandleFunc("GET /fake/app", k.appOpened)
 	mux.HandleFunc("GET /fake/app/last", k.appLastHTTP)
-	return mux
+	return k.connectorGate(mux)
 }
 
 func (k *KIFF) who(r *http.Request) (kiff.Me, bool) {
@@ -1021,7 +1084,8 @@ func setupReadsApproval(req kiff.SetupReads) string {
 	return ""
 }
 
-// switches answers GET /v1/switches as KIFF does, to any signed-in key: every
+// switches answers GET /v1/switches as KIFF does, to any signed-in key KIFF's
+// middleware lets through (a connector key among them): every
 // switch on unless Off names it, and 503 while SwitchesDown.
 func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
 	if _, ok := k.who(r); !ok {

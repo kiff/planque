@@ -894,6 +894,10 @@ type browserArgs struct {
 	// unshown: the read named came with no refs (browse_read's), so planque
 	// set it aside; never an argument.
 	unshown bool
+	// named is the read the call named when planque set it aside: an
+	// approved call is re-bound from it only if it's one kept as shown
+	// (approvedRebind); never an argument.
+	named string
 }
 
 // callBrowser is one call of a browser grant's tool, after the permit,
@@ -1383,6 +1387,24 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			return OpNotSent, r
 		}
 	}
+	// Steps the owner approved run on the page as it is when the yes lands:
+	// a page that moves (tiles, carousels) re-reads under a new id while the
+	// owner reads the card, and the approved call would otherwise be refused
+	// and the taf ask again for the same step. Each step is put on the one
+	// field, control or link its words fit now (browser.Rebind), on the same
+	// address; if any fits none or more than one, nothing runs, once, in
+	// words, and the taf doesn't ask again. A call allowed without an ask
+	// keeps the exact read.
+	rb, code, why := s.approvedRebind(ctx, g, p, sess, &a, page)
+	if code != "" {
+		g.event(s.now(), "an approved step wasn't run: the page changed and the step couldn't be found again ("+code+")")
+		_ = s.saveGrant(ctx, g)
+		return OpNotSent, browserRefusal(code, why, false)
+	}
+	if rb != nil {
+		g.event(s.now(), "an approved step was put on the page as it reads now: read "+rb.From+" → "+rb.To)
+		_ = s.saveGrant(ctx, g)
+	}
 	before, ran := page, 0
 	for i, st := range a.Steps {
 		code, why := "", ""
@@ -1533,6 +1555,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
+	if rb != nil {
+		answer["rebound"] = rb
+	}
 	// The files the steps' pages gave, kept in the grant's store, listed as
 	// data: the account's hosted browser takes them only when on.
 	if d, ok := sess.(browser.Downloader); ok && !chromeSess(sess) && s.downloadsOn(g.Tenant) {

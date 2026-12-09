@@ -524,7 +524,7 @@ worker() {
   if step "register the task: arm64, $CPU CPU units, $MEM MB, one session in its life, a read-only root with /tmp its own, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
     td=$(python3 -c 'import json,sys
 img,logs,region,cpu,mem,port,ks,role,fam,mx,origin,arn,tls=sys.argv[1:]
-env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx},{"name":"PLANQUE_WORKER_ONE_SESSION","value":"1"}]
+env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx},{"name":"PLANQUE_WORKER_ONE_SESSION","value":"1"},{"name":"PLANQUE_WORKER_DRAIN","value":"95"}]
 secrets=[]
 if origin and arn:
   env.append({"name":"PLANQUE_AGENT_ORIGIN","value":origin}); secrets.append({"name":"PLANQUE_AGENT_KEYS","valueFrom":arn+":keys::"})
@@ -533,7 +533,7 @@ if tls:
 print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMode":"awsvpc","cpu":cpu,"memory":mem,
  "runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},"executionRoleArn":role,
  "volumes":[{"name":"tmp"}],
- "containerDefinitions":[{"name":"worker","image":img,"essential":True,"stopTimeout":30,
+ "containerDefinitions":[{"name":"worker","image":img,"essential":True,"stopTimeout":120,
   "readonlyRootFilesystem":True,"mountPoints":[{"sourceVolume":"tmp","containerPath":"/tmp","readOnly":False}],
   "portMappings":[{"containerPort":int(port),"protocol":"tcp"}],
   "environment":env,"secrets":secrets,
