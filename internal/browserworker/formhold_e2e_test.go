@@ -129,12 +129,17 @@ func TestAFormClickHeldToItsMarkGoes(t *testing.T) {
 }
 
 // What the page changes between the read and the submit is caught, and
-// nothing of it leaves the browser: the step answers form_mismatch.
+// nothing of it leaves the browser: the step answers form_mismatch. Where the
+// hold failed the form's request, it's said as unsent. Where the page guard
+// stopped the submit, the tab made no page request, and the worker can't
+// tell that from a form sent where the hold doesn't see (a frame): not said
+// as unsent.
 func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"},
 		browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/elsewhere"})
 	cases := []struct {
 		name, html, label, form string
+		stoppedInPage           bool
 	}{
 		{
 			// The page's own listener, ahead of planque's, moves the action:
@@ -142,34 +147,34 @@ func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 			"a listener ahead of the guard moves the action",
 			`<script>addEventListener('submit', e => { e.target.action = '/elsewhere' }, true)</script>` +
 				`<form action="/find"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
-			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`, true,
 		},
 		{
 			// The form's own listener moves it after the guard has passed it:
 			// the request is failed before it leaves.
 			"the form's own listener moves the action after the guard",
 			`<form action="/find" onsubmit="this.action='/elsewhere'"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
-			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`, false,
 		},
 		{
 			// A reviewed post moved to another reviewed path: the send fence
 			// would let either through, the mark lets only its own.
 			"a post moved to another reviewed path",
 			`<form method="post" action="/order" onsubmit="this.action='/elsewhere'"><input type="hidden" name="n" value="1"><button>Order</button></form>`,
-			"Order", `{"method":"post","action":"https://shop.example/order"}`,
+			"Order", `{"method":"post","action":"https://shop.example/order"}`, false,
 		},
 		{
 			// A get turned into a post by the page.
 			"a get turned into a post",
 			`<form action="/order" onsubmit="this.method='post'"><input name="n" value="1" aria-label="Count"><button>Count</button></form>`,
-			"Count", `{"method":"get","action":"https://shop.example/order"}`,
+			"Count", `{"method":"get","action":"https://shop.example/order"}`, false,
 		},
 		{
 			// The click's handler submits another form by script, which fires
 			// no submit event: only the request is there to catch it.
 			"a handler submits another form by script",
 			`<form id="x" action="/elsewhere"></form><form action="/find"><button type="button" onclick="document.getElementById('x').submit()">Search</button></form>`,
-			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`, false,
 		},
 		{
 			// The click's handler adds a password field to the form after the
@@ -178,19 +183,22 @@ func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 			// takes no mark, so the submit is stopped in the page.
 			"a password field added before the submit",
 			`<form action="/find"><input name="q" value="tea" aria-label="Search"><button onclick="this.form.insertAdjacentHTML('beforeend','<input type=password name=pw value=hunter2>')">Search</button></form>`,
-			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`, true,
 		},
 		{
 			// A dialog form sends nothing: a page it opens is caught.
 			"a dialog form whose handler opens a page",
 			`<dialog open><form method="dialog" onsubmit="location.href='/elsewhere'"><button>Close</button></form></dialog>`,
-			"Close", `{"method":"dialog","action":"https://shop.example/p"}`,
+			"Close", `{"method":"dialog","action":"https://shop.example/p"}`, false,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err, got := r.click(t, c.html, c.label, c.form)
-			if !mismatched(err) {
+			switch {
+			case c.stoppedInPage && (err == nil || mismatched(err) || !strings.HasPrefix(err.Error(), browser.CodeFormMismatch+":")):
+				t.Fatalf("the step answered %v, want form_mismatch not said as unsent", err)
+			case !c.stoppedInPage && !mismatched(err):
 				t.Fatalf("the step answered %v, want form_mismatch", err)
 			}
 			if len(got) != 0 {
@@ -238,6 +246,23 @@ func TestAFormWhosePageLeavesItsHostIsNotVouchedFor(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "GET shop.example/away?" {
 		t.Fatalf("the sites got %q", got)
+	}
+}
+
+// A get form sent into a frame: the frame's request is one the hold doesn't
+// see, and the send fence lets a get with no body through, so the fields
+// may reach the site. The tab made no page request of the form's, so the
+// step isn't said as unsent: never NotRun, never sent again on a re-read.
+func TestAFormSentIntoAFrameIsNotSaidAsUnsent(t *testing.T) {
+	r := newFormRig(t)
+	for _, html := range []string{
+		`<iframe name="f"></iframe><form action="/find" target="f"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
+		`<iframe name="f"></iframe><form action="/find"><input name="q" value="tea" aria-label="Search"><button formtarget="f">Search</button></form>`,
+	} {
+		_, err, _ := r.click(t, html, "Search", `{"method":"get","action":"https://shop.example/find"}`)
+		if err == nil || mismatched(err) || !strings.HasPrefix(err.Error(), browser.CodeFormMismatch+":") {
+			t.Fatalf("%s: the step answered %v, want form_mismatch not said as unsent", html, err)
+		}
 	}
 }
 

@@ -27,10 +27,13 @@ import (
 //     so the server's redirect and the page it lands on load as any page
 //     does, except that a get mark keeps the tab's pages on exactly the
 //     form's host (no other host, none of its subdomains) until the act's
-//     page has settled. No page request at all fails the act too: a page
-//     that sends the form by its own script sends what its script says, not
-//     what the mark says. A dialog mark sends nothing, so every page request
-//     is failed, and it passes only when none was made.
+//     page has settled. No page request at all fails the act too, and not
+//     as unsent: a page that sends the form by its own script sends what
+//     its script says, not what the mark says, and a form sent into a frame
+//     makes a request the hold doesn't see (only the tab's main frame is
+//     held), which the send fence lets through as a get. A dialog mark
+//     sends nothing, so every page request is failed, and it passes only
+//     when none was made.
 //
 // A post mark's request still meets the send fence after the hold: with no
 // reviewed row it's held there (held_send), as any form post is.
