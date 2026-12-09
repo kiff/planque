@@ -51,6 +51,10 @@ type Page struct {
 	// whole: "text", "options" (a select's past its tenth) or "links" (past
 	// the fiftieth). Mask keeps only those words.
 	Truncated []string `json:"truncated,omitempty"`
+	// Product is the page's schema.org Product as the worker read it
+	// (page.js), raw: only browse_product answers it, once CheckProduct has
+	// typed it. No other answer carries it (Mask drops it).
+	Product *ProductRead `json:"product,omitempty"`
 	// Refused is why the site refused the hosted browser on this page (a
 	// captcha, a bot check, a denied answer or an empty page), as the worker
 	// read it from what the page loaded and answered: never from the page's
@@ -705,6 +709,9 @@ func Mask(p Page, maxText int) Page {
 	// the page as sent.
 	out.PageSays = ""
 	out.Truncated = nil
+	// The product's raw read is browse_product's to type and answer, never a
+	// page's.
+	out.Product = nil
 	for _, t := range p.Truncated {
 		if (t == "text" || t == "options" || t == "links") && !slices.Contains(out.Truncated, t) {
 			out.Truncated = append(out.Truncated, t)

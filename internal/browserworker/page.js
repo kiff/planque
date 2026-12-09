@@ -452,6 +452,77 @@
     ? {name: addr.name || '', line1: addr.line1, line2: addr.line2 || '', postal_code: addr.postal_code, city: addr.city, region: addr.region || '', country: addr.country || ''}
     : null;
 
+  // A product page's own facts (browse_product): its schema.org Product, in
+  // JSON-LD, else in microdata, as the page states them. Raw strings only:
+  // planque types and checks each (browser.CheckProduct), and the page's
+  // prose is never read for a price, a delivery or a return. count is how
+  // many products the page states: planque reads one, never picks among
+  // several.
+  const product = (() => {
+    const isType = (o, t) => [].concat(o && o['@type'] || []).some(x => String(x).replace(/^(https?:\/\/schema\.org\/|schema:)/, '') === t);
+    const str = v => typeof v === 'string' ? v : (typeof v === 'number' && isFinite(v) ? String(v) : '');
+    const list = v => v == null ? [] : (Array.isArray(v) ? v : [v]);
+    const nameOf = v => typeof v === 'string' ? v : (v && typeof v === 'object' ? str(v.name) : '');
+    const urlOf = v => typeof v === 'string' ? v : (v && typeof v === 'object' ? str(v.url || v.contentUrl) : '');
+    const enumOf = v => str(typeof v === 'object' && v ? v['@id'] || v.name : v).replace(/^(https?:\/\/schema\.org\/|schema:)/, '');
+    const found = [];
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 3) return;
+      if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+      if (isType(o, 'Product')) { found.push(o); return; }
+      if (o.mainEntity) walk(o.mainEntity, depth + 1);
+    };
+    ld.forEach(o => walk(o, 0));
+    const range = q => q && typeof q === 'object' ? {min: str(q.minValue), max: str(q.maxValue), unit: str(q.unitCode)} : null;
+    const shippingOf = s => {
+      if (!s || typeof s !== 'object') return null;
+      const rate = s.shippingRate && typeof s.shippingRate === 'object' ? s.shippingRate : null;
+      const time = s.deliveryTime && typeof s.deliveryTime === 'object' ? s.deliveryTime : null;
+      return {
+        rate: rate ? {price: str(rate.value != null ? rate.value : rate.price), currency: str(rate.currency || rate.priceCurrency)} : null,
+        handling: time ? range(time.handlingTime) : null, transit: time ? range(time.transitTime) : null,
+      };
+    };
+    const returnsOf = r => r && typeof r === 'object' ? {category: enumOf(r.returnPolicyCategory), days: str(r.merchantReturnDays), fees: enumOf(r.returnFees)} : null;
+    const offerOf = o => {
+      if (!o || typeof o !== 'object') return null;
+      const specs = list(o.priceSpecification).filter(p => p && typeof p === 'object');
+      const strike = specs.find(p => /StrikethroughPrice$/.test(enumOf(p.priceType)));
+      const plain = specs.find(p => !p.priceType);
+      return {
+        aggregate: isType(o, 'AggregateOffer'),
+        price: str(o.price != null ? o.price : plain && plain.price), low: str(o.lowPrice),
+        currency: str(o.priceCurrency || plain && plain.priceCurrency),
+        was: strike ? {price: str(strike.price), currency: str(strike.priceCurrency)} : null,
+        seller: nameOf(o.seller),
+        shipping: list(o.shippingDetails).slice(0, 5).map(shippingOf).filter(Boolean),
+        returns: list(o.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
+      };
+    };
+    if (found.length) {
+      const p = found[0];
+      return {
+        source: 'json-ld', count: found.length, name: str(p.name), image: urlOf(list(p.image)[0]),
+        offers: list(p.offers).map(offerOf).filter(Boolean).slice(0, 20),
+        returns: list(p.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
+      };
+    }
+    // Microdata: each Product item's own properties, never a nested item's.
+    const items = [...document.querySelectorAll('[itemscope][itemtype]')].filter(el => /schema\.org\/Product$/.test(el.getAttribute('itemtype').trim()));
+    if (!items.length) return null;
+    const own = (scope, prop) => [...scope.querySelectorAll('[itemprop]')].filter(p =>
+      p.getAttribute('itemprop').split(/\s+/).includes(prop) && (p.parentElement && p.parentElement.closest('[itemscope]')) === scope);
+    const value = el => el ? (el.getAttribute('content') || el.getAttribute('src') || el.getAttribute('href') || el.textContent || '') : '';
+    const sellerOf = s => !s ? '' : value(s.hasAttribute('itemscope') ? own(s, 'name')[0] : s);
+    const p = items[0];
+    const offers = own(p, 'offers').filter(o => o.hasAttribute('itemscope')).slice(0, 20).map(o => ({
+      aggregate: /AggregateOffer$/.test(o.getAttribute('itemtype') || ''),
+      price: value(own(o, 'price')[0]), low: value(own(o, 'lowPrice')[0]), currency: value(own(o, 'priceCurrency')[0]),
+      was: null, seller: sellerOf(own(o, 'seller')[0]), shipping: [], returns: [],
+    }));
+    return {source: 'microdata', count: items.length, name: value(own(p, 'name')[0]), image: value(own(p, 'image')[0]), offers, returns: []};
+  })();
+
   const checkout = total ? {lines, total: total.amount, currency: total.currency, shipping, tax, merchant, delivery} : null;
   if (checkout && taxIncluded !== null) checkout.tax_included = taxIncluded;
   if (checkout && delivery) checkout.delivery_from = from;
@@ -459,6 +530,6 @@
   return JSON.stringify({
     url: location.href, title: clean(document.title),
     text: (document.body ? document.body.innerText : '').slice(0, MAX_TEXT),
-    fields, controls, links, payment_frame: paymentFrame, checkout,
+    fields, controls, links, payment_frame: paymentFrame, checkout, product,
   });
 })()

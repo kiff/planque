@@ -134,6 +134,7 @@ func init() {
 		TitleView:           "Rendit, filtro dhe shfleto lista",
 		BrowserViews:        "rendisë, filtrojë dhe shfletojë faqet e listave në këto sajte, pa hyrë, pa blerë dhe pa dërguar kurrë atë që keni shkruar",
 		TitleLook:           "Shiko një faqe siç shfaqet",
+		TitleProduct:        "Lexo një faqe produkti",
 		BrowserLooks:        "t'i dërgojë AI-së një pamje të një faqeje siç shfaqet, me fushat e fjalëkalimit, kartës dhe kodit të mbuluara; kurrë të një faqeje që merr një pagesë",
 		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj",
 		BrowserTail:         "\nKur një faqe kërkon hyrje, hyni vetë, në telefonin tuaj; taf-i nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë, çka i fshin hyrjet e ruajtura.",

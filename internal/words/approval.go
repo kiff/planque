@@ -89,6 +89,7 @@ type Approval struct {
 	BrowserViews string
 	// browse_look: its title, and what it does, in the owner's approval.
 	TitleLook    string
+	TitleProduct string
 	BrowserLooks string
 	BrowserPaysF string // the currency
 	BrowserTail  string

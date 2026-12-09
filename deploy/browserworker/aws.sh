@@ -409,6 +409,71 @@ agent() {
   if [[ "$AGENT_ARN" == None ]]; then AGENT_ARN=""; fi
 }
 
+TLS_ARN="" TLS_PIN=""
+
+# workertls keeps the worker's TLS key when Secrets Manager has one, otherwise
+# makes one (ECDSA P-256, self-signed: planque trusts it by its pin alone),
+# and with BROWSER_TLS_ROTATE=1 replaces it, giving planque the new pin
+# (pinfirst) before the secret holds the new key. The key goes from openssl into
+# the secret through a private temporary folder, never into a variable, an
+# argument or the output; the pin (the public key's SPKI SHA-256, hex) is the
+# secret's tag "pin", so it's read without reading the key.
+workertls() {
+  TLS_ARN=$(aws secretsmanager describe-secret --secret-id "$NAME/worker-tls" --query ARN 2>/dev/null || true)
+  [[ "$TLS_ARN" == None ]] && TLS_ARN=""
+  local verb=""
+  if [[ -z "$TLS_ARN" ]]; then
+    step "make the worker's TLS key (ECDSA P-256, self-signed) and keep it in Secrets Manager as $NAME/worker-tls, its pin as a tag" && verb=create
+  elif [[ "${BROWSER_TLS_ROTATE:-}" == 1 ]]; then
+    step "replace the worker's TLS key in $NAME/worker-tls (planque takes the new pin before the worker rolls)" && verb=rotate
+  fi
+  if [[ -n "$verb" ]]; then
+    local d; d=$(umask 077; mktemp -d)
+    openssl ecparam -name prime256v1 -genkey -noout -out "$d/key" 2>/dev/null
+    openssl req -new -x509 -key "$d/key" -out "$d/cert" -days 3650 -subj "/CN=worker.$NS" 2>/dev/null
+    TLS_PIN=$(openssl x509 -in "$d/cert" -pubkey -noout | openssl pkey -pubin -outform DER | shasum -a 256 | cut -d' ' -f1)
+    cat "$d/cert" "$d/key" | python3 -c 'import json,sys; print(json.dumps({"tls": sys.stdin.read()}))' > "$d/secret"
+    if [[ "$verb" == create ]]; then
+      TLS_ARN=$(aws secretsmanager create-secret --name "$NAME/worker-tls" --secret-string "file://$d/secret" --tags "Key=pin,Value=$TLS_PIN" --query ARN)
+    else
+      # planque takes the new pin before the secret holds the new key: every
+      # hosted session gets a fresh task, and one started after the write
+      # presents the new key, which planque must already know.
+      pinfirst
+      aws secretsmanager put-secret-value --secret-id "$NAME/worker-tls" --secret-string "file://$d/secret" --query ARN >/dev/null
+      aws secretsmanager tag-resource --secret-id "$NAME/worker-tls" --tags "Key=pin,Value=$TLS_PIN"
+    fi
+    rm -rf "$d"
+  elif [[ -n "$TLS_ARN" ]]; then
+    TLS_PIN=$(aws secretsmanager describe-secret --secret-id "$NAME/worker-tls" --query "Tags[?Key=='pin']|[0].Value")
+    have "the worker's TLS key, in Secrets Manager ($NAME/worker-tls), pin $TLS_PIN"
+  fi
+  [[ "$TLS_PIN" == None ]] && TLS_PIN=""
+  if [[ -n "$TLS_ARN" && ! "$TLS_PIN" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "$NAME/worker-tls has no pin tag of 64 hex characters: planque couldn't check the worker" >&2; exit 2
+  fi
+}
+
+# pinfirst gives planque the worker's new pin beside the one it holds, before
+# the worker rolls onto the new key, when planque already reaches the worker
+# over TLS: no request goes to a worker planque can't check, and none fails
+# for a key planque doesn't know yet. planque() keeps only the new pin.
+pinfirst() {
+  [[ -n "$TLS_PIN" ]] || return 0
+  local now; now=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json 2>/dev/null || echo '{}')
+  local held; held=$(printf %s "$now" | python3 -c 'import json,sys
+v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
+print(v.get("PLANQUE_BROWSER_PIN","") if v.get("PLANQUE_BROWSER_URL","").startswith("https://") else "")')
+  [[ -n "$held" && ",$held," != *",$TLS_PIN,"* ]] || return 0
+  step "give planque the worker's new pin beside the one it holds, before the worker rolls" || return 0
+  local env; env=$(printf %s "$now" | PIN="$TLS_PIN" python3 -c 'import json,os,sys
+v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
+v["PLANQUE_BROWSER_PIN"]=v["PLANQUE_BROWSER_PIN"].split(",")[0]+","+os.environ["PIN"]
+print(json.dumps({"Variables":v}))')
+  aws lambda update-function-configuration --function-name "$FN" --environment "$env" --query FunctionName >/dev/null
+  aws lambda wait function-updated-v2 --function-name "$FN"
+}
+
 NS_ID="" SVC_REG=""
 
 discovery() {
@@ -442,6 +507,10 @@ worker() {
     aws iam put-role-policy --role-name "$EXEC_ROLE" --policy-name agent-keys --policy-document \
       "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$AGENT_ARN\"}]}"
   fi
+  if [[ -n "$TLS_ARN" ]] && step "let the task execution role read $NAME/worker-tls (that secret only; planque never can)"; then
+    aws iam put-role-policy --role-name "$EXEC_ROLE" --policy-name worker-tls --policy-document \
+      "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$TLS_ARN\"}]}"
+  fi
   if step "keep the worker's logs 30 days in $LOGS"; then
     aws logs create-log-group --log-group-name "$LOGS" >/dev/null 2>&1 || true
     aws logs put-retention-policy --log-group-name "$LOGS" --retention-in-days 30
@@ -454,11 +523,13 @@ worker() {
   local td=""
   if step "register the task: arm64, $CPU CPU units, $MEM MB, one session in its life, a read-only root with /tmp its own, no task role (it calls nothing in AWS), PLANQUE_WORKER_KEY_SHA256"; then
     td=$(python3 -c 'import json,sys
-img,logs,region,cpu,mem,port,ks,role,fam,mx,origin,arn=sys.argv[1:]
+img,logs,region,cpu,mem,port,ks,role,fam,mx,origin,arn,tls=sys.argv[1:]
 env=[{"name":"PLANQUE_WORKER_KEY_SHA256","value":ks},{"name":"PLANQUE_WORKER_MAX_SESSIONS","value":mx},{"name":"PLANQUE_WORKER_ONE_SESSION","value":"1"}]
 secrets=[]
 if origin and arn:
   env.append({"name":"PLANQUE_AGENT_ORIGIN","value":origin}); secrets.append({"name":"PLANQUE_AGENT_KEYS","valueFrom":arn+":keys::"})
+if tls:
+  secrets.append({"name":"PLANQUE_WORKER_TLS","valueFrom":tls+":tls::"})
 print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMode":"awsvpc","cpu":cpu,"memory":mem,
  "runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},"executionRoleArn":role,
  "volumes":[{"name":"tmp"}],
@@ -468,7 +539,7 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   "environment":env,"secrets":secrets,
   "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":logs,"awslogs-region":region,"awslogs-stream-prefix":"worker"}}}]}))' \
       "$IMAGE" "$LOGS" "$REGION" "$CPU" "$MEM" "$PORT" "$KEY_SUM" \
-      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN")
+      "$(aws iam get-role --role-name "$EXEC_ROLE" --query Role.Arn)" "$W" "$MAX" "$AGENT_ORIGIN" "$AGENT_ARN" "$TLS_ARN")
     td=$(aws ecs register-task-definition --cli-input-json "$td" --query taskDefinition.taskDefinitionArn)
     live "$IMAGE"
   fi
@@ -497,7 +568,9 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
 # --- planque -------------------------------------------------------------
 
 planque() {
-  if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=http://worker.$NS:$PORT and PLANQUE_BROWSER_KEY (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
+  # The worker's address for planque: https once it has a TLS key.
+  local url="http://worker.$NS:$PORT"; [[ -z "${TLS_PIN:-}" ]] || url="https://worker.$NS:$PORT"
+  if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=$url (with the worker's pin when https), and PLANQUE_BROWSER_KEY (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
   aws iam attach-role-policy --role-name "$LAMBDA_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
   if [[ -n "$AGENT_ARN" ]]; then
     # planque reads the agent's key by reference, that one secret only.
@@ -505,13 +578,17 @@ planque() {
       "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$AGENT_ARN\"}]}"
   fi
   local env; env=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json \
-    | PLANQUE_BROWSER_KEY="$KEY" AGENT_ORIGIN="$AGENT_ORIGIN" AGENT_ARN="$AGENT_ARN" python3 -c 'import json,os,sys
+    | PLANQUE_BROWSER_KEY="$KEY" AGENT_ORIGIN="$AGENT_ORIGIN" AGENT_ARN="$AGENT_ARN" PIN="${TLS_PIN:-}" python3 -c 'import json,os,sys
 v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
 v["PLANQUE_BROWSER_URL"]=sys.argv[1]; v["PLANQUE_BROWSER_KEY"]=os.environ["PLANQUE_BROWSER_KEY"]
+if os.environ.get("PIN"):
+  v["PLANQUE_BROWSER_PIN"]=os.environ["PIN"]
+else:
+  v.pop("PLANQUE_BROWSER_PIN", None)
 v.pop("PLANQUE_AGENT_KEYS", None)
 if os.environ.get("AGENT_ORIGIN") and os.environ.get("AGENT_ARN"):
   v["PLANQUE_AGENT_ORIGIN"]=os.environ["AGENT_ORIGIN"]; v["PLANQUE_AGENT_KEYS_SECRET"]=os.environ["AGENT_ARN"]
-print(json.dumps({"Variables":v}))' "http://worker.$NS:$PORT")
+print(json.dumps({"Variables":v}))' "$url")
   aws lambda update-function-configuration --function-name "$FN" --environment "$env" \
     --vpc-config "SubnetIds=$PRIV_A,$PRIV_B,SecurityGroupIds=$SG_P" --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
@@ -546,7 +623,7 @@ down() {
   local env; env=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json \
     | python3 -c 'import json,sys
 v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
-v.pop("PLANQUE_BROWSER_URL",None); v.pop("PLANQUE_BROWSER_KEY",None)
+v.pop("PLANQUE_BROWSER_URL",None); v.pop("PLANQUE_BROWSER_KEY",None); v.pop("PLANQUE_BROWSER_PIN",None)
 print(json.dumps({"Variables":v}))')
   aws lambda update-function-configuration --function-name "$FN" --environment "$env" \
     --vpc-config SubnetIds=[],SecurityGroupIds=[] --query FunctionName >/dev/null
@@ -613,6 +690,8 @@ acl
 image
 key
 agent
+workertls
+pinfirst
 discovery
 worker
 planque

@@ -141,8 +141,10 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 		t.Errorf("kinds: %v", kinds)
 	}
 	raw, _ := json.Marshal(p)
+	// The test server's own address is left out: its random port can hold "123" (127.0.0.1:38123).
+	carried := strings.ReplaceAll(string(raw), strings.TrimPrefix(s.URL, "http://"), "")
 	for _, secret := range []string{"4242", "123"} {
-		if strings.Contains(string(raw), secret) {
+		if strings.Contains(carried, secret) {
 			t.Errorf("the page carries %q: %s", secret, raw)
 		}
 	}
