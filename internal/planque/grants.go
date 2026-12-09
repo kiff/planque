@@ -1694,7 +1694,9 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !mayRead(me, g) {
-		writeErr(w, http.StatusForbidden, "only the agent that asked for this grant, the taf it's for, or the account's Setup may read it")
+		// Answered as one that doesn't exist: another taf doesn't learn
+		// that a grant id is real.
+		writeErr(w, http.StatusNotFound, "no such grant")
 		return
 	}
 	_, _ = s.expire(r.Context(), g)

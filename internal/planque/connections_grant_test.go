@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/kiff/planque/internal/kiff"
@@ -108,7 +109,8 @@ func TestSeesChromeIDsIsAPersonsOwnSession(t *testing.T) {
 }
 
 // A key bound to an agent reads a grant, and lists a connection, only when
-// the grant is its own agent's, or it's the account's Setup. A person's
+// the grant is its own agent's, or it's the account's Setup; another agent's
+// key is told no such grant. A person's
 // session reads both as before.
 func TestAnAgentKeyReadsOnlyItsOwnAgentsGrants(t *testing.T) {
 	e, f := newConnectorFixture(t)
@@ -117,10 +119,16 @@ func TestAnAgentKeyReadsOnlyItsOwnAgentsGrants(t *testing.T) {
 	e.kiff.Keys["s_own_agent"] = kiff.Me{TenantID: tenant, AgentID: g.Request.Agent, Capabilities: []string{"read"}}
 	e.kiff.Keys["s_person"] = kiff.Me{TenantID: tenant, Capabilities: []string{"read"}}
 	path := "/v1/accounts/" + tenant + "/grants/" + g.ID
-	for key, want := range map[string]int{"s_other_agent": 403, "s_own_agent": 200, "k_setup": 200, "s_person": 200} {
+	for key, want := range map[string]int{"s_other_agent": 404, "s_own_agent": 200, "k_setup": 200, "s_person": 200} {
 		if st, out := e.do("GET", path, nil, nil, key); st != want {
 			t.Fatalf("%s reads the grant: %d, want %d (%v)", key, st, want, out)
 		}
+	}
+	// Another taf's answer for a real grant is the answer for none.
+	_, real := e.do("GET", path, nil, nil, "s_other_agent")
+	_, none := e.do("GET", "/v1/accounts/"+tenant+"/grants/grt_none", nil, nil, "s_other_agent")
+	if fmt.Sprint(real) != fmt.Sprint(none) {
+		t.Fatalf("another taf tells a real grant from none: %v, %v", real, none)
 	}
 	for key, want := range map[string]int{"s_other_agent": 0, "s_own_agent": 1, "k_setup": 1, "s_person": 1} {
 		st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, key)
