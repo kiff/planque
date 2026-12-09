@@ -238,8 +238,8 @@ func stripeDirectGrant(t *testing.T, e *env, account string) string {
 
 // On a direct Stripe connection, asking for the refund takes planque's
 // whole request: one tool asked, five granted, planque's reviewed profile.
-// Off, the refund is any narrowed write, which needs the describing tool
-// approved first.
+// No setting is needed, and none turns it off: the refund is never a
+// narrowed write with a drafted profile and no case block.
 func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
@@ -248,13 +248,6 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 		return e.do("POST", path+"/tools", body, nil, "k_setup")
 	}
 
-	// Off: a narrowed write as any other, which names its arguments and
-	// needs its describing tool approved first: this one is refused.
-	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 400 || out["status"] != nil {
-		t.Fatalf("off: %d %v", st, out)
-	}
-
-	e.s.StripeRefunds = true
 	if st, out := ask(map[string]any{"tools": append(refundAsk(false), ToolRequest{Tool: stripeRead})}); st != 400 || !strings.Contains(out["error"].(string), "asks one tool") {
 		t.Fatalf("another tool: %d %v", st, out)
 	}
@@ -298,7 +291,6 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	// A connection whose sign-in didn't name the account: sign in again.
 	e2 := newInProcessEnv(t)
 	e2.enrol()
-	e2.s.StripeRefunds = true
 	path2 := stripeDirectGrant(t, e2, "")
 	if st, out := e2.do("POST", path2+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || !strings.Contains(out["error"].(string), "sign in to Stripe again") {
 		t.Fatalf("no account: %d %v", st, out)
@@ -491,25 +483,20 @@ func TestASignInWithNoAccountKeepsTheOneItsAccountsToolLists(t *testing.T) {
 	}
 }
 
-// An installation can offer refunds to some accounts only: an account it
-// doesn't list is answered as if refunds were off, one it lists gets
-// planque's reviewed request, and live mode stays refused for it.
-func TestRefundsOfferedToTheListedAccountsOnly(t *testing.T) {
+// Every account gets planque's reviewed request, with no setting, and live
+// mode stays refused: Stripe may ask for each live refund to be confirmed
+// in its Dashboard.
+func TestEveryAccountGetsTheReviewedRefundAndLiveModeStaysRefused(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	path := stripeDirectGrant(t, e, stripeTestAccount)
 	ask := func(live bool) (int, map[string]any) {
 		return e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(live)}, nil, "k_setup")
 	}
-	e.s.StripeRefundsTenants = map[string]bool{"tnt_other": true}
-	if st, out := ask(false); st != 400 || out["status"] != nil {
-		t.Fatalf("not listed, answered as off: %d %v", st, out)
-	}
-	e.s.StripeRefundsTenants[tenant] = true
 	if st, out := ask(true); st != 409 || !strings.Contains(out["error"].(string), "test mode only") {
-		t.Fatalf("listed, live: %d %v", st, out)
+		t.Fatalf("live: %d %v", st, out)
 	}
 	if st, out := ask(false); st != 200 || out["status"] != StatusPending {
-		t.Fatalf("listed, test mode: %d %v", st, out)
+		t.Fatalf("test mode: %d %v", st, out)
 	}
 }
