@@ -28,15 +28,19 @@ func TestTheWorkersTLSKeyIsMadeIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 		t.Fatal(err)
 	}
 	fn := regexp.MustCompile(`(?ms)^workertls\(\) \{.*?^\}`).FindString(string(raw))
-	if fn == "" {
-		t.Fatal("function workertls missing")
+	pf := regexp.MustCompile(`(?ms)^pinfirst\(\) \{.*?^\}`).FindString(string(raw))
+	if fn == "" || pf == "" {
+		t.Fatal("function workertls or pinfirst missing")
 	}
+	oldPin := strings.Repeat("ab", 32)
+	cfg, _ := json.Marshal(map[string]any{"Environment": map[string]any{"Variables": map[string]string{"PLANQUE_BROWSER_URL": "https://worker.planque.internal:8787", "PLANQUE_BROWSER_PIN": oldPin}}})
 	run := func(exists, rotate bool) (log, out, secret string) {
 		t.Helper()
 		dir := t.TempDir()
 		fake := "#!/usr/bin/env bash\necho \"$*\" >> \"$AWS_LOG\"\n" +
 			"for a in \"$@\"; do case \"$a\" in file://*) cp \"${a#file://}\" \"$AWS_LOG.secret\" ;; esac; done\n" +
-			"case \"$*\" in\n"
+			"case \"$*\" in\n" +
+			"  *get-function-configuration*) echo '" + string(cfg) + "' ;;\n"
 		if exists {
 			fake += "  *describe-secret*Tags*) echo " + strings.Repeat("ab", 32) + " ;;\n" +
 				"  *describe-secret*) echo arn:aws:secretsmanager:eu-west-1:1:secret:planque/worker-tls-x ;;\n"
@@ -51,11 +55,11 @@ func TestTheWorkersTLSKeyIsMadeIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 		logf := filepath.Join(dir, "log")
 		script := strings.Join([]string{
 			"set -euo pipefail",
-			`REGION=eu-west-1 MODE=up NAME=planque NS=planque.internal`,
+			`REGION=eu-west-1 MODE=up NAME=planque NS=planque.internal FN=planque`,
 			`aws() ( command aws --region "$REGION" --output text "$@" )`,
 			`say() { echo "$*"; }; have() { echo "exists: $*"; }; step() { echo "$1"; return 0; }`,
 			`TLS_ARN="" TLS_PIN=""`,
-			fn, "workertls", `echo "arn=$TLS_ARN pin=$TLS_PIN"`,
+			pf, fn, "workertls", `echo "arn=$TLS_ARN pin=$TLS_PIN"`,
 		}, "\n")
 		cmd := exec.Command("bash", "-c", script)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "TMPDIR="+dir)
@@ -116,8 +120,16 @@ func TestTheWorkersTLSKeyIsMadeIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 	if !strings.Contains(log, "put-secret-value --secret-id planque/worker-tls") || !strings.Contains(log, "tag-resource --secret-id planque/worker-tls") {
 		t.Fatalf("rotated: %s\n%s", log, out)
 	}
-	if check(log, out, secret) == first {
+	newPin := check(log, out, secret)
+	if newPin == first {
 		t.Error("the rotation kept the same key")
+	}
+	// planque holds the old pin and the new one before the secret holds the
+	// new key: a task started after the write presents a key planque knows.
+	pinned := strings.Index(log, `"PLANQUE_BROWSER_PIN": "`+oldPin+","+newPin+`"`)
+	written := strings.Index(log, "put-secret-value")
+	if pinned < 0 || pinned > written {
+		t.Fatalf("planque didn't take the new pin before the secret's write: %s", log)
 	}
 }
 

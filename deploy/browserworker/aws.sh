@@ -413,7 +413,8 @@ TLS_ARN="" TLS_PIN=""
 
 # workertls keeps the worker's TLS key when Secrets Manager has one, otherwise
 # makes one (ECDSA P-256, self-signed: planque trusts it by its pin alone),
-# and with BROWSER_TLS_ROTATE=1 replaces it. The key goes from openssl into
+# and with BROWSER_TLS_ROTATE=1 replaces it, giving planque the new pin
+# (pinfirst) before the secret holds the new key. The key goes from openssl into
 # the secret through a private temporary folder, never into a variable, an
 # argument or the output; the pin (the public key's SPKI SHA-256, hex) is the
 # secret's tag "pin", so it's read without reading the key.
@@ -435,6 +436,10 @@ workertls() {
     if [[ "$verb" == create ]]; then
       TLS_ARN=$(aws secretsmanager create-secret --name "$NAME/worker-tls" --secret-string "file://$d/secret" --tags "Key=pin,Value=$TLS_PIN" --query ARN)
     else
+      # planque takes the new pin before the secret holds the new key: every
+      # hosted session gets a fresh task, and one started after the write
+      # presents the new key, which planque must already know.
+      pinfirst
       aws secretsmanager put-secret-value --secret-id "$NAME/worker-tls" --secret-string "file://$d/secret" --query ARN >/dev/null
       aws secretsmanager tag-resource --secret-id "$NAME/worker-tls" --tags "Key=pin,Value=$TLS_PIN"
     fi
