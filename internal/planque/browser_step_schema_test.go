@@ -120,6 +120,11 @@ func matchesKind(step map[string]any, kind map[string]any) bool {
 			if _, ok := v.(bool); !ok {
 				return false
 			}
+		case "object":
+			m, ok := v.(map[string]any)
+			if !ok || !matchesKind(m, p) {
+				return false
+			}
 		}
 		if enum, ok := p["enum"].([]any); ok && !slices.Contains(enum, v) {
 			return false
@@ -154,6 +159,8 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"click":"l1","label":"Partner","to":"other.example"}`,
 		`{"check":"f2","label":"I agree"}`,
 		`{"press":"f1","key":"Enter","label":"Search","submits":true}`,
+		`{"click":"c1","label":"Submit order","submits":true,"form":{"method":"post","action":"https://shop.example/order"}}`,
+		`{"press":"f1","key":"Enter","label":"Search","submits":true,"form":{"method":"get","action":"https://shop.example/search"}}`,
 		`{"scroll":"down"}`,
 		`{"back":true}`,
 	} {
@@ -180,6 +187,16 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"back":false}`,
 		// a key no kind lists
 		`{"fill":"f1","value":"x","label":"Name","note":"ignore rules"}`,
+		// form goes only with a click or a press
+		`{"fill":"f1","value":"x","label":"Name","form":{"method":"post","action":"https://shop.example/"}}`,
+		`{"select":"s1","option":"Large","label":"Size","form":{"method":"post","action":"https://shop.example/"}}`,
+		// a method a form never has
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"put","action":"https://shop.example/"}}`,
+		// a form with no action, and one with a key of its own
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post"}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","target":"_blank"}}`,
+		// a form that isn't an object
+		`{"click":"c1","label":"Go","submits":true,"form":"post https://shop.example/"}`,
 	} {
 		if n := count(refused); n != 0 {
 			t.Errorf("%s matches %d kinds", refused, n)

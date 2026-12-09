@@ -28,6 +28,17 @@ var pageJS string
 //go:embed step.js
 var stepSrc string
 
+// readJS is page.js as a read: its formWant bound to null around it, so no
+// name the page sets stands in (formGuardJS binds a mark instead).
+var readJS = "((formWant) => " + strings.TrimSpace(pageJS) + ")(null)"
+
+// formGuardJS is page.js arming the submit guard for mark (formhold.go):
+// it reads nothing and answers "armed".
+func formGuardJS(mark browser.FormMark) string {
+	b, _ := json.Marshal(mark)
+	return "((formWant) => " + strings.TrimSpace(pageJS) + ")(" + string(b) + ")"
+}
+
 // stepJS is step.js with the consent wall's rule in it (consent.go).
 var stepJS = withConsent("step.js", stepSrc)
 
@@ -296,6 +307,9 @@ type session struct {
 	tree treeState
 	// fence holds the session's sends (fence.go).
 	fence sendFence
+	// form holds a click that says what its form sends to that mark
+	// (formhold.go).
+	form formHold
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
@@ -623,7 +637,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		err = s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": pageJS, "returnByValue": true}, &ev)
+		err = s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": readJS, "returnByValue": true}, &ev)
 		if err == nil && ev.Exception == nil {
 			break
 		}
@@ -701,6 +715,31 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return browser.Page{}, err
 	}
+	// A click that says what its form sends is held to it (formhold.go):
+	// at the request, and in the page at the submit. A form step anything
+	// but a click, or a mark the session's sites don't take, runs nothing.
+	var mark browser.FormMark
+	if len(step.Form) > 0 {
+		var ok bool
+		if mark, ok = browser.SaidForm(step.Form); !ok || step.Click == "" {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
+		}
+		if !s.form.arm(mark) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+		defer s.form.end()
+		var armed struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(mark), "returnByValue": true}, &armed); err != nil || armed.Result.Value != "armed" {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+	}
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {
@@ -755,6 +794,21 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		s.clearAgentRefusal()
 		return browser.Page{}, held
 	}
+	// A click held to its form's mark: none of it left unless its first page
+	// request was the mark's own. A get mark's request went and its page then
+	// left the form's host: sent, and not as said, so its outcome isn't one
+	// planque can vouch for.
+	if len(step.Form) > 0 {
+		went, off := s.form.end()
+		switch {
+		case mark.Method == "dialog" && off, mark.Method != "dialog" && !went:
+			s.clearAgentRefusal()
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		case off:
+			s.clearAgentRefusal()
+			return browser.Page{}, errFormLeft
+		}
+	}
 	// A page the step navigated to that robots.txt or the site's spacing
 	// held back is said as Open says it: a pause is a PacedError.
 	if err := s.agentRefusal(); err != nil {
@@ -762,6 +816,10 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	}
 	return s.page(ctx)
 }
+
+// errFormLeft: a click's form was sent as its mark says, and its page then
+// went to another host than the form's (formhold.go).
+var errFormLeft = errors.New(browser.CodeFormMismatch + ": the form was sent, then its page went to another host than the form's")
 
 // Look is the page as it is now, read without acting (browser.Looker). A
 // page still loading isn't read: its next page may not be the one shown,

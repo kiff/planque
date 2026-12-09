@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -155,6 +158,112 @@ func TestEachActsMarkThroughTheRead(t *testing.T) {
 					}
 				}
 				t.Fatalf("no control %q in %+v %+v", m.Control, p.Controls, p.Links)
+			}
+		})
+	}
+}
+
+// formsVector is the vector's `forms`: pages, and the form mark each
+// control or field gets (null: none a step may name).
+type formsVector struct {
+	Forms []struct {
+		Name  string `json:"name"`
+		HTML  string `json:"html"`
+		Marks []struct {
+			Control string            `json:"control"`
+			Field   string            `json:"field"`
+			Form    *browser.FormMark `json:"form"`
+		} `json:"marks"`
+	} `json:"forms"`
+}
+
+// shopWorker is a worker whose browser reaches https://shop.example/ at a
+// test server serving page there, and nothing else.
+func shopWorker(t *testing.T, h http.Handler) *Local {
+	t.Helper()
+	if _, err := chromePath(""); err != nil {
+		t.Skip(err)
+	}
+	shop := httptest.NewTLSServer(h)
+	t.Cleanup(shop.Close)
+	return &Local{Options: Options{
+		AllowLocal:   true,
+		NavigateWait: 20 * time.Second,
+		Map:          map[string]string{"shop.example:443": shop.Listener.Addr().String()},
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
+		},
+	}}
+}
+
+// Each form page of the vector, through the worker's read in real Chromium
+// at https://shop.example/: every control and field the vector names gets
+// exactly its mark, decided by the page's structure (two unrelated pages in
+// Czech and Japanese with no tokens, a rename whose words say the opposite,
+// fields named method and action, and forms that take no mark). The owner's
+// Chrome reads the same pages to the same marks (chrome/src/page.js
+// `formMark`).
+func TestEachFormMarkThroughTheRead(t *testing.T) {
+	raw, err := os.ReadFile("../browser/testdata/browser-acts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v formsVector
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Forms) < 4 {
+		t.Fatalf("%d form pages", len(v.Forms))
+	}
+	// planque's own case beside the vector's: Enter in a field sends with its
+	// form's default button, here one outside the form that names it by
+	// form= and has its own formaction and formmethod.
+	var own formsVector
+	if err := json.Unmarshal([]byte(`{"forms":[{"name":"a field's default button is outside its form and sends elsewhere",
+		"html":"<form id=\"z\" action=\"/find\"><input aria-label=\"Zoek\"></form><p><button form=\"z\" formaction=\"/elders\" formmethod=\"post\">Ga</button></p>",
+		"marks":[{"field":"Zoek","form":{"method":"post","action":"https://shop.example/elders"}},{"control":"Ga","form":{"method":"post","action":"https://shop.example/elders"}}]}]}`), &own); err != nil {
+		t.Fatal(err)
+	}
+	v.Forms = append(v.Forms, own.Forms...)
+	var page atomic.Value
+	w := shopWorker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page.Load())
+	}))
+	ctx := context.Background()
+	for _, f := range v.Forms {
+		t.Run(f.Name, func(t *testing.T) {
+			page.Store("<!doctype html><html><head><title>Form</title></head><body>" + f.HTML + "</body></html>")
+			sess, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sess.Close(ctx)
+			p, err := sess.Open(ctx, "https://shop.example/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			same := func(got, want *browser.FormMark) bool {
+				return got == nil && want == nil || got != nil && want != nil && *got == *want
+			}
+			for _, m := range f.Marks {
+				if m.Field != "" {
+					fd := find(p.Fields, m.Field)
+					if fd == nil {
+						t.Fatalf("no field %q in %+v", m.Field, p.Fields)
+					}
+					if !same(fd.Form, m.Form) {
+						t.Errorf("field %q: mark %+v, the vector says %+v", m.Field, fd.Form, m.Form)
+					}
+					continue
+				}
+				c := find(p.Controls, m.Control)
+				if c == nil {
+					t.Fatalf("no control %q in %+v", m.Control, p.Controls)
+				}
+				if !same(c.Form, m.Form) {
+					t.Errorf("control %q: mark %+v, the vector says %+v", m.Control, c.Form, m.Form)
+				}
 			}
 		})
 	}

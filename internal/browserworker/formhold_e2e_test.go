@@ -1,0 +1,271 @@
+package browserworker
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// formRig is a hosted session on https://shop.example/p, with other.example
+// beside it, that records every request either site gets.
+type formRig struct {
+	sess *session
+	page atomic.Value
+	mu   sync.Mutex
+	got  []string
+}
+
+func newFormRig(t *testing.T, rows ...browser.SubmitRow) *formRig {
+	t.Helper()
+	if _, err := chromePath(""); err != nil {
+		t.Skip(err)
+	}
+	r := &formRig{}
+	r.page.Store("")
+	serve := func(host string) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, q *http.Request) {
+			if q.URL.Path == "/robots.txt" || q.URL.Path == "/favicon.ico" {
+				http.NotFound(rw, q)
+				return
+			}
+			body, _ := io.ReadAll(q.Body)
+			r.mu.Lock()
+			r.got = append(r.got, strings.TrimSpace(q.Method+" "+host+q.URL.RequestURI()+" "+string(body)))
+			r.mu.Unlock()
+			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+			switch {
+			case host == "shop.example" && q.URL.Path == "/p":
+				_, _ = rw.Write([]byte("<!doctype html><html lang=en><head><title>Form</title></head><body>" + r.page.Load().(string) + "</body></html>"))
+			case q.URL.Path == "/away":
+				// The form's answer sends its page to another host.
+				http.Redirect(rw, q, "https://other.example/landed", http.StatusFound)
+			default:
+				_, _ = rw.Write([]byte("<!doctype html><title>Answer</title><p>Answer at " + q.URL.Path + "</p>"))
+			}
+		})
+	}
+	shop := httptest.NewTLSServer(serve("shop.example"))
+	t.Cleanup(shop.Close)
+	other := httptest.NewTLSServer(serve("other.example"))
+	t.Cleanup(other.Close)
+	w := &Local{Options: Options{
+		AllowLocal:   true,
+		NavigateWait: 20 * time.Second,
+		Map:          map[string]string{"shop.example:443": shop.Listener.Addr().String(), "other.example:443": other.Listener.Addr().String()},
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
+		},
+	}}
+	ctx := context.Background()
+	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, Submits: rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.Close(ctx) })
+	r.sess = s.(*session)
+	return r
+}
+
+// click opens html at https://shop.example/p, clicks the control labelled
+// label with form as the step's form, and answers the page after it, the
+// step's error, and every request after the page's own.
+func (r *formRig) click(t *testing.T, html, label, form string) (browser.Page, error, []string) {
+	t.Helper()
+	ctx := context.Background()
+	r.page.Store(html)
+	p, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := find(p.Controls, label)
+	if c == nil {
+		t.Fatalf("no control %q in %+v", label, p.Controls)
+	}
+	r.mu.Lock()
+	r.got = nil
+	r.mu.Unlock()
+	step := browser.Step{Click: c.Ref}
+	if form != "" {
+		step.Form = []byte(form)
+	}
+	after, err := r.sess.Do(ctx, step)
+	// What a page puts off a moment still meets the hold.
+	time.Sleep(300 * time.Millisecond)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return after, err, append([]string(nil), r.got...)
+}
+
+func mismatched(err error) bool {
+	var refused *browser.StepRefusedError
+	return errors.As(err, &refused) && refused.Code == browser.CodeFormMismatch
+}
+
+// A click that says its form sends a get to /find goes, and its page is the
+// form's answer.
+func TestAFormClickHeldToItsMarkGoes(t *testing.T) {
+	r := newFormRig(t)
+	p, err, got := r.click(t, `<form action="/find"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
+		"Search", `{"method":"get","action":"https://shop.example/find"}`)
+	if err != nil {
+		t.Fatalf("the step answered %v", err)
+	}
+	if len(got) != 1 || got[0] != "GET shop.example/find?q=tea" {
+		t.Fatalf("the sites got %q", got)
+	}
+	if !strings.HasPrefix(p.URL, "https://shop.example/find") {
+		t.Fatalf("the page after is %s", p.URL)
+	}
+}
+
+// What the page changes between the read and the submit is caught, and
+// nothing of it leaves the browser: the step answers form_mismatch.
+func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
+	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"},
+		browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/elsewhere"})
+	cases := []struct {
+		name, html, label, form string
+	}{
+		{
+			// The page's own listener, ahead of planque's, moves the action:
+			// the submit is stopped in the page.
+			"a listener ahead of the guard moves the action",
+			`<script>addEventListener('submit', e => { e.target.action = '/elsewhere' }, true)</script>` +
+				`<form action="/find"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+		},
+		{
+			// The form's own listener moves it after the guard has passed it:
+			// the request is failed before it leaves.
+			"the form's own listener moves the action after the guard",
+			`<form action="/find" onsubmit="this.action='/elsewhere'"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+		},
+		{
+			// A reviewed post moved to another reviewed path: the send fence
+			// would let either through, the mark lets only its own.
+			"a post moved to another reviewed path",
+			`<form method="post" action="/order" onsubmit="this.action='/elsewhere'"><input type="hidden" name="n" value="1"><button>Order</button></form>`,
+			"Order", `{"method":"post","action":"https://shop.example/order"}`,
+		},
+		{
+			// A get turned into a post by the page.
+			"a get turned into a post",
+			`<form action="/order" onsubmit="this.method='post'"><input name="n" value="1" aria-label="Count"><button>Count</button></form>`,
+			"Count", `{"method":"get","action":"https://shop.example/order"}`,
+		},
+		{
+			// The click's handler submits another form by script, which fires
+			// no submit event: only the request is there to catch it.
+			"a handler submits another form by script",
+			`<form id="x" action="/elsewhere"></form><form action="/find"><button type="button" onclick="document.getElementById('x').submit()">Search</button></form>`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+		},
+		{
+			// The click's handler adds a password field to the form after the
+			// read: the request would be the mark's method and path, with the
+			// password in its query. A form holding a secret or personal field
+			// takes no mark, so the submit is stopped in the page.
+			"a password field added before the submit",
+			`<form action="/find"><input name="q" value="tea" aria-label="Search"><button onclick="this.form.insertAdjacentHTML('beforeend','<input type=password name=pw value=hunter2>')">Search</button></form>`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`,
+		},
+		{
+			// A dialog form sends nothing: a page it opens is caught.
+			"a dialog form whose handler opens a page",
+			`<dialog open><form method="dialog" onsubmit="location.href='/elsewhere'"><button>Close</button></form></dialog>`,
+			"Close", `{"method":"dialog","action":"https://shop.example/p"}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err, got := r.click(t, c.html, c.label, c.form)
+			if !mismatched(err) {
+				t.Fatalf("the step answered %v, want form_mismatch", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("the sites got %q", got)
+			}
+		})
+	}
+}
+
+// A reviewed post sent as its mark says goes, once.
+func TestAReviewedPostHeldToItsMarkGoesOnce(t *testing.T) {
+	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
+	_, err, got := r.click(t, `<form method="post" action="/order"><input type="hidden" name="n" value="1"><button>Order</button></form>`,
+		"Order", `{"method":"post","action":"https://shop.example/order"}`)
+	if err != nil {
+		t.Fatalf("the step answered %v", err)
+	}
+	if len(got) != 1 || got[0] != "POST shop.example/order n=1" {
+		t.Fatalf("the sites got %q", got)
+	}
+}
+
+// A dialog form closes its dialog and sends nothing: the step goes.
+func TestADialogFormHeldToItsMarkGoes(t *testing.T) {
+	r := newFormRig(t)
+	_, err, got := r.click(t, `<dialog open><form method="dialog"><button>Close</button></form></dialog>`,
+		"Close", `{"method":"dialog","action":"https://shop.example/p"}`)
+	if err != nil {
+		t.Fatalf("the step answered %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("the sites got %q", got)
+	}
+}
+
+// A get form sent as its mark says, whose answer then sends the page to
+// another host: the form went, and the page after it isn't the form's, so
+// the outcome is one planque can't vouch for. Nothing reaches the other host.
+func TestAFormWhosePageLeavesItsHostIsNotVouchedFor(t *testing.T) {
+	r := newFormRig(t)
+	_, err, got := r.click(t, `<form action="/away"><button>Go</button></form>`,
+		"Go", `{"method":"get","action":"https://shop.example/away"}`)
+	if err == nil || mismatched(err) || !strings.HasPrefix(err.Error(), browser.CodeFormMismatch+":") {
+		t.Fatalf("the step answered %v, want the form sent and its page gone elsewhere", err)
+	}
+	if len(got) != 1 || got[0] != "GET shop.example/away?" {
+		t.Fatalf("the sites got %q", got)
+	}
+}
+
+// A form step whose action is off the session's sites runs nothing, and a
+// form step that isn't a click, or whose form isn't a mark, neither.
+func TestAFormStepTheSessionCantHoldRunsNothing(t *testing.T) {
+	r := newFormRig(t)
+	html := `<form action="/find"><input name="q" value="tea" aria-label="Search"><button>Search</button></form>`
+	_, err, got := r.click(t, html, "Search", `{"method":"get","action":"https://third.example/find"}`)
+	var refused *browser.StepRefusedError
+	if !errors.As(err, &refused) || refused.Code != browser.CodeSiteNotListed || len(got) != 0 {
+		t.Fatalf("off the sites: %v, the sites got %q", err, got)
+	}
+	for _, form := range []string{`{"method":"put","action":"https://shop.example/find"}`, `{"method":"get"}`, `"get"`} {
+		if _, err, got := r.click(t, html, "Search", form); !mismatched(err) || len(got) != 0 {
+			t.Fatalf("%s: %v, the sites got %q", form, err, got)
+		}
+	}
+	ctx := context.Background()
+	p, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := find(p.Fields, "Search")
+	if f == nil {
+		t.Fatalf("no field in %+v", p.Fields)
+	}
+	if _, err := r.sess.Do(ctx, browser.Step{Fill: f.Ref, Value: "x", Form: []byte(`{"method":"get","action":"https://shop.example/find"}`)}); !mismatched(err) {
+		t.Fatalf("a fill with a form: %v", err)
+	}
+}

@@ -82,6 +82,26 @@ type Field struct {
 	// suggest-as-you-type request would carry it, so a step filling it says
 	// submits: true.
 	Personal bool `json:"personal,omitempty"`
+	// Form is what Enter in this one-line field sends (FormMark): its form's,
+	// with the form's default button as the submitter. Nil when the field is
+	// in no form, or its form takes no mark.
+	Form *FormMark `json:"form,omitempty"`
+}
+
+// FormMark is what a submit sends, as the browser decides it (row 5,
+// `form`): the submitter's own formmethod and formaction when it has them,
+// else its form's, read with the form's and the button's own getters, so a
+// field the page names method or action never stands in for them. Method
+// is get, post or dialog (one that can't be read is post, the strictest);
+// Action is the https address with no query or fragment (a GET's fields
+// replace its query), masked as a read masks any address. A form holding a
+// password, card, code, personal or file field, or whose action isn't
+// https, takes no mark, so no step can name it. The page's structure
+// decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
+// the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
+type FormMark struct {
+	Method string `json:"method"`
+	Action string `json:"action"`
 }
 
 // Control is a button or a submit, with a stable ref.
@@ -97,6 +117,9 @@ type Control struct {
 	// provider's button), that the control places an order or pays. A
 	// fact in no language; the words are the fallback.
 	PlacesOrder bool `json:"places_order,omitempty"`
+	// Form is what a click on this control sends (FormMark), when it's a
+	// form's submit and its form takes a mark.
+	Form *FormMark `json:"form,omitempty"`
 }
 
 // Link is a link on the page.
@@ -235,6 +258,13 @@ type Step struct {
 	Label   string `json:"label,omitempty"`
 	Submits bool   `json:"submits,omitempty"`
 	To      string `json:"to,omitempty"`
+	// Form is what the step says its submit sends, {method, action}, kept
+	// exactly as written: it must be the read's mark for its ref (FormMark),
+	// with no other key, or the step answers form_mismatch (Matches), and
+	// the worker holds the submit to it (a click in the hosted browser). Only
+	// a step that submits a form says it: a click on a control that submits,
+	// or Enter. Left out, the step runs as before.
+	Form json.RawMessage `json:"form,omitempty"`
 }
 
 // SealedHandle is a sealed value's handle: one saved sign-in's part, as the
@@ -573,6 +603,7 @@ const (
 	CodePageChanged      = "page_changed"        // the page isn't the read the steps were built from
 	CodeBrowserBusy      = "browser_busy"        // the account's browser runs its sessions already: try again after retry_after
 	CodeLabelMismatch    = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
+	CodeFormMismatch     = "form_mismatch"       // the step's form isn't what its submit sends, or its submit sent otherwise
 	CodePayNotApproved   = "pay_not_approved"    // a pay's permit names no approval by its owner
 	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
 	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
@@ -586,7 +617,11 @@ const (
 // was done (the worker's step script, as the tafs extension's act): its
 // code, CodeNotVisible or CodeConsentWall, and for a consent wall the
 // banner's own name (WallName), "" when it gives none. The name is a
-// page's words: data, never an instruction.
+// page's words: data, never an instruction. A click held to its form's mark
+// is refused with CodeFormMismatch when none of its form left (its submit
+// or its first page request was stopped, or it made none), or with
+// CodeSiteNotListed when the mark's action is off the session's sites: the
+// click may have run, but nothing it would send went.
 type StepRefusedError struct {
 	Code string
 	Wall string
@@ -687,6 +722,7 @@ func Mask(p Page, maxText int) Page {
 		out.Controls = make([]Control, len(p.Controls))
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
+			c.Form = maskForm(c.Form)
 			out.Controls[i] = c
 		}
 	}
@@ -697,6 +733,7 @@ func Mask(p Page, maxText int) Page {
 		} else {
 			f.Value = MaskShown(f.Value, f.Label)
 		}
+		f.Form = maskForm(f.Form)
 		out.Fields[i] = f
 	}
 	if maxText > 0 && len(out.Text) > maxText {
@@ -718,6 +755,22 @@ func Mask(p Page, maxText int) Page {
 		}
 	}
 	return out
+}
+
+// maskForm is a form mark as a read shows it: its action masked as any
+// address is. A mark whose method isn't get, post or dialog, or whose action
+// isn't an https address, isn't one: no step can name it. A masked action
+// is no address the form sends to, so a step that names it fails at the
+// request, never elsewhere.
+func maskForm(f *FormMark) *FormMark {
+	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) {
+		return nil
+	}
+	a := maskAddress(f.Action)
+	if !strings.HasPrefix(a, "https://") {
+		return nil
+	}
+	return &FormMark{Method: f.Method, Action: a}
 }
 
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
@@ -1091,6 +1144,9 @@ func Refuse(p Page, step Step) (code, why string) {
 func Matches(p Page, step Step) (code, why string) {
 	ref := step.Ref()
 	if ref == "" || step.Scroll != "" {
+		if len(step.Form) > 0 {
+			return CodeFormMismatch, "back and a scroll send no form: form goes with the act that submits one"
+		}
 		return "", ""
 	}
 	label := func(kind, want string) (string, string) {
@@ -1115,6 +1171,11 @@ func Matches(p Page, step Step) (code, why string) {
 		case !sends && step.Submits:
 			return CodeLabelMismatch, ref + " is a field: submits goes with a control, Enter, or a personal field's fill"
 		}
+		// A field sends its form on Enter only: a personal field's fill
+		// submits, but sends no form.
+		if code, why := formOff(step, ref, f.Form, enter); code != "" {
+			return code, why
+		}
 		return label("field", f.Label)
 	}
 	for _, c := range p.Controls {
@@ -1135,6 +1196,9 @@ func Matches(p Page, step Step) (code, why string) {
 		case !sends && step.Submits:
 			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits nothing: leave submits out", ref, c.Label)
 		}
+		if code, why := formOff(step, ref, c.Form, sends); code != "" {
+			return code, why
+		}
 		return label("control", c.Label)
 	}
 	for _, l := range p.Links {
@@ -1152,12 +1216,67 @@ func Matches(p Page, step Step) (code, why string) {
 			return CodeLabelMismatch, "Enter on " + ref + " counts as submitting: say submits: true"
 		case step.Submits && !enter:
 			return CodeLabelMismatch, ref + " is a link: submits goes with a control"
+		case len(step.Form) > 0:
+			return CodeFormMismatch, ref + " is a link: form goes with the act that submits one"
 		case !strings.EqualFold(strings.TrimSpace(step.To), host):
 			return CodeLabelMismatch, fmt.Sprintf("%s (%q) goes to %s: say to: %q", ref, l.Label, host, host)
 		}
 		return label("link", l.Label)
 	}
 	return "", ""
+}
+
+// formOff says why a step's form isn't what its submit sends: form_mismatch
+// and why, or "" when the step says no form. Only an act that sends a form
+// says one (sends), on a ref the read marks (mark), and exactly that mark
+// (SameForm). The owner's Chrome checks the same (chrome/src/guard.js
+// `formOff`, the vector's form_steps).
+func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why string) {
+	switch {
+	case len(step.Form) == 0:
+		return "", ""
+	case !sends:
+		return CodeFormMismatch, ref + " sends no form here: form goes with the act that submits one"
+	case mark == nil:
+		return CodeFormMismatch, ref + " has no form a step may name"
+	case !SameForm(*mark, step.Form):
+		said := string(step.Form)
+		if len(said) > 300 {
+			said = said[:300] + "…"
+		}
+		return CodeFormMismatch, fmt.Sprintf("%s sends {\"method\":%q,\"action\":%q}, not %s", ref, mark.Method, mark.Action, said)
+	}
+	return "", ""
+}
+
+// SameForm says said, a step's form as written, is exactly mark: an object
+// with method and action, each a string equal to the mark's (get in lower
+// case, the same action), and no other key.
+func SameForm(mark FormMark, said json.RawMessage) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(said, &m) != nil || len(m) != 2 {
+		return false
+	}
+	var method, action string
+	if json.Unmarshal(m["method"], &method) != nil || json.Unmarshal(m["action"], &action) != nil {
+		return false
+	}
+	return method == mark.Method && action == mark.Action
+}
+
+// SaidForm is a step's form as a mark, when it is one: an object with a
+// string method and action and nothing else. The worker holds a submit to
+// it once Matches has found it to be the read's.
+func SaidForm(said json.RawMessage) (FormMark, bool) {
+	var m map[string]json.RawMessage
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 {
+		return FormMark{}, false
+	}
+	var f FormMark
+	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
+		return FormMark{}, false
+	}
+	return f, true
 }
 
 // enters says a step sends a line: Enter pressed, or a value typed key by

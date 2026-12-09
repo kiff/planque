@@ -391,6 +391,32 @@ starts (`site_not_listed`, `address_private`, `bad_url`), and so is the
 page the browser lands on after a redirect: it is not read, and no checkout
 is recorded from it.
 
+**What a form sends** (kiff/tafs `vectors/browser-acts.json`, `forms` and
+`form_steps`; the owner's Chrome holds a step to it the same way). The read
+gives a control that submits a form, and a field whose Enter submits one,
+its form's `form`: `{method, action}`, the method `get`, `post` or `dialog`
+and the action an https address without its query or fragment, read from
+the submitter's own `formmethod` and `formaction` first, then the form's. A
+form holding a password, code, card, file or personal field, or one whose
+action isn't https, takes none. A click or a press that submits may say
+`form`, exactly as the read gave it; planque refuses it before anything runs
+(`form_mismatch`) when its ref has no mark, the mark is another, or the step
+sends no form (a fill, a select, a scroll, back, a link). In the hosted
+browser the click is then held to the mark twice: at the submit, in the
+page, a submit whose own submitter and form now send otherwise (the page's
+script moved the action, changed the method or added a field after the
+read) is stopped; and at the request, the tab's first page request must be
+the mark's method to its exact origin and path, and one that isn't is
+failed before it leaves. Either way the step answers `form_mismatch`, and
+nothing of it was sent. A `get` mark then keeps the tab on the form's host
+until the page settles: an answer that moves the page to another host is
+stopped there, and since the form did go, the step's outcome is one planque
+can't vouch for. A `dialog` mark sends nothing, so any page request fails
+the step. A `post` mark's request still meets the send fence after the
+hold: with no reviewed row it's held there (`held_send`), as any form post
+is. The hosted browser holds `form` on a click; a press with `form` is the
+owner's Chrome's.
+
 An account's hosted browser runs one session at a time: a taf's call, a pay
 or the owner's sign-in view. A call that finds it busy is refused before
 anything starts (`browser_busy`, with `retry_after` in seconds); one the

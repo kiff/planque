@@ -1,0 +1,143 @@
+package browserworker
+
+import (
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// The form hold. A click whose step says what its form sends
+// (browser.Step.Form, a mark the read gave and Matches found exact) is held
+// to that mark twice, beyond the send fence, as the owner's Chrome holds it
+// (kiff/tafs docs/chrome.md, "What a form sends"):
+//
+//   - At the submit itself, in the page: a capture listener on the window
+//     reads the submit's own submitter and form (page.js `formMark`), and a
+//     submit that would send otherwise (the page's script changed the form
+//     after the read) is stopped before anything goes.
+//   - At the request, for any mark: the submit event alone isn't proof (a
+//     page's own form.submit() fires none, and a page's listener can stop
+//     the guard's). So while the act runs, the tab's first page request must
+//     be the mark's own method to the mark's exact origin (port included)
+//     and path, with any query; one to another path, port or origin, or by
+//     another method, is failed before it leaves. Then the hold comes down,
+//     so the server's redirect and the page it lands on load as any page
+//     does, except that a get mark keeps the tab's pages on exactly the
+//     form's host (no other host, none of its subdomains) until the act's
+//     page has settled. No page request at all fails the act too: a page
+//     that sends the form by its own script sends what its script says, not
+//     what the mark says. A dialog mark sends nothing, so every page request
+//     is failed, and it passes only when none was made.
+//
+// A post mark's request still meets the send fence after the hold: with no
+// reviewed row it's held there (held_send), as any form post is.
+type formHold struct {
+	mu sync.Mutex
+	// st is the hold's state, replaced whole by arm and end (never the
+	// mutex with it).
+	st formState
+}
+
+type formState struct {
+	on   bool
+	mark browser.FormMark
+	// method is the mark's as a request says it (GET or POST); origin and
+	// path are its action's, origin as scheme://host:port in lower case.
+	method, origin, path, host string
+	// seen: the act's first page request came; went: it was the mark's, and
+	// the hold let it on; off: a page request the hold doesn't allow was
+	// failed.
+	seen, went, off bool
+}
+
+// arm holds the act to mark. It answers false, holding nothing, for a mark
+// that isn't one: a method other than get, post or dialog, or an action
+// that isn't an https address with a host.
+func (h *formHold) arm(mark browser.FormMark) bool {
+	u, err := url.Parse(mark.Action)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	switch mark.Method {
+	case "get", "post", "dialog":
+	default:
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st = formState{on: true, mark: mark, method: strings.ToUpper(mark.Method), origin: formOrigin(u), path: formPath(u), host: formHost(u)}
+	return true
+}
+
+// end takes the hold down and says what the act's page requests were:
+// went, the mark's own request went on; off, a page request the hold
+// doesn't allow was failed.
+func (h *formHold) end() (went, off bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	went, off = h.st.went, h.st.off
+	h.st = formState{}
+	return went, off
+}
+
+// blocks is the hold on a paused request: true for one it fails. Only the
+// tab's own pages (the main frame's documents) are held; everything else
+// meets the send fence as before.
+func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := &h.st
+	if !st.on || p.ResourceType != "Document" || p.FrameID != mainFrame {
+		return false
+	}
+	u, err := url.Parse(p.Request.URL)
+	if err != nil || st.mark.Method == "dialog" {
+		st.off = true
+		return true
+	}
+	if !st.seen {
+		st.seen = true
+		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
+			st.went = true
+			return false
+		}
+		st.off = true
+		return true
+	}
+	if st.mark.Method == "get" && formHost(u) != st.host {
+		st.off = true
+		return true
+	}
+	return false
+}
+
+// formOrigin is u's scheme, host and port, in lower case, the port always
+// given.
+func formOrigin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(formHost(u), port)
+}
+
+// formHost is u's host name in lower case, without a trailing dot.
+func formHost(u *url.URL) string {
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+// formPath is u's path as sent, "/" for none.
+func formPath(u *url.URL) string {
+	if p := u.EscapedPath(); p != "" {
+		return p
+	}
+	return "/"
+}
