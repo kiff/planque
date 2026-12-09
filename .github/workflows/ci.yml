@@ -56,8 +56,8 @@ jobs:
             0) echo "::error::a raw bidi control is in code: write it as an escape (\\u202e)"; exit 1 ;;
             *) echo "::error::the bidi check couldn't run (git grep exit $rc)"; exit 1 ;;
           esac
-      - name: The image build's check and the worker's weekly update (deploy/planque-images/verify.py, weekly.py)
-        run: cd deploy/planque-images && python3 -W error -m unittest verify_test.py weekly_test.py
+      - name: The image build's check, its start role's policy and the worker's weekly update (deploy/planque-images/verify.py, start_policy.py, weekly.py)
+        run: cd deploy/planque-images && python3 -W error -m unittest verify_test.py weekly_test.py start_policy_test.py
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet

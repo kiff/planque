@@ -176,12 +176,11 @@ roles() {
   else
     do_ aws iam create-role --role-name $START_ROLE --tags "$TAG" --max-session-duration 3600 --assume-role-policy-document "$start_trust" >/dev/null
   fi
-  do_ aws iam put-role-policy --role-name $START_ROLE --policy-name start-only --policy-document "{
-    \"Version\": \"2012-10-17\",
-    \"Statement\": [{\"Effect\": \"Allow\", \"Action\": \"codebuild:StartBuild\",
-      \"Resource\": \"arn:aws:codebuild:$REGION:$acct:project/$PROJECT\"}]
-  }"
-  log "roles $BUILD_ROLE (logs, push to 3 repositories) and $START_ROLE (main's CI as $sub, StartBuild on $PROJECT)"
+  # StartBuild on this project only, and only as the project defines it: every override refused but the SHA variable
+  # (start_policy.py), so no workflow on main starts a build with its own buildspec, source, image or role.
+  do_ aws iam put-role-policy --role-name $START_ROLE --policy-name start-only --policy-document \
+    "$(python3 -I "$HERE/start_policy.py" "arn:aws:codebuild:$REGION:$acct:project/$PROJECT")"
+  log "roles $BUILD_ROLE (logs, push to 3 repositories) and $START_ROLE (main's CI as $sub, StartBuild on $PROJECT, no override but SHA)"
 }
 
 # The lifecycle: live-tagged images kept (the newest 10), untagged gone after 7 days, the rest by count (30).
