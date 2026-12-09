@@ -1744,6 +1744,15 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 		s.liveCatalog(w, r, g)
 		return
 	}
+	if g.Status == StatusFailed && g.Reason != "" {
+		writeErr(w, http.StatusConflict, "this grant has no catalog: it failed. "+g.Reason)
+		return
+	}
+	if g.Status == StatusListed && len(g.Catalog) == 0 {
+		// Listed before planque failed a listing it serves none of.
+		writeErr(w, http.StatusConflict, "this grant has no catalog: "+noneServed(serverOf(g), -1))
+		return
+	}
 	if len(g.Catalog) == 0 || g.Status == StatusFailed || g.Status == StatusDisconnected {
 		writeErr(w, http.StatusConflict, "this grant has no catalog: it is "+g.Status+", and only a grant asked for with no tools lists them, once the owner signed in")
 		return
@@ -3287,17 +3296,34 @@ func notReadOnly(g *Grant, tool string) string {
 
 // list reads the vendor's tools into the grant's catalog, with the token
 // of a confirmed sign-in, and keeps the sign-in: the grant is listed.
+//
+// A server that lists tools planque serves none of (each held by the money
+// floor) fails, plainly, and the sign-in is revoked: there's nothing to ask
+// for, and signing in again lists the same.
 func (s *Server) list(ctx context.Context, g *Grant, access string) error {
-	listed, server, err := s.vendorTools(ctx, g, access)
+	listed, all, server, err := s.listedTools(ctx, g, access)
 	if err != nil {
 		s.revoke(ctx, g)
 		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
+	}
+	if len(listed) == 0 && all > 0 {
+		s.revoke(ctx, g)
+		return s.failGrant(ctx, g, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
 	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
+}
+
+// noneServed says server listed tools planque serves none of, for this
+// account, each held by the money floor (all < 0: a count not kept).
+func noneServed(server string, all int) string {
+	if all > 0 {
+		return fmt.Sprintf("%s lists %d tools, and planque serves none of them on this account: each is held, with no reviewed row on this server. There's nothing to ask for on this connection, and signing in again lists the same", server, all)
+	}
+	return server + " lists no tool planque serves on this account, so there's nothing to ask for on this connection. Signing in again lists the same"
 }
 
 // connect reads the granted tools from the vendor with the stored token,

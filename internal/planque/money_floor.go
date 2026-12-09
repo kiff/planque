@@ -411,19 +411,10 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		}
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
-		if !money {
-			return ""
-		}
-		if !s.K4For(tenant) {
-			return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
-		}
-		if t.AmountArg == "" && t.AmountLookup == nil {
-			return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
-		}
-		return ""
+		return s.moneyRow(tenant, t, money)
 	}
-	if s.evalAppRow(evalAppKeys, tenant, server, t) {
-		return "" // the Eval's own fake app, for a named test account (eval_apps.go)
+	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
+		return s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
 	}
 	if listed && broadOpen(s.isStripeServer(server), t, schema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
@@ -432,6 +423,22 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		return "" // KIFF asks on each of its calls
 	}
 	return t.Tool + " has no reviewed row on this server, so planque can't say what it does: it's held. On a vendor's own server, a custom connector or an API key, planque serves only reviewed tools for now"
+}
+
+// moneyRow says why a reviewed row isn't served for tenant, or "": one that
+// moves money is served only on K4, with a declared amount, so KIFF counts it
+// against the Card's limits.
+func (s *Server) moneyRow(tenant string, t ToolRequest, money bool) string {
+	if !money {
+		return ""
+	}
+	if !s.K4For(tenant) {
+		return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
+	}
+	if t.AmountArg == "" && t.AmountLookup == nil {
+		return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
+	}
+	return ""
 }
 
 // floorRoute says g's tools are read by the money floor: neither a managed

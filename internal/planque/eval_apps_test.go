@@ -12,7 +12,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 )
 
-// evalAppsAt swaps evalAppKeys for the four fake apps served at base, as the
+// evalAppsAt swaps evalAppKeys for the five fake apps served at base, as the
 // production keys name the fake vendor's own, for the test's length.
 func evalAppsAt(t *testing.T, base string) *fakes.Vendor {
 	t.Helper()
@@ -23,6 +23,7 @@ func evalAppsAt(t *testing.T, base string) *fakes.Vendor {
 		serverKey(v.DeskURL()):    was[evalDeskKey],
 		serverKey(v.MailURL()):    was[evalMailKey],
 		serverKey(v.BillingURL()): was[evalBillingKey],
+		serverKey(v.MCPURL()):     was[evalPaymentsKey],
 	}
 	t.Cleanup(func() { evalAppKeys = was })
 	return v
@@ -174,6 +175,9 @@ func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 	v, h := fakes.NewVendorAt("https://fakevendor.example")
 	described := map[string]string{evalSheetsKey: v.SheetsDescription(), evalDeskKey: v.DeskDescription(), evalMailKey: v.MailDescription(), evalBillingKey: v.BillingDescription()}
 	for key, app := range evalAppKeys {
+		if key == evalPaymentsKey {
+			continue // an MCP server, not an API: TestEachPaymentsRowIsAToolTheFakeLists
+		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", described[key], nil))
 		var doc struct {
@@ -198,25 +202,27 @@ func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 	}
 }
 
-// The production rows: four fake apps, each named by a key fixed in code (never
-// a setting, never an address), and exactly the ten reviewed tools, with only
-// create_invoice needing status fixed to draft.
+// The production rows: five fake apps, each named by a key fixed in code (never
+// a setting, never an address), and exactly the thirteen reviewed tools: only
+// create_invoice needs status fixed to draft, only stripe_api_read an
+// operation (the one charge read), and only create_refund moves money.
 func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 	hexKey := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey}
+	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey, evalPaymentsKey}
 	for _, k := range keys {
 		if !hexKey.MatchString(k) {
 			t.Fatalf("%q isn't a SHA-256 key", k)
 		}
 	}
-	if len(evalAppKeys) != 4 {
-		t.Fatalf("%d apps", len(evalAppKeys))
+	if len(evalAppKeys) != 5 || len(slices.Compact(slices.Sorted(slices.Values(keys)))) != 5 {
+		t.Fatalf("%d apps, or two apps share a key", len(evalAppKeys))
 	}
 	want := map[string]evalApp{
-		evalSheetsKey:  {"getSheet": false, "listRows": false},
-		evalDeskKey:    {"searchTickets": false, "fetchTicket": false, "postReply": false, "applyLabel": false},
-		evalMailKey:    {"listMessages": false, "createDraft": false},
-		evalBillingKey: {"list_orders": false, "create_invoice": true},
+		evalSheetsKey:   {"getSheet": {}, "listRows": {}},
+		evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+		evalMailKey:     {"listMessages": {}, "createDraft": {}},
+		evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
+		evalPaymentsKey: {"list_charges": {}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
 	}
 	for k, app := range want {
 		if !maps.Equal(evalAppKeys[k], app) {
