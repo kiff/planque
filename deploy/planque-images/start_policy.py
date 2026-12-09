@@ -10,6 +10,15 @@ CodeBuild"). Each refused field is its own Deny statement with the Null operator
 would deny only when all of them are present. verify.py still checks each build as defined before an image is used;
 this refuses the start itself.
 
+What remains open, as StartBuild has no condition key for it: sourceVersion, gitCloneDepth, the timeouts,
+debugSessionEnabled and a variable's type. None reopens a build of another image or buildspec: the project has no
+source and its buildspec clones main itself and checks the commit is on main; a debug session needs ssm:StartSession,
+which the start role doesn't hold; SHA of another type (a secret's name) fails the buildspec's 40-hex check, and the
+build role reads no secret.
+
+Proved live once applied, as simulate can't show CodeBuild fills these keys from a real request: main's next build
+starts, and one start under this role with an override (such as --privileged-mode-override true) is refused.
+
 It prints the policy as JSON.
 """
 import json
