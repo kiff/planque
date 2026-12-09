@@ -27,7 +27,8 @@ func TestTheWorkersTaskDefinition(t *testing.T) {
 		t.Fatal("the task definition's script is missing")
 	}
 	out, err := exec.Command(py, "-c", string(m[1]), "img:1", "/ecs/w", "eu-west-1", "1024", "2048", "8787",
-		"keysum", "arn:aws:iam::000000000000:role/exec", "w", "1", "https://agent.example", "arn:aws:secretsmanager:eu-west-1:000000000000:secret:k").Output()
+		"keysum", "arn:aws:iam::000000000000:role/exec", "w", "1", "https://agent.example", "arn:aws:secretsmanager:eu-west-1:000000000000:secret:k",
+		"arn:aws:secretsmanager:eu-west-1:000000000000:secret:tls").Output()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -80,8 +81,12 @@ func TestTheWorkersTaskDefinition(t *testing.T) {
 	if got["PLANQUE_WORKER_ONE_SESSION"] != "1" || got["PLANQUE_WORKER_MAX_SESSIONS"] != "1" {
 		t.Errorf("not one session in the task's life: %v", got)
 	}
-	if _, ok := got["PLANQUE_AGENT_KEYS"]; ok || len(secrets) != 1 || secrets[0].Name != "PLANQUE_AGENT_KEYS" {
-		t.Errorf("the seeds aren't the one secret: env %v, secrets %+v", got, secrets)
+	// The seeds and the worker's TLS key are secrets, never plain settings.
+	if _, ok := got["PLANQUE_AGENT_KEYS"]; ok || len(secrets) != 2 || secrets[0].Name != "PLANQUE_AGENT_KEYS" {
+		t.Errorf("the seeds aren't a secret: env %v, secrets %+v", got, secrets)
+	}
+	if _, ok := got["PLANQUE_WORKER_TLS"]; ok || len(secrets) != 2 || secrets[1].Name != "PLANQUE_WORKER_TLS" || secrets[1].ValueFrom != "arn:aws:secretsmanager:eu-west-1:000000000000:secret:tls:tls::" {
+		t.Errorf("the TLS key isn't a secret: env %v, secrets %+v", got, secrets)
 	}
 }
 

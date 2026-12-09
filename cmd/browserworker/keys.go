@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -51,12 +52,13 @@ func underInit(self string, args, env []string) error {
 // pipe that holds them, and reads them from the pipe. They are then in the
 // worker's memory only, and the worker is made non-dumpable before it reads
 // them, so no process of its user can read that memory. Returns the seeds,
-// or "" with none.
-func hideKeys(self string, args, env []string) (string, error) {
+// or "" with none, and the worker's TLS certificate and key (tlsVar) the
+// same way.
+func hideKeys(self string, args, env []string) (hidden, error) {
 	if fd := os.Getenv(keysFD); fd != "" {
 		n, err := strconv.Atoi(fd)
 		if err != nil || n < 3 {
-			return "", fmt.Errorf("%s isn't a file descriptor", keysFD)
+			return hidden{}, fmt.Errorf("%s isn't a file descriptor", keysFD)
 		}
 		f := os.NewFile(uintptr(n), "agent-keys")
 		defer f.Close()
@@ -65,41 +67,49 @@ func hideKeys(self string, args, env []string) (string, error) {
 		// ptrace): Chromium runs as the same user. A process Chromium
 		// starts gets its own setting back at its exec.
 		if err := nonDumpable(); err != nil {
-			return "", fmt.Errorf("the worker couldn't keep its memory to itself: %w", err)
+			return hidden{}, fmt.Errorf("the worker couldn't keep its memory to itself: %w", err)
 		}
 		b, err := io.ReadAll(io.LimitReader(f, 1<<16))
 		if err != nil {
-			return "", fmt.Errorf("the agent's keys couldn't be read: %w", err)
+			return hidden{}, fmt.Errorf("the agent's keys couldn't be read: %w", err)
 		}
-		return string(b), nil
+		var h hidden
+		if err := json.Unmarshal(b, &h); err != nil {
+			return hidden{}, fmt.Errorf("the agent's keys couldn't be read: %w", err)
+		}
+		return h, nil
 	}
-	if os.Getenv(keysVar) == "" {
-		return "", nil
+	if os.Getenv(keysVar) == "" && os.Getenv(tlsVar) == "" {
+		return hidden{}, nil
 	}
-	return "", startClean(self, args, env)
+	return hidden{}, startClean(self, args, env)
 }
 
 // startClean starts exe in this process (execve) with an environment that
 // holds no seed: the seeds, when there are any, go into a pipe whose read
 // end exe inherits, its number in keysFD. Returns only on an error.
 func startClean(exe string, argv, env []string) error {
-	keys := os.Getenv(keysVar)
+	h := hidden{Agent: os.Getenv(keysVar), TLS: os.Getenv(tlsVar)}
 	clean := make([]string, 0, len(env)+1)
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, keysVar+"=") && !strings.HasPrefix(kv, keysFD+"=") {
+		if !strings.HasPrefix(kv, keysVar+"=") && !strings.HasPrefix(kv, keysFD+"=") && !strings.HasPrefix(kv, tlsVar+"=") {
 			clean = append(clean, kv)
 		}
 	}
-	if keys == "" {
+	if h == (hidden{}) {
 		return syscall.Exec(exe, argv, clean)
+	}
+	keys, err := json.Marshal(h)
+	if err != nil {
+		return err
 	}
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	// The seeds are a few hundred bytes, far under a pipe's buffer: written
-	// whole before the exec, read whole after it.
-	if _, err := io.WriteString(w, keys); err != nil {
+	// The seeds and the certificate are a few kilobytes, far under a pipe's
+	// buffer: written whole before the exec, read whole after it.
+	if _, err := w.Write(keys); err != nil {
 		return err
 	}
 	w.Close()
