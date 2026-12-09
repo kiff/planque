@@ -846,26 +846,29 @@ func TestAnAnswerWithNoPageIsNeverTakenForOne(t *testing.T) {
 	}
 }
 
-// Slice 4. A held step the owner approved still runs only on the page it was
-// read from: approving it on the phone never makes a changed page safe.
+// Slice 4. A held step the owner approved still runs only on a page it fits:
+// approving it on the phone never makes a changed page safe. A page that
+// re-read under a new id runs it only where its words still are
+// (approved_rebind_test.go); here they aren't, and nothing is sent.
 func TestAnApprovedActRunsOnlyOnThePageItWasReadFrom(t *testing.T) {
 	c := newChromeRig(t)
 	g := c.grant(t)
-	title := "Shop"
+	title, search := "Shop", "Search"
 	c.answer = func(step map[string]any) (bool, map[string]any, string) {
 		p := plainPage("rd_" + step["id"].(string))
 		p["title"] = title
+		p["controls"] = []any{map[string]any{"ref": "c1", "label": search}}
 		return true, p, ""
 	}
 	c.online(t)
 	_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 	read := sc["read"].(string)
 	c.mu.Lock()
-	title = "Shop, changed"
+	title, search = "Shop, changed", "Find"
 	c.mu.Unlock()
 	before := len(c.sent())
 	_, sc = c.callApproved(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Search"}}})
-	if code(sc) != browser.CodePageChanged || sc["sent"] != false {
+	if code(sc) != browser.CodeApprovedStepGone || sc["sent"] != false {
 		t.Fatalf("approved, page changed: %v", sc)
 	}
 	waitFor(t, func() bool { return len(c.sent()) >= before+1 })
