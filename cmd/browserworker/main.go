@@ -12,6 +12,8 @@
 //	PLANQUE_WORKER_MAX_SESSIONS how many sessions run at once (default 3)
 //	PLANQUE_WORKER_ONE_SESSION  "1": serve one session, then end (the hosted
 //	                            worker: each session gets a fresh task)
+//	PLANQUE_WORKER_TLS          its TLS certificate and private key, PEM: set,
+//	                            it serves TLS 1.3 only (planque pins the key)
 //	PLANQUE_WORKER_INIT         an init (the image's tini) the worker, as a
 //	                            container's first process, starts itself under
 package main
@@ -82,7 +84,7 @@ func main() {
 		logger.Error(logerr.Text(err))
 		os.Exit(2)
 	}
-	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), keys)
+	signer, err := webbotauth.FromSettings(os.Getenv("PLANQUE_AGENT_ORIGIN"), keys.Agent)
 	if err != nil {
 		logger.Error(logerr.Text(err))
 		os.Exit(2)
@@ -107,6 +109,17 @@ func main() {
 		srv.NotBefore = time.Now().Add(browserworker.MaxCrawlDelay)
 	}
 	hs := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	if keys.TLS != "" {
+		cfg, pin, err := serverTLS(keys.TLS)
+		if err != nil {
+			logger.Error(logerr.Text(err))
+			os.Exit(2)
+		}
+		hs.TLSConfig = cfg
+		logger.Info("tls on", slog.String("pin", pin))
+	} else {
+		logger.Warn("tls off: what crosses to planque is readable on the private network")
+	}
 	// The one session over, the server stops once its last answer is
 	// written, and the process exits 0: ECS starts a fresh task. main waits
 	// for the shutdown to finish, so the close's own answer is never cut.
@@ -131,7 +144,11 @@ func main() {
 		shutdown(true)
 	}()
 	logger.Info("browser worker listening", slog.String("addr", listen))
-	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	serve := hs.ListenAndServe
+	if hs.TLSConfig != nil {
+		serve = func() error { return hs.ListenAndServeTLS("", "") }
+	}
+	if err := serve(); err != nil && err != http.ErrServerClosed {
 		logger.Error("serve", logerr.Err(err))
 		os.Exit(1)
 	}

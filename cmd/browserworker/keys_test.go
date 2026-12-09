@@ -34,7 +34,7 @@ func TestHideKeysHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Stdout.WriteString("KEYS=" + keys + "\nDUMPABLE=" + strconv.FormatBool(d) + "\nENVIRON=" + strings.ReplaceAll(string(raw), "\x00", " ") + "\n")
+	os.Stdout.WriteString("KEYS=" + keys.Agent + "\nTLS=" + keys.TLS + "\nDUMPABLE=" + strconv.FormatBool(d) + "\nENVIRON=" + strings.ReplaceAll(string(raw), "\x00", " ") + "\n")
 }
 
 // The worker starts itself again without the seeds in its environment: its
@@ -46,7 +46,7 @@ func TestTheAgentsKeysLeaveTheEnvironment(t *testing.T) {
 		t.Skip("no /proc here")
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHideKeysHelper$", "-test.v")
-	cmd.Env = append(os.Environ(), "HIDE_KEYS_HELPER=1", "PLANQUE_AGENT_KEYS=seed-one,seed-two")
+	cmd.Env = append(os.Environ(), "HIDE_KEYS_HELPER=1", "PLANQUE_AGENT_KEYS=seed-one,seed-two", "PLANQUE_WORKER_TLS=tls-key-pem")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -55,10 +55,16 @@ func TestTheAgentsKeysLeaveTheEnvironment(t *testing.T) {
 	if !strings.Contains(got, "KEYS=seed-one,seed-two\n") {
 		t.Errorf("the seeds didn't reach the worker whole: %s", got)
 	}
+	if !strings.Contains(got, "TLS=tls-key-pem\n") {
+		t.Errorf("the TLS key didn't reach the worker whole: %s", got)
+	}
 	environ := got[strings.Index(got, "ENVIRON="):]
 	environ = environ[:strings.Index(environ, "\n")]
 	if strings.Contains(environ, "seed-one") || strings.Contains(environ, "PLANQUE_AGENT_KEYS=") {
 		t.Errorf("the seeds are still in the worker's /proc environ: %s", environ)
+	}
+	if strings.Contains(environ, "tls-key-pem") || strings.Contains(environ, "PLANQUE_WORKER_TLS=") {
+		t.Errorf("the TLS key is still in the worker's /proc environ: %s", environ)
 	}
 	if !strings.Contains(environ, "PLANQUE_AGENT_KEYS_FD=") {
 		t.Errorf("the worker wasn't started again with the pipe: %s", environ)
@@ -74,8 +80,9 @@ func TestTheAgentsKeysLeaveTheEnvironment(t *testing.T) {
 func TestNoKeysNoRestart(t *testing.T) {
 	t.Setenv("PLANQUE_AGENT_KEYS", "")
 	t.Setenv("PLANQUE_AGENT_KEYS_FD", "")
+	t.Setenv("PLANQUE_WORKER_TLS", "")
 	keys, err := hideKeys("/nonexistent", nil, nil)
-	if err != nil || keys != "" {
+	if err != nil || keys != (hidden{}) {
 		t.Fatalf("%q %v", keys, err)
 	}
 }
