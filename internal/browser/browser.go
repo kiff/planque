@@ -75,13 +75,22 @@ type Field struct {
 	Masked  bool     `json:"masked,omitempty"`
 	// Filled: a secret field holds a value (never which).
 	Filled bool `json:"filled,omitempty"`
+	// Personal: the field holds the person's own details (an email, a
+	// phone, a name, a street address or a birthday), by its input type or
+	// its autocomplete token (kiff/tafs vectors/browser-acts.json
+	// `personal`). A fill into it sends what's in it, as a page's
+	// suggest-as-you-type request would carry it, so a step filling it says
+	// submits: true.
+	Personal bool `json:"personal,omitempty"`
 }
 
 // Control is a button or a submit, with a stable ref.
 type Control struct {
 	Ref   string `json:"ref"`
 	Label string `json:"label"`
-	// Submits: the control submits a form.
+	// Submits: the control submits a form. A control whose own words are a
+	// refused word or one that sends or books submits too (SubmitsByName):
+	// Matches reads both.
 	Submits bool `json:"submits,omitempty"`
 	// PlacesOrder: the worker read, from the page's and the control's
 	// semantics (a checkout form's submit, structured data, a payment
@@ -1071,14 +1080,14 @@ func Refuse(p Page, step Step) (code, why string) {
 // Matches says why step's words for its ref aren't the page's: its code
 // and words, or "" when they are. A step names its ref by the label the read
 // gave it (spaces folded, case kept), says submits: true exactly when the step
-// submits a form (a click or Enter on a control the read marks submits, Enter
-// in a field, or a field typed key by key with a line break in it), and to:
-// the host a link goes to. A control or link with no words is never named: the
-// owner couldn't read what it is. Those
-// are what a held call shows the owner, so a taf that names a step otherwise
-// than the page does, by mistake or not, runs nothing: the owner signed the
-// words, and the words are checked. A scroll, back and a ref the page
-// doesn't have (Refuse's) are let through.
+// submits, as the page decides (Submitting), and to: the host a link goes to.
+// A control or link with no words is never named: the owner couldn't read
+// what it is. Those are what a held call shows the owner, so a taf that names
+// a step otherwise than the page does, by mistake or not, runs nothing: the
+// owner signed the words, and the words are checked. A scroll, back and a ref
+// the page doesn't have (Refuse's) are let through. The owner's Chrome checks
+// the same rules on its side (kiff/tafs chrome/src/guard.js `mismatch`), case
+// for case in vectors/browser-acts.json.
 func Matches(p Page, step Step) (code, why string) {
 	ref := step.Ref()
 	if ref == "" || step.Scroll != "" {
@@ -1090,20 +1099,21 @@ func Matches(p Page, step Step) (code, why string) {
 		}
 		return CodeLabelMismatch, fmt.Sprintf("%s is the %s %q on this page, not %q: give each step the label the read gives its ref", ref, kind, want, step.Label)
 	}
+	enter := enters(step)
 	for _, f := range p.Fields {
 		if f.Ref != ref {
 			continue
 		}
 		// Enter in a field submits its form on most pages, and so does a line
-		// break typed key by key.
-		enter := step.Press != "" && step.Key == "Enter" || step.Keys && strings.ContainsAny(step.Value, "\r\n")
+		// break typed key by key; a fill into a personal field sends it.
+		sends := enter || step.Fill != "" && f.Personal
 		switch {
 		case step.To != "":
 			return CodeLabelMismatch, ref + " is a field: to goes with a link"
-		case enter && !step.Submits:
-			return CodeLabelMismatch, fmt.Sprintf("Enter in %s (%q) submits its form: say submits: true", ref, f.Label)
-		case !enter && step.Submits:
-			return CodeLabelMismatch, ref + " is a field: submits goes with a control, or with Enter in a field"
+		case sends && !step.Submits:
+			return CodeLabelMismatch, fmt.Sprintf("%s (%q) sends what's in it: say submits: true", ref, f.Label)
+		case !sends && step.Submits:
+			return CodeLabelMismatch, ref + " is a field: submits goes with a control, Enter, or a personal field's fill"
 		}
 		return label("field", f.Label)
 	}
@@ -1111,15 +1121,19 @@ func Matches(p Page, step Step) (code, why string) {
 		if c.Ref != ref {
 			continue
 		}
+		// A control sends on a click when the page marks it, or on Enter.
+		// Escape or an arrow on "Send" activates nothing, so that step leaves
+		// submits out.
+		sends := step.Click != "" && ControlSubmits(c) || enter
 		switch {
 		case strings.TrimSpace(c.Label) == "":
 			return CodeLabelMismatch, ref + " has no words on the page, so the owner couldn't read what it is: a step never names it"
 		case step.To != "":
 			return CodeLabelMismatch, ref + " is a control: to goes with a link"
-		case c.Submits && !step.Submits:
-			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits a form: say submits: true", ref, c.Label)
-		case !c.Submits && step.Submits:
-			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits no form: leave submits out", ref, c.Label)
+		case sends && !step.Submits:
+			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits: say submits: true", ref, c.Label)
+		case !sends && step.Submits:
+			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits nothing: leave submits out", ref, c.Label)
 		}
 		return label("control", c.Label)
 	}
@@ -1134,7 +1148,9 @@ func Matches(p Page, step Step) (code, why string) {
 		switch {
 		case strings.TrimSpace(l.Label) == "":
 			return CodeLabelMismatch, ref + " has no words on the page, so the owner couldn't read what it is: a step never names it"
-		case step.Submits:
+		case enter && !step.Submits:
+			return CodeLabelMismatch, "Enter on " + ref + " counts as submitting: say submits: true"
+		case step.Submits && !enter:
 			return CodeLabelMismatch, ref + " is a link: submits goes with a control"
 		case !strings.EqualFold(strings.TrimSpace(step.To), host):
 			return CodeLabelMismatch, fmt.Sprintf("%s (%q) goes to %s: say to: %q", ref, l.Label, host, host)
@@ -1142,6 +1158,45 @@ func Matches(p Page, step Step) (code, why string) {
 		return label("link", l.Label)
 	}
 	return "", ""
+}
+
+// enters says a step sends a line: Enter pressed, or a value typed key by
+// key that carries a line break.
+func enters(s Step) bool {
+	return s.Press != "" && s.Key == "Enter" || s.Fill != "" && s.Keys && strings.ContainsAny(s.Value, "\r\n")
+}
+
+// ControlSubmits says a control submits, as the page decides: the read
+// marks it (a form's submit), or its own words are a refused word or one
+// that sends or books (SubmitsByName).
+func ControlSubmits(c Control) bool {
+	return c.Submits || SubmitsByName(c.Label)
+}
+
+// Submitting says step submits, as the page decides and never as the step
+// declares: a click on a control that submits (ControlSubmits), any Enter,
+// or a fill into a personal field.
+func Submitting(p Page, step Step) bool {
+	if enters(step) {
+		return true
+	}
+	ref := step.Ref()
+	if step.Click != "" {
+		for _, c := range p.Controls {
+			if c.Ref == ref {
+				return ControlSubmits(c)
+			}
+		}
+		return false
+	}
+	if step.Fill != "" {
+		for _, f := range p.Fields {
+			if f.Ref == ref {
+				return f.Personal
+			}
+		}
+	}
+	return false
 }
 
 // sameWords says a and b are the same words: spaces folded, case kept.

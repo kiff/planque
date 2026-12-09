@@ -441,7 +441,7 @@ func TestMaskKeepsOnlyKnownCuts(t *testing.T) {
 func TestMatchesHoldsAStepToThePagesWordsForItsRef(t *testing.T) {
 	p := Page{URL: "https://shop.example/form", Title: "Order",
 		Fields:   []Field{{Ref: "f1", Label: "Customer name", Kind: "text"}},
-		Controls: []Control{{Ref: "c1", Label: "Submit order", Submits: true}, {Ref: "c2", Label: "Save draft"}, {Ref: "c3", Label: " "}},
+		Controls: []Control{{Ref: "c1", Label: "Submit order", Submits: true}, {Ref: "c2", Label: "Show more"}, {Ref: "c3", Label: " "}},
 		Links:    []Link{{Ref: "l1", Label: "Partner", URL: "https://Other.example/x"}, {Ref: "l2", URL: "https://shop.example/y"}}}
 	for _, c := range []struct {
 		name string
@@ -456,8 +456,8 @@ func TestMatchesHoldsAStepToThePagesWordsForItsRef(t *testing.T) {
 		{"a submit named as one", Step{Click: "c1", Label: "Submit order", Submits: true}, true},
 		{"a submit called a draft", Step{Click: "c1", Label: "Save draft", Submits: true}, false},
 		{"a submit without submits", Step{Click: "c1", Label: "Submit order"}, false},
-		{"a plain control said to submit", Step{Click: "c2", Label: "Save draft", Submits: true}, false},
-		{"a plain control", Step{Click: "c2", Label: "Save draft"}, true},
+		{"a plain control said to submit", Step{Click: "c2", Label: "Show more", Submits: true}, false},
+		{"a plain control", Step{Click: "c2", Label: "Show more"}, true},
 		{"a link with its host", Step{Click: "l1", Label: "Partner", To: "other.example"}, true},
 		{"a link without its host", Step{Click: "l1", Label: "Partner"}, false},
 		{"a link to another host", Step{Click: "l1", Label: "Partner", To: "shop.example"}, false},

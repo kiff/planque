@@ -90,7 +90,7 @@ func TestAChromeConsentWallHandsTheBannerToThePerson(t *testing.T) {
 	c.online(t)
 	_, sc := c.call(opens, browseOpen, map[string]any{"url": "https://shop.example/"})
 	read, _ := sc["read"].(string)
-	out, sc := c.call(opens, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Accept and close"}}})
+	out, sc := c.call(opens, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Accept and close", "submits": true}}})
 	own := outsideFence(out)
 	if code(sc) != browser.CodeConsentWall || !strings.Contains(own, "Hand the banner to the person with "+handName) || !strings.Contains(own, notAnotherWay) {
 		t.Fatalf("a consent wall in the owner's Chrome: %s %v", out, sc)

@@ -527,7 +527,21 @@ var (
 		"es": {"ordenar", "filtrar", "filtros", "precio"},
 		"ja": {"並び替え", "絞り込み", "価格"},
 	}
+	// submitWords are the words that send or book, beside the refused ones:
+	// a control named by one submits (SubmitsByName). The extension's list,
+	// word for word (testdata/browser-acts.json `submit_words`; a test keeps
+	// them the same). A limit, as the vector says: only these five
+	// languages, so a control named only in another reads as not
+	// submitting; the fence still holds whatever it sends.
+	submitWords = map[string][]string{
+		"en": {"send", "submit", "book", "book now", "reserve", "apply", "post", "publish", "share", "save"},
+		"de": {"senden", "absenden", "abschicken", "buchen", "reservieren", "bewerben", "veröffentlichen", "teilen", "speichern"},
+		"fr": {"envoyer", "soumettre", "réserver", "postuler", "publier", "partager", "enregistrer"},
+		"es": {"enviar", "reservar", "solicitar", "publicar", "compartir", "guardar"},
+		"ja": {"送信", "予約", "応募", "投稿", "公開", "共有", "保存"},
+	}
 	refusedTest = wordTest(refusedWords)
+	submitTest  = wordTest(submitWords)
 	sortTest    = wordTest(sortFilterWords)
 	sortPhrases = phrases(sortFilterWords)
 )
@@ -583,6 +597,12 @@ func phrases(lists map[string][]string) *regexp.Regexp {
 func RefusedIn(text string) bool {
 	t := strings.ReplaceAll(strings.ToLower(text), "’", "'")
 	return refusedTest(sortPhrases.ReplaceAllString(t, " "))
+}
+
+// SubmitsByName says a control named text submits by its own words: a
+// refused word, or one that sends or books (submitWords).
+func SubmitsByName(text string) bool {
+	return RefusedIn(text) || submitTest(strings.ReplaceAll(strings.ToLower(text), "’", "'"))
 }
 
 // SortOrFilter says text holds a sort or filter word.

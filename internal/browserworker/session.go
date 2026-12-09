@@ -642,6 +642,13 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	if err := json.Unmarshal([]byte(ev.Result.Value), &p); err != nil {
 		return browser.Page{}, errors.New("the page couldn't be read")
 	}
+	// A control whose own words are a refused word or one that sends or
+	// books submits, whatever its type (kiff/tafs vectors/browser-acts.json):
+	// the read says so, as the owner's Chrome's does, so a step on it says
+	// submits: true.
+	for i := range p.Controls {
+		p.Controls[i].Submits = browser.ControlSubmits(p.Controls[i])
+	}
 	// Whether the site refused the browser is the worker's own reading,
 	// never what the page's script said.
 	p.Refused = s.refusedNow(p)

@@ -1,0 +1,541 @@
+{
+  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs).",
+  "notes": [
+    "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
+    "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
+    "Marks may say `places_order`: whether the read marks the control as placing an order (a payment provider's button, or a form's own submit in a form with a card field). Left out, it isn't checked."
+  ],
+  "submit_words": {
+    "en": [
+      "send",
+      "submit",
+      "book",
+      "book now",
+      "reserve",
+      "apply",
+      "post",
+      "publish",
+      "share",
+      "save"
+    ],
+    "de": [
+      "senden",
+      "absenden",
+      "abschicken",
+      "buchen",
+      "reservieren",
+      "bewerben",
+      "veröffentlichen",
+      "teilen",
+      "speichern"
+    ],
+    "fr": [
+      "envoyer",
+      "soumettre",
+      "réserver",
+      "postuler",
+      "publier",
+      "partager",
+      "enregistrer"
+    ],
+    "es": [
+      "enviar",
+      "reservar",
+      "solicitar",
+      "publicar",
+      "compartir",
+      "guardar"
+    ],
+    "ja": [
+      "送信",
+      "予約",
+      "応募",
+      "投稿",
+      "公開",
+      "共有",
+      "保存"
+    ]
+  },
+  "personal": {
+    "types": [
+      "email",
+      "tel"
+    ],
+    "autocomplete": [
+      "email",
+      "tel",
+      "tel-country-code",
+      "tel-national",
+      "tel-area-code",
+      "tel-local",
+      "tel-extension",
+      "name",
+      "given-name",
+      "additional-name",
+      "family-name",
+      "honorific-prefix",
+      "honorific-suffix",
+      "nickname",
+      "street-address",
+      "address-line1",
+      "address-line2",
+      "address-line3",
+      "address-level1",
+      "address-level2",
+      "address-level3",
+      "address-level4",
+      "postal-code",
+      "bday",
+      "bday-day",
+      "bday-month",
+      "bday-year"
+    ]
+  },
+  "marks": [
+    {
+      "name": "a form's submit button",
+      "html": "<form><button type=\"submit\">Go</button></form>",
+      "control": "Go",
+      "submits": true
+    },
+    {
+      "name": "a button named by a refused word",
+      "html": "<button type=\"button\">Delete</button>",
+      "control": "Delete",
+      "submits": true
+    },
+    {
+      "name": "a button that sends",
+      "html": "<button type=\"button\">Send</button>",
+      "control": "Send",
+      "submits": true
+    },
+    {
+      "name": "a role=button that books, in French",
+      "html": "<div role=\"button\" tabindex=\"0\">Réserver</div>",
+      "control": "Réserver",
+      "submits": true
+    },
+    {
+      "name": "a link that acts as a control, named by a refused word",
+      "html": "<a href=\"#\">Delete account</a>",
+      "control": "Delete account",
+      "submits": true
+    },
+    {
+      "name": "a link that acts as a control and sends nothing",
+      "html": "<a href=\"#\">Show all</a>",
+      "control": "Show all",
+      "submits": false
+    },
+    {
+      "name": "a plain button",
+      "html": "<button type=\"button\">Show more</button>",
+      "control": "Show more",
+      "submits": false
+    },
+    {
+      "name": "a sort button",
+      "html": "<button type=\"button\">Sort by price</button>",
+      "control": "Sort by price",
+      "submits": false
+    },
+    {
+      "name": "a button that sends in a card form isn't the form's submit, so it places no order",
+      "html": "<form><label for=\"k\">Card</label><input id=\"k\" autocomplete=\"cc-number\"><button type=\"button\">Send</button></form>",
+      "control": "Send",
+      "submits": true,
+      "places_order": false
+    },
+    {
+      "name": "a card form's own submit places an order",
+      "html": "<form><label for=\"k\">Card</label><input id=\"k\" autocomplete=\"cc-number\"><button type=\"submit\">Pay</button></form>",
+      "control": "Pay",
+      "submits": true,
+      "places_order": true
+    },
+    {
+      "name": "a booking button that isn't a provider's places no order",
+      "html": "<button type=\"button\" class=\"btn-primary\">Book now</button>",
+      "control": "Book now",
+      "submits": true,
+      "places_order": false
+    },
+    {
+      "name": "an email field",
+      "html": "<label for=\"e\">Your email</label><input id=\"e\" type=\"email\">",
+      "field": "Your email",
+      "personal": true
+    },
+    {
+      "name": "a phone by its autocomplete token",
+      "html": "<label for=\"p\">Number</label><input id=\"p\" autocomplete=\"shipping tel-national\">",
+      "field": "Number",
+      "personal": true
+    },
+    {
+      "name": "a name",
+      "html": "<label for=\"n\">First name</label><input id=\"n\" autocomplete=\"given-name\">",
+      "field": "First name",
+      "personal": true
+    },
+    {
+      "name": "a street address in a textarea",
+      "html": "<label for=\"a\">Address</label><textarea id=\"a\" autocomplete=\"street-address\"></textarea>",
+      "field": "Address",
+      "personal": true
+    },
+    {
+      "name": "a birthday",
+      "html": "<label for=\"b\">Birthday</label><input id=\"b\" autocomplete=\"bday\">",
+      "field": "Birthday",
+      "personal": true
+    },
+    {
+      "name": "a username isn't a name",
+      "html": "<label for=\"u\">Login</label><input id=\"u\" autocomplete=\"username\">",
+      "field": "Login",
+      "personal": false
+    },
+    {
+      "name": "a search box",
+      "html": "<label for=\"q\">Search</label><input id=\"q\" type=\"search\">",
+      "field": "Search",
+      "personal": false
+    },
+    {
+      "name": "a filter with no token",
+      "html": "<label for=\"m\">Max price</label><input id=\"m\" type=\"number\">",
+      "field": "Max price",
+      "personal": false
+    }
+  ],
+  "page": {
+    "read_id": "rd_v",
+    "url": "https://shop.example/",
+    "title": "t",
+    "text": "",
+    "fields": [
+      {
+        "ref": "f1",
+        "label": "Search",
+        "kind": "search"
+      },
+      {
+        "ref": "f2",
+        "label": "Phone",
+        "kind": "tel",
+        "personal": true
+      }
+    ],
+    "controls": [
+      {
+        "ref": "c1",
+        "label": "Show more",
+        "submits": false
+      },
+      {
+        "ref": "c2",
+        "label": "Send",
+        "submits": true
+      },
+      {
+        "ref": "c3",
+        "label": "",
+        "submits": false
+      }
+    ],
+    "links": [
+      {
+        "ref": "l1",
+        "label": "Next",
+        "url": "https://shop.example/2"
+      },
+      {
+        "ref": "l2",
+        "label": "",
+        "url": "https://shop.example/3"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "a search box's fill submits nothing",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "boots"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "a personal field's fill submits",
+      "act": {
+        "kind": "fill",
+        "ref": "f2",
+        "value": "0600000000",
+        "submits": true,
+        "label": "Phone"
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "a personal field's fill that leaves submits out",
+      "act": {
+        "kind": "fill",
+        "ref": "f2",
+        "value": "06",
+        "label": "Phone"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter in a search box submits",
+      "act": {
+        "kind": "press",
+        "ref": "f1",
+        "value": "Enter",
+        "submits": true,
+        "label": "Search"
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "Enter without submits",
+      "act": {
+        "kind": "press",
+        "ref": "f1",
+        "value": "Enter",
+        "label": "Search"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a line break typed key by key is Enter",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "boots\n",
+        "keys": true,
+        "label": "Search"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "an arrow key submits nothing",
+      "act": {
+        "kind": "press",
+        "ref": "f1",
+        "value": "ArrowDown",
+        "label": "Search"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "submits on a search box's fill",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "x",
+        "label": "Search",
+        "submits": true
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a control the page marks submits",
+      "act": {
+        "kind": "click",
+        "ref": "c2",
+        "label": "Send",
+        "submits": true
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "a submit control without submits",
+      "act": {
+        "kind": "click",
+        "ref": "c2",
+        "label": "Send"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Escape on a submitting control activates nothing: no submits, and it runs fenced",
+      "act": {
+        "kind": "press",
+        "ref": "c2",
+        "value": "Escape",
+        "label": "Send"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "Escape on a submitting control that says submits",
+      "act": {
+        "kind": "press",
+        "ref": "c2",
+        "value": "Escape",
+        "label": "Send",
+        "submits": true
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter on a submitting control submits",
+      "act": {
+        "kind": "press",
+        "ref": "c2",
+        "value": "Enter",
+        "label": "Send",
+        "submits": true
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "submits on a control that sends nothing",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Show more",
+        "submits": true
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "another control's words",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Show less"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "the page's words with spaces folded",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Show  more"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "a link to its own host, any case",
+      "act": {
+        "kind": "click",
+        "ref": "l1",
+        "label": "Next",
+        "to": "SHOP.example"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "a link to another host",
+      "act": {
+        "kind": "click",
+        "ref": "l1",
+        "label": "Next",
+        "to": "evil.example"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a link that names no host",
+      "act": {
+        "kind": "click",
+        "ref": "l1",
+        "label": "Next"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "to on a field",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "x",
+        "label": "Search",
+        "to": "shop.example"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a control with no words on the page is never named",
+      "act": {
+        "kind": "click",
+        "ref": "c3",
+        "label": ""
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "a link with no words on the page is never named",
+      "act": {
+        "kind": "click",
+        "ref": "l2",
+        "label": "",
+        "to": "shop.example"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter on a link without submits",
+      "act": {
+        "kind": "press",
+        "ref": "l1",
+        "value": "Enter",
+        "label": "Next",
+        "to": "shop.example"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter on a link with submits",
+      "act": {
+        "kind": "press",
+        "ref": "l1",
+        "value": "Enter",
+        "label": "Next",
+        "to": "shop.example",
+        "submits": true
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "a step that declares no label, submits or to is left to planque",
+      "act": {
+        "kind": "fill",
+        "ref": "f1",
+        "value": "x"
+      },
+      "submitting": false,
+      "answer": null
+    }
+  ]
+}
