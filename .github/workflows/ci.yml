@@ -62,6 +62,8 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
         run: go vet ./... && go vet -tags live ./live
+      - name: When the worker's image is built (tools/worker-image-changed.sh)
+        run: bash tools/worker-image-changed_test.sh
       - name: The test shards run every internal/planque test, once
         run: |
           for s in planque/0/3 planque/1/3 planque/2/3; do bash tools/test-shard.sh --list "$s"; done | sort > shards.txt
@@ -90,6 +92,8 @@ jobs:
   # The browser worker's image, built as it ships and started as its task starts it, with
   # synthetic seeds: no process in it, tini and Chromium's included, holds the agent's seeds in its
   # environment, where any process of the worker's user could read them.
+  # Built only when the change touches what the image is built from (tools/parts.sh worker, and this file);
+  # otherwise the job passes having built nothing. A change it can't diff builds, as before.
   worker-image:
     name: worker image
     runs-on: ubuntu-latest
@@ -98,9 +102,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the worker's image
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Does this change touch the worker's image?
+        id: parts
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref || inputs.base || 'main' }}
+        run: bash tools/worker-image-changed.sh
+      - if: steps.parts.outputs.build == 'yes'
+        name: Build the worker's image
         run: docker build -q -f deploy/browserworker/Dockerfile -t browserworker:check .
-      - name: No process in the running image holds the agent's seeds
+      - if: steps.parts.outputs.build == 'yes'
+        name: No process in the running image holds the agent's seeds
         run: bash deploy/browserworker/environ-check.sh browserworker:check
   # One result for the whole: green only when the checks, every shard and the worker's image are.
   test:
@@ -124,6 +141,9 @@ jobs:
     concurrency:
       group: planque-deploy
       cancel-in-progress: false
+      # Every waiting deploy keeps its place, in order. Without it the group keeps one pending run, and a newly queued
+      # one cancels it: an older run queueing after the newest would cancel the newest, then skip itself below.
+      queue: max
     # Code only, as the runbook's deploy: the function's configuration, table and keys stay as deploy/aws.sh set
     # them. On once the deploy role exists: set the repository variable PLANQUE_DEPLOY=on and the secret
     # AWS_DEPLOY_ROLE (a role this repository's main branch may assume, allowed lambda:GetFunction,
