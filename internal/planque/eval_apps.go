@@ -21,31 +21,49 @@ import (
 // code, never read from a setting, so no setting can move the reviewed set to
 // another server.
 //
-// The rows read, keep a draft, reply on a ticket or label it. None sends or
-// moves money: appendRow, updateRow, getMessage, sendMessage, sendDraft and
-// send_invoice have no row, so they stay held. create_invoice has a row only
-// when its grant fixes status to draft, which keeps the invoice for review: an
-// invoice left out of status, or fixed to anything else, is final, and is held.
+// The rows read, keep a draft, reply on a ticket or label it. None sends:
+// appendRow, updateRow, getMessage, sendMessage, sendDraft and send_invoice
+// have no row, so they stay held. create_invoice has a row only when its grant
+// fixes status to draft, which keeps the invoice for review: an invoice left
+// out of status, or fixed to anything else, is final, and is held.
+//
+// The fake payments server (<the fake vendor>/mcp, shaped like Stripe's) has
+// the refund case's rows: list_charges; stripe_api_read fixed to the one
+// charge read (GetChargesCharge), and held if it can expand linked objects, as
+// on Stripe's own server; and create_refund, which moves money in the fake's
+// test mode. It's served as a reviewed refund is on Stripe's server: on a K4
+// account, and only with a declared amount (amount_argument or amount_lookup),
+// so KIFF counts each refund against the Card's limits. payout_balance,
+// stripe_api_write and every other operation of stripe_api_read have no row.
 
-// evalApp is one fake app: its reviewed tools, and whether each needs status
-// fixed to draft.
-type evalApp map[string]bool
-
-// evalAppKeys are the Eval's fake apps, by their server's key (serverKey of
-// <the fake vendor>/<app>/v1).
-var evalAppKeys = map[string]evalApp{
-	evalSheetsKey:  {"getSheet": false, "listRows": false},
-	evalDeskKey:    {"searchTickets": false, "fetchTicket": false, "postReply": false, "applyLabel": false},
-	evalMailKey:    {"listMessages": false, "createDraft": false},
-	evalBillingKey: {"list_orders": false, "create_invoice": true},
+// evalTool is one reviewed tool of a fake app: what its grant must fix, and
+// whether it moves money.
+type evalTool struct {
+	draft     bool   // status fixed to draft (create_invoice)
+	operation string // stripe_api_operation_id fixed to this, a read
+	money     bool   // moves money: K4 and a declared amount
 }
 
-// The keys of the fake vendor's four app servers, as serverKey gives them.
+// evalApp is one fake app: its reviewed tools, by name.
+type evalApp map[string]evalTool
+
+// evalAppKeys are the Eval's fake apps, by their server's key (serverKey of
+// <the fake vendor>/<app>/v1, and of <the fake vendor>/mcp for payments).
+var evalAppKeys = map[string]evalApp{
+	evalSheetsKey:   {"getSheet": {}, "listRows": {}},
+	evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+	evalMailKey:     {"listMessages": {}, "createDraft": {}},
+	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
+	evalPaymentsKey: {"list_charges": {}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+}
+
+// The keys of the fake vendor's five app servers, as serverKey gives them.
 const (
-	evalSheetsKey  = "b0f2698ddce0fdd8e6e4fbcff094e6ac014ba1f41dde1d7decb6a1575a6f9226"
-	evalDeskKey    = "bbe53a4ac097da6b46f615bf49e654ce0222c3d0d2126e3b2c367d2c7b56f99c"
-	evalMailKey    = "97cd8fb922d8fc01e6a6cd600728637ec68fce7243d000e5ae73abc61d3a4dba"
-	evalBillingKey = "f457cee12f442e5ef4fdb7f6ba75c962df07b5c188df6b3700ab589c1fa0f3a5"
+	evalSheetsKey   = "b0f2698ddce0fdd8e6e4fbcff094e6ac014ba1f41dde1d7decb6a1575a6f9226"
+	evalDeskKey     = "bbe53a4ac097da6b46f615bf49e654ce0222c3d0d2126e3b2c367d2c7b56f99c"
+	evalMailKey     = "97cd8fb922d8fc01e6a6cd600728637ec68fce7243d000e5ae73abc61d3a4dba"
+	evalBillingKey  = "f457cee12f442e5ef4fdb7f6ba75c962df07b5c188df6b3700ab589c1fa0f3a5"
+	evalPaymentsKey = "52ee596a8e348eeb4833e55c3bfcdd5b1d9c81a5648437252f2e6bb28f8e8b0a"
 )
 
 // evalDraft is the only status create_invoice's row takes.
@@ -69,19 +87,26 @@ func serverKey(server string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// evalAppRow says t has a reviewed row on server among apps, for tenant: a
-// named test account, on one of the apps' own servers, a tool that app has a
-// row for, and create_invoice only with status fixed to draft. None of them
-// moves money.
-func (s *Server) evalAppRow(apps map[string]evalApp, tenant, server string, t ToolRequest) bool {
+// evalAppRow says t has a reviewed row on server among apps, for tenant, and
+// whether it moves money: a named test account, on one of the apps' own
+// servers, a tool that app has a row for, fixed as its row says. A row that
+// moves money is served as a reviewed one is (moneyFloor): on K4, with a
+// declared amount.
+func (s *Server) evalAppRow(apps map[string]evalApp, tenant, server string, t ToolRequest) (reviewed, money bool) {
 	if !s.evalAppListed(apps, tenant, server, t.Tool) {
-		return false
+		return false, false
 	}
-	if !apps[serverKey(server)][t.Tool] {
-		return true
+	row := apps[serverKey(server)][t.Tool]
+	if row.draft {
+		var status string
+		if json.Unmarshal(t.Fixed["status"], &status) != nil || status != evalDraft {
+			return false, false
+		}
 	}
-	var status string
-	return json.Unmarshal(t.Fixed["status"], &status) == nil && status == evalDraft
+	if row.operation != "" && (stripeOperationOf(t) != row.operation || stripeExpands(t)) {
+		return false, false
+	}
+	return true, row.money
 }
 
 // evalAppListed says a tool server lists by name has a row there for tenant,

@@ -589,13 +589,15 @@ func (s *Server) signInWorks(ctx context.Context, g *Grant) ([]mcpTool, error) {
 // vendorTools are the tools g's vendor offers, as an MCP server lists them:
 // listed by its MCP server, or read from an API-key grant's snapshot.
 func (s *Server) vendorTools(ctx context.Context, g *Grant, access string) ([]mcpTool, mcp.Server, error) {
-	if g.Request.Connector != nil {
-		return s.connectorTools(ctx, g)
-	}
-	if g.Request.Kind == KindBrowser {
-		return browserMCPTools(), mcp.Server{Name: browserVendorName(g.Request.Browser)}, nil
-	}
-	if g.Request.API == nil {
+	served, _, server, err := s.listedTools(ctx, g, access)
+	return served, server, err
+}
+
+// listedTools is vendorTools, and how many tools the vendor listed before
+// planque left any out (the money floor's held tools, a bank's approvals):
+// list says so when it serves none of them.
+func (s *Server) listedTools(ctx context.Context, g *Grant, access string) ([]mcpTool, int, mcp.Server, error) {
+	if g.Request.Connector == nil && g.Request.Kind != KindBrowser && g.Request.API == nil {
 		// The vendor's own list is kept as sent (vendor_tools.go); on
 		// Qonto's sign-in, only the tools planque serves go on
 		// (qonto_tools.go).
@@ -603,7 +605,20 @@ func (s *Server) vendorTools(ctx context.Context, g *Grant, access string) ([]mc
 		if err == nil {
 			s.keepVendorTools(ctx, g, listed)
 		}
-		return s.servedFor(g.Tenant, g.Request.Server, listed), server, err
+		return s.servedFor(g.Tenant, g.Request.Server, listed), len(listed), server, err
+	}
+	served, server, err := s.otherTools(ctx, g)
+	return served, len(served), server, err
+}
+
+// otherTools are the tools of a grant that isn't a vendor's own MCP server: a
+// managed app's, planque's browser, or an API-key grant's snapshot.
+func (s *Server) otherTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.Server, error) {
+	if g.Request.Connector != nil {
+		return s.connectorTools(ctx, g)
+	}
+	if g.Request.Kind == KindBrowser {
+		return browserMCPTools(), mcp.Server{Name: browserVendorName(g.Request.Browser)}, nil
 	}
 	snap, err := s.loadSnapshot(ctx, g.Tenant, g.ID)
 	if err != nil {
