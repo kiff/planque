@@ -65,6 +65,11 @@ type Server struct {
 	// used: OneSession's session has been started; endOnce calls Ended.
 	used    bool
 	endOnce sync.Once
+	// draining: the task is stopping (Drain), so no start is taken;
+	// starting counts the starts and health checks claimed and not yet
+	// answered, which Drain waits for like a session.
+	draining bool
+	starting int
 }
 
 // claim takes this worker's one session, or false when it's taken. Without
@@ -73,16 +78,27 @@ func (s *Server) claim() bool {
 	if time.Now().Before(s.NotBefore) {
 		return false
 	}
-	if !s.OneSession {
-		return true
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.used {
+	if s.draining {
 		return false
 	}
-	s.used = true
+	if s.OneSession {
+		if s.used {
+			return false
+		}
+		s.used = true
+	}
+	s.starting++
 	return true
+}
+
+// claimed says a claimed start or health check has answered: its session,
+// if any, is in sessions by now.
+func (s *Server) claimed() {
+	s.mu.Lock()
+	s.starting--
+	s.mu.Unlock()
 }
 
 // unclaim gives the session back: the browser never started (the worker
@@ -98,6 +114,12 @@ func (s *Server) unclaim() {
 
 // claimRefused is why a start was refused: still settling, or served.
 func (s *Server) claimRefused() string {
+	s.mu.Lock()
+	draining := s.draining
+	s.mu.Unlock()
+	if draining {
+		return "session not started: this worker is stopping"
+	}
 	if time.Now().Before(s.NotBefore) {
 		return "session not started: a fresh worker keeps a site's spacing first"
 	}
@@ -238,6 +260,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
+	defer s.claimed()
 	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
@@ -627,6 +650,32 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// Drain is a stopping task's wait: from now on every start is refused as
+// busy (planque reads that as the worker not answering, and tries again),
+// while the sessions already open run on until they end or ctx does, so a
+// roll of the worker cuts no call that fits in the wait. It says whether
+// every session ended in time; Shutdown then closes what's left.
+func (s *Server) Drain(ctx context.Context) bool {
+	s.mu.Lock()
+	s.draining = true
+	s.mu.Unlock()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		s.mu.Lock()
+		idle := s.starting == 0 && len(s.sessions) == 0
+		s.mu.Unlock()
+		if idle {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+		}
+	}
+}
+
 // Shutdown ends every session.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
@@ -659,6 +708,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 		return
 	}
+	defer s.claimed()
 	res, err := checker.Health(r.Context(), in)
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
