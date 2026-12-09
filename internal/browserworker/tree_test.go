@@ -428,8 +428,9 @@ func TestTheViewFenceStopsSends(t *testing.T) {
 // While a view act other than a link runs, the tab's own page is held to
 // the host and path it started on: a GET of that https host and path, any
 // query, goes on; another host (a subdomain of the sites included) is
-// off_site, another path of the same host not_a_view. A frame isn't held to
-// it, a send to the same address is the send fence's, and a link isn't held.
+// off_site, another path of the same host not_a_view. A frame on the same
+// host is held to it as the page is; a frame on another host of the sites
+// isn't. A send to the same address is the send fence's, and a link isn't held.
 func TestAViewActIsHeldToItsHostAndPath(t *testing.T) {
 	s := &session{sites: []string{"shop.example"}}
 	s.tree.viewing.Store(true)
@@ -447,7 +448,8 @@ func TestAViewActIsHeldToItsHostAndPath(t *testing.T) {
 		{"GET", "https://shop.example/konto/abmelden", true, true, false, true},
 		{"GET", "https://shop.example/tv/", true, true, false, true},
 		{"GET", "https://shop.example/TV", true, true, false, true},
-		{"GET", "https://shop.example/inner", false, false, false, false},
+		{"GET", "https://shop.example/inner", false, true, false, true},
+		{"GET", "https://shop.example/tv?frame=1", false, false, false, false},
 		{"GET", "https://pay.shop.example/frame", false, false, false, false},
 	} {
 		s.tree.offSite.Store(false)

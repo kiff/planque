@@ -193,12 +193,14 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	// (or the fragment) changes. An action behind a GET (/logout,
 	// /orders/123/cancel) changes the path.
 	s.tree.stay.Store(nil)
+	var held *stayAt
 	if v.Kind != browser.ViewLink {
 		b, err := url.Parse(before)
 		if err != nil || b.Scheme != "https" || b.Hostname() == "" {
 			return treeError(browser.CodeNotAView), nil
 		}
-		s.tree.stay.Store(&stayAt{host: strings.TrimSuffix(strings.ToLower(b.Hostname()), "."), path: b.EscapedPath()})
+		held = &stayAt{host: strings.TrimSuffix(strings.ToLower(b.Hostname()), "."), path: b.EscapedPath()}
+		s.tree.stay.Store(held)
 	}
 	defer s.tree.stay.Store(nil)
 	s.tree.viewing.Store(true)
@@ -269,6 +271,12 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 		return treeError(browser.CodeOffSite), nil
 	}
 	moved := after != before
+	// The page's own history (pushState, replaceState) moves the address
+	// with no request the fence sees: a view act that ends at another host
+	// or path than its page's isn't a view either.
+	if held != nil && (strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") != held.host || u.EscapedPath() != held.path) {
+		return treeError(browser.CodeNotAView), nil
+	}
 	if moved && v.Kind != browser.ViewLink && cartPath(u) {
 		return treeError(browser.CodeRefusedWrd), nil
 	}
@@ -302,8 +310,10 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 // other than a link runs (stay), the tab's own page (main) is held to its
 // host and path too: a GET of the same https host and path, with any
 // query, goes on; another host, a subdomain included, is off_site, and
-// the same host at another path not_a_view. A send to the same address is
-// left to the send fence below.
+// the same host at another path not_a_view. So is a frame's page on that
+// same host: a frame is as good a way to load an action behind a GET as
+// the tab. A frame on another host of the sites isn't held. A send to the
+// same address is left to the send fence below.
 func (s *session) viewBlocks(method, raw, kind string, main bool) bool {
 	if !s.tree.viewing.Load() {
 		return false
@@ -317,7 +327,7 @@ func (s *session) viewBlocks(method, raw, kind string, main bool) bool {
 		s.tree.offSite.Store(true)
 		return true
 	}
-	if at := s.tree.stay.Load(); at != nil && kind == "Document" && main {
+	if at := s.tree.stay.Load(); at != nil && kind == "Document" && (main || host == at.host) {
 		switch {
 		case u == nil || u.Scheme != "https" || host != at.host:
 			s.tree.offSite.Store(true)
