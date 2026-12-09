@@ -422,6 +422,9 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		}
 		return ""
 	}
+	if s.evalAppRow(evalAppKeys, tenant, server, t) {
+		return "" // the Eval's own fake app, for a named test account (eval_apps.go)
+	}
 	if listed && broadOpen(s.isStripeServer(server), t, schema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
 	}
@@ -488,7 +491,8 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 // on each call there (moneyFloor). Like reviewedRow, it checks Stripe's real
 // server, never stripeAt.
 func (s *Server) listedHeld(tenant, server, name string) bool {
-	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) {
+	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) ||
+		s.evalAppListed(evalAppKeys, tenant, server, name) {
 		return false
 	}
 	return !(s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant))
