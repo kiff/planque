@@ -510,17 +510,56 @@ func TestASavedStepOffTheOwnersChromeIsRefusedBeforeAnyBrowser(t *testing.T) {
 	}
 }
 
-// A release header past its bound is refused before it's parsed.
+// A release header past its bound is refused before it's parsed, by the
+// bound itself; one just under it reads, and the fill goes on.
 func TestAnOverlongReleaseHeaderIsRefusedUnread(t *testing.T) {
-	c, g, read := sealedRig(t)
-	block, _ := c.describe(t, g, "op_fill", read)
-	rel := c.release("op_fill", keptReadID(block), func(r map[string]any) { r["sig"] = strings.Repeat("s", maxSealedRelease) })
-	before := len(c.sent())
-	if _, sc := c.callSealed(g, browseAct, "op_fill", sealedAct(read), releaseHeader(rel)); code(sc) != CodeBadArguments {
-		t.Fatalf("an overlong release: %v", sc)
+	// sized is the release with its sig padded to the longest header at or
+	// under n characters (over: the shortest above n). base64url grows in
+	// steps, so a header can't be every length.
+	sized := func(c *chromeRig, readID string, n int, over bool) (http.Header, int) {
+		var last http.Header
+		lastLen := 0
+		for pad := 0; pad < 2*n; pad++ {
+			h := releaseHeader(c.release("op_fill", readID, func(r map[string]any) { r["sig"] = strings.Repeat("s", pad) }))
+			l := len(h.Get(SealedReleaseHeader))
+			if l > n {
+				if over {
+					return h, l
+				}
+				return last, lastLen
+			}
+			last, lastLen = h, l
+		}
+		t.Fatal("no release header near the bound")
+		return nil, 0
 	}
-	if len(c.sent()) != before {
-		t.Fatalf("an overlong release reached the Chrome: %v", c.ops()[before:])
+	for _, c := range []struct {
+		name string
+		n    int
+		over bool
+	}{{"just over the bound", maxSealedRelease, true}, {"at or just under the bound", maxSealedRelease, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			rig, g, read := sealedRig(t)
+			block, _ := rig.describe(t, g, "op_fill", read)
+			h, l := sized(rig, keptReadID(block), c.n, c.over)
+			if c.over != (l > maxSealedRelease) || l < maxSealedRelease-4 {
+				t.Fatalf("the header is %d characters, not next to the bound %d", l, maxSealedRelease)
+			}
+			before := len(rig.sent())
+			out, sc := rig.callSealed(g, browseAct, "op_fill", sealedAct(read), h)
+			if c.over {
+				if code(sc) != CodeBadArguments || !strings.Contains(out, "the release header is too long") {
+					t.Fatalf("an overlong release wasn't refused by its bound: %s", out)
+				}
+				if len(rig.sent()) != before {
+					t.Fatalf("an overlong release reached the Chrome: %v", rig.ops()[before:])
+				}
+				return
+			}
+			if code(sc) != "" {
+				t.Fatalf("a release just under the bound didn't read: %s", out)
+			}
+		})
 	}
 }
 
