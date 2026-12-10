@@ -460,8 +460,10 @@ After the approving device has confirmed the connection:
 - Device-signed `GET /v1/accounts/{tenant}/grants/{id}/channels` lists the
   channels a door may be set on, through the connection's own pinned
   `SLACKBOT_LIST_ALL_CHANNELS` action (refused unless it is read-only):
-  `{channels: [{id, name, private}]}`, public and private, not archived, at
-  most 200, no content.
+  `{channels: [{id, name, private, member?}]}`, public and private, not
+  archived, at most 200, no content. `member` is Slack's `is_member` for the
+  connection's app: `false` means the app must be invited to that channel
+  before a door there hears anything; it's left out when Slack doesn't say.
 - `GET /v1/accounts/{tenant}/grants/{id}/triggers/types?slug=...` reads the
   current definition and exact account, authenticated with the KIFF key of
   the connection's own agent or of the agent that asked for it. Supported
