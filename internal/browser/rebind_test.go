@@ -52,3 +52,28 @@ func TestRebindRefusesAnythingButOneFit(t *testing.T) {
 		}
 	}
 }
+
+// Each of Rebind's checks holds on its own, not only behind another: a step
+// moves to no part of another kind that has its words, a step with no words
+// moves nowhere even when one part would fit, and a part Refuse turns down is
+// no fit even when its kind and words are the step's.
+func TestRebindChecksKindWordsAndRefuseEachOnItsOwn(t *testing.T) {
+	search := kinds(map[string]string{"f1": "search"})
+	for name, c := range map[string]struct {
+		p  Page
+		st Step
+		w  func(string) string
+	}{
+		// Not a secret field, so Refuse lets a fill through: only the kind stops it.
+		"another kind": {rebindPage([]Field{{Ref: "f2", Label: "Search", Kind: "email"}}, nil), Step{Fill: "f1", Value: "lamp", Label: "Search"}, search},
+		// One part only, with no words of its own either, so neither "more than
+		// one fits" nor a words mismatch can be what stops it.
+		"no words, one part": {rebindPage([]Field{{Ref: "f2", Kind: "search"}}, nil), Step{Fill: "f1", Value: "lamp"}, search},
+		// The same kind and words, on a checkout page, where Refuse clicks no control.
+		"refused": {Page{URL: "https://shop.example/checkout", Checkout: &Checkout{}, Controls: []Control{{Ref: "c2", Label: "Go"}}}, Step{Click: "c1", Label: "Go"}, kinds(map[string]string{"c1": "control"})},
+	} {
+		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodeApprovedStepGone || out != nil {
+			t.Errorf("%s: %q %+v", name, code, out)
+		}
+	}
+}

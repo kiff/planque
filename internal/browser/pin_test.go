@@ -118,3 +118,28 @@ func TestABadPinIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// The worker is reached over TLS 1.3 only: a worker that offers no more than
+// 1.2 is refused, even with the pinned key.
+func TestAWorkerOnTLS12IsRefusedEvenWithThePinnedKey(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+	srv := freshTLS(t, h)
+	pin := pinOf(t, srv)
+	cert := srv.TLS.Certificates
+	srv.Close()
+	old := httptest.NewUnstartedServer(h)
+	old.TLS = &tls.Config{Certificates: cert, MaxVersion: tls.VersionTLS12}
+	old.StartTLS()
+	defer old.Close()
+	if pinOf(t, old) != pin {
+		t.Fatal("the 1.2 worker doesn't hold the pinned key")
+	}
+	c, err := PinnedHTTP([]string{pin}, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := c.Get(old.URL); err == nil {
+		resp.Body.Close()
+		t.Fatal("a worker on TLS 1.2 was reached")
+	}
+}

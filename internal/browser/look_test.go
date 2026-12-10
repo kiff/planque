@@ -150,3 +150,65 @@ func TestPictureScale(t *testing.T) {
 		}
 	}
 }
+
+// A cover lands where its box is at the picture's scale: on a picture taken at
+// twice the window's CSS pixels, the box's pixels are at twice its place.
+func TestACoverFollowsThePicturesScale(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 400, 200))
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 400; x++ {
+			img.SetRGBA(x, y, color.RGBA{0xff, 0xff, 0xff, 0xff})
+		}
+	}
+	out, ok := Covered(img, []Box{{X: 50, Y: 20, W: 40, H: 10}}, 2, 0)
+	if !ok {
+		t.Fatal("not encoded")
+	}
+	dec, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark := func(x, y int) bool {
+		r, g, b, _ := dec.At(x, y).RGBA()
+		return r>>8 < 0x60 && g>>8 < 0x60 && b>>8 < 0x60
+	}
+	for _, p := range [][2]int{{100, 40}, {179, 59}, {140, 50}} {
+		if !dark(p[0], p[1]) {
+			t.Errorf("(%d,%d), inside the box at scale 2, isn't covered", p[0], p[1])
+		}
+	}
+	if dark(60, 25) {
+		t.Error("the cover was drawn at scale 1")
+	}
+}
+
+// A picture is never larger than it's allowed to be: what Covered answers is
+// at most maxBytes, or nothing.
+func TestACoveredPictureIsNeverOverItsBytes(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	seed := uint32(1)
+	for i := range img.Pix {
+		seed = seed*1664525 + 1013904223
+		img.Pix[i] = byte(seed >> 24)
+	}
+	for _, most := range []int{40 << 10, 150 << 10} {
+		out, ok := Covered(img, nil, 1, most)
+		if ok && len(out) > most {
+			t.Errorf("at most %d bytes: answered %d", most, len(out))
+		}
+		if !ok && out != nil {
+			t.Errorf("at most %d bytes: none, but with %d bytes", most, len(out))
+		}
+	}
+}
+
+// A secret in the page's title counts as one in its text: the title is drawn
+// in the tab, and a picture shows it.
+func TestASecretInThePagesTitleIsSeen(t *testing.T) {
+	if !SecretInText(Page{Title: "Order for card 4242 4242 4242 4242", Text: "Buy two blue pens"}) {
+		t.Fatal("a card number in the title wasn't seen")
+	}
+	if SecretInText(Page{Title: "Order 4242", Text: "Buy two blue pens"}) {
+		t.Fatal("a short number in the title was taken for a secret")
+	}
+}
