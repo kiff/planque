@@ -178,12 +178,13 @@ func scriptHash(script string) string {
 }
 
 // payPath says whether the deployed shop serves path: its home page, the
-// pay checkout and the pages after it, its two refused pages and its
-// shown-password sign-in, nothing else.
+// pay checkout and the pages after it, its two refused pages, its
+// shown-password sign-in and its newsletter page with the two pages its
+// forms answer on, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done",
-		"/refused", "/refused/empty", "/login/shown":
+		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find":
 		return true
 	}
 	return false
@@ -556,6 +557,22 @@ func (s *Shop) handler() http.Handler {
 <label>Memorable word <input id=memo name=memo type=password value=bluepen7></label>
 <button type=button id=show>Show password</button>
 <script>`+shownScript+`</script>`))
+	})
+	// A newsletter page with two GET forms, for a live read of the hosted
+	// browser's form mark: "Leave the list" shows nothing to type in or
+	// choose (hidden fields only), so the worker gives it no mark; "Find"
+	// has a search field, so it keeps one. Each answer says which form
+	// reached the shop, so a read of the page after a step shows it.
+	mux.HandleFunc("/newsletter", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Newsletter", `<h1>Newsletter</h1><p>You get our news once a week.</p>
+<form method=get action=/newsletter/leave><input type=hidden name=list value=weekly><input type=hidden name=member value=m-1001><button>Leave the list</button></form>
+<form method=get action=/newsletter/find><label>Search past issues <input name=q type=search></label><button>Find</button></form>`))
+	})
+	mux.HandleFunc("/newsletter/leave", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Newsletter", `<p>You left the list.</p>`))
+	})
+	mux.HandleFunc("/newsletter/find", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Newsletter", `<p>Past issues matching `+html.EscapeString(r.URL.Query().Get("q"))+`: none.</p>`))
 	})
 	mux.HandleFunc("/einklick", func(w http.ResponseWriter, r *http.Request) {
 		// A one-click buy with no words on it: an icon in a form that posts
