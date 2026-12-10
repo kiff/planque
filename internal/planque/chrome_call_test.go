@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1340,5 +1342,62 @@ func TestAPagedReadOfAPageThatGrewAnswersItAsItIsNow(t *testing.T) {
 	moved = true
 	if _, sc := c.call(g, browseRead, map[string]any{"url": "https://shop.example/", "offset": 20000, "read": read}); code(sc) != browser.CodePageChanged {
 		t.Fatalf("a page that navigated: %v", sc)
+	}
+}
+
+// Invariant: a select, a check or back that says it submits nothing goes
+// only to a Chrome whose extension holds what those steps send (0.2.38 on);
+// an older Chrome is told to update, and nothing reaches it. The same step
+// with submits left out runs as before, asked of the owner first.
+func TestAStepThatSaysItSendsNothingGoesOnlyToAFencedChrome(t *testing.T) {
+	page := func(readID string) map[string]any {
+		return shopPage(readID, map[string]any{
+			"fields":   []any{map[string]any{"ref": "f3", "label": "Size", "kind": "select", "value": "S", "options": []any{"S", "M"}}, map[string]any{"ref": "f4", "label": "Gift wrap", "kind": "checkbox"}},
+			"controls": []any{map[string]any{"ref": "c1", "label": "Search"}}})
+	}
+	said := map[string]map[string]any{
+		"select": {"select": "f3", "option": "M", "label": "Size", "submits": false},
+		"check":  {"check": "f4", "label": "Gift wrap", "submits": false},
+		"back":   {"back": true, "submits": false},
+	}
+	for _, v := range []string{"0.2.37", "0.2.38"} {
+		for name, step := range said {
+			c := newChromeRig(t)
+			c.chromeVersion(t, v)
+			g := c.grant(t)
+			n := 0
+			c.answer = func(map[string]any) (bool, map[string]any, string) {
+				n++
+				return true, page(fmt.Sprintf("rd_%d", n)), ""
+			}
+			c.online(t)
+			_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+			read, _ := sc["read"].(string)
+			out, sc := c.call(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{step}})
+			refused := code(sc) == codeExtensionUpdate
+			if v == "0.2.38" {
+				if code(sc) != "" || !slices.Contains(c.ops(), "act") {
+					t.Errorf("%s on %s did not run: %s %v", name, v, out, c.ops())
+				}
+				continue
+			}
+			if !refused || !strings.Contains(out, "update the tafs extension") || !strings.Contains(out, notAnotherWay) {
+				t.Errorf("%s on %s: %s", name, v, out)
+			}
+			if slices.Contains(c.ops(), "act") {
+				t.Errorf("%s on %s: an act reached the older Chrome: %v", name, v, c.ops())
+			}
+		}
+	}
+	// Left out, submits takes the old way on the older Chrome: not this refusal.
+	c := newChromeRig(t)
+	c.chromeVersion(t, "0.2.37")
+	g := c.grant(t)
+	c.answer = func(map[string]any) (bool, map[string]any, string) { return true, page("rd_1"), "" }
+	c.online(t)
+	_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+	read, _ := sc["read"].(string)
+	if out, sc := c.call(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"select": "f3", "option": "M", "label": "Size"}}}); code(sc) == codeExtensionUpdate {
+		t.Errorf("a select with submits left out was refused on the older Chrome: %s", out)
 	}
 }

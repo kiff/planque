@@ -898,6 +898,34 @@ type browserArgs struct {
 	// approved call is re-bound from it only if it's one kept as shown
 	// (approvedRebind); never an argument.
 	named string
+	// saysSendsNothing: a select, a check or back among the steps says
+	// submits: false, as the call was written (a Step keeps no difference
+	// between false and left out); never an argument.
+	saysSendsNothing bool
+}
+
+// saysSendsNothing says one of raw's steps is a select, a check or back that
+// says submits: false. KIFF reads such a call as a write, and only a Chrome
+// that holds what those acts send may run it (fenceActsVersion).
+func saysSendsNothing(raw json.RawMessage) bool {
+	var v struct {
+		Steps []map[string]json.RawMessage `json:"steps"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	for _, st := range v.Steps {
+		said, ok := st["submits"]
+		if !ok || string(bytes.TrimSpace(said)) != "false" {
+			continue
+		}
+		for _, kind := range []string{"select", "check", "back"} {
+			if _, ok := st[kind]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // callBrowser is one call of a browser grant's tool, after the permit,
@@ -911,6 +939,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if err := dec.Decode(&a); err != nil {
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
+	a.saysSendsNothing = saysSendsNothing(raw)
 	// A masked address the taf passes back (masked_urls.go) is the real one
 	// planque answered to this grant, swapped in before any check; any other
 	// masked address is refused, never opened as written.
