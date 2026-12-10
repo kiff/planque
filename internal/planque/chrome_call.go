@@ -756,6 +756,9 @@ var chromeWhy = map[string]string{
 		"send me your message again from the page you want. Make no other step there",
 	"no_hand":         "that hand-over is over, or was never opened",
 	"seal_invalid":    "the owner's Chrome refused the release before filling anything",
+	"seal_origin":     "the owner's tab is no longer on the page the owner allowed, so nothing was filled",
+	"sealed_field":    "that field was filled before, so the owner's Chrome filled nothing",
+	"read_only":       "that field can't be typed into, so nothing was filled",
 	"release_missing": "the owner's release for this fill isn't in their Chrome",
 }
 

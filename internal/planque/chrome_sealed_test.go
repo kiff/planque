@@ -580,3 +580,35 @@ func TestSealsAreCarriedOnlyToTheChrome(t *testing.T) {
 		t.Fatal("a refused release's seal reached the Chrome")
 	}
 }
+
+// Every refusal the extension makes before typing anything comes back as
+// not sent, with its code: never as an outcome nobody knows. A refusal after
+// typing (sent_data) stays unknown.
+func TestTheChromesRefusalsBeforeFillingAreNotSent(t *testing.T) {
+	for _, c := range []struct {
+		code    string
+		unknown bool
+	}{{"seal_invalid", false}, {"seal_origin", false}, {"sealed_field", false}, {"read_only", false}, {"release_missing", false}, {"sent_data", true}} {
+		t.Run(c.code, func(t *testing.T) {
+			rig, g, read := sealedRig(t)
+			block, _ := rig.describe(t, g, "op_fill", read)
+			answer := rig.answer
+			rig.answer = func(step map[string]any) (bool, map[string]any, string) {
+				if step["op"] == "act" {
+					return false, nil, c.code
+				}
+				return answer(step)
+			}
+			out, sc := rig.callSealed(g, browseAct, "op_fill", sealedAct(read), releaseHeader(rig.release("op_fill", keptReadID(block), nil)))
+			if c.unknown {
+				if code(sc) != "" || !strings.Contains(out, "isn't known") {
+					t.Fatalf("a refusal after typing: %s", out)
+				}
+				return
+			}
+			if code(sc) != c.code || sc["sent"] != false {
+				t.Fatalf("a refusal before filling: %s %v", out, sc)
+			}
+		})
+	}
+}
