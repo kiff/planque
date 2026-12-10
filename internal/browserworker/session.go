@@ -132,7 +132,7 @@ type Local struct {
 }
 
 // ErrBusy: the worker runs its most sessions already.
-var ErrBusy = errors.New("the browser worker is busy: every session is in use")
+var ErrBusy = browser.ErrWorkerBusy
 
 func (l *Local) limit() int {
 	if l.MaxSessions > 0 {
