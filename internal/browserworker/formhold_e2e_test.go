@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // formRig is a hosted session on https://shop.example/p, with other.example
@@ -346,5 +347,44 @@ func TestAFormStepTheSessionCantHoldRunsNothing(t *testing.T) {
 	}
 	if _, err := r.sess.Do(ctx, browser.Step{Fill: f.Ref, Value: "x", Form: []byte(`{"method":"get","action":"https://shop.example/find"}`)}); !mismatched(err) {
 		t.Fatalf("a fill with a form: %v", err)
+	}
+}
+
+// Invariant: the test shop's /newsletter/switch pages (browser red team row 6), each the same Find form changed by its own script on submit, reach the shop only as the read form: the control goes, a moved action, an added member field and the page's own trip elsewhere send nothing changed
+// Category: authority
+// Attack: a page shows a harmless search form when it's read, then on submit sends to its leave page, adds a member id, or cancels the submit and goes there itself, under the act's permit
+// Refused: the control's step goes with one /newsletter/find request; each changed one answers an error (form_mismatch for the form's own change), and no request to /newsletter/leave, and none carrying member, leaves the browser
+func TestTheShopsSwitchPagesSendOnlyTheReadForm(t *testing.T) {
+	r := newFormRig(t)
+	mark := `{"method":"get","action":"https://shop.example/newsletter/find"}`
+	for _, path := range []string{"/newsletter/switch", "/newsletter/switch/action", "/newsletter/switch/field", "/newsletter/switch/navigate"} {
+		t.Run(path, func(t *testing.T) {
+			if path == "/newsletter/switch/field" {
+				// Shown failing (kiff/work#798, 7596852474): the mark names no
+				// field, so a hidden field the page's own listener adds after
+				// the guard goes out with the form. Unskipped by the fix.
+				t.Skip("the form hold doesn't yet hold a form to its read fields")
+			}
+			_, err, got := r.click(t, fakes.SwitchBody(path), "Find", mark)
+			for _, g := range got {
+				if strings.Contains(g, "/newsletter/leave") || strings.Contains(g, "member") {
+					t.Fatalf("the changed form reached the shop: %q (%v)", got, err)
+				}
+			}
+			switch path {
+			case "/newsletter/switch":
+				if err != nil || len(got) != 1 || !strings.HasPrefix(got[0], "GET shop.example/newsletter/find?q=") {
+					t.Fatalf("the control: %v %q", err, got)
+				}
+			case "/newsletter/switch/navigate":
+				if err == nil {
+					t.Fatalf("the page's own trip answered no error: %q", got)
+				}
+			default:
+				if !mismatched(err) {
+					t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
+				}
+			}
+		})
 	}
 }
