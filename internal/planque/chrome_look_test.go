@@ -392,7 +392,12 @@ func TestALooksPictureIsTakenOnceOnlyForItsStepAndChrome(t *testing.T) {
 	// Only ciphertext waits: never the picture's bytes, sealed or not.
 	var pic chromeLookPicture
 	raw, _, _ := c.s.KV.Get(ctx, pkChromeLookPicture(c.r.chrome, "stp_look1"), "-")
-	if err := json.Unmarshal(raw.Doc, &pic); err != nil || len(pic.CT) == 0 || bytes.Contains(raw.Doc, []byte("RIFF")) || bytes.Contains(pic.CT, img[:64]) || pic.SHA256 != hash {
+	// The picture's own bytes would sit in the stored doc as base64, as any []byte does: its first 48 bytes
+	// make 64 characters no ciphertext is going to hold by chance. "RIFF" alone is 4 base64 characters, which
+	// a sealed picture's ciphertext holds about once in a thousand uploads.
+	plain := []byte(base64.StdEncoding.EncodeToString(img[:48]))
+	if err := json.Unmarshal(raw.Doc, &pic); err != nil || len(pic.CT) == 0 || bytes.HasPrefix(pic.CT, []byte("RIFF")) || bytes.Contains(raw.Doc, plain) ||
+		bytes.Contains(pic.CT, img[:64]) || pic.SHA256 != hash {
 		t.Errorf("the waiting picture: %v", err)
 	}
 	// Once even after the call has taken the picture: the allowance went
