@@ -9,6 +9,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // The owner pays in their own live view. The owner's own sign-in view is
@@ -29,25 +30,8 @@ import (
 //
 // A taf's hand-over (hosted_hand.go) is unchanged: it ends on such a page.
 
-// Why typed text isn't sent in a live view: the owner's words, in the view.
-const (
-	whyCardTyped    = "That looks like a card number, so it wasn't typed: planque's view never types card details. Pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
-	whyPaymentTyped = "This page takes a payment, so nothing typed is sent to it: planque's view never types card details. Tap to pay with what the shop already holds (a saved card, its own wallet, PayPal), or finish on your own phone."
-	whyPageUnread   = "The page couldn't be checked, so nothing was sent to it; try again in a moment."
-)
-
-// Done's words on the owner's own view that kept nothing: after a page that
-// takes a payment, the same when the saved sign-in couldn't be deleted (it
-// says so, never that it was), and when the page couldn't be checked.
-const (
-	paidDoneWords       = "Done. Nothing from this view was kept, and this connection forgot the site's sign-in: next time, you'll sign in again. You can close this view."
-	paidNotForgotWords  = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted yet: the taf won't start with it, and disconnecting the connection removes it now."
-	paidStillThereWords = "Done. Nothing from this view was kept, but this connection's saved sign-in couldn't be deleted: disconnect the connection to remove it."
-	uncheckedDoneWords  = "Done. The page couldn't be checked, so nothing from this view was kept: sign in again if the taf needs it."
-	wipedDoneWords      = "Done. This connection's saved sign-in was deleted while the view was open, so nothing from this view was kept: sign in again if a taf needs it."
-	whyNotForgotEnded   = "This page takes a payment, and planque couldn't delete this connection's saved sign-in yet, so the view has ended. Nothing from this view was kept, the taf won't start with that sign-in, and disconnecting the connection removes it now."
-	whyStillThereEnded  = "This page takes a payment, and planque couldn't delete this connection's saved sign-in, so the view has ended. Nothing from this view was kept; disconnect the connection to remove the saved sign-in."
-)
+// The words for the view (why typed text isn't sent, what Done kept, why
+// the view ended) are in internal/words, in the person's language.
 
 // livePage is the page a live view's session shows now, read without acting;
 // ok is false when the session can't say.
@@ -121,15 +105,15 @@ func unhex(c byte) byte {
 // typedRefusal is why text the person typed in a live view isn't sent, or
 // "": a card number never, and nothing on a page that takes a payment or
 // that couldn't be read.
-func typedRefusal(page browser.Page, read bool, text string) string {
+func typedRefusal(l words.Lines, page browser.Page, read bool, text string) string {
 	if browser.MaskText(text) != text {
-		return whyCardTyped
+		return l.WhyCardTyped
 	}
 	if !read {
-		return whyPageUnread
+		return l.WhyPageUnread
 	}
 	if browser.Payment(page) {
-		return whyPaymentTyped
+		return l.WhyPaymentTyped
 	}
 	return ""
 }
@@ -192,15 +176,15 @@ func (s *Server) ownerViewPays(ctx context.Context, g *Grant, rec *signInRecord,
 
 // whyViewEnded answers a view ended by ownerViewPays: the words say what
 // was and wasn't done.
-func (s *Server) whyViewEnded(ctx context.Context, g *Grant) string {
+func (s *Server) whyViewEnded(ctx context.Context, l words.Lines, g *Grant) string {
 	if held, err := s.holdsBrowserState(ctx, g); err != nil || held {
 		// Still there: "won't start with it" only when the mark holds the next session.
 		if _, marked, err := s.KV.Get(ctx, tenantPK(g.Tenant), skBrowserForget(g.ID)); err == nil && marked {
-			return whyNotForgotEnded
+			return l.WhyNotForgotEnded
 		}
-		return whyStillThereEnded
+		return l.WhyStillThereEnded
 	}
-	return "This page takes a payment and planque couldn't keep this view safe, so it ended and nothing was kept. Open it again to carry on."
+	return l.WhyNotKeptSafe
 }
 
 // forgetSignIns deletes the grant's sealed sign-ins after a page that takes
