@@ -5,99 +5,134 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"reflect"
+
+	"github.com/kiff/planque/internal/browser"
 )
 
 // A held form's fields. A click that says what its form sends (formhold.go)
 // is held, beyond the mark's method and address, to the exact request the
-// form the read found would send, with only the act's own typed words and
-// choices in it: the page's script can't add, drop, rename or rewrite a field
-// between the read and the request, nor append one as the form is sent (a
-// formdata listener). The read's fields stay in the worker's own memory, never
-// in an answer: only names and counts would ever travel.
+// form the read found would send, with exactly what the act's own steps did
+// to it: the page's script can't add, drop, rename or rewrite a field, or
+// undo or change a choice, between the read and the request, nor append one
+// as the form is sent (a formdata listener). The read's fields stay in the
+// worker's own memory, never in an answer.
 //
-//   - At the act's read (Open, Look): formread.js "snap", in an isolated world,
-//     keeps every form's fields as the read found them.
-//   - Each step that types into a field pins that field to the typed words;
-//     one that chooses or ticks frees it.
-//   - At the marked click: formread.js "arm" reads the form again and builds,
-//     by hand, the urlencoded request it would send. Any field other than the
-//     read's or the step's refuses the click before anything goes.
+//   - At a read of a new document: formread.js "snap", in an isolated world,
+//     before and after the read. The two must be the same, or the document
+//     keeps no forms and every marked click on it is refused: a page that
+//     changed a form while it was read is never vouched for.
+//   - Each step that typed, ticked, picked or chose: formread.js "touch"
+//     writes exactly what the step did into the kept forms (a radio's whole
+//     group with it). A step that failed changes nothing.
+//   - At the marked click: formread.js "arm" reads the form again. Every
+//     field must be the kept one, and the urlencoded request it would send is
+//     built by hand. Anything else refuses the click before anything goes.
 //   - At the request: a GET's query, or a POST's body, must be those bytes
 //     exactly (formhold.go blocks), or it's failed before it leaves.
 
 //go:embed formread.js
 var formReadJS string
 
-// formSnap is one form's fields at the act's read, by its submit controls'
-// refs.
-type formSnap struct {
-	Controls []string        `json:"controls"`
-	Fields   json.RawMessage `json:"fields"`
-}
-
-// formFields is a session's read forms and what the act's steps did to them.
+// formFields is the current document's read forms, as the act's steps left
+// them.
 type formFields struct {
-	byControl map[string]json.RawMessage
-	pinned    map[string]string
-	free      map[string]bool
+	loader string
+	forms  json.RawMessage
 }
 
-// snapForms keeps the read's forms; a read the isolated world can't do keeps
-// none, and every marked click is then refused (armForm).
-func (s *session) snapForms(ctx context.Context) {
-	s.fields = formFields{byControl: map[string]json.RawMessage{}, pinned: map[string]string{}, free: map[string]bool{}}
+// readForms is formread.js "snap" on the current document.
+func (s *session) readForms(ctx context.Context) (json.RawMessage, error) {
 	id, err := s.treeContext(ctx)
 	if err != nil {
-		return
+		return nil, err
 	}
 	raw, err := s.treeEval(ctx, id, "("+formReadJS+")('snap', null)")
 	if err != nil {
-		return
+		return nil, err
 	}
 	var text string
-	var forms []formSnap
-	if json.Unmarshal(raw, &text) != nil || json.Unmarshal([]byte(text), &forms) != nil {
-		return
+	if json.Unmarshal(raw, &text) != nil || !json.Valid([]byte(text)) {
+		return nil, errors.New("the forms couldn't be read")
 	}
-	for _, f := range forms {
-		for _, c := range f.Controls {
-			s.fields.byControl[c] = f.Fields
-		}
-	}
+	return json.RawMessage(text), nil
 }
 
-// stepTouches records what a step does to a field before it runs: typed
-// words pin it, a choice or a tick frees it.
-func (s *session) stepTouches(fill, value, selected, ticked string) {
-	if s.fields.pinned == nil {
+// readPage is a read of the page that keeps its forms when its document is
+// new: read before and after the page's read, and kept only when both are the
+// same, ignoring the refs the read gives. The same document keeps what its
+// steps did.
+func (s *session) readPage(ctx context.Context) (browser.Page, error) {
+	if _, err := s.treeContext(ctx); err != nil || s.tree.loader == s.fields.loader {
+		return s.page(ctx)
+	}
+	before, errBefore := s.readForms(ctx)
+	p, err := s.page(ctx)
+	if err != nil {
+		return p, err
+	}
+	s.fields = formFields{}
+	after, errAfter := s.readForms(ctx)
+	if errBefore == nil && errAfter == nil && sameForms(before, after) {
+		s.fields = formFields{loader: s.tree.loader, forms: after}
+	}
+	return p, nil
+}
+
+// sameForms says two reads of the forms found the same fields, values and
+// choices, whatever refs the page's read gave between them.
+func sameForms(a, b json.RawMessage) bool {
+	strip := func(raw json.RawMessage) any {
+		var forms []map[string]any
+		if json.Unmarshal(raw, &forms) != nil {
+			return nil
+		}
+		for _, f := range forms {
+			delete(f, "controls")
+			fields, _ := f["fields"].([]any)
+			for _, x := range fields {
+				if m, ok := x.(map[string]any); ok {
+					delete(m, "ref")
+				}
+			}
+		}
+		return forms
+	}
+	x, y := strip(a), strip(b)
+	return x != nil && reflect.DeepEqual(x, y)
+}
+
+// stepTouched writes what a step that ran did to the kept forms.
+func (s *session) stepTouched(ctx context.Context, step browser.Step) {
+	if s.fields.forms == nil || step.Fill == "" && step.Select == "" {
 		return
 	}
-	if fill != "" {
-		s.fields.pinned[fill] = value
+	arg, _ := json.Marshal(map[string]any{"forms": s.fields.forms, "step": step})
+	id, err := s.treeContext(ctx)
+	if err != nil {
+		s.fields = formFields{}
+		return
 	}
-	for _, r := range []string{selected, ticked} {
-		if r != "" {
-			s.fields.free[r] = true
-		}
+	raw, err := s.treeEval(ctx, id, "("+formReadJS+")('touch', "+string(arg)+")")
+	var text string
+	if err != nil || json.Unmarshal(raw, &text) != nil || !json.Valid([]byte(text)) {
+		s.fields = formFields{}
+		return
 	}
+	s.fields.forms = json.RawMessage(text)
 }
 
 // armForm is the request control's form would send now, or why the hold
 // can't hold it.
 func (s *session) armForm(ctx context.Context, control string) (string, error) {
-	snap, ok := s.fields.byControl[control]
-	if !ok {
-		return "", errors.New("the read found no form for this control")
-	}
-	free := []string{}
-	for r := range s.fields.free {
-		free = append(free, r)
-	}
-	arg, _ := json.Marshal(map[string]any{"control": control, "snap": snap, "pinned": s.fields.pinned, "free": free})
 	id, err := s.treeContext(ctx)
 	if err != nil {
 		return "", err
 	}
+	if s.fields.forms == nil || s.tree.loader != s.fields.loader {
+		return "", errors.New("the read kept no forms on this page")
+	}
+	arg, _ := json.Marshal(map[string]any{"control": control, "forms": s.fields.forms})
 	raw, err := s.treeEval(ctx, id, "("+formReadJS+")('arm', "+string(arg)+")")
 	if err != nil {
 		return "", err

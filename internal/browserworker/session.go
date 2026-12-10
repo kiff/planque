@@ -544,12 +544,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if err := s.settle(ctx); err != nil {
 		return browser.Page{}, err
 	}
-	p, err := s.page(ctx)
-	if err == nil {
-		// The act's read: its forms, as a held click compares them (formfields.go).
-		s.snapForms(ctx)
-	}
-	return p, err
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // navError is a browser's network error in words.
@@ -753,9 +750,6 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 	}
-	// What this step does to the read's fields: typed words pin a field, a
-	// choice or a tick frees it (formfields.go).
-	s.stepTouches(step.Fill, step.Value, step.Select, step.Tick)
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {
@@ -788,6 +782,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
+	// What the step did to a kept form's fields (formfields.go).
+	s.stepTouched(ctx, step)
 	// A step may have started a download whose first event hasn't come:
 	// Downloads waits a moment for it (download.go).
 	s.dl.stepped()
@@ -838,7 +834,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	if err := s.agentRefusal(); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	return s.readPage(ctx)
 }
 
 // errFormLeft: a click's form was sent as its mark says, and its page then
@@ -876,12 +872,9 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if ev.Result.Value != "complete" {
 		return browser.Page{}, errors.New("the page is still loading")
 	}
-	p, err := s.page(ctx)
-	if err == nil {
-		// The act's read: its forms, as a held click compares them (formfields.go).
-		s.snapForms(ctx)
-	}
-	return p, err
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // Screenshot is the page as shown, PNG.
