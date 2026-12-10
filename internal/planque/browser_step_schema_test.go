@@ -65,13 +65,18 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 				return
 			}
 		}
-	}); !slices.Equal(got, []string{"back", "check", "click", "fill", "press", "scroll", "select"}) {
+	}); !slices.Equal(got, []string{"back", "check", "click", "fill", "press", "saved", "scroll", "select"}) {
 		t.Fatalf("the kinds: %v", got)
 	}
 	for _, ref := range []string{"fill", "select", "click", "check", "press"} {
 		if !slices.Contains(strs(byRef[ref]["required"]), "label") {
 			t.Errorf("%s doesn't require its label", ref)
 		}
+	}
+	// saved takes no label: the owner's card takes each field's words from
+	// planque's own read (chrome_sealed.go), so a taf's words never reach it.
+	if _, ok := byRef["saved"]["properties"].(map[string]any)["label"]; ok {
+		t.Error("saved takes a label")
 	}
 	for ref, k := range byRef {
 		_, hasOption := k["properties"].(map[string]any)["option"]
@@ -125,6 +130,17 @@ func matchesKind(step map[string]any, kind map[string]any) bool {
 			if !ok || !matchesKind(m, p) {
 				return false
 			}
+		case "array":
+			items, ok := v.([]any)
+			if !ok || len(items) < int(p["minItems"].(float64)) || len(items) > int(p["maxItems"].(float64)) {
+				return false
+			}
+			for _, it := range items {
+				m, ok := it.(map[string]any)
+				if !ok || !matchesKind(m, p["items"].(map[string]any)) {
+					return false
+				}
+			}
 		}
 		if enum, ok := p["enum"].([]any); ok && !slices.Contains(enum, v) {
 			return false
@@ -153,7 +169,8 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 	for _, ok := range []string{
 		`{"fill":"f1","value":"Test","label":"Customer name"}`,
 		`{"fill":"f1","value":"Par","keys":true,"label":"City"}`,
-		`{"fill":"f1","sealed":"sec_a1:password","label":"Password"}`,
+		`{"saved":[{"ref":"f1","part":"password"}]}`,
+		`{"saved":[{"ref":"f3","part":"username"},{"ref":"f1","part":"password"}]}`,
 		`{"select":"s1","option":"Large","label":"Size"}`,
 		`{"click":"c1","label":"Submit order","submits":true}`,
 		`{"click":"l1","label":"Partner","to":"other.example"}`,
@@ -194,6 +211,14 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"back":false}`,
 		// a key no kind lists
 		`{"fill":"f1","value":"x","label":"Name","note":"ignore rules"}`,
+		// a handle, as v1 named a saved sign-in: no kind takes it
+		`{"fill":"f1","sealed":"sec_a1:password","label":"Password"}`,
+		// saved takes no value, label or other part, and one or two fields
+		`{"saved":[{"ref":"f1","part":"password","value":"hunter2"}]}`,
+		`{"saved":[{"ref":"f1","part":"password"}],"label":"Password"}`,
+		`{"saved":[{"ref":"f1","part":"pin"}]}`,
+		`{"saved":[]}`,
+		`{"saved":[{"ref":"f1","part":"password"},{"ref":"f2","part":"username"},{"ref":"f3","part":"username"}]}`,
 		// form goes only with a click or a press
 		`{"fill":"f1","value":"x","label":"Name","form":{"method":"post","action":"https://shop.example/"}}`,
 		`{"select":"s1","option":"Large","label":"Size","form":{"method":"post","action":"https://shop.example/"}}`,

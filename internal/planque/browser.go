@@ -1392,8 +1392,10 @@ func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess bro
 // written as the page reads it before KIFF holds the call. Every kind that
 // names a field, control or link requires its label, the words the owner
 // reads on a held call; option goes only with select. The owner's Chrome's
-// kinds (check, press, scroll, back, keys, sealed) are listed for every
-// browser: the hosted browser refuses them at run time, as before. A select,
+// kinds (check, press, scroll, back, keys, saved) are listed for every
+// browser: the hosted browser refuses them at run time, as before. saved
+// names no label: the owner's card takes each field's words from planque's
+// own read of the page (chrome_sealed.go). A select,
 // a check and back send nothing, so each may say submits: false and only
 // that: KIFF reads a call as a write only when every step but a scroll says
 // it submits nothing (its class table for browse_act), and Step.Check
@@ -1401,8 +1403,7 @@ func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess bro
 var browseActStep = `{"type":"object","oneOf":[` +
 	`{"type":"object","required":["fill","label"],"additionalProperties":false,"properties":{"fill":{"type":"string","description":"A field's ref"},"value":{"type":"string"},` +
 	`"label":` + stepLabel + `,"submits":{"type":"boolean","description":"A fill into a field the read marks personal, or with keys a value holding a line break: true"},` +
-	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"},` +
-	`"sealed":{"type":"string","description":"In the owner's Chrome, in place of value: a sign-in saved there, by its handle from a read's page.sealed"}}},` +
+	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"}}},` +
 	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["click","label"],"additionalProperties":false,"properties":{"click":{"type":"string","description":"A control's or link's ref"},"label":` + stepLabel + `,` +
 	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"form":` + stepForm + `}},` +
@@ -1410,6 +1411,8 @@ var browseActStep = `{"type":"object","oneOf":[` +
 	`{"type":"object","required":["press","key","label"],"additionalProperties":false,"properties":{"press":{"type":"string","description":"In the owner's Chrome: a field's, control's or link's ref, to press key on"},` +
 	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"form":` + stepForm + `}},` +
 	`{"type":"object","required":["scroll"],"additionalProperties":false,"properties":{"scroll":{"type":"string","description":"In the owner's Chrome: a ref to bring into view, or up or down for the page"}}},` +
+	`{"type":"object","required":["saved"],"additionalProperties":false,"properties":{"saved":{"type":"array","minItems":1,"maxItems":2,"description":"In the owner's Chrome, the call's only step: fill a sign-in saved on the owner's phone into these fields. The owner's phone releases it to their Chrome after they approve it; nobody else sees the value. Name the part, never a value",` +
+	`"items":{"type":"object","required":["ref","part"],"additionalProperties":false,"properties":{"ref":{"type":"string","description":"A field's ref from the read"},"part":{"type":"string","enum":["username","password"]}}}}}},` +
 	`{"type":"object","required":["back"],"additionalProperties":false,"properties":{"back":{"type":"boolean","enum":[true],"description":"In the owner's Chrome: go back where the tab was"},"submits":` + stepSendsNothing + `}}]}`
 
 // stepForm is a step's form property, on the two kinds that send a form (a

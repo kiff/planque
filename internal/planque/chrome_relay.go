@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ import (
 // The signatures' labels, one per direction and purpose.
 const (
 	labelHello   = "tafs-chrome/hello/v1"
+	labelSealKey = "tafs-chrome/seal-key/v1"
 	labelWelcome = "tafs-chrome/welcome/v1"
 	labelStep    = "tafs-chrome/step/v1"
 	labelResult  = "tafs-chrome/result/v1"
@@ -229,6 +231,41 @@ func (s *Server) relayMessage(ctx context.Context, connID string, body []byte) {
 	}
 }
 
+// maxSealKey bounds a hello's seal_key: an SPKI or raw P-256 key and an
+// ECDSA signature, in base64url, with room.
+const maxSealKey = 1024
+
+// sealKeyOf is the hello's seal_key to keep on the Chrome's record, or nil
+// and why not ("" when the hello carries none, or the record already has
+// it). It's beside the hello's signed body, never in it, and holds only
+// under the Chrome's own signing key, over its own chrome_id; one older
+// than the record's isn't kept, so planque never steps it back itself.
+// The phone checks it again against the key it pinned.
+func sealKeyOf(raw json.RawMessage, c Chrome) (*ChromeSealKey, string) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, ""
+	}
+	if len(raw) > maxSealKey {
+		return nil, "too long"
+	}
+	var k ChromeSealKey
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	switch {
+	case dec.Decode(&k) != nil:
+		return nil, "doesn't read"
+	case k.ChromeID != c.ID || k.SealPub == "" || k.Created <= 0 || k.Sig == "":
+		return nil, "not this Chrome's"
+	case !stepkey.Verify(c.Key, labelSealKey, map[string]any{"chrome_id": k.ChromeID, "seal_pub": k.SealPub, "created": k.Created}, k.Sig):
+		return nil, "not signed by this Chrome's key"
+	case c.SealKey != nil && k.Created < c.SealKey.Created:
+		return nil, "older than the one kept"
+	case c.SealKey != nil && *c.SealKey == k:
+		return nil, ""
+	}
+	return &k, ""
+}
+
 // relayHello checks the extension's proof: its paired key signed planque's
 // challenge, from a released build. Then planque proves itself.
 func (s *Server) relayHello(ctx context.Context, connID string, it store.Item, conn chromeConn, m map[string]json.RawMessage) {
@@ -281,10 +318,20 @@ func (s *Server) relayHello(ctx context.Context, connID string, it store.Item, c
 	if c.Version == run.Version && c.ManifestHash == run.ManifestHash {
 		run = nil
 	}
-	if (run == nil) != (c.Running == nil) || (run != nil && *run != *c.Running) {
+	newRun := (run == nil) != (c.Running == nil) || (run != nil && *run != *c.Running)
+	key, keyWhy := sealKeyOf(m["seal_key"], c)
+	if keyWhy != "" {
+		// A key that doesn't hold is dropped, and said by kind only: the
+		// hello still counts, since no key only means no sealed fill.
+		s.log().InfoContext(ctx, "chrome relay: the hello's seal key wasn't kept", slog.String("why", keyWhy))
+	}
+	if newRun || key != nil {
 		c.Running = run
+		if key != nil {
+			c.SealKey = key
+		}
 		if err := putDoc(ctx, s.KV, store.Item{PK: cit.PK, SK: cit.SK, Ver: cit.Ver + 1, TTL: cit.TTL}, c, store.Cond{Ver: &cit.Ver}); err != nil {
-			s.log().WarnContext(ctx, "chrome relay: the Chrome's new build not kept", logerr.Err(err))
+			s.log().WarnContext(ctx, "chrome relay: the Chrome's new build or seal key not kept", logerr.Err(err))
 		}
 	}
 	conn.Ready = true

@@ -252,6 +252,21 @@ type Chrome struct {
 	// paired with (an extension update changes it without a new pairing).
 	// Only whether its grants may keep pictures reads it (buildTakesShots).
 	Running *ChromeRunning `json:"running,omitempty"`
+	// SealKey is the extension's encryption key for sealed fills, signed by
+	// its own signing key, as its last hello carried it (chrome_relay.go):
+	// kept and listed byte for byte, never made or signed again here. The
+	// phone trusts it only under the signing key it pinned at pairing.
+	SealKey *ChromeSealKey `json:"seal_key,omitempty"`
+}
+
+// ChromeSealKey is the extension's signed encryption key (tafs
+// docs/chrome.md, "Release v2 and the seal"): {chrome_id, seal_pub,
+// created} under labelSealKey, and its signature.
+type ChromeSealKey struct {
+	ChromeID string `json:"chrome_id"`
+	SealPub  string `json:"seal_pub"`
+	Created  int64  `json:"created"`
+	Sig      string `json:"sig"`
 }
 
 // ChromeRunning is a released build a Chrome's hello was checked against.
@@ -992,6 +1007,9 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		}
 		if c.PairedWith != nil {
 			row["paired_with"] = c.PairedWith
+		}
+		if c.SealKey != nil {
+			row["seal_key"] = c.SealKey
 		}
 		row["connections"] = on[c.ID]
 		if on[c.ID] == nil {
