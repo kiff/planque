@@ -141,8 +141,17 @@ func checkoutFacts(p browser.Page) browser.Page {
 const handPaymentVersion = "0.2.31"
 
 // codeExtensionUpdate refuses a hand-over to a Chrome before
-// handPaymentVersion.
+// handPaymentVersion, and a step that says it submits nothing to one before
+// fenceActsVersion.
 const codeExtensionUpdate = "extension_update"
+
+// fenceActsVersion is the first extension version that runs every act that
+// doesn't submit under its send fence: a select, a check or back that says
+// submits: false goes to no older Chrome.
+const fenceActsVersion = "0.2.38"
+
+// fenceActsWhy is the refusal of such a step to an older Chrome.
+const fenceActsWhy = "update the tafs extension for a select, a check or back that says submits: false: the owner's Chrome runs a version before 0.2.38, which doesn't hold what those steps send. Nothing was run. Leave submits out on those steps, and the call is asked of the owner first"
 
 // chromeHand is one hand-over: whose it is, what the taf asked, and once the
 // person answered, how, and the page after (values blanked).

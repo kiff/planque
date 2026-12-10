@@ -192,6 +192,12 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	if code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
+	// A select, a check or back that says it submits nothing makes the call
+	// a write to KIFF, never asked: only a Chrome that runs those acts under
+	// its send fence (fenceActsVersion) is given one. Nothing is relayed.
+	if tool.Tool == browseAct && a.saysSendsNothing && !versionAtLeast(sess.version, fenceActsVersion) {
+		return OpNotSent, notRouted(browserRefusal(codeExtensionUpdate, fenceActsWhy, false))
+	}
 	// Once the connection can run in its Chrome, and before the Chrome is
 	// asked anything: robots.txt for KIFF-User (chrome_robots.go), then the
 	// ask's page budget on this site (page_budget.go), so a refused page

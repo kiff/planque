@@ -898,6 +898,42 @@ type browserArgs struct {
 	// approved call is re-bound from it only if it's one kept as shown
 	// (approvedRebind); never an argument.
 	named string
+	// saysSendsNothing: a select, a check or back among the steps says
+	// submits: false, as the call was written (a Step keeps no difference
+	// between false and left out); never an argument.
+	saysSendsNothing bool
+}
+
+// saysSendsNothing says one of raw's steps is a select, a check or back that
+// says submits: false. KIFF reads such a call as a write, and only a Chrome
+// that holds what those acts send may run it (fenceActsVersion). Keys are
+// matched as encoding/json decodes them, whatever their case, so a spelling
+// that reaches the step ("Submits", "Select") is seen here too, and a step
+// with a false in any spelling is counted.
+func saysSendsNothing(raw json.RawMessage) bool {
+	var v struct {
+		Steps []map[string]json.RawMessage `json:"steps"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	for _, st := range v.Steps {
+		saysFalse, kind := false, false
+		for k, val := range st {
+			if strings.EqualFold(k, "submits") && string(bytes.TrimSpace(val)) == "false" {
+				saysFalse = true
+			}
+			for _, name := range []string{"select", "check", "back"} {
+				if strings.EqualFold(k, name) {
+					kind = true
+				}
+			}
+		}
+		if saysFalse && kind {
+			return true
+		}
+	}
+	return false
 }
 
 // callBrowser is one call of a browser grant's tool, after the permit,
@@ -911,6 +947,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if err := dec.Decode(&a); err != nil {
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
+	a.saysSendsNothing = saysSendsNothing(raw)
 	// A masked address the taf passes back (masked_urls.go) is the real one
 	// planque answered to this grant, swapped in before any check; any other
 	// masked address is refused, never opened as written.
@@ -1356,24 +1393,33 @@ func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess bro
 // names a field, control or link requires its label, the words the owner
 // reads on a held call; option goes only with select. The owner's Chrome's
 // kinds (check, press, scroll, back, keys, sealed) are listed for every
-// browser: the hosted browser refuses them at run time, as before.
+// browser: the hosted browser refuses them at run time, as before. A select,
+// a check and back send nothing, so each may say submits: false and only
+// that: KIFF reads a call as a write only when every step but a scroll says
+// it submits nothing (its class table for browse_act), and Step.Check
+// refuses true.
 var browseActStep = `{"type":"object","oneOf":[` +
 	`{"type":"object","required":["fill","label"],"additionalProperties":false,"properties":{"fill":{"type":"string","description":"A field's ref"},"value":{"type":"string"},` +
 	`"label":` + stepLabel + `,"submits":{"type":"boolean","description":"A fill into a field the read marks personal, or with keys a value holding a line break: true"},` +
 	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"},` +
 	`"sealed":{"type":"string","description":"In the owner's Chrome, in place of value: a sign-in saved there, by its handle from a read's page.sealed"}}},` +
-	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `}},` +
+	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["click","label"],"additionalProperties":false,"properties":{"click":{"type":"string","description":"A control's or link's ref"},"label":` + stepLabel + `,` +
 	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"form":` + stepForm + `}},` +
-	`{"type":"object","required":["check","label"],"additionalProperties":false,"properties":{"check":{"type":"string","description":"In the owner's Chrome: a checkbox's or radio's ref, to tick"},"label":` + stepLabel + `}},` +
+	`{"type":"object","required":["check","label"],"additionalProperties":false,"properties":{"check":{"type":"string","description":"In the owner's Chrome: a checkbox's or radio's ref, to tick"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["press","key","label"],"additionalProperties":false,"properties":{"press":{"type":"string","description":"In the owner's Chrome: a field's, control's or link's ref, to press key on"},` +
 	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"form":` + stepForm + `}},` +
 	`{"type":"object","required":["scroll"],"additionalProperties":false,"properties":{"scroll":{"type":"string","description":"In the owner's Chrome: a ref to bring into view, or up or down for the page"}}},` +
-	`{"type":"object","required":["back"],"additionalProperties":false,"properties":{"back":{"type":"boolean","enum":[true],"description":"In the owner's Chrome: go back where the tab was"}}}]}`
+	`{"type":"object","required":["back"],"additionalProperties":false,"properties":{"back":{"type":"boolean","enum":[true],"description":"In the owner's Chrome: go back where the tab was"},"submits":` + stepSendsNothing + `}}]}`
 
 // stepForm is a step's form property, on the two kinds that send a form (a
 // click on a control that submits, and Enter): the read's mark, exactly.
 const stepForm = `{"type":"object","required":["method","action"],"additionalProperties":false,"description":"Optional, on a submit: the form the read gives this step's ref, exactly, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}}`
+
+// stepSendsNothing is the submits property of a kind that sends nothing (a
+// select, a check, back): false only, said so the call reads as one that
+// submits nothing.
+const stepSendsNothing = `{"type":"boolean","enum":[false],"description":"This step submits nothing: false, or leave it out"}`
 
 // stepLabel is a step's label property, the same on every kind that names a ref.
 const stepLabel = `{"type":"string","description":"The label the read gives this step's ref (field, control or link), exactly: the owner reads it on a held call, and a step whose label isn't the page's is refused"}`

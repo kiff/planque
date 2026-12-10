@@ -263,12 +263,15 @@ func TestCheckSite(t *testing.T) {
 }
 
 func TestStepCheck(t *testing.T) {
-	for _, ok := range []Step{{Fill: "f", Value: "x"}, {Fill: "f"}, {Select: "f", Option: "o"}, {Click: "c"}} {
+	for _, ok := range []Step{{Fill: "f", Value: "x"}, {Fill: "f"}, {Select: "f", Option: "o"}, {Click: "c"}, {Click: "c", Submits: true}, {Press: "f", Key: "Enter", Submits: true}, {Fill: "f", Value: "x", Submits: true}} {
 		if err := ok.Check(); err != nil {
 			t.Errorf("%+v: %v", ok, err)
 		}
 	}
-	for _, bad := range []Step{{}, {Fill: "f", Click: "c"}, {Click: "c", Value: "x"}, {Select: "f"}, {Fill: "f", Value: strings.Repeat("x", 4097)}} {
+	for _, bad := range []Step{{}, {Fill: "f", Click: "c"}, {Click: "c", Value: "x"}, {Select: "f"}, {Fill: "f", Value: strings.Repeat("x", 4097)},
+		// A select, a check, back and a scroll send nothing: a step that says
+		// they submit is refused before either browser runs it.
+		{Select: "f", Option: "o", Submits: true}, {Tick: "f", Submits: true}, {Back: true, Submits: true}, {Scroll: "down", Submits: true}, {Scroll: "c1", Submits: true}} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v passed", bad)
 		}
