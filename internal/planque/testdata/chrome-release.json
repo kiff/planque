@@ -27,9 +27,30 @@
     "sec_x:Password": null
   },
   "v2": {
-    "about": "Release v2: one sheet and one fingerprint for 1 or 2 fields of one read on one origin. Signed as label tafs-chrome/release/v2 ‖ 0x00 ‖ JCS of {chrome_id, op, origin, read_id, fields: [{field_ref, part}], nonce, exp}, part username or password. The allow carries {v: 2, chrome_id, op, origin, read_id, fields, nonce, exp, sig, seals}, seals in fields order (chrome-seal.json). A v2 act is one step carrying fields: [{ref, part}], signed by planque, and the extension rebuilds the signed body from the step (op, read_id, fields) and the tab's live origin, taking only nonce and exp from the release, so a step whose fields aren't the release's fails the signature. An act with fields takes only a v: 2 release, and one with sealed only a v1: they never mix, and a v1 release carrying seals is refused.",
+    "about": "Release v2: one sheet and one fingerprint for 1 or 2 fields of one read on one origin. Signed as label tafs-chrome/release/v2 ‖ 0x00 ‖ JCS of {chrome_id, op, origin, read_id, fields: [{field_ref, part, seal_sha256}], nonce, exp}, part username or password, seal_sha256 the base64url (no padding) SHA-256 of that field's seal, all 337 bytes: HPKE base mode lets anyone holding seal_pub make a seal that opens, so the phone's signature names its own seals. The seals' AAD binds the seal context, the same body with each field as {field_ref, part} only (seal_context_bytes). The extension computes each digest from the seal it received and refuses an allow whose seal_sha256 differs, so a seal not the phone's fails the signature (must_refuse_signed). The allow carries {v: 2, chrome_id, op, origin, read_id, fields, nonce, exp, sig, seals}, seals in fields order (chrome-seal.json). A v2 act is one step carrying fields: [{ref, part}], signed by planque, and the extension rebuilds the signed body from the step (op, read_id, fields) and the tab's live origin, taking only nonce and exp from the release, so a step whose fields aren't the release's fails the signature. An act with fields takes only a v: 2 release, and one with sealed only a v1: they never mix, and a v1 release carrying seals is refused.",
     "label": "tafs-chrome/release/v2",
     "body": {
+      "chrome_id": "chr_01HZX5",
+      "op": "op_9K3T",
+      "origin": "https://shop.example",
+      "read_id": "rd_7c1",
+      "fields": [
+        {
+          "field_ref": "f1",
+          "part": "username",
+          "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
+        },
+        {
+          "field_ref": "f2",
+          "part": "password",
+          "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
+        }
+      ],
+      "nonce": "AAECAwQFBgcICQoLDA0ODw",
+      "exp": 1795430460000
+    },
+    "signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUiLCJzZWFsX3NoYTI1NiI6Ilo5Mk52em5Cck5EMG8wZUtGclhBMzZaZ19HcDJjaTlDZjNwdkN1UUtSZE0ifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIiwic2VhbF9zaGEyNTYiOiJLTDhwRG9CbDZqQWVnVjNFdDFlX1Y1aW0zVHBhVkpHWGlQTlhXSERuazY0In1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
+    "seal_context": {
       "chrome_id": "chr_01HZX5",
       "op": "op_9K3T",
       "origin": "https://shop.example",
@@ -47,7 +68,7 @@
       "nonce": "AAECAwQFBgcICQoLDA0ODw",
       "exp": 1795430460000
     },
-    "signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
+    "seal_context_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
     "act": {
       "kind": "fill",
       "fields": [
@@ -72,11 +93,13 @@
         "fields": [
           {
             "field_ref": "f1",
-            "part": "username"
+            "part": "username",
+            "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
           },
           {
             "field_ref": "f2",
-            "part": "password"
+            "part": "password",
+            "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
           }
         ],
         "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -112,15 +135,18 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               },
               {
                 "field_ref": "f3",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -143,11 +169,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f1",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -169,11 +197,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -195,11 +225,96 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "token"
+                "part": "token",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a field without seal_sha256",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a seal_sha256 in padded base64",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e/V5im3TpaVJGXiPNXWHDnk64="
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "each field's seal_sha256 the other seal's",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -221,11 +336,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -246,11 +363,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -272,11 +391,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -298,11 +419,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -324,11 +447,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -350,11 +475,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -376,11 +503,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -402,11 +531,13 @@
             "fields": [
               {
                 "field_ref": "f1",
-                "part": "username"
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
               },
               {
                 "field_ref": "f2",
-                "part": "password"
+                "part": "password",
+                "seal_sha256": "KL8pDoBl6jAegV3Et1e_V5im3TpaVJGXiPNXWHDnk64"
               }
             ],
             "nonce": "AAECAwQFBgcICQoLDA0ODw",
@@ -419,6 +550,67 @@
         }
       ]
     },
-    "checks": "before opening: v is 1 or 2 and picks the label; fields has 1 or 2 entries with distinct field_ref and distinct part; seals is as long as fields; each seal decodes as strict base64url to exactly 65 + 256 + 16 bytes, enc starting 0x04; no two seals share an enc; else seal_invalid and nothing is filled"
+    "must_refuse_signed": {
+      "about": "each passes the shape, carries the phone's signature over body (the test adds it, as for honest_allow), and is refused as seal_invalid at the signature, before any seal is opened: its seals aren't the ones the phone signed. Each carrier seal opens in the honest context to a value the carrier chose, so a client that drops seal_sha256 from what it verifies fills them",
+      "cases": [
+        {
+          "name": "the password's seal made by the carrier from seal_pub alone, with its own seal_sha256",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username",
+                "seal_sha256": "Z92NvznBrND0o0eKFrXA36Zg_Gp2ci9Cf3pvCuQKRdM"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password",
+                "seal_sha256": "dlCu67t3Ahr-56YHT2mi70LEYtGjjNpRM4RjbcAmOV4"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BK9vjqaicTSU3m1__45jZ1ym2Z6QQ1FLbS3NzxMipYPVH-5fC66z5MN_LVleAHmWLrW8kqFJLNobrjleq5LPTJoGVXxaDn934lTsLVw2nQPTyqoKy8KeybJfmm8AeLwjWxB0duYmW6fggAbRnoaX5L90_cC6ptdA2LgZ19KruoVYRVHPvl8nqOylMou1obMCeEu7f_lddXK1ETv9JuuYdNGhAP9si3ANfr9DKfFPkXCV3J8HffnIuZilwaL5AG_z5L7Lt21qB7qVGHlvrwiRtpsIWdvk3uv2JXQ4izhAzRDlR-W0Y0rKYsJ2xBtIOnYMZDxdpM3r_dFS_wxjf55jZYbyPg5hJgY99X8qNi0ypey-8xXQw89BzgmOKxdaz65KsFzDw3COHeI6MHSodBeLXyzMqflTgHlNQiceUkqO_2lnAcOvL-riHAugt-q_Kj7wYQ"
+            ]
+          }
+        },
+        {
+          "name": "both seals made by the carrier, each with its own seal_sha256",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username",
+                "seal_sha256": "Gbnc2vgTioReeMbTi75pNj3B_gjHUlb-ddlKhnGhOT8"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password",
+                "seal_sha256": "dlCu67t3Ahr-56YHT2mi70LEYtGjjNpRM4RjbcAmOV4"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BGMEKMpGZtDDP9Ond0Re6n3x-X0ihU5HYdSQcYOekDjdCOYub6wTKax5h_LyPPjlxg3Ik_NjjVJ5TA_8__dVSjNjsoW8ucmC_vKU_OZM1HTsH_dxYFYf43QClBSVlNkT4EoThKoalILJ7PydEqqEk55LBURsp4-iYa7pbRDkwkE4Ci35OOY6f6BiW3aPVweJX6RYjg3xFItkNT0QrkVjlJybcf8c0sTVbYf7Aerb8dlh-TbxKALhOQkwQUMCAYMg93czuXP_m16vLJJ03-hYbozCDydmAVa9APB1ZWUPqfoI8b6XxmfN3JR8GqdJuetZl2NY003zfHxOrRrQyEWa5cvHtpaPsIs91AdyskcC6lLdNID-ltpH81ycB6k94Ja1khcM23jy2FvBpaQCNO0gSVL_hyN5hz6n6XE7oy0_SqfHuHM-1pV1E4zXK455HkoyRQ",
+              "BK9vjqaicTSU3m1__45jZ1ym2Z6QQ1FLbS3NzxMipYPVH-5fC66z5MN_LVleAHmWLrW8kqFJLNobrjleq5LPTJoGVXxaDn934lTsLVw2nQPTyqoKy8KeybJfmm8AeLwjWxB0duYmW6fggAbRnoaX5L90_cC6ptdA2LgZ19KruoVYRVHPvl8nqOylMou1obMCeEu7f_lddXK1ETv9JuuYdNGhAP9si3ANfr9DKfFPkXCV3J8HffnIuZilwaL5AG_z5L7Lt21qB7qVGHlvrwiRtpsIWdvk3uv2JXQ4izhAzRDlR-W0Y0rKYsJ2xBtIOnYMZDxdpM3r_dFS_wxjf55jZYbyPg5hJgY99X8qNi0ypey-8xXQw89BzgmOKxdaz65KsFzDw3COHeI6MHSodBeLXyzMqflTgHlNQiceUkqO_2lnAcOvL-riHAugt-q_Kj7wYQ"
+            ]
+          }
+        }
+      ]
+    },
+    "checks": "before opening: v is 1 or 2 and picks the label; fields has 1 or 2 entries with distinct field_ref and distinct part, each with a seal_sha256 of 43 strict base64url characters; seals is as long as fields; each seal decodes as strict base64url to exactly 65 + 256 + 16 bytes, enc starting 0x04; no two seals share an enc; each field's seal_sha256 is its own seal's; then the phone's signature over the body rebuilt with the digests computed here; else seal_invalid and nothing is filled"
   }
 }

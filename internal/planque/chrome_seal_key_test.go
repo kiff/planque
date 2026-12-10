@@ -20,10 +20,10 @@ import (
 // is. The extension and the phones run the same files.
 const (
 	sealVectorPath      = "testdata/chrome-seal.json"
-	sealVectorSHA256    = "b56e867edce41129e6a15e1aaaf373d8124c9b1f6cc4dce3d312ec811f2adbfa"
+	sealVectorSHA256    = "0cca6a4e1eeb36a0f84cc193085450cf521cd99f28170a1b5fef016b2de27494"
 	releaseVectorPath   = "testdata/chrome-release.json"
-	releaseVectorSHA256 = "e2265132fd5875265e52046514cccc2f968c627092ceb211b89c5c13ad1dd02d"
-	sealVectorCommit    = "1351b5ba151a7dac5d912b80ab6a72068bd2a9ee"
+	releaseVectorSHA256 = "8a11b138ff3576691bba583169d32104cc3383bf6cd1fe61c0e5ebf13f95efd9"
+	sealVectorCommit    = "ba92923cd1e8dbca9c1dd6e92f218fd096980d97"
 )
 
 func readPinned(t *testing.T, path, sum string, v any) {
@@ -58,10 +58,21 @@ type sealVector struct {
 
 type releaseVector struct {
 	V2 struct {
-		Body       json.RawMessage `json:"body"`
-		MustRefuse struct {
+		Body        json.RawMessage `json:"body"`
+		SealContext json.RawMessage `json:"seal_context"`
+		MustRefuse  struct {
 			HonestAllow json.RawMessage `json:"honest_allow"`
+			Cases       []struct {
+				Name  string          `json:"name"`
+				Allow json.RawMessage `json:"allow"`
+			} `json:"cases"`
 		} `json:"must_refuse"`
+		MustRefuseSigned struct {
+			Cases []struct {
+				Name  string          `json:"name"`
+				Allow json.RawMessage `json:"allow"`
+			} `json:"cases"`
+		} `json:"must_refuse_signed"`
 	} `json:"v2"`
 }
 
@@ -96,27 +107,42 @@ func TestTheSealKeyVectorHoldsUnderTheChromesKey(t *testing.T) {
 	}
 }
 
-// planque's block names release v2's fields as the vector's body does, and
-// an allow made to the vector decodes under planque's strict release.
+// planque's block names release v2's fields as the vector's seal context
+// does (the body without each seal's digest), the phone's signed fields as
+// its body does, and an allow made to the vector decodes under planque's
+// strict release.
 func TestReleaseV2DecodesAsTheVectorWritesIt(t *testing.T) {
 	var r releaseVector
 	readPinned(t, releaseVectorPath, releaseVectorSHA256, &r)
-	var body struct {
+	// The same keys and values, field by field: planque's structs write
+	// nothing the vector doesn't have, and leave nothing out.
+	same := func(raw json.RawMessage, into any) {
+		t.Helper()
+		var want struct {
+			Fields []map[string]any `json:"fields"`
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			t.Fatalf("the vector: %v %s", err, raw)
+		}
+		_ = json.Unmarshal(raw, &want)
+		got, _ := json.Marshal(into)
+		var gotFields struct {
+			Fields []map[string]any `json:"fields"`
+		}
+		_ = json.Unmarshal(got, &gotFields)
+		g, _ := json.Marshal(gotFields.Fields)
+		if w, _ := json.Marshal(want.Fields); len(want.Fields) != 2 || string(g) != string(w) {
+			t.Fatalf("planque writes the fields as %s, the vector as %s", g, w)
+		}
+	}
+	var context struct {
 		Fields []releaseField `json:"fields"`
 	}
-	if err := json.Unmarshal(r.V2.Body, &body); err != nil || len(body.Fields) != 2 {
-		t.Fatalf("the vector's body: %v %s", err, r.V2.Body)
+	same(r.V2.SealContext, &context)
+	var signed struct {
+		Fields []sealedField `json:"fields"`
 	}
-	// The same keys and values, field by field: planque's struct writes
-	// nothing the vector's body doesn't have, and leaves nothing out.
-	var want struct {
-		Fields []map[string]any `json:"fields"`
-	}
-	_ = json.Unmarshal(r.V2.Body, &want)
-	got, _ := json.Marshal(body.Fields)
-	if wantRaw, _ := json.Marshal(want.Fields); string(got) != string(wantRaw) {
-		t.Fatalf("planque writes the fields as %s, the vector as %s", got, wantRaw)
-	}
+	same(r.V2.Body, &signed)
 	var allow map[string]any
 	_ = json.Unmarshal(r.V2.MustRefuse.HonestAllow, &allow)
 	allow["sig"] = "SIGNED-BY-THE-PHONE"
@@ -222,5 +248,38 @@ func TestAHellosSealKeyIsKeptOnlyWhenItsChromeSignedIt(t *testing.T) {
 		if strings.Contains(logs.String(), s) {
 			t.Errorf("a seal key is in planque's logs: %s", s)
 		}
+	}
+}
+
+// planque refuses each of the vector's allows whose seals aren't the ones
+// their fields' seal_sha256 names, and takes the honest one's. The carrier's
+// own seals with their own digests (must_refuse_signed) pass this check:
+// the phone's signature over the digests is what refuses them, and the
+// owner's Chrome checks it before it opens anything.
+func TestTheVectorsSealsAreTheOnesTheirDigestsName(t *testing.T) {
+	var r releaseVector
+	readPinned(t, releaseVectorPath, releaseVectorSHA256, &r)
+	check := func(raw json.RawMessage) string {
+		var rel struct {
+			Fields []sealedField `json:"fields"`
+			Seals  []string      `json:"seals"`
+		}
+		_ = json.Unmarshal(raw, &rel)
+		return sealsRefusal(rel.Fields, rel.Seals)
+	}
+	if why := check(r.V2.MustRefuse.HonestAllow); why != "" {
+		t.Fatalf("the honest allow: %s", why)
+	}
+	for _, c := range r.V2.MustRefuse.Cases {
+		switch c.Name {
+		case "a field without seal_sha256", "a seal_sha256 in padded base64", "each field's seal_sha256 the other seal's",
+			"fewer seals than fields", "a seal one byte short", "a seal one byte long", "a seal in padded base64":
+			if check(c.Allow) == "" {
+				t.Errorf("%s: taken", c.Name)
+			}
+		}
+	}
+	if len(r.V2.MustRefuseSigned.Cases) == 0 {
+		t.Fatal("the vector has no carrier's seals")
 	}
 }

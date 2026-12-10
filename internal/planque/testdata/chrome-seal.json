@@ -28,7 +28,7 @@
   },
   "ephemeral": "the phone makes a fresh ephemeral key pair for every seal, never reused within a release or across releases: two seals under one ephemeral share an AES-GCM key and nonce, which exposes the XOR of the two values and lets a tag be forged. A release whose seals share an enc is refused before opening",
   "aad": {
-    "rule": "len ‖ release_bytes ‖ len ‖ saved_origin ‖ len ‖ field_ref ‖ len ‖ part ‖ index: each len 4 bytes big-endian, index one byte (the field's place in the release's fields); release_bytes are release v2's signed bytes (chrome-release.json v2.signed_bytes)"
+    "rule": "len ‖ release_bytes ‖ len ‖ saved_origin ‖ len ‖ field_ref ‖ len ‖ part ‖ index: each len 4 bytes big-endian, index one byte (the field's place in the release's fields); release_bytes are release v2's seal context, its signed bytes without the seals' digests (chrome-release.json v2.seal_context_bytes): a seal can't be in its own AAD, and the phone's signature covers each seal through its field's seal_sha256"
   },
   "extension_key": {
     "about": "The extension's encryption key, as the phone reads it from the Chrome's record and takes it only under the pinned signing key's signature. sk is the test key's, for the opener's tests only.",
@@ -56,7 +56,7 @@
       }
     ]
   },
-  "release_v2_signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
+  "release_v2_seal_context_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
   "saved_origin": "https://shop.example",
   "seals": [
     {

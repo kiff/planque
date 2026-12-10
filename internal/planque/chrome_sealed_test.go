@@ -3,6 +3,7 @@ package planque
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -110,10 +111,22 @@ func testSeal(n byte) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// sealDigest is a seal's seal_sha256: SHA-256 of its bytes, base64url.
+func sealDigest(seal string) string {
+	raw, _ := base64.RawURLEncoding.DecodeString(seal)
+	sum := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// signedField is a release's field as the phone signs it, over seal n.
+func signedField(ref, part string, n byte) map[string]any {
+	return map[string]any{"field_ref": ref, "part": part, "seal_sha256": sealDigest(testSeal(n))}
+}
+
 // release is the phone's release v2 for op's described fill on readID.
 func (c *chromeRig) release(op, readID string, edit func(map[string]any)) map[string]any {
 	r := map[string]any{"v": 2, "chrome_id": c.r.chrome, "op": op + ".2", "origin": "https://shop.example", "read_id": readID,
-		"fields": []any{map[string]any{"field_ref": "f3", "part": "username"}, map[string]any{"field_ref": "f1", "part": "password"}},
+		"fields": []any{signedField("f3", "username", 1), signedField("f1", "password", 2)},
 		"nonce":  "c2l4dGVlbi1ieXRlLW5vbmNl", "exp": time.Now().Add(time.Minute).UnixMilli(), "sig": "SIGNED-BY-THE-PHONE",
 		"seals": []any{testSeal(1), testSeal(2)}}
 	if edit != nil {
@@ -314,20 +327,31 @@ func TestASealedFillThatDoesntFitFailsClosed(t *testing.T) {
 			return a, releaseHeader(c.release(op, readID, nil))
 		}
 	}
-	fld := func(ref, part string) map[string]any { return map[string]any{"field_ref": ref, "part": part} }
+	fld := signedField
 	cases := map[string]mk{
-		"no release":                  func(c *chromeRig, op, read, readID string) (map[string]any, http.Header) { return sealedAct(read), nil },
-		"another Chrome":              edit(func(r map[string]any) { r["chrome_id"] = "chr_other" }),
-		"another step":                edit(func(r map[string]any) { r["op"] = r["op"].(string)[:len(r["op"].(string))-1] + "1" }),
-		"another origin":              edit(func(r map[string]any) { r["origin"] = "https://evil.example" }),
-		"another read":                edit(func(r map[string]any) { r["read_id"] = "rd_other" }),
-		"expired":                     edit(func(r map[string]any) { r["exp"] = time.Now().Add(-time.Second).UnixMilli() }),
-		"a v1 release":                edit(func(r map[string]any) { r["v"] = 1 }),
-		"no v":                        edit(func(r map[string]any) { delete(r, "v") }),
-		"a key v2 hasn't":             edit(func(r map[string]any) { r["sealed"] = "sec_a1:password" }),
-		"fields reordered":            edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password"), fld("f3", "username")} }),
-		"a field dropped":             edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password")} }),
-		"a part swapped":              edit(func(r map[string]any) { r["fields"] = []any{fld("f3", "password"), fld("f1", "username")} }),
+		"no release":      func(c *chromeRig, op, read, readID string) (map[string]any, http.Header) { return sealedAct(read), nil },
+		"another Chrome":  edit(func(r map[string]any) { r["chrome_id"] = "chr_other" }),
+		"another step":    edit(func(r map[string]any) { r["op"] = r["op"].(string)[:len(r["op"].(string))-1] + "1" }),
+		"another origin":  edit(func(r map[string]any) { r["origin"] = "https://evil.example" }),
+		"another read":    edit(func(r map[string]any) { r["read_id"] = "rd_other" }),
+		"expired":         edit(func(r map[string]any) { r["exp"] = time.Now().Add(-time.Second).UnixMilli() }),
+		"a v1 release":    edit(func(r map[string]any) { r["v"] = 1 }),
+		"no v":            edit(func(r map[string]any) { delete(r, "v") }),
+		"a key v2 hasn't": edit(func(r map[string]any) { r["sealed"] = "sec_a1:password" }),
+		"fields reordered": edit(func(r map[string]any) {
+			r["fields"], r["seals"] = []any{fld("f1", "password", 2), fld("f3", "username", 1)}, []any{testSeal(2), testSeal(1)}
+		}),
+		"a field dropped": edit(func(r map[string]any) { r["fields"], r["seals"] = []any{fld("f1", "password", 2)}, []any{testSeal(2)} }),
+		"a part swapped":  edit(func(r map[string]any) { r["fields"] = []any{fld("f3", "password", 1), fld("f1", "username", 2)} }),
+		// A seal made by whoever carried the release, from the Chrome's
+		// public key alone, under the phone's signature and digests.
+		"a seal not the phone's": edit(func(r map[string]any) { r["seals"] = []any{testSeal(1), testSeal(9)} }),
+		"seals swapped":          edit(func(r map[string]any) { r["seals"] = []any{testSeal(2), testSeal(1)} }),
+		"a field's digest gone":  edit(func(r map[string]any) { delete(r["fields"].([]any)[0].(map[string]any), "seal_sha256") }),
+		"a digest padded": edit(func(r map[string]any) {
+			f := r["fields"].([]any)[0].(map[string]any)
+			f["seal_sha256"] = f["seal_sha256"].(string) + "="
+		}),
 		"one seal":                    edit(func(r map[string]any) { r["seals"] = []any{testSeal(1)} }),
 		"three seals":                 edit(func(r map[string]any) { r["seals"] = []any{testSeal(1), testSeal(2), testSeal(3)} }),
 		"a padded seal":               edit(func(r map[string]any) { r["seals"] = []any{testSeal(1) + "==", testSeal(2)} }),

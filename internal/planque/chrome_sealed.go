@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -196,6 +197,45 @@ type sealedBlock struct {
 type releaseField struct {
 	FieldRef string `json:"field_ref"`
 	Part     string `json:"part"`
+}
+
+// sealedField is one field as the phone signs it: the block's field and
+// seal_sha256, SHA-256 of that field's seal (its bytes, base64url). The
+// phone signs it, so a seal anyone else made from the Chrome's public key
+// fails the Chrome's check of the signature; planque refuses a seal that
+// isn't the one its digest names before the Chrome is asked.
+type sealedField struct {
+	FieldRef   string `json:"field_ref"`
+	Part       string `json:"part"`
+	SealSHA256 string `json:"seal_sha256"`
+}
+
+// blockFieldsOf is a release's fields as the block names them.
+func blockFieldsOf(fs []sealedField) []releaseField {
+	out := make([]releaseField, len(fs))
+	for i, f := range fs {
+		out[i] = releaseField{FieldRef: f.FieldRef, Part: f.Part}
+	}
+	return out
+}
+
+// sealsRefusal is why seals aren't one seal per field, each the one its
+// field's seal_sha256 names, or "".
+func sealsRefusal(fs []sealedField, seals []string) string {
+	if len(seals) != len(fs) {
+		return "the release doesn't carry one seal per field"
+	}
+	for i, seal := range seals {
+		if !sealShape(seal) {
+			return "the release doesn't carry one seal per field"
+		}
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(seal)
+		sum := sha256.Sum256(raw)
+		if err != nil || fs[i].SealSHA256 != base64.RawURLEncoding.EncodeToString(sum[:]) {
+			return "a seal isn't the one the phone signed"
+		}
+	}
+	return ""
 }
 
 func releaseFields(fs []browser.SavedField) []releaseField {
@@ -394,16 +434,16 @@ var savedPartWords = map[string]string{"password": "password", "username": "user
 // reads only what's outside the seals; each seal is checked as a short
 // base64url string and nothing more: never decoded, logged or kept.
 type sealedRelease struct {
-	V        int            `json:"v"`
-	ChromeID string         `json:"chrome_id"`
-	Op       string         `json:"op"`
-	Origin   string         `json:"origin"`
-	ReadID   string         `json:"read_id"`
-	Fields   []releaseField `json:"fields"`
-	Nonce    string         `json:"nonce"`
-	Exp      int64          `json:"exp"`
-	Sig      string         `json:"sig"`
-	Seals    []string       `json:"seals"`
+	V        int           `json:"v"`
+	ChromeID string        `json:"chrome_id"`
+	Op       string        `json:"op"`
+	Origin   string        `json:"origin"`
+	ReadID   string        `json:"read_id"`
+	Fields   []sealedField `json:"fields"`
+	Nonce    string        `json:"nonce"`
+	Exp      int64         `json:"exp"`
+	Sig      string        `json:"sig"`
+	Seals    []string      `json:"seals"`
 }
 
 // sealShape is a seal as the release carries it: base64url, no padding.
@@ -463,10 +503,10 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return stale("the release isn't a v2 release")
 	case rel.ChromeID != r.Chrome || rel.Op != chromeStepID(r.Op, sealedFillStep) || rel.Origin != r.Origin || rel.ReadID != r.ReadID:
 		return stale("the release is for another Chrome, step, site or read")
-	case !slices.Equal(rel.Fields, releaseFields(r.Fields)):
+	case !slices.Equal(blockFieldsOf(rel.Fields), releaseFields(r.Fields)):
 		return stale("the release names other fields than the owner was shown")
-	case len(rel.Seals) != len(rel.Fields) || slices.ContainsFunc(rel.Seals, func(x string) bool { return !sealShape(x) }):
-		return stale("the release doesn't carry one seal per field")
+	case sealsRefusal(rel.Fields, rel.Seals) != "":
+		return stale(sealsRefusal(rel.Fields, rel.Seals))
 	case rel.Exp <= s.now().UnixMilli():
 		return stale("the release expired")
 	}
