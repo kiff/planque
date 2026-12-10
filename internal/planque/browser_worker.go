@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/browserworker"
 	"github.com/kiff/planque/internal/logerr"
 )
 
@@ -115,6 +116,34 @@ func (s *Server) unfenced(ctx context.Context, sess browser.Session) map[string]
 	}
 	s.log().WarnContext(ctx, "a step refused: the browser worker isn't known to hold its sends", slog.String("worker", state), slog.Int("worker_contract", n), slog.Int("fence_contract", browser.FenceContract))
 	return browserRefusal(browser.CodeUnfenced, "planque's browser isn't known to hold a page's sends (it runs older code, or can't say which), so no step runs on it and nothing was sent; it needs redeploying", false)
+}
+
+// workerBusyWait is how long a taf is told to wait when the hosted worker
+// refuses a session's start as busy: each task serves one session, and a
+// fresh task keeps a site's spacing for the longest crawl-delay before its
+// first (browserworker.Server.NotBefore), so a start is taken after that.
+const workerBusyWait = browserworker.MaxCrawlDelay
+
+// startRefused is the refusal for a hosted session that didn't start. A
+// worker busy with its one session, or a fresh one still keeping a site's
+// spacing, is a wait: answered as browser_busy with when to try again, which
+// a taf waits out, and never as the browser being down. Anything else is
+// browserDown's.
+func (s *Server) startRefused(ctx context.Context, g *Grant, tool string, err error) map[string]any {
+	if errors.Is(err, browser.ErrWorkerBusy) {
+		s.log().WarnContext(ctx, "browser busy", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", int(workerBusyWait/time.Second)))
+		return workerBusyRefusal(workerBusyWait)
+	}
+	return s.browserDown(ctx, g, tool, "the browser couldn't be started", err)
+}
+
+// workerBusyRefusal is a call refused because the hosted browser is between
+// sessions: nothing was sent, and the taf is told when to try again.
+func workerBusyRefusal(wait time.Duration) map[string]any {
+	secs := max(int(wait.Round(time.Second)/time.Second), 1)
+	r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the hosted browser is getting a fresh session ready; try again in about %d seconds", secs), false)
+	r["structuredContent"].(map[string]any)["retry_after"] = secs
+	return r
 }
 
 // browserDown is the refusal for a browser that couldn't start or open a

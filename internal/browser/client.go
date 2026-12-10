@@ -53,6 +53,19 @@ type workerError struct {
 
 func (e *workerError) Error() string { return e.msg }
 
+// Is makes a worker's busy answer (503, its ErrWorkerBusy words) the
+// ErrWorkerBusy it is: errors.Is(err, ErrWorkerBusy).
+func (e *workerError) Is(target error) bool {
+	return target == ErrWorkerBusy && e.status == http.StatusServiceUnavailable && e.msg == ErrWorkerBusy.Error()
+}
+
+// ErrWorkerBusy is the worker refusing a session's start because it already
+// runs its most: a task that served its one session and is ending, a fresh
+// task still keeping a site's spacing (its first minute), or a task being
+// stopped. It's a wait for the next task, never the browser being down; the
+// worker answers it as 503 with these words (browserworker.ErrBusy is this).
+var ErrWorkerBusy = errors.New("the browser worker is busy: every session is in use")
+
 // unavailable says the task didn't take the request: it's busy with its one
 // session, or it couldn't start one. Another task may.
 func unavailable(err error) bool {

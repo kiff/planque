@@ -260,6 +260,16 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		return
 	}
 	sess, err := s.startHosted(r.Context(), resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
+	if errors.Is(err, browser.ErrWorkerBusy) {
+		// Between sessions (each worker task serves one): a wait, said as
+		// the busy lease above is, never as the browser being down.
+		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
+		secs := max(int(workerBusyWait/time.Second), 1)
+		busy := fmt.Sprintf("The browser is getting a fresh session ready. Try again in about %d seconds.", secs)
+		s.log().WarnContext(r.Context(), "browser busy", slog.String("grant", g.ID), slog.String("tool", "sign_in_view"), slog.Int("retry_after", secs))
+		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": busy, "retry_after": secs})
+		return
+	}
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		s.log().WarnContext(r.Context(), "sign-in view not started", slog.String("grant", g.ID), logerr.Err(err))

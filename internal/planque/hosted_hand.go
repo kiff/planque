@@ -63,7 +63,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-		return OpNotSent, s.browserDown(ctx, g, browseHand, "the browser couldn't be started", err)
+		return OpNotSent, s.startRefused(ctx, g, browseHand, err)
 	}
 	kept := false
 	defer func() {

@@ -1112,7 +1112,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
 		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx)})
 	if err != nil {
-		return OpNotSent, s.browserDown(ctx, g, tool.Tool, "the browser couldn't be started", err)
+		return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
 	}
 	defer func() {
 		if call.kept {
@@ -1714,7 +1714,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g)})
 	if err != nil {
-		return OpNotSent, s.browserDown(ctx, g, browsePay, "the browser couldn't be started", err)
+		return OpNotSent, s.startRefused(ctx, g, browsePay, err)
 	}
 	defer s.endSession(ctx, g, sess, from, lease)
 	if !p.Live(s.now()) {

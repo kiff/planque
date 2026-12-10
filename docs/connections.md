@@ -425,6 +425,13 @@ An account's hosted browser runs one session at a time: a taf's call, a pay
 or the owner's sign-in view. A call that finds it busy is refused before
 anything starts (`browser_busy`, with `retry_after` in seconds); one the
 owner approved waits for it, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
+The worker can be busy too: each of its tasks serves one session, and a
+fresh task keeps a site's spacing for a minute before its first. A start
+the worker refuses as busy (its 503, "every session is in use") is the same
+`browser_busy`, sent false, with `retry_after` the fresh task's wait, on
+`browse_open`, `browse_act`, `browse_pay` and the hand-over; the phone's
+sign-in view answers 409 `browser_busy` and gives its lease back. It's never
+`browser_unavailable`, which stays for a worker that can't start at all.
 
 Money goes only through `browse_pay`. Its profile takes the amount from
 planque's signed checkout block for the pay (`amount.from:
