@@ -161,7 +161,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		return OpNotSent, browserRefusal(CodeBadArguments, "only browse_open describes a sealed fill", false)
 	case sh.describe != nil:
 		return s.describeSealed(ctx, g, p, a, sh.describe)
-	case len(a.Steps) == 1 && a.Steps[0].Sealed != "":
+	case len(a.Steps) == 1 && a.Steps[0].Saved != nil:
 		return s.actSealed(ctx, g, p, a, sh.release)
 	case len(sh.release) > 0:
 		return OpNotSent, browserRefusal(CodeBadArguments, "a release goes only with a sealed fill", false)
@@ -755,7 +755,10 @@ var chromeWhy = map[string]string{
 		"Tell them in one plain line, in their language, for example: you moved to another page, so I stopped working in that tab; " +
 		"send me your message again from the page you want. Make no other step there",
 	"no_hand":         "that hand-over is over, or was never opened",
-	"sealed_unknown":  "the owner's Chrome has no saved sign-in by that name",
+	"seal_invalid":    "the owner's Chrome refused the release before filling anything",
+	"seal_origin":     "the owner's tab is no longer on the page the owner allowed, so nothing was filled",
+	"sealed_field":    "that field was filled before, so the owner's Chrome filled nothing",
+	"read_only":       "that field can't be typed into, so nothing was filled",
 	"release_missing": "the owner's release for this fill isn't in their Chrome",
 }
 

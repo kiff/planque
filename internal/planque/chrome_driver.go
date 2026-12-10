@@ -83,6 +83,10 @@ var chromeNotRun = map[string]bool{
 	"step_expired": true,
 	// A consent banner holds or covers the act's element: nothing was clicked or typed.
 	browser.CodeConsentWall: true,
+	// A sealed fill the extension refused before typing anything (chrome_sealed.go): the release or a seal
+	// didn't hold, the tab is on another origin or the release's read was spent, a field was filled before,
+	// or a field can't be typed into.
+	CodeSealInvalid: true, "seal_origin": true, "sealed_field": true, "read_only": true,
 }
 
 // chromeRefusal is a step the Chrome answered with an error: its code, and
@@ -146,8 +150,9 @@ type chromeAct struct {
 	Value string `json:"value,omitempty"`
 	// Keys types a fill's value one key at a time.
 	Keys bool `json:"keys,omitempty"`
-	// Sealed is a sealed fill's handle (chrome_sealed.go).
-	Sealed string `json:"sealed,omitempty"`
+	// Fields are a sealed fill's fields and parts (chrome_sealed.go): the
+	// release that comes with the step carries one seal for each.
+	Fields []browser.SavedField `json:"fields,omitempty"`
 }
 
 // chromePage is the page a step's result carries: planque's browser.Page,
