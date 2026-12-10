@@ -101,7 +101,8 @@ aws() {
 				// A bare rerun keeps tafs cloud's picture read, its key and its grant.
 				script += `current_env='{"PLANQUE_PICTURES_URL":"https://tafs.example/v1/planque/pictures","PLANQUE_PICTURES_KEY":"demo/tafs/pictures"}'` + "\n"
 			case "switches_kept":
-				script += `current_env='{"PLANQUE_DIGEST":"v2","PLANQUE_WINDOW_REQUIRED":"true"}'` + "\n"
+				// With a setting that's gone: PLANQUE_STRIPE_REFUNDS (every account takes the reviewed refund now).
+				script += `current_env='{"PLANQUE_DIGEST":"v2","PLANQUE_WINDOW_REQUIRED":"true","PLANQUE_STRIPE_PROFILE":"on","PLANQUE_STRIPE_REFUNDS":"on"}'` + "\n"
 			case "switches_given":
 				script += `current_env='{"PLANQUE_DIGEST":"v2","PLANQUE_WINDOW_REQUIRED":"true"}'` + "\nexport PLANQUE_DIGEST=v1\n"
 			case "relay":
@@ -267,6 +268,13 @@ aws() {
 			case "switches_kept":
 				if want != [2]string{"v2", "true"} {
 					t.Fatalf("a rerun turned a switch off: %v", want)
+				}
+				// A kept setting stays; one planque no longer reads is dropped.
+				if env.Variables["PLANQUE_STRIPE_PROFILE"] != "on" {
+					t.Fatalf("a rerun dropped PLANQUE_STRIPE_PROFILE: %v", env.Variables)
+				}
+				if _, kept := env.Variables["PLANQUE_STRIPE_REFUNDS"]; kept {
+					t.Fatal("a rerun kept PLANQUE_STRIPE_REFUNDS, which nothing reads")
 				}
 			case "switches_given":
 				if want != [2]string{"v1", "true"} {

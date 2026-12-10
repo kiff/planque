@@ -238,8 +238,8 @@ func stripeDirectGrant(t *testing.T, e *env, account string) string {
 
 // On a direct Stripe connection, asking for the refund takes planque's
 // whole request: one tool asked, five granted, planque's reviewed profile.
-// Off, the refund is any narrowed write, which needs the describing tool
-// approved first.
+// No setting is needed, and none turns it off: the refund is never a
+// narrowed write with a drafted profile and no case block.
 func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
@@ -248,13 +248,6 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 		return e.do("POST", path+"/tools", body, nil, "k_setup")
 	}
 
-	// Off: a narrowed write as any other, which names its arguments and
-	// needs its describing tool approved first: this one is refused.
-	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 400 || out["status"] != nil {
-		t.Fatalf("off: %d %v", st, out)
-	}
-
-	e.s.StripeRefunds = true
 	if st, out := ask(map[string]any{"tools": append(refundAsk(false), ToolRequest{Tool: stripeRead})}); st != 400 || !strings.Contains(out["error"].(string), "asks one tool") {
 		t.Fatalf("another tool: %d %v", st, out)
 	}
@@ -298,7 +291,6 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	// A connection whose sign-in didn't name the account: sign in again.
 	e2 := newInProcessEnv(t)
 	e2.enrol()
-	e2.s.StripeRefunds = true
 	path2 := stripeDirectGrant(t, e2, "")
 	if st, out := e2.do("POST", path2+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || !strings.Contains(out["error"].(string), "sign in to Stripe again") {
 		t.Fatalf("no account: %d %v", st, out)
@@ -491,25 +483,70 @@ func TestASignInWithNoAccountKeepsTheOneItsAccountsToolLists(t *testing.T) {
 	}
 }
 
-// An installation can offer refunds to some accounts only: an account it
-// doesn't list is answered as if refunds were off, one it lists gets
-// planque's reviewed request, and live mode stays refused for it.
-func TestRefundsOfferedToTheListedAccountsOnly(t *testing.T) {
+// Every account gets planque's reviewed request, with no setting, and live
+// mode stays refused: Stripe may ask for each live refund to be confirmed
+// in its Dashboard.
+func TestEveryAccountGetsTheReviewedRefundAndLiveModeStaysRefused(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	path := stripeDirectGrant(t, e, stripeTestAccount)
 	ask := func(live bool) (int, map[string]any) {
 		return e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(live)}, nil, "k_setup")
 	}
-	e.s.StripeRefundsTenants = map[string]bool{"tnt_other": true}
-	if st, out := ask(false); st != 400 || out["status"] != nil {
-		t.Fatalf("not listed, answered as off: %d %v", st, out)
-	}
-	e.s.StripeRefundsTenants[tenant] = true
 	if st, out := ask(true); st != 409 || !strings.Contains(out["error"].(string), "test mode only") {
-		t.Fatalf("listed, live: %d %v", st, out)
+		t.Fatalf("live: %d %v", st, out)
 	}
 	if st, out := ask(false); st != 200 || out["status"] != StatusPending {
-		t.Fatalf("listed, test mode: %d %v", st, out)
+		t.Fatalf("test mode: %d %v", st, out)
+	}
+}
+
+// A refund approved on a direct Stripe connection before every account took
+// the reviewed request holds a drafted profile with no case block: it's
+// never sent, and the answer says to ask again on a new connection. The
+// reviewed refund, and the old connection's other tools, aren't touched.
+func TestARefundApprovedBeforeTheReviewedRequestIsNeverSent(t *testing.T) {
+	e := newInProcessEnv(t)
+	refund := ToolRequest{Name: "stripe_refund", Tool: stripeWrite,
+		Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + stripeRefund + `"`), stripeLivemode: json.RawMessage(`false`)}}
+	read := ToolRequest{Name: "stripe_charge", Tool: stripeRead,
+		Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + stripeGetCharge + `"`)}}
+	drafted := json.RawMessage(`{"v":"kiff.profile.v1","vendor":"Stripe","transport":"mcp","pin":{"kind":"none"},"source":"drafted","operations":[]}`)
+	reviewed, err := stripeRefundsProfile(stripeRefundTools(stripeTestAccount, false, "grt_old", "stripe_refund", ""), "Stripe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(p json.RawMessage) *Grant {
+		return &Grant{ID: "grt_old", Tenant: tenant, Status: StatusConnected, SignedIn: true, VendorName: "Stripe", Account: stripeTestAccount,
+			Request: Request{Version: "planque.grant.v1", Grant: "grt_old", Tenant: tenant, Server: stripeServer, Agent: "agt_taf", Profile: p},
+			Tools:   []GrantedTool{{ToolRequest: refund}, {ToolRequest: read}}}
+	}
+	answer := func(g *Grant, name string) string {
+		raw, _ := json.Marshal(e.s.call(context.Background(), g, name, json.RawMessage(`{}`), ""))
+		return string(raw)
+	}
+	const why = "ask for refunds again on a new Stripe connection"
+	// The weaker route's draft: the refund as a narrowed write, its amount declared, no case block.
+	withAmount, _ := json.Marshal(profile.Profile{V: profile.Version, Vendor: "Stripe", Transport: "mcp", Pin: profile.Pin{Kind: "none"}, Source: "drafted",
+		Operations: []profile.Operation{{Tool: "stripe_refund", Title: "Refund a charge", Kind: "write", Effect: profile.EffectMovesMoney, Shape: "single",
+			Amount: &profile.Amount{From: "argument", Arg: "amount", Format: "integer_minor", Scale: 2, Unit: stripeRefundUnit}}}})
+	for name, p := range map[string]json.RawMessage{"a drafted profile": drafted, "a drafted profile with its amount": withAmount, "no profile": nil,
+		"a profile that doesn't parse": json.RawMessage(`{}`)} {
+		if got := answer(grant(p), "stripe_refund"); !strings.Contains(got, why) || !strings.Contains(got, CodeToolNotServed) {
+			t.Errorf("%s: the refund was let through: %s", name, got)
+		}
+	}
+	// Refused before the permit is read: an old refund is never sent, whatever permit it carries.
+	if got := answer(grant(drafted), "stripe_charge"); strings.Contains(got, why) {
+		t.Errorf("the old connection's read is refused as a refund: %s", got)
+	}
+	if got := answer(grant(reviewed), "stripe_refund"); strings.Contains(got, why) {
+		t.Errorf("the reviewed refund is refused as an old one: %s", got)
+	}
+	// Another vendor's write with the same names isn't Stripe's refund.
+	other := grant(drafted)
+	other.Request.Server = "https://payments.example/mcp"
+	if why := oldStripeRefund(other, refund); why != "" {
+		t.Errorf("another server's tool: %s", why)
 	}
 }

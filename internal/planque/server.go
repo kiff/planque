@@ -241,14 +241,6 @@ type Server struct {
 	// KIFFEventSink takes the refund events a profile's case block names,
 	// for KIFF (refund_events.go); nil hands them to no one but the taf.
 	KIFFEventSink door.EventSink
-	// StripeRefunds offers planque's reviewed Stripe refunds profile
-	// (stripe_refunds.go) on a managed Stripe connection that asks for the
-	// refund tool, to every account. Off, the refund tool takes a drafted
-	// profile as any other tool does, with no case block.
-	StripeRefunds bool
-	// StripeRefundsTenants offers it to these accounts only, the others as
-	// if it were off: how an installation tries it on one account.
-	StripeRefundsTenants map[string]bool
 	// ManagedApps replaces managed_apps.json when set (tests) with the list
 	// mode: the apps a managed connection may be made to, by folded name.
 	// ManagedExcept, when ManagedApps isn't set, replaces it with the all
