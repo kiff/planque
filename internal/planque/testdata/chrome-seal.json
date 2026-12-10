@@ -1,0 +1,166 @@
+{
+  "about": "The sealed fill's seal (docs/chrome.md, Sealed values): one HPKE seal per field of release v2, which the phone makes to the paired extension's encryption key and only the extension opens. RFC 9180 base mode, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM, single shot (sequence 0). A seal is enc ‖ ciphertext ‖ tag, base64url without padding: 65 + 256 + 16 bytes. Made by scripts/chrome_seal_vectors.mjs, which checks itself against RFC 9180 A.3.1 first. Every key here is a test key from a fixed seed. KIFF and planque carry seals unread and never log them.",
+  "suite": {
+    "mode": 0,
+    "kem_id": 16,
+    "kdf_id": 1,
+    "aead_id": 1,
+    "info": "tafs-chrome/seal/v1"
+  },
+  "rfc9180_a3_1": {
+    "info": "4f6465206f6e2061204772656369616e2055726e",
+    "ikmE": "4270e54ffd08d79d5928020af4686d8f6b7d35dbe470265f1f5aa22816ce860e",
+    "skEm": "4995788ef4b9d6132b249ce59a77281493eb39af373d236a1fe415cb0c2d7beb",
+    "pkEm": "04a92719c6195d5085104f469a8b9814d5838ff72b60501e2c4466e5e67b325ac98536d7b61a1af4b78e5b7f951c0900be863c403ce65c9bfcb9382657222d18c4",
+    "ikmR": "668b37171f1072f3cf12ea8a236a45df23fc13b82af3609ad1e354f6ef817550",
+    "skRm": "f3ce7fdae57e1a310d87f1ebbde6f328be0a99cdbcadf4d6589cf29de4b8ffd2",
+    "pkRm": "04fe8c19ce0905191ebc298a9245792531f26f0cece2460639e8bc39cb7f706a826a779b4cf969b8a0e539c7f62fb3d30ad6aa8f80e30f1d128aafd68a2ce72ea0",
+    "shared_secret": "c0d26aeab536609a572b07695d933b589dcf363ff9d93c93adea537aeabb8cb8",
+    "key": "868c066ef58aae6dc589b6cfdd18f97e",
+    "base_nonce": "4e0bc5018beba4bf004cca59",
+    "pt": "4265617574792069732074727574682c20747275746820626561757479",
+    "aad": "436f756e742d30",
+    "ct": "5ad590bb8baa577f8619db35a36311226a896e7342a6d836d8b7bcd2f20b6c7f9076ac232e3ab2523f39513434"
+  },
+  "plaintext": {
+    "bucket": 256,
+    "rule": "the value's UTF-8 length as 2 bytes big-endian, the value, then zero bytes up to 256; a value over 254 bytes isn't sealed (the phone refuses it before the fingerprint). Unpadding is strict: a length over 254, any non-zero byte after the value, or invalid UTF-8 is seal_invalid (must_fail_to_unpad)"
+  },
+  "ephemeral": "the phone makes a fresh ephemeral key pair for every seal, never reused within a release or across releases: two seals under one ephemeral share an AES-GCM key and nonce, which exposes the XOR of the two values and lets a tag be forged. A release whose seals share an enc is refused before opening",
+  "aad": {
+    "rule": "len ‖ release_bytes ‖ len ‖ saved_origin ‖ len ‖ field_ref ‖ len ‖ part ‖ index: each len 4 bytes big-endian, index one byte (the field's place in the release's fields); release_bytes are release v2's signed bytes (chrome-release.json v2.signed_bytes)"
+  },
+  "extension_key": {
+    "about": "The extension's encryption key, as the phone reads it from the Chrome's record and takes it only under the pinned signing key's signature. sk is the test key's, for the opener's tests only.",
+    "ikm": "dGFmcy1jaHJvbWUvc2VhbC12ZWN0b3JzL2V4dGVuc2lvbi1lbmNyeXB0aW9uLWtleQ",
+    "sk": "e76305eba6ff95aec005ebd5bf4c03e65c643ef99ccba3f570437b84fa26df90",
+    "seal_pub": "BEfzVogikShdyvZLo5JADYkgop8QUlPwENWAsK6rCh1lBsrfTbQePO30PLq-J3HU9FagIWx0QKRJZdZ1jJ4_CFw",
+    "signed_body": {
+      "chrome_id": "chr_01HZX5",
+      "seal_pub": "BEfzVogikShdyvZLo5JADYkgop8QUlPwENWAsK6rCh1lBsrfTbQePO30PLq-J3HU9FagIWx0QKRJZdZ1jJ4_CFw",
+      "created": 1795430400000
+    },
+    "label": "tafs-chrome/seal-key/v1",
+    "signed_bytes": "dGFmcy1jaHJvbWUvc2VhbC1rZXkvdjEAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiY3JlYXRlZCI6MTc5NTQzMDQwMDAwMCwic2VhbF9wdWIiOiJCRWZ6Vm9naWtTaGR5dlpMbzVKQURZa2dvcDhRVWxQd0VOV0FzSzZyQ2gxbEJzcmZUYlFlUE8zMFBMcS1KM0hVOUZhZ0lXeDBRS1JKWmRaMWpKNF9DRncifQ",
+    "signing_key_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBzgx2AyEy81dBZCLmc8mwEto9j9P03--2jBR6RNwaVdjjpc-sl7C6lrYzKnyNJqEHZk0rjbjHoJMfoYSxMaxEw",
+    "sig": "I3RXknOFh5CLmrnci0wDCVOZ7e5-aTyNu7PzjHd1XsxUoyNZqnKxQQ5gPwJKGbNLUBehlEcrDqWsKFlgBwkhxQ",
+    "must_not_seal": [
+      {
+        "name": "the signature over another chrome_id",
+        "signed_body": {
+          "chrome_id": "chr_other",
+          "seal_pub": "BEfzVogikShdyvZLo5JADYkgop8QUlPwENWAsK6rCh1lBsrfTbQePO30PLq-J3HU9FagIWx0QKRJZdZ1jJ4_CFw",
+          "created": 1795430400000
+        },
+        "sig": "I3RXknOFh5CLmrnci0wDCVOZ7e5-aTyNu7PzjHd1XsxUoyNZqnKxQQ5gPwJKGbNLUBehlEcrDqWsKFlgBwkhxQ"
+      }
+    ]
+  },
+  "release_v2_signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
+  "saved_origin": "https://shop.example",
+  "seals": [
+    {
+      "field_ref": "f1",
+      "part": "username",
+      "index": 0,
+      "value": "ana_test",
+      "phone_ephemeral_ikm": "dGFmcy1jaHJvbWUvc2VhbC12ZWN0b3JzL3Bob25lLWVwaGVtZXJhbC0w",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "seal": "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ"
+    },
+    {
+      "field_ref": "f2",
+      "part": "password",
+      "index": 1,
+      "value": "correct horse battery 7",
+      "phone_ephemeral_ikm": "dGFmcy1jaHJvbWUvc2VhbC12ZWN0b3JzL3Bob25lLWVwaGVtZXJhbC0x",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjIAAAAIcGFzc3dvcmQB",
+      "seal": "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+    }
+  ],
+  "must_fail_to_open": [
+    {
+      "name": "the two seals swapped: the password's seal opened as the username's",
+      "made_with": "the second field's own context (f2, password, index 1)",
+      "seal": "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "a seal made for another release (its nonce changed)",
+      "made_with": "release_bytes of the release with nonce AAECAwQFBgcICQoLDA0OEA",
+      "seal": "BND6kwNgvtLdckkQ8iqbgnTE_BFt52NWGvfk8p6TqxAB2L1tX1QAqxPSmUiQh6titj6ZYXIn9ECQenFpjZ4kgP1wJqTJ2yhoBjaudSS-Uc5vJqMKZeLwYVrQiNPOJ6YQlNXE_git2XmxlTQWCUyP11Z5v5JG06Ma68UbHuHECi1goOh1gfa0MIXGLVOGdjvKcSar422TNHvIYIsrh5ZPErNi_0wVlcTeYMQakqlKDlVB4qkwsYikDrTZzeg2em6dZ6bdYSMkYRdWm8Hnmhl5qRwSHJEvri2bmD0sA3K0sI2bp-BqFKmaQmDFInvkJilgdUQpWAVCniMsprqjI6u3ZElEzCqDcqsuBdD6C4jiM8jUdXp_GtbMzw1J4LmFiAwZPa0WhHu72AMH0Px78ThB7uzIAWjjPe21ltGbqvIluoPEAocQ-XIuQqg7MfwfsSnivQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0VBIiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "a seal made for another saved origin, opened on the release's own origin",
+      "made_with": "saved_origin https://other.example",
+      "seal": "BDOCRbac9pvjItfyVf8pznFQLn7l4-XJLGVkiECpDnPMtg4sUj8FQooEwx78H0T8sbPacwAX3g0Jn4Gh6UveRRlWrUcP8dpgkGHBRUeuJBH0cKzjE9si9G4lVYfIlpOK_3btnbIuy-bdKM1g4kJma8moiBJglQcAApmnsp8CUa6ERDHaMnQ5uo01hKLPaAzYYpju3DFzhqSZpuYJhxI9DrxT5bGT1l2W6VNkcqP2gbRZVGRmL5mvS41jzpfMRzdpsrfzL4nbhjSDj69EVKAFvfHEzRKt8di4tyT4V9AbmYWu5y-5MD46LSoBwsfaxPTCfhbFZhOPc9UcuXTXKcaqQjGhPWO1-4IoGSdHSi3DqNr0gJXZDZoAfxfxpypNuNYgQ1MHgK0qo2RypGpK4hOKTtBfgMYWRLmYAODWlazCA3jjzyE71I73SR2BdEE3bKNpeQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAVaHR0cHM6Ly9vdGhlci5leGFtcGxlAAAAAmYxAAAACHVzZXJuYW1lAA"
+    },
+    {
+      "name": "a seal made for the other part (password), opened as username",
+      "made_with": "part password",
+      "seal": "BE9k6bnCyMr06ln4ApvM_DVJQsUtmFVIA826RMHCao7S8bvpq5gN5bUiDF5nM5YizyVYGqRNLOH2CtAZ4cqUXeS7bAhPa8o9zrtkSeBTwqq3TVrUnGYbUiQ3RpbFGxujNBS7OJppM9yRYh2C7FI8ElH0uepUZU9ZVUtr_dROBZ-_u1k_jwtEG2u2FjW0M0QOkPZXy1pPxXwzw6MtNXy_rjEQ9-C1MQEbAmN4Xs27hoRcwAfeHJxHxWJFxEJevoBkA_bhQOT4Ek-287OjV4gap6cvoUYyRg3KaHWzl2azyMbgMzj_nirCuX8L4pqEUXQudHNvr0bLqJHZ3RWr1H2kq9vd3D4J4jZ0u3Cbv096mqIhpNHWGaDkargBGsrlrhtoRhGixMMxzbh5zkEo7mZ6lGz38m7ixCHQ9ogTd0HhIrKgoV87so3EEaoBtvwYvAnNfA",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIcGFzc3dvcmQA"
+    },
+    {
+      "name": "a seal made for another field (f2), opened for f1",
+      "made_with": "field_ref f2",
+      "seal": "BBjO1KXLj_oVStQPBFdVXt8WXS7ahzRaUgsAiWmu1k8W9IAM3p4fffk2N8huYm26MHp63nkGPBr0SzC5uTub_ZW_Tt0_V15RKDyiSbmMNvAbLAz5E6wezuwGn_ZyCPheFXgnGZVpTpkrQv-hURXajg_vOh6WabtVh9pr7NfAg9mYO99DoXmGVrdOAxqvc_W1s00MO8W_3mIwpo0zJiTXmFs_8focOIJEgPrx6Ha1N1E1WioA4w40ukXtZ-gwwuqeNn1EhRkO4V_ZGkrqiCo9KqBgaQcI1H7mgnFNWzAEisEI65V4RAYrPtkpFiiQJ6Io7CybG2DYAmeJrMi20Ycy82OoYlTwCECRRdzreTqFO8R-J77QvsOOZ5NU7iTGHs0ym0gD5Li6MXZIZ2tMtaW7J_YsuVAauTnpW_5XGzoSLobuMqHqtt4UNeM8jHM5jcP1Yw",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjIAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "a seal made for another place (index 1), opened at index 0",
+      "made_with": "index 1",
+      "seal": "BMbpVX-Gtiwxr4Rp6g4n1pHJ9EFma9A1oAi1zvyDpbfEV0BOFpiuUsp35qA1yezE8r0n3lXFXKtS9WWbQvKH17--wbVrLbv5N1EfcQZFtO7WxGgdbpitGQsnqM563zXjP1vzjc-sT8bK-QCYaeAz94c1Z1fZQiSx9QxKfQJJ1HooHv-CHj_hJBOCmXvnaqdgUtnpuP0IQOPtlfPPKA1Wn05ZgNY-jfbhC0KXrlNuKZk89jbWIBGO9397UOTNGxVNJhXAfQUwwKZp6rup8cXv4nzXoesFrWda_00VJnnM1CqQPNKsQkEtDISWU9HOa9nxTPSvWMN1DvBHZwGRQm-VPHEWpBqKgqWsuiIUvZnyFhForblL9TEgs7W-h96AP0uosIc6mGPAlUqzU5vGrZlM4Aalc5HpFYAZE5QTkDHXJ71SAlw9jX2QXaEFp4w2ll9R8g",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUB"
+    },
+    {
+      "name": "a seal made under release v1's label over the same body",
+      "made_with": "release_bytes under tafs-chrome/release/v1",
+      "seal": "BE27P7By9E8rQ2XHKkg4IKAAtJyuPOR0y-2x1vBzKEvVlE5ZbbDcWG9J2QsUWP7Km6UYFkyMSBEBMyeQtxbQOACNUdJznYLLy-xuqTbsH4ttWUImrBenGrZOFm7xq2fwnA3tqlZ7Uk09RDKL1B7Vm-sonSIEuYmQAhLJ1mqzxxSGbAN4RZQtYz0cz0UR0l0nmD55SRRi8j-Nom8OM6OxmZeSpymInYNw5acfo3NWlls9RW6-x7FttF-fEMS01nR5Uo6T5MnTmVT-lQjeIHxmDAJOKsz4nYVBqw4GW5zBDwcGEEd7EUQRMN6JzG5bUJgzdsHUm3Zj_F_xfqRpzMO9OLmKlJa7KaNaTGM2F2QkvNXg46gMpssFBY2tx2CgOPtYyKE2iYPhnHc3JHlesY1WznDG91Uvsxy8gC8nG6HZ_EnUwKcFteiLZrOfAZQbE9Aa7w",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA",
+      "made_with_aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjEAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "one byte changed in enc",
+      "made_with": "the honest context",
+      "seal": "BKAb3_nsI7PIQtkBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "one byte changed in the ciphertext",
+      "made_with": "the honest context",
+      "seal": "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjwKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "one byte changed in the tag",
+      "made_with": "the honest context",
+      "seal": "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBA",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    }
+  ],
+  "must_fail_to_unpad": [
+    {
+      "name": "a value length of 255, over 254",
+      "seal": "BLpUriJtgiLOYYMslrg04PRzSU2LIIwrH021QSouKCNBuAT5w5WOHc7FRzZxEkBlJwkDN9UQL1VGwhH-ODKwmQ5PD_Po4iqG-xnW3NIy-4D7rS4OzdwhapMnRT_OEFQFlWA8cM5Hqi40UabTuft0LjexBeh0tohzhsMgpULp-nXZXSmdsI5Hc0vwLmtxD-YtuM1WXD7mt80w4Emdh44Vc0iW-rp2EtH_4SuNyk-29viJ6yPpr8xtZu7opJMuLSkJ6Tj3dAVPjWs3eS9h7mWboVAvbLxJWd7ZierEzJqWmV71VLQGjROEmhstx1D8sStgiQi48sumqd0lQNqVjGb7viwJlUEcvqea3FQrNqmq9hoCwvDNXdpzbj_mmbYQkllKsbHln5CAm7cSYSl4KE_WKniCfUR-4ILeN6O5rvE8TVWqh-1gaekeHUesQbVu1KcVmQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "a non-zero byte in the padding",
+      "seal": "BLknrdOgnvp2LrJ3faicy7NuA3GPgadBcfrgpEsMo7dl1gvLARRAJX5JzXz7d-h41VsLpUNVUpX4YR83SOByzIvs6MGH3Zkv9KaY-ADrfp7z6qPzomnizMtKwxDkwC73en1j4xoKvJXdYBNcCGYHKpVY61ewtJV7rUuoc0u4LP2g8NlJh-yX51IF6_ECeOpcUupaiwM_zq6MKnecnaTAzZxWrLpQ2ED_K1L9O-kMgz0D5pTx0jDHXijT6b3sxImIwsk8wJWn_7qkmXYo8BfoTxj5tWpIDTd5neOiHx85WhQZSyUlIHWVG9SYqYLirtEysWgB2Hu29Im7RTElyUzHz6iYTZgxX_gVa1iW7PJprf0bvE_Ka93hIN4hsePVIY3eHdMS9v169hoMwy0C3V2oVWzehOStrLlmya0jBkojXe1FssXFHA-oE4mj9A9mpst7FQ",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    },
+    {
+      "name": "a value that isn't valid UTF-8",
+      "seal": "BFasxMTCexLvRLIQitBOPe7t80nyl6eH0eeGgUBDQZFsbWSt1HjHiB1ujBnknjtR9TvChDD--HOCKOdTQZwwPypv8r2bIlWS5zTjD4DLCGMDyn4n47eWYy1R_fC4EJo5kIKsknOXcIL7LtAFoJSlC_aN3Ym2_AdM6QzP_K4mXGuEuPf-7V4J2QNKyEsuww2BcRVZVRpJDzZ7hbKRupTnvC2-MAnQfwV9HXDNXSotUVvl5xkt9alKpJjK9KeQ1RJinJZgXxFZLiVnTNsyy-bAfllxPGTV1q8qL-sjjIqjw7baGX2eyJbJctX2E4ynRI5j-bE3SMxBeskg84xPcYfOc7tYthoEd20oAYY8mlTkt7vXBHoxTZkC2799gBa8ZXO9Pr9JROzpp28kCH0aRmaz8YWXgA1OBB82v6rg7YSaiR0J18jHEltWgEXZb1ppDhli1w",
+      "aad": "AAAA_XRhZnMtY2hyb21lL3JlbGVhc2UvdjIAeyJjaHJvbWVfaWQiOiJjaHJfMDFIWlg1IiwiZXhwIjoxNzk1NDMwNDYwMDAwLCJmaWVsZHMiOlt7ImZpZWxkX3JlZiI6ImYxIiwicGFydCI6InVzZXJuYW1lIn0seyJmaWVsZF9yZWYiOiJmMiIsInBhcnQiOiJwYXNzd29yZCJ9XSwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIn0AAAAUaHR0cHM6Ly9zaG9wLmV4YW1wbGUAAAACZjEAAAAIdXNlcm5hbWUA"
+    }
+  ]
+}

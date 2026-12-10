@@ -146,8 +146,9 @@ type chromeAct struct {
 	Value string `json:"value,omitempty"`
 	// Keys types a fill's value one key at a time.
 	Keys bool `json:"keys,omitempty"`
-	// Sealed is a sealed fill's handle (chrome_sealed.go).
-	Sealed string `json:"sealed,omitempty"`
+	// Fields are a sealed fill's fields and parts (chrome_sealed.go): the
+	// release that comes with the step carries one seal for each.
+	Fields []browser.SavedField `json:"fields,omitempty"`
 }
 
 // chromePage is the page a step's result carries: planque's browser.Page,

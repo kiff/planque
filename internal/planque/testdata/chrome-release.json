@@ -1,0 +1,424 @@
+{
+  "about": "The phone's release of one sealed sign-in value for one fill (docs/chrome.md, \"The phone's release card\"): the bytes the phone's approval key signs, label tafs-chrome/release/v1 ‖ 0x00 ‖ JCS of {chrome_id, op, sealed, origin, field_ref, read_id, nonce, exp}, which the extension checks (protocol.checkRelease); and the handles a phone takes, with the part each names (null: no release, the card is drawn as unreadable). Made from the extension's own signingBytes and parseHandle. planque's half (the held call for a sealed fill, and relaying the release onto its step) must match it.",
+  "chrome_id": "chr_01HZX5",
+  "op": "op_9K3T",
+  "sealed": "sec_Ab3dE-f_9q:password",
+  "origin": "https://shop.example",
+  "field_ref": "f2",
+  "read_id": "rd_7c1",
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "exp": 1795430460000,
+  "signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MQB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkX3JlZiI6ImYyIiwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3AiOiJvcF85SzNUIiwib3JpZ2luIjoiaHR0cHM6Ly9zaG9wLmV4YW1wbGUiLCJyZWFkX2lkIjoicmRfN2MxIiwic2VhbGVkIjoic2VjX0FiM2RFLWZfOXE6cGFzc3dvcmQifQ",
+  "handles": {
+    "sec_Ab3dE-f_9q:password": "password",
+    "sec_Ab3dE-f_9q:username": "username",
+    "sec_x:password:username": null,
+    "sec_x:username:password": null,
+    "sec_x:password:": null,
+    "sec_x:token": null,
+    "sec_:password": null,
+    "x:password": null,
+    "sec_x": null,
+    "": null,
+    ":password": null,
+    " sec_x:password": null,
+    "sec_x:password\n": null,
+    "sec_x::password": null,
+    "sec_x:Password": null
+  },
+  "v2": {
+    "about": "Release v2: one sheet and one fingerprint for 1 or 2 fields of one read on one origin. Signed as label tafs-chrome/release/v2 ‖ 0x00 ‖ JCS of {chrome_id, op, origin, read_id, fields: [{field_ref, part}], nonce, exp}, part username or password. The allow carries {v: 2, chrome_id, op, origin, read_id, fields, nonce, exp, sig, seals}, seals in fields order (chrome-seal.json). A v2 act is one step carrying fields: [{ref, part}], signed by planque, and the extension rebuilds the signed body from the step (op, read_id, fields) and the tab's live origin, taking only nonce and exp from the release, so a step whose fields aren't the release's fails the signature. An act with fields takes only a v: 2 release, and one with sealed only a v1: they never mix, and a v1 release carrying seals is refused.",
+    "label": "tafs-chrome/release/v2",
+    "body": {
+      "chrome_id": "chr_01HZX5",
+      "op": "op_9K3T",
+      "origin": "https://shop.example",
+      "read_id": "rd_7c1",
+      "fields": [
+        {
+          "field_ref": "f1",
+          "part": "username"
+        },
+        {
+          "field_ref": "f2",
+          "part": "password"
+        }
+      ],
+      "nonce": "AAECAwQFBgcICQoLDA0ODw",
+      "exp": 1795430460000
+    },
+    "signed_bytes": "dGFmcy1jaHJvbWUvcmVsZWFzZS92MgB7ImNocm9tZV9pZCI6ImNocl8wMUhaWDUiLCJleHAiOjE3OTU0MzA0NjAwMDAsImZpZWxkcyI6W3siZmllbGRfcmVmIjoiZjEiLCJwYXJ0IjoidXNlcm5hbWUifSx7ImZpZWxkX3JlZiI6ImYyIiwicGFydCI6InBhc3N3b3JkIn1dLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJvcCI6Im9wXzlLM1QiLCJvcmlnaW4iOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInJlYWRfaWQiOiJyZF83YzEifQ",
+    "act": {
+      "kind": "fill",
+      "fields": [
+        {
+          "ref": "f1",
+          "part": "username"
+        },
+        {
+          "ref": "f2",
+          "part": "password"
+        }
+      ]
+    },
+    "must_refuse": {
+      "about": "each refused as seal_invalid from its shape alone, before the signature (sig is left out) and before any seal is opened; each changes one thing in the honest allow (honest_allow)",
+      "honest_allow": {
+        "v": 2,
+        "chrome_id": "chr_01HZX5",
+        "op": "op_9K3T",
+        "origin": "https://shop.example",
+        "read_id": "rd_7c1",
+        "fields": [
+          {
+            "field_ref": "f1",
+            "part": "username"
+          },
+          {
+            "field_ref": "f2",
+            "part": "password"
+          }
+        ],
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "exp": 1795430460000,
+        "seals": [
+          "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+          "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+        ]
+      },
+      "cases": [
+        {
+          "name": "no fields",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": []
+          }
+        },
+        {
+          "name": "three fields",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              },
+              {
+                "field_ref": "f3",
+                "part": "username"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ",
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ"
+            ]
+          }
+        },
+        {
+          "name": "a repeated field_ref",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f1",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a repeated part",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "username"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a part that isn't username or password",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "token"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "fewer seals than fields",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ"
+            ]
+          }
+        },
+        {
+          "name": "a seal one byte short",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyx",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a seal one byte long",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQA",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "enc not starting 0x04",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "AqAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "a seal in padded base64",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3/nsI7PIQtgBXRuY6oXgIb3PmmBQF/x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx/XNg4hFoI31kSkQ/WlZt9rbwNo4G2f7SN/uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z/sxFAGCDuz/Jspnw27gZcvsijaPh8Yu+bt+wM+DDymO+f9IABmSu2Eow2stQ7Jnz6+qlZ+qzRkyEyxBQ==",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "two seals sharing an enc",
+          "allow": {
+            "v": 2,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv9cWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "v1 carrying seals",
+          "allow": {
+            "v": 1,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        },
+        {
+          "name": "v 3",
+          "allow": {
+            "v": 3,
+            "chrome_id": "chr_01HZX5",
+            "op": "op_9K3T",
+            "origin": "https://shop.example",
+            "read_id": "rd_7c1",
+            "fields": [
+              {
+                "field_ref": "f1",
+                "part": "username"
+              },
+              {
+                "field_ref": "f2",
+                "part": "password"
+              }
+            ],
+            "nonce": "AAECAwQFBgcICQoLDA0ODw",
+            "exp": 1795430460000,
+            "seals": [
+              "BKAb3_nsI7PIQtgBXRuY6oXgIb3PmmBQF_x1uQ1rFImr8F2NYjsceV9oEhtv1b09ugE8TNwdondieYCFotkTPv8taCjxKk03v7ScCFKgoBsC3Y8TCbtLLtb6fK2gTNgBbsAO13DBrNaAWfBzL43TNFi8LLjFZjjI2J0ySKTU3R6uIYx_XNg4hFoI31kSkQ_WlZt9rbwNo4G2f7SN_uqmBkHqkHkySVvP2nZzRp9sD8Ex8baT0NkxeF7wYXdwk2Ypmq9vWY9ZxyAarr9Tk6DgFFBoF5cdxBQwZ4toRWhKRNNMCBtx3tppamrut9bwW76fGrCP05bkxw3uhieGeBLBl0Vk7KGGW9VG88jZTIziWap1U20c4Z_sxFAGCDuz_Jspnw27gZcvsijaPh8Yu-bt-wM-DDymO-f9IABmSu2Eow2stQ7Jnz6-qlZ-qzRkyEyxBQ",
+              "BOCzwPGaol6eQPPJLeVcYH_ukIFNhCHuLVZW0nrWoaY5pl27W1DbElE-1HbYB7ocozNk-TIq_GK_IUCTe2ZgsQpcWXE-mbo6iCbsir67d5IFKEkg3SPm7y571xeEDkb6zFjAte5V-zB5qvEKHDFxQuk8q0YioLdgGx_nenjAlK0iY9yGFoGEWzByNanfWLntSiDF8b04ziy4gdhWvOBRqQeQOGEVtm715dxqM_LSUqi2smgkJeufeFygIYpz1Wb8mnDJ8P3C8c2pd7pzN9_Ti5b-TQHHmwnk4iMhzF4FmM9ZSFMW2G8jOZPkGzHfuDM4N5aNPchFyB8_feBatfab_QJA2MkbeBEld4hAley7v681ozGSw56DJ-nCkNZojkg-zsC6uAm2tb3uYJMzcMF0au_okgSeQXSNlE-6Ehuz827is5oJelKmAOLk3ipnE5u2eQ"
+            ]
+          }
+        }
+      ]
+    },
+    "checks": "before opening: v is 1 or 2 and picks the label; fields has 1 or 2 entries with distinct field_ref and distinct part; seals is as long as fields; each seal decodes as strict base64url to exactly 65 + 256 + 16 bytes, enc starting 0x04; no two seals share an enc; else seal_invalid and nothing is filled"
+  }
+}
