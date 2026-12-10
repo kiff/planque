@@ -76,3 +76,22 @@ func TestABusyWorkerIsAWaitNotABrowserDown(t *testing.T) {
 		t.Fatalf("the view once the worker is free: %d %v", st, view)
 	}
 }
+
+// The hand-over's start on a busy worker is the same wait, and the account's
+// browser is given back: once the worker is free the hand-over is taken.
+func TestABusyWorkerAtTheHandOverIsAWait(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.b.Busy = true
+	started := e.b.Sessions
+	out, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"})
+	if code(sc) != browser.CodeBrowserBusy || sc["sent"] != false || sc["retry_after"] != float64(workerBusyWait.Seconds()) || !strings.Contains(out, "try again in about 60 seconds") {
+		t.Fatalf("a hand-over on a busy worker: %s %v", out, sc)
+	}
+	if e.b.Sessions != started {
+		t.Fatalf("a busy worker started a session: %d → %d", started, e.b.Sessions)
+	}
+	e.b.Busy = false
+	if out, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"}); code(sc) != "" {
+		t.Fatalf("the hand-over once the worker is free: %s %v", out, sc)
+	}
+}
