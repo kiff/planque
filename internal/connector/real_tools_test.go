@@ -8,7 +8,8 @@ type realTool struct{ toolkit, slug, does string }
 
 // realToolsUnderAnotherName are real tools from the managed apps' catalogs
 // (deploy/guides/generated) that move money, send, publish or let someone
-// outside the account in, with a name that says none of it.
+// outside the account in, or take out or overwrite what's already there, with
+// a name that says none of it.
 var realToolsUnderAnotherName = []realTool{
 	{"stripe", "STRIPE_CREATE_SUBSCRIPTION", "bills the customer's saved card"},
 	{"stripe", "STRIPE_CREATE_CUSTOMER_SUBSCRIPTION", "bills the customer's saved card"},
@@ -27,10 +28,16 @@ var realToolsUnderAnotherName = []realTool{
 	{"reddit", "REDDIT_CREATE_REDDIT_POST", "publishes"},
 	{"github", "GITHUB_CREATE_A_GITHUB_PAGES_DEPLOYMENT", "publishes a site"},
 	{"discordbot", "DISCORDBOT_CREATE_MESSAGE", "sends to a channel"},
+	{"hubspot", "HUBSPOT_ARCHIVE_CONTACTS", "takes many contacts out of the account at once"},
+	{"hubspot", "HUBSPOT_ARCHIVE_BATCH_OF_OBJECTS", "takes many records out of the account at once"},
+	{"googlesheets", "GOOGLESHEETS_FIND_REPLACE", "overwrites every matching cell"},
+	{"dropbox", "DROPBOX_RESTORE_FILE", "replaces a file's content with an older revision"},
+	{"dropbox", "DROPBOX_MOVE_BATCH", "can move many files out of the folders they're shared in"},
 }
 
-// A call that moves money, sends, publishes or lets someone in is held on the
-// managed route, whatever the tool is named: never served as a plain write.
+// A call that moves money, sends, publishes, lets someone in, or takes out or
+// overwrites what's there is held on the managed route, whatever the tool is
+// named: never served as a plain write.
 func TestRealToolsThatActUnderAnotherNameAreHeld(t *testing.T) {
 	for _, rt := range realToolsUnderAnotherName {
 		tool := Tool{Toolkit: rt.toolkit, Slug: rt.slug}
