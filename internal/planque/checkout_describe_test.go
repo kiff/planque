@@ -7,12 +7,15 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/issuing"
+	"github.com/kiff/planque/internal/spt"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
@@ -141,5 +144,77 @@ func TestAPayIsDescribedFromItsKeptRead(t *testing.T) {
 	raw = mustJSON(args)
 	if out, sc := textOf(e.s.call(withCheckoutHeader(context.Background(), h), g, "browse_checkout", raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_checkout", Sub: g.Request.Agent, Op: "op_x:describe", Args: raw}))); code(sc) != CodeBadArguments || !strings.Contains(out, "only browse_pay") {
 		t.Errorf("another tool: %s", out)
+	}
+}
+
+// A checkout's block says tokens only where planque can pay it by token:
+// the seller names its Stripe profile, and planque's token client and card
+// issuer are both set. Otherwise the field is left out, and KIFF pays by
+// card fill rather than asking for a token planque can't issue.
+func TestTheBlockSaysTokensOnlyWhenPlanqueCanPayByToken(t *testing.T) {
+	e := newBrowserEnv(t)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	e.s.ChromeSigner = stepkey.Local{Key: key}
+	g := e.connect()
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("read: %v", sc)
+	}
+	profile := func(p string) {
+		var rec checkoutRecord
+		it, err := getDoc(context.Background(), e.s.KV, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.Checkout.StripeProfile, rec.Checkout.StripeProfileFrom = p, ""
+		if p != "" {
+			rec.Checkout.StripeProfileFrom = "shop.example"
+		}
+		rec.ReadAt = time.Now().UTC()
+		if err := putDoc(context.Background(), e.s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, rec, store.Cond{Ver: &it.Ver}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := 0
+	described := func() (bool, bool) {
+		t.Helper()
+		n++
+		op := "op_tok" + strconv.Itoa(n)
+		_, sc := e.describePay(g, op, op+":describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+		bb, _ := sc["browser_block"].(map[string]any)
+		if bb == nil {
+			t.Fatalf("describe: %v", sc)
+		}
+		block, _ := bb["block"].(map[string]any)
+		v, set := block["tokens"]
+		return v == true, set
+	}
+	issuer, err := issuing.New("rk_test_cards", "ich_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name            string
+		profile         string
+		issuing, tokens bool
+		want            bool
+	}{
+		{"a profile, tokens and issuing set", "profile_test_61", true, true, true},
+		{"a profile, no token client", "profile_test_61", true, false, false},
+		{"a profile, no issuer", "profile_test_61", false, true, false},
+		{"a profile, neither", "profile_test_61", false, false, false},
+		{"no profile, both set", "", true, true, false},
+	} {
+		e.s.Issuing, e.s.Tokens = nil, nil
+		if c.issuing {
+			e.s.Issuing = issuer
+		}
+		if c.tokens {
+			e.s.Tokens = &spt.Client{}
+		}
+		profile(c.profile)
+		got, set := described()
+		if got != c.want || set != c.want {
+			t.Errorf("%s: tokens %v (set %v), want %v", c.name, got, set, c.want)
+		}
 	}
 }

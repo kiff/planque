@@ -31,6 +31,11 @@ import (
 // are the case, as issue_card's are.
 const toolIssueToken = "issue_token"
 
+// tokensOn says planque can pay by token: its token client and its card
+// issuer are both set. A checkout's block says so (tokens), and KIFF picks
+// the token path only then; otherwise it pays by card fill.
+func (s *Server) tokensOn() bool { return s.Issuing != nil && s.Tokens != nil }
+
 // errTokensOff refuses a token when no token connection is configured.
 var errTokensOff = errors.New("purchase tokens are off: no Stripe connection for shared payment tokens is configured")
 
@@ -77,7 +82,7 @@ type tokenAnswer struct {
 // and its card already exists, unexpired. A token that can't be kept is
 // revoked at once.
 func (s *Server) issueToken(ctx context.Context, tenant, token string, caseJSON []byte) (tokenAnswer, error) {
-	if s.Issuing == nil || s.Tokens == nil {
+	if !s.tokensOn() {
 		return tokenAnswer{}, errTokensOff
 	}
 	p, err := s.Permits.Verify(ctx, token, permit.Want{Audience: s.tokensAudience(), Tenant: tenant, Tool: toolIssueToken, Args: caseJSON})

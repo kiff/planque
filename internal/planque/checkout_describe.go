@@ -122,6 +122,11 @@ type checkoutBlock struct {
 	ReadAt            time.Time         `json:"read_at"`
 	Expires           time.Time         `json:"expires"`
 	Nonce             string            `json:"nonce"`
+	// Tokens says planque can pay this checkout by token: the seller names
+	// its Stripe profile and planque's token client is set (tokensOn). Left
+	// out, KIFF pays by card fill, never asking for a token planque can't
+	// issue (kiff/cloud contract CheckoutBlock.Tokens).
+	Tokens bool `json:"tokens,omitempty"`
 }
 
 // describedPay is what a describe signed for a pay's op, kept on the
@@ -189,7 +194,8 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	b := checkoutBlock{V: labelCheckout, Tenant: g.Tenant, Op: op, Grant: g.ID, Site: rec.Site, URL: a.URL, Ref: a.Ref,
 		Lines: co.Lines, Total: co.Total, TotalMinor: minor, Scale: scale, Currency: co.Currency, Shipping: co.Shipping, Tax: co.Tax, TaxIncluded: co.TaxIncluded,
 		Merchant: co.Merchant, Delivery: co.Delivery, StripeProfile: co.StripeProfile, StripeProfileFrom: co.StripeProfileFrom,
-		SiteDomain: domain, ReadAt: rec.ReadAt.UTC(), Expires: expires, Nonce: base64.RawURLEncoding.EncodeToString(nonce)}
+		SiteDomain: domain, ReadAt: rec.ReadAt.UTC(), Expires: expires, Nonce: base64.RawURLEncoding.EncodeToString(nonce),
+		Tokens: co.StripeProfile != "" && s.tokensOn()}
 	if b.Lines == nil {
 		b.Lines = []browser.Line{}
 	}
