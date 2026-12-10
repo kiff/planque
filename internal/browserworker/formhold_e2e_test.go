@@ -189,6 +189,15 @@ func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 			"Search", `{"method":"get","action":"https://shop.example/find"}`, true,
 		},
 		{
+			// The click's handler hides the form's only field after the read:
+			// the get would send what the page chose, not what the person
+			// typed. A get that shows no field takes no mark, so the submit
+			// is stopped in the page.
+			"a get whose page hides its only field at the click",
+			`<form action="/find"><input name="q" value="tea" aria-label="Search"><button onclick="this.form.q.style.display='none'">Search</button></form>`,
+			"Search", `{"method":"get","action":"https://shop.example/find"}`, true,
+		},
+		{
 			// A dialog form sends nothing: a page it opens is caught.
 			"a dialog form whose handler opens a page",
 			`<dialog open><form method="dialog" onsubmit="location.href='/elsewhere'"><button>Close</button></form></dialog>`,
@@ -208,6 +217,25 @@ func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 				t.Fatalf("the sites got %q", got)
 			}
 		})
+	}
+}
+
+// A get form of only a button and hidden fields (an unsubscribe) shows
+// nothing to type in or choose, so it takes no mark, and a step that says a
+// get for it is refused: nothing is sent. KIFF lowers a get's submit to a
+// write only with the mark.
+func TestAGetFormThatShowsNothingTakesNoMark(t *testing.T) {
+	r := newFormRig(t)
+	p, err, got := r.click(t, `<form action="/unsubscribe"><input type="hidden" name="list" value="7"><input type="hidden" name="who" value="a1"><button>Leave the list</button></form>`,
+		"Leave the list", `{"method":"get","action":"https://shop.example/unsubscribe"}`)
+	if err == nil || !strings.Contains(err.Error(), browser.CodeFormMismatch) {
+		t.Fatalf("the step answered %v, want form_mismatch", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("the sites got %q", got)
+	}
+	if c := find(p.Controls, "Leave the list"); c != nil && c.Form != nil {
+		t.Fatalf("an unsubscribe of only hidden fields took the mark %+v", c.Form)
 	}
 }
 
@@ -240,14 +268,15 @@ func TestADialogFormHeldToItsMarkGoes(t *testing.T) {
 // A get form sent as its mark says, whose answer then sends the page to
 // another host: the form went, and the page after it isn't the form's, so
 // the outcome is one planque can't vouch for. Nothing reaches the other host.
+// (The form shows a field: a GET form that shows none takes no mark.)
 func TestAFormWhosePageLeavesItsHostIsNotVouchedFor(t *testing.T) {
 	r := newFormRig(t)
-	_, err, got := r.click(t, `<form action="/away"><button>Go</button></form>`,
+	_, err, got := r.click(t, `<form action="/away"><input name="q" value="tea" aria-label="Where"><button>Go</button></form>`,
 		"Go", `{"method":"get","action":"https://shop.example/away"}`)
 	if err == nil || mismatched(err) || !strings.HasPrefix(err.Error(), browser.CodeFormMismatch+":") {
 		t.Fatalf("the step answered %v, want the form sent and its page gone elsewhere", err)
 	}
-	if len(got) != 1 || got[0] != "GET shop.example/away?" {
+	if len(got) != 1 || got[0] != "GET shop.example/away?q=tea" {
 		t.Fatalf("the sites got %q", got)
 	}
 }

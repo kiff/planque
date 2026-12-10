@@ -1,5 +1,5 @@
 {
-  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends, `{method, action}`, or null when none may be named) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, and forms that take no mark. `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
+  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends, `{method, action}`, or null when none may be named) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, forms that take no mark, and the rule that a GET form takes a mark only when it shows a field to type in or choose from (a text or search field, a textarea or a select: enabled, not read-only, not inert, rendered and unclipped, and on a part of the page the person can reach). `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
   "notes": [
     "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
     "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
@@ -677,6 +677,207 @@
         {
           "field": "Plain",
           "form": null
+        }
+      ]
+    },
+    {
+      "name": "GET forms that show nothing to type or choose take no mark: only a button and hidden fields (an unsubscribe in Dutch), and a field that's disabled, in a disabled fieldset, read-only, of a type that doesn't count, off the page, one pixel, transparent, in a hidden box, in a box of no size or of one clipped pixel (a honeypot), clipped by its own clip-path or clip, under an inert box, in a collapsed box, in a box of no width that clips only across, in a scrolling box of no height or one too narrow to show it, or in a box of no size that contains its paint (by contain: paint or contain: content); a POST of only hidden fields keeps its mark",
+      "html": "<form action=\"/afmelden\"><input type=\"hidden\" name=\"lijst\" value=\"7\"><input type=\"hidden\" name=\"t\" value=\"a1\"><button>Afmelden bevestigen</button></form><form action=\"/f1\"><input aria-label=\"Uit\" disabled><button>B1</button></form><form action=\"/f2\"><fieldset disabled><input aria-label=\"Omheind\"></fieldset><button>B2</button></form><form action=\"/f3\"><input aria-label=\"Vast\" readonly><button>B3</button></form><form action=\"/f4\"><input type=\"checkbox\" aria-label=\"Vinkje\"><input type=\"number\" aria-label=\"Aantal\"><input type=\"range\" aria-label=\"Schuif\"><button>B4</button></form><form action=\"/f5\"><input aria-label=\"Ver weg\" style=\"position:absolute;left:-9999px;top:0\"><button>B5</button></form><form action=\"/f6\"><input aria-label=\"Piepklein\" style=\"position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0)\"><button>B6</button></form><form action=\"/f7\"><input aria-label=\"Doorzichtig\" style=\"opacity:0\"><button>B7</button></form><form action=\"/f8\"><div style=\"visibility:hidden\"><input aria-label=\"Spook\"></div><button>B8</button></form><form action=\"/f9\"><div style=\"width:0;height:0;overflow:hidden\"><input aria-label=\"Honing\"></div><button>B9</button></form><form action=\"/f10\"><div style=\"position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)\"><input aria-label=\"Verstopt\"></div><button>B10</button></form><form action=\"/f11\"><input aria-label=\"Geknipt\" style=\"clip-path:inset(50%)\"><button>B11</button></form><form action=\"/f12\"><div inert><input aria-label=\"Traag\"></div><button>B12</button></form><form action=\"/f13\"><div style=\"height:0;overflow:hidden\"><input aria-label=\"Ingeklapt\"></div><button>B13</button></form><form action=\"/f14\"><input aria-label=\"Afgeknipt\" style=\"position:absolute;top:0;left:300px;clip:rect(0,0,0,0)\"><button>B14</button></form><form action=\"/f15\"><div style=\"width:0;overflow-x:hidden\"><input aria-label=\"Smal\"></div><button>B15</button></form><form action=\"/f16\"><div style=\"height:0;overflow:auto\"><input aria-label=\"Leeg\"></div><button>B16</button></form><form action=\"/f17\"><div style=\"width:0;height:0;contain:paint\"><input aria-label=\"Ingepakt\"></div><button>B17</button></form><form action=\"/f18\"><div style=\"width:4px;overflow-x:auto;overflow-y:hidden\"><input aria-label=\"Opzij\" style=\"margin-left:40px\"></div><button>B18</button></form><form action=\"/f19\"><div style=\"width:0;height:0;contain:content\"><input aria-label=\"Ingesloten\"></div><button>B19</button></form><form action=\"/bestellen\" method=\"post\"><input type=\"hidden\" name=\"n\" value=\"1\"><button>Bestellen</button></form>",
+      "marks": [
+        {
+          "control": "Afmelden bevestigen",
+          "form": null
+        },
+        {
+          "control": "B1",
+          "form": null
+        },
+        {
+          "control": "B2",
+          "form": null
+        },
+        {
+          "control": "B3",
+          "form": null
+        },
+        {
+          "control": "B4",
+          "form": null
+        },
+        {
+          "control": "B5",
+          "form": null
+        },
+        {
+          "control": "B6",
+          "form": null
+        },
+        {
+          "control": "B7",
+          "form": null
+        },
+        {
+          "control": "B8",
+          "form": null
+        },
+        {
+          "control": "B9",
+          "form": null
+        },
+        {
+          "control": "B10",
+          "form": null
+        },
+        {
+          "control": "B11",
+          "form": null
+        },
+        {
+          "control": "B12",
+          "form": null
+        },
+        {
+          "control": "B13",
+          "form": null
+        },
+        {
+          "control": "B14",
+          "form": null
+        },
+        {
+          "control": "B15",
+          "form": null
+        },
+        {
+          "control": "B16",
+          "form": null
+        },
+        {
+          "control": "B17",
+          "form": null
+        },
+        {
+          "control": "B18",
+          "form": null
+        },
+        {
+          "control": "B19",
+          "form": null
+        },
+        {
+          "control": "Bestellen",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/bestellen"
+          }
+        },
+        {
+          "field": "Ver weg",
+          "form": null
+        }
+      ]
+    },
+    {
+      "name": "GET forms that show one field to type or choose keep their mark, in Polish: a select, a search field, a textarea, a text field typed in capitals beside hidden fields, a field far down the page, one far down a box that scrolls, one far along a row that scrolls across, and one in a box that clips but has room for it",
+      "html": "<form action=\"/rozmiar\"><select aria-label=\"Rozmiar\"><option>S</option><option>M</option></select><button>Pokaż</button></form><form action=\"/szukaj\"><input type=\"search\" aria-label=\"Szukaj w sklepie\"><button>Szukaj</button></form><form action=\"/uwagi\"><textarea aria-label=\"Uwagi\"></textarea><button>Dalej</button></form><form action=\"/kod\"><input type=\"hidden\" name=\"z\" value=\"1\"><input type=\"TEXT\" aria-label=\"Miasto\"><button>Filtruj</button></form><div style=\"height:3000px\"></div><form action=\"/dol\"><input aria-label=\"Na dole\"><button>Na dole szukaj</button></form><div style=\"height:40px;overflow:auto\"><div style=\"height:400px\"></div><form action=\"/lista\"><input aria-label=\"W liście\"><button>W liście szukaj</button></form></div><div style=\"overflow:hidden\"><form action=\"/ramka\"><input aria-label=\"W ramce\"><button>W ramce szukaj</button></form></div><div style=\"width:300px;overflow-x:auto;overflow-y:hidden\"><form action=\"/rzad\" style=\"margin-left:3000px;width:300px\"><input aria-label=\"W rzędzie\"><button>W rzędzie szukaj</button></form></div>",
+      "marks": [
+        {
+          "control": "Pokaż",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/rozmiar"
+          }
+        },
+        {
+          "control": "Szukaj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/szukaj"
+          }
+        },
+        {
+          "control": "Dalej",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/uwagi"
+          }
+        },
+        {
+          "control": "Filtruj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/kod"
+          }
+        },
+        {
+          "field": "Miasto",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/kod"
+          }
+        },
+        {
+          "control": "Na dole szukaj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/dol"
+          }
+        },
+        {
+          "field": "Na dole",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/dol"
+          }
+        },
+        {
+          "control": "W liście szukaj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/lista"
+          }
+        },
+        {
+          "control": "W ramce szukaj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/ramka"
+          }
+        },
+        {
+          "control": "W rzędzie szukaj",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/rzad"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a page that can't scroll (its body's overflow hidden, which passes to the page), in Portuguese: a field placed past its right edge or its bottom takes no mark, and fields in view keep it, one of them below the body's own 20 pixels, which don't clip it",
+      "html": "<style>body{overflow:hidden;height:20px;margin:0}</style><form action=\"/longe\"><input aria-label=\"Longe\" style=\"position:absolute;left:5000px;top:10px\"><button>Procurar longe</button></form><form action=\"/fundo\"><input aria-label=\"Fundo\" style=\"position:absolute;top:5000px;left:10px\"><button>Procurar no fundo</button></form><form action=\"/aqui\"><input aria-label=\"Aqui\"><button>Procurar aqui</button></form><form action=\"/perto\"><input aria-label=\"Perto\" style=\"position:absolute;top:100px;left:10px\"><button>Procurar perto</button></form>",
+      "marks": [
+        {
+          "control": "Procurar longe",
+          "form": null
+        },
+        {
+          "control": "Procurar no fundo",
+          "form": null
+        },
+        {
+          "control": "Procurar aqui",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/aqui"
+          }
+        },
+        {
+          "control": "Procurar perto",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/perto"
+          }
         }
       ]
     }

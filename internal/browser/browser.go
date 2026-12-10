@@ -95,8 +95,11 @@ type Field struct {
 // is get, post or dialog (one that can't be read is post, the strictest);
 // Action is the https address with no query or fragment (a GET's fields
 // replace its query), masked as a read masks any address. A form holding a
-// password, card, code, personal or file field, or whose action isn't
-// https, takes no mark, so no step can name it. The page's structure
+// password, card, code, personal or file field, a GET form showing no field
+// to type in or choose from (an enabled, editable, rendered text or search
+// field, textarea or select on the page: page.js shownField; KIFF lowers a
+// GET form's submit to a write only with its mark), or a form whose action
+// isn't https, takes no mark, so no step can name it. The page's structure
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 type FormMark struct {
