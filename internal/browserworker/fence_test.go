@@ -79,6 +79,9 @@ func newFenceRigWith(t *testing.T, w *Local, hold bool, rows ...browser.SubmitRo
 				rw.WriteHeader(http.StatusNoContent)
 				return
 			}
+			if serveSocket(r, host, rw, q) {
+				return
+			}
 			if q.Method != http.MethodGet && q.Method != http.MethodHead {
 				body, _ := io.ReadAll(q.Body)
 				r.mu.Lock()
