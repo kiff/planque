@@ -1359,6 +1359,11 @@ func TestAStepThatSaysItSendsNothingGoesOnlyToAFencedChrome(t *testing.T) {
 		"select": {"select": "f3", "option": "M", "label": "Size", "submits": false},
 		"check":  {"check": "f4", "label": "Gift wrap", "submits": false},
 		"back":   {"back": true, "submits": false},
+		// encoding/json matches keys whatever their case, so these reach the
+		// step as the ones above do.
+		"Submits": {"select": "f3", "option": "M", "label": "Size", "Submits": false},
+		"Select":  {"Select": "f3", "option": "M", "label": "Size", "submits": false},
+		"BACK":    {"Back": true, "SUBMITS": false},
 	}
 	for _, v := range []string{"0.2.37", "0.2.38"} {
 		for name, step := range said {
@@ -1387,6 +1392,21 @@ func TestAStepThatSaysItSendsNothingGoesOnlyToAFencedChrome(t *testing.T) {
 			if slices.Contains(c.ops(), "act") {
 				t.Errorf("%s on %s: an act reached the older Chrome: %v", name, v, c.ops())
 			}
+		}
+	}
+	// A step that says submits both ways reaches no Chrome: whichever
+	// spelling the decoder keeps, it is refused (true) or gated (false).
+	for _, v := range []string{"0.2.37", "0.2.38"} {
+		c := newChromeRig(t)
+		c.chromeVersion(t, v)
+		g := c.grant(t)
+		c.answer = func(map[string]any) (bool, map[string]any, string) { return true, page("rd_1"), "" }
+		c.online(t)
+		_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+		read, _ := sc["read"].(string)
+		both := map[string]any{"check": "f4", "label": "Gift wrap", "submits": true, "Submits": false}
+		if out, sc := c.call(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{both}}); code(sc) == "" || slices.Contains(c.ops(), "act") {
+			t.Errorf("a step that says submits both ways ran on %s: %s %v", v, out, c.ops())
 		}
 	}
 	// Left out, submits takes the old way on the older Chrome: not this refusal.

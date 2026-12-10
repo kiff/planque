@@ -906,7 +906,10 @@ type browserArgs struct {
 
 // saysSendsNothing says one of raw's steps is a select, a check or back that
 // says submits: false. KIFF reads such a call as a write, and only a Chrome
-// that holds what those acts send may run it (fenceActsVersion).
+// that holds what those acts send may run it (fenceActsVersion). Keys are
+// matched as encoding/json decodes them, whatever their case, so a spelling
+// that reaches the step ("Submits", "Select") is seen here too, and a step
+// with a false in any spelling is counted.
 func saysSendsNothing(raw json.RawMessage) bool {
 	var v struct {
 		Steps []map[string]json.RawMessage `json:"steps"`
@@ -915,14 +918,19 @@ func saysSendsNothing(raw json.RawMessage) bool {
 		return false
 	}
 	for _, st := range v.Steps {
-		said, ok := st["submits"]
-		if !ok || string(bytes.TrimSpace(said)) != "false" {
-			continue
-		}
-		for _, kind := range []string{"select", "check", "back"} {
-			if _, ok := st[kind]; ok {
-				return true
+		saysFalse, kind := false, false
+		for k, val := range st {
+			if strings.EqualFold(k, "submits") && string(bytes.TrimSpace(val)) == "false" {
+				saysFalse = true
 			}
+			for _, name := range []string{"select", "check", "back"} {
+				if strings.EqualFold(k, name) {
+					kind = true
+				}
+			}
+		}
+		if saysFalse && kind {
+			return true
 		}
 	}
 	return false
