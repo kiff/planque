@@ -310,6 +310,9 @@ type session struct {
 	// form holds a click that says what its form sends to that mark
 	// (formhold.go).
 	form formHold
+	// fields is the act's read's forms and what its steps did to them
+	// (formfields.go).
+	fields formFields
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
@@ -541,7 +544,12 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if err := s.settle(ctx); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	p, err := s.page(ctx)
+	if err == nil {
+		// The act's read: its forms, as a held click compares them (formfields.go).
+		s.snapForms(ctx)
+	}
+	return p, err
 }
 
 // navError is a browser's network error in words.
@@ -727,9 +735,14 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
 		}
-		if !s.form.arm(mark) {
+		// The exact request the read's form would send, with only this act's
+		// typed words and choices: anything else is refused here, before the
+		// click (formfields.go).
+		body, err := s.armForm(ctx, step.Click)
+		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
+		s.form.expect(body)
 		defer s.form.end()
 		var armed struct {
 			Result struct {
@@ -740,6 +753,9 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 	}
+	// What this step does to the read's fields: typed words pin a field, a
+	// choice or a tick frees it (formfields.go).
+	s.stepTouches(step.Fill, step.Value, step.Select, step.Tick)
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {
@@ -860,7 +876,12 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if ev.Result.Value != "complete" {
 		return browser.Page{}, errors.New("the page is still loading")
 	}
-	return s.page(ctx)
+	p, err := s.page(ctx)
+	if err == nil {
+		// The act's read: its forms, as a held click compares them (formfields.go).
+		s.snapForms(ctx)
+	}
+	return p, err
 }
 
 // Screenshot is the page as shown, PNG.
