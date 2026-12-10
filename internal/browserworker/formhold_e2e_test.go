@@ -360,9 +360,10 @@ func TestTheShopsSwitchPagesSendOnlyTheReadForm(t *testing.T) {
 	for _, path := range []string{"/newsletter/switch", "/newsletter/switch/action", "/newsletter/switch/field", "/newsletter/switch/navigate"} {
 		t.Run(path, func(t *testing.T) {
 			if path == "/newsletter/switch/field" {
-				// Shown failing (kiff/work#798, 7596852474): the mark names no
-				// field, so a hidden field the page's own listener adds after
-				// the guard goes out with the form. Unskipped by the fix.
+				// Shown failing: the mark names no field, so a hidden field
+				// the page's own listener adds after the guard goes out with
+				// the form. Unskipped by the fix that holds a form to its
+				// read fields.
 				t.Skip("the form hold doesn't yet hold a form to its read fields")
 			}
 			_, err, got := r.click(t, fakes.SwitchBody(path), "Find", mark)
