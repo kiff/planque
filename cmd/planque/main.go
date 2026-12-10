@@ -565,7 +565,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// second task, kept warm (deploy/browserworker/aws.sh, BROWSER_TASKS).
 		BrowserWarm: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_WARM")) == "on",
 		// The accounts whose hosted browser keeps downloads, listed.
-		BrowserDownloads: listedTenants(os.Getenv("PLANQUE_BROWSER_DOWNLOADS")),
+		BrowserDownloads: refundTenants(os.Getenv("PLANQUE_BROWSER_DOWNLOADS")),
 		// The accounts whose calls are refused on a pin difference: tenants:a,b, or all.
 		EnforcePins: tenantsOrAll(os.Getenv("PLANQUE_ENFORCE_PINS")),
 		// The accounts whose sign-ins ask a reviewed server (Qonto) for every
@@ -585,18 +585,21 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromePoster: chromePoster,
 		HandNotes:    handNotes,
 		// The wake's VAPID contact: planque's own public address. Its key is planque's own (chrome_vapid.go).
-		VAPIDSubject:    base,
-		DoorSink:        doorSink,
-		EventSink:       eventSink,
-		KIFFEventSink:   kiffEventSink,
-		Connectors:      connectors,
-		GatedConnectors: gated,
-		BaseURL:         base,
-		AppReturn:       appReturn,
-		SignInReader:    signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
-		KV:              kv,
-		Sealer:          sealer,
-		KIFF:            &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
+		VAPIDSubject:  base,
+		DoorSink:      doorSink,
+		EventSink:     eventSink,
+		KIFFEventSink: kiffEventSink,
+		// The reviewed Stripe refunds profile, off unless turned on.
+		StripeRefunds:        os.Getenv("PLANQUE_STRIPE_REFUNDS") == "on",
+		StripeRefundsTenants: refundTenants(os.Getenv("PLANQUE_STRIPE_REFUNDS")),
+		Connectors:           connectors,
+		GatedConnectors:      gated,
+		BaseURL:              base,
+		AppReturn:            appReturn,
+		SignInReader:         signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
+		KV:                   kv,
+		Sealer:               sealer,
+		KIFF:                 &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},
@@ -673,12 +676,12 @@ func tenantsOrAll(v string) map[string]bool {
 	if strings.TrimSpace(v) == "all" {
 		return map[string]bool{"*": true}
 	}
-	return listedTenants(v)
+	return refundTenants(v)
 }
 
-// listedTenants reads tenants:<id>[,<id>]: the accounts a setting lists.
-// Anything else lists none, so a typo turns nothing on.
-func listedTenants(v string) map[string]bool {
+// refundTenants reads PLANQUE_STRIPE_REFUNDS=tenants:<id>[,<id>]: the
+// accounts offered the Stripe refunds profile. Anything else lists none.
+func refundTenants(v string) map[string]bool {
 	list, ok := strings.CutPrefix(strings.TrimSpace(v), "tenants:")
 	if !ok {
 		return nil
