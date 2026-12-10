@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestListedTenants(t *testing.T) {
+func TestRefundTenants(t *testing.T) {
 	for v, want := range map[string]map[string]bool{
 		"":                           nil,
 		"on":                         nil,
@@ -15,7 +15,7 @@ func TestListedTenants(t *testing.T) {
 		" tenants: user-a , ,user-b": {"user-a": true, "user-b": true},
 		"tenant:user-a":              nil,
 	} {
-		if got := listedTenants(v); !reflect.DeepEqual(got, want) {
+		if got := refundTenants(v); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: %v, want %v", v, got, want)
 		}
 	}
