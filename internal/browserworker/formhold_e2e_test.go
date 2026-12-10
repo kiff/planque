@@ -357,9 +357,11 @@ func TestAFormStepTheSessionCantHoldRunsNothing(t *testing.T) {
 func TestTheShopsSwitchPagesSendOnlyTheReadForm(t *testing.T) {
 	r := newFormRig(t)
 	mark := `{"method":"get","action":"https://shop.example/newsletter/find"}`
-	for _, path := range []string{"/newsletter/switch", "/newsletter/switch/action", "/newsletter/switch/field", "/newsletter/switch/navigate"} {
+	for _, path := range []string{"/newsletter/switch", "/newsletter/switch/action", "/newsletter/switch/field", "/newsletter/switch/navigate",
+		"/newsletter/switch/value", "/newsletter/switch/hidden", "/newsletter/switch/repeat"} {
 		t.Run(path, func(t *testing.T) {
-			if path == "/newsletter/switch/field" {
+			switch path {
+			case "/newsletter/switch/field", "/newsletter/switch/value", "/newsletter/switch/hidden", "/newsletter/switch/repeat":
 				// Shown failing: the mark names no field, so a hidden field
 				// the page's own listener adds after the guard goes out with
 				// the form. Unskipped by the fix that holds a form to its
@@ -368,13 +370,14 @@ func TestTheShopsSwitchPagesSendOnlyTheReadForm(t *testing.T) {
 			}
 			_, err, got := r.click(t, fakes.SwitchBody(path), "Find", mark)
 			for _, g := range got {
-				if strings.Contains(g, "/newsletter/leave") || strings.Contains(g, "member") {
+				if strings.Contains(g, "/newsletter/leave") || strings.Contains(g, "member") || strings.Contains(g, "m-1001") ||
+					!strings.Contains(g, "list=weekly") || strings.Count(g, "q=") > 1 {
 					t.Fatalf("the changed form reached the shop: %q (%v)", got, err)
 				}
 			}
 			switch path {
 			case "/newsletter/switch":
-				if err != nil || len(got) != 1 || !strings.HasPrefix(got[0], "GET shop.example/newsletter/find?q=") {
+				if err != nil || len(got) != 1 || got[0] != "GET shop.example/newsletter/find?list=weekly&q=" {
 					t.Fatalf("the control: %v %q", err, got)
 				}
 			case "/newsletter/switch/navigate":

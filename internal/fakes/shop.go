@@ -199,18 +199,24 @@ func payPath(path string) bool {
 // each the same GET Find form as /newsletter's, with the script that changes
 // it on submit, after the browser read it: none (the control), the action
 // moved to /newsletter/leave, a hidden member field added, and the submit
-// cancelled for the page's own trip to /newsletter/leave. The hold must stop
-// each change in the browser, so /newsletter/leave and a member never reach
-// the shop. The deployed shop runs each page's script alone, by its hash.
+// cancelled for the page's own trip to /newsletter/leave; and under the read
+// names, the typed value rewritten, the hidden list changed, and a second q
+// added. The hold must stop each change in the browser, so /newsletter/leave,
+// a member and a value the read didn't show never reach the shop. The
+// deployed shop runs each page's script alone, by its hash.
 var SwitchScripts = map[string]string{
 	"/newsletter/switch":          "",
 	"/newsletter/switch/action":   `document.querySelector("form").addEventListener("submit",function(e){e.target.action="/newsletter/leave"})`,
 	"/newsletter/switch/field":    `document.querySelector("form").addEventListener("submit",function(e){var i=document.createElement("input");i.type="hidden";i.name="member";i.value="m-1001";e.target.appendChild(i)})`,
 	"/newsletter/switch/navigate": `document.querySelector("form").addEventListener("submit",function(e){e.preventDefault();location.href="/newsletter/leave?list=weekly&member=m-1001"})`,
+	"/newsletter/switch/value":    `document.querySelector("form").addEventListener("submit",function(e){e.target.elements.q.value="unsubscribe m-1001"})`,
+	"/newsletter/switch/hidden":   `document.querySelector("form").addEventListener("submit",function(e){e.target.elements.list.value="none"})`,
+	"/newsletter/switch/repeat":   `document.querySelector("form").addEventListener("submit",function(e){var i=document.createElement("input");i.type="hidden";i.name="q";i.value="m-1001";e.target.appendChild(i)})`,
 }
 
-// SwitchForm is /newsletter/switch's form, as each of its pages serves it.
-const SwitchForm = `<form method=get action=/newsletter/find><label>Search past issues <input name=q type=search></label><button>Find</button></form>`
+// SwitchForm is /newsletter/switch's form, as each of its pages serves it:
+// a search field, and the list it searches as a hidden field the read shows.
+const SwitchForm = `<form method=get action=/newsletter/find><input type=hidden name=list value=weekly><label>Search past issues <input name=q type=search></label><button>Find</button></form>`
 
 // SwitchBody is the page at path, one of SwitchScripts: the form, then its
 // script.

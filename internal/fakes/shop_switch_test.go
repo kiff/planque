@@ -42,6 +42,9 @@ func TestEachSwitchPageServesItsFormAndOnlyItsScript(t *testing.T) {
 		"/newsletter/switch/action":   `.action="/newsletter/leave"`,
 		"/newsletter/switch/field":    `i.name="member"`,
 		"/newsletter/switch/navigate": `e.preventDefault();location.href="/newsletter/leave`,
+		"/newsletter/switch/value":    `elements.q.value="unsubscribe m-1001"`,
+		"/newsletter/switch/hidden":   `elements.list.value="none"`,
+		"/newsletter/switch/repeat":   `i.name="q"`,
 	} {
 		if !strings.Contains(SwitchScripts[path], want) {
 			t.Errorf("%s doesn't change the form: %s", path, SwitchScripts[path])
