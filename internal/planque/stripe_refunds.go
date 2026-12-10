@@ -322,6 +322,23 @@ func stripeRefundsProfile(tools []ToolRequest, vendor string) (json.RawMessage, 
 	return json.Marshal(p)
 }
 
+// oldStripeRefund is why t, the refund on a direct Stripe connection, isn't
+// sent: the grant's profile isn't planque's reviewed one. Such a grant was
+// approved while a setting kept some accounts on the weaker route, a
+// narrowed write with a drafted profile and no case block. Tools aren't
+// added to a connection that has some, so the way back is a new one. Empty
+// for anything else.
+func oldStripeRefund(g *Grant, t ToolRequest) string {
+	if !stripeRefundsGrant(g) || t.Tool != stripeWrite || stripeOperationOf(t) != stripeRefund {
+		return ""
+	}
+	if p, err := profile.Parse(activeProfile(g)); err == nil && p.Source == "catalog" && p.CatalogEntry == StripeRefundsEntry {
+		return ""
+	}
+	return "this connection's refund was approved before planque's reviewed refund request (" + StripeRefundsEntry +
+		"), so it's never sent: ask for refunds again on a new Stripe connection"
+}
+
 // draftedCase reports whether a profile that isn't a reviewed one carries
 // a case block: a refund's money rules are never a model's draft.
 func draftedCase(p profile.Profile) bool {

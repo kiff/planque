@@ -582,6 +582,11 @@ request itself (`stripe-refunds@1`,
   account, arguments or profile included. Refunds go on a Stripe connection
   of their own, asked before it has tools; the taf's other Stripe tools go on
   another connection, with the profile Coach drafts.
+- **A refund approved before:** a refund a direct Stripe connection holds under
+  any profile but `stripe-refunds@1` (approved while a setting kept some
+  accounts on a narrowed write with a drafted profile) is never sent. The call
+  is refused (`tool_not_served`) before its permit is read: ask for refunds
+  again on a new Stripe connection. That connection's other tools are untouched.
 - **What's granted:** five tools, each on the connection's account and in the asked mode:
   - `stripe_api_details`, Setup's read of an operation's fields;
   - `stripe_api_read` narrowed to `GetAccountsAccount` (the account read),

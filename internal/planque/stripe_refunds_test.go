@@ -500,3 +500,53 @@ func TestEveryAccountGetsTheReviewedRefundAndLiveModeStaysRefused(t *testing.T) 
 		t.Fatalf("test mode: %d %v", st, out)
 	}
 }
+
+// A refund approved on a direct Stripe connection before every account took
+// the reviewed request holds a drafted profile with no case block: it's
+// never sent, and the answer says to ask again on a new connection. The
+// reviewed refund, and the old connection's other tools, aren't touched.
+func TestARefundApprovedBeforeTheReviewedRequestIsNeverSent(t *testing.T) {
+	e := newInProcessEnv(t)
+	refund := ToolRequest{Name: "stripe_refund", Tool: stripeWrite,
+		Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + stripeRefund + `"`), stripeLivemode: json.RawMessage(`false`)}}
+	read := ToolRequest{Name: "stripe_charge", Tool: stripeRead,
+		Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + stripeGetCharge + `"`)}}
+	drafted := json.RawMessage(`{"v":"kiff.profile.v1","vendor":"Stripe","transport":"mcp","pin":{"kind":"none"},"source":"drafted","operations":[]}`)
+	reviewed, err := stripeRefundsProfile(stripeRefundTools(stripeTestAccount, false, "grt_old", "stripe_refund", ""), "Stripe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(p json.RawMessage) *Grant {
+		return &Grant{ID: "grt_old", Tenant: tenant, Status: StatusConnected, SignedIn: true, VendorName: "Stripe", Account: stripeTestAccount,
+			Request: Request{Version: "planque.grant.v1", Grant: "grt_old", Tenant: tenant, Server: stripeServer, Agent: "agt_taf", Profile: p},
+			Tools:   []GrantedTool{{ToolRequest: refund}, {ToolRequest: read}}}
+	}
+	answer := func(g *Grant, name string) string {
+		raw, _ := json.Marshal(e.s.call(context.Background(), g, name, json.RawMessage(`{}`), ""))
+		return string(raw)
+	}
+	const why = "ask for refunds again on a new Stripe connection"
+	// The weaker route's draft: the refund as a narrowed write, its amount declared, no case block.
+	withAmount, _ := json.Marshal(profile.Profile{V: profile.Version, Vendor: "Stripe", Transport: "mcp", Pin: profile.Pin{Kind: "none"}, Source: "drafted",
+		Operations: []profile.Operation{{Tool: "stripe_refund", Title: "Refund a charge", Kind: "write", Effect: profile.EffectMovesMoney, Shape: "single",
+			Amount: &profile.Amount{From: "argument", Arg: "amount", Format: "integer_minor", Scale: 2, Unit: stripeRefundUnit}}}})
+	for name, p := range map[string]json.RawMessage{"a drafted profile": drafted, "a drafted profile with its amount": withAmount, "no profile": nil,
+		"a profile that doesn't parse": json.RawMessage(`{}`)} {
+		if got := answer(grant(p), "stripe_refund"); !strings.Contains(got, why) || !strings.Contains(got, CodeToolNotServed) {
+			t.Errorf("%s: the refund was let through: %s", name, got)
+		}
+	}
+	// Refused before the permit is read: an old refund is never sent, whatever permit it carries.
+	if got := answer(grant(drafted), "stripe_charge"); strings.Contains(got, why) {
+		t.Errorf("the old connection's read is refused as a refund: %s", got)
+	}
+	if got := answer(grant(reviewed), "stripe_refund"); strings.Contains(got, why) {
+		t.Errorf("the reviewed refund is refused as an old one: %s", got)
+	}
+	// Another vendor's write with the same names isn't Stripe's refund.
+	other := grant(drafted)
+	other.Request.Server = "https://payments.example/mcp"
+	if why := oldStripeRefund(other, refund); why != "" {
+		t.Errorf("another server's tool: %s", why)
+	}
+}
