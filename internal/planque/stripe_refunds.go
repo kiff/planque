@@ -35,13 +35,9 @@ import (
 // Such a connection holds those five tools and no other: the taf's other
 // Stripe tools go on another connection, with the profile Coach drafts.
 //
-// It is offered only where the installation turns it on: for every account
-// (StripeRefunds), or for the accounts it lists (StripeRefundsTenants).
-
-// stripeRefundsFor says whether tenant is offered the refunds profile.
-func (s *Server) stripeRefundsFor(tenant string) bool {
-	return s.StripeRefunds || s.StripeRefundsTenants[tenant]
-}
+// Every account gets it: no setting turns it off. Off was only the weaker
+// route, a refund asked as any narrowed write, with a drafted profile and
+// no case block, so none of KIFF's governed refund path ran.
 
 // stripeRefundUnit is the currency the Card counts a refund in. A connection
 // takes no unit read (deriveProfileFields), so step one is euros: KIFF's
@@ -324,6 +320,23 @@ func stripeRefundsProfile(tools []ToolRequest, vendor string) (json.RawMessage, 
 						List: "data", ID: "id", Amount: "amount", Status: "status", Marker: stripeRefundsMarker}}},
 		}}
 	return json.Marshal(p)
+}
+
+// oldStripeRefund is why t, the refund on a direct Stripe connection, isn't
+// sent: the grant's profile isn't planque's reviewed one. Such a grant was
+// approved while a setting kept some accounts on the weaker route, a
+// narrowed write with a drafted profile and no case block. Tools aren't
+// added to a connection that has some, so the way back is a new one. Empty
+// for anything else.
+func oldStripeRefund(g *Grant, t ToolRequest) string {
+	if !stripeRefundsGrant(g) || t.Tool != stripeWrite || stripeOperationOf(t) != stripeRefund {
+		return ""
+	}
+	if p, err := profile.Parse(activeProfile(g)); err == nil && p.Source == "catalog" && p.CatalogEntry == StripeRefundsEntry {
+		return ""
+	}
+	return "this connection's refund was approved before planque's reviewed refund request (" + StripeRefundsEntry +
+		"), so it's never sent: ask for refunds again on a new Stripe connection"
 }
 
 // draftedCase reports whether a profile that isn't a reviewed one carries

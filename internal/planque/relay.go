@@ -274,6 +274,12 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if !s.served(g.Tenant, g.Request.Server, g.Tools[i].Tool) {
 		return refusal(CodeToolNotServed, "Not sent: planque doesn't serve "+g.Tools[i].Tool+" on Qonto's sign-in. Everything outside its list stays with the owner in Qonto.")
 	}
+	// A refund approved on a direct Stripe connection before every account
+	// took planque's reviewed request: its profile is a draft with no case
+	// block, so it's never sent (stripe_refunds.go).
+	if why := oldStripeRefund(g, g.Tools[i].ToolRequest); why != "" {
+		return refused(CodeToolNotServed, why)
+	}
 	// Approved before the money floor read it, or on an account that left K4:
 	// never sent, whatever the grant holds (money_floor.go).
 	if floorRoute(g) && g.Tools[i].Connector == nil {

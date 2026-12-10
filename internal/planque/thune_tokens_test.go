@@ -193,6 +193,14 @@ func TestNoTokensWithoutTheirConnection(t *testing.T) {
 	if _, err := e.s.issueToken(context.Background(), tenant, "x", c); err == nil || !strings.Contains(err.Error(), "off") {
 		t.Fatalf("no token connection: %v", err)
 	}
+	// The token connection without the card issuer: off too, the same check
+	// a checkout's block reads for tokens (tokensOn).
+	e2 := newEnv(t)
+	withTokens(t, e2)
+	e2.s.Issuing = nil
+	if _, err := e2.s.issueToken(context.Background(), tenant, "x", c); err == nil || !strings.Contains(err.Error(), "off") {
+		t.Fatalf("no card issuer: %v", err)
+	}
 }
 
 // A card on a tenant's own test account gets no shared payment token (those
