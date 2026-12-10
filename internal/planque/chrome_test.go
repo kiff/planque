@@ -358,8 +358,19 @@ func TestALookupDrawsAgainOverTheLastWholeRound(t *testing.T) {
 // The extension's routes carry no signature, so a sweep is limited: per
 // address on posts and on collects, and across every address on posts.
 func TestTheExtensionsRoutesAreLimited(t *testing.T) {
-	t.Run("posts from one address", func(t *testing.T) {
+	// Each count is kept per window of the server's clock, so the clock stands
+	// still here, at the moment the test starts: on a running clock, a loop that
+	// crosses into the next window starts a new count, and the request over the
+	// limit is let through. It stands at now, not at a fixed date, because the
+	// store drops a count once its expiry has passed on the real clock.
+	limitedEnv := func(t *testing.T) *env {
 		e := chromeEnv(t)
+		at := time.Now().UTC()
+		e.s.Now = func() time.Time { return at }
+		return e
+	}
+	t.Run("posts from one address", func(t *testing.T) {
+		e := limitedEnv(t)
 		key, _ := p256Key(t)
 		for i := range chromePostsPerAddress {
 			if st, _ := extensionPosts(e, "2222", key, releasedManifest); st != 404 {
@@ -371,7 +382,7 @@ func TestTheExtensionsRoutesAreLimited(t *testing.T) {
 		}
 	})
 	t.Run("collects from one address", func(t *testing.T) {
-		e := chromeEnv(t)
+		e := limitedEnv(t)
 		for i := range chromeReadsPerAddress {
 			if st, _ := e.do("GET", "/v1/extension/pairings/2222?key=x", nil, nil, ""); st != 404 {
 				t.Fatalf("collect %d: %d", i, st)
@@ -382,7 +393,7 @@ func TestTheExtensionsRoutesAreLimited(t *testing.T) {
 		}
 	})
 	t.Run("posts from many addresses", func(t *testing.T) {
-		e := chromeEnv(t)
+		e := limitedEnv(t)
 		h := e.s.Handler()
 		post := func(addr string) int {
 			r := httptest.NewRequest("POST", "/v1/extension/pairings/2222", strings.NewReader(`{}`))
