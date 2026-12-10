@@ -1128,6 +1128,10 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	if connector.NeverServed(t.Connector.Toolkit, t.Connector.Slug) {
 		return OpNotSent, refusal(CodeToolNotServed, "Not sent: planque never serves "+t.Connector.Slug+", since it moves money or closes a bill for good.")
 	}
+	// What it does isn't proved, and no Card check opens it on this account (managed_floor.go).
+	if s.managedUnproved(g.Tenant, t.Connector) {
+		return OpNotSent, refusal(CodeToolNotServed, errManagedUnproved(t.Connector.Slug))
+	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	if errors.Is(err, connector.ErrChanged) {
 		// The provider's definition of an approved tool was read and changed:

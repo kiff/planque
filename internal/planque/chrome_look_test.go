@@ -392,7 +392,8 @@ func TestALooksPictureIsTakenOnceOnlyForItsStepAndChrome(t *testing.T) {
 	// Only ciphertext waits: never the picture's bytes, sealed or not.
 	var pic chromeLookPicture
 	raw, _, _ := c.s.KV.Get(ctx, pkChromeLookPicture(c.r.chrome, "stp_look1"), "-")
-	if err := json.Unmarshal(raw.Doc, &pic); err != nil || len(pic.CT) == 0 || bytes.Contains(raw.Doc, []byte("RIFF")) || bytes.Contains(pic.CT, img[:64]) || pic.SHA256 != hash {
+	if err := json.Unmarshal(raw.Doc, &pic); err != nil || len(pic.CT) == 0 || bytes.HasPrefix(pic.CT, []byte("RIFF")) || docHoldsPicture(raw.Doc, img) ||
+		bytes.Contains(pic.CT, img[:64]) || pic.SHA256 != hash {
 		t.Errorf("the waiting picture: %v", err)
 	}
 	// Once even after the call has taken the picture: the allowance went
@@ -613,5 +614,44 @@ func TestNoLookKeyIsEverWrittenToTheTable(t *testing.T) {
 	}
 	if len(keys) != 2 || keys[0] != base64.RawURLEncoding.EncodeToString(made[0].PublicKey().Bytes()) || keys[1] == keys[0] {
 		t.Fatalf("the steps' look keys: %v", keys)
+	}
+}
+
+// docHoldsPicture says whether a stored doc holds a picture's own bytes, in clear or as the base64 any []byte
+// is stored as. Base64 lines up on 3 bytes, so a picture that starts at any offset in a field shows 48 of its
+// bytes, from its first, second or third byte, as 64 characters no ciphertext holds by chance. "RIFF" alone
+// is 4 characters, which a sealed picture's ciphertext holds about once in a thousand uploads.
+func docHoldsPicture(doc, img []byte) bool {
+	if bytes.Contains(doc, img[:64]) {
+		return true
+	}
+	for k := 0; k < 3; k++ {
+		if bytes.Contains(doc, []byte(base64.StdEncoding.EncodeToString(img[k:k+48]))) {
+			return true
+		}
+	}
+	return false
+}
+
+// The check on the stored doc catches the picture kept in clear wherever it starts in a field, and passes
+// a ciphertext, which may hold "RIFF" by chance.
+func TestDocHoldsPictureAtAnyOffsetAndNotCiphertext(t *testing.T) {
+	img := append([]byte("RIFF\x10\x00\x00\x00WEBPVP8 "), bytes.Repeat([]byte{0x9d, 0x01, 0x2a, 0x40, 0x07}, 40)...)
+	for pad := 0; pad < 3; pad++ {
+		doc, _ := json.Marshal(chromeLookPicture{CT: append(make([]byte, pad), img...)})
+		if !docHoldsPicture(doc, img) {
+			t.Errorf("the picture in clear after %d bytes went unseen", pad)
+		}
+	}
+	if !docHoldsPicture(append([]byte(`{"x":"`), img...), img) {
+		t.Error("the picture's raw bytes went unseen")
+	}
+	ct := make([]byte, 4096)
+	for i := range ct {
+		ct[i] = byte(i*131 + i/7)
+	}
+	copy(ct[1000:], "RIFF")
+	if doc, _ := json.Marshal(chromeLookPicture{CT: ct}); docHoldsPicture(doc, img) {
+		t.Error("a ciphertext holding RIFF was taken for the picture")
 	}
 }
