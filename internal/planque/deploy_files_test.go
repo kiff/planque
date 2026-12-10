@@ -43,12 +43,16 @@ func TestCIAndAWSShipTheSameReviewedFiles(t *testing.T) {
 // head it replaces. A push to main, the schedule and a run by hand are each a
 // group of their own, so nothing cancels main's checks or its deploy.
 func TestCICancelsOnlyAPullRequestsOlderHead(t *testing.T) {
-	for _, f := range []string{"../../.github/workflows/ci.yml", "../../.github/workflows/public-text-pr.yml"} {
-		ciCancelsOnlyAnOlderHead(t, f)
+	// The text check runs on edits too: an edit keeps the head, so it cancels nothing and is never cancelled.
+	for f, pr := range map[string]string{
+		"../../.github/workflows/ci.yml":             "github.event_name == 'pull_request'",
+		"../../.github/workflows/public-text-pr.yml": "github.event_name == 'pull_request' && github.event.action != 'edited'",
+	} {
+		ciCancelsOnlyAnOlderHead(t, f, pr)
 	}
 }
 
-func ciCancelsOnlyAnOlderHead(t *testing.T, path string) {
+func ciCancelsOnlyAnOlderHead(t *testing.T, path, pr string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -73,10 +77,10 @@ func ciCancelsOnlyAnOlderHead(t *testing.T, path string) {
 			}
 		}
 	}
-	if cancel != "${{ github.event_name == 'pull_request' }}" {
-		t.Fatalf("%s: cancel-in-progress must be for a pull request's runs only, got %q", path, cancel)
+	if cancel != "${{ "+pr+" }}" {
+		t.Fatalf("%s: cancel-in-progress must be for a pull request's head-moving runs only (%s), got %q", path, pr, cancel)
 	}
-	for _, want := range []string{"github.event_name == 'pull_request'", "github.event.pull_request.number", "github.run_id"} {
+	for _, want := range []string{pr + " && format(", "github.event.pull_request.number", "github.run_id"} {
 		if !strings.Contains(group, want) {
 			t.Fatalf("%s: the group must key a pull request's runs on its number and every other run on its own run id: %q has no %s", path, group, want)
 		}
