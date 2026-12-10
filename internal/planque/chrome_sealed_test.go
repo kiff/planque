@@ -114,7 +114,7 @@ func testSeal(n byte) string {
 func (c *chromeRig) release(op, readID string, edit func(map[string]any)) map[string]any {
 	r := map[string]any{"v": 2, "chrome_id": c.r.chrome, "op": op + ".2", "origin": "https://shop.example", "read_id": readID,
 		"fields": []any{map[string]any{"field_ref": "f3", "part": "username"}, map[string]any{"field_ref": "f1", "part": "password"}},
-		"nonce": "c2l4dGVlbi1ieXRlLW5vbmNl", "exp": time.Now().Add(time.Minute).UnixMilli(), "sig": "SIGNED-BY-THE-PHONE",
+		"nonce":  "c2l4dGVlbi1ieXRlLW5vbmNl", "exp": time.Now().Add(time.Minute).UnixMilli(), "sig": "SIGNED-BY-THE-PHONE",
 		"seals": []any{testSeal(1), testSeal(2)}}
 	if edit != nil {
 		edit(r)
@@ -316,25 +316,25 @@ func TestASealedFillThatDoesntFitFailsClosed(t *testing.T) {
 	}
 	fld := func(ref, part string) map[string]any { return map[string]any{"field_ref": ref, "part": part} }
 	cases := map[string]mk{
-		"no release":       func(c *chromeRig, op, read, readID string) (map[string]any, http.Header) { return sealedAct(read), nil },
-		"another Chrome":   edit(func(r map[string]any) { r["chrome_id"] = "chr_other" }),
-		"another step":     edit(func(r map[string]any) { r["op"] = r["op"].(string)[:len(r["op"].(string))-1] + "1" }),
-		"another origin":   edit(func(r map[string]any) { r["origin"] = "https://evil.example" }),
-		"another read":     edit(func(r map[string]any) { r["read_id"] = "rd_other" }),
-		"expired":          edit(func(r map[string]any) { r["exp"] = time.Now().Add(-time.Second).UnixMilli() }),
-		"a v1 release":     edit(func(r map[string]any) { r["v"] = 1 }),
-		"no v":             edit(func(r map[string]any) { delete(r, "v") }),
-		"a key v2 hasn't":  edit(func(r map[string]any) { r["sealed"] = "sec_a1:password" }),
-		"fields reordered": edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password"), fld("f3", "username")} }),
-		"a field dropped":  edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password")} }),
-		"a part swapped":   edit(func(r map[string]any) { r["fields"] = []any{fld("f3", "password"), fld("f1", "username")} }),
-		"one seal":         edit(func(r map[string]any) { r["seals"] = []any{testSeal(1)} }),
-		"three seals":      edit(func(r map[string]any) { r["seals"] = []any{testSeal(1), testSeal(2), testSeal(3)} }),
-		"a padded seal":    edit(func(r map[string]any) { r["seals"] = []any{testSeal(1) + "==", testSeal(2)} }),
-		"a seal too long":  edit(func(r map[string]any) { r["seals"] = []any{testSeal(1) + "AAAA", testSeal(2)} }),
-		"an empty seal":    edit(func(r map[string]any) { r["seals"] = []any{"", testSeal(2)} }),
-		"another field": step(map[string]any{"ref": "f3", "part": "username"}, map[string]any{"ref": "f2", "part": "password"}),
-		"one field less": step(map[string]any{"ref": "f1", "part": "password"}),
+		"no release":                  func(c *chromeRig, op, read, readID string) (map[string]any, http.Header) { return sealedAct(read), nil },
+		"another Chrome":              edit(func(r map[string]any) { r["chrome_id"] = "chr_other" }),
+		"another step":                edit(func(r map[string]any) { r["op"] = r["op"].(string)[:len(r["op"].(string))-1] + "1" }),
+		"another origin":              edit(func(r map[string]any) { r["origin"] = "https://evil.example" }),
+		"another read":                edit(func(r map[string]any) { r["read_id"] = "rd_other" }),
+		"expired":                     edit(func(r map[string]any) { r["exp"] = time.Now().Add(-time.Second).UnixMilli() }),
+		"a v1 release":                edit(func(r map[string]any) { r["v"] = 1 }),
+		"no v":                        edit(func(r map[string]any) { delete(r, "v") }),
+		"a key v2 hasn't":             edit(func(r map[string]any) { r["sealed"] = "sec_a1:password" }),
+		"fields reordered":            edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password"), fld("f3", "username")} }),
+		"a field dropped":             edit(func(r map[string]any) { r["fields"] = []any{fld("f1", "password")} }),
+		"a part swapped":              edit(func(r map[string]any) { r["fields"] = []any{fld("f3", "password"), fld("f1", "username")} }),
+		"one seal":                    edit(func(r map[string]any) { r["seals"] = []any{testSeal(1)} }),
+		"three seals":                 edit(func(r map[string]any) { r["seals"] = []any{testSeal(1), testSeal(2), testSeal(3)} }),
+		"a padded seal":               edit(func(r map[string]any) { r["seals"] = []any{testSeal(1) + "==", testSeal(2)} }),
+		"a seal too long":             edit(func(r map[string]any) { r["seals"] = []any{testSeal(1) + "AAAA", testSeal(2)} }),
+		"an empty seal":               edit(func(r map[string]any) { r["seals"] = []any{"", testSeal(2)} }),
+		"another field":               step(map[string]any{"ref": "f3", "part": "username"}, map[string]any{"ref": "f2", "part": "password"}),
+		"one field less":              step(map[string]any{"ref": "f1", "part": "password"}),
 		"the step's fields reordered": step(map[string]any{"ref": "f1", "part": "password"}, map[string]any{"ref": "f3", "part": "username"}),
 	}
 	for name, mk := range cases {
@@ -550,7 +550,9 @@ func TestSealsAreCarriedOnlyToTheChrome(t *testing.T) {
 		t.Fatalf("the fill: %s", out)
 	}
 	answers = append(answers, out)
-	waitFor(t, func() bool { return slices.ContainsFunc(c.sent(), func(s map[string]any) bool { return s["op"] == "act" }) })
+	waitFor(t, func() bool {
+		return slices.ContainsFunc(c.sent(), func(s map[string]any) bool { return s["op"] == "act" })
+	})
 	sentTo := mustJSONString(c.sent())
 	items, _ := c.s.KV.Query(context.Background(), tenantPK(tenant), "")
 	var stored strings.Builder
