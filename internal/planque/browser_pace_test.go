@@ -175,10 +175,16 @@ func TestAPaceMissingOrBehindASentHostCountsItLost(t *testing.T) {
 	if len(lost) != 2 {
 		t.Fatalf("lost: %v", lost)
 	}
+	// Every host is within the session's reach, so the cap alone decides: the most hosts a pace may carry are kept, one more
+	// and none are.
 	big := browser.Pace{}
-	for i := range browser.PaceHosts + 1 {
-		big["h"+string(rune('a'+i%26))+time.Duration(i).String()] = ms
+	for i := range browser.PaceHosts {
+		big["h"+string(rune('a'+i%26))+time.Duration(i).String()+".example"] = ms
 	}
+	if got, _ := checkedPace(nil, big, nil, paceReach{Sites: []string{"example"}}, now); len(got) != browser.PaceHosts {
+		t.Fatalf("a pace of %d hosts, all within reach: %d kept", browser.PaceHosts, len(got))
+	}
+	big["one-more.example"] = ms
 	if got, _ := checkedPace(nil, big, nil, paceReach{Sites: []string{"example"}}, now); len(got) != 0 {
 		t.Fatalf("a pace over %d hosts was taken: %d", browser.PaceHosts, len(got))
 	}
