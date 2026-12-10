@@ -140,7 +140,7 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.startHosted(ctx, w, b, browser.Start{Grant: "g_b"}); err != nil {
+	if _, err := s.startHosted(ctx, w, b, browser.Start{Grant: "g_b", Sites: []string{"shop.example"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.started[1]["shop.example"]; got != last {
@@ -149,7 +149,7 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 	// A worker too old to take a pace is never sent one.
 	w.contract = browser.PictureContract
 	s.worker = workerCheck{}
-	if p := s.startPace(ctx, b); p != nil {
+	if p := s.startPace(ctx, b, paceReach{Sites: []string{"shop.example"}}); p != nil {
 		t.Fatalf("a pace for an older worker: %v", p)
 	}
 }
@@ -165,7 +165,7 @@ func TestAPaceMissingOrBehindASentHostCountsItLost(t *testing.T) {
 	late := now.Add(browserPaceSpare).UnixMilli()
 	sent := browser.Pace{"kept.example": ms - 1000, "dropped.example": ms - 1000, "earlier.example": ms - 1000}
 	worker := browser.Pace{"kept.example": ms - 900, "earlier.example": ms - 5000, "other.example": ms - 100}
-	got, lost := checkedPace(browser.Pace{"started.example": ms - 3000}, worker, sent, now)
+	got, lost := checkedPace(browser.Pace{"started.example": ms - 3000}, worker, sent, paceReach{Sites: []string{"other.example"}}, now)
 	if got["kept.example"] != ms-900 || got["other.example"] != ms-100 || got["started.example"] != ms-3000 {
 		t.Fatalf("the hosts the worker kept: %v", got)
 	}
@@ -179,10 +179,10 @@ func TestAPaceMissingOrBehindASentHostCountsItLost(t *testing.T) {
 	for i := range browser.PaceHosts + 1 {
 		big["h"+string(rune('a'+i%26))+time.Duration(i).String()] = ms
 	}
-	if got, _ := checkedPace(nil, big, nil, now); len(got) != 0 {
+	if got, _ := checkedPace(nil, big, nil, paceReach{Sites: []string{"example"}}, now); len(got) != 0 {
 		t.Fatalf("a pace over %d hosts was taken: %d", browser.PaceHosts, len(got))
 	}
-	if got, _ := checkedPace(nil, browser.Pace{"far.example": ms + int64(time.Hour/time.Millisecond)}, nil, now); got["far.example"] > now.Add(2*browserPaceSpare).UnixMilli() {
+	if got, _ := checkedPace(nil, browser.Pace{"far.example": ms + int64(time.Hour/time.Millisecond)}, nil, paceReach{Sites: []string{"far.example"}}, now); got["far.example"] != now.Add(2*browserPaceSpare).UnixMilli() {
 		t.Fatalf("a time an hour ahead: %v", got)
 	}
 }
@@ -246,7 +246,7 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}}
 	s := warmServer(w, &now)
 	a, _, _ := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
-	sess, _ := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a"})
+	sess, _ := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}})
 	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 	if got := paceRecord(t, s).Pace; got["shop.example"] != want["shop.example"] || len(got) != len(want) {
 		t.Fatalf("taking the lease changed the pace: %v", got)
 	}
-	if _, err := s.startHosted(ctx, w, b, browser.Start{Grant: "g_b", Pace: browser.Pace{"shop.example": 1, "forged.example": last}}); err != nil {
+	if _, err := s.startHosted(ctx, w, b, browser.Start{Grant: "g_b", Sites: []string{"shop.example", "forged.example"}, Pace: browser.Pace{"shop.example": 1, "forged.example": last}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.started[1]; got["forged.example"] != 0 || got["shop.example"] != last {
@@ -291,16 +291,17 @@ func (c *pacedChecker) Health(_ context.Context, chk browser.HealthCheck) (brows
 }
 
 // A sign-in health check opens a page in a task as a session does: it takes
-// the warm browser's lease, starts with the pace, and hands its own on,
-// checked against the one page it opened.
+// the warm browser's lease, starts with the pace of its own site (and no
+// other host), and hands its own on, checked against the one page it
+// opened.
 func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	last := time.Now().Add(-time.Second).UnixMilli()
-	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}}}
+	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last, "mail.example": last}}}
 	s := warmServer(c, &now)
 	a, _, _ := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
-	sess, _ := s.startHosted(ctx, c, a, browser.Start{Grant: "g_a"})
+	sess, _ := s.startHosted(ctx, c, a, browser.Start{Grant: "g_a", Sites: []string{"shop.example", "mail.example"}})
 	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -309,11 +310,11 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 	g := &Grant{ID: "g_b", Tenant: "t_b"}
 	c.res, c.loads = browser.Pace{"shop.example": last}, []string{"mail.example"}
 	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
-	if c.got["shop.example"] != last {
-		t.Fatalf("the check started with %v, not the last session's pace", c.got)
+	if c.got["mail.example"] != last || len(c.got) != 1 {
+		t.Fatalf("the check started with %v, not the last session's pace for its own site alone", c.got)
 	}
 	rec := paceRecord(t, s)
-	if rec.Taken || rec.Lost != 0 || rec.Pace["mail.example"] != c.res["mail.example"] {
+	if rec.Taken || rec.Lost != 0 || rec.Pace["mail.example"] != c.res["mail.example"] || rec.Pace["shop.example"] != last {
 		t.Fatalf("the record after a check: %+v", rec)
 	}
 	// A check whose pace leaves out the page it opened: that host is lost.
@@ -443,7 +444,7 @@ func TestASessionThatReadsAndActsLosesNothing(t *testing.T) {
 func TestAWorkersPaceNeverMovesAHostEarlier(t *testing.T) {
 	now := time.Now()
 	started := now.Add(-10 * time.Second).UnixMilli()
-	out, lost := checkedPace(browser.Pace{"shop.example": started}, browser.Pace{"shop.example": now.Add(-40 * time.Second).UnixMilli()}, browser.Pace{}, now)
+	out, lost := checkedPace(browser.Pace{"shop.example": started}, browser.Pace{"shop.example": now.Add(-40 * time.Second).UnixMilli()}, browser.Pace{}, paceReach{Sites: []string{"shop.example"}}, now)
 	if out["shop.example"] != started || len(lost) != 0 {
 		t.Fatalf("a worker's earlier time for a host never opened: %v, lost %v", out, lost)
 	}
@@ -491,7 +492,7 @@ func TestASignInViewsSiteIsCheckedAtItsClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.startPace(ctx, lease)
+	s.startPace(ctx, lease, paceReach{Sites: []string{"shop.example"}})
 	rec := signInRecord{TokenSHA256: "t", Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
 		t.Fatal(err)
@@ -518,7 +519,7 @@ func TestASignInViewsSiteIsCheckedAtItsDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.startPace(ctx, lease)
+	s.startPace(ctx, lease, paceReach{Sites: []string{"shop.example"}})
 	const token = "view-token"
 	rec := signInRecord{TokenSHA256: tokenHash(token), Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
@@ -536,5 +537,97 @@ func TestASignInViewsSiteIsCheckedAtItsDone(t *testing.T) {
 	}
 	if got := paceRecord(t, s).Pace["shop.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
 		t.Fatalf("the view's site, left out of the worker's pace, wasn't counted lost at Done: %d", got)
+	}
+}
+
+// The record is every account's, and a session is handed only its own
+// hosts: account A's session goes to a host that isn't on B's grant, and
+// B's session starts without it, while a host they share is handed on.
+// planque still keeps A's host, so A's next session there waits.
+func TestASessionIsHandedOnlyItsOwnHostsPace(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	last := time.Now().Add(-2 * time.Second).UnixMilli()
+	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"clinic.example": last, "www.shop.example": last}, sent: browser.Pace{"clinic.example": last - 500}}
+	s := warmServer(w, &now)
+	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a", Sites: []string{"clinic.example", "shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.dropBrowserLease(ctx, a)
+	if rec := paceRecord(t, s); rec.Pace["clinic.example"] != last || rec.Pace["www.shop.example"] != last {
+		t.Fatalf("planque's record after A's session: %v", rec.Pace)
+	}
+
+	b, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.closes, w.sent = nil, nil
+	sess, err = s.startHosted(ctx, w, b, browser.Start{Grant: "g_b", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.started[1]; len(got) != 1 || got["www.shop.example"] != last {
+		t.Fatalf("B's session started with %v: want the shared host alone, never A's other one", got)
+	}
+	if _, err := s.closeHosted(ctx, sess, b, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.dropBrowserLease(ctx, b)
+	if got := paceRecord(t, s).Pace["clinic.example"]; got != last {
+		t.Fatalf("A's host left planque's record after B's session: %d", got)
+	}
+
+	// A start with no sites is handed nothing.
+	c, _, err := s.takeBrowserLease(ctx, "t_c", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := s.startPace(ctx, c, paceReach{}); p != nil {
+		t.Fatalf("a session with no sites was handed %v", p)
+	}
+}
+
+// Of a closing session's pace, planque keeps only the hosts the session
+// could reach (its sites and their subdomains, its page hosts) or was sent
+// to: a host the worker names that's neither, however many, never enters
+// the record that the next account's session starts from.
+func TestAWorkersHostsOutsideItsSessionAreNotKept(t *testing.T) {
+	now := time.Now()
+	ms := now.UnixMilli()
+	reach := paceReach{Sites: []string{"shop.example"}, PageHosts: []string{"cdn.example"}}
+	worker := browser.Pace{
+		"shop.example":        ms - 100,
+		"www.shop.example":    ms - 200,
+		"shop.example:8443":   ms - 250,
+		"cdn.example":         ms - 300,
+		"img.cdn.example":     ms - 350,
+		"badshop.example":     ms - 400,
+		"chosen.example":      ms + 60_000,
+		"sent-only.example":   ms - 500,
+		"shop.example.attack": ms - 600,
+	}
+	sent := browser.Pace{"sent-only.example": ms - 1000}
+	got, lost := checkedPace(nil, worker, sent, reach, now)
+	for _, host := range []string{"shop.example", "www.shop.example", "shop.example:8443", "cdn.example", "sent-only.example"} {
+		if got[host] != worker[host] {
+			t.Errorf("%s, within the session's reach or sent, wasn't kept: %v", host, got)
+		}
+	}
+	for _, host := range []string{"img.cdn.example", "badshop.example", "chosen.example", "shop.example.attack"} {
+		if _, ok := got[host]; ok {
+			t.Errorf("%s, outside the session's reach and never sent, was kept", host)
+		}
+	}
+	if len(lost) != 0 {
+		t.Errorf("lost: %v", lost)
 	}
 }

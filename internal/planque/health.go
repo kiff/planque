@@ -195,7 +195,7 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 			return healthRecord{Verdict: browser.HealthUnknown, CheckedAt: now}
 		}
 		sentAt := time.Now()
-		res, err := checker.Health(ctx, browser.HealthCheck{Grant: g.ID, State: state, Site: site, URL: page.URL, Shows: page.Shows, Pace: s.startPace(ctx, lease)})
+		res, err := checker.Health(ctx, browser.HealthCheck{Grant: g.ID, State: state, Site: site, URL: page.URL, Shows: page.Shows, Pace: s.startPace(ctx, lease, paceReach{Sites: []string{site}})})
 		if err == nil && lease.Global != nil {
 			// The check opened its one page: the pace it closed with is
 			// handed on, checked against that page's host.
