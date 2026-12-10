@@ -18,7 +18,7 @@ import (
 // refuses fails one of the two suites.
 const (
 	actsVectorPath   = "testdata/browser-acts.json"
-	actsVectorSHA256 = "8ea275a35af4357675f2b84aa919f00eb7f7e22c369e1d7dab1c162a2700d016"
+	actsVectorSHA256 = "614733c30b4381cebe7c3b1666cc4a99c02a5876f6d61286229c7b1a804c9c86"
 )
 
 // ActsVector is the vector as both browsers read it. Its marks run through
@@ -208,7 +208,7 @@ func TestAStepsFormIsKeptAsWritten(t *testing.T) {
 // SameForm is exact: lower-case method, the same action, both strings, and
 // no other key.
 func TestSameFormIsExact(t *testing.T) {
-	mark := FormMark{Method: "get", Action: "https://shop.example/search"}
+	mark := FormMark{Method: "get", Action: "https://shop.example/search", Enctype: "application/x-www-form-urlencoded"}
 	for said, want := range map[string]bool{
 		`{"method":"get","action":"https://shop.example/search"}`:     true,
 		`{"action":"https://shop.example/search","method":"get"}`:     true,
@@ -216,11 +216,16 @@ func TestSameFormIsExact(t *testing.T) {
 		`{"method":"get","action":"https://shop.example/search/"}`:    false,
 		`{"method":"get","action":"https://shop.example/search?q=1"}`: false,
 		`{"method":"get"}`: false,
-		`{"method":"get","action":"https://shop.example/search","target":"_self"}`: false,
-		`{"method":"get","action":null}`:                                           false,
-		`{"method":["get"],"action":"https://shop.example/search"}`:                false,
-		`"get https://shop.example/search"`:                                        false,
-		`null`:                                                                     false,
+		`{"method":"get","action":"https://shop.example/search","target":"_self"}`:                                               false,
+		`{"method":"get","action":"https://shop.example/search","enctype":"application/x-www-form-urlencoded"}`:                  true,
+		`{"method":"get","action":"https://shop.example/search","enctype":"text/plain"}`:                                         false,
+		`{"method":"get","action":"https://shop.example/search","enctype":""}`:                                                   false,
+		`{"method":"get","action":"https://shop.example/search","enctype":null}`:                                                 false,
+		`{"method":"get","action":"https://shop.example/search","enctype":"application/x-www-form-urlencoded","target":"_self"}`: false,
+		`{"method":"get","action":null}`:                            false,
+		`{"method":["get"],"action":"https://shop.example/search"}`: false,
+		`"get https://shop.example/search"`:                         false,
+		`null`:                                                      false,
 	} {
 		if got := SameForm(mark, json.RawMessage(said)); got != want {
 			t.Errorf("%s: %v, want %v", said, got, want)

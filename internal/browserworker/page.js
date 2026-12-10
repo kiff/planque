@@ -162,11 +162,12 @@
   // outside it that names it by form= included.
   const defaultButton = form => [...document.querySelectorAll('button, input[type=submit], input[type=image]')].find(x => x.form === form && formSubmits(x)) || null;
   const getterOf = (proto, key) => Object.getOwnPropertyDescriptor(proto, key).get;
-  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action')};
+  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action'), enctype: getterOf(HTMLFormElement.prototype, 'enctype')};
   const SUBMITTER_GETS = {
-    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction')},
-    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction')},
+    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction'), enctype: getterOf(HTMLButtonElement.prototype, 'formEnctype')},
+    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction'), enctype: getterOf(HTMLInputElement.prototype, 'formEnctype')},
   };
+  const URLENCODED = 'application/x-www-form-urlencoded';
   const FORM_UNHELD = ['hidden', 'submit', 'button', 'image', 'reset'];
   // A field the person can see and type in or choose from (the owner's
   // Chrome's shownField, line for line, case for case in the vector's
@@ -247,25 +248,20 @@
   };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
-    const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
-    const held = fields.some(x => {
-      const t = (x.getAttribute('type') || '').toLowerCase();
-      if (x.tagName === 'INPUT' && FORM_UNHELD.includes(t)) return false;
-      if (t === 'file') return true;
-      return secret(kindOf(x)) || personalField(x);
-    });
-    if (held) return null;
     const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
-    let method, action;
+    let method, action, enctype;
     try {
       method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
       action = own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form);
+      enctype = String(own && submitter.hasAttribute('formenctype') ? own.enctype.call(submitter) : FORM_GETS.enctype.call(form));
     } catch (e) {
       return null;
     }
     method = typeof method === 'string' ? method.toLowerCase() : '';
     if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
-    if (method === 'get' && !fields.some(shownField)) return null;
+    // A GET's entries always go as a urlencoded query, whatever the form
+    // says; a POST's and a dialog's as the submitter's, else the form's.
+    if (method === 'get') enctype = URLENCODED;
     let to;
     try {
       to = new URL(String(action));
@@ -274,7 +270,23 @@
     }
     to.search = '';
     to.hash = '';
-    return {method, action: to.href};
+    const mark = {method, action: to.href, enctype};
+    // Every https POST is marked, whatever it holds: KIFF never lowers one,
+    // and a reviewed order's POST is held to it.
+    if (method === 'post') return mark;
+    const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
+    const held = fields.some(x => {
+      const t = (x.getAttribute('type') || '').toLowerCase();
+      if (x.tagName === 'INPUT' && FORM_UNHELD.includes(t)) return false;
+      if (t === 'file') return true;
+      return secret(kindOf(x)) || personalField(x);
+    });
+    if (held) return null;
+    if (method === 'get' && !fields.some(shownField)) return null;
+    // A GET's query is sent in the page's own encoding: only UTF-8, and a
+    // form that asks for another charset takes no mark.
+    if (method === 'get' && (document.characterSet !== 'UTF-8' || form.hasAttribute('accept-charset'))) return null;
+    return mark;
   };
   const formMarks = new Map();
   // Run with formWant (session.go Do: a click whose step says what its form
@@ -285,7 +297,7 @@
   // the act then fails at its request (formhold.go). formWant is bound by the
   // worker around this script, never a name the page can set.
   if (formWant) {
-    const same = m => !!m && m.method === formWant.method && m.action === formWant.action;
+    const same = m => !!m && m.method === formWant.method && m.action === formWant.action && (!('enctype' in formWant) || m.enctype === formWant.enctype);
     const guard = e => {
       if (same(formMark(e.submitter || null, e.target))) return;
       e.preventDefault();

@@ -547,35 +547,40 @@
           "control": "Hledat",
           "form": {
             "method": "get",
-            "action": "https://shop.example/hledat"
+            "action": "https://shop.example/hledat",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "field": "Co hledáte",
           "form": {
             "method": "get",
-            "action": "https://shop.example/hledat"
+            "action": "https://shop.example/hledat",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Odeslat",
           "form": {
             "method": "post",
-            "action": "https://shop.example/vzkaz"
+            "action": "https://shop.example/vzkaz",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Uložit",
           "form": {
             "method": "post",
-            "action": "https://shop.example/ulozit"
+            "action": "https://shop.example/ulozit",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "field": "Barva",
           "form": {
             "method": "post",
-            "action": "https://shop.example/ulozit"
+            "action": "https://shop.example/ulozit",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
@@ -588,28 +593,32 @@
           "control": "検索する",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kensaku"
+            "action": "https://shop.example/kensaku",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "field": "キーワード",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kensaku"
+            "action": "https://shop.example/kensaku",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "確定",
           "form": {
             "method": "post",
-            "action": "https://shop.example/chumon"
+            "action": "https://shop.example/chumon",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "閉じる",
           "form": {
             "method": "dialog",
-            "action": "https://shop.example/"
+            "action": "https://shop.example/",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
@@ -622,14 +631,16 @@
           "control": "Pay now",
           "form": {
             "method": "get",
-            "action": "https://shop.example/search"
+            "action": "https://shop.example/search",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Search",
           "form": {
             "method": "post",
-            "action": "https://shop.example/pay"
+            "action": "https://shop.example/pay",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
@@ -642,20 +653,22 @@
           "control": "Go",
           "form": {
             "method": "post",
-            "action": "https://shop.example/save"
+            "action": "https://shop.example/save",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Look",
           "form": {
             "method": "get",
-            "action": "https://shop.example/find"
+            "action": "https://shop.example/find",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
     },
     {
-      "name": "forms no step may name: one holding a personal, password or file field, and one that sends to plain http",
+      "name": "forms no step may name: a GET holding a personal or password field, and one that sends to plain http; a POST holding a file field is marked, as every https POST is, and a step naming it gets form_post_hosted",
       "html": "<form action=\"/s\"><input type=\"email\" aria-label=\"Mail\"><button>One</button></form><form action=\"/s\"><input type=\"password\" aria-label=\"Word\"><button>Two</button></form><form action=\"/s\" method=\"post\"><input type=\"file\" aria-label=\"File\"><button>Three</button></form><form action=\"http://shop.example/s\"><input aria-label=\"Plain\"><button>Four</button></form>",
       "marks": [
         {
@@ -668,7 +681,11 @@
         },
         {
           "control": "Three",
-          "form": null
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/s",
+            "enctype": "application/x-www-form-urlencoded"
+          }
         },
         {
           "control": "Four",
@@ -768,7 +785,8 @@
           "control": "Bestellen",
           "form": {
             "method": "post",
-            "action": "https://shop.example/bestellen"
+            "action": "https://shop.example/bestellen",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
@@ -785,70 +803,80 @@
           "control": "Pokaż",
           "form": {
             "method": "get",
-            "action": "https://shop.example/rozmiar"
+            "action": "https://shop.example/rozmiar",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Szukaj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/szukaj"
+            "action": "https://shop.example/szukaj",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Dalej",
           "form": {
             "method": "get",
-            "action": "https://shop.example/uwagi"
+            "action": "https://shop.example/uwagi",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Filtruj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kod"
+            "action": "https://shop.example/kod",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "field": "Miasto",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kod"
+            "action": "https://shop.example/kod",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Na dole szukaj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/dol"
+            "action": "https://shop.example/dol",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "field": "Na dole",
           "form": {
             "method": "get",
-            "action": "https://shop.example/dol"
+            "action": "https://shop.example/dol",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "W liście szukaj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/lista"
+            "action": "https://shop.example/lista",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "W ramce szukaj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/ramka"
+            "action": "https://shop.example/ramka",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "W rzędzie szukaj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/rzad"
+            "action": "https://shop.example/rzad",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
@@ -869,14 +897,16 @@
           "control": "Procurar aqui",
           "form": {
             "method": "get",
-            "action": "https://shop.example/aqui"
+            "action": "https://shop.example/aqui",
+            "enctype": "application/x-www-form-urlencoded"
           }
         },
         {
           "control": "Procurar perto",
           "form": {
             "method": "get",
-            "action": "https://shop.example/perto"
+            "action": "https://shop.example/perto",
+            "enctype": "application/x-www-form-urlencoded"
           }
         }
       ]
@@ -894,7 +924,8 @@
         "kind": "text",
         "form": {
           "method": "get",
-          "action": "https://shop.example/search"
+          "action": "https://shop.example/search",
+          "enctype": "application/x-www-form-urlencoded"
         }
       },
       {
@@ -910,7 +941,8 @@
         "submits": true,
         "form": {
           "method": "get",
-          "action": "https://shop.example/search"
+          "action": "https://shop.example/search",
+          "enctype": "application/x-www-form-urlencoded"
         }
       },
       {
@@ -919,7 +951,8 @@
         "submits": true,
         "form": {
           "method": "post",
-          "action": "https://shop.example/save"
+          "action": "https://shop.example/save",
+          "enctype": "application/x-www-form-urlencoded"
         }
       },
       {
@@ -972,7 +1005,7 @@
       "answer": null
     },
     {
-      "name": "a POST said as a POST runs (KIFF keeps it irreversible)",
+      "name": "a POST said as a POST matches the read (the runner then refuses it, form_post_hosted)",
       "act": {
         "kind": "click",
         "ref": "c2",

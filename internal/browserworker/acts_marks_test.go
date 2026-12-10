@@ -221,7 +221,10 @@ func TestEachFormMarkThroughTheRead(t *testing.T) {
 	var own formsVector
 	if err := json.Unmarshal([]byte(`{"forms":[{"name":"a field's default button is outside its form and sends elsewhere",
 		"html":"<form id=\"z\" action=\"/find\"><input aria-label=\"Zoek\"></form><p><button form=\"z\" formaction=\"/elders\" formmethod=\"post\">Ga</button></p>",
-		"marks":[{"field":"Zoek","form":{"method":"post","action":"https://shop.example/elders"}},{"control":"Ga","form":{"method":"post","action":"https://shop.example/elders"}}]}]}`), &own); err != nil {
+		"marks":[{"field":"Zoek","form":{"method":"post","action":"https://shop.example/elders","enctype":"application/x-www-form-urlencoded"}},{"control":"Ga","form":{"method":"post","action":"https://shop.example/elders","enctype":"application/x-www-form-urlencoded"}}]},
+		{"name":"a GET form that asks for text/plain still sends a urlencoded query, and one asking for another charset takes no mark",
+		"html":"<form action=\"/zoek\" enctype=\"text/plain\"><input aria-label=\"Woord\"><button>Zoek</button></form><form action=\"/oud\" accept-charset=\"ISO-8859-1\"><input aria-label=\"Oud\"><button>Oud zoeken</button></form>",
+		"marks":[{"control":"Zoek","form":{"method":"get","action":"https://shop.example/zoek","enctype":"application/x-www-form-urlencoded"}},{"control":"Oud zoeken","form":null}]}]}`), &own); err != nil {
 		t.Fatal(err)
 	}
 	v.Forms = append(v.Forms, own.Forms...)

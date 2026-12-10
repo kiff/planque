@@ -94,18 +94,30 @@ type Field struct {
 // field the page names method or action never stands in for them. Method
 // is get, post or dialog (one that can't be read is post, the strictest);
 // Action is the https address with no query or fragment (a GET's fields
-// replace its query), masked as a read masks any address. A form holding a
+// replace its query), masked as a read masks any address. Every https
+// POST takes a mark, whatever it holds (KIFF never lowers one, and a
+// reviewed order's POST is held to it). A GET or dialog form holding a
 // password, card, code, personal or file field, a GET form showing no field
 // to type in or choose from (an enabled, editable, rendered text or search
 // field, textarea or select on the page: page.js shownField; KIFF lowers a
-// GET form's submit to a write only with its mark), or a form whose action
+// GET form's submit to a write only with its mark), a GET form on a page
+// that isn't UTF-8 or asking for another charset, or a form whose action
 // isn't https, takes no mark, so no step can name it. The page's structure
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 type FormMark struct {
 	Method string `json:"method"`
 	Action string `json:"action"`
+	// Enctype is how its entries go: always
+	// application/x-www-form-urlencoded for a GET (its query), and the
+	// submitter's formenctype, else the form's enctype, for a POST or a
+	// dialog: application/x-www-form-urlencoded, multipart/form-data or
+	// text/plain. A step's form may say it; when it does, it must match.
+	Enctype string `json:"enctype,omitempty"`
 }
+
+// FormEnctypes are the encodings a form sends its entries in.
+var FormEnctypes = []string{"application/x-www-form-urlencoded", "multipart/form-data", "text/plain"}
 
 // Control is a button or a submit, with a stable ref.
 type Control struct {
@@ -777,7 +789,10 @@ func maskForm(f *FormMark) *FormMark {
 	if !strings.HasPrefix(a, "https://") {
 		return nil
 	}
-	return &FormMark{Method: f.Method, Action: a}
+	if f.Enctype != "" && !slices.Contains(FormEnctypes, f.Enctype) || f.Method == "get" && f.Enctype != "" && f.Enctype != FormEnctypes[0] {
+		return nil
+	}
+	return &FormMark{Method: f.Method, Action: a, Enctype: f.Enctype}
 }
 
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
@@ -1251,36 +1266,37 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 		if len(said) > 300 {
 			said = said[:300] + "…"
 		}
-		return CodeFormMismatch, fmt.Sprintf("%s sends {\"method\":%q,\"action\":%q}, not %s", ref, mark.Method, mark.Action, said)
+		return CodeFormMismatch, fmt.Sprintf("%s sends {\"method\":%q,\"action\":%q,\"enctype\":%q}, not %s", ref, mark.Method, mark.Action, mark.Enctype, said)
 	}
 	return "", ""
 }
 
 // SameForm says said, a step's form as written, is exactly mark: an object
 // with method and action, each a string equal to the mark's (get in lower
-// case, the same action), and no other key.
+// case, the same action), its enctype equal to the mark's when it says one,
+// and no other key.
 func SameForm(mark FormMark, said json.RawMessage) bool {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(said, &m) != nil || len(m) != 2 {
-		return false
-	}
-	var method, action string
-	if json.Unmarshal(m["method"], &method) != nil || json.Unmarshal(m["action"], &action) != nil {
-		return false
-	}
-	return method == mark.Method && action == mark.Action
+	f, ok := SaidForm(said)
+	return ok && f.Method == mark.Method && f.Action == mark.Action && (f.Enctype == "" || f.Enctype == mark.Enctype)
 }
 
 // SaidForm is a step's form as a mark, when it is one: an object with a
-// string method and action and nothing else. The worker holds a submit to
-// it once Matches has found it to be the read's.
+// string method and action, a string enctype or none, and nothing else. The
+// worker holds a submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
 	var m map[string]json.RawMessage
-	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 {
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) < 2 || len(m) > 3 {
 		return FormMark{}, false
 	}
 	var f FormMark
 	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
+		return FormMark{}, false
+	}
+	if raw, ok := m["enctype"]; ok {
+		if json.Unmarshal(raw, &f.Enctype) != nil || f.Enctype == "" {
+			return FormMark{}, false
+		}
+	} else if len(m) == 3 {
 		return FormMark{}, false
 	}
 	return f, true
