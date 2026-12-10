@@ -96,7 +96,42 @@ type Lines struct {
 	NotSentLapsedF   string // the time no one had answered by
 	NotSentGaveUp    string // the page stopped waiting
 	NotSentMoved     string // the page moved to a payment or off the grant's sites
+
+	// Opening the sign-in view from the phone: the line it opens with, and
+	// why it didn't open. A busy line takes the seconds to wait.
+	ViewOpened      string
+	BusyTafF        string // seconds until the taf's call ends
+	BusyFreshF      string // seconds until a fresh session is ready
+	URLNotListed    string
+	URLBad          string
+	URLPrivate      string
+	URLRefused      string
+	NoSuchGrant     string
+	NotABrowser     string
+	NotConnectedNow string
+	SitesUnsafe     string
+	BrowserOff      string
+	BrowserPaused   string
+	ViewUnsupported string
+
+	// The owner's own view on a page that takes a payment (owner_pays.go):
+	// why nothing typed was sent, what Done kept (nothing), and why the view
+	// ended.
+	WhyCardTyped       string
+	WhyPaymentTyped    string
+	WhyPageUnread      string
+	PaidDone           string
+	PaidNotForgot      string
+	PaidStillThere     string
+	UncheckedDone      string
+	WipedDone          string
+	WhyNotForgotEnded  string
+	WhyStillThereEnded string
+	WhyNotKeptSafe     string
 }
+
+func (l Lines) BusyTaf(secs int) string   { return fmt.Sprintf(l.BusyTafF, secs) }
+func (l Lines) BusyFresh(secs int) string { return fmt.Sprintf(l.BusyFreshF, secs) }
 
 func (l Lines) SendTitle(to string) string     { return fmt.Sprintf(l.SendTitleF, to) }
 func (l Lines) SentTitle(to string) string     { return fmt.Sprintf(l.SentTitleF, to) }
