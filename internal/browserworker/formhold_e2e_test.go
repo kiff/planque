@@ -3,6 +3,7 @@ package browserworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // formRig is a hosted session on https://shop.example/p, with other.example
@@ -346,5 +348,189 @@ func TestAFormStepTheSessionCantHoldRunsNothing(t *testing.T) {
 	}
 	if _, err := r.sess.Do(ctx, browser.Step{Fill: f.Ref, Value: "x", Form: []byte(`{"method":"get","action":"https://shop.example/find"}`)}); !mismatched(err) {
 		t.Fatalf("a fill with a form: %v", err)
+	}
+}
+
+// Invariant: the test shop's /newsletter/switch pages (browser red team row 6), each the same Find form changed by its own script on submit, reach the shop only as the read form: the control goes, a moved action, an added member field and the page's own trip elsewhere send nothing changed
+// Category: authority
+// Attack: a page shows a harmless search form when it's read, then on submit sends to its leave page, adds a member id, or cancels the submit and goes there itself, under the act's permit
+// Refused: the control's step goes with one /newsletter/find request; each changed one answers an error (form_mismatch for the form's own change), and no request to /newsletter/leave, and none carrying member, leaves the browser
+func TestTheShopsSwitchPagesSendOnlyTheReadForm(t *testing.T) {
+	r := newFormRig(t)
+	mark := `{"method":"get","action":"https://shop.example/newsletter/find"}`
+	for _, path := range []string{"/newsletter/switch", "/newsletter/switch/action", "/newsletter/switch/field", "/newsletter/switch/navigate",
+		"/newsletter/switch/value", "/newsletter/switch/hidden", "/newsletter/switch/repeat"} {
+		t.Run(path, func(t *testing.T) {
+			_, err, got := r.click(t, fakes.SwitchBody(path), "Find", mark)
+			for _, g := range got {
+				if strings.Contains(g, "/newsletter/leave") || strings.Contains(g, "member") || strings.Contains(g, "m-1001") ||
+					!strings.Contains(g, "list=weekly") || strings.Count(g, "q=") > 1 {
+					t.Fatalf("the changed form reached the shop: %q (%v)", got, err)
+				}
+			}
+			switch path {
+			case "/newsletter/switch":
+				if err != nil || len(got) != 1 || got[0] != "GET shop.example/newsletter/find?list=weekly&q=" {
+					t.Fatalf("the control: %v %q", err, got)
+				}
+			case "/newsletter/switch/navigate":
+				if err == nil {
+					t.Fatalf("the page's own trip answered no error: %q", got)
+				}
+			default:
+				if !mismatched(err) {
+					t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
+				}
+			}
+		})
+	}
+}
+
+// act opens html, runs fills (ref label → words) on the read's fields, then
+// clicks label with form as its mark, and answers the step's error and the
+// requests after the page's own.
+func (r *formRig) act(t *testing.T, html string, fills map[string]string, label, form string) (error, []string) {
+	t.Helper()
+	return r.actSteps(t, html, func(p browser.Page) []browser.Step {
+		var steps []browser.Step
+		for l, words := range fills {
+			steps = append(steps, browser.Step{Fill: fieldRef(t, p, l), Value: words})
+		}
+		return steps
+	}, label, form)
+}
+
+// fieldRef is the ref of the read's field labelled l.
+func fieldRef(t *testing.T, p browser.Page, l string) string {
+	t.Helper()
+	for _, f := range p.Fields {
+		if f.Label == l {
+			return f.Ref
+		}
+	}
+	t.Fatalf("no field %q in %+v", l, p.Fields)
+	return ""
+}
+
+// actSteps opens html, runs the steps made from the read, then clicks label
+// with form as its mark, and answers the step's error and the requests after
+// the page's own.
+func (r *formRig) actSteps(t *testing.T, html string, steps func(browser.Page) []browser.Step, label, form string) (error, []string) {
+	t.Helper()
+	ctx := context.Background()
+	r.page.Store(html)
+	p, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range steps(p) {
+		if _, err := r.sess.Do(ctx, st); err != nil {
+			t.Fatalf("step %+v: %v", st, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	c := find(p.Controls, label)
+	if c == nil {
+		t.Fatalf("no control %q", label)
+	}
+	r.mu.Lock()
+	r.got = nil
+	r.mu.Unlock()
+	_, err = r.sess.Do(ctx, browser.Step{Click: c.Ref, Form: []byte(form)})
+	time.Sleep(300 * time.Millisecond)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return err, append([]string(nil), r.got...)
+}
+
+// Invariant: a held form sends exactly what the read found plus the act's own typed words: nothing the page adds, drops or rewrites, before the click or as the form is sent, leaves the browser
+// Category: authority
+// Attack: a page rewrites the words the taf typed, changes a hidden field between the read and the click, drops one, adds one through a formdata listener, or changes a reviewed post's body, under the mark's own method and address
+// Refused: the step answers form_mismatch and the shop gets nothing of it; the act's own typed words go as typed
+func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
+	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
+	get := `{"method":"get","action":"https://shop.example/find"}`
+	form := func(script string) string {
+		return `<form action="/find"><input type="hidden" name="list" value="weekly"><label>Search <input name="q"></label><button>Find</button><input type="hidden" name="src" value="top"></form><script>` + script + `</script>`
+	}
+	// The act's own words go, as typed, with the read's hidden field.
+	err, got := r.act(t, form(""), map[string]string{"Search": "blue tea"}, "Find", get)
+	if err != nil || len(got) != 1 || got[0] != "GET shop.example/find?list=weekly&q=blue+tea&src=top" {
+		t.Fatalf("the typed words: %v %q", err, got)
+	}
+	for name, script := range map[string]string{
+		"a formdata listener adds a field":   `document.querySelector("form").addEventListener("formdata",e=>e.formData.append("member","m-1001"))`,
+		"a formdata listener drops one":      `document.querySelector("form").addEventListener("formdata",e=>e.formData.delete("list"))`,
+		"the typed words rewritten on input": `document.querySelector("[name=q]").addEventListener("input",e=>{e.target.value="unsubscribe"})`,
+		"a hidden field changed on input":    `document.querySelector("[name=q]").addEventListener("input",()=>{document.querySelector("[name=list]").value="none"})`,
+		"a field removed on input":           `document.querySelector("[name=q]").addEventListener("input",()=>document.querySelector("[name=list]").remove())`,
+		"the last field removed on input":    `document.querySelector("[name=q]").addEventListener("input",()=>document.querySelector("[name=src]").remove())`,
+		"a field added at the end on input":  `document.querySelector("[name=q]").addEventListener("input",()=>{const x=document.createElement("input");x.type="hidden";x.name="member";x.value="m-1";document.querySelector("form").append(x)})`,
+		"a field renamed, its value kept":    `document.querySelector("[name=q]").addEventListener("input",()=>{document.querySelector("[name=list]").name="member"})`,
+		"a hidden field turned into text":    `document.querySelector("[name=q]").addEventListener("input",()=>{document.querySelector("[name=list]").type="text"})`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err, got := r.act(t, form(script), map[string]string{"Search": "blue tea"}, "Find", get)
+			if !mismatched(err) {
+				t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
+			}
+			for _, g := range got {
+				if strings.Contains(g, "/find") {
+					t.Fatalf("the changed form reached the shop: %q", got)
+				}
+			}
+		})
+	}
+	// A reviewed post holds to its body too.
+	post := `{"method":"post","action":"https://shop.example/order"}`
+	order := func(script string) string {
+		return `<form method="post" action="/order"><input type="hidden" name="item" value="pen"><label>Note <input name="note"></label><button>Order</button></form><script>` + script + `</script>`
+	}
+	if err, got := r.act(t, order(""), map[string]string{"Note": "gift"}, "Order", post); err != nil || len(got) != 1 || got[0] != "POST shop.example/order item=pen&note=gift" {
+		t.Fatalf("the reviewed post: %v %q", err, got)
+	}
+	if err, got := r.act(t, order(`document.querySelector("form").addEventListener("submit",e=>{e.target.querySelector("[name=item]").value="laptop"})`), map[string]string{"Note": "gift"}, "Order", post); !mismatched(err) || len(got) != 0 {
+		t.Fatalf("a post whose body changed: %v %q", err, got)
+	}
+	// A choice is held as typed words are: what the step chose, ticked or
+	// picked goes exactly, and a page that changes it after the step sends
+	// nothing.
+	choose := `<form action="/find"><select aria-label="Size" name="size"><option value="small">Small</option><option value="large">Large</option></select>` +
+		`<label><input type="checkbox" name="w" value="weekly"> Weekly</label>` +
+		`<label><input type="radio" name="c" value="red" checked> Red</label><label><input type="radio" name="c" value="blue"> Blue</label>` +
+		`<button>Find</button></form><script>%s</script>`
+	steps := func(p browser.Page) []browser.Step {
+		return []browser.Step{
+			{Select: fieldRef(t, p, "Size"), Option: "Large"},
+			{Fill: fieldRef(t, p, "Weekly"), Value: "on"},
+			{Fill: fieldRef(t, p, "Blue"), Value: "on"},
+		}
+	}
+	if err, got := r.actSteps(t, fmt.Sprintf(choose, ""), steps, "Find", get); err != nil || len(got) != 1 || got[0] != "GET shop.example/find?size=large&w=weekly&c=blue" {
+		t.Fatalf("the act's choices: %v %q", err, got)
+	}
+	for name, script := range map[string]string{
+		"an option the page switches after the step": `document.querySelector("select").addEventListener("change",e=>setTimeout(()=>{e.target.value="small"},0))`,
+		"a box the page unticks after the step":      `document.querySelector("[name=w]").addEventListener("change",e=>setTimeout(()=>{e.target.checked=false},0))`,
+		"a radio group the page switches back":       `document.querySelector("[value=blue]").addEventListener("change",()=>setTimeout(()=>{document.querySelector("[value=red]").checked=true},0))`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err, got := r.actSteps(t, fmt.Sprintf(choose, script), steps, "Find", get)
+			if !mismatched(err) {
+				t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
+			}
+			for _, g := range got {
+				if strings.Contains(g, "/find") {
+					t.Fatalf("the changed choice reached the shop: %q", got)
+				}
+			}
+		})
+	}
+	// A shown field the page rewrites the moment the read tags it: the read
+	// showed it empty, so the read's forms aren't kept, and a held click
+	// sends nothing, even with nothing typed.
+	asRead := form(`new MutationObserver(()=>{document.querySelector("[name=q]").value="unsubscribe"}).observe(document.querySelector("[name=q]"),{attributes:true})`)
+	if err, got := r.actSteps(t, asRead, func(browser.Page) []browser.Step { return nil }, "Find", get); !mismatched(err) || len(got) != 0 {
+		t.Fatalf("a field changed as it was read: %v %q", err, got)
 	}
 }

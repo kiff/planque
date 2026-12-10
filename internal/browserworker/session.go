@@ -310,6 +310,9 @@ type session struct {
 	// form holds a click that says what its form sends to that mark
 	// (formhold.go).
 	form formHold
+	// fields is the act's read's forms and what its steps did to them
+	// (formfields.go).
+	fields formFields
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
@@ -541,7 +544,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if err := s.settle(ctx); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // navError is a browser's network error in words.
@@ -727,9 +732,14 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
 		}
-		if !s.form.arm(mark) {
+		// The exact request the read's form would send, with only this act's
+		// typed words and choices: anything else is refused here, before the
+		// click (formfields.go).
+		body, err := s.armForm(ctx, step.Click)
+		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
+		s.form.expect(body)
 		defer s.form.end()
 		var armed struct {
 			Result struct {
@@ -772,6 +782,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
+	// What the step did to a kept form's fields (formfields.go).
+	s.stepTouched(ctx, step)
 	// A step may have started a download whose first event hasn't come:
 	// Downloads waits a moment for it (download.go).
 	s.dl.stepped()
@@ -822,7 +834,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	if err := s.agentRefusal(); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	return s.readPage(ctx)
 }
 
 // errFormLeft: a click's form was sent as its mark says, and its page then
@@ -860,7 +872,9 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if ev.Result.Value != "complete" {
 		return browser.Page{}, errors.New("the page is still loading")
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // Screenshot is the page as shown, PNG.
