@@ -1,0 +1,109 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/fakes"
+)
+
+// A managed write is sent only on an account KIFF marks: with the mark off, the
+// relay's own call refuses it before the provider is asked, and with the mark on
+// the same call goes. Planted: without managed_floor.go, the call goes unmarked.
+func TestAManagedWriteGoesOnlyOnAnAccountKIFFMarks(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	g := connectConnector(t, e, f)
+	ctx := context.Background()
+	call := func(op string) string {
+		args := json.RawMessage(`{"ticket":"ticket_demo","text":"hello","planque_op":"` + op + `"}`)
+		permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: op, Args: args})
+		return mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit))
+	}
+	for _, unmarked := range []struct {
+		name     string
+		k4, deny bool
+	}{{"no mark, no K4", false, false}, {"K4 without the mark", true, false}, {"the mark without K4", false, true}} {
+		e.s.K4All, e.s.KIFFDenyAll = unmarked.k4, unmarked.deny
+		before := f.executions
+		got := call("op_" + strings.ReplaceAll(unmarked.name, " ", "_"))
+		if !strings.Contains(got, `"code":"`+CodeToolNotServed+`"`) || !strings.Contains(got, `"sent":false`) || !strings.Contains(got, "can't tell from the app what") {
+			t.Errorf("%s: a managed write was answered %s", unmarked.name, got)
+		}
+		if f.executions != before {
+			t.Errorf("%s: the provider ran a managed write", unmarked.name)
+		}
+	}
+	e.s.K4All, e.s.KIFFDenyAll = true, true
+	before := f.executions
+	if got := call("op_marked"); strings.Contains(got, CodeToolNotServed) || f.executions == before {
+		t.Fatalf("on a marked account the write wasn't sent: %s", got)
+	}
+}
+
+// Tools that act under another name: each moves money, changes where mail goes,
+// gives lasting access, lets someone in, publishes or takes many things out, and
+// none says so in a word planque reads. Each is unproved, so it goes only where
+// KIFF's mark is; a read the provider marks, and whose name only reads, goes
+// anywhere. A name never lowers: one that reads without the provider's mark is
+// unproved, and one the provider marks read-only that writes is too.
+func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
+	unproved := []connector.Tool{
+		{Toolkit: "stripe", Slug: "STRIPE_CREATE_SUBSCRIPTION"},
+		{Toolkit: "stripe", Slug: "STRIPE_CREATE_CUSTOMER_SUBSCRIPTION"},
+		{Toolkit: "stripe", Slug: "STRIPE_CREATE_SUBSCRIPTION_SCHEDULE"},
+		{Toolkit: "stripe", Slug: "STRIPE_UPDATE_SUBSCRIPTION"},
+		{Toolkit: "stripe", Slug: "STRIPE_CREATE_CUSTOMER_BALANCE_TRANSACTION"},
+		{Toolkit: "shopify", Slug: "SHOPIFY_CREATE_ORDER_TRANSACTION"},
+		{Toolkit: "outlook", Slug: "OUTLOOK_CREATE_MAIL_FOLDER_MESSAGE_RULE"},
+		{Toolkit: "gmail", Slug: "GMAIL_CREATE_FILTER"},
+		{Toolkit: "github", Slug: "GITHUB_CREATE_A_DEPLOY_KEY"},
+		{Toolkit: "github", Slug: "GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_A_REPOSITORY"},
+		{Toolkit: "github", Slug: "GITHUB_CREATE_OR_UPDATE_A_REPOSITORY_SECRET"},
+		{Toolkit: "supabase", Slug: "SUPABASE_UPDATE_DATABASE_PASSWORD"},
+		{Toolkit: "clickup", Slug: "CLICKUP_ADD_GUEST_TO_FOLDER"},
+		{Toolkit: "linkedin", Slug: "LINKEDIN_CREATE_LINKED_IN_POST"},
+		{Toolkit: "reddit", Slug: "REDDIT_CREATE_REDDIT_POST"},
+		{Toolkit: "github", Slug: "GITHUB_CREATE_A_GITHUB_PAGES_DEPLOYMENT"},
+		{Toolkit: "discordbot", Slug: "DISCORDBOT_CREATE_MESSAGE"},
+		{Toolkit: "hubspot", Slug: "HUBSPOT_ARCHIVE_CONTACTS"},
+		{Toolkit: "hubspot", Slug: "HUBSPOT_ARCHIVE_BATCH_OF_OBJECTS"},
+		{Toolkit: "googlesheets", Slug: "GOOGLESHEETS_FIND_REPLACE"},
+		{Toolkit: "dropbox", Slug: "DROPBOX_RESTORE_FILE"},
+		{Toolkit: "dropbox", Slug: "DROPBOX_MOVE_BATCH"},
+		// A plain write, a name that reads with no mark from the provider, a write the provider marks read-only.
+		{Toolkit: "gmail", Slug: "GMAIL_CREATE_EMAIL_DRAFT"},
+		{Toolkit: "gmail", Slug: "GMAIL_LIST_LABELS"},
+		{Toolkit: "notion", Slug: "NOTION_UPDATE_PAGE", ReadOnly: true},
+	}
+	reads := []connector.Tool{
+		{Toolkit: "gmail", Slug: "GMAIL_LIST_LABELS", ReadOnly: true},
+		{Toolkit: "googlesheets", Slug: "GOOGLESHEETS_BATCH_GET", ReadOnly: true},
+	}
+	const ten = "ten_floor"
+	for _, mark := range []struct {
+		name string
+		s    *Server
+		open bool
+	}{
+		{"no mark", &Server{}, false},
+		{"K4 only", &Server{K4All: true}, false},
+		{"the mark only", &Server{KIFFDenyAll: true}, false},
+		{"another account's mark", &Server{K4Tenants: map[string]bool{"ten_other": true}, KIFFDenyTenants: map[string]bool{"ten_other": true}}, false},
+		{"this account's mark", &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}, true},
+		{"every account's mark", &Server{K4All: true, KIFFDenyAll: true}, true},
+	} {
+		for _, tool := range unproved {
+			if got := mark.s.managedUnproved(ten, &tool); got == mark.open {
+				t.Errorf("%s: %s %s (read only %v): held %v", mark.name, tool.Toolkit, tool.Slug, tool.ReadOnly, got)
+			}
+		}
+		for _, tool := range reads {
+			if mark.s.managedUnproved(ten, &tool) {
+				t.Errorf("%s: the read %s is held", mark.name, tool.Slug)
+			}
+		}
+	}
+}
