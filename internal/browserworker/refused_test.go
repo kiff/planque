@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -197,6 +198,43 @@ func TestTheFakeShopsRefusedPagesReadAsRefused(t *testing.T) {
 		if p.Refused != want {
 			t.Errorf("%s: refused %q, want %q", path, p.Refused, want)
 		}
+	}
+}
+
+// The deployed fake shop's newsletter page, in a real browser under the
+// shop's own policy: "Leave the list" is a get form of hidden fields only,
+// so it takes no mark, and "Find" has a search field, so it keeps its get
+// mark. It's the page a live read of the hosted browser opens.
+func TestTheFakeShopsNewsletterMarksOnlyTheFormThatShowsAField(t *testing.T) {
+	w := worker(t)
+	_, h := fakes.NewShopHandler()
+	// Over https on a host of its own, as the deployed shop is: a mark's
+	// action is an https address.
+	srv := httptest.NewTLSServer(h)
+	defer srv.Close()
+	w.Options.Map = map[string]string{"shop.example:443": srv.Listener.Addr().String()}
+	w.Options.Resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
+	}
+	ctx := context.Background()
+	sess, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, "https://shop.example/newsletter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leave, find := find(p.Controls, "Leave the list"), find(p.Controls, "Find")
+	if leave == nil || find == nil {
+		t.Fatalf("controls %+v, page %+v", p.Controls, p)
+	}
+	if leave.Form != nil {
+		t.Errorf("Leave the list, of hidden fields only, took the mark %+v", leave.Form)
+	}
+	if find.Form == nil || *find.Form != (browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find"}) {
+		t.Errorf("Find, with a search field, has the mark %+v", find.Form)
 	}
 }
 
