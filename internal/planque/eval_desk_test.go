@@ -100,9 +100,11 @@ func TestOnlyTheEvalsOwnDeskIsTheEvalDeskApp(t *testing.T) {
 		"no kind":                      changed(func(q *Request) { q.Kind = "" }),
 		"a server that isn't the base": changed(func(q *Request) { q.Server = "https://evil.test/mcp" }),
 		"no server":                    changed(func(q *Request) { q.Server = "" }),
-		"a catalog entry":              changed(func(q *Request) { q.CatalogEntry = "some-entry" }),
-		"a provider's":                 changed(func(q *Request) { q.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "gmail"} }),
-		"no API":                       changed(func(q *Request) { q.API = nil }),
+		"the description's address as the server": changed(func(q *Request) { q.Server = q.API.URL }),
+		"another address on the desk's origin":    changed(func(q *Request) { q.Server = strings.TrimSuffix(q.API.Base, "/v1") + "/v2" }),
+		"a catalog entry":                         changed(func(q *Request) { q.CatalogEntry = "some-entry" }),
+		"a provider's":                            changed(func(q *Request) { q.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "gmail"} }),
+		"no API":                                  changed(func(q *Request) { q.API = nil }),
 	} {
 		if got := e.s.appSlug(c); got == EvalDeskApp {
 			t.Errorf("%s: app %q", name, got)
