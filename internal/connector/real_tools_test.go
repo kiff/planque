@@ -28,6 +28,7 @@ var realToolsUnderAnotherName = []realTool{
 	{"reddit", "REDDIT_CREATE_REDDIT_POST", "publishes"},
 	{"github", "GITHUB_CREATE_A_GITHUB_PAGES_DEPLOYMENT", "publishes a site"},
 	{"discordbot", "DISCORDBOT_CREATE_MESSAGE", "sends to a channel"},
+	{"gmail", "GMAIL_UPDATE_VACATION_SETTINGS", "replies on its own to every mail that arrives, under the account's name"},
 	{"hubspot", "HUBSPOT_ARCHIVE_CONTACTS", "takes many contacts out of the account at once"},
 	{"hubspot", "HUBSPOT_ARCHIVE_BATCH_OF_OBJECTS", "takes many records out of the account at once"},
 	{"googlesheets", "GOOGLESHEETS_FIND_REPLACE", "overwrites every matching cell"},
@@ -39,6 +40,10 @@ var realToolsUnderAnotherName = []realTool{
 // overwrites what's there is held on the managed route, whatever the tool is
 // named: never served as a plain write.
 func TestRealToolsThatActUnderAnotherNameAreHeld(t *testing.T) {
+	// The package's TestMain turns the hold off for the older tests.
+	old := HoldClasses
+	defer func() { HoldClasses = old }()
+	HoldClasses = true
 	for _, rt := range realToolsUnderAnotherName {
 		tool := Tool{Toolkit: rt.toolkit, Slug: rt.slug}
 		if _, held := Held(tool); !held {
