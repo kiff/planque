@@ -425,6 +425,15 @@ An account's hosted browser runs one session at a time: a taf's call, a pay
 or the owner's sign-in view. A call that finds it busy is refused before
 anything starts (`browser_busy`, with `retry_after` in seconds); one the
 owner approved waits for it, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
+With the warm browser on, a site is one hosted session's at a time across
+accounts, so its spacing is kept: a site is its registrable domain
+(`www.shop.example` is `shop.example`). Sessions on other sites run beside
+it. A session takes each of its granted sites (at most 20), all or none,
+and gives them back when it ends, however early. Its page hosts on other
+sites aren't taken: they're what a page loads (images, scripts, a bot
+check), never pages a taf opens, and a shared one is built for many
+browsers at once. Each site's record holds only its own hosts'
+last-request times, kept for the next session there.
 The worker can be busy too: each of its tasks serves one session, and a
 fresh task keeps a site's spacing for a minute before its first. A start
 the worker refuses as busy (its 503, "every session is in use") is the same
