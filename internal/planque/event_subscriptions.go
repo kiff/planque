@@ -810,7 +810,8 @@ const listChannelsSlug, listChannelsVersion = "SLACKBOT_LIST_ALL_CHANNELS", "202
 const maxChannels = 200
 
 // listChannels is the channels a door may be set on, for the owner choosing
-// one on the device: ids, names and whether each is private, no content. It
+// one on the device: ids, names, whether each is private and, when Slack
+// says, whether the connection's app is in it; no content. It
 // reads through the connection's own pinned list action, which must stay
 // read-only, and pages up to 200 channels.
 func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, sr signedRequest) {
@@ -853,6 +854,10 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, sr signedR
 		ID      string `json:"id"`
 		Name    string `json:"name"`
 		Private bool   `json:"private"`
+		// Member is Slack's is_member for the app's own token: false means
+		// the app must be invited before a door there hears anything. Left
+		// out when Slack didn't say.
+		Member *bool `json:"member,omitempty"`
 	}
 	channels := []channel{}
 	cursor := ""
@@ -876,6 +881,7 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, sr signedR
 				ID        string `json:"id"`
 				Name      string `json:"name"`
 				IsPrivate bool   `json:"is_private"`
+				IsMember  *bool  `json:"is_member"`
 			} `json:"channels"`
 			Meta struct {
 				Next string `json:"next_cursor"`
@@ -887,7 +893,7 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, sr signedR
 		}
 		for _, c := range page.Channels {
 			if conversationID.MatchString(c.ID) && len(channels) < maxChannels {
-				channels = append(channels, channel{ID: c.ID, Name: c.Name, Private: c.IsPrivate})
+				channels = append(channels, channel{ID: c.ID, Name: c.Name, Private: c.IsPrivate, Member: c.IsMember})
 			}
 		}
 		if page.Meta.Next == "" || page.Meta.Next == cursor || len(page.Channels) == 0 {

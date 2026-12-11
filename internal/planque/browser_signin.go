@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // The live sign-in view (kiff/planque#86, step 4): the owner signs in to
@@ -48,16 +48,22 @@ const (
 
 // urlRefusedWords is the line a person reads for a start URL browser.Allowed
 // refused, by its code: each says what was wrong with that page.
-func urlRefusedWords(code string) string {
+func urlRefusedWords(l words.Lines, code string) string {
 	switch code {
 	case browser.CodeSiteNotListed:
-		return "That page isn't on this connection's sites, so no sign-in was opened there."
+		return l.URLNotListed
 	case browser.CodeBadURL:
-		return "That address can't be opened: it must be a secure (https) page on one of this connection's sites."
+		return l.URLBad
 	case browser.CodeAddressPrivate:
-		return "The browser opens sites by their name, never an address or a local name, so no sign-in was opened there."
+		return l.URLPrivate
 	}
-	return "That page can't be opened for a sign-in, so none was opened."
+	return l.URLRefused
+}
+
+// viewLines is the words of r's view, in its grant's language.
+func viewLines(r *http.Request, g *Grant) words.Lines {
+	_, l := speech(r, g)
+	return l
 }
 
 // signInRefused answers the view's start with a refusal the person reads.
@@ -176,43 +182,38 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
 	if errors.Is(err, errNotFound) {
-		signInRefused(w, http.StatusNotFound, CodeNoSuchGrant, "no such grant",
-			"This connection isn't on your account any more. Open the taf's Setup again.")
+		_, l := speech(r, nil)
+		signInRefused(w, http.StatusNotFound, CodeNoSuchGrant, "no such grant", l.NoSuchGrant)
 		return
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	_, l := speech(r, g)
 	if g.Request.Kind != KindBrowser {
-		signInRefused(w, http.StatusConflict, CodeNotABrowser, "this connection has no browser to sign in with",
-			"This connection doesn't use a browser, so there's no site to sign in to here.")
+		signInRefused(w, http.StatusConflict, CodeNotABrowser, "this connection has no browser to sign in with", l.NotABrowser)
 		return
 	}
 	if g.Status != StatusConnected {
-		signInRefused(w, http.StatusConflict, CodeNotConnected, "this connection is "+g.Status+"; it takes no sign-in now",
-			"This connection isn't connected right now, so it can't open a sign-in. Connect it again first.")
+		signInRefused(w, http.StatusConflict, CodeNotConnected, "this connection is "+g.Status+"; it takes no sign-in now", l.NotConnectedNow)
 		return
 	}
 	if why := grantSitesRefusal(g); why != "" {
-		signInRefused(w, http.StatusConflict, CodeSitesUnsafe, why,
-			"This connection's sites can't be used safely, so no sign-in was opened. Ask Coach to set them again.")
+		signInRefused(w, http.StatusConflict, CodeSitesUnsafe, why, l.SitesUnsafe)
 		return
 	}
 	if s.Browser != nil && !s.browserOnFor(g.Tenant) {
-		signInRefused(w, http.StatusConflict, CodeBrowserOff, "planque's hosted browser isn't offered to this account",
-			"Websites aren't available on your account, so no sign-in was opened.")
+		signInRefused(w, http.StatusConflict, CodeBrowserOff, "planque's hosted browser isn't offered to this account", l.BrowserOff)
 		return
 	}
 	if s.hostedPaused(r.Context(), g.Tenant) {
-		signInRefused(w, http.StatusServiceUnavailable, CodeBrowserPaused, "planque's hosted browser is paused for now: no view was opened",
-			"Websites are paused for now, so no sign-in was opened. Try again later.")
+		signInRefused(w, http.StatusServiceUnavailable, CodeBrowserPaused, "planque's hosted browser is paused for now: no view was opened", l.BrowserPaused)
 		return
 	}
 	resumer, ok := s.Browser.(browser.Resumer)
 	if s.Browser == nil || !ok {
-		signInRefused(w, http.StatusServiceUnavailable, CodeViewUnsupported, "this installation's browser can't hold a sign-in view",
-			"This installation can't show a live sign-in view, so none was opened.")
+		signInRefused(w, http.StatusServiceUnavailable, CodeViewUnsupported, "this installation's browser can't hold a sign-in view", l.ViewUnsupported)
 		return
 	}
 	open, err := s.openSignIn(r.Context(), g)
@@ -238,7 +239,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	if start != "" {
 		if code, why := browser.Allowed(start, sites); code != "" {
-			signInRefused(w, http.StatusBadRequest, code, "url: "+why, urlRefusedWords(code))
+			signInRefused(w, http.StatusBadRequest, code, "url: "+why, urlRefusedWords(l, code))
 			return
 		}
 	}
@@ -252,14 +253,27 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	lease, left, err := s.takeBrowserLease(r.Context(), g.Tenant, s.now().Add(signInViewTTL))
 	if errors.Is(err, errBrowserBusy) {
 		secs := max(int(left.Round(time.Second)/time.Second), 1)
-		busy := fmt.Sprintf("A taf is using this connection's browser right now. Try again in about %d seconds.", secs)
-		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": busy, "retry_after": secs})
+		busy := words.For("en").BusyTaf(secs)
+		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyTaf(secs), "retry_after": secs})
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	sess, err := s.startHosted(r.Context(), resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
+	if errors.Is(err, browser.ErrWorkerBusy) {
+		// Between sessions (each worker task serves one): a wait, said as
+		// the busy lease above is, never as the browser being down.
+		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
+		secs := max(int(workerBusyWait/time.Second), 1)
+		if se := (*browser.SettlingError)(nil); errors.As(err, &se) {
+			secs = max(se.RetryAfter, 1)
+		}
+		busy := words.For("en").BusyFresh(secs)
+		s.log().WarnContext(r.Context(), "browser busy", slog.String("grant", g.ID), slog.String("tool", "sign_in_view"), slog.Int("retry_after", secs))
+		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyFresh(secs), "retry_after": secs})
+		return
+	}
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		s.log().WarnContext(r.Context(), "sign-in view not started", slog.String("grant", g.ID), logerr.Err(err))
@@ -294,8 +308,9 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	g.event(now, "a sign-in view was opened "+sr.approval.Who())
 	keepLang(r, g)
 	_ = s.saveGrant(r.Context(), g)
+	_, l = speech(r, g)
 	writeJSON(w, http.StatusOK, map[string]any{"view": s.BaseURL + "/browser/view/" + token, "expires": rec.Expires.UTC().Format(time.RFC3339),
-		"words": "Sign in to the site yourself in the view. Nothing you type is seen by the taf. Tap Done when you're signed in."})
+		"words": l.ViewOpened})
 }
 
 // viewOf is the open view a token names: its grant and session. why is
@@ -397,7 +412,7 @@ func (s *Server) browserViewFrame(w http.ResponseWriter, r *http.Request) {
 	if rec.Hand == "" && !rec.Paid {
 		if page, ok := livePage(r.Context(), sess); ok && browser.Payment(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
-				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), g))
+				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), viewLines(r, g), g))
 				return
 			}
 		}
@@ -454,7 +469,7 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 	// A card number in a URL is typed into the browser and sent to the site
 	// as surely as typed text is.
 	if in.Kind == "go" && cardInURL(in.URL) {
-		writeErr(w, http.StatusConflict, whyCardTyped)
+		writeErr(w, http.StatusConflict, viewLines(r, g).WhyCardTyped)
 		return
 	}
 	if in.Kind == "type" || rec.Hand == "" {
@@ -462,17 +477,17 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 		// The owner's own view sends nothing to a page it can't read: a tap
 		// there could place an order unseen, and the view not forget it.
 		if rec.Hand == "" && !read {
-			writeErr(w, http.StatusConflict, whyPageUnread)
+			writeErr(w, http.StatusConflict, viewLines(r, g).WhyPageUnread)
 			return
 		}
 		if rec.Hand == "" && browser.Payment(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
-				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), g))
+				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), viewLines(r, g), g))
 				return
 			}
 		}
 		if in.Kind == "type" {
-			if why := typedRefusal(page, read, in.Text); why != "" {
+			if why := typedRefusal(viewLines(r, g), page, read, in.Text); why != "" {
 				writeErr(w, http.StatusConflict, why)
 				return
 			}
@@ -539,31 +554,31 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	_, _, _ = s.KV.Delete(r.Context(), tenantPK(g.Tenant), skBrowserSignIn(g.ID))
 	_, _, _ = s.KV.Delete(r.Context(), pkSignInToken(rec.TokenSHA256), "-")
 	s.dropBrowserLease(context.WithoutCancel(r.Context()), rec.Lease)
+	_, l := speech(r, g)
 	if rec.Hand == "" && paid {
-		words, said := paidDoneWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out"
+		line, said := l.PaidDone, "the owner's view at "+site+" was closed after a page that takes a payment; nothing the site kept was sealed, so the connection's next session starts signed out"
 		// The payment page already deleted them and recorded it (rec.Paid is
 		// written only after ownerViewPays' delete succeeded): once is enough.
 		// A payment seen only now, at Done, deletes them here.
 		if !rec.Paid {
 			if forgot, held := s.forgetSignIns(r.Context(), g, site); !forgot {
-				words, said = paidStillThereWords, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
+				line, said = l.PaidStillThere, "the owner's view at "+site+" was closed after a page that takes a payment; nothing from it was sealed, but the connection's saved sign-in couldn't be deleted"
 				if held {
-					words, said = paidNotForgotWords, said+"; its next session deletes it first, or doesn't start"
+					line, said = l.PaidNotForgot, said+"; its next session deletes it first, or doesn't start"
 				}
 			}
 		}
 		g.event(s.now(), said)
 		_ = s.saveGrant(r.Context(), g)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": words})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": line})
 		return
 	}
 	if rec.Hand == "" && unchecked {
 		g.event(s.now(), "the owner's view was closed on a page planque couldn't check; nothing from it was sealed")
 		_ = s.saveGrant(r.Context(), g)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": uncheckedDoneWords})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": l.UncheckedDone})
 		return
 	}
-	_, l := speech(r, g)
 	if err != nil {
 		s.log().WarnContext(r.Context(), "a sign-in view's browser didn't hand its sign-in back", slog.String("grant", g.ID), logerr.Err(err))
 		writeErr(w, http.StatusBadGateway, l.NotHandedBack)
@@ -582,7 +597,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 		// nothing of it is sealed for a grant that no longer holds any.
 		g.event(s.now(), "the owner's view was closed after the connection's sign-ins were deleted; nothing from it was sealed")
 		_ = s.saveGrant(r.Context(), g)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": wipedDoneWords})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": l.WipedDone})
 		return
 	} else if err != nil {
 		s.log().WarnContext(r.Context(), "the owner's view's sign-in not kept", slog.String("grant", g.ID), logerr.Err(err))

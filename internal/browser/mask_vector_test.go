@@ -104,18 +104,27 @@ func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 		"4\u0301\ufe0f\u20dd",       // combining marks (Mn, Me)
 		"4\u200b\u200b\u200b\u200b", // four in a row: no run spans them
 	} {
+		// The best of a few timings, measured again up to maskLinearRounds
+		// times while the ratio is over the bound: a busy machine (another
+		// package's Chromium in the same go test) slows one round, while a
+		// pass that isn't linear is over the bound every round.
 		var took [2]time.Duration
-		for i, n := range []int{100_000, 1_000_000} {
-			long := strings.Repeat(unit, n/len([]rune(unit)))
-			for try := 0; try < []int{3, 2}[i]; try++ {
-				start := time.Now()
-				MaskText(long)
-				if d := time.Since(start); try == 0 || d < took[i] {
-					took[i] = d
+		var ratio float64
+		for round := 0; round < maskLinearRounds; round++ {
+			for i, n := range []int{100_000, 1_000_000} {
+				long := strings.Repeat(unit, n/len([]rune(unit)))
+				for try := 0; try < []int{3, 2}[i]; try++ {
+					start := time.Now()
+					MaskText(long)
+					if d := time.Since(start); try == 0 || d < took[i] {
+						took[i] = d
+					}
 				}
 			}
+			if ratio = float64(took[1]) / float64(took[0]); ratio <= maskLinearRatio {
+				break
+			}
 		}
-		ratio := float64(took[1]) / float64(took[0])
 		switch {
 		case ratio > maskLinearRatio:
 			t.Errorf("%q repeated: 100k characters %v, 1M %v: ×%.1f, more than ×%v", unit, took[0], took[1], ratio, maskLinearRatio)
@@ -130,6 +139,10 @@ func TestMaskTextIsLinearOnLongRuns(t *testing.T) {
 // maskLinearRatio is the most a million characters may take against a
 // hundred thousand: ten for one pass, with room for the machine's noise.
 const maskLinearRatio = 15
+
+// maskLinearRounds is how many times a unit over the bound is measured again
+// before it fails.
+const maskLinearRounds = 3
 
 // Every decimal digit and separator Go's own Unicode tables know is in
 // MaskText's, so a Go release that knows more fails here first, rather than

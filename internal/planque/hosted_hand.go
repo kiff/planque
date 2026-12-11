@@ -63,7 +63,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-		return OpNotSent, s.browserDown(ctx, g, browseHand, "the browser couldn't be started", err)
+		return OpNotSent, s.startRefused(ctx, g, browseHand, err)
 	}
 	kept := false
 	defer func() {
@@ -96,7 +96,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	}
 	id := "hh_" + rand.Text()
 	now := s.now()
-	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Words: a.Words, Ref: a.Ref, Opened: now}); err != nil {
+	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Words: a.Words, Ref: a.Ref, Opened: now, Hand: id, AgentRun: p.Run}); err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
 	rec := signInRecord{Session: sess.ID(), Site: browser.Site(page.URL), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), SiteAt: siteAt.UTC(), Lease: lease,

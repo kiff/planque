@@ -53,6 +53,19 @@ type workerError struct {
 
 func (e *workerError) Error() string { return e.msg }
 
+// Is makes a worker's busy answer (503, its ErrWorkerBusy words) the
+// ErrWorkerBusy it is: errors.Is(err, ErrWorkerBusy).
+func (e *workerError) Is(target error) bool {
+	return target == ErrWorkerBusy && e.status == http.StatusServiceUnavailable && e.msg == ErrWorkerBusy.Error()
+}
+
+// ErrWorkerBusy is the worker refusing a session's start because it already
+// runs its most: a task that served its one session and is ending, a fresh
+// task still keeping a site's spacing (its first minute), or a task being
+// stopped. It's a wait for the next task, never the browser being down; the
+// worker answers it as 503 with these words (browserworker.ErrBusy is this).
+var ErrWorkerBusy = errors.New("the browser worker is busy: every session is in use")
+
 // unavailable says the task didn't take the request: it's busy with its one
 // session, it couldn't start one, or it's a fresh one still keeping a site's
 // spacing (SettlingError). Another task may.
@@ -74,6 +87,11 @@ var ErrUnreachable = errors.New("the browser worker couldn't be reached")
 type SettlingError struct {
 	RetryAfter int
 }
+
+// Is makes a settling task a busy one too (errors.Is(err, ErrWorkerBusy)):
+// both are a wait for a task, never the browser being down. A caller that
+// can say how long checks for SettlingError first.
+func (e *SettlingError) Is(target error) bool { return target == ErrWorkerBusy }
 
 func (e *SettlingError) Error() string {
 	return fmt.Sprintf("the browser worker is getting ready: a fresh worker keeps a site's spacing first (%d s left)", e.RetryAfter)

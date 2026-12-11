@@ -21,6 +21,12 @@ import (
 // (GET …/grants/{grant}/chrome/run) while the run is paused, so it sends the
 // step again on Resume rather than giving up. Nothing about the state goes
 // through KIFF's gateway: the person's Record keeps the steps alone.
+//
+// A run whose taf asked the person a question in its chat (kiff/agents'
+// ask_owner) and waits for the answer is waiting: the extension keeps its tab
+// and says so, and planque keeps the run for that same kiff/agents run's next
+// call, after the answer, for as long as the question waits. The extension
+// ends it once the turn is over (stopped).
 
 // labelRunState is what a Chrome signs a run's state under.
 const labelRunState = "tafs-chrome/run_state/v1"
@@ -30,6 +36,8 @@ const (
 	runWorking = "working"
 	runPaused  = "paused"
 	runStopped = "stopped"
+	// runWaiting: the run's taf waits for the person's answer to its question.
+	runWaiting = "waiting"
 	// runEnded is the read's answer for a grant with no run: never sent by a Chrome.
 	runEnded = "ended"
 	// runUnreported is the read's answer for a run whose Chrome never said its
@@ -44,11 +52,17 @@ const (
 // the other still counts on.
 const chromeRunPausedFor = 15 * time.Minute
 
+// chromeRunWaitingFor is how long a waiting run stays the grant's run with no
+// call: a question's wait in kiff/agents (run.ReplyWait, 24 hours, after which
+// that run stops), and the paused run's margin.
+const chromeRunWaitingFor = 24*time.Hour + chromeRunPausedFor
+
 // runStateAhead is how far ahead of planque's clock a state's time may be.
 const runStateAhead = 2 * time.Minute
 
-// runStateKeptFor is how long a run's state item lives at all.
-const runStateKeptFor = 6 * time.Hour
+// runStateKeptFor is how long a run's state item lives at all: a run's own
+// working time, and then the longest a run is kept waiting.
+const runStateKeptFor = 6*time.Hour + chromeRunWaitingFor
 
 func skChromeRunState(chrome, run string) string { return "CHROMERUNSTATE#" + chrome + "#" + run }
 
@@ -77,14 +91,28 @@ func (s *Server) noteRun(ctx context.Context, c *chromeSession) {
 	}
 }
 
-// runPaused says whether the run's Chrome last said it is paused, within
-// chromeRunPausedFor of planque receiving that.
-func (s *Server) runPaused(ctx context.Context, tenant, chrome, run string, now time.Time) bool {
+// runHeld says whether the run stays the grant's past its idle time, by what
+// its Chrome last said, as planque received it:
+//   - paused, within chromeRunPausedFor;
+//   - waiting, within chromeRunWaitingFor, and only for a kiff/agents run
+//     (agentRun): a call whose permit named none can't be the answered
+//     question's;
+//   - working, within chromeRunIdle: the person just resumed it, or answered,
+//     and the step sent again follows. Its last call may be far older.
+func (s *Server) runHeld(ctx context.Context, tenant, chrome, run, agentRun string, now time.Time) bool {
 	var st chromeRunState
 	if _, err := getDoc(ctx, s.KV, tenantPK(tenant), skChromeRunState(chrome, run), &st); err != nil {
 		return false
 	}
-	return st.State == runPaused && now.Sub(st.Received) < chromeRunPausedFor
+	switch st.State {
+	case runPaused:
+		return now.Sub(st.Received) < chromeRunPausedFor
+	case runWaiting:
+		return agentRun != "" && now.Sub(st.Received) < chromeRunWaitingFor
+	case runWorking:
+		return now.Sub(st.Received) < chromeRunIdle
+	}
+	return false
 }
 
 // runStateBody is what a Chrome signs in a run_state: the run, its state, and when.
@@ -113,7 +141,7 @@ func (s *Server) relayRunState(ctx context.Context, connID string, conn chromeCo
 		return
 	}
 	switch signed.State {
-	case runWorking, runPaused, runStopped:
+	case runWorking, runPaused, runStopped, runWaiting:
 	default:
 		refuse("bad_state")
 		return
@@ -178,7 +206,7 @@ func (s *Server) relayRunState(ctx context.Context, connID string, conn chromeCo
 
 // readChromeRun answers a taf's runtime, with the taf's own KIFF key, its
 // grant's run in the owner's Chrome and that run's newest state: working,
-// paused, stopped, unreported when its Chrome never said one, or ended when
+// paused, waiting, stopped, unreported when its Chrome never said one, or ended when
 // the grant has no run. Only the grant's own
 // taf reads it, and nothing else of the run.
 func (s *Server) readChromeRun(w http.ResponseWriter, r *http.Request) {

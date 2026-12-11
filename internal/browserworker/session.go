@@ -28,6 +28,17 @@ var pageJS string
 //go:embed step.js
 var stepSrc string
 
+// readJS is page.js as a read: its formWant bound to null around it, so no
+// name the page sets stands in (formGuardJS binds a mark instead).
+var readJS = "((formWant) => " + strings.TrimSpace(pageJS) + ")(null)"
+
+// formGuardJS is page.js arming the submit guard for mark (formhold.go):
+// it reads nothing and answers "armed".
+func formGuardJS(mark browser.FormMark) string {
+	b, _ := json.Marshal(mark)
+	return "((formWant) => " + strings.TrimSpace(pageJS) + ")(" + string(b) + ")"
+}
+
 // stepJS is step.js with the consent wall's rule in it (consent.go).
 var stepJS = withConsent("step.js", stepSrc)
 
@@ -121,7 +132,7 @@ type Local struct {
 }
 
 // ErrBusy: the worker runs its most sessions already.
-var ErrBusy = errors.New("the browser worker is busy: every session is in use")
+var ErrBusy = browser.ErrWorkerBusy
 
 func (l *Local) limit() int {
 	if l.MaxSessions > 0 {
@@ -296,6 +307,12 @@ type session struct {
 	tree treeState
 	// fence holds the session's sends (fence.go).
 	fence sendFence
+	// form holds a click that says what its form sends to that mark
+	// (formhold.go).
+	form formHold
+	// fields is the act's read's forms and what its steps did to them
+	// (formfields.go).
+	fields formFields
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
@@ -527,7 +544,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if err := s.settle(ctx); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // navError is a browser's network error in words.
@@ -623,7 +642,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		err = s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": pageJS, "returnByValue": true}, &ev)
+		err = s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": readJS, "returnByValue": true}, &ev)
 		if err == nil && ev.Exception == nil {
 			break
 		}
@@ -701,6 +720,36 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return browser.Page{}, err
 	}
+	// A click that says what its form sends is held to it (formhold.go):
+	// at the request, and in the page at the submit. A form step anything
+	// but a click, or a mark the session's sites don't take, runs nothing.
+	var mark browser.FormMark
+	if len(step.Form) > 0 {
+		var ok bool
+		if mark, ok = browser.SaidForm(step.Form); !ok || step.Click == "" {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
+		}
+		// The exact request the read's form would send, with only this act's
+		// typed words and choices: anything else is refused here, before the
+		// click (formfields.go).
+		body, err := s.armForm(ctx, step.Click)
+		if err != nil || !s.form.arm(mark) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+		s.form.expect(body)
+		defer s.form.end()
+		var armed struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(mark), "returnByValue": true}, &armed); err != nil || armed.Result.Value != "armed" {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+	}
 	arg, _ := json.Marshal(step)
 	var ev struct {
 		Result struct {
@@ -733,6 +782,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
+	// What the step did to a kept form's fields (formfields.go).
+	s.stepTouched(ctx, step)
 	// A step may have started a download whose first event hasn't come:
 	// Downloads waits a moment for it (download.go).
 	s.dl.stepped()
@@ -755,13 +806,45 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		s.clearAgentRefusal()
 		return browser.Page{}, held
 	}
+	// A click held to its form's mark. Unsent only where the hold itself
+	// stopped the form's page loads: a dialog mark's, a first page request
+	// of the tab's that wasn't the mark's, or a frame's page load before the
+	// mark's request went (every frame's is failed until then, so nothing
+	// went into a frame either). A click that made no page load at all may
+	// still have sent its form by a script's fetch the send fence let
+	// through, and a get mark's request that went and whose page then left
+	// the form's host was sent, and not as said: neither outcome is one
+	// planque can vouch for, and neither is said as unsent.
+	if len(step.Form) > 0 {
+		went, off, frameOff := s.form.end()
+		switch {
+		case (off || frameOff) && (mark.Method == "dialog" || !went):
+			s.clearAgentRefusal()
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		case off:
+			s.clearAgentRefusal()
+			return browser.Page{}, errFormLeft
+		case mark.Method != "dialog" && !went:
+			s.clearAgentRefusal()
+			return browser.Page{}, errFormUnseen
+		}
+	}
 	// A page the step navigated to that robots.txt or the site's spacing
 	// held back is said as Open says it: a pause is a PacedError.
 	if err := s.agentRefusal(); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	return s.readPage(ctx)
 }
+
+// errFormLeft: a click's form was sent as its mark says, and its page then
+// went to another host than the form's (formhold.go).
+var errFormLeft = errors.New(browser.CodeFormMismatch + ": the form was sent, then its page went to another host than the form's")
+
+// errFormUnseen: a click held to a get or post mark made no page load, in
+// the tab or a frame, so the hold saw no request of the form's; what the
+// click sent, if anything, isn't one planque can say (formhold.go).
+var errFormUnseen = errors.New(browser.CodeFormMismatch + ": the click made no page request of the form's, so what it sent can't be said")
 
 // Look is the page as it is now, read without acting (browser.Looker). A
 // page still loading isn't read: its next page may not be the one shown,
@@ -789,7 +872,9 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if ev.Result.Value != "complete" {
 		return browser.Page{}, errors.New("the page is still loading")
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // Screenshot is the page as shown, PNG.

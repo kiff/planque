@@ -190,6 +190,10 @@ type Server struct {
 	// WebSocket connections. Without both, the relay refuses every connect.
 	ChromeSigner stepkey.Signer
 	ChromePoster wsapi.Poster
+	// HandNotes signs and sends a note when a hand-over is answered, so the
+	// kiff/agents run that waits for it goes on (hand_note.go). Nil: none is
+	// sent, and the taf reads the answer once the person says they're done.
+	HandNotes *HandNotes
 	// ChromeWaker wakes a Chrome that isn't connected for a step, by Web
 	// Push, when its extension gave planque where (chrome_wake.go). Nil: a
 	// Chrome that isn't connected is offline, as before.

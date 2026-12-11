@@ -161,7 +161,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		return OpNotSent, browserRefusal(CodeBadArguments, "only browse_open describes a sealed fill", false)
 	case sh.describe != nil:
 		return s.describeSealed(ctx, g, p, a, sh.describe)
-	case len(a.Steps) == 1 && a.Steps[0].Sealed != "":
+	case len(a.Steps) == 1 && a.Steps[0].Saved != nil:
 		return s.actSealed(ctx, g, p, a, sh.release)
 	case len(sh.release) > 0:
 		return OpNotSent, browserRefusal(CodeBadArguments, "a release goes only with a sealed fill", false)
@@ -191,6 +191,12 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	sess, code, why := s.startChrome(ctx, g, p.Op, taf, p.Run)
 	if code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
+	}
+	// A select, a check or back that says it submits nothing makes the call
+	// a write to KIFF, never asked: only a Chrome that runs those acts under
+	// its send fence (fenceActsVersion) is given one. Nothing is relayed.
+	if tool.Tool == browseAct && a.saysSendsNothing && !versionAtLeast(sess.version, fenceActsVersion) {
+		return OpNotSent, notRouted(browserRefusal(codeExtensionUpdate, fenceActsWhy, false))
 	}
 	// Once the connection can run in its Chrome, and before the Chrome is
 	// asked anything: robots.txt for KIFF-User (chrome_robots.go), then the
@@ -714,41 +720,45 @@ var dontRoute = map[string]bool{browser.CodeConsentWall: true, "paused_by_owner"
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
-	"bad_step":              "the owner's Chrome refused the step as not planque's, expired or malformed",
-	"bad_url":               "the address isn't an https URL the Chrome opens",
-	"address_private":       "the address is a local or private one",
-	"site_not_listed":       "the page isn't on this connection's sites",
-	"site_blocked":          "the owner's Chrome blocks this site",
-	"needs_site_permission": "the owner hasn't let tafs into this site in Chrome yet",
-	"page_changed":          "the page isn't the read the step was built from",
-	"ref_unknown":           "the page has no such field or control any more",
-	"not_visible":           "that element is hidden or covered on the page",
-	browser.CodeConsentWall: consentWall,
-	"secret_field":          "the step would type into a password or code field",
-	"payment_step":          "the step would pay or place an order",
-	"dialog_open":           "the page raised a dialog, which the owner answers",
-	"paused_by_owner":       "the owner paused this run in their Chrome",
-	"paused_failures":       "the run paused after repeated failed steps",
-	"paused_no_progress":    "the run paused: the same step on the same page answered with the same page twice",
-	"stopped":               "the owner stopped this run",
-	"page_unresponsive":     "the page didn't answer in time",
-	"browser_unavailable":   "the owner's Chrome couldn't run the step",
-	"step_expired":          "the step waited behind another of this connection's steps until planque had stopped waiting, so the Chrome never ran it: call again, one call at a time",
-	"page_too_large":        "the page's answer was too large to send",
-	"option_unknown":        "the list has no option by that name: choose one of the options the read gives, exactly",
-	"disabled":              "that control is turned off on the page",
-	"no_page":               "the run's tab is gone: closed, or given back to the person",
-	"no_back":               "the tab has no earlier page of this run's to go back to",
-	codeExtensionUpdate:     "update the tafs extension to hand a step to the person: the owner's Chrome runs a version before 0.2.31, which could send back what the person types on a page that takes a payment. Nothing was handed over",
-	"site_refused":          "the site refused automated browsing in the owner's Chrome",
-	"payment_page":          "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
-	"hand_open":             "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
+	"bad_step":               "the owner's Chrome refused the step as not planque's, expired or malformed",
+	"bad_url":                "the address isn't an https URL the Chrome opens",
+	"address_private":        "the address is a local or private one",
+	"site_not_listed":        "the page isn't on this connection's sites",
+	browser.CodeFormMismatch: "the step's form isn't what its submit sends on this page: say form only on a click that submits, or Enter, exactly as the read marks its ref, or leave form out. A page that changed its form, sends it by its own script or goes elsewhere fails a step that says form; read the page again",
+	"site_blocked":           "the owner's Chrome blocks this site",
+	"needs_site_permission":  "the owner hasn't let tafs into this site in Chrome yet",
+	"page_changed":           "the page isn't the read the step was built from",
+	"ref_unknown":            "the page has no such field or control any more",
+	"not_visible":            "that element is hidden or covered on the page",
+	browser.CodeConsentWall:  consentWall,
+	"secret_field":           "the step would type into a password or code field",
+	"payment_step":           "the step would pay or place an order",
+	"dialog_open":            "the page raised a dialog, which the owner answers",
+	"paused_by_owner":        "the owner paused this run in their Chrome",
+	"paused_failures":        "the run paused after repeated failed steps",
+	"paused_no_progress":     "the run paused: the same step on the same page answered with the same page twice",
+	"stopped":                "the owner stopped this run",
+	"page_unresponsive":      "the page didn't answer in time",
+	"browser_unavailable":    "the owner's Chrome couldn't run the step",
+	"step_expired":           "the step waited behind another of this connection's steps until planque had stopped waiting, so the Chrome never ran it: call again, one call at a time",
+	"page_too_large":         "the page's answer was too large to send",
+	"option_unknown":         "the list has no option by that name: choose one of the options the read gives, exactly",
+	"disabled":               "that control is turned off on the page",
+	"no_page":                "the run's tab is gone: closed, or given back to the person",
+	"no_back":                "the tab has no earlier page of this run's to go back to",
+	codeExtensionUpdate:      "update the tafs extension to hand a step to the person: the owner's Chrome runs a version before 0.2.31, which could send back what the person types on a page that takes a payment. Nothing was handed over",
+	"site_refused":           "the site refused automated browsing in the owner's Chrome",
+	"payment_page":           "the page still takes a payment after the person's step, so it's read only as its checkout's facts (browse_read) until it moves on, such as to the shop's confirmation: a structured read, a find or a look of it is refused",
+	"hand_open":              "a step is handed to the person and they haven't answered yet: nothing in the run is read or done meanwhile. End your turn, and once they say they're done, read their answer with the hand-over's result",
 	// The person moved in their own tab the run was working in: it's theirs again, and the run works there no more.
 	"given_back": "the person moved to another page in their own tab, so the taf stopped working in that tab, which is theirs again. " +
 		"Tell them in one plain line, in their language, for example: you moved to another page, so I stopped working in that tab; " +
 		"send me your message again from the page you want. Make no other step there",
 	"no_hand":         "that hand-over is over, or was never opened",
-	"sealed_unknown":  "the owner's Chrome has no saved sign-in by that name",
+	"seal_invalid":    "the owner's Chrome refused the release before filling anything",
+	"seal_origin":     "the owner's tab is no longer on the page the owner allowed, so nothing was filled",
+	"sealed_field":    "that field was filled before, so the owner's Chrome filled nothing",
+	"read_only":       "that field can't be typed into, so nothing was filled",
 	"release_missing": "the owner's release for this fill isn't in their Chrome",
 }
 
@@ -757,7 +767,7 @@ var chromeWhy = map[string]string{
 // that page (withPage), so no other call is needed to get it.
 var recoverable = map[string]bool{
 	browser.CodePageChanged: true, "ref_unknown": true, "not_visible": true, "option_unknown": true, "disabled": true,
-	browser.CodeLabelMismatch: true,
+	browser.CodeLabelMismatch: true, browser.CodeFormMismatch: true,
 }
 
 // withPage adds the page as it reads now to res, a refusal in the owner's

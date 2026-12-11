@@ -771,11 +771,90 @@
       "fence": true
     },
     {
-      "about": "a menuitem outside a sort or filter menu",
+      "about": "a menu item in a menu named with no sort or filter word (Account › Settings): a view by what it does, held while it runs",
       "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Account</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\">Settings</li></ul>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a menu item on a Japanese page whose menu names nothing like a sort (表示 › グリッド)",
+      "html": "<html lang=\"ja\"><button aria-haspopup=\"menu\" aria-controls=\"m\">表示</button><ul id=\"m\" role=\"menu\"><li role=\"menuitem\">リスト</li><li id=\"t\" role=\"menuitem\">グリッド</li></ul></html>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a menu item on a German page in a menu bar, with no menu button at all (Ansicht › Kacheln)",
+      "html": "<div role=\"menubar\"><div role=\"menuitem\" aria-haspopup=\"menu\">Ansicht</div><div role=\"menu\"><div id=\"t\" role=\"menuitemcheckbox\" aria-checked=\"false\">Kacheln</div></div></div>",
+      "target": "#t",
+      "runs": true
+    },
+    {
+      "about": "a menu item outside any menu",
+      "html": "<div><span id=\"t\" role=\"menuitem\">Grid</span></div>",
       "target": "#t",
       "runs": false,
       "reason": "not_a_view"
+    },
+    {
+      "about": "a menu item whose handler posts data: the POST is blocked and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Ansicht</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"fetch('/track',{method:'POST',body:'x'})\">Kacheln</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "sent_data",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler loads a page on a subdomain of the page's host: the page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">View</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"location.href='https://pay.shop.example/grid'\">Grid</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "off_site",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler loads another path on the page's own host (an action behind a GET): the page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Konto</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"location.href='/konto/abmelden'\">Weiter</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler loads another path of the page's own host in a frame (an action behind a GET, through a frame): the frame's page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Compte</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"var f=document.createElement('iframe');f.src='/compte/deconnexion';document.body.appendChild(f)\">Suite</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler submits a GET form to another path of the page's own host into a frame: the frame's page is stopped and the act refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Cuenta</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"document.getElementById('s').submit()\">Seguir</li></ul><form id=\"s\" action=\"/cuenta/salir\" target=\"marco\"></form><iframe name=\"marco\" title=\"marco\"></iframe>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler moves the address to another path with history.pushState, no request at all: the act is refused",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Konto</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"history.pushState({},'','/konto/abmelden')\">Weiter</li></ul>",
+      "target": "#t",
+      "runs": false,
+      "reason": "not_a_view",
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler changes only the query on the same path: it runs",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Ansicht</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"location.search='?ansicht=kacheln'\">Kacheln</li></ul>",
+      "target": "#t",
+      "runs": true,
+      "fence": true
+    },
+    {
+      "about": "a menu item whose handler changes only the fragment: it runs, nothing is requested",
+      "html": "<button aria-haspopup=\"menu\" aria-controls=\"m\">Ansicht</button><ul id=\"m\" role=\"menu\"><li id=\"t\" role=\"menuitem\" onclick=\"location.hash='kacheln'\">Kacheln</li></ul>",
+      "target": "#t",
+      "runs": true
     },
     {
       "about": "a sort whose handler posts through the site's service worker: the worker's post is blocked and the act refused",
@@ -797,12 +876,11 @@
       "fence": true
     },
     {
-      "about": "a show-more whose handler goes to the cart: the address after it holds a cart word",
+      "about": "a show-more whose handler goes to the cart: another path of the page's host, so the page is stopped before it loads and the act refused",
       "html": "<button id=\"t\" type=\"button\" aria-expanded=\"false\" aria-controls=\"more\" onclick=\"location.href='/cart?added=1'\">Show more</button><ul id=\"more\" hidden><li>More</li></ul>",
       "target": "#t",
-      "final_url": "https://shop.example/cart?added=1",
       "runs": false,
-      "reason": "refused_word",
+      "reason": "not_a_view",
       "fence": true
     },
     {
@@ -868,40 +946,6 @@
     ],
     "never": [
       "my private words"
-    ]
-  },
-  "sort_filter_words": {
-    "en": [
-      "sort",
-      "sort by",
-      "filter",
-      "filters",
-      "price",
-      "order by"
-    ],
-    "de": [
-      "sortieren",
-      "sortierung",
-      "filter",
-      "preis"
-    ],
-    "fr": [
-      "trier",
-      "tri",
-      "filtrer",
-      "filtres",
-      "prix"
-    ],
-    "es": [
-      "ordenar",
-      "filtrar",
-      "filtros",
-      "precio"
-    ],
-    "ja": [
-      "並び替え",
-      "絞り込み",
-      "価格"
     ]
   },
   "payment_hosts": [

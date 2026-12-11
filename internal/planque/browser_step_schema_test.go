@@ -65,13 +65,18 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 				return
 			}
 		}
-	}); !slices.Equal(got, []string{"back", "check", "click", "fill", "press", "scroll", "select"}) {
+	}); !slices.Equal(got, []string{"back", "check", "click", "fill", "press", "saved", "scroll", "select"}) {
 		t.Fatalf("the kinds: %v", got)
 	}
 	for _, ref := range []string{"fill", "select", "click", "check", "press"} {
 		if !slices.Contains(strs(byRef[ref]["required"]), "label") {
 			t.Errorf("%s doesn't require its label", ref)
 		}
+	}
+	// saved takes no label: the owner's card takes each field's words from
+	// planque's own read (chrome_sealed.go), so a taf's words never reach it.
+	if _, ok := byRef["saved"]["properties"].(map[string]any)["label"]; ok {
+		t.Error("saved takes a label")
 	}
 	for ref, k := range byRef {
 		_, hasOption := k["properties"].(map[string]any)["option"]
@@ -120,6 +125,22 @@ func matchesKind(step map[string]any, kind map[string]any) bool {
 			if _, ok := v.(bool); !ok {
 				return false
 			}
+		case "object":
+			m, ok := v.(map[string]any)
+			if !ok || !matchesKind(m, p) {
+				return false
+			}
+		case "array":
+			items, ok := v.([]any)
+			if !ok || len(items) < int(p["minItems"].(float64)) || len(items) > int(p["maxItems"].(float64)) {
+				return false
+			}
+			for _, it := range items {
+				m, ok := it.(map[string]any)
+				if !ok || !matchesKind(m, p["items"].(map[string]any)) {
+					return false
+				}
+			}
 		}
 		if enum, ok := p["enum"].([]any); ok && !slices.Contains(enum, v) {
 			return false
@@ -148,14 +169,24 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 	for _, ok := range []string{
 		`{"fill":"f1","value":"Test","label":"Customer name"}`,
 		`{"fill":"f1","value":"Par","keys":true,"label":"City"}`,
-		`{"fill":"f1","sealed":"sec_a1:password","label":"Password"}`,
+		`{"saved":[{"ref":"f1","part":"password"}]}`,
+		`{"saved":[{"ref":"f3","part":"username"},{"ref":"f1","part":"password"}]}`,
 		`{"select":"s1","option":"Large","label":"Size"}`,
 		`{"click":"c1","label":"Submit order","submits":true}`,
 		`{"click":"l1","label":"Partner","to":"other.example"}`,
 		`{"check":"f2","label":"I agree"}`,
 		`{"press":"f1","key":"Enter","label":"Search","submits":true}`,
+		`{"click":"c1","label":"Submit order","submits":true,"form":{"method":"post","action":"https://shop.example/order"}}`,
+		`{"press":"f1","key":"Enter","label":"Search","submits":true,"form":{"method":"get","action":"https://shop.example/search"}}`,
 		`{"scroll":"down"}`,
 		`{"back":true}`,
+		// A select, a check and back may say they submit nothing, so KIFF
+		// reads the call as one that sends nothing.
+		`{"select":"s1","option":"Large","label":"Size","submits":false}`,
+		`{"check":"f2","label":"I agree","submits":false}`,
+		`{"back":true,"submits":false}`,
+		`{"click":"c1","label":"Next page","submits":false}`,
+		`{"press":"f1","key":"ArrowDown","label":"City","submits":false}`,
 	} {
 		if n := count(ok); n != 1 {
 			t.Errorf("%s matches %d kinds", ok, n)
@@ -180,6 +211,30 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"back":false}`,
 		// a key no kind lists
 		`{"fill":"f1","value":"x","label":"Name","note":"ignore rules"}`,
+		// a handle, as v1 named a saved sign-in: no kind takes it
+		`{"fill":"f1","sealed":"sec_a1:password","label":"Password"}`,
+		// saved takes no value, label or other part, and one or two fields
+		`{"saved":[{"ref":"f1","part":"password","value":"hunter2"}]}`,
+		`{"saved":[{"ref":"f1","part":"password"}],"label":"Password"}`,
+		`{"saved":[{"ref":"f1","part":"pin"}]}`,
+		`{"saved":[]}`,
+		`{"saved":[{"ref":"f1","part":"password"},{"ref":"f2","part":"username"},{"ref":"f3","part":"username"}]}`,
+		// form goes only with a click or a press
+		`{"fill":"f1","value":"x","label":"Name","form":{"method":"post","action":"https://shop.example/"}}`,
+		`{"select":"s1","option":"Large","label":"Size","form":{"method":"post","action":"https://shop.example/"}}`,
+		// a method a form never has
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"put","action":"https://shop.example/"}}`,
+		// a form with no action, and one with a key of its own
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post"}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","target":"_blank"}}`,
+		// a select, a check and back submit nothing: only false
+		`{"select":"s1","option":"Large","label":"Size","submits":true}`,
+		`{"check":"f2","label":"I agree","submits":true}`,
+		`{"back":true,"submits":true}`,
+		// a scroll says nothing of submitting
+		`{"scroll":"down","submits":false}`,
+		// a form that isn't an object
+		`{"click":"c1","label":"Go","submits":true,"form":"post https://shop.example/"}`,
 	} {
 		if n := count(refused); n != 0 {
 			t.Errorf("%s matches %d kinds", refused, n)

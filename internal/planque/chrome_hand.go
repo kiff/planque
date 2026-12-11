@@ -141,8 +141,17 @@ func checkoutFacts(p browser.Page) browser.Page {
 const handPaymentVersion = "0.2.31"
 
 // codeExtensionUpdate refuses a hand-over to a Chrome before
-// handPaymentVersion.
+// handPaymentVersion, and a step that says it submits nothing to one before
+// fenceActsVersion.
 const codeExtensionUpdate = "extension_update"
+
+// fenceActsVersion is the first extension version that runs every act that
+// doesn't submit under its send fence: a select, a check or back that says
+// submits: false goes to no older Chrome.
+const fenceActsVersion = "0.2.38"
+
+// fenceActsWhy is the refusal of such a step to an older Chrome.
+const fenceActsWhy = "update the tafs extension for a select, a check or back that says submits: false: the owner's Chrome runs a version before 0.2.38, which doesn't hold what those steps send. Nothing was run. Leave submits out on those steps, and the call is asked of the owner first"
 
 // chromeHand is one hand-over: whose it is, what the taf asked, and once the
 // person answered, how, and the page after (values blanked).
@@ -169,6 +178,11 @@ type chromeHand struct {
 	// sendMoved, sendLapsed). No body or field value is ever kept here.
 	Send *handSend `json:"send,omitempty"`
 	Why  string    `json:"why,omitempty"`
+	// Hand is the hand-over's own id, as the taf reads it, and AgentRun the
+	// kiff/agents run KIFF signed into the call's permit (permit.Run): the
+	// run a note of its answer is for (hand_note.go).
+	Hand     string `json:"hand,omitempty"`
+	AgentRun string `json:"agent_run,omitempty"`
 }
 
 var (
@@ -271,8 +285,9 @@ func (s *Server) settleHandAt(ctx context.Context, pk, outcome, why string, page
 	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, h, store.Cond{Ver: &it.Ver}); err != nil {
 		return err
 	}
-	// Kept: its line goes onto the call's record too, once.
+	// Kept: its line goes onto the call's record too, once, and the run that waits for it is told, from what's kept.
 	s.noteHandOutcome(ctx, h)
+	s.tellHand(ctx, h)
 	return nil
 }
 
@@ -337,7 +352,8 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 	// so an answer can never come for a hand-over planque doesn't know.
 	id := chromeStepID(sess.run, sess.n+1)
 	opened := s.now()
-	kept := chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Op: op, Words: a.Words, Ref: a.Ref, Opened: opened, Site: browser.Site(page.URL)}
+	kept := chromeHand{Tenant: g.Tenant, Grant: g.ID, Run: sess.run, Op: op, Words: a.Words, Ref: a.Ref, Opened: opened, Site: browser.Site(page.URL),
+		Hand: id, AgentRun: sess.agentRun}
 	if page.Checkout != nil {
 		kept.Total, kept.Currency = page.Checkout.Total, page.Checkout.Currency
 	}
@@ -355,8 +371,21 @@ func (s *Server) browseHand(ctx context.Context, g *Grant, sess *chromeSession, 
 		return OpNotSent, chromeFailed(err, 0)
 	}
 	sess.kept = true
-	return OpDone, browserAnswer(map[string]any{"state": "handed", "hand": id,
-		"next": "The person does it in their Chrome, in their own time. End your turn now and tell them you're waiting for them; once they write that they're done, read their answer with " + grantToolName(g, browseHandResult) + " and this hand."})
+	return OpDone, browserAnswer(map[string]any{"state": "handed", "hand": id, "next": s.handNext(g, sess.agentRun)})
+}
+
+// handNext is what the taf does once a step is handed over. When its run
+// will be told the person's answer (HandNotes, and a run KIFF named that a
+// note can carry), it reads the answer now: its run waits on "waiting" and
+// goes on by itself once the person answers. Otherwise it ends its turn and
+// reads the answer once the person writes that they're done, as before.
+func (s *Server) handNext(g *Grant, agentRun string) string {
+	read := grantToolName(g, browseHandResult)
+	if s.HandNotes.on() && noteID(agentRun) {
+		return "The person does it in their Chrome, in their own time. Tell them in a line what to do there, then read their answer now with " + read +
+			" and this hand: while they haven't answered, your run waits, and it goes on by itself once they do."
+	}
+	return "The person does it in their Chrome, in their own time. End your turn now and tell them you're waiting for them; once they write that they're done, read their answer with " + read + " and this hand."
 }
 
 // sameHandTarget is whether a hand-over still lands where the taf read it on

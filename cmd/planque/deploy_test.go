@@ -31,7 +31,7 @@ func TestDeploymentScopesManagedConnectorSecret(t *testing.T) {
 		}
 		return v
 	}
-	for _, scenario := range []string{"enabled", "disabled", "fake", "wrong_region", "handoff", "browser", "kiff_events", "kiff_events_half", "pictures", "pictures_half", "pictures_kept", "switches_kept", "switches_given", "relay", "relay_kept", "relay_off", "rerun_kept", "rerun_off", "one_secret", "one_secret_kept", "one_secret_kept_events", "settings_unreadable", "probe_fails", "settings_garbled"} {
+	for _, scenario := range []string{"enabled", "disabled", "fake", "wrong_region", "handoff", "browser", "kiff_events", "kiff_events_half", "pictures", "pictures_half", "pictures_kept", "switches_kept", "switches_given", "relay", "relay_kept", "relay_off", "rerun_kept", "rerun_off", "one_secret", "one_secret_kept", "one_secret_kept_events", "settings_unreadable", "probe_fails", "settings_garbled", "hands", "hands_kept", "hands_off", "hands_no_key"} {
 		t.Run(scenario, func(t *testing.T) {
 			script := `set -euo pipefail
 REGION=eu-west-1 ACCOUNT=000000000000 ROLE=demo-lambda FN=demo TABLE=demo ALIAS=alias/demo FAKE=""
@@ -52,7 +52,11 @@ aws() {
   echo demo;;
  "lambda get-function-configuration") [[ -z "${config_fails:-}" ]] && echo "$current_env";;
  "apigatewayv2 get-apis") echo abc123;;
- "kms describe-key") echo arn:aws:kms:eu-west-1:000000000000:key/demo;;
+ "kms describe-key")
+  case "$*" in
+   *hand-notes*) [[ -n "${no_hand_key:-}" ]] && { echo "An error occurred (NotFoundException)" >&2; return 1; }; echo arn:aws:kms:eu-west-1:000000000000:key/hand;;
+   *) echo arn:aws:kms:eu-west-1:000000000000:key/demo;;
+  esac;;
  "secretsmanager describe-secret")
   while [[ $# -gt 0 ]]; do
    if [[ "$1" == --secret-id ]]; then
@@ -133,6 +137,17 @@ aws() {
 				script += "current_env='not json'\nunset PLANQUE_COMPOSIO_SECRET\n"
 			case "wrong_region":
 				script += "connector_arn=arn:aws:secretsmanager:us-east-1:000000000000:secret:other\n"
+			case "hands", "hands_no_key":
+				// As up() exports them once hand-key made the key and tafs cloud's URL is given.
+				script += "HAND=on HAND_ALIAS=alias/demo-hand-notes\nexport PLANQUE_HAND_KEY=alias/demo-hand-notes PLANQUE_HANDS_URL=https://tafs.example/v1/planque/hands\n"
+				if scenario == "hands_no_key" {
+					script += "no_hand_key=1\n"
+				}
+			case "hands_kept", "hands_off":
+				script += `current_env='{"PLANQUE_HAND_KEY":"alias/demo-hand-notes","PLANQUE_HANDS_URL":"https://tafs.example/v1/planque/hands"}'` + "\nHAND_ALIAS=alias/demo-hand-notes\n"
+				if scenario == "hands_off" {
+					script += "HAND=off\nexport PLANQUE_HANDS_URL=off\n"
+				}
 			}
 			script += extract("secret_settings") + "\n" + extract("kept_settings") + "\n" + extract("role") + "\n" + extract("function_env") + "\n"
 			if scenario != "fake" {
@@ -156,6 +171,13 @@ aws() {
 			}
 			// KIFF's receiver without its secret, or the other way round, is
 			// refused before any policy is written.
+			// Notes on with no hand key: refused before any policy is written.
+			if scenario == "hands_no_key" {
+				if err == nil || strings.Contains(string(out), `"Statement"`) || !strings.Contains(string(out), "hand-key first") {
+					t.Fatalf("notes went on without the hand key: %s", out)
+				}
+				return
+			}
 			if scenario == "kiff_events_half" || scenario == "pictures_half" {
 				if err == nil || strings.Contains(string(out), `"Statement"`) || !strings.Contains(string(out), "go together") {
 					t.Fatalf("half of KIFF's event settings was deployed: %s", out)
@@ -178,12 +200,18 @@ aws() {
 			if json.Unmarshal([]byte(lines[0]), &policy) != nil {
 				t.Fatal("invalid IAM policy")
 			}
-			granted, apps, signs, posts := 0, 0, 0, 0
+			granted, apps, signs, posts, hands := 0, 0, 0, 0, 0
 			for _, stmt := range policy.Statement {
 				for _, action := range stmt.Action {
 					// The Chrome relay: sign with its own key, post to and drop
 					// the API's connections in stage v1, nothing wider.
 					switch {
+					case (action == "kms:Sign" || action == "kms:GetPublicKey") && stmt.Resource == "arn:aws:kms:eu-west-1:000000000000:key/hand":
+						// Hand notes: sign with the hand key, read its public half, nothing else.
+						if len(stmt.Action) != 2 {
+							t.Fatalf("the hand key's grant is wider than signing: %v", stmt)
+						}
+						hands++
 					case action == "kms:Sign" || action == "kms:GetPublicKey":
 						if stmt.Resource != "arn:aws:kms:eu-west-1:000000000000:key/demo" || len(stmt.Action) != 2 {
 							t.Fatalf("the step key's grant is wider than the key: %v", stmt)
@@ -267,6 +295,24 @@ aws() {
 					t.Fatalf("the relay appeared from nowhere, or off kept it: %d %d %v", signs, posts, relayEnv)
 				}
 			}
+			// Hand notes: granted and configured exactly when on; a rerun keeps
+			// both settings; off drops both.
+			handEnv := [2]string{env.Variables["PLANQUE_HAND_KEY"], env.Variables["PLANQUE_HANDS_URL"]}
+			wantHands := [2]string{"alias/demo-hand-notes", "https://tafs.example/v1/planque/hands"}
+			switch scenario {
+			case "hands":
+				if hands != 2 || handEnv != wantHands {
+					t.Fatalf("hand notes weren't granted or configured: %d %v", hands, handEnv)
+				}
+			case "hands_kept":
+				if hands != 0 || handEnv != wantHands {
+					t.Fatalf("a rerun dropped the hand notes' settings or granted them: %d %v", hands, handEnv)
+				}
+			default:
+				if hands != 0 || handEnv != [2]string{} {
+					t.Fatalf("hand notes appeared from nowhere, or off kept them: %d %v", hands, handEnv)
+				}
+			}
 			// A bare rerun keeps every setting and its grant, and planque's
 			// public address; "off" turns one off, with its grant.
 			if strings.HasPrefix(scenario, "rerun_") {
@@ -324,7 +370,7 @@ aws() {
 				if granted != 2 || env.Variables["PLANQUE_DOOR_SECRET"] != "demo/doors/handoff" || env.Variables["PLANQUE_DOOR_URL"] != "https://receiver.example/v1/doors/planque" {
 					t.Fatal("handoff secret or fixed receiver was not configured")
 				}
-			} else if scenario == "enabled" || scenario == "browser" || strings.HasPrefix(scenario, "switches_") || strings.HasPrefix(scenario, "relay") {
+			} else if scenario == "enabled" || scenario == "browser" || strings.HasPrefix(scenario, "switches_") || strings.HasPrefix(scenario, "relay") || strings.HasPrefix(scenario, "hands") {
 				if granted != 1 || env.Variables["PLANQUE_COMPOSIO_SECRET"] != "demo/connectors/composio" {
 					t.Fatal("managed connector was not configured")
 				}

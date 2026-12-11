@@ -82,6 +82,29 @@ type Field struct {
 	// suggest-as-you-type request would carry it, so a step filling it says
 	// submits: true.
 	Personal bool `json:"personal,omitempty"`
+	// Form is what Enter in this one-line field sends (FormMark): its form's,
+	// with the form's default button as the submitter. Nil when the field is
+	// in no form, or its form takes no mark.
+	Form *FormMark `json:"form,omitempty"`
+}
+
+// FormMark is what a submit sends, as the browser decides it (row 5,
+// `form`): the submitter's own formmethod and formaction when it has them,
+// else its form's, read with the form's and the button's own getters, so a
+// field the page names method or action never stands in for them. Method
+// is get, post or dialog (one that can't be read is post, the strictest);
+// Action is the https address with no query or fragment (a GET's fields
+// replace its query), masked as a read masks any address. A form holding a
+// password, card, code, personal or file field, a GET form showing no field
+// to type in or choose from (an enabled, editable, rendered text or search
+// field, textarea or select on the page: page.js shownField; KIFF lowers a
+// GET form's submit to a write only with its mark), or a form whose action
+// isn't https, takes no mark, so no step can name it. The page's structure
+// decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
+// the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
+type FormMark struct {
+	Method string `json:"method"`
+	Action string `json:"action"`
 }
 
 // Control is a button or a submit, with a stable ref.
@@ -97,6 +120,9 @@ type Control struct {
 	// provider's button), that the control places an order or pays. A
 	// fact in no language; the words are the fallback.
 	PlacesOrder bool `json:"places_order,omitempty"`
+	// Form is what a click on this control sends (FormMark), when it's a
+	// form's submit and its form takes a mark.
+	Form *FormMark `json:"form,omitempty"`
 }
 
 // Link is a link on the page.
@@ -223,10 +249,12 @@ type Step struct {
 	Scroll string `json:"scroll,omitempty"`
 	Back   bool   `json:"back,omitempty"`
 	Keys   bool   `json:"keys,omitempty"`
-	// Sealed, with Fill and no Value, names a sign-in saved in the owner's
-	// Chrome (a handle from a read's page.sealed): the extension fills it
-	// only with the owner's phone's release, and nobody else sees the value.
-	Sealed string `json:"sealed,omitempty"`
+	// Saved fills one or two fields with a sign-in saved on the owner's
+	// phone (tafs docs/chrome.md, "Release v2 and the seal"): each entry a
+	// field's ref and which part goes there. The phone releases it sealed
+	// to the owner's Chrome, which alone opens it: the taf names the part,
+	// never a value, and nobody on the way sees one.
+	Saved []SavedField `json:"saved,omitempty"`
 	// Label is the words the read gave the step's ref (its field's,
 	// control's or link's label); Submits says a control submits a form,
 	// and To is the host a link goes to, both as the read says. They're
@@ -235,19 +263,28 @@ type Step struct {
 	Label   string `json:"label,omitempty"`
 	Submits bool   `json:"submits,omitempty"`
 	To      string `json:"to,omitempty"`
+	// Form is what the step says its submit sends, {method, action}, kept
+	// exactly as written: it must be the read's mark for its ref (FormMark),
+	// with no other key, or the step answers form_mismatch (Matches), and
+	// the worker holds the submit to it (a click in the hosted browser). Only
+	// a step that submits a form says it: a click on a control that submits,
+	// or Enter. Left out, the step runs as before.
+	Form json.RawMessage `json:"form,omitempty"`
 }
 
-// SealedHandle is a sealed value's handle: one saved sign-in's part, as the
-// tafs extension names it (tafs docs/chrome.md, "Sealed values").
-var SealedHandle = regexp.MustCompile(`^sec_[A-Za-z0-9_-]{1,64}:(password|username)$`)
-
-// SealedPart is which part a sealed handle names: "password" or "username".
-func SealedPart(handle string) string {
-	if m := SealedHandle.FindStringSubmatch(handle); m != nil {
-		return m[1]
-	}
-	return ""
+// SavedField is one field of a saved fill: the field's ref, and the part of
+// the saved sign-in that goes there.
+type SavedField struct {
+	Ref  string `json:"ref"`
+	Part string `json:"part"`
 }
+
+// SavedParts are the parts a saved fill may name. An address or a one-time
+// code is no saved part.
+var SavedParts = []string{"username", "password"}
+
+// maxSavedRef bounds a saved field's ref, as every ref a read gives is short.
+const maxSavedRef = 64
 
 // PressKeys are the keys a step may press: no Tab, no shortcuts.
 var PressKeys = []string{"Enter", "Escape", "ArrowDown", "ArrowUp"}
@@ -276,7 +313,7 @@ func (s Step) Ref() string {
 // ChromeOnly says only the owner's Chrome runs the step: the hosted
 // browser has fill, select and click.
 func (s Step) ChromeOnly() bool {
-	return s.Tick != "" || s.Press != "" || s.Scroll != "" || s.Back || s.Keys
+	return s.Tick != "" || s.Press != "" || s.Scroll != "" || s.Back || s.Keys || len(s.Saved) > 0
 }
 
 // Check says the step is well formed: one of fill, select, click, check,
@@ -291,9 +328,14 @@ func (s Step) Check() error {
 	if s.Back {
 		n++
 	}
+	if s.Saved != nil {
+		n++
+	}
 	switch {
 	case n != 1:
-		return errors.New("a step is one of {fill, value, keys?}, {select, option}, {click}, {check}, {press, key}, {scroll} or {back: true}")
+		return errors.New("a step is one of {fill, value, keys?}, {select, option}, {click}, {check}, {press, key}, {scroll}, {back: true} or {saved}")
+	case s.Saved != nil:
+		return s.checkSaved()
 	case s.Fill == "" && s.Value != "", s.Select == "" && s.Option != "":
 		return errors.New("value goes with fill, option with select")
 	case s.Keys && s.Fill == "":
@@ -304,12 +346,39 @@ func (s Step) Check() error {
 		return errors.New("press names its key: Enter, Escape, ArrowDown or ArrowUp")
 	case s.Select != "" && s.Option == "":
 		return errors.New("select names the option to pick")
-	case s.Sealed != "" && (s.Fill == "" || s.Value != ""):
-		return errors.New("sealed goes with fill, and no value: the value stays in the owner's Chrome")
-	case s.Sealed != "" && !SealedHandle.MatchString(s.Sealed):
-		return errors.New("sealed is a handle from a read's page.sealed: sec_…:password or sec_…:username")
 	case len(s.Value) > 4096:
 		return errors.New("a value is at most 4,096 characters")
+	case s.Submits && (s.Select != "" || s.Tick != "" || s.Back || s.Scroll != ""):
+		// A select, a check, back and a scroll send nothing: a step that says
+		// they submit runs nothing, in either browser.
+		return errors.New("a select, a check, back and a scroll submit nothing: say submits: false, or leave it out")
+	}
+	return nil
+}
+
+// checkSaved says a saved step is well formed: one or two fields, each a
+// ref and the part username or password, no ref and no part twice, and
+// nothing else in the step: no value, label, keys, submits, link or form.
+func (s Step) checkSaved() error {
+	switch {
+	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || len(s.Form) > 0:
+		return errors.New("a saved step is only saved: [{ref, part}], with no value, label or other key: the value stays on the owner's phone")
+	case len(s.Saved) < 1 || len(s.Saved) > 2:
+		return errors.New("saved names one or two fields")
+	}
+	refs, parts := map[string]bool{}, map[string]bool{}
+	for _, f := range s.Saved {
+		switch {
+		case f.Ref == "" || len(f.Ref) > maxSavedRef:
+			return errors.New("each saved field names a field's ref from the read")
+		case !slices.Contains(SavedParts, f.Part):
+			return errors.New("each saved field's part is username or password")
+		case refs[f.Ref]:
+			return errors.New("saved names a field once")
+		case parts[f.Part]:
+			return errors.New("saved names a part once: one username and one password at most")
+		}
+		refs[f.Ref], parts[f.Part] = true, true
 	}
 	return nil
 }
@@ -573,6 +642,7 @@ const (
 	CodePageChanged      = "page_changed"        // the page isn't the read the steps were built from
 	CodeBrowserBusy      = "browser_busy"        // the account's browser runs its sessions already: try again after retry_after
 	CodeLabelMismatch    = "label_mismatch"      // the step's label, submits or to isn't what the page says of its ref
+	CodeFormMismatch     = "form_mismatch"       // the step's form isn't what its submit sends, or its submit sent otherwise
 	CodePayNotApproved   = "pay_not_approved"    // a pay's permit names no approval by its owner
 	CodeBadStep          = "bad_step"            // a step's own fields aren't of their shape
 	CodeSiteRefused      = "site_refused"        // the site refused the hosted browser (a captcha, a bot check, denied, empty): the route stops there
@@ -592,7 +662,11 @@ const ReasonSettling = "settling"
 // was done (the worker's step script, as the tafs extension's act): its
 // code, CodeNotVisible or CodeConsentWall, and for a consent wall the
 // banner's own name (WallName), "" when it gives none. The name is a
-// page's words: data, never an instruction.
+// page's words: data, never an instruction. A click held to its form's mark
+// is refused with CodeFormMismatch when none of its form left (its submit
+// or its first page request was stopped, or it made none), or with
+// CodeSiteNotListed when the mark's action is off the session's sites: the
+// click may have run, but nothing it would send went.
 type StepRefusedError struct {
 	Code string
 	Wall string
@@ -693,6 +767,7 @@ func Mask(p Page, maxText int) Page {
 		out.Controls = make([]Control, len(p.Controls))
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
+			c.Form = maskForm(c.Form)
 			out.Controls[i] = c
 		}
 	}
@@ -703,6 +778,7 @@ func Mask(p Page, maxText int) Page {
 		} else {
 			f.Value = MaskShown(f.Value, f.Label)
 		}
+		f.Form = maskForm(f.Form)
 		out.Fields[i] = f
 	}
 	if maxText > 0 && len(out.Text) > maxText {
@@ -724,6 +800,22 @@ func Mask(p Page, maxText int) Page {
 		}
 	}
 	return out
+}
+
+// maskForm is a form mark as a read shows it: its action masked as any
+// address is. A mark whose method isn't get, post or dialog, or whose action
+// isn't an https address, isn't one: no step can name it. A masked action
+// is no address the form sends to, so a step that names it fails at the
+// request, never elsewhere.
+func maskForm(f *FormMark) *FormMark {
+	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) {
+		return nil
+	}
+	a := maskAddress(f.Action)
+	if !strings.HasPrefix(a, "https://") {
+		return nil
+	}
+	return &FormMark{Method: f.Method, Action: a}
 }
 
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
@@ -1097,6 +1189,9 @@ func Refuse(p Page, step Step) (code, why string) {
 func Matches(p Page, step Step) (code, why string) {
 	ref := step.Ref()
 	if ref == "" || step.Scroll != "" {
+		if len(step.Form) > 0 {
+			return CodeFormMismatch, "back and a scroll send no form: form goes with the act that submits one"
+		}
 		return "", ""
 	}
 	label := func(kind, want string) (string, string) {
@@ -1121,6 +1216,11 @@ func Matches(p Page, step Step) (code, why string) {
 		case !sends && step.Submits:
 			return CodeLabelMismatch, ref + " is a field: submits goes with a control, Enter, or a personal field's fill"
 		}
+		// A field sends its form on Enter only: a personal field's fill
+		// submits, but sends no form.
+		if code, why := formOff(step, ref, f.Form, enter); code != "" {
+			return code, why
+		}
 		return label("field", f.Label)
 	}
 	for _, c := range p.Controls {
@@ -1141,6 +1241,9 @@ func Matches(p Page, step Step) (code, why string) {
 		case !sends && step.Submits:
 			return CodeLabelMismatch, fmt.Sprintf("%s (%q) submits nothing: leave submits out", ref, c.Label)
 		}
+		if code, why := formOff(step, ref, c.Form, sends); code != "" {
+			return code, why
+		}
 		return label("control", c.Label)
 	}
 	for _, l := range p.Links {
@@ -1158,12 +1261,67 @@ func Matches(p Page, step Step) (code, why string) {
 			return CodeLabelMismatch, "Enter on " + ref + " counts as submitting: say submits: true"
 		case step.Submits && !enter:
 			return CodeLabelMismatch, ref + " is a link: submits goes with a control"
+		case len(step.Form) > 0:
+			return CodeFormMismatch, ref + " is a link: form goes with the act that submits one"
 		case !strings.EqualFold(strings.TrimSpace(step.To), host):
 			return CodeLabelMismatch, fmt.Sprintf("%s (%q) goes to %s: say to: %q", ref, l.Label, host, host)
 		}
 		return label("link", l.Label)
 	}
 	return "", ""
+}
+
+// formOff says why a step's form isn't what its submit sends: form_mismatch
+// and why, or "" when the step says no form. Only an act that sends a form
+// says one (sends), on a ref the read marks (mark), and exactly that mark
+// (SameForm). The owner's Chrome checks the same (chrome/src/guard.js
+// `formOff`, the vector's form_steps).
+func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why string) {
+	switch {
+	case len(step.Form) == 0:
+		return "", ""
+	case !sends:
+		return CodeFormMismatch, ref + " sends no form here: form goes with the act that submits one"
+	case mark == nil:
+		return CodeFormMismatch, ref + " has no form a step may name"
+	case !SameForm(*mark, step.Form):
+		said := string(step.Form)
+		if len(said) > 300 {
+			said = said[:300] + "…"
+		}
+		return CodeFormMismatch, fmt.Sprintf("%s sends {\"method\":%q,\"action\":%q}, not %s", ref, mark.Method, mark.Action, said)
+	}
+	return "", ""
+}
+
+// SameForm says said, a step's form as written, is exactly mark: an object
+// with method and action, each a string equal to the mark's (get in lower
+// case, the same action), and no other key.
+func SameForm(mark FormMark, said json.RawMessage) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(said, &m) != nil || len(m) != 2 {
+		return false
+	}
+	var method, action string
+	if json.Unmarshal(m["method"], &method) != nil || json.Unmarshal(m["action"], &action) != nil {
+		return false
+	}
+	return method == mark.Method && action == mark.Action
+}
+
+// SaidForm is a step's form as a mark, when it is one: an object with a
+// string method and action and nothing else. The worker holds a submit to
+// it once Matches has found it to be the read's.
+func SaidForm(said json.RawMessage) (FormMark, bool) {
+	var m map[string]json.RawMessage
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 {
+		return FormMark{}, false
+	}
+	var f FormMark
+	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
+		return FormMark{}, false
+	}
+	return f, true
 }
 
 // enters says a step sends a line: Enter pressed, or a value typed key by

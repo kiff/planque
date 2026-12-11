@@ -197,3 +197,24 @@ func TestTheStartsWaitEndsInsideKIFFsForwardTimeout(t *testing.T) {
 		t.Fatalf("a start near its deadline: %v after %s", err, time.Since(start))
 	}
 }
+
+// A settling worker is busy too (errors.Is ErrWorkerBusy), and both of
+// planque's busy answers say its own seconds: a taf's call with reason
+// settling, and the phone's sign-in view as a 409 browser_busy whose wait is
+// the worker's, never a 503 that the browser couldn't start.
+func TestASettlingWorkerIsBusyWithItsOwnSeconds(t *testing.T) {
+	if !errors.Is(&browser.SettlingError{RetryAfter: 5}, browser.ErrWorkerBusy) {
+		t.Fatal("a settling worker isn't ErrWorkerBusy")
+	}
+	shortSettle(t, 200*time.Millisecond)
+	e, w := newGapEnv(t)
+	g := e.connect()
+	w.gap(45*time.Second, true)
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopItem})
+	if ra := asInt(out["retry_after"]); st != 409 || out["code"] != browser.CodeBrowserBusy || ra < 44 || ra > 45 {
+		t.Fatalf("the sign-in view while the worker settles: %d %v", st, out)
+	}
+	if _, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); sc["reason"] != browser.ReasonSettling {
+		t.Fatalf("a taf's call while the worker settles: %v", sc)
+	}
+}

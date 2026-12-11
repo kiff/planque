@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,11 +21,14 @@ import (
 	"github.com/kiff/planque/internal/store"
 )
 
-// A sealed fill (tafs docs/chrome.md, "Sealed values"): a taf's browse_act
-// whose one step fills a sign-in saved in the owner's Chrome, named by its
-// handle. KIFF holds every one for the owner, and the owner's phone releases
-// it with its own signature over the exact field the owner saw: the Chrome,
-// the step, the handle, the origin, the field's ref and the read it is on.
+// A sealed fill (tafs docs/chrome.md, "Release v2 and the seal"): a taf's
+// browse_act whose one step fills one or two fields with a sign-in saved on
+// the owner's phone, naming each field and the part that goes there, never a
+// value. KIFF holds every one for the owner, and the owner's phone releases
+// it with its own signature over exactly what the owner saw (the Chrome, the
+// step, the origin, the read and each field with its part), sealing each
+// value to the owner's Chrome, which alone opens it. planque carries the
+// seals as they came: it never decodes, logs or keeps one.
 //
 // The extension names each read anew, so the call the owner allows must act
 // on the read the owner was shown. So the gateway, before KIFF holds the
@@ -33,8 +37,8 @@ import (
 // SealedDescribeHeader. planque opens the page as the sealed call's own
 // run's step 1, keeps that run open, and answers with the block the owner's
 // card draws, signed with its step key. The allowed call (the operation
-// itself, with the phone's release in SealedReleaseHeader) then sends step 2
-// on that read, and nothing else. Every other case fails closed: the Chrome
+// itself, with the phone's release v2 in SealedReleaseHeader) then sends
+// step 2 on that read, and nothing else. Every other case fails closed: the Chrome
 // fills nothing without a release that fits.
 
 // The gateway's headers for a sealed fill. A taf can't set either: the
@@ -49,8 +53,16 @@ const (
 )
 
 // labelDescribe is what planque signs a sealed fill's block under, with its
-// step key: KIFF pins the public half.
-const labelDescribe = "planque/describe/v1"
+// step key: KIFF pins the public half. v2 names its fields as release v2 does.
+const labelDescribe = "planque/describe/v2"
+
+// maxSealedRelease bounds the release header before it's parsed: release v2
+// with two fields, two seals of 450 characters each (65 + 256 + 16 bytes in
+// base64url is 450), and room for its other fields.
+const maxSealedRelease = 4096
+
+// maxSeal is a seal's most characters, as the release carries it.
+const maxSeal = 450
 
 // The codes of a sealed fill.
 const (
@@ -62,9 +74,12 @@ const (
 	// CodeReleaseMissing: no release, or no page kept open for it: nothing
 	// was filled.
 	CodeReleaseMissing = "release_missing"
-	// CodeReleaseStale: the release, or the call, isn't for the field the
+	// CodeReleaseStale: the release, or the call, isn't for the fields the
 	// owner was shown: nothing was filled.
 	CodeReleaseStale = "release_stale"
+	// CodeSealInvalid: the owner's Chrome refused the release or a seal
+	// before filling anything.
+	CodeSealInvalid = "seal_invalid"
 )
 
 // sealedKept is how long a described sealed fill's page stays open for its
@@ -79,12 +94,11 @@ const (
 const sealedFillStep = 2
 
 // sealedDescribe is what the gateway asks a describe for: the sealed call's
-// operation, and the read, field and handle its one step names.
+// operation, and the read and fields its one step names.
 type sealedDescribe struct {
-	Op     string `json:"op"`
-	Read   string `json:"read"`
-	Fill   string `json:"fill"`
-	Sealed string `json:"sealed"`
+	Op     string               `json:"op"`
+	Read   string               `json:"read"`
+	Fields []browser.SavedField `json:"fields"`
 }
 
 type sealedHeadersKey struct{}
@@ -107,7 +121,9 @@ func withSealedHeaders(ctx context.Context, h http.Header) context.Context {
 			sh.describe = &d
 		}
 	}
-	if v := strings.TrimSpace(h.Get(SealedReleaseHeader)); v != "" {
+	if v := strings.TrimSpace(h.Get(SealedReleaseHeader)); len(v) > maxSealedRelease {
+		sh.bad = "the release header is too long"
+	} else if v != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(v)
 		if err != nil || !json.Valid(raw) {
 			sh.bad = "the release header doesn't read"
@@ -135,13 +151,12 @@ type sealedRun struct {
 	Op     string `json:"op"`
 	Chrome string `json:"chrome"`
 	// URL is the address the call opened, as the allowed call names it.
-	URL      string    `json:"url"`
-	Origin   string    `json:"origin"`
-	Read     string    `json:"read"`
-	ReadID   string    `json:"read_id"`
-	FieldRef string    `json:"field_ref"`
-	Sealed   string    `json:"sealed"`
-	Opened   time.Time `json:"opened"`
+	URL    string               `json:"url"`
+	Origin string               `json:"origin"`
+	Read   string               `json:"read"`
+	ReadID string               `json:"read_id"`
+	Fields []browser.SavedField `json:"fields"`
+	Opened time.Time            `json:"opened"`
 }
 
 func skSealedPrefix(chrome string) string { return "SEALEDRUN#" + chrome + "#" }
@@ -167,14 +182,68 @@ type sealedBlock struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"chrome"`
+	// Release is release v2's body without its nonce and exp: the phone adds
+	// those two and signs what it drew.
 	Release struct {
-		ChromeID string `json:"chrome_id"`
-		Op       string `json:"op"`
-		Sealed   string `json:"sealed"`
-		Origin   string `json:"origin"`
-		FieldRef string `json:"field_ref"`
-		ReadID   string `json:"read_id"`
+		ChromeID string         `json:"chrome_id"`
+		Op       string         `json:"op"`
+		Origin   string         `json:"origin"`
+		ReadID   string         `json:"read_id"`
+		Fields   []releaseField `json:"fields"`
 	} `json:"release_fields"`
+}
+
+// releaseField is one field as release v2 names it.
+type releaseField struct {
+	FieldRef string `json:"field_ref"`
+	Part     string `json:"part"`
+}
+
+// sealedField is one field as the phone signs it: the block's field and
+// seal_sha256, SHA-256 of that field's seal (its bytes, base64url). The
+// phone signs it, so a seal anyone else made from the Chrome's public key
+// fails the Chrome's check of the signature; planque refuses a seal that
+// isn't the one its digest names before the Chrome is asked.
+type sealedField struct {
+	FieldRef   string `json:"field_ref"`
+	Part       string `json:"part"`
+	SealSHA256 string `json:"seal_sha256"`
+}
+
+// blockFieldsOf is a release's fields as the block names them.
+func blockFieldsOf(fs []sealedField) []releaseField {
+	out := make([]releaseField, len(fs))
+	for i, f := range fs {
+		out[i] = releaseField{FieldRef: f.FieldRef, Part: f.Part}
+	}
+	return out
+}
+
+// sealsRefusal is why seals aren't one seal per field, each the one its
+// field's seal_sha256 names, or "".
+func sealsRefusal(fs []sealedField, seals []string) string {
+	if len(seals) != len(fs) {
+		return "the release doesn't carry one seal per field"
+	}
+	for i, seal := range seals {
+		if !sealShape(seal) {
+			return "the release doesn't carry one seal per field"
+		}
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(seal)
+		sum := sha256.Sum256(raw)
+		if err != nil || fs[i].SealSHA256 != base64.RawURLEncoding.EncodeToString(sum[:]) {
+			return "a seal isn't the one the phone signed"
+		}
+	}
+	return ""
+}
+
+func releaseFields(fs []browser.SavedField) []releaseField {
+	out := make([]releaseField, len(fs))
+	for i, f := range fs {
+		out[i] = releaseField{FieldRef: f.Ref, Part: f.Part}
+	}
+	return out
 }
 
 // The block's words are cut short: the owner reads the field and where it
@@ -185,11 +254,12 @@ const (
 	maxBlockText  = 280
 )
 
-// sealedRefusal is why a call with sealed steps can't go as one, or "": only
+// sealedRefusal is why a call with a saved step can't go as one, or "": only
 // a browse_act in the owner's Chrome, while sealed fills are on, whose one
-// step is the sealed fill.
+// step is the saved one. It's what keeps a saved step off the hosted browser
+// and every other tool, so it keys on the step's own field.
 func (s *Server) sealedRefusal(g *Grant, tool string, steps []browser.Step) (string, string) {
-	sealed := slices.ContainsFunc(steps, func(st browser.Step) bool { return st.Sealed != "" })
+	sealed := slices.ContainsFunc(steps, func(st browser.Step) bool { return st.Saved != nil })
 	switch {
 	case !sealed:
 		return "", ""
@@ -241,15 +311,14 @@ func (s *Server) closeSealedRun(ctx context.Context, r sealedRun) {
 // call's own step 1 and kept open, answered with the signed block. The taf
 // is told nothing: the answer goes to the gateway.
 func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, d *sealedDescribe) (string, any) {
-	part := browser.SealedPart(d.Sealed)
 	switch {
 	case !s.SealedFill:
 		return OpNotSent, browserRefusal(CodeSealedOff, "filling a saved sign-in isn't turned on", false)
 	case p.Op != d.Op+":open":
 		// KIFF's permit is for this describe's own open, and no other.
 		return OpNotSent, browserRefusal(CodePermitInvalid, "the describe's permit isn't for this sealed call's open", false)
-	case part == "" || d.Fill == "" || d.Read == "":
-		return OpNotSent, browserRefusal(CodeBadArguments, "a describe names the sealed call's read, field and handle", false)
+	case d.Read == "" || d.Fields == nil || (browser.Step{Saved: d.Fields}).Check() != nil:
+		return OpNotSent, browserRefusal(CodeBadArguments, "a describe names the sealed call's read and its one or two saved fields", false)
 	}
 	chrome := g.Request.Browser.Chrome
 	kept, err := s.keptSealedRuns(ctx, g, chrome)
@@ -307,13 +376,17 @@ func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, 
 	if browser.Read(page) != d.Read {
 		return OpNotSent, browserRefusal(browser.CodePageChanged, "the page isn't the read the sealed step was built from: read it again first", false)
 	}
-	i := slices.IndexFunc(page.Fields, func(f browser.Field) bool { return f.Ref == d.Fill })
-	if i < 0 {
-		return OpNotSent, browserRefusal(browser.CodeRefUnknown, "the page has no field "+d.Fill, false)
-	}
-	f := page.Fields[i]
-	if part == "password" && f.Kind != "password" || part == "username" && f.Kind != "text" && f.Kind != "email" {
-		return OpNotSent, browserRefusal(browser.CodeSecretField, "a saved "+part+" goes only into a "+map[string]string{"password": "password", "username": "username or email"}[part]+" field", false)
+	var words []string
+	for _, sf := range d.Fields {
+		i := slices.IndexFunc(page.Fields, func(f browser.Field) bool { return f.Ref == sf.Ref })
+		if i < 0 {
+			return OpNotSent, browserRefusal(browser.CodeRefUnknown, "the page has no field "+sf.Ref, false)
+		}
+		f := page.Fields[i]
+		if sf.Part == "password" && f.Kind != "password" || sf.Part == "username" && f.Kind != "text" && f.Kind != "email" {
+			return OpNotSent, browserRefusal(browser.CodeSecretField, "a saved "+sf.Part+" goes only into a "+savedPartWords[sf.Part]+" field", false)
+		}
+		words = append(words, "your saved "+savedPartWords[sf.Part]+" into “"+blockWords(f.Label, maxBlockLabel)+"”")
 	}
 	u, err := url.Parse(page.URL)
 	if err != nil || u.Scheme != "https" {
@@ -326,19 +399,18 @@ func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, 
 	}
 	var b sealedBlock
 	b.V, b.Tenant, b.Op, b.Site, b.Origin = labelDescribe, g.Tenant, chromeStepID(d.Op, sealedFillStep), browser.Site(page.URL), origin
-	b.Action = map[string]string{"password": "Fill your saved password into ", "username": "Fill your saved username or email into "}[part] +
-		"“" + blockWords(f.Label, maxBlockLabel) + "”"
+	b.Action = "Fill " + strings.Join(words, " and ")
 	b.Context.Title = blockWords(page.Title, maxBlockTitle)
 	b.Context.Text = blockWords(browser.Mask(page, maxBlockText*4).Text, maxBlockText)
 	b.Chrome.ID, b.Chrome.Name = chrome, label(c.Name)
-	b.Release.ChromeID, b.Release.Op, b.Release.Sealed, b.Release.Origin, b.Release.FieldRef, b.Release.ReadID =
-		chrome, b.Op, d.Sealed, origin, d.Fill, sess.readID
+	b.Release.ChromeID, b.Release.Op, b.Release.Origin, b.Release.ReadID, b.Release.Fields =
+		chrome, b.Op, origin, sess.readID, releaseFields(d.Fields)
 	sig, err := stepkey.SignBody(ctx, s.ChromeSigner, labelDescribe, b)
 	if err != nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "planque could not sign the fill's description", false)
 	}
 	run := claim
-	run.URL, run.Origin, run.Read, run.ReadID, run.FieldRef, run.Sealed = a.URL, origin, d.Read, sess.readID, d.Fill, d.Sealed
+	run.URL, run.Origin, run.Read, run.ReadID, run.Fields = a.URL, origin, d.Read, sess.readID, d.Fields
 	// Over the claim, and only it: a claim taken meanwhile (a fill that
 	// found it unfinished) leaves nothing to keep, and the run closes.
 	claimed := it.Ver
@@ -355,14 +427,36 @@ func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, 
 	return OpDone, res
 }
 
-// sealedRelease is the phone's release, as the extension takes it.
+// savedPartWords is how the owner's card names each part.
+var savedPartWords = map[string]string{"password": "password", "username": "username or email"}
+
+// sealedRelease is the phone's release v2, as the extension takes it. planque
+// reads only what's outside the seals; each seal is checked as a short
+// base64url string and nothing more: never decoded, logged or kept.
 type sealedRelease struct {
-	ChromeID string `json:"chrome_id"`
-	Op       string `json:"op"`
-	Origin   string `json:"origin"`
-	Nonce    string `json:"nonce"`
-	Exp      int64  `json:"exp"`
-	Sig      string `json:"sig"`
+	V        int           `json:"v"`
+	ChromeID string        `json:"chrome_id"`
+	Op       string        `json:"op"`
+	Origin   string        `json:"origin"`
+	ReadID   string        `json:"read_id"`
+	Fields   []sealedField `json:"fields"`
+	Nonce    string        `json:"nonce"`
+	Exp      int64         `json:"exp"`
+	Sig      string        `json:"sig"`
+	Seals    []string      `json:"seals"`
+}
+
+// sealShape is a seal as the release carries it: base64url, no padding.
+func sealShape(seal string) bool {
+	if seal == "" || len(seal) > maxSeal {
+		return false
+	}
+	for _, r := range seal {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // actSealed sends an allowed sealed fill: step 2 of the run its describe kept,
@@ -395,16 +489,24 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, browserRefusal(CodeReleaseMissing, "not filled: the call came without the owner's release", false)
 	}
 	var rel sealedRelease
-	if json.Unmarshal(release, &rel) != nil {
+	dec := json.NewDecoder(strings.NewReader(string(release)))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&rel) != nil {
 		return stale("the release doesn't read")
 	}
 	switch {
 	case r.Agent != g.Request.Agent:
 		return stale("the page was kept for another taf")
-	case a.URL != r.URL || a.Read != r.Read || st.Fill != r.FieldRef || st.Sealed != r.Sealed:
+	case a.URL != r.URL || a.Read != r.Read || !slices.Equal(st.Saved, r.Fields):
 		return stale("the call isn't the fill the owner was shown")
-	case rel.ChromeID != r.Chrome || rel.Op != chromeStepID(r.Op, sealedFillStep) || rel.Origin != r.Origin:
-		return stale("the release is for another Chrome, step or site")
+	case rel.V != 2:
+		return stale("the release isn't a v2 release")
+	case rel.ChromeID != r.Chrome || rel.Op != chromeStepID(r.Op, sealedFillStep) || rel.Origin != r.Origin || rel.ReadID != r.ReadID:
+		return stale("the release is for another Chrome, step, site or read")
+	case !slices.Equal(blockFieldsOf(rel.Fields), releaseFields(r.Fields)):
+		return stale("the release names other fields than the owner was shown")
+	case sealsRefusal(rel.Fields, rel.Seals) != "":
+		return stale(sealsRefusal(rel.Fields, rel.Seals))
 	case rel.Exp <= s.now().UnixMilli():
 		return stale("the release expired")
 	}
@@ -420,7 +522,7 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
 	}
-	act, _ := json.Marshal(chromeAct{Kind: "fill", Ref: r.FieldRef, Sealed: r.Sealed})
+	act, _ := json.Marshal(chromeAct{Kind: "fill", Fields: r.Fields})
 	cp, err := sess.stepPage(ctx, chromeStep{Op: "act", ReadID: r.ReadID, Act: act, Release: release})
 	if cr := (*chromeRefusal)(nil); errors.Is(err, errChromeOffline) || errors.As(err, &cr) && cr.NotRun() {
 		return OpNotSent, chromeFailed(err, 0)
@@ -431,7 +533,7 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	if err != nil {
 		var cr *chromeRefusal
-		if errors.As(err, &cr) && (cr.Code == CodeReleaseMissing || cr.Code == "sealed_unknown") {
+		if errors.As(err, &cr) && (cr.Code == CodeReleaseMissing || cr.Code == CodeSealInvalid) {
 			// The extension refused before filling anything.
 			return OpNotSent, chromeFailed(err, 0)
 		}

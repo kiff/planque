@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -37,6 +39,13 @@ import (
 //     that failed, a planque that stopped) leaves the lease's record taken:
 //     the next session waits until that lease's end plus the longest
 //     spacing, as a fresh task does today.
+//   - The record is every account's, and stays in planque. A session is
+//     handed only the hosts it may reach itself (its own sites and their
+//     subdomains, and its page hosts), and planque keeps from its close only
+//     those hosts and the ones it sent it to: a task never learns which
+//     sites another account's sessions went to, and can't fill the record
+//     with hosts of its own choosing. The spacing itself stays one for
+//     every account, as a site's crawl-delay is asked of the agent.
 
 // The global lease's key.
 const (
@@ -69,6 +78,50 @@ type globalLease struct {
 	Started bool `json:"started,omitempty"`
 	// Kept: the session's pace was handed back and the lease freed.
 	Kept bool `json:"kept,omitempty"`
+	// Reach is what the session may reach, set when it starts: the only
+	// hosts it's handed, and (with those planque sent it to) the only ones
+	// kept from its close.
+	Reach paceReach `json:"reach,omitempty"`
+}
+
+// paceReach is the hosts a session may reach: its sites, each with its
+// subdomains, and its page hosts, exactly.
+type paceReach struct {
+	Sites     []string `json:"sites,omitempty"`
+	PageHosts []string `json:"page_hosts,omitempty"`
+}
+
+// has says the pace's host (browser.PaceKey: a host, with a port other than
+// the scheme's own) is one the session may reach. With no sites, none is.
+func (r paceReach) has(key string) bool {
+	host, _, err := net.SplitHostPort(key)
+	if err != nil {
+		host = key
+	}
+	host = strings.ToLower(host)
+	for _, s := range r.Sites {
+		s = strings.ToLower(s)
+		if s != "" && (host == s || strings.HasSuffix(host, "."+s)) {
+			return true
+		}
+	}
+	for _, h := range r.PageHosts {
+		if h != "" && host == strings.ToLower(h) {
+			return true
+		}
+	}
+	return false
+}
+
+// within is p's hosts that r reaches.
+func (r paceReach) within(p browser.Pace) browser.Pace {
+	out := browser.Pace{}
+	for host, ms := range p {
+		if r.has(host) {
+			out[host] = ms
+		}
+	}
+	return out
 }
 
 // takeGlobalLease holds the warm browser until until, or answers
@@ -131,24 +184,27 @@ func livePace(p browser.Pace, now time.Time) browser.Pace {
 	return out
 }
 
-// startPace is the pace a session under l starts with, and marks l
-// started: nil without the warm browser, or with a worker too old to take
-// one.
-func (s *Server) startPace(ctx context.Context, l *browserLease) browser.Pace {
+// startPace is the pace a session under l starts with, for the hosts it
+// may reach (reach) and no others, and marks l started: nil without the
+// warm browser, with a worker too old to take one, or with none of its
+// hosts paced.
+func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach) browser.Pace {
 	if l == nil || l.Global == nil {
 		return nil
 	}
 	l.Global.Started = true
-	if _, n := s.workerState(ctx); n < browser.PaceContract || len(l.Global.Pace) == 0 {
+	l.Global.Reach = reach
+	own := reach.within(l.Global.Pace)
+	if _, n := s.workerState(ctx); n < browser.PaceContract || len(own) == 0 {
 		return nil
 	}
-	return l.Global.Pace
+	return own
 }
 
 // startHosted starts a hosted session under l, with the pace the last
 // session handed on when the warm browser is on.
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
-	start.Pace = s.startPace(ctx, l)
+	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
 	return s.startWhenReady(ctx, w, start)
 }
 
@@ -184,7 +240,7 @@ func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *brows
 // browser's lease, unless the lease lapsed and another session took it.
 func (s *Server) keepPace(ctx context.Context, gl *globalLease, pace browser.Pace, sent browser.Pace) {
 	now := time.Now()
-	next, lost := checkedPace(gl.Pace, pace, sent, now)
+	next, lost := checkedPace(gl.Pace, pace, sent, gl.Reach, now)
 	if len(lost) > 0 {
 		s.log().WarnContext(ctx, "the browser's pace left out or moved back hosts planque sent it to: each waits the longest spacing", slog.Any("hosts", lost))
 	}
@@ -207,7 +263,9 @@ func (s *Server) keepPace(ctx context.Context, gl *globalLease, pace browser.Pac
 // names at a time before planque's call that first loaded a page there
 // (browser.Paced.Sent), is lost: its last
 // page is taken as now plus the longest spacing. It answers those hosts.
-func checkedPace(started, worker, sent browser.Pace, now time.Time) (browser.Pace, []string) {
+// Of the worker's pace, only the hosts the session may reach (reach) or was
+// sent to are kept: any other is a host it was never on.
+func checkedPace(started, worker, sent browser.Pace, reach paceReach, now time.Time) (browser.Pace, []string) {
 	out := browser.Pace{}
 	for host, ms := range started {
 		out[host] = ms
@@ -217,7 +275,7 @@ func checkedPace(started, worker, sent browser.Pace, now time.Time) (browser.Pac
 		worker = nil
 	}
 	for host, ms := range worker {
-		if host == "" || len(host) > browser.PaceHostMax {
+		if _, ok := sent[host]; host == "" || len(host) > browser.PaceHostMax || !ok && !reach.has(host) {
 			continue
 		}
 		out[host] = max(out[host], min(ms, ahead))

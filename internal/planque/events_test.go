@@ -147,9 +147,9 @@ func newEventFixture(t *testing.T) (*env, *eventFixture, *Grant) {
 				t.Errorf("channel list asked for archived or other conversations: %v", body.Arguments)
 			}
 			if body.Arguments["cursor"] == nil {
-				return profileResponse(200, `{"successful":true,"data":{"channels":[{"id":"CSALES01","name":"sales","is_private":false,"topic":{"value":"not for the phone"}},{"id":"not-an-id","name":"bad"}],"response_metadata":{"next_cursor":"page2"}}}`), nil
+				return profileResponse(200, `{"successful":true,"data":{"channels":[{"id":"CSALES01","name":"sales","is_private":false,"is_member":true,"topic":{"value":"not for the phone"}},{"id":"not-an-id","name":"bad"}],"response_metadata":{"next_cursor":"page2"}}}`), nil
 			}
-			return profileResponse(200, `{"successful":true,"data":{"channels":[{"id":"GSECRET1","name":"leads","is_private":true}],"response_metadata":{"next_cursor":""}}}`), nil
+			return profileResponse(200, `{"successful":true,"data":{"channels":[{"id":"GSECRET1","name":"leads","is_private":true},{"id":"CGENERAL","name":"general","is_private":false,"is_member":false}],"response_metadata":{"next_cursor":""}}}`), nil
 		default:
 			t.Fatalf("unexpected provider API: %s", r.URL)
 			return nil, nil
@@ -454,7 +454,7 @@ func TestChannelsListThroughTheConnectionsReadOnlyAction(t *testing.T) {
 		t.Fatalf("channels: %d %v (%d pages)", st, out, f.listCalls)
 	}
 	raw, _ := json.Marshal(out["channels"])
-	if string(raw) != `[{"id":"CSALES01","name":"sales","private":false},{"id":"GSECRET1","name":"leads","private":true}]` {
+	if string(raw) != `[{"id":"CSALES01","member":true,"name":"sales","private":false},{"id":"GSECRET1","name":"leads","private":true},{"id":"CGENERAL","member":false,"name":"general","private":false}]` {
 		t.Fatalf("channels: %s", raw)
 	}
 	f.listReadOnly = false

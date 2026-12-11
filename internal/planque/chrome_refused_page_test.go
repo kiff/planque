@@ -164,7 +164,7 @@ func TestEveryCodeTheChromeSendsHasPlanquesWordsNamingNoTool(t *testing.T) {
 		"page_changed", "ref_unknown", "not_visible", "secret_field", "payment_step", "dialog_open",
 		"paused_by_owner", "paused_failures", "paused_no_progress", "stopped", "page_unresponsive",
 		"browser_unavailable", "page_too_large", "option_unknown", "disabled", "no_page", "no_hand",
-		"sealed_unknown", "release_missing", "no_back", "given_back", "step_expired",
+		"seal_invalid", "release_missing", "no_back", "given_back", "step_expired", "form_mismatch",
 	}
 	tool := regexp.MustCompile(`\bbrowse_[a-z_]+`)
 	for _, c := range sent {
@@ -176,8 +176,12 @@ func TestEveryCodeTheChromeSendsHasPlanquesWordsNamingNoTool(t *testing.T) {
 			t.Errorf("%s's words name a tool: %q", c, why)
 		}
 	}
+	// label_mismatch and form_mismatch are also planque's own refusals, before
+	// a step is sent (browser.Matches). The Chrome's form_mismatch may come
+	// after something was sent (its runner stops a submit that went elsewhere),
+	// so it's never read as a step not run; the hosted one is (unsent).
 	for c := range recoverable {
-		if !chromeNotRun[c] && c != browser.CodePageChanged && c != browser.CodeLabelMismatch {
+		if !chromeNotRun[c] && c != browser.CodePageChanged && c != browser.CodeLabelMismatch && c != browser.CodeFormMismatch {
 			t.Errorf("%s is read again after it, but isn't a step the Chrome refused before doing anything", c)
 		}
 	}

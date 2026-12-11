@@ -100,6 +100,11 @@ func (tt *treeTab) load(t *testing.T, url, html string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	// From a blank page: a case that left the page at its own address with a fragment (a menu item that set
+	// location.hash) would otherwise make this navigation race the one it left behind.
+	if err := tt.c.call(ctx, tt.sid, "Page.navigate", map[string]any{"url": "about:blank"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.c.call(ctx, tt.sid, "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -390,15 +395,15 @@ func TestTheCurrencySymbolsAreTheVectors(t *testing.T) {
 // and nothing is fenced between acts.
 func TestTheViewFenceStopsSends(t *testing.T) {
 	s := &session{sites: []string{"shop.example"}}
-	if s.viewBlocks("POST", "https://shop.example/track", "Fetch") || s.viewBlocks("GET", "https://other.example/", "Document") {
+	if s.viewBlocks("POST", "https://shop.example/track", "Fetch", true) || s.viewBlocks("GET", "https://other.example/", "Document", true) {
 		t.Fatal("a request was fenced with no view act running")
 	}
 	s.tree.viewing.Store(true)
-	if !s.viewBlocks("GET", "https://other.example/deals", "Document") || !s.tree.offSite.Load() || s.tree.sent.Load() {
+	if !s.viewBlocks("GET", "https://other.example/deals", "Document", true) || !s.tree.offSite.Load() || s.tree.sent.Load() {
 		t.Fatal("a page off the sites during a view act wasn't refused as off_site")
 	}
 	s.tree.offSite.Store(false)
-	if s.viewBlocks("GET", "https://www.shop.example/tv2", "Document") || s.tree.offSite.Load() {
+	if s.viewBlocks("GET", "https://www.shop.example/tv2", "Document", true) || s.tree.offSite.Load() {
 		t.Fatal("a page on the sites was refused")
 	}
 	s.tree.viewing.Store(true)
@@ -414,9 +419,56 @@ func TestTheViewFenceStopsSends(t *testing.T) {
 		{"POST", "https://apple-pay-gateway.apple.com/x", true, true},
 	} {
 		s.tree.sent.Store(false)
-		if got := s.viewBlocks(c.method, c.url, "Fetch"); got != c.block || s.tree.sent.Load() != c.sends {
+		if got := s.viewBlocks(c.method, c.url, "Fetch", true); got != c.block || s.tree.sent.Load() != c.sends {
 			t.Errorf("%s %s: blocked %v sent %v", c.method, c.url, got, s.tree.sent.Load())
 		}
+	}
+}
+
+// While a view act other than a link runs, the tab's own page is held to
+// the host and path it started on: a GET of that https host and path, any
+// query, goes on; another host (a subdomain of the sites included) is
+// off_site, another path of the same host not_a_view. A frame on the same
+// host is held to it as the page is; a frame on another host of the sites
+// isn't. A send to the same address is the send fence's, and a link isn't held.
+func TestAViewActIsHeldToItsHostAndPath(t *testing.T) {
+	s := &session{sites: []string{"shop.example"}}
+	s.tree.viewing.Store(true)
+	s.tree.stay.Store(&stayAt{host: "shop.example", path: "/tv"})
+	for _, c := range []struct {
+		method, url       string
+		main              bool
+		block, site, path bool
+	}{
+		{"GET", "https://shop.example/tv?sort=price", true, false, false, false},
+		{"GET", "https://shop.example/tv", true, false, false, false},
+		{"GET", "https://SHOP.example./tv?view=grid", true, false, false, false},
+		{"GET", "https://pay.shop.example/tv", true, true, true, false},
+		{"GET", "http://shop.example/tv", true, true, true, false},
+		{"GET", "https://shop.example/konto/abmelden", true, true, false, true},
+		{"GET", "https://shop.example/tv/", true, true, false, true},
+		{"GET", "https://shop.example/TV", true, true, false, true},
+		{"GET", "https://shop.example/inner", false, true, false, true},
+		{"GET", "https://shop.example/tv?frame=1", false, false, false, false},
+		{"GET", "https://pay.shop.example/frame", false, false, false, false},
+	} {
+		s.tree.offSite.Store(false)
+		s.tree.offPath.Store(false)
+		if got := s.viewBlocks(c.method, c.url, "Document", c.main); got != c.block || s.tree.offSite.Load() != c.site || s.tree.offPath.Load() != c.path {
+			t.Errorf("%s %s (main %v): blocked %v off_site %v not_a_view %v", c.method, c.url, c.main, got, s.tree.offSite.Load(), s.tree.offPath.Load())
+		}
+	}
+	// A POST to the same address isn't a move: the send fence fails it as a send.
+	s.tree.offSite.Store(false)
+	s.tree.offPath.Store(false)
+	if !s.viewBlocks("POST", "https://shop.example/tv", "Document", true) || !s.tree.sent.Load() || s.tree.offSite.Load() || s.tree.offPath.Load() {
+		t.Error("a POST to the act's own address wasn't failed as a send")
+	}
+	// A link isn't held: another path of the sites goes on.
+	s.tree.stay.Store(nil)
+	s.tree.sent.Store(false)
+	if s.viewBlocks("GET", "https://shop.example/p/2", "Document", true) || s.tree.offPath.Load() {
+		t.Error("a link's page on the sites was held")
 	}
 }
 

@@ -139,6 +139,162 @@
     if (PERSONAL_TYPES.includes((el.getAttribute('type') || '').toLowerCase())) return true;
     return (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).some(w => PERSONAL_AUTOCOMPLETE.includes(w));
   };
+  // What a submit sends (row 5, `form`; the owner's Chrome's formMark, case
+  // for case in vectors/browser-acts.json `forms`): {method, action}, from
+  // the submitter's own formmethod and formaction when it has them, else the
+  // form's, read with the prototypes' own getters so a field the page names
+  // method or action never stands in. method is get, post or dialog (one
+  // that can't be read is post); action is the absolute address with no
+  // query or fragment, which planque masks and holds to https. Null when the
+  // form holds a password, card, code, personal or file field, or is a GET
+  // that shows no field to type in or choose from (shownField: KIFF lowers a
+  // GET form's submit to a write only with its mark, and a GET of only
+  // buttons and hidden fields, an unsubscribe or a confirm, sends what the
+  // page chose, not a search). A POST or a dialog keeps its mark: KIFF never
+  // lowers one, and a reviewed order's POST is held to it. The page's
+  // structure decides, never a word on it.
+  const formSubmits = el => {
+    if (el.tagName === 'BUTTON') return (el.type || 'submit') === 'submit' && !!el.form;
+    return el.tagName === 'INPUT' && (el.type === 'submit' || el.type === 'image');
+  };
+  // The form's default button, as the browser picks it for Enter: the first
+  // control in tree order that sends this form, an image button or one
+  // outside it that names it by form= included.
+  const defaultButton = form => [...document.querySelectorAll('button, input[type=submit], input[type=image]')].find(x => x.form === form && formSubmits(x)) || null;
+  const getterOf = (proto, key) => Object.getOwnPropertyDescriptor(proto, key).get;
+  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action')};
+  const SUBMITTER_GETS = {
+    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction')},
+    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction')},
+  };
+  const FORM_UNHELD = ['hidden', 'submit', 'button', 'image', 'reset'];
+  // A field the person can see and type in or choose from (the owner's
+  // Chrome's shownField, line for line, case for case in the vector's
+  // forms): a one-line text or search field (by the input's own type getter,
+  // so a type the browser doesn't know reads as text), a textarea or a
+  // select; enabled (a disabled fieldset included), not read-only and not
+  // under an inert box; rendered, with no hidden, collapsed or fully
+  // transparent box on it or above it, and no clip-path or clip on it or
+  // above it; and at least FORM_SHOWN_MIN pixels each way after every box
+  // around it that clips its overflow or its paint (contain: paint) has cut it (one that scrolls cuts at
+  // what its scrolling reaches, and shows the field in its own view) and
+  // after the page has: further down a page that scrolls counts, past the
+  // edge of one that can't (overflow hidden on the root, or on the body,
+  // which passes it to the page) doesn't.
+  const FORM_SHOWN_TYPES = new Set(['text', 'search']);
+  const FORM_SHOWN_MIN = 8;
+  const shownField = x => {
+    if (x.tagName === "INPUT" ? !FORM_SHOWN_TYPES.has(x.type) : x.tagName !== "TEXTAREA" && x.tagName !== "SELECT") return false;
+    if (x.matches(":disabled") || x.readOnly === true || x.closest("[inert]")) return false;
+    if (typeof x.checkVisibility !== "function" || !x.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
+    const root = document.documentElement;
+    const rootStyle = getComputedStyle(root);
+    const bodyStyle = document.body ? getComputedStyle(document.body) : rootStyle;
+    // The root's overflow, else the body's, is the page's own (the body's passes to the page when the root's is visible).
+    const pageOverflowX = rootStyle.overflowX !== "visible" ? rootStyle.overflowX : bodyStyle.overflowX;
+    const pageOverflowY = rootStyle.overflowY !== "visible" ? rootStyle.overflowY : bodyStyle.overflowY;
+    const bodyIsPage = rootStyle.overflowX === "visible" && rootStyle.overflowY === "visible";
+    const r = x.getBoundingClientRect();
+    let left = r.left;
+    let top = r.top;
+    let right = r.right;
+    let bottom = r.bottom;
+    const scrolls = (v) => v === "auto" || v === "scroll";
+    for (let a = x; a; a = a.parentElement) {
+      const style = a === root ? rootStyle : getComputedStyle(a);
+      if (style.clipPath !== "none" || (style.clip && style.clip !== "auto")) return false;
+      if (a === x || a === root || (a === document.body && bodyIsPage)) continue;
+      const box = a.getBoundingClientRect();
+      // `contain: paint` (also in `content` and `strict`) clips as overflow other than visible does.
+      const paints = /\b(paint|content|strict)\b/.test(style.contain || "");
+      // A box that clips cuts the field to itself. One that scrolls cuts it to what its scrolling reaches, then shows it in
+      // its own view, where scrolling brings it, for the boxes and the page around it to cut in turn.
+      if (scrolls(style.overflowX)) {
+        const from = box.left - a.scrollLeft;
+        const width = Math.min(Math.min(right, from + Math.max(a.scrollWidth, box.width)) - Math.max(left, from), box.width);
+        left = box.left;
+        right = box.left + width;
+      } else if (style.overflowX !== "visible" || paints) {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (scrolls(style.overflowY)) {
+        const from = box.top - a.scrollTop;
+        const height = Math.min(Math.min(bottom, from + Math.max(a.scrollHeight, box.height)) - Math.max(top, from), box.height);
+        top = box.top;
+        bottom = box.top + height;
+      } else if (style.overflowY !== "visible" || paints) {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+    }
+    // The page: all of it where it scrolls, only what's in view where it can't.
+    if (scrolls(pageOverflowX) || pageOverflowX === "visible") {
+      left = Math.max(left, -window.scrollX);
+      right = Math.min(right, -window.scrollX + Math.max(root.scrollWidth, root.clientWidth));
+    } else {
+      left = Math.max(left, 0);
+      right = Math.min(right, root.clientWidth);
+    }
+    if (scrolls(pageOverflowY) || pageOverflowY === "visible") {
+      top = Math.max(top, -window.scrollY);
+      bottom = Math.min(bottom, -window.scrollY + Math.max(root.scrollHeight, root.clientHeight));
+    } else {
+      top = Math.max(top, 0);
+      bottom = Math.min(bottom, root.clientHeight);
+    }
+    return right - left >= FORM_SHOWN_MIN && bottom - top >= FORM_SHOWN_MIN;
+  };
+  const formMark = (submitter, form) => {
+    if (!(form instanceof HTMLFormElement)) return null;
+    const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
+    const held = fields.some(x => {
+      const t = (x.getAttribute('type') || '').toLowerCase();
+      if (x.tagName === 'INPUT' && FORM_UNHELD.includes(t)) return false;
+      if (t === 'file') return true;
+      return secret(kindOf(x)) || personalField(x);
+    });
+    if (held) return null;
+    const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
+    let method, action;
+    try {
+      method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
+      action = own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form);
+    } catch (e) {
+      return null;
+    }
+    method = typeof method === 'string' ? method.toLowerCase() : '';
+    if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
+    if (method === 'get' && !fields.some(shownField)) return null;
+    let to;
+    try {
+      to = new URL(String(action));
+    } catch (e) {
+      return null;
+    }
+    to.search = '';
+    to.hash = '';
+    return {method, action: to.href};
+  };
+  const formMarks = new Map();
+  // Run with formWant (session.go Do: a click whose step says what its form
+  // sends, a mark Matches found to be the read's), this script reads nothing.
+  // It arms the submit guard and answers "armed": a submit whose own
+  // submitter and form send otherwise than the mark (the page's script
+  // changed the form after the read) is stopped before anything goes, and
+  // the act then fails at its request (formhold.go). formWant is bound by the
+  // worker around this script, never a name the page can set.
+  if (formWant) {
+    const same = m => !!m && m.method === formWant.method && m.action === formWant.action;
+    const guard = e => {
+      if (same(formMark(e.submitter || null, e.target))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('submit', guard, true);
+    setTimeout(() => window.removeEventListener('submit', guard, true), 10000);
+    return 'armed';
+  }
   const skip = t => ['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(t);
   const fields = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => !skip((el.type || '').toLowerCase()) && !el.disabled && visible(el))
@@ -146,6 +302,12 @@
       const k = kindOf(el);
       const f = {ref: ref(el, 'f'), label: name(el), kind: k};
       if (personalField(el)) f.personal = true;
+      // Enter in a one-line field sends its form as its default button would.
+      if (el.tagName === 'INPUT' && el.form) {
+        if (!formMarks.has(el.form)) formMarks.set(el.form, formMark(defaultButton(el.form), el.form));
+        const mark = formMarks.get(el.form);
+        if (mark) f.form = mark;
+      }
       if (secret(k)) {
         // Whether it holds anything, never what: no picture is taken while
         // a card, password or code field holds a value.
@@ -187,6 +349,10 @@
       const t = (el.type || '').toLowerCase();
       if (formOf(el) && ((el.tagName === 'BUTTON' && t !== 'button') || t === 'submit' || t === 'image')) c.submits = true;
       if (placesOrder(el)) c.places_order = true;
+      if (formSubmits(el) && el.form) {
+        const mark = formMark(el, el.form);
+        if (mark) c.form = mark;
+      }
       return c;
     });
   const links = [...document.querySelectorAll('a[href]')]

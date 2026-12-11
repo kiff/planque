@@ -128,7 +128,7 @@ func (s *Server) handSend(ctx context.Context, g *Grant, p permit.Permit, call *
 	}
 	id := "hh_" + rand.Text()
 	send := &handSend{Method: held.Method, Origin: origin, Digest: held.Digest}
-	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Opened: now, Op: p.Op, Site: browser.Site(page.URL), Send: send}); err != nil {
+	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Opened: now, Op: p.Op, Site: browser.Site(page.URL), Send: send, Hand: id, AgentRun: p.Run}); err != nil {
 		return drop("the hand-over couldn't be kept")
 	}
 	rec := signInRecord{Session: sess.ID(), Site: browser.Site(page.URL), Expires: expires, OpenedAt: now.UTC(), SiteAt: time.Now().UTC(), Lease: call.lease,
