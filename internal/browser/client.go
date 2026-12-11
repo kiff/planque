@@ -278,6 +278,11 @@ const PaceContract = 6
 // a worker that reports it.
 const FenceContract = 7
 
+// GPCContract is the worker contract that takes Start.GPC: Global Privacy
+// Control in a session's tabs. planque asks for it only of a worker that
+// reports it, since an older one refuses the field.
+const GPCContract = 9
+
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
 // that asks.
@@ -343,6 +348,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// HoldContract takes it, and planque asks for it only of one.
 	if start.HoldSends {
 		in["hold_sends"] = true
+	}
+	// Global Privacy Control likewise: only a worker of GPCContract takes
+	// it, and planque asks for it only of one, with the account's yes.
+	if start.GPC {
+		in["gpc"] = true
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)

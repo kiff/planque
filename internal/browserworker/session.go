@@ -81,6 +81,34 @@ const noWebRTC = `(() => {
 	try { Object.defineProperty(navigator, 'mediaDevices', {value: undefined, writable: false, configurable: false}); } catch (e) {}
 })();`
 
+// gpcScript says, in every page and frame of a session that sends Global
+// Privacy Control (browser.Start.GPC), that the person asks sites not to
+// sell or share their data: navigator.globalPrivacyControl is true, as a
+// property the page can't put back. It's a property Chromium doesn't have,
+// carrying the person's own choice beside the header: it reports nothing
+// about the browser, so it disguises nothing (TestTheWorkerOverridesNoBrowserValue
+// allows this one form). The header that goes with it, Sec-GPC:
+// 1, is set on each request as it goes on (proceed, and the worker's own
+// asset fetches).
+const gpcScript = `(() => {
+	try { Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, writable: false, configurable: false, enumerable: true}); } catch (e) {}
+})();`
+
+// docScript is the script every document and frame of the session runs
+// before its own: no WebRTC, passwords remembered, and, with GPC, the page
+// side of Global Privacy Control.
+func (s *session) docScript() string {
+	return docScriptFor(s.gpc)
+}
+
+func docScriptFor(gpc bool) string {
+	src := noWebRTC + "\n" + rememberPasswords
+	if gpc {
+		src += "\n" + gpcScript
+	}
+	return src
+}
+
 // Options is how the worker runs its browsers.
 type Options struct {
 	// Chrome is the browser's path; empty, chromePath looks.
@@ -229,7 +257,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		return nil, err
 	}
 	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
-		agent: l.Agent, ua: ua}
+		agent: l.Agent, ua: ua, gpc: start.GPC && !health}
 	s.fence.init(start.Submits, start.Sites, assets, start.HoldSends)
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
@@ -277,9 +305,13 @@ type session struct {
 	held atomic.Pointer[browser.Held]
 	// agent signs the session's requests (agent.go), ua is the User-Agent
 	// it launched with, and robots each host's robots.txt for the session.
-	agent         *Agent
-	ua            string
-	proxyAddr     string
+	agent     *Agent
+	ua        string
+	proxyAddr string
+	// gpc: the session's tabs send Global Privacy Control (browser.Start.GPC):
+	// Sec-GPC: 1 on every request, and navigator.globalPrivacyControl in
+	// every document (gpcScript). Never on a health check.
+	gpc           bool
 	robotsMu      sync.Mutex
 	robots        map[string]*hostRobots
 	robotsHTTP    *http.Client
@@ -363,7 +395,7 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 	// alone still lets STUN checks out (measured): every document the
 	// session loads, frames included, has WebRTC taken away before its
 	// own script runs, as a property it can't put back.
-	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil); err != nil {
+	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": s.docScript()}, nil); err != nil {
 		return err
 	}
 	// A cross-site frame is a target of its own under site isolation, and
@@ -481,7 +513,7 @@ func (s *session) armChild(m cdpMessage) {
 	if !s.health && len(s.assets) == 0 && !s.agentTarget(ctx, p) {
 		return
 	}
-	armTarget(ctx, s.c, p, s.log())
+	armTarget(ctx, s.c, p, s.docScript(), s.log())
 }
 
 // armTarget arms one attached target and releases it, or, when a frame
@@ -489,11 +521,11 @@ func (s *session) armChild(m cdpMessage) {
 // WebRTC never runs (fail closed). A worker has no Page domain; the script
 // is for documents, and takes only once the domain is enabled on that
 // target. The auto-attach applies to every kind.
-func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, logger *slog.Logger) (released bool) {
+func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, script string, logger *slog.Logger) (released bool) {
 	if p.TargetInfo.Type == "iframe" || p.TargetInfo.Type == "page" {
 		err := c.call(ctx, p.SessionID, "Page.enable", nil, nil)
 		if err == nil {
-			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil)
+			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": script}, nil)
 		}
 		if err != nil {
 			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))

@@ -1113,7 +1113,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}()
 	started := time.Now()
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
-		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx)})
+		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
 	}
@@ -1718,7 +1718,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		return OpNotSent, s.startRefused(ctx, g, browsePay, err)
 	}

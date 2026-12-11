@@ -412,6 +412,13 @@ type Start struct {
 	// for the person (held.go): only of a worker of HoldContract, and only
 	// when planque keeps the session as a view.
 	HoldSends bool
+	// GPC sends Global Privacy Control in the session's tabs: Sec-GPC: 1 on
+	// every request its pages make, the worker's own asset fetches included,
+	// and navigator.globalPrivacyControl true in every page and frame. It
+	// asks each site not to sell or share the person's data. Only of a
+	// worker of GPCContract, and only with the account's yes, read from
+	// tafs cloud (planque's gpc.go).
+	GPC bool
 }
 
 // SubmitRow is one send a reviewed row allows: its method, its origin

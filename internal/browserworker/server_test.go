@@ -91,7 +91,7 @@ func TestTheWorkerSaysItsBuildCommit(t *testing.T) {
 	defer api.Close()
 	defer srv.Shutdown(context.Background())
 	n, commit, err := (&browser.Client{URL: api.URL, Key: "worker-key"}).WorkerBuild(context.Background())
-	if err != nil || n != browser.HoldContract || commit != "7523f15c0ffee" {
+	if err != nil || n != browser.GPCContract || commit != "7523f15c0ffee" {
 		t.Fatalf("the worker's build: %d %q %v", n, commit, err)
 	}
 	if _, _, err := (&browser.Client{URL: api.URL, Key: "not-the-key"}).WorkerBuild(context.Background()); err == nil {

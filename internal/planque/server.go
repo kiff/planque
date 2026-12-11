@@ -137,6 +137,11 @@ type Server struct {
 	// is pictured, and before each browse_look. Nil, or without its URL or
 	// key, it says no: no picture of any kind is taken.
 	Pictures *Pictures
+	// GPC is whether an account's hosted browser sends Global Privacy
+	// Control, read from tafs cloud (gpc.go, PLANQUE_GPC_URL and the picture
+	// read's key) before each hosted session starts. Nil, or without its URL
+	// or key, it says no: no session sends it.
+	GPC *GPC
 	// ChromeHand offers the hand-over's two tools (browse_hand,
 	// browse_hand_result) on the owner's Chrome's new connections only: a
 	// connection approved before keeps its tools. On in production unless

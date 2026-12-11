@@ -146,6 +146,11 @@ var errNotSent = errors.New("the request was refused before it left")
 // went on.
 func (s *session) proceed(ctx context.Context, sid string, p requestPaused) error {
 	cont := map[string]any{"requestId": p.RequestID}
+	// Global Privacy Control rides every request of a session that sends it
+	// (gpcHeaders), signed or not.
+	if s.gpc {
+		cont["headers"] = gpcHeaders(p.Request.Headers)
+	}
 	if s.agent == nil {
 		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
@@ -177,8 +182,32 @@ func (s *session) proceed(ctx context.Context, sid string, p requestPaused) erro
 			return errNotSent
 		}
 	}
-	cont["headers"] = signedHeaders(p.Request.Headers, s.agent.Signer.Request(webbotauth.Authority(u.Scheme, u.Host)))
+	own := p.Request.Headers
+	if s.gpc {
+		own = withGPC(own)
+	}
+	cont["headers"] = signedHeaders(own, s.agent.Signer.Request(webbotauth.Authority(u.Scheme, u.Host)))
 	return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
+}
+
+// withGPC is a request's headers with Sec-GPC: 1, whatever the page set for
+// it: the session's choice is the person's, never the page's.
+func withGPC(own map[string]string) map[string]string {
+	out := make(map[string]string, len(own)+1)
+	for k, v := range own {
+		if strings.EqualFold(k, "Sec-GPC") {
+			continue
+		}
+		out[k] = v
+	}
+	out["Sec-GPC"] = "1"
+	return out
+}
+
+// gpcHeaders is withGPC's headers as Fetch.continueRequest takes them, in
+// a stable order.
+func gpcHeaders(own map[string]string) []map[string]string {
+	return signedHeaders(withGPC(own), nil)
 }
 
 // signedHeaders is a request's headers with the signature's added, in a

@@ -96,8 +96,14 @@
 //	PLANQUE_PICTURES_URL fixed HTTPS read of an account's picture yes in tafs
 //	                   cloud (…/v1/planque/pictures; the tenant is added);
 //	                   unset, no account has the yes and no picture is taken
+//	PLANQUE_GPC_URL    fixed HTTPS read of whether an account's hosted browser
+//	                   sends Global Privacy Control, in tafs cloud
+//	                   (…/v1/planque/gpc; the tenant is added), with the
+//	                   picture read's key; unset, no session sends it
 //	PLANQUE_PICTURES_KEY Secrets Manager reference containing {key}, a key
-//	                   that opens that one route (or PLANQUE_SECRET's
+//	                   that opens tafs cloud's two read-only routes for
+//	                   planque, the picture yes and the hosted GPC choice,
+//	                   and nothing that writes (or PLANQUE_SECRET's
 //	                   pictures_key)
 //	PLANQUE_CHROME_HAND off stops offering the hand-over's two tools
 //	                   (browse_hand, browse_hand_result) to new connections
@@ -355,6 +361,19 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		}
 		pictures = &planque.Pictures{URL: picturesURL, Key: bundle.Or("pictures_key", own(picturesKey, "key")), Client: egress.Client(5 * time.Second)}
 	}
+	// The hosted browser's Global Privacy Control (gpc.go): tafs cloud's
+	// read of the account's yes, with the picture read's key, which tafs
+	// cloud's route takes. That key opens two read-only routes now, the
+	// picture yes and this one, and nothing that writes. Without both, no
+	// session sends it.
+	var gpc *planque.GPC
+	if gpcURL := strings.TrimSpace(os.Getenv("PLANQUE_GPC_URL")); gpcURL != "" {
+		u, err := url.Parse(gpcURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (picturesKey == "" && bundle == nil) {
+			return nil, errors.New("PLANQUE_GPC_URL must name tafs cloud's fixed HTTPS read of the hosted browser's choice, with PLANQUE_PICTURES_KEY (or PLANQUE_SECRET) for its key")
+		}
+		gpc = &planque.GPC{URL: gpcURL, Key: bundle.Or("pictures_key", own(picturesKey, "key")), Client: egress.Client(5 * time.Second)}
+	}
 	// The browser worker (kiff/planque#86): where it listens, on a private
 	// address, and the key it checks. Without both, no browser is offered.
 	var browserWorker browser.Worker
@@ -539,6 +558,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromeScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_CHROME_SCREENSHOTS")) == "on",
 		HostedScreenshots:  strings.TrimSpace(os.Getenv("PLANQUE_HOSTED_SCREENSHOTS")) == "on",
 		Pictures:           pictures,
+		GPC:                gpc,
 		// The hand-over's tools, offered to new Chrome connections only: on
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
