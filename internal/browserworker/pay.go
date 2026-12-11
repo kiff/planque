@@ -63,8 +63,9 @@ type PayWorker struct {
 	Wait time.Duration
 
 	// afterFill, tests only, runs once the card is in the fields and
-	// before the payment is armed, with the profile's directory.
-	afterFill func(c *chrome)
+	// before the page is read again, with the payment's session: its
+	// browser (the profile's directory) and its page.
+	afterFill func(s *session)
 
 	mu sync.Mutex
 }
@@ -321,7 +322,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 		return notOrderedAs("fill", err)
 	}
 	if w.afterFill != nil {
-		w.afterFill(c)
+		w.afterFill(s)
 	}
 	// Read again with the card in: the address and the checkout are still
 	// the approved ones, and the control is still the one that pays.

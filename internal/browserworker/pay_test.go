@@ -159,9 +159,9 @@ func TestPayFillsOnceAndTheCanaryFindsNothing(t *testing.T) {
 	job := r.job(t, "/pay")
 	var profileHits []cardfill.Hit
 	var profileDir string
-	r.w.afterFill = func(c *chrome) {
-		profileDir = c.dir
-		profileHits = canaryFiles(t, c.dir, testCard.Number)
+	r.w.afterFill = func(s *session) {
+		profileDir = s.c.dir
+		profileHits = canaryFiles(t, s.c.dir, testCard.Number)
 	}
 	res, err := r.w.Pay(context.Background(), job)
 	if err != nil {
@@ -215,10 +215,10 @@ func TestPayChecksTheDeliveryAddress(t *testing.T) {
 		t.Fatalf("the read's delivery: %+v", fields.Approved.Delivery)
 	}
 	r.shop.Ship = [3]string{"1 avenue Foch", "75116", "Paris"}
-	if res, err := r.w.Pay(context.Background(), text); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" {
+	if res, err := r.w.Pay(context.Background(), text); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" || NotOrderedClass(err) != "address" {
 		t.Errorf("text, another address: %+v, %v", res, err)
 	}
-	if res, err := r.w.Pay(context.Background(), fields); err == nil || res.Outcome != "not_ordered" {
+	if res, err := r.w.Pay(context.Background(), fields); err == nil || res.Outcome != "not_ordered" || NotOrderedClass(err) != "checkout_differs" {
 		t.Errorf("fields, another address: %+v, %v", res, err)
 	}
 	// The approval itself names another address than the case's: refused.
@@ -238,7 +238,7 @@ func TestPayRefusesAChangedCheckout(t *testing.T) {
 	job := r.job(t, "/pay")
 	r.shop.Total = "25.00"
 	res, err := r.w.Pay(context.Background(), job)
-	if err == nil || res.Outcome != "not_ordered" || r.armed != 0 || r.shop.PayCalls != 0 {
+	if err == nil || res.Outcome != "not_ordered" || NotOrderedClass(err) != "checkout_differs" || r.armed != 0 || r.shop.PayCalls != 0 {
 		t.Errorf("a changed checkout: %+v, %v; armed %d, orders %d", res, err, r.armed, r.shop.PayCalls)
 	}
 }
@@ -247,8 +247,43 @@ func TestPayRefusesAChangedCheckout(t *testing.T) {
 func TestPayNeedsOneControlThatPays(t *testing.T) {
 	r := newPayRig(t)
 	res, err := r.w.Pay(context.Background(), r.job(t, "/pay?two=1"))
-	if err == nil || !strings.Contains(err.Error(), "more than one") || res.Outcome != "not_ordered" || r.shop.PayCalls != 0 {
+	if err == nil || !strings.Contains(err.Error(), "more than one") || res.Outcome != "not_ordered" || NotOrderedClass(err) != "pay_control" || r.shop.PayCalls != 0 {
 		t.Errorf("two controls: %+v, %v", res, err)
+	}
+}
+
+// 4b. The page read again after the fill: a page changed between the fill
+// and the click ends the payment at the check that sees it, before the
+// arm, with nothing clicked. Each change is made in the page itself, once
+// the card is in: another total, another address shown, a page that went
+// elsewhere, another control that pays.
+func TestPayReadsThePageAgainAfterTheFill(t *testing.T) {
+	for _, c := range []struct {
+		name, path, js, step string
+	}{
+		{"another total", "/pay", `[...document.querySelectorAll("table.order tr")].pop().cells[1].textContent = "9.99 EUR"`, "checkout_changed"},
+		{"another address shown", "/pay?text=1", `document.querySelector("p.ship").textContent = "Deliver to: Acme SAS, 1 avenue Foch, 75116 Paris, France"`, "address_after_fill"},
+		{"a page that went elsewhere", "/pay", `document.open(); document.write("<title>Next steps</title><p>We'll email you shortly.</p>"); document.close()`, "checkout_changed"},
+		{"another control that pays", "/pay", `document.querySelector("form").insertAdjacentHTML("beforeend", "<button formaction=/pay/place>Pay now</button>")`, "pay_control_changed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPayRig(t)
+			job := r.job(t, c.path)
+			ran := false
+			r.w.afterFill = func(s *session) {
+				ran = true
+				if err := s.c.call(context.Background(), s.sid, "Runtime.evaluate", map[string]any{"expression": c.js}, nil); err != nil {
+					t.Errorf("change the page: %v", err)
+				}
+			}
+			res, err := r.w.Pay(context.Background(), job)
+			if !ran {
+				t.Fatal("the fill never ran")
+			}
+			if res.Outcome != "not_ordered" || NotOrderedClass(err) != c.step || r.armed != 0 || r.shop.PayCalls != 0 {
+				t.Errorf("%+v, %v (ended at %q, want %q); armed %d, orders %d", res, err, NotOrderedClass(err), c.step, r.armed, r.shop.PayCalls)
+			}
+		})
 	}
 }
 
@@ -314,7 +349,7 @@ func TestPayRefusesBeforeABrowserStarts(t *testing.T) {
 func TestPayKilledLeavesNoFile(t *testing.T) {
 	r := newPayRig(t)
 	job := r.job(t, "/pay")
-	r.w.afterFill = func(c *chrome) { _ = c.cmd.Process.Kill() }
+	r.w.afterFill = func(s *session) { _ = s.c.cmd.Process.Kill() }
 	res, err := r.w.Pay(context.Background(), job)
 	if err == nil || res.Outcome != "not_ordered" || r.armed != 0 || r.shop.PayCalls != 0 {
 		t.Errorf("killed: %+v, %v; armed %d, orders %d", res, err, r.armed, r.shop.PayCalls)
