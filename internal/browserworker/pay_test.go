@@ -544,6 +544,26 @@ func TestPayOrderedOnlyWhenThePageConfirmsIt(t *testing.T) {
 	}
 }
 
+// A page after the click that thanks for the order and names a failure
+// ("Thank you for your order. Your payment was declined.") is never ordered:
+// the failure wins, whatever thanks or reference the page also shows, and
+// the outcome is unknown, for reconciliation to settle. The thanks and the
+// reference alone would read as ordered, so this holds the failure's place
+// in the rule.
+func TestPayAFailureWinsOverThanks(t *testing.T) {
+	r := newPayRig(t)
+	res, err := r.w.Pay(context.Background(), r.job(t, "/pay?end=thankedfail"))
+	if res.Outcome != "unknown" || res.OrderRef != "" || err == nil {
+		t.Fatalf("thanks and a declined payment: %+v, %v; want unknown", res, err)
+	}
+	if r.shop.PayCalls != 1 {
+		t.Errorf("the shop took %d payments, want the one click", r.shop.PayCalls)
+	}
+	if log := r.logs.String(); !strings.Contains(log, "path=/pay/thankedfail") || !strings.Contains(log, "failure_named=true") || !strings.Contains(log, "order_confirmed=true") {
+		t.Errorf("the unknown's cause isn't logged as a failure beside a confirmation: %s", log)
+	}
+}
+
 // An expiry year field that takes two digits gets two.
 func TestPayTypesTheYearAsTheFieldTakesIt(t *testing.T) {
 	r := newPayRig(t)
