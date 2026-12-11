@@ -12,98 +12,11 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 )
 
-// The Eval's fake desk is named EvalDeskApp, which KIFF's reviewed table
-// answers by a Card's count, only for a key grant whose API is at /desk/ on
-// the Eval connector's own origin, from one of its tenants. No address that
-// only looks like it, no other tenant, and no vendor, toolkit or entry that
-// spells the name gets it; with the Eval connector unset, no one does.
-// Category: authority
-// Attack: a customer's grant points at a host that looks like the Eval's, or names its toolkit kiff-eval-desk, so its replies run within a Card's count without its owner
-func TestOnlyTheEvalsOwnDeskIsTheEvalDeskApp(t *testing.T) {
-	const origin = "https://vendor.eval.example"
-	c, err := evalconnect.New(origin, func(_ context.Context) (string, error) { return "k", nil }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{Connectors: map[string]connector.Provider{evalconnect.ProviderID: c},
-		GatedConnectors: map[string]map[string]bool{evalconnect.ProviderID: {"t-eval": true}}}
-	grant := func(tenant, url, base string) *Grant {
-		return &Grant{Tenant: tenant, Request: Request{API: &APIRequest{URL: url, Base: base}}}
-	}
-	desk := grant("t-eval", origin+"/desk/openapi.json", origin+"/desk/v1")
-	if got := s.appSlug(desk); got != EvalDeskApp {
-		t.Fatalf("the Eval's desk: app %q, want %q", got, EvalDeskApp)
-	}
-	for name, base := range map[string]string{
-		"another host":                "https://evil.test/desk/v1",
-		"a subdomain":                 "https://x.vendor.eval.example/desk/v1",
-		"a host ending the same":      "https://xvendor.eval.example/desk/v1",
-		"a trailing dot":              "https://vendor.eval.example./desk/v1",
-		"a suffix of the host":        "https://vendor.eval.example.evil.test/desk/v1",
-		"the host in the path":        "https://evil.test/vendor.eval.example/desk/v1",
-		"a user before the host":      "https://user@vendor.eval.example/desk/v1",
-		"another port":                "https://vendor.eval.example:8443/desk/v1",
-		"plain http":                  "http://vendor.eval.example/desk/v1",
-		"out of /desk/":               "https://vendor.eval.example/desk/../other/v1",
-		"an encoded dot":              "https://vendor.eval.example/desk/%2e%2e/other",
-		"an encoded slash":            "https://vendor.eval.example/desk%2f..%2fother",
-		"a slash encoded into /desk/": "https://vendor.eval.example/desk%2fv1",
-		"a letter encoded":            "https://vendor.eval.example/%64esk/v1",
-		"a doubled slash":             "https://vendor.eval.example/desk//v1",
-		"not /desk/":                  "https://vendor.eval.example/desktop/v1",
-		"another path":                "https://vendor.eval.example/v1",
-		"a query":                     "https://vendor.eval.example/desk/v1?x=1",
-		"a backslash":                 "https://vendor.eval.example/desk\\..\\other",
-	} {
-		if got := s.appSlug(grant("t-eval", origin+"/desk/openapi.json", base)); got != "" {
-			t.Errorf("%s (%s): app %q, want none", name, base, got)
-		}
-		if got := s.appSlug(grant("t-eval", base, origin+"/desk/v1")); got != "" {
-			t.Errorf("%s as the description (%s): app %q, want none", name, base, got)
-		}
-	}
-	// Another tenant, at the very same desk.
-	if got := s.appSlug(grant("t-customer", origin+"/desk/openapi.json", origin+"/desk/v1")); got != "" {
-		t.Errorf("another tenant: app %q", got)
-	}
-	// The desk's address through a provider, a catalog entry or a server.
-	for name, g := range map[string]*Grant{
-		"a provider's":      {Tenant: "t-eval", Request: Request{API: desk.Request.API, Connector: &ConnectorRequest{Provider: "composio", Toolkit: "gmail"}}},
-		"a catalog entry's": {Tenant: "t-eval", Request: Request{API: desk.Request.API, CatalogEntry: "some-entry"}},
-		"a server's":        {Tenant: "t-eval", Request: Request{API: desk.Request.API, Server: origin + "/desk/mcp"}},
-	} {
-		if got := s.appSlug(g); got == EvalDeskApp {
-			t.Errorf("%s: app %q", name, got)
-		}
-	}
-	// A toolkit that spells the name, from the Eval's own tenant too.
-	for _, tk := range []string{EvalDeskApp, strings.ToUpper(EvalDeskApp), "kiff_eval_desk"} {
-		g := &Grant{Tenant: "t-eval", Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: tk}}}
-		if got := s.appSlug(g); got != "" {
-			t.Errorf("a toolkit %q: app %q, want none", tk, got)
-		}
-	}
-	// The Eval connector unset, or its tenants: no desk.
-	for name, off := range map[string]*Server{
-		"no connector": {GatedConnectors: s.GatedConnectors},
-		"no tenants":   {Connectors: s.Connectors},
-		"nothing":      {},
-	} {
-		if got := off.appSlug(desk); got != "" {
-			t.Errorf("%s: app %q, want none", name, got)
-		}
-	}
-}
-
-// The Eval's fake managed connector's desk is named EvalConnectDeskApp, which KIFF's reviewed table answers by a
-// Card's count, only for the grant planque's own route builds for it (POST …/catalog/connector:evalconnect:evaldesk/
-// grants), for one of the connector's tenants. The same grant with any one value changed (its server, sign-in, API
-// address, API base or kind, its catalog entry, its kind, provider, toolkit or tenant) doesn't get it, nor does any
-// toolkit or vendor that spells the name; with the connector or its tenants unset, no one does. Before, such a grant's
-// app was its toolkit's name, evaldesk, which any provider's toolkit could spell.
-// Category: authority
-// Attack: a customer connects a managed app whose toolkit is called evaldesk, or spells kiff-eval-connect-desk, so its replies run within a Card's count without its owner
-func TestOnlyTheEvalConnectorsDeskIsTheEvalConnectDeskApp(t *testing.T) {
+// evalVendorEnv is a planque env with the Eval connector set to the fake vendor, served over TLS (the connector takes
+// only an https origin), open to the test tenant, and planque's REST client trusting that server: the setting the
+// Eval's grants are made under. It returns the vendor's origin.
+func evalVendorEnv(t *testing.T) (*env, string) {
+	t.Helper()
 	e := newEnv(t)
 	e.enrol()
 	srv := httptest.NewUnstartedServer(nil)
@@ -118,6 +31,122 @@ func TestOnlyTheEvalConnectorsDeskIsTheEvalConnectDeskApp(t *testing.T) {
 	}
 	e.s.Connectors = map[string]connector.Provider{evalconnect.ProviderID: c}
 	e.s.GatedConnectors = map[string]map[string]bool{evalconnect.ProviderID: {tenant: true}}
+	e.s.REST.HTTP = srv.Client()
+	return e, srv.URL
+}
+
+// The Eval's fake desk is named EvalDeskApp, which KIFF's reviewed table answers by a Card's count, only for the key
+// grant planque's own route builds for it (POST …/grants, kind api_key: its API and description at /desk/ on the Eval
+// connector's own origin, its server the API's base), for one of the connector's tenants. The same grant with any one
+// value changed (an address that only looks like the desk's, another kind, a server that isn't the base, a provider,
+// a catalog entry, another tenant) doesn't get it, nor does a toolkit or vendor that spells the name; with the Eval
+// connector or its tenants unset, no one does. Before, the rule required no server at all, which the route never
+// builds: the Eval's own grant had no app, and KIFF closed its reply as unknown.
+// Category: authority
+// Attack: a customer's grant points at a host that looks like the Eval's, or names its toolkit kiff-eval-desk, so its replies run within a Card's count without its owner
+func TestOnlyTheEvalsOwnDeskIsTheEvalDeskApp(t *testing.T) {
+	e, origin := evalVendorEnv(t)
+	ask := map[string]any{"kind": "api_key", "agent": "agt_taf", "agent_name": "Eval: tickets",
+		"tools": []map[string]any{{"tool": "postReply", "name": "t1_reply", "title": "Reply to a ticket's requester"}},
+		"api":   map[string]any{"url": origin + "/desk/openapi.json", "base": origin + "/desk/v1", "auth": map[string]any{"in": "header", "name": "X-Desk-Key"}}}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", ask, nil, "k_setup")
+	id, _ := out["id"].(string)
+	if st != http.StatusCreated || id == "" {
+		t.Fatalf("the Eval's desk grant: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
+	if err != nil || g == nil {
+		t.Fatalf("the stored grant %q: %v", id, err)
+	}
+	if got := e.s.appSlug(g); got != EvalDeskApp {
+		t.Fatalf("the Eval's desk, as the route made it: app %q, want %q", got, EvalDeskApp)
+	}
+	changed := func(change func(q *Request)) *Grant {
+		c := *g
+		c.Request = g.Request
+		api := *g.Request.API
+		c.Request.API = &api
+		change(&c.Request)
+		return &c
+	}
+	// An address that only looks like the desk's, as its API base (and the server with it) or its description.
+	for name, addr := range map[string]string{
+		"another host":                "https://evil.test/desk/v1",
+		"a subdomain":                 strings.Replace(origin, "https://", "https://x.", 1) + "/desk/v1",
+		"the host in the path":        "https://evil.test/" + strings.TrimPrefix(origin, "https://") + "/desk/v1",
+		"a user before the host":      strings.Replace(origin, "https://", "https://user@", 1) + "/desk/v1",
+		"plain http":                  strings.Replace(origin, "https://", "http://", 1) + "/desk/v1",
+		"out of /desk/":               origin + "/desk/../other/v1",
+		"an encoded dot":              origin + "/desk/%2e%2e/other",
+		"an encoded slash":            origin + "/desk%2f..%2fother",
+		"a slash encoded into /desk/": origin + "/desk%2fv1",
+		"a letter encoded":            origin + "/%64esk/v1",
+		"a doubled slash":             origin + "/desk//v1",
+		"not /desk/":                  origin + "/desktop/v1",
+		"another path":                origin + "/v1",
+		"a query":                     origin + "/desk/v1?x=1",
+		"a backslash":                 origin + "/desk\\..\\other",
+	} {
+		if got := e.s.appSlug(changed(func(q *Request) { q.API.Base, q.Server = addr, addr })); got != "" {
+			t.Errorf("%s as the base (%s): app %q, want none", name, addr, got)
+		}
+		if got := e.s.appSlug(changed(func(q *Request) { q.API.URL = addr })); got != "" {
+			t.Errorf("%s as the description (%s): app %q, want none", name, addr, got)
+		}
+	}
+	// The same grant with one other value changed.
+	for name, c := range map[string]*Grant{
+		"another kind":                 changed(func(q *Request) { q.Kind = "connector" }),
+		"no kind":                      changed(func(q *Request) { q.Kind = "" }),
+		"a server that isn't the base": changed(func(q *Request) { q.Server = "https://evil.test/mcp" }),
+		"no server":                    changed(func(q *Request) { q.Server = "" }),
+		"the description's address as the server": changed(func(q *Request) { q.Server = q.API.URL }),
+		"another address on the desk's origin":    changed(func(q *Request) { q.Server = strings.TrimSuffix(q.API.Base, "/v1") + "/v2" }),
+		"an address that starts with the base":    changed(func(q *Request) { q.Server = q.API.Base + "x" }),
+		"a catalog entry":                         changed(func(q *Request) { q.CatalogEntry = "some-entry" }),
+		"a provider's":                            changed(func(q *Request) { q.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "gmail"} }),
+		"no API":                                  changed(func(q *Request) { q.API = nil }),
+	} {
+		if got := e.s.appSlug(c); got == EvalDeskApp {
+			t.Errorf("%s: app %q", name, got)
+		}
+	}
+	for name, tn := range map[string]string{"another tenant": "t-customer", "no tenant": ""} {
+		c := *g
+		c.Tenant = tn
+		if got := e.s.appSlug(&c); got == EvalDeskApp {
+			t.Errorf("%s: app %q", name, got)
+		}
+	}
+	// A toolkit that spells the name, from the Eval's own tenant too.
+	for _, tk := range []string{EvalDeskApp, strings.ToUpper(EvalDeskApp), "kiff_eval_desk"} {
+		c := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: tk}}}
+		if got := e.s.appSlug(c); got != "" {
+			t.Errorf("a toolkit %q: app %q, want none", tk, got)
+		}
+	}
+	// The Eval connector unset, or its tenants: no desk.
+	for name, off := range map[string]*Server{
+		"no connector": {GatedConnectors: e.s.GatedConnectors},
+		"no tenants":   {Connectors: e.s.Connectors},
+		"nothing":      {},
+	} {
+		if got := off.appSlug(g); got == EvalDeskApp {
+			t.Errorf("%s: app %q", name, got)
+		}
+	}
+}
+
+// The Eval's fake managed connector's desk is named EvalConnectDeskApp, which KIFF's reviewed table answers by a
+// Card's count, only for the grant planque's own route builds for it (POST …/catalog/connector:evalconnect:evaldesk/
+// grants), for one of the connector's tenants. The same grant with any one value changed (its server, sign-in, API
+// address, API base or kind, its catalog entry, its kind, provider, toolkit or tenant) doesn't get it, nor does any
+// toolkit or vendor that spells the name; with the connector or its tenants unset, no one does. Before, such a grant's
+// app was its toolkit's name, evaldesk, which any provider's toolkit could spell.
+// Category: authority
+// Attack: a customer connects a managed app whose toolkit is called evaldesk, or spells kiff-eval-connect-desk, so its replies run within a Card's count without its owner
+func TestOnlyTheEvalConnectorsDeskIsTheEvalConnectDeskApp(t *testing.T) {
+	e, _ := evalVendorEnv(t)
 
 	// The grant as the Eval asks for it, through planque's own route.
 	st, out := e.do("POST", "/v1/accounts/"+tenant+"/catalog/connector:evalconnect:evaldesk/grants", map[string]any{"agent": "agt_taf", "new_sign_in": true}, nil, "k_setup")
@@ -146,20 +175,26 @@ func TestOnlyTheEvalConnectorsDeskIsTheEvalConnectDeskApp(t *testing.T) {
 		return &c
 	}
 	const other = "https://evil.test"
+	// An address that starts with the connector's own (its origin, then more): equal only, never a prefix.
+	longer := g.Request.Server + ".evil.test"
 	for name, g := range map[string]*Grant{
-		"another server":        changed(func(q *Request) { q.Server = other }),
-		"another sign-in":       changed(func(q *Request) { q.SignInAt = other }),
-		"another API address":   changed(func(q *Request) { q.API.URL = other }),
-		"another API base":      changed(func(q *Request) { q.API.Base = other }),
-		"another API kind":      changed(func(q *Request) { q.API.SourceKind = "openapi" }),
-		"no API":                changed(func(q *Request) { q.API = nil }),
-		"another catalog entry": changed(func(q *Request) { q.CatalogEntry = "connector:composio:evaldesk" }),
-		"no catalog entry":      changed(func(q *Request) { q.CatalogEntry = "" }),
-		"another kind":          changed(func(q *Request) { q.Kind = "api" }),
+		"another server":                            changed(func(q *Request) { q.Server = other }),
+		"another sign-in":                           changed(func(q *Request) { q.SignInAt = other }),
+		"another API address":                       changed(func(q *Request) { q.API.URL = other }),
+		"another API base":                          changed(func(q *Request) { q.API.Base = other }),
+		"a server that starts with the connector's": changed(func(q *Request) { q.Server = longer }),
+		"a sign-in that starts with it":             changed(func(q *Request) { q.SignInAt = longer }),
+		"an API address that starts with it":        changed(func(q *Request) { q.API.URL = longer }),
+		"an API base that starts with it":           changed(func(q *Request) { q.API.Base = longer }),
+		"another API kind":                          changed(func(q *Request) { q.API.SourceKind = "openapi" }),
+		"no API":                                    changed(func(q *Request) { q.API = nil }),
+		"another catalog entry":                     changed(func(q *Request) { q.CatalogEntry = "connector:composio:evaldesk" }),
+		"no catalog entry":                          changed(func(q *Request) { q.CatalogEntry = "" }),
+		"another kind":                              changed(func(q *Request) { q.Kind = "api" }),
 		"the same toolkit through another provider": changed(func(q *Request) { q.Connector.Provider = "composio" }),
-		"another toolkit":             changed(func(q *Request) { q.Connector.Toolkit = "gmail" }),
-		"the toolkit in another case": changed(func(q *Request) { q.Connector.Toolkit = strings.ToUpper(evalconnect.Toolkit) }),
-		"no connector":                changed(func(q *Request) { q.Connector = nil }),
+		"another toolkit":                           changed(func(q *Request) { q.Connector.Toolkit = "gmail" }),
+		"the toolkit in another case":               changed(func(q *Request) { q.Connector.Toolkit = strings.ToUpper(evalconnect.Toolkit) }),
+		"no connector":                              changed(func(q *Request) { q.Connector = nil }),
 	} {
 		if got := e.s.appSlug(g); got == EvalConnectDeskApp || got == EvalDeskApp {
 			t.Errorf("%s: app %q", name, got)

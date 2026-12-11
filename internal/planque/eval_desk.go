@@ -42,20 +42,26 @@ func (s *Server) evalConnectDesk(g *Grant) bool {
 	return q.Server == base && q.SignInAt == base && q.API != nil && q.API.URL == base && q.API.Base == base && q.API.SourceKind == "connector"
 }
 
-// evalDesk says g is a key grant to the Eval's fake desk: its API and its
+// evalDesk says g is a key grant to the Eval's fake desk, as planque's own
+// route builds it (POST …/grants, kind api_key): its API and its
 // description both at /desk/ on the Eval connector's own origin
-// (PLANQUE_EVAL_CONNECTOR_URL, an https origin as the setting names it),
-// for one of that connector's tenants (PLANQUE_EVAL_CONNECTOR_TENANTS).
-// Both are planque's settings, never a request's: with either unset, no
-// grant is the desk. A grant through a provider, a catalog entry or an MCP
-// server never is.
+// (PLANQUE_EVAL_CONNECTOR_URL, an https origin as the setting names it), its
+// server the API's base, for one of that connector's tenants
+// (PLANQUE_EVAL_CONNECTOR_TENANTS). Both are planque's settings, never a
+// request's: with either unset, no grant is the desk. A grant through a
+// provider or a catalog entry, of another kind, or whose server isn't its
+// API's base never is. (Before, it required no server at all, which the
+// route never builds, so the Eval's own grant had no app.)
 func (s *Server) evalDesk(g *Grant) bool {
 	c, _ := s.Connectors[evalconnect.ProviderID].(*evalconnect.Client)
 	if c == nil || c.Base == "" || g == nil || g.Tenant == "" || !s.GatedConnectors[evalconnect.ProviderID][g.Tenant] {
 		return false
 	}
+	// The grant planque's own route builds for a key grant (requestGrant, kind api_key): its server is the API's base,
+	// with no connector and no catalog entry. Each value is required as the route sets it, so a grant that differs in
+	// any one (another kind, a server that isn't the base, a provider, an entry) never is the desk.
 	api := g.Request.API
-	if api == nil || g.Request.Connector != nil || g.Request.CatalogEntry != "" || g.Request.Server != "" {
+	if api == nil || g.Request.Kind != KindAPIKey || g.Request.Connector != nil || g.Request.CatalogEntry != "" || g.Request.Server != api.Base {
 		return false
 	}
 	origin, err := url.Parse(c.Base)
