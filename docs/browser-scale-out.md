@@ -101,10 +101,44 @@ The one global lease becomes **one lease per site**, in planque's store.
 - tasks that fail to start are retried by the service, and the line says the wait;
 - nothing is ever sent while waiting.
 
-## 6. Launch
+## 6. What we measure, where it's seen, and when to raise
+
+**Measured, codes and counts only.** No account, site, address or page is ever in these numbers.
+- **planque counts, per hour and per day,** in its store:
+  - sessions started and ended, and how each ended (closed, timed out, refused);
+  - browser-minutes;
+  - the peak number of sessions at once;
+  - sessions that waited for a task, with their wait times (median, the 90th percentile, the longest);
+  - minutes spent at the maximum.
+- **The setter counts task-hours,** from every count it sets and when. Their cost comes from the task's price, about $0.040 a task-hour.
+- **Kept 13 months,** so a month can be compared with the same month a year on.
+
+**The owner's view in KIFF:** one "Hosted browser" panel on the admin side.
+- **What it shows:**
+  - today's and this month's numbers above;
+  - this month's cost against the month's ceiling (the maximum × $28.84);
+  - the current minimum, spare and maximum.
+- **Where it reads from:** a read-only summary planque serves to KIFF only, counts and codes, on planque's existing KIFF-authenticated path. KIFF stores nothing new about a session.
+- **When it's built:** it's the fourth PR, after the three in planque.
+
+**When to raise (the rule for 11 and up).** The first values come from the guesses in section 5, and are set again from a week's measured session length:
+- **Raise is suggested when either of these holds on 3 of the last 7 days:**
+  - 5 or more sessions waited more than 2 minutes for a task (N = 2 minutes, M = 5);
+  - the service sat at the maximum for more than 20% of an hour, in 3 or more hours of the day (X = 20%, Y = 3 days of 7).
+- **Then KIFF shows "Raise to 20?"** with the new monthly ceiling (20 × $28.84 ≈ $577), and it goes to the owner for a yes. Nothing changes until the deploy sets the new maximum.
+- **Lower is suggested** when the peak stayed under half the maximum for 14 days.
+- **A raise past 100** also needs the limits in section 5 (the quota, the subnets, the NAT) checked first.
+
+**The idle cost:**
+- **Minimum 1:** with no one using it, one task stays up, about $29 a month (today's cost). The first session starts in seconds.
+- **Minimum 0 is an option:** nothing runs and nothing is billed while idle. The first session after a quiet time then waits for a task to start, about a minute, unmeasured. That start time is measured before 0 is offered.
+- **Launch keeps 1,** so the first person isn't the one who waits.
+
+## 7. Launch
 
 1. Per-site spacing first (section 1). Without it, more tasks would break the spacing promise, and the deploy keeps refusing more than two.
-2. Then planque-set tasks, with **minimum 1, spare 1, maximum 10**: at most about $290 a month for tasks if 10 run all month, and the hours used otherwise.
+2. Then planque-set tasks, with **minimum 1, spare 1, maximum 10**: at most about $290 a month for tasks if 10 run all month, and the hours used otherwise. The setter, the alarm and the counts (section 6) come with it.
 3. The wait line and its words (section 3), with the settling wait as its base.
-4. Measure from the live worker before raising the maximum: start time, bytes per session, median session length.
-5. Each raise of the maximum (to 100, then 1,000) comes with its monthly cost and is approved before it's set. The hosted browser stays offered to test accounts until it's opened further.
+4. KIFF's "Hosted browser" panel, with the raise rule (section 6).
+5. Measure from the live worker before raising the maximum: start time, bytes per session, median session length.
+6. Each raise of the maximum (by the rule in section 6) comes with its monthly cost and is approved before it's set. The hosted browser stays offered to test accounts until it's opened further.
