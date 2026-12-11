@@ -282,3 +282,57 @@ func TestAnUnreachableWorkerIsMarkedWithItsWordsKept(t *testing.T) {
 		t.Fatal("a 400 is not ready")
 	}
 }
+
+// A start that reached a task and then lost its answer (the connection
+// dropped after the request was read) may have been taken: it's unreachable,
+// but not ErrNotSent and not NotReady, so it's never sent again. A refused
+// connection and a name with no address are ErrNotSent: nothing was sent.
+func TestOnlyAStartThatNeverReachedATaskIsNotReady(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	read := make(chan struct{}, 4)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, 4096)
+			_, _ = conn.Read(buf)
+			read <- struct{}{}
+			conn.Close()
+		}
+	}()
+	c := &Client{URL: "http://" + l.Addr().String(), Key: "k"}
+	_, err = c.Start(context.Background(), Start{Grant: "g"})
+	if !errors.Is(err, ErrUnreachable) || errors.Is(err, ErrNotSent) || NotReady(err) {
+		t.Fatalf("a start read and then dropped: %v (not sent %v, not ready %v)", err, errors.Is(err, ErrNotSent), NotReady(err))
+	}
+	select {
+	case <-read:
+	default:
+		t.Fatal("the task never read the start")
+	}
+
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := closed.Addr().String()
+	closed.Close()
+	c = &Client{URL: "http://" + addr, Key: "k"}
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.Is(err, ErrNotSent) || !NotReady(err) {
+		t.Fatalf("a refused connection: %v", err)
+	}
+	c = &Client{URL: "http://worker.test:1", Key: "k", Lookup: func(context.Context, string) ([]string, error) { return []string{"not-an-address"}, nil }}
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.Is(err, ErrNotSent) || !NotReady(err) {
+		t.Fatalf("a name with no address: %v", err)
+	}
+	c = &Client{URL: "http://worker.test:1", Key: "k", Lookup: func(context.Context, string) ([]string, error) { return nil, errors.New("no such host") }}
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.Is(err, ErrNotSent) || !NotReady(err) || err.Error() != "the browser worker couldn't be reached: no such host" {
+		t.Fatalf("a name that doesn't resolve: %v", err)
+	}
+}

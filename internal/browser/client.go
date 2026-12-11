@@ -80,6 +80,27 @@ func unavailable(err error) bool {
 // couldn't be reached: …".
 var ErrUnreachable = errors.New("the browser worker couldn't be reached")
 
+// ErrNotSent marks a request that never reached a task: the worker's name had
+// no address, or no connection was made. Its words are the cause's own, after
+// ErrUnreachable's. A request that failed after it was sent (a timeout, or a
+// connection dropped while its answer was read) isn't ErrNotSent: its task
+// may have taken it.
+var ErrNotSent = errors.New("the request never reached a task")
+
+// notSent is a cause that left the request unsent (errors.Is ErrNotSent).
+type notSent struct{ err error }
+
+func (e notSent) Error() string        { return e.err.Error() }
+func (e notSent) Unwrap() error        { return e.err }
+func (e notSent) Is(target error) bool { return target == ErrNotSent }
+
+// neverSent says a client's error came before any connection was made: a
+// dial that failed (no listener, no route, a name that didn't resolve).
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
 // SettlingError is a start or health check no task took because a fresh
 // one-session worker is still keeping a site's spacing from the session
 // before it (browserworker's NotBefore): nothing was started, and a start
@@ -97,12 +118,15 @@ func (e *SettlingError) Error() string {
 	return fmt.Sprintf("the browser worker is getting ready: a fresh worker keeps a site's spacing first (%d s left)", e.RetryAfter)
 }
 
-// NotReady says a start found no task ready to take it: every task busy, a
-// fresh one still settling, or none reached. Right after a one-session
-// worker ends, its next one is starting, so this is how that gap looks; a
-// worker that is down looks the same, which only waiting tells apart.
+// NotReady says a start found no task ready to take it, so it can be sent
+// again: every task busy, a fresh one still settling, or none reached before
+// anything was sent (ErrNotSent). Right after a one-session worker ends, its
+// next one is starting, so this is how that gap looks; a worker that is down
+// looks the same, which only waiting tells apart. A start that failed after
+// it was sent is not: its task may have started the session, and sending it
+// again would start a second one.
 func NotReady(err error) bool {
-	return unavailable(err) || errors.Is(err, ErrUnreachable)
+	return unavailable(err) || errors.Is(err, ErrNotSent)
 }
 
 // tasks are the worker's tasks, each as a base URL, in the order the name
@@ -123,7 +147,7 @@ func (c *Client) tasks(ctx context.Context) ([]string, error) {
 	}
 	addrs, err := lookup(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, notSent{err})
 	}
 	var out []string
 	for _, a := range addrs {
@@ -135,7 +159,7 @@ func (c *Client) tasks(ctx context.Context) ([]string, error) {
 		out = append(out, t.String())
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: its name has no address", ErrUnreachable)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, notSent{errors.New("its name has no address")})
 	}
 	return out, nil
 }
@@ -198,6 +222,9 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 	}
 	res, err := c.http().Do(req)
 	if err != nil {
+		if neverSent(err) {
+			err = notSent{err}
+		}
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer res.Body.Close()
