@@ -130,6 +130,13 @@ func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, e
 		r["structuredContent"].(map[string]any)["retry_after"] = paced.RetryAfter
 		return r
 	}
+	// A start the worker wasn't ready for, right after the last session
+	// ended: the browser is getting ready, never down (browser_settle.go).
+	var settling *browser.SettlingError
+	if errors.As(err, &settling) {
+		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.Int("retry_after", settling.RetryAfter))
+		return settlingRefusal(settling)
+	}
 	why := what + ": " + err.Error()
 	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), logerr.Err(err)}
 	if state, n := s.workerState(ctx); state != "" {

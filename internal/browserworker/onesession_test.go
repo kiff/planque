@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -107,8 +110,10 @@ func TestAWorkerWithoutOneSessionKeepsServing(t *testing.T) {
 	}
 }
 
-// A fresh one-session worker refuses every start as busy, a health check
-// included, until the longest spacing has passed, then serves.
+// A fresh one-session worker refuses every start, a health check included,
+// until the longest spacing has passed, then serves. It says it's settling,
+// with the seconds left (rounded up), so planque waits for it or says the
+// browser is getting ready, never that every session is in use.
 func TestAFreshWorkerWaitsOutTheSpacingFirst(t *testing.T) {
 	sum := sha256.Sum256([]byte("worker-key"))
 	srv := &Server{Local: worker(t), KeySHA256: hex.EncodeToString(sum[:]), OneSession: true,
@@ -117,8 +122,30 @@ func TestAFreshWorkerWaitsOutTheSpacingFirst(t *testing.T) {
 	defer api.Close()
 	defer srv.Shutdown(context.Background())
 	c := &browser.Client{URL: api.URL, Key: "worker-key"}
-	if _, err := c.Start(context.Background(), browser.Start{Grant: "grt_a"}); err == nil || !strings.Contains(err.Error(), "busy") {
+	var se *browser.SettlingError
+	if _, err := c.Start(context.Background(), browser.Start{Grant: "grt_a"}); !errors.As(err, &se) || se.RetryAfter != 1 || !browser.NotReady(err) {
 		t.Fatalf("a start before the spacing passed: %v", err)
+	}
+	if _, err := c.Health(context.Background(), browser.HealthCheck{Grant: "grt_a", Site: "shop.example", URL: "https://shop.example/", Shows: "x"}); !errors.As(err, &se) || se.RetryAfter != 1 {
+		t.Fatalf("a health check before the spacing passed: %v", err)
+	}
+	// Its body still says busy, with the error an older planque reads.
+	req, _ := http.NewRequest(http.MethodPost, api.URL+"/sessions", strings.NewReader(`{"grant":"grt_a"}`))
+	req.Header.Set(KeyHeader, "worker-key")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Error    string `json:"error"`
+		Settling int    `json:"settling"`
+		Retry    *int   `json:"retry_after"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable || body.Error != ErrBusy.Error() || body.Settling != 1 || body.Retry != nil {
+		t.Fatalf("the refusal's body: %d %+v", res.StatusCode, body)
 	}
 	time.Sleep(800 * time.Millisecond)
 	sess, err := c.Start(context.Background(), browser.Start{Grant: "grt_a"})

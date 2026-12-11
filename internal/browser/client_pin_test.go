@@ -3,6 +3,8 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +18,12 @@ import (
 // fakeTask is one worker task: it takes a session unless busy, and records
 // which session's calls reached it.
 type fakeTask struct {
-	busy  bool
-	mu    sync.Mutex
-	calls []string
+	busy bool
+	// settling: a fresh task still keeping a site's spacing, with these
+	// seconds left.
+	settling int
+	mu       sync.Mutex
+	calls    []string
 }
 
 func (f *fakeTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +32,9 @@ func (f *fakeTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.URL.Path == "/sessions" && f.settling > 0:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprintf(w, `{"error":"the browser worker is busy: every session is in use","settling":%d}`, f.settling)
 	case r.URL.Path == "/sessions" && f.busy:
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(`{"error":"the browser worker is busy: every session is in use"}`))
@@ -216,5 +224,61 @@ func TestSentNamesEachHostsFirstLoadOnly(t *testing.T) {
 	_, _ = sess.Do(ctx, Step{Click: "stay"})
 	if _, ok := sess.(Paced).Sent()["elsewhere.example"]; ok {
 		t.Fatalf("a host a page script moved to, between calls, is noted: %v", sess.(Paced).Sent())
+	}
+}
+
+// A fresh task still settling is passed over for a free one; when none
+// takes the start, the answer is the soonest settling one's wait, not busy,
+// and every task was asked once. Busy everywhere stays busy.
+func TestAStartSaysTheSoonestSettlingTask(t *testing.T) {
+	c, a, b, _ := twoTasks(t)
+	a.settling = 40
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); err != nil || len(b.got()) != 1 {
+		t.Fatalf("a free task beside a settling one: %v (%v)", err, b.got())
+	}
+	c, a, b, _ = twoTasks(t)
+	a.settling, b.settling = 12, 40
+	var se *SettlingError
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.As(err, &se) || se.RetryAfter != 12 || !NotReady(err) {
+		t.Fatalf("both settling: %v", err)
+	}
+	c, a, b, _ = twoTasks(t)
+	a.busy, b.settling = true, 30
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.As(err, &se) || se.RetryAfter != 30 {
+		t.Fatalf("one busy, one settling: %v", err)
+	}
+	if len(a.got()) != 1 || len(b.got()) != 1 {
+		t.Fatalf("each task asked once: %v %v", a.got(), b.got())
+	}
+	c, a, b, _ = twoTasks(t)
+	a.busy, b.busy = true, true
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); errors.As(err, &se) || !NotReady(err) {
+		t.Fatalf("every task busy: %v", err)
+	}
+}
+
+// A worker no task of which can be reached is ErrUnreachable, its words as
+// before; a name with no address too. Neither is a SettlingError: only the
+// worker's own word, or planque's record of a recent end, says that.
+func TestAnUnreachableWorkerIsMarkedWithItsWordsKept(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	c := &Client{URL: "http://" + addr, Key: "k"}
+	_, err = c.Start(context.Background(), Start{Grant: "g"})
+	var se *SettlingError
+	if !errors.Is(err, ErrUnreachable) || !NotReady(err) || errors.As(err, &se) || !strings.HasPrefix(err.Error(), "the browser worker couldn't be reached: ") {
+		t.Fatalf("a closed port: %v", err)
+	}
+	c = &Client{URL: "http://worker.test:1", Key: "k", Lookup: func(context.Context, string) ([]string, error) { return []string{"not-an-address"}, nil }}
+	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.Is(err, ErrUnreachable) || err.Error() != "the browser worker couldn't be reached: its name has no address" {
+		t.Fatalf("a name with no address: %v", err)
+	}
+	// A worker's other answers aren't not-ready: a bad body ends there.
+	if NotReady(&workerError{status: http.StatusBadRequest, msg: "bad body"}) {
+		t.Fatal("a 400 is not ready")
 	}
 }

@@ -582,6 +582,12 @@ const (
 	CodeConsentWall      = "consent_wall"        // the step's element sits in a consent banner, or one is on top of it where the act would land: the person answers it
 )
 
+// ReasonSettling is a browser_busy refusal's reason when the browser is
+// getting ready: a fresh one-session worker after the last session ended,
+// still starting or keeping a site's spacing (a SettlingError). Nothing was
+// sent, and retry_after says when to try again.
+const ReasonSettling = "settling"
+
 // StepRefusedError is a step the page's own check refused before anything
 // was done (the worker's step script, as the tafs extension's act): its
 // code, CodeNotVisible or CodeConsentWall, and for a consent wall the

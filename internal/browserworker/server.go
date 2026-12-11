@@ -112,18 +112,36 @@ func (s *Server) unclaim() {
 	s.mu.Unlock()
 }
 
-// claimRefused is why a start was refused: still settling, or served.
-func (s *Server) claimRefused() string {
+// claimRefused is why a start was refused: still settling, or served. A
+// fresh worker still keeping a site's spacing also says how many seconds are
+// left of it (settling); 0 for any other refusal.
+func (s *Server) claimRefused() (why string, settling int) {
 	s.mu.Lock()
 	draining := s.draining
 	s.mu.Unlock()
 	if draining {
-		return "session not started: this worker is stopping"
+		return "session not started: this worker is stopping", 0
 	}
-	if time.Now().Before(s.NotBefore) {
-		return "session not started: a fresh worker keeps a site's spacing first"
+	if left := time.Until(s.NotBefore); left > 0 {
+		return "session not started: a fresh worker keeps a site's spacing first", int((left + time.Second - 1) / time.Second)
 	}
-	return "session not started: this worker served its one session"
+	return "session not started: this worker served its one session", 0
+}
+
+// refuseClaim answers a start or health check this worker didn't take as
+// busy, as it always has, so an older planque reads it as before. A fresh
+// worker still keeping a site's spacing adds the seconds left of it
+// (settling): planque's start then waits for it, or says the browser is
+// getting ready, never that every session is in use. It's its own field, not
+// retry_after, which planque reads as a site's crawl-delay.
+func (s *Server) refuseClaim(w http.ResponseWriter) {
+	why, settling := s.claimRefused()
+	s.log().Warn(why)
+	if settling > 0 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": ErrBusy.Error(), "settling": settling})
+		return
+	}
+	writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 }
 
 // ended says OneSession's session is over: Ended is called, once.
@@ -256,8 +274,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.claim() {
-		s.log().Warn(s.claimRefused())
-		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		s.refuseClaim(w)
 		return
 	}
 	defer s.claimed()
@@ -705,7 +722,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	// A health check opens a site in a browser too: it is the worker's one
 	// session.
 	if !s.claim() {
-		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		s.refuseClaim(w)
 		return
 	}
 	defer s.claimed()

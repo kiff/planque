@@ -1,0 +1,199 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
+)
+
+// shortSettle makes a start's wait for the worker short for a test.
+func shortSettle(t *testing.T, wait time.Duration) {
+	t.Helper()
+	w, p := browserSettleWait, browserSettlePoll
+	browserSettleWait, browserSettlePoll = wait, 20*time.Millisecond
+	t.Cleanup(func() { browserSettleWait, browserSettlePoll = w, p })
+}
+
+// gapWorker is the hosted worker in the gap after a session: until a time,
+// no task takes a start, because none can be reached or because the fresh
+// one says it's settling.
+type gapWorker struct {
+	*fakes.Browser
+	mu       sync.Mutex
+	until    time.Time
+	settling bool
+	refused  int
+}
+
+func (w *gapWorker) gap(d time.Duration, settling bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.until, w.settling, w.refused = time.Now().Add(d), settling, 0
+}
+
+func (w *gapWorker) refusals() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.refused
+}
+
+func (w *gapWorker) Start(ctx context.Context, start browser.Start) (browser.Session, error) {
+	w.mu.Lock()
+	left, settling := time.Until(w.until), w.settling
+	if left > 0 {
+		w.refused++
+	}
+	w.mu.Unlock()
+	if left > 0 {
+		if settling {
+			return nil, &browser.SettlingError{RetryAfter: int(math.Ceil(left.Seconds()))}
+		}
+		return nil, fmt.Errorf("%w: dial tcp: connect: connection refused", browser.ErrUnreachable)
+	}
+	return w.Browser.Start(ctx, start)
+}
+
+// asInt is a number from a call's answer, decoded or not.
+func asInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	}
+	return -1
+}
+
+func newGapEnv(t *testing.T) (*browserEnv, *gapWorker) {
+	e := newBrowserEnv(t)
+	w := &gapWorker{Browser: e.b}
+	e.s.Browser = w
+	return e, w
+}
+
+// The taf's two calls in one message: an open, then at once the checkout
+// read. The worker's task ended with the open's session, so the checkout
+// meets the gap: first no task to reach, then the fresh one settling. It
+// waits for the fresh task within the call and runs, with one more session.
+func TestAnOpenFollowedAtOnceByACheckoutWaitsForTheFreshWorker(t *testing.T) {
+	shortSettle(t, 5*time.Second)
+	for _, settling := range []bool{false, true} {
+		e, w := newGapEnv(t)
+		g := e.connect()
+		if out, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+			t.Fatalf("the open: %s", out)
+		}
+		w.gap(400*time.Millisecond, settling)
+		before, start := e.b.Sessions, time.Now()
+		out, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout})
+		if code(sc) != "" || sc["total"] != "2.50" || e.b.Sessions != before+1 {
+			t.Fatalf("settling %v: the checkout right after the open: %s (sessions %d → %d)", settling, out, before, e.b.Sessions)
+		}
+		if w.refusals() == 0 || time.Since(start) < 400*time.Millisecond {
+			t.Fatalf("settling %v: the checkout didn't meet the gap (%d refusals, %s)", settling, w.refusals(), time.Since(start))
+		}
+	}
+}
+
+// A gap longer than the call may wait: the start fails closed, with nothing
+// started or sent, as browser_busy with reason settling and when to try
+// again, in the shape the taf's own busy retry reads (refused by the
+// connection, sent false, retry_after). Never "browser unavailable".
+func TestAGapPastTheWaitFailsClosedAsSettling(t *testing.T) {
+	shortSettle(t, 300*time.Millisecond)
+	e, w := newGapEnv(t)
+	g := e.connect()
+	if out, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	if _, found, _ := e.s.KV.Get(context.Background(), pkBrowsers, skBrowsersEnded); !found {
+		t.Fatal("the open's end wasn't recorded")
+	}
+	w.gap(time.Hour, false)
+	before, sent := e.b.Sessions, e.b.Sent()
+	out, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout})
+	ra := asInt(sc["retry_after"])
+	if code(sc) != browser.CodeBrowserBusy || sc["reason"] != browser.ReasonSettling || sc["sent"] != false || sc["refused_by"] != "connection" ||
+		ra < 1 || ra > int(browserFreshWorker/time.Second) || !strings.Contains(out, "waiting for the browser") {
+		t.Fatalf("a gap past the wait: %s %v", out, sc)
+	}
+	if e.b.Sessions != before || e.b.Sent() != sent {
+		t.Fatalf("a refused start started or sent something: sessions %d → %d, sent %d → %d", before, e.b.Sessions, sent, e.b.Sent())
+	}
+}
+
+// A worker nobody can reach, with no hosted session planque ended lately,
+// is down, as before: a wait is said only where planque can vouch for it.
+// An end older than a fresh task's start and spacing counts as none.
+func TestAnUnreachableWorkerWithNoRecentEndIsDown(t *testing.T) {
+	shortSettle(t, 200*time.Millisecond)
+	e, w := newGapEnv(t)
+	g := e.connect()
+	w.gap(time.Hour, false)
+	if out, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserDown || sc["reason"] != nil {
+		t.Fatalf("no end recorded: %s %v", out, sc)
+	}
+	old, _ := json.Marshal(browserEndedRecord{At: time.Now().Add(-browserFreshWorker - time.Second).UnixMilli()})
+	if err := e.s.KV.Put(context.Background(), store.Item{PK: pkBrowsers, SK: skBrowsersEnded, Doc: old}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if out, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserDown {
+		t.Fatalf("an old end: %s %v", out, sc)
+	}
+	if w.refusals() < 2 {
+		t.Fatalf("each call asked the worker again while it waited: %d refusals", w.refusals())
+	}
+}
+
+// The worker's own word that it's settling is said with its own seconds,
+// with no end of planque's recorded (another planque, or a record lost).
+func TestTheWorkersOwnSettlingIsSaidWithItsSeconds(t *testing.T) {
+	shortSettle(t, 200*time.Millisecond)
+	e, w := newGapEnv(t)
+	g := e.connect()
+	w.gap(45*time.Second, true)
+	out, sc := e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
+	if ra := asInt(sc["retry_after"]); code(sc) != browser.CodeBrowserBusy || sc["reason"] != browser.ReasonSettling || ra < 44 || ra > 45 {
+		t.Fatalf("the worker settling: %s %v", out, sc)
+	}
+}
+
+// A start's wait ends while the call can still answer inside KIFF's forward
+// timeout, counting what the account's lease already took: past it, KIFF
+// records the call as maybe sent and never sends it again.
+func TestTheStartsWaitEndsInsideKIFFsForwardTimeout(t *testing.T) {
+	if browserSettleWait+browserCallRoom > kiffForwardTimeout {
+		t.Fatalf("a %s wait and %s for the call pass KIFF's %s", browserSettleWait, browserCallRoom, kiffForwardTimeout)
+	}
+	shortSettle(t, 5*time.Second)
+	s := &Server{KV: &store.Memory{}}
+	w := &gapWorker{Browser: fakes.NewBrowser()}
+	w.gap(time.Hour, false)
+	// The lease's wait took all but 300 ms of what the call may spend.
+	began := time.Now().Add(-(kiffForwardTimeout - browserCallRoom - 300*time.Millisecond))
+	start := time.Now()
+	_, err := s.startWhenReady(withCallBegan(context.Background(), began), w, browser.Start{Grant: "grt_x"})
+	if !errors.Is(err, browser.ErrUnreachable) || time.Since(start) < 200*time.Millisecond || time.Since(start) > 2*time.Second {
+		t.Fatalf("a start late in its call: %v after %s", err, time.Since(start))
+	}
+	// A request's own deadline ends it too, with the run's room kept.
+	ctx, cancel := context.WithTimeout(context.Background(), browserRunNeeds+300*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	if _, err := s.startWhenReady(ctx, w, browser.Start{Grant: "grt_x"}); err == nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("a start near its deadline: %v after %s", err, time.Since(start))
+	}
+}
