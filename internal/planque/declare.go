@@ -43,9 +43,13 @@ func vendorToolOf(t GrantedTool) string {
 
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):
 // Qonto's or Stripe's own server, or one of their entries, by its name; a
-// managed app by its toolkit; a reviewed catalog entry by its vendor. A
-// lowercase slug, or "" when planque can't name the app.
+// managed app by its toolkit; a reviewed catalog entry by its vendor; the
+// Eval's fake desk by EvalDeskApp (evalDesk). A lowercase slug, or "" when
+// planque can't name the app.
 func (s *Server) appSlug(g *Grant) string {
+	if s.evalDesk(g) {
+		return EvalDeskApp
+	}
 	name := grantVendor(g, entryOf(g))
 	if name == "" && g.Request.Connector != nil {
 		name = g.Request.Connector.Toolkit
@@ -53,7 +57,12 @@ func (s *Server) appSlug(g *Grant) string {
 	if name == "" {
 		name = s.entryVendor(entryOf(g))
 	}
-	return slugOf(name)
+	// The Eval desk's app is evalDesk's alone: a toolkit or vendor that
+	// spells it is no app.
+	if slug := slugOf(name); slug != EvalDeskApp {
+		return slug
+	}
+	return ""
 }
 
 // slugOf is name as a lowercase slug ("Google Sheets" is "google-sheets"),
