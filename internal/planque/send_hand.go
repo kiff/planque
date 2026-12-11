@@ -95,7 +95,8 @@ func (s *Server) holdsSends(ctx context.Context) bool {
 }
 
 // sendsGPC is whether a hosted session for tenant sends Global Privacy
-// Control (browser.Start.GPC): only with the account's yes from tafs cloud
+// Control (browser.Start.GPC), asked at every hosted start: a taf's call,
+// its pay, the sign-in view and a hand-over. Only with the account's yes from tafs cloud
 // (gpc.go), and only on a worker of GPCContract, since an older one refuses
 // the field. A worker that can't report its contract (in-process) takes it.
 func (s *Server) sendsGPC(ctx context.Context, tenant string) bool {

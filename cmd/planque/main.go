@@ -101,7 +101,9 @@
 //	                   (…/v1/planque/gpc; the tenant is added), with the
 //	                   picture read's key; unset, no session sends it
 //	PLANQUE_PICTURES_KEY Secrets Manager reference containing {key}, a key
-//	                   that opens that one route (or PLANQUE_SECRET's
+//	                   that opens tafs cloud's two read-only routes for
+//	                   planque, the picture yes and the hosted GPC choice,
+//	                   and nothing that writes (or PLANQUE_SECRET's
 //	                   pictures_key)
 //	PLANQUE_CHROME_HAND off stops offering the hand-over's two tools
 //	                   (browse_hand, browse_hand_result) to new connections
@@ -361,7 +363,9 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	}
 	// The hosted browser's Global Privacy Control (gpc.go): tafs cloud's
 	// read of the account's yes, with the picture read's key, which tafs
-	// cloud's route takes. Without both, no session sends it.
+	// cloud's route takes. That key opens two read-only routes now, the
+	// picture yes and this one, and nothing that writes. Without both, no
+	// session sends it.
 	var gpc *planque.GPC
 	if gpcURL := strings.TrimSpace(os.Getenv("PLANQUE_GPC_URL")); gpcURL != "" {
 		u, err := url.Parse(gpcURL)

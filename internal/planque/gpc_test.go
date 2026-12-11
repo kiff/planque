@@ -148,6 +148,73 @@ func TestTheHostedGPCIsTafsCloudsAnswerAndEverythingElseIsNo(t *testing.T) {
 	}
 }
 
+// The answers are kept by account: one account's yes is never another's,
+// read back to back within the minute (a cache keyed by anything but the
+// tenant would give one the other's).
+func TestTheHostedGPCIsKeptForEachAccountAlone(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeGPC(t, false)
+	f.answering(func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"gpc":` + map[bool]string{true: "true", false: "false"}[strings.HasSuffix(r.URL.Path, "/acct_yes")] + `}`))
+		return true
+	})
+	g := f.client()
+	for i := 0; i < 2; i++ {
+		if !g.Yes(ctx, "acct_yes") {
+			t.Fatalf("round %d: the account with the yes read no", i)
+		}
+		if g.Yes(ctx, "acct_no") {
+			t.Fatalf("round %d: the account without the yes read the other's yes", i)
+		}
+	}
+	if n := f.reads.Load(); n != 2 {
+		t.Fatalf("%d reads: each account is read once and kept alone", n)
+	}
+}
+
+// Every hosted start asks with the account's yes: a taf's call, its pay,
+// the sign-in view (where a site sets its first cookies) and a hand-over.
+func TestEveryHostedStartSendsGPCWithTheYes(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		e := newBrowserEnv(t)
+		e.s.HostedHand = true
+		e.s.GPC = newFakeGPC(t, yes).client()
+		g := e.connect()
+		last := func(what string) {
+			t.Helper()
+			if n := len(e.b.StartedGPC); n == 0 || e.b.StartedGPC[n-1] != yes {
+				t.Fatalf("yes=%v, %s started with %v", yes, what, e.b.StartedGPC)
+			}
+		}
+		e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+		last("a taf's call")
+		if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] == nil {
+			t.Fatalf("checkout: %v", sc)
+		}
+		n := len(e.b.StartedGPC)
+		e.call(g, "browse_pay", map[string]any{"url": fakes.ShopCheckout, "ref": "apply"})
+		if len(e.b.StartedGPC) == n {
+			t.Fatal("the pay started no session")
+		}
+		last("the pay")
+		if st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin}); st != 200 {
+			t.Fatalf("the sign-in view: %d %v", st, out)
+		}
+		last("the sign-in view")
+		e2 := newBrowserEnv(t)
+		e2.s.HostedHand = true
+		e2.s.GPC = newFakeGPC(t, yes).client()
+		g2 := e2.connect()
+		if _, sc := e2.call(g2, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"}); sc["hand"] == nil {
+			t.Fatalf("the hand-over: %v", sc)
+		}
+		if n := len(e2.b.StartedGPC); n == 0 || e2.b.StartedGPC[n-1] != yes {
+			t.Fatalf("yes=%v, a hand-over started with %v", yes, e2.b.StartedGPC)
+		}
+	}
+}
+
 // A hosted session sends Global Privacy Control only with the account's yes
 // from tafs cloud, and only on a worker that takes it (GPCContract): an
 // older worker refuses the field, so it isn't asked.
