@@ -2,6 +2,9 @@ package browserworker
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +14,8 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/webbotauth"
 )
 
 // A session that sends Global Privacy Control (browser.Start.GPC) says so on
@@ -18,18 +23,29 @@ import (
 // frame's and the worker's own asset fetch included, and as
 // navigator.globalPrivacyControl in every page and frame, which a page can't
 // take back. A session without it sends neither: Chromium has no signal of
-// its own.
+// its own. Both with the agent signing each request, as in production, and
+// without it.
 func TestGPCOnEveryRequestAndDocument(t *testing.T) {
 	if _, err := chromePath(""); err != nil {
 		t.Skip(err)
 	}
+	for _, signed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unsigned", true: "signed"}[signed], func(t *testing.T) { gpcOnEveryRequest(t, signed) })
+	}
+}
+
+func gpcOnEveryRequest(t *testing.T, signed bool) {
 	var mu sync.Mutex
-	seen := map[string][]string{} // path -> the Sec-GPC values it got
-	read := map[string]string{}   // a report's host -> what its script read
+	seen := map[string][]string{}   // path -> the Sec-GPC values it got
+	signedSeen := map[string]bool{} // path -> whether it came signed
+	read := map[string]string{}     // a report's host -> what its script read
 	saw := func(r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen[r.Host+r.URL.Path] = append(seen[r.Host+r.URL.Path], r.Header.Get("Sec-GPC"))
+		if r.Header.Get("Signature") != "" {
+			signedSeen[r.Host+r.URL.Path] = true
+		}
 		if r.URL.Path == "/report" {
 			read[r.Host] = r.URL.Query().Get("v")
 		}
@@ -86,6 +102,13 @@ const f = document.createElement("iframe"); f.src = "https://frame.example/inner
 			return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
 		},
 	}}
+	if signed {
+		signer, err := webbotauth.New("https://agent.example", ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Agent = &Agent{Signer: signer, Token: "KIFF-agent/1", MinGap: time.Millisecond}
+	}
 	ctx := context.Background()
 	run := func(gpc bool) string {
 		mu.Lock()
@@ -115,6 +138,13 @@ const f = document.createElement("iframe"); f.src = "https://frame.example/inner
 	}
 
 	text := run(true)
+	if signed {
+		mu.Lock()
+		if !signedSeen["shop.example/"] {
+			t.Error("the agent didn't sign the page: the signed path wasn't the one run")
+		}
+		mu.Unlock()
+	}
 	for _, key := range []string{"shop.example/", "shop.example/report", "frame.example/inner", "frame.example/report", "cdn.example/site.css"} {
 		for _, v := range reported(key) {
 			if v != "1" {
@@ -174,5 +204,29 @@ func TestWithGPCReplacesThePagesOwn(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("%d Sec-GPC headers on a signed request", n)
+	}
+}
+
+// The choice crosses the wire: planque's Client.Start with GPC reaches the
+// worker's session with it on, and one without reaches it with it off.
+// Neither end's own test would see the field lost between them.
+func TestGPCCrossesFromPlanquesClientToTheWorkersSession(t *testing.T) {
+	b := &fakes.Browser{}
+	sum := sha256.Sum256([]byte("worker-key"))
+	srv := &Server{Local: b, KeySHA256: hex.EncodeToString(sum[:]), Idle: time.Minute}
+	api := httptest.NewServer(srv.Handler())
+	defer api.Close()
+	defer srv.Shutdown(context.Background())
+	c := &browser.Client{URL: api.URL, Key: "worker-key"}
+	ctx := context.Background()
+	for _, gpc := range []bool{true, false} {
+		sess, err := c.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}, GPC: gpc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess.Close(ctx)
+	}
+	if len(b.StartedGPC) != 2 || !b.StartedGPC[0] || b.StartedGPC[1] {
+		t.Fatalf("the worker's sessions started with %v, want [true false]", b.StartedGPC)
 	}
 }
