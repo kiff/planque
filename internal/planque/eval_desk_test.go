@@ -102,6 +102,7 @@ func TestOnlyTheEvalsOwnDeskIsTheEvalDeskApp(t *testing.T) {
 		"no server":                    changed(func(q *Request) { q.Server = "" }),
 		"the description's address as the server": changed(func(q *Request) { q.Server = q.API.URL }),
 		"another address on the desk's origin":    changed(func(q *Request) { q.Server = strings.TrimSuffix(q.API.Base, "/v1") + "/v2" }),
+		"an address that starts with the base":    changed(func(q *Request) { q.Server = q.API.Base + "x" }),
 		"a catalog entry":                         changed(func(q *Request) { q.CatalogEntry = "some-entry" }),
 		"a provider's":                            changed(func(q *Request) { q.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "gmail"} }),
 		"no API":                                  changed(func(q *Request) { q.API = nil }),
