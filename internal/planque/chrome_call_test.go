@@ -384,22 +384,63 @@ func TestTheOwnersChromeOpensAWikipediaArticleDirectly(t *testing.T) {
 	}
 }
 
-// An article opens directly only for a grant that lists wikipedia.org: on a
-// grant for another site, or one that lists a single language's host, it is
-// refused as any address the taf wrote.
+// An article opens directly only for a grant that lists wikipedia.org, or
+// the article's own language host: on a grant for another site, another
+// language's host or wikimedia.org, it is refused as any address the taf
+// wrote.
 func TestAWikipediaArticleOpensDirectlyOnlyForAGrantOnWikipedia(t *testing.T) {
 	on := func(sites ...string) *Grant { return &Grant{Request: Request{Browser: &BrowserRequest{Sites: sites}}} }
 	const lyon = "https://fr.wikipedia.org/wiki/Lyon"
-	if !wikipediaArticle(on("wikipedia.org"), lyon) || !wikipediaArticle(on("shop.example", "wikipedia.org"), lyon) {
-		t.Fatal("a grant on wikipedia.org can't open an article")
+	for _, g := range []*Grant{on("wikipedia.org"), on("shop.example", "wikipedia.org"), on("fr.wikipedia.org"), on("shop.example", "fr.wikipedia.org")} {
+		if !wikipediaArticle(g, lyon) {
+			t.Fatalf("%v can't open an article", g.Request.Browser.Sites)
+		}
+		if code, _ := chromeURLRead(g, lyon, nil); code != "" {
+			t.Fatalf("%v: %q", g.Request.Browser.Sites, code)
+		}
 	}
-	for _, g := range []*Grant{on("shop.example"), on("fr.wikipedia.org"), on("wikimedia.org"), on(), {Request: Request{}}} {
+	for _, g := range []*Grant{on("shop.example"), on("en.wikipedia.org"), on("fr.m.wikipedia.org"), on("www.wikipedia.org"), on("wikimedia.org"), on(), {Request: Request{}}} {
 		if wikipediaArticle(g, lyon) {
 			t.Errorf("%+v opened an article", g.Request.Browser)
 		}
 		if code, _ := chromeURLRead(g, lyon, nil); g.Request.Browser != nil && code != CodeURLNotRead {
 			t.Errorf("%+v: %q", g.Request.Browser, code)
 		}
+	}
+}
+
+// A grant on one language's host (a Card written for en.wikipedia.org)
+// opens that host's articles directly, end to end, with every check of a
+// grant on wikipedia.org; another language's, the m. host's or anything
+// wider is refused, and nothing goes to the Chrome for it.
+func TestTheOwnersChromeOpensAnArticleOnTheGrantsLanguageHost(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grantOn(t, "agt_taf", []string{"en.wikipedia.org"})
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		u, _ := step["url"].(string)
+		return true, shopPage("rd_"+step["id"].(string), map[string]any{"url": u}), ""
+	}
+	c.online(t)
+	opens := []string{"https://en.wikipedia.org/wiki/Tallinn", "https://EN.Wikipedia.org/wiki/AC/DC", "https://en.wikipedia.org/"}
+	for _, u := range opens {
+		if _, sc := c.call(g, browseOpen, map[string]any{"url": u}); code(sc) != "" {
+			t.Fatalf("%s: %v", u, sc)
+		}
+	}
+	waitFor(t, func() bool { return len(c.sent()) == len(opens) })
+	sent := len(c.sent())
+	for _, u := range []string{
+		"https://fr.wikipedia.org/wiki/Lyon", "https://en.m.wikipedia.org/wiki/Tallinn", "https://www.wikipedia.org/wiki/Tallinn",
+		"https://en.wikipedia.org/wiki/Tallinn?action=edit", "https://en.wikipedia.org/wiki/Tallinn#History", "https://en.wikipedia.org/w/index.php?search=Tallinn",
+		"https://en.wikipedia.org/wiki/Special:Search", "https://en.wikipedia.org/wiki/%2E%2E/w/api.php", "https://en.wikipedia.org/wiki/User:Someone",
+		"https://en.wikipedia.org.evil.example/wiki/Tallinn", "http://en.wikipedia.org/wiki/Tallinn",
+	} {
+		if _, sc := c.call(g, browseOpen, map[string]any{"url": u}); code(sc) == "" {
+			t.Errorf("%s opened", u)
+		}
+	}
+	if len(c.sent()) != sent {
+		t.Fatalf("a step was sent for an address that isn't one article on the grant's host: %v", c.ops())
 	}
 }
 

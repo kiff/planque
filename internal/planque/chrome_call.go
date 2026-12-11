@@ -351,8 +351,8 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 // Chrome, or "": a listed site's start page (its own, or its www. one's, as
 // many sites start there; the host in any case, nothing after the slash),
 // the latest read's page, the address that page was opened as, or one of
-// its links, as they were read, or, for a grant on wikipedia.org, one
-// article opened directly (wikipediaArticle). A URL the model put together, with a query
+// its links, as they were read, or, for a grant on wikipedia.org or one
+// language's host of it, one article opened directly (wikipediaArticle). A URL the model put together, with a query
 // or a path of its own, is never sent. The words name no address of their
 // own: the taf knows the one it sent, and an app shows a step's words with
 // addresses taken out.
@@ -399,15 +399,18 @@ var wikipediaNamespaces = func() map[string]bool {
 }()
 
 // wikipediaArticle says u is one Wikipedia article, opened directly, for a
-// grant that lists wikipedia.org: https://<language>.wikipedia.org/wiki/<Title>
+// grant that lists wikipedia.org, or that lists the article's own language
+// host (en.wikipedia.org opens https://en.wikipedia.org/wiki/<Title>, and no
+// other language's or its m. host): https://<language>.wikipedia.org/wiki/<Title>
 // (or its m. host), with nothing else in the address: no query, fragment,
 // port or user, never out of /wiki/ however it's escaped, and only the main
 // namespace: never Special:, User:, File: or another (wikipediaNamespaces). A taf whose Card reads "Open a Wikipedia page" is given an article's
 // title, not a link a read gave, and the start page of wikipedia.org is a
 // portal: without this it could open no article it was asked for. Nothing
-// wider: only that host form, only /wiki/, only for a grant on wikipedia.org.
+// wider: only that host form, only /wiki/, only for a grant on wikipedia.org
+// or on that very host.
 func wikipediaArticle(g *Grant, raw string) bool {
-	if g.Request.Browser == nil || !slices.Contains(g.Request.Browser.Sites, "wikipedia.org") {
+	if g.Request.Browser == nil {
 		return false
 	}
 	u, err := url.Parse(raw)
@@ -416,7 +419,13 @@ func wikipediaArticle(g *Grant, raw string) bool {
 		return false
 	}
 	// The host in any case, as a browser reads it.
-	if host := strings.ToLower(u.Host); !wikipediaHost.MatchString(host) || strings.HasPrefix(host, "www.") {
+	host := strings.ToLower(u.Host)
+	if !wikipediaHost.MatchString(host) || strings.HasPrefix(host, "www.") {
+		return false
+	}
+	// A grant on wikipedia.org opens any language's article; one on a single
+	// language's host opens only that host's, as its site check does.
+	if sites := g.Request.Browser.Sites; !slices.Contains(sites, "wikipedia.org") && !slices.Contains(sites, host) {
 		return false
 	}
 	escaped, ok := strings.CutPrefix(u.EscapedPath(), "/wiki/")
