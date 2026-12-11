@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"slices"
@@ -116,10 +115,17 @@ func paceSite(key string) string {
 	return host
 }
 
-// sites is the sites r reaches, each once, in order: what a session takes.
+// sites is the sites a session takes: each granted site's registrable
+// domain, once, in order, so sites that nest (shop.example.com in
+// example.com) are one. Page hosts aren't taken: they're what a page loads
+// (images, scripts, a bot check), never pages the session opens, at the
+// page's own rate, and a shared one (a CDN, a bot check) is built for many
+// browsers at once. Taking them would queue every session behind every other
+// on the hosts most sites share. A page host on a granted site is that
+// site's, so it's held with it.
 func (r paceReach) sites() []string {
 	var out []string
-	for _, h := range append(append([]string{}, r.Sites...), r.PageHosts...) {
+	for _, h := range r.Sites {
 		if site := paceSite(h); site != "" && !slices.Contains(out, site) {
 			out = append(out, site)
 		}
@@ -171,14 +177,12 @@ func (r paceReach) within(p browser.Pace) browser.Pace {
 // takeSiteLeases holds every site reach reaches until until, all or none,
 // or answers errBrowserBusy with how long until they may be free: while
 // another session holds one, or the last one's pace there is lost and the
-// longest spacing since hasn't passed. At most maxSites sites.
+// longest spacing since hasn't passed. A grant lists at most maxSites sites,
+// so a session holds at most that many, one by one in order, each released
+// if a later one is refused.
 func (s *Server) takeSiteLeases(ctx context.Context, reach paceReach, until time.Time) (*siteLeases, time.Duration, error) {
-	sites := reach.sites()
-	if len(sites) > maxSites {
-		return nil, 0, fmt.Errorf("a session reaches %d sites, more than %d", len(sites), maxSites)
-	}
 	sl := &siteLeases{Reach: reach, Pace: browser.Pace{}}
-	for _, site := range sites {
+	for _, site := range reach.sites() {
 		h, left, err := s.takeSiteLease(ctx, site, until)
 		if err != nil {
 			s.dropSiteLeases(context.WithoutCancel(ctx), sl)
