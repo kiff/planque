@@ -84,11 +84,14 @@ const noWebRTC = `(() => {
 // gpcScript says, in every page and frame of a session that sends Global
 // Privacy Control (browser.Start.GPC), that the person asks sites not to
 // sell or share their data: navigator.globalPrivacyControl is true, as a
-// property the page can't put back. The header that goes with it, Sec-GPC:
+// property the page can't put back. It's a property Chromium doesn't have,
+// carrying the person's own choice beside the header: it reports nothing
+// about the browser, so it disguises nothing (TestTheWorkerOverridesNoBrowserValue
+// allows this one form). The header that goes with it, Sec-GPC:
 // 1, is set on each request as it goes on (proceed, and the worker's own
 // asset fetches).
 const gpcScript = `(() => {
-	try { Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {get: () => true, configurable: false, enumerable: true}); } catch (e) {}
+	try { Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, writable: false, configurable: false, enumerable: true}); } catch (e) {}
 })();`
 
 // docScript is the script every document and frame of the session runs
