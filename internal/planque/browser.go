@@ -1094,7 +1094,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 	}
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, p)
+	reach := paceReach{Sites: sites, PageHosts: s.pageHostsFor(ctx, g)}
+	lease, left, err := s.leaseForCall(ctx, g.Tenant, reach, p)
 	if errors.Is(err, errBrowserBusy) {
 		return OpNotSent, busyRefusal(left)
 	} else if err != nil {
@@ -1109,7 +1110,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		}
 	}()
 	started := time.Now()
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: reach.PageHosts, Submits: s.submitsFor(ctx, g),
 		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
@@ -1705,7 +1706,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 	}
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, p)
+	lease, left, err := s.leaseForCall(ctx, g.Tenant, paceReach{Sites: sites}, p)
 	if errors.Is(err, errBrowserBusy) {
 		return OpNotSent, busyRefusal(left)
 	} else if err != nil {

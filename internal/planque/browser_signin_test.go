@@ -332,7 +332,7 @@ func TestTheSignInViewContracts(t *testing.T) {
 	e.s.Browser = e.b
 	ctx := context.Background()
 	// A taf's call holds the account's browser: try again in about N seconds.
-	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(42*time.Second))
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, paceReach{}, time.Now().Add(42*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

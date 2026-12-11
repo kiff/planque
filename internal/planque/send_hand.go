@@ -177,8 +177,13 @@ func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until ti
 	if err := s.holdLeaseAt(ctx, l.PK, l.SK, &l.Ver, until); err != nil {
 		return err
 	}
-	if l.Global != nil {
-		return s.holdLeaseAt(ctx, pkBrowsers, skBrowsersLease, &l.Global.Ver, until)
+	if l.Sites != nil {
+		for i := range l.Sites.Holds {
+			h := &l.Sites.Holds[i]
+			if err := s.holdLeaseAt(ctx, pkBrowserSite(h.Site), skBrowserSiteLease, &h.Ver, until); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
