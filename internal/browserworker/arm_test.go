@@ -34,7 +34,7 @@ func TestArmTargetFailsClosed(t *testing.T) {
 		{"the script fails", map[string]error{"Page.addScriptToEvaluateOnNewDocument": errors.New("not allowed")}},
 	} {
 		f := &fakeCaller{fail: c.fail}
-		if armTarget(context.Background(), f, frame, slog.Default()) {
+		if armTarget(context.Background(), f, frame, docScriptFor(false), slog.Default()) {
 			t.Errorf("%s: the frame was released", c.name)
 		}
 		for _, m := range f.calls {
@@ -48,12 +48,12 @@ func TestArmTargetFailsClosed(t *testing.T) {
 	}
 	// Closing fails too: the frame is detached, still never released.
 	f := &fakeCaller{fail: map[string]error{"Page.enable": errors.New("no"), "Target.closeTarget": errors.New("gone")}}
-	if armTarget(context.Background(), f, frame, slog.Default()) || f.calls[len(f.calls)-1] != "Target.detachFromTarget" {
+	if armTarget(context.Background(), f, frame, docScriptFor(false), slog.Default()) || f.calls[len(f.calls)-1] != "Target.detachFromTarget" {
 		t.Errorf("close failing: %v", f.calls)
 	}
 	// Armed: released, in order.
 	ok := &fakeCaller{}
-	if !armTarget(context.Background(), ok, frame, slog.Default()) {
+	if !armTarget(context.Background(), ok, frame, docScriptFor(false), slog.Default()) {
 		t.Error("an armed frame wasn't released")
 	}
 	want := []string{"Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Target.setAutoAttach", "Runtime.runIfWaitingForDebugger"}
@@ -69,7 +69,7 @@ func TestArmTargetFailsClosed(t *testing.T) {
 	worker := attachedTarget{SessionID: "s2", WaitingForDebugger: true}
 	worker.TargetInfo.TargetID, worker.TargetInfo.Type = "t2", "service_worker"
 	w := &fakeCaller{}
-	if !armTarget(context.Background(), w, worker, slog.Default()) || len(w.calls) != 2 || w.calls[0] != "Target.setAutoAttach" {
+	if !armTarget(context.Background(), w, worker, docScriptFor(false), slog.Default()) || len(w.calls) != 2 || w.calls[0] != "Target.setAutoAttach" {
 		t.Errorf("a worker: %v", w.calls)
 	}
 }

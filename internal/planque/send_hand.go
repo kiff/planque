@@ -94,6 +94,21 @@ func (s *Server) holdsSends(ctx context.Context) bool {
 	return state == workerCurrent && n >= browser.HoldContract
 }
 
+// sendsGPC is whether a hosted session for tenant sends Global Privacy
+// Control (browser.Start.GPC): only with the account's yes from tafs cloud
+// (gpc.go), and only on a worker of GPCContract, since an older one refuses
+// the field. A worker that can't report its contract (in-process) takes it.
+func (s *Server) sendsGPC(ctx context.Context, tenant string) bool {
+	if s.GPC == nil || !s.GPC.Yes(ctx, tenant) {
+		return false
+	}
+	if _, reads := s.Browser.(contractReader); !reads {
+		return true
+	}
+	state, n := s.workerState(ctx)
+	return state == workerCurrent && n >= browser.GPCContract
+}
+
 // hostedCall is a hosted call's browser: its lease and whether a held send's
 // hand-over kept its session past the call (kept), which then neither seals
 // nor closes it.
