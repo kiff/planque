@@ -297,6 +297,63 @@ func TestCheckoutSame(t *testing.T) {
 	}
 }
 
+// Checkout.Same compares every field that's paid or shown before the
+// payment: one changed field per case, from a checkout with all of them set,
+// is a different checkout. Where the address was read is the one field it
+// doesn't compare. A case for each: a later change that drops one from Same
+// fails here, not on a shop.
+func TestCheckoutSameComparesEachField(t *testing.T) {
+	yes, no := true, false
+	full := func() Checkout {
+		return Checkout{Lines: []Line{{Item: "Pen", Quantity: 2, Price: "2.50"}}, Total: "8.40", Currency: "EUR",
+			Shipping: "4.90", Tax: "1.00", TaxIncluded: &yes,
+			Merchant:      &Merchant{Name: "Shop", Country: "FR"},
+			Delivery:      &Address{Name: "E2E", Line1: "1 rue Test", Line2: "", PostalCode: "75001", City: "Paris", Region: "", Country: "FR"},
+			DeliveryFrom:  "fields",
+			StripeProfile: "profile_e2e_shop", StripeProfileFrom: "shop.example"}
+	}
+	if a, b := full(), full(); !a.Same(b) {
+		t.Fatal("the same checkout, read twice, differs")
+	}
+	same := full()
+	same.DeliveryFrom, same.StripeProfileFrom = "microdata", "www.shop.example"
+	if !full().Same(same) {
+		t.Error("where the address and the profile were read changed Same")
+	}
+	for _, c := range []struct {
+		name   string
+		change func(*Checkout)
+	}{
+		{"the shipping", func(c *Checkout) { c.Shipping = "0.00" }},
+		{"the tax", func(c *Checkout) { c.Tax = "0.50" }},
+		{"tax included, said the other way", func(c *Checkout) { c.TaxIncluded = &no }},
+		{"tax included, no longer said", func(c *Checkout) { c.TaxIncluded = nil }},
+		{"the merchant's name", func(c *Checkout) { c.Merchant = &Merchant{Name: "Other shop", Country: "FR"} }},
+		{"the merchant's country", func(c *Checkout) { c.Merchant = &Merchant{Name: "Shop", Country: "DE"} }},
+		{"no merchant", func(c *Checkout) { c.Merchant = nil }},
+		{"the Stripe profile", func(c *Checkout) { c.StripeProfile = "profile_e2e_other" }},
+		{"no Stripe profile", func(c *Checkout) { c.StripeProfile = "" }},
+		{"the delivery's street", func(c *Checkout) { c.Delivery.Line1 = "2 rue Test" }},
+		{"the delivery's second line", func(c *Checkout) { c.Delivery.Line2 = "Bâtiment B" }},
+		{"the delivery's postal code", func(c *Checkout) { c.Delivery.PostalCode = "75002" }},
+		{"the delivery's city", func(c *Checkout) { c.Delivery.City = "Lyon" }},
+		{"the delivery's region", func(c *Checkout) { c.Delivery.Region = "IDF" }},
+		{"the delivery's country", func(c *Checkout) { c.Delivery.Country = "BE" }},
+		{"the delivery's name", func(c *Checkout) { c.Delivery.Name = "Someone else" }},
+		{"no delivery", func(c *Checkout) { c.Delivery = nil }},
+		{"a delivery conflict", func(c *Checkout) { c.DeliveryConflict = true }},
+		{"a line's item", func(c *Checkout) { c.Lines[0].Item = "Pencil" }},
+		{"the total", func(c *Checkout) { c.Total = "8.41" }},
+		{"the currency", func(c *Checkout) { c.Currency = "USD" }},
+	} {
+		o := full()
+		c.change(&o)
+		if full().Same(o) || o.Same(full()) {
+			t.Errorf("%s changed, and Same took it as the same checkout", c.name)
+		}
+	}
+}
+
 func mustJSON(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
