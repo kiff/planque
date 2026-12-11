@@ -91,3 +91,63 @@ func TestOnlyTheEvalsOwnDeskIsTheEvalDeskApp(t *testing.T) {
 		}
 	}
 }
+
+// The Eval's fake managed connector's desk is named EvalConnectDeskApp, which KIFF's reviewed table answers by a
+// Card's count, only for a grant through the evalconnect provider to its evaldesk toolkit, from one of its tenants.
+// The same toolkit through another provider, another toolkit through it, another tenant, a grant that also names an
+// API, an entry or a server, and any toolkit or vendor that spells the name don't get it; with the connector or its
+// tenants unset, no one does. Before, such a grant's app was its toolkit's name, evaldesk, which any provider's
+// toolkit could spell.
+// Category: authority
+// Attack: a customer connects a managed app whose toolkit is called evaldesk, or spells kiff-eval-connect-desk, so its replies run within a Card's count without its owner
+func TestOnlyTheEvalConnectorsDeskIsTheEvalConnectDeskApp(t *testing.T) {
+	c, err := evalconnect.New("https://vendor.eval.example", func(_ context.Context) (string, error) { return "k", nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Connectors: map[string]connector.Provider{evalconnect.ProviderID: c},
+		GatedConnectors: map[string]map[string]bool{evalconnect.ProviderID: {"t-eval": true}}}
+	grant := func(tenant, provider, toolkit string) *Grant {
+		return &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: provider, Toolkit: toolkit}}}
+	}
+	desk := grant("t-eval", evalconnect.ProviderID, evalconnect.Toolkit)
+	if got := s.appSlug(desk); got != EvalConnectDeskApp {
+		t.Fatalf("the Eval connector's desk: app %q, want %q", got, EvalConnectDeskApp)
+	}
+	for name, g := range map[string]*Grant{
+		"the same toolkit through another provider":  grant("t-eval", "composio", evalconnect.Toolkit),
+		"another toolkit through the Eval connector": grant("t-eval", evalconnect.ProviderID, "gmail"),
+		"the toolkit in another case":                grant("t-eval", evalconnect.ProviderID, strings.ToUpper(evalconnect.Toolkit)),
+		"another tenant":                             grant("t-customer", evalconnect.ProviderID, evalconnect.Toolkit),
+		"no tenant":                                  grant("", evalconnect.ProviderID, evalconnect.Toolkit),
+		"with an API too":                            {Tenant: "t-eval", Request: Request{Connector: desk.Request.Connector, API: &APIRequest{URL: "https://evil.test/openapi.json", Base: "https://evil.test/v1"}}},
+		"with a catalog entry too":                   {Tenant: "t-eval", Request: Request{Connector: desk.Request.Connector, CatalogEntry: "some-entry"}},
+		"with a server too":                          {Tenant: "t-eval", Request: Request{Connector: desk.Request.Connector, Server: "https://evil.test/mcp"}},
+	} {
+		if got := s.appSlug(g); got == EvalConnectDeskApp || got == EvalDeskApp {
+			t.Errorf("%s: app %q", name, got)
+		}
+	}
+	// The same toolkit through another provider keeps its own name: never the reserved app.
+	if got := s.appSlug(grant("t-eval", "composio", evalconnect.Toolkit)); got != evalconnect.Toolkit {
+		t.Errorf("evaldesk through another provider: app %q, want %q", got, evalconnect.Toolkit)
+	}
+	// A toolkit that spells the name, through any provider, from the Eval's own tenant too.
+	for _, p := range []string{"composio", evalconnect.ProviderID} {
+		for _, tk := range []string{EvalConnectDeskApp, strings.ToUpper(EvalConnectDeskApp), "kiff_eval_connect_desk"} {
+			if got := s.appSlug(grant("t-eval", p, tk)); got != "" {
+				t.Errorf("a toolkit %q through %s: app %q, want none", tk, p, got)
+			}
+		}
+	}
+	// The Eval connector unset, or its tenants: no desk.
+	for name, off := range map[string]*Server{
+		"no connector": {GatedConnectors: s.GatedConnectors},
+		"no tenants":   {Connectors: s.Connectors},
+		"nothing":      {},
+	} {
+		if got := off.appSlug(desk); got == EvalConnectDeskApp {
+			t.Errorf("%s: app %q", name, got)
+		}
+	}
+}

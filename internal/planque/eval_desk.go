@@ -14,6 +14,28 @@ import (
 // them. Only evalDesk gives it, and appSlug never takes it from anything else.
 const EvalDeskApp = "kiff-eval-desk"
 
+// EvalConnectDeskApp is the app KIFF's reviewed class table names the Eval's fake managed connector's desk by
+// (kiff/cloud's gateway classes): its slow reply is irreversible on review there, so a Card that opens it and counts
+// answers it, as for the REST desk's. Only evalConnectDesk gives it, and appSlug never takes it from anything else:
+// a toolkit called evaldesk through any other provider is that toolkit's name, never this app.
+const EvalConnectDeskApp = "kiff-eval-connect-desk"
+
+// evalConnectDesk says g is a grant through the Eval's fake managed connector (evalconnect) to its desk toolkit,
+// for one of that connector's tenants (PLANQUE_EVAL_CONNECTOR_TENANTS), with the connector set
+// (PLANQUE_EVAL_CONNECTOR_URL). Both are planque's settings, never a request's: with either unset, no grant is it. A
+// grant that also names an API, a catalog entry or a server never is.
+func (s *Server) evalConnectDesk(g *Grant) bool {
+	c, _ := s.Connectors[evalconnect.ProviderID].(*evalconnect.Client)
+	if c == nil || c.Base == "" || g == nil || g.Tenant == "" || !s.GatedConnectors[evalconnect.ProviderID][g.Tenant] {
+		return false
+	}
+	r := g.Request.Connector
+	if r == nil || r.Provider != evalconnect.ProviderID || r.Toolkit != evalconnect.Toolkit {
+		return false
+	}
+	return g.Request.API == nil && g.Request.CatalogEntry == "" && g.Request.Server == ""
+}
+
 // evalDesk says g is a key grant to the Eval's fake desk: its API and its
 // description both at /desk/ on the Eval connector's own origin
 // (PLANQUE_EVAL_CONNECTOR_URL, an https origin as the setting names it),
