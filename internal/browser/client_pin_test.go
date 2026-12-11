@@ -317,6 +317,41 @@ func TestOnlyAStartThatNeverReachedATaskIsNotReady(t *testing.T) {
 		t.Fatal("the task never read the start")
 	}
 
+	// The same, when the task resets the connection after reading the start
+	// (a read error, not a failed dial): it may have been taken, so it's
+	// never sent again.
+	reset, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reset.Close()
+	resetRead := make(chan struct{}, 4)
+	go func() {
+		for {
+			conn, err := reset.Accept()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, 4096)
+			_, _ = conn.Read(buf)
+			resetRead <- struct{}{}
+			_ = conn.(*net.TCPConn).SetLinger(0)
+			conn.Close()
+		}
+	}()
+	c = &Client{URL: "http://" + reset.Addr().String(), Key: "k"}
+	_, err = c.Start(context.Background(), Start{Grant: "g"})
+	var op *net.OpError
+	if !errors.As(err, &op) || op.Op == "dial" {
+		t.Fatalf("a start read and then reset should fail on its read: %v", err)
+	}
+	if !errors.Is(err, ErrUnreachable) || errors.Is(err, ErrNotSent) || NotReady(err) {
+		t.Fatalf("a start read and then reset: %v (not sent %v, not ready %v)", err, errors.Is(err, ErrNotSent), NotReady(err))
+	}
+	if len(resetRead) != 1 {
+		t.Fatalf("the reset task read the start %d times, want once", len(resetRead))
+	}
+
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -334,5 +369,25 @@ func TestOnlyAStartThatNeverReachedATaskIsNotReady(t *testing.T) {
 	c = &Client{URL: "http://worker.test:1", Key: "k", Lookup: func(context.Context, string) ([]string, error) { return nil, errors.New("no such host") }}
 	if _, err := c.Start(context.Background(), Start{Grant: "g"}); !errors.Is(err, ErrNotSent) || !NotReady(err) || err.Error() != "the browser worker couldn't be reached: no such host" {
 		t.Fatalf("a name that doesn't resolve: %v", err)
+	}
+}
+
+// Only a 503 says a task is settling: another answer that carries settling
+// seconds (a 409, a 500) is the worker's error as it is, never a
+// SettlingError, and not a reason to send the start again.
+func TestOnlyA503IsSettling(t *testing.T) {
+	for _, status := range []int{http.StatusConflict, http.StatusInternalServerError, http.StatusTooManyRequests} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":"the browser worker is busy: every session is in use","settling":30}`))
+		}))
+		c := &Client{URL: srv.URL, Key: "k"}
+		_, err := c.Start(context.Background(), Start{Grant: "g"})
+		srv.Close()
+		var se *SettlingError
+		if err == nil || errors.As(err, &se) || NotReady(err) {
+			t.Fatalf("a %d carrying settling: %v (settling %v, not ready %v)", status, err, errors.As(err, &se), NotReady(err))
+		}
 	}
 }
