@@ -250,7 +250,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	// The view is the account's browser session while it's open, as a taf's
 	// call is: one at a time, so it waits for none and none waits for it.
-	lease, left, err := s.takeBrowserLease(r.Context(), g.Tenant, s.now().Add(signInViewTTL))
+	lease, left, err := s.takeBrowserLease(r.Context(), g.Tenant, paceReach{Sites: sites}, s.now().Add(signInViewTTL))
 	if errors.Is(err, errBrowserBusy) {
 		secs := max(int(left.Round(time.Second)/time.Second), 1)
 		busy := words.For("en").BusyTaf(secs)

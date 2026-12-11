@@ -72,16 +72,17 @@ var errBrowserBusy = errors.New("this account's browser is busy with another cal
 type browserLease struct {
 	PK, SK string
 	Ver    int64
-	// Global is the warm browser's lease, held with the account's while the
-	// warm browser is on (browser_pace.go).
-	Global *globalLease `json:",omitempty"`
+	// Sites are the warm browser's leases on the session's sites, held with
+	// the account's while the warm browser is on (browser_pace.go).
+	Sites *siteLeases `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 
 // takeBrowserLease holds one of tenant's sessions until until, or answers
-// errBrowserBusy with how long until the first one frees.
-func (s *Server) takeBrowserLease(ctx context.Context, tenant string, until time.Time) (*browserLease, time.Duration, error) {
+// errBrowserBusy with how long until the first one frees. With the warm
+// browser on, it holds the sites reach reaches too.
+func (s *Server) takeBrowserLease(ctx context.Context, tenant string, reach paceReach, until time.Time) (*browserLease, time.Duration, error) {
 	now := s.now()
 	pk := tenantPK(tenant)
 	soonest := time.Duration(-1)
@@ -113,14 +114,14 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, until time
 		}
 		l := &browserLease{PK: pk, SK: sk, Ver: next.Ver}
 		if s.BrowserWarm {
-			// One hosted session at a time across accounts, as the warm
-			// browser keeps a site's spacing (browser_pace.go).
-			gl, left, err := s.takeGlobalLease(ctx, until)
+			// One hosted session at a time on a site across accounts, as the
+			// warm browser keeps a site's spacing (browser_pace.go).
+			sl, left, err := s.takeSiteLeases(ctx, reach, until)
 			if err != nil {
 				s.dropBrowserLease(context.WithoutCancel(ctx), l)
 				return nil, left, err
 			}
-			l.Global = gl
+			l.Sites = sl
 		}
 		return l, 0, nil
 	}
@@ -132,7 +133,7 @@ func (s *Server) dropBrowserLease(ctx context.Context, l *browserLease) {
 	if l == nil {
 		return
 	}
-	s.dropGlobalLease(ctx, l.Global)
+	s.dropSiteLeases(ctx, l.Sites)
 	ver := l.Ver
 	_ = s.KV.Put(ctx, store.Item{PK: l.PK, SK: l.SK, Doc: []byte("{}"), Ver: l.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver})
 }
@@ -151,8 +152,8 @@ func (s *Server) callLeaseUntil(ctx context.Context) time.Time {
 // call the owner approved (its permit names the approval), waiting up to
 // browserLeaseWait and never past the permit. It answers the wait left when
 // the browser stays busy.
-func (s *Server) leaseForCall(ctx context.Context, tenant string, p permit.Permit) (*browserLease, time.Duration, error) {
-	l, left, err := s.takeBrowserLease(ctx, tenant, s.callLeaseUntil(ctx))
+func (s *Server) leaseForCall(ctx context.Context, tenant string, reach paceReach, p permit.Permit) (*browserLease, time.Duration, error) {
+	l, left, err := s.takeBrowserLease(ctx, tenant, reach, s.callLeaseUntil(ctx))
 	if !errors.Is(err, errBrowserBusy) || p.Approval == "" {
 		return l, left, err
 	}
@@ -171,7 +172,7 @@ func (s *Server) leaseForCall(ctx context.Context, tenant string, p permit.Permi
 			return nil, left, errBrowserBusy
 		case <-time.After(min(browserLeasePoll, max(end.Sub(s.now()), time.Millisecond))):
 		}
-		if l, left, err = s.takeBrowserLease(ctx, tenant, s.callLeaseUntil(ctx)); !errors.Is(err, errBrowserBusy) {
+		if l, left, err = s.takeBrowserLease(ctx, tenant, reach, s.callLeaseUntil(ctx)); !errors.Is(err, errBrowserBusy) {
 			return l, left, err
 		}
 	}

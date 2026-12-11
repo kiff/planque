@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,41 +25,48 @@ import (
 // session long after its own start, maybe on the same site, before that
 // site's spacing has passed. So with the warm browser on:
 //
-//   - One hosted session runs at a time, across every account: a lease of
-//     its own (BROWSERS / LEASE#0), taken beside the account's (and, like
-//     it, lapsing by itself if never freed).
-//   - Each session starts with the pace the session before it closed with,
-//     whichever task served it, and closes with its own: planque keeps it on
-//     that lease's record. Only a session's close answer, from planque's own
-//     call to the worker, writes it.
+//   - One hosted session runs at a time on a site, across every account: a
+//     lease per site (BROWSERSITE#<site> / LEASE), taken beside the
+//     account's (and, like it, lapsing by itself if never freed). A site is
+//     a registrable domain, so a site and its subdomains are one. A session
+//     takes every site it may reach (its sites and page hosts, at most
+//     maxSites), all or none, in the sites' order, and holds them for its own
+//     lease on the account's browser: sessions on other sites run beside it.
+//   - Each session starts with the pace the sessions before it closed with
+//     on its sites, whichever task served them, and closes with its own:
+//     planque keeps each site's on that site's record. Only a session's
+//     close answer, from planque's own call to the worker, writes it.
 //   - planque checks that pace against its own record of the hosts it sent
 //     the session to (browser.Paced.Sent): a host the pace leaves out, or
 //     names at a time before planque's call that first loaded a page
 //     there, counts as
 //     lost, and the next session waits the longest spacing there.
 //   - A session that never handed its pace back (a task that ended, a close
-//     that failed, a planque that stopped) leaves the lease's record taken:
-//     the next session waits until that lease's end plus the longest
+//     that failed, a planque that stopped) leaves its sites' records taken:
+//     the next session on each waits until that lease's end plus the longest
 //     spacing, as a fresh task does today.
-//   - The record is every account's, and stays in planque. A session is
-//     handed only the hosts it may reach itself (its own sites and their
-//     subdomains, and its page hosts), and planque keeps from its close only
-//     those hosts and the ones it sent it to: a task never learns which
-//     sites another account's sessions went to, and can't fill the record
-//     with hosts of its own choosing. The spacing itself stays one for
-//     every account, as a site's crawl-delay is asked of the agent.
+//   - A site's record is every account's, and stays in planque. It holds, for
+//     each of the site's hosts, its last page's time and nothing else: never
+//     an address, a path or a page's words. A session is handed only the
+//     hosts it may reach itself, and planque keeps from its close only those
+//     hosts and the ones it sent it to: a task never learns which sites
+//     another account's sessions went to, and can't fill a record with hosts
+//     of its own choosing. The spacing itself stays one for every account, as
+//     a site's crawl-delay is asked of the agent.
 
-// The global lease's key.
+// A site's lease's key.
 const (
-	pkBrowsers       = "BROWSERS"
-	skBrowsersLease  = "LEASE#0"
-	browserPaceSpare = browserworker.MaxCrawlDelay
+	pkBrowserSitePrefix = "BROWSERSITE#"
+	skBrowserSiteLease  = "LEASE"
+	browserPaceSpare    = browserworker.MaxCrawlDelay
 )
 
-// browserPaceRecord is the global lease's record.
+func pkBrowserSite(site string) string { return pkBrowserSitePrefix + site }
+
+// browserPaceRecord is a site's lease's record.
 type browserPaceRecord struct {
-	// Pace is each host's last page, as the last session to close handed it
-	// on, with planque's lost hosts moved later.
+	// Pace is each of the site's hosts' last page, as the last session to
+	// close handed it on, with planque's lost hosts moved later.
 	Pace browser.Pace `json:"pace,omitempty"`
 	// Taken: a session holds the lease and hasn't handed its pace back. On
 	// a lease that lapsed, its pace is lost.
@@ -67,21 +76,56 @@ type browserPaceRecord struct {
 	Lost int64 `json:"lost,omitempty"`
 }
 
-// globalLease is one hosted session's hold on the warm browser: kept with
-// the account's lease (browserLease.Global), in the sign-in view's record
-// too.
-type globalLease struct {
-	Ver int64 `json:"ver"`
-	// Pace is what the session starts with.
+// siteHold is one site's lease, as a session holds it.
+type siteHold struct {
+	Site string `json:"site"`
+	Ver  int64  `json:"ver"`
+	// Pace is the site's pace as the session took it.
+	Pace browser.Pace `json:"pace,omitempty"`
+	// Kept: the session's pace for the site was handed back and the lease freed.
+	Kept bool `json:"kept,omitempty"`
+}
+
+// siteLeases is one hosted session's hold on the warm browser's sites: kept
+// with the account's lease (browserLease.Sites), in the sign-in view's
+// record too.
+type siteLeases struct {
+	Holds []siteHold `json:"holds,omitempty"`
+	// Pace is what the session starts with: every held site's, together.
 	Pace browser.Pace `json:"pace,omitempty"`
 	// Started: the session was asked to start, so a browser may have run.
 	Started bool `json:"started,omitempty"`
-	// Kept: the session's pace was handed back and the lease freed.
-	Kept bool `json:"kept,omitempty"`
 	// Reach is what the session may reach, set when it starts: the only
 	// hosts it's handed, and (with those planque sent it to) the only ones
 	// kept from its close.
 	Reach paceReach `json:"reach,omitempty"`
+}
+
+// paceSite is the site a host (or a pace's key, a host with a port other
+// than the scheme's own) is paced under: its registrable domain, or the
+// host itself when it has none (an address, a name with no public suffix).
+func paceSite(key string) string {
+	host, _, err := net.SplitHostPort(key)
+	if err != nil {
+		host = key
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if d, ok := browser.RegistrableDomain(host); ok {
+		return d
+	}
+	return host
+}
+
+// sites is the sites r reaches, each once, in order: what a session takes.
+func (r paceReach) sites() []string {
+	var out []string
+	for _, h := range append(append([]string{}, r.Sites...), r.PageHosts...) {
+		if site := paceSite(h); site != "" && !slices.Contains(out, site) {
+			out = append(out, site)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // paceReach is the hosts a session may reach: its sites, each with its
@@ -124,13 +168,35 @@ func (r paceReach) within(p browser.Pace) browser.Pace {
 	return out
 }
 
-// takeGlobalLease holds the warm browser until until, or answers
-// errBrowserBusy with how long until it may be free: while another
-// session holds it, or the last one's pace is lost and the longest
-// spacing since hasn't passed.
-func (s *Server) takeGlobalLease(ctx context.Context, until time.Time) (*globalLease, time.Duration, error) {
+// takeSiteLeases holds every site reach reaches until until, all or none,
+// or answers errBrowserBusy with how long until they may be free: while
+// another session holds one, or the last one's pace there is lost and the
+// longest spacing since hasn't passed. At most maxSites sites.
+func (s *Server) takeSiteLeases(ctx context.Context, reach paceReach, until time.Time) (*siteLeases, time.Duration, error) {
+	sites := reach.sites()
+	if len(sites) > maxSites {
+		return nil, 0, fmt.Errorf("a session reaches %d sites, more than %d", len(sites), maxSites)
+	}
+	sl := &siteLeases{Reach: reach, Pace: browser.Pace{}}
+	for _, site := range sites {
+		h, left, err := s.takeSiteLease(ctx, site, until)
+		if err != nil {
+			s.dropSiteLeases(context.WithoutCancel(ctx), sl)
+			return nil, left, err
+		}
+		sl.Holds = append(sl.Holds, *h)
+		for host, ms := range h.Pace {
+			sl.Pace[host] = ms
+		}
+	}
+	return sl, 0, nil
+}
+
+// takeSiteLease holds one site until until, as takeSiteLeases.
+func (s *Server) takeSiteLease(ctx context.Context, site string, until time.Time) (*siteHold, time.Duration, error) {
 	now := s.now()
-	it, found, err := s.KV.Get(ctx, pkBrowsers, skBrowsersLease)
+	pk := pkBrowserSite(site)
+	it, found, err := s.KV.Get(ctx, pk, skBrowserSiteLease)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -150,13 +216,14 @@ func (s *Server) takeGlobalLease(ctx context.Context, until time.Time) (*globalL
 	if free := time.UnixMilli(lost).Add(browserPaceSpare); lost > 0 && now.Before(free) {
 		return nil, max(free.Sub(now), time.Second), errBrowserBusy
 	}
-	// A pace is the worker's wall-clock times, never planque's clock.
-	pace := livePace(rec.Pace, time.Now())
+	// A pace is the worker's wall-clock times, never planque's clock; and only
+	// the site's own hosts are its.
+	pace := onSite(livePace(rec.Pace, time.Now()), site)
 	doc, err := json.Marshal(browserPaceRecord{Pace: pace, Taken: true})
 	if err != nil {
 		return nil, 0, err
 	}
-	next := store.Item{PK: pkBrowsers, SK: skBrowsersLease, Doc: doc, Ver: it.Ver + 1, Lease: until.UnixMilli(), TTL: until.Add(time.Hour).Unix()}
+	next := store.Item{PK: pk, SK: skBrowserSiteLease, Doc: doc, Ver: it.Ver + 1, Lease: until.UnixMilli(), TTL: until.Add(time.Hour).Unix()}
 	cond := store.Cond{NotExists: true}
 	if found {
 		cond = store.Cond{Ver: &it.Ver, LeaseFreeAt: now.UnixMilli()}
@@ -166,7 +233,18 @@ func (s *Server) takeGlobalLease(ctx context.Context, until time.Time) (*globalL
 	} else if err != nil {
 		return nil, 0, err
 	}
-	return &globalLease{Ver: next.Ver, Pace: pace}, 0, nil
+	return &siteHold{Site: site, Ver: next.Ver, Pace: pace}, 0, nil
+}
+
+// onSite is p's hosts that are site's.
+func onSite(p browser.Pace, site string) browser.Pace {
+	out := browser.Pace{}
+	for host, ms := range p {
+		if paceSite(host) == site {
+			out[host] = ms
+		}
+	}
+	return out
 }
 
 // livePace is p without the hosts whose last page is past any spacing,
@@ -189,12 +267,12 @@ func livePace(p browser.Pace, now time.Time) browser.Pace {
 // warm browser, with a worker too old to take one, or with none of its
 // hosts paced.
 func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach) browser.Pace {
-	if l == nil || l.Global == nil {
+	if l == nil || l.Sites == nil {
 		return nil
 	}
-	l.Global.Started = true
-	l.Global.Reach = reach
-	own := reach.within(l.Global.Pace)
+	l.Sites.Started = true
+	l.Sites.Reach = reach
+	own := reach.within(l.Sites.Pace)
 	if _, n := s.workerState(ctx); n < browser.PaceContract || len(own) == 0 {
 		return nil
 	}
@@ -214,7 +292,7 @@ func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLe
 // session, and the warm browser's lease freed.
 func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *browserLease, also browser.Pace) ([]byte, error) {
 	paced, ok := sess.(browser.Paced)
-	if l == nil || l.Global == nil || !ok {
+	if l == nil || l.Sites == nil || !ok {
 		return sess.Close(ctx)
 	}
 	state, pace, err := paced.ClosePace(ctx)
@@ -228,27 +306,35 @@ func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *brows
 	for host, ms := range also {
 		sent[host] = max(sent[host], ms)
 	}
-	s.keepPace(context.WithoutCancel(ctx), l.Global, pace, sent)
+	s.keepPace(context.WithoutCancel(ctx), l.Sites, pace, sent)
 	return state, nil
 }
 
 // keepPace hands a closed session's pace on: the worker's, checked against
-// sent, over the pace the session started with. It frees the warm
-// browser's lease, unless the lease lapsed and another session took it.
-func (s *Server) keepPace(ctx context.Context, gl *globalLease, pace browser.Pace, sent browser.Pace) {
+// sent, over the pace the session started with, each site's on its own
+// record. It frees each site's lease, unless the lease lapsed and another
+// session took it.
+func (s *Server) keepPace(ctx context.Context, sl *siteLeases, pace browser.Pace, sent browser.Pace) {
 	now := time.Now()
-	next, lost := checkedPace(gl.Pace, pace, sent, gl.Reach, now)
+	next, lost := checkedPace(sl.Pace, pace, sent, sl.Reach, now)
 	if len(lost) > 0 {
 		s.log().WarnContext(ctx, "the browser's pace left out or moved back hosts planque sent it to: each waits the longest spacing", slog.Any("hosts", lost))
 	}
-	doc, err := json.Marshal(browserPaceRecord{Pace: livePace(next, now)})
-	if err != nil {
-		return
-	}
-	ver := gl.Ver
-	if s.KV.Put(ctx, store.Item{PK: pkBrowsers, SK: skBrowsersLease, Doc: doc, Ver: gl.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver}) == nil {
-		gl.Kept = true
-		gl.Ver++
+	next = livePace(next, now)
+	for i := range sl.Holds {
+		h := &sl.Holds[i]
+		if h.Kept {
+			continue
+		}
+		doc, err := json.Marshal(browserPaceRecord{Pace: onSite(next, h.Site)})
+		if err != nil {
+			continue
+		}
+		ver := h.Ver
+		if s.KV.Put(ctx, store.Item{PK: pkBrowserSite(h.Site), SK: skBrowserSiteLease, Doc: doc, Ver: h.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver}) == nil {
+			h.Kept = true
+			h.Ver++
+		}
 	}
 }
 
@@ -288,22 +374,31 @@ func checkedPace(started, worker, sent browser.Pace, reach paceReach, now time.T
 	return out, lost
 }
 
-// dropGlobalLease frees the warm browser's lease after a session that
-// didn't hand its pace back: one that never started keeps the pace before
-// it; one that started counts as lost.
-func (s *Server) dropGlobalLease(ctx context.Context, gl *globalLease) {
-	if gl == nil || gl.Kept {
+// dropSiteLeases frees the sites' leases after a session that didn't hand
+// its pace back: one that never started keeps each site's pace before it;
+// one that started counts it as lost.
+func (s *Server) dropSiteLeases(ctx context.Context, sl *siteLeases) {
+	if sl == nil {
 		return
 	}
 	now := s.now()
-	rec := browserPaceRecord{Pace: gl.Pace}
-	if gl.Started {
-		rec.Lost = now.UnixMilli()
+	for i := range sl.Holds {
+		h := &sl.Holds[i]
+		if h.Kept {
+			continue
+		}
+		rec := browserPaceRecord{Pace: h.Pace}
+		if sl.Started {
+			rec.Lost = now.UnixMilli()
+		}
+		doc, err := json.Marshal(rec)
+		if err != nil {
+			continue
+		}
+		ver := h.Ver
+		if s.KV.Put(ctx, store.Item{PK: pkBrowserSite(h.Site), SK: skBrowserSiteLease, Doc: doc, Ver: h.Ver + 1, TTL: now.Add(time.Hour).Unix()}, store.Cond{Ver: &ver}) == nil {
+			h.Kept = true
+			h.Ver++
+		}
 	}
-	doc, err := json.Marshal(rec)
-	if err != nil {
-		return
-	}
-	ver := gl.Ver
-	_ = s.KV.Put(ctx, store.Item{PK: pkBrowsers, SK: skBrowsersLease, Doc: doc, Ver: gl.Ver + 1, TTL: now.Add(time.Hour).Unix()}, store.Cond{Ver: &ver})
 }

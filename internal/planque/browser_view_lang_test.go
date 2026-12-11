@@ -30,7 +30,7 @@ func TestTheSignInViewSpeaksItsGrantsLanguage(t *testing.T) {
 	fr, en := words.For("fr"), words.For("en")
 
 	// Busy: a taf's call holds the account's browser.
-	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute))
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, paceReach{}, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
