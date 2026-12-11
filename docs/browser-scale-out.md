@@ -22,6 +22,11 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **A session that never hands back** (a task ended, a close failed) leaves its sites' leases taken. Each of those sites then waits its lease's end plus the longest spacing (60 seconds), as a fresh task does today.
 - **A page host outside the session's sites** (a redirect, an embedded page) that no lease covers is paced with the longest spacing, as a lost host is today.
 - Leases are taken all at once, in a fixed order (sorted by host), so two sessions can't hold each other's sites.
+- **A site's record carries only times and spacing:** for each host, its last page's time and its spacing in seconds. It never carries a URL, a path, a query or anything a page said. The record is shared across accounts, so an address in it would hand one account's page to another's session. The spacing PR pins this with a test that a session's close with an address in its pace keeps only the host, the time and the spacing.
+- **One session can't hold many sites for long:**
+  - It takes the leases of at most 5 sites: the sites its call's pages are on, never every site its connection lists. A page on another listed site waits for that site's lease, as a new session would.
+  - It frees a site's lease once that site's spacing has passed after its last page there. It doesn't hold it to its own end. planque sees every page a session opens, so it knows when.
+  - No session holds a site for more than 10 minutes while another account waits for it. At 10 minutes its next page on that site waits its turn behind the others, in arrival order.
 - **Once spacing comes from the store, a fresh task no longer waits a minute before its first session** (`NotBefore`). It's handed the spacing it needs. This removes a minute from every session's start.
 - The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`).
 
@@ -34,9 +39,15 @@ The one global lease becomes **one lease per site**, in planque's store.
   - ECS autoscaling works from CloudWatch metrics (CPU, or a custom metric), which lag one to three minutes. CPU says nothing about a task that serves one session.
   - The service still does what it does well: it replaces each task that ends, it spreads tasks over the two zones, and it's what planque's worker address resolves to (`browser.Client.tasks`).
 - **How:**
-  - On each session's start and close, planque sets the desired count to running + waiting + spare, clamped to `[min, max]`. It's rate-limited to one change every few seconds and never lowered below what's running.
-  - **A task with a session is protected from scale-in** (ECS task scale-in protection). The worker sets it on itself when it takes a session, and it ends with the task. So lowering the count only ever stops idle tasks.
-  - planque's role may call `UpdateService` on that one service only. The maximum is a deploy setting (`BROWSER_MAX_TASKS`), not planque's: planque can't raise its own ceiling.
+  - On each session's start and close, planque asks for the desired count to be running + waiting + spare, clamped to `[min, max]`. It's rate-limited to one change every few seconds and never lowered below what's running.
+  - **The ceiling holds outside planque. planque never calls ECS itself.** `UpdateService` can set any count and can also change the task definition or the network, and no IAM condition limits the count. So:
+    - **A small setter function** of its own holds `ecs:UpdateService` on that one service and nothing else. It takes one number. It clamps it to the minimum and maximum in its own settings (`BROWSER_MIN_TASKS`, `BROWSER_MAX_TASKS`, set by the deploy), and calls `UpdateService` with the desired count only: never a task definition, network or other field.
+    - planque's role may only invoke that function. A bug in planque, or a stolen planque credential, can ask for any count but get no more than the maximum, and can't change what runs.
+    - **A backstop outside both:** an alarm on the service's running task count above the maximum sets the desired count back to the minimum and alerts, and a budget alert fires at the month's approved cost.
+    - **Tested:** the setter's own tests refuse a count above the maximum (clamped) and send nothing but the count. The deploy's plan reads back the setter's and planque's policies and refuses any other ECS action.
+  - **A task with a session is protected from scale-in** (ECS task scale-in protection), so lowering the count only ever stops idle tasks.
+    - The worker sets it on itself when it takes a session, through the ECS agent's own endpoint. It expires after the session's longest life, never longer.
+    - The worker runs pages from the web, so anything its task role can do is reachable from a browser exploit. **`ecs:UpdateTaskProtection` on its own cluster is the only ECS action the worker's role gets.**
 - **Not chosen for launch:**
   - **`RunTask` per session,** as the pay task runs. Every session would cold-start (about a minute) unless we kept a pool, and then we'd be writing the service ourselves.
   - **Fargate Spot.** It's about 70% cheaper, but an interruption ends a session mid-run, a form hold included.
@@ -47,8 +58,9 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **Inside KIFF's forward timeout,** the call waits for a task, building on the existing "settling" wait. A task that's starting is a wait, never "down".
 - **Past that,** the call is refused as `browser_busy` with nothing sent. It carries:
   - `retry_after`, from its place and the median session length;
-  - `place`, its place in line;
-  - `reason`: `no_task`, `site_busy` or `settling`.
+  - `place`, only while it waits for a task: its place in the one line every account shares;
+  - `reason`: `waiting` or `settling`, and `site_busy` only when the session holding the site is the same account's.
+- **Nothing in an answer or a line tells one account about another's session.** A site held by another account is said as a plain wait ("waiting for a browser, about 2 minutes"), never as a busy site. On a niche site, such as a company's own domain, "busy" would say someone else is there.
 - **The taf waits it out,** as it does today. The run shows one line, never a silent hang, for example: "Waiting for a browser: 3rd in line, about 2 minutes." The words go through review in every language.
 - **When the maximum is reached,** new sessions queue and the line says so. Past a longest wait (10 minutes), the call is refused as busy, and the taf tries again later, with nothing sent.
 
