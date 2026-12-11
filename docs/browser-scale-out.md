@@ -14,21 +14,22 @@ So scaling out is first a change to where the spacing lives. The task count come
 ## 1. Spacing per site, not one lease for all
 
 The one global lease becomes **one lease per site**, in planque's store.
-- **A site's record** (`BROWSERSITE#<registrable domain>`) holds that site's lease and the pace of each of its hosts, as the global record holds every site's today: each host's last page and its spacing.
-- **The lease key is a registrable domain** (`browser.RegistrableDomain`, planque's own copy of the Public Suffix List). At its start, a session leases the registrable domain of every site its connection lists. `www.otto.de` and `otto.de` lease `otto.de`, and sites that nest (`example.com` and `shop.example.com`, where `listed` lets one cover the other's hosts) take the same lease. So two sessions can never reach the same host of a listed site at once. It's coarser than the per-host spacing (two subdomains of one domain wait for each other), and that's the price of a key that can't be split around. A session is handed only its own sites' paces, as today.
+- **A site's record** (`BROWSERSITE#<registrable domain>`) holds only that site's lease: which session holds it, and until when.
+- **Every host is paced by exactly one record, its own slot** (`BROWSERPACE#<host>`), whoever reaches it and however: a listed site's host, a page host, a redirect. Before each page, the task reserves that host's slot with one conditional write (the last page plus the spacing is past, then the last page is now). So a host that one session reaches as a page host while another session holds its domain's lease is still paced by its one slot, and no two tasks, on any account, send to the same host closer than its spacing.
+- **The lease key is a registrable domain** (`browser.RegistrableDomain`, planque's own copy of the Public Suffix List). At its start, a session leases the registrable domain of every site its connection lists. `www.otto.de` and `otto.de` lease `otto.de`, and sites that nest (`example.com` and `shop.example.com`, where `listed` lets one cover the other's hosts) take the same lease. So two sessions can never reach the same host of a listed site at once. It's coarser than the per-host spacing (two subdomains of one domain wait for each other), and that's the price of a key that can't be split around. A session reads only the slots of the hosts it reaches.
   - Two sessions on **different** sites run at once.
   - Two on the **same** site run one after the other, so "one page at a time on a site" holds across tasks and accounts.
-- **At its close, a session hands each site's pace back and frees its leases,** as the global record does today. Only planque's own close call writes a pace. planque's check against the hosts it sent the session to is unchanged: a host the pace leaves out counts as lost.
+- **At its close, a session frees its leases.** Paces are written page by page in the hosts' slots, so there's nothing to hand back. planque's check against the hosts it sent the session to is unchanged: a host outside them counts as lost.
 - **A session that never hands back** (a task ended, a close failed) leaves its sites' leases taken. Each of those sites then waits its lease's end plus the longest spacing (60 seconds), as a fresh task does today.
-- **Page hosts aren't leased.** Each listed site brings up to 12 page hosts (`page_hosts.txt`, `pageHostsOf`), and some of them, the bot checks' hosts among them, sit under many sites. Leasing them would put most sessions back in one line, as today.
-  - **So page hosts stay outside the one-at-a-time promise, and their spacing is kept in the store instead of in a task's memory.** Each page host has a shared pace record (`BROWSERPACE#<host>`). Before each page on that host, the task reserves its slot with one conditional write (the last page plus the spacing is past, then the last page is now). No two tasks, on any account, send to the same page host closer than its spacing.
+- **Page hosts aren't leased.** Each listed site brings up to 12 page hosts (`page_hosts.txt`, `pageHostsOf`): asset hosts only, since the list rules bot checks out. Some of them serve many sites, so leasing them would put most sessions back in one line, as today. They stay outside the one-at-a-time promise, and their spacing is kept by their slots.
   - **A host outside both** (a redirect, an embedded page) is reserved the same way, with the longest spacing (60 seconds), as a lost host is paced today.
 - **Taking the leases:** planque's store has no multi-item transaction (`Put` takes one condition), so a session's leases are taken one at a time, in sorted order. That's at most 20, one per listed site, since page hosts aren't leased. If any is held, the ones already taken are freed at once, and the session waits in line (section 3). No session waits while holding part of a set, so two sessions can't block each other.
 - **The spacing PR's tests:**
   - two sessions listing `example.com` and `shop.example.com` don't run at once;
   - two sessions on different sites that share a page host never send to it closer than its spacing;
-  - a set taken halfway is freed before the wait.
-- **A site's record carries only times and spacing:** for each host, its last page's time and its spacing in seconds. It never carries a URL, a path, a query or anything a page said. The record is shared across accounts, so an address in it would hand one account's page to another's session. The spacing PR pins this with a test that a session's close with an address in its pace keeps only the host, the time and the spacing.
+  - a set taken halfway is freed before the wait;
+  - a host that one session reaches as a page host while another holds its domain's lease is paced by its one slot: the two sessions never send to it closer than its spacing.
+- **The shared records carry only times:** a host's slot, its last page's time and its spacing in seconds; a site's lease, its holder and its end. Neither ever carries a URL, a path, a query or anything a page said. They're shared across accounts, so an address in one would hand one account's page to another's session. The spacing PR pins this with a test that a reservation made with a full address keeps only the host, the time and the spacing.
 - **One session can't hold a site for long.** A session's site leases last exactly as long as its own lease on the account's browser, which planque already bounds by kind:
   - a taf's call: its deadline plus 30 seconds, at most 5 minutes;
   - the owner's sign-in view, or a send handed to the person: 10 minutes;
@@ -82,7 +83,7 @@ The one global lease becomes **one lease per site**, in planque's store.
 - One session per task. The task ends with it, and no state is kept between sessions.
 - A fresh browser profile each time, on the task's own `/tmp`, which ends with the task. The root filesystem is read-only.
 - The task has no public IP and goes out through the NAT. It is never reachable from outside.
-- The only things shared between sessions are each site's pace and each page host's pace slot (times and spacing only). A session is handed only its own sites' paces.
+- The only things shared between sessions are each host's pace slot and each site's lease (times only). A session reads only the slots of the hosts it reaches.
 
 ## 5. Cost and limits
 
