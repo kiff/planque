@@ -164,7 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.HoldContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.GPCContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -244,6 +244,8 @@ type startBody struct {
 	Submits []browser.SubmitRow `json:"submits,omitempty"`
 	// HoldSends keeps a step's first held send for the person (hold.go).
 	HoldSends bool `json:"hold_sends,omitempty"`
+	// GPC sends Global Privacy Control in the session's tabs (gpc.go).
+	GPC bool `json:"gpc,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +263,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.claimed()
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends, GPC: in.GPC})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")

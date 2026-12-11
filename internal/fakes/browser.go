@@ -91,7 +91,10 @@ type Browser struct {
 	Arrived        []string
 	Dropped        int
 	StartedHolding []bool
-	Kept           map[string]time.Time
+	// StartedGPC: whether each session was started sending Global Privacy
+	// Control (browser.Start.GPC), in order.
+	StartedGPC []bool
+	Kept       map[string]time.Time
 	// Clock, when set, is the fake worker's clock, for a hold's window.
 	Clock func() time.Time
 	// LaxHolds: the fake worker releases a hold whatever digest it's given,
@@ -338,9 +341,9 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return b.Contract, nil
 	}
 	// The fake takes pictures and trees, holds a step's sends as the fence
-	// does (HoldSends), and keeps one paused for the person (Holds): today's
-	// worker.
-	return browser.HoldContract, nil
+	// does (HoldSends), keeps one paused for the person (Holds), and takes
+	// Global Privacy Control (GPC): today's worker.
+	return browser.GPCContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -358,6 +361,7 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	b.seq++
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
 	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
+	b.StartedGPC = append(b.StartedGPC, start.GPC)
 	b.lastStarted = b.seq
 	if start.Downloads {
 		b.StartedWithDownloads++

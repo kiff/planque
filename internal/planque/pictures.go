@@ -88,21 +88,27 @@ func (p *Pictures) Yes(ctx context.Context, tenant string) bool {
 
 // read asks tafs cloud once; ok is false for anything that isn't an answer.
 func (p *Pictures) read(ctx context.Context, tenant string) (yes, ok bool) {
-	u, err := url.Parse(p.URL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || p.Key == nil {
+	return readYes(ctx, p.URL, p.Key, p.Client, tenant, "pictures")
+}
+
+// readYes asks one of tafs cloud's read-only routes for planque once: GET
+// base/{tenant} with the bearer key, answered {field: true|false} and nothing
+// else (yesAnswer). ok is false for anything that isn't that answer.
+func readYes(ctx context.Context, base string, keyOf func(context.Context) (string, error), hc *http.Client, tenant, field string) (yes, ok bool) {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || keyOf == nil {
 		return false, false
 	}
-	key, err := p.Key(ctx)
+	key, err := keyOf(ctx)
 	if err != nil || key == "" {
 		return false, false
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(p.URL, "/")+"/"+url.PathEscape(tenant), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/"+url.PathEscape(tenant), nil)
 	if err != nil {
 		return false, false
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
-	hc := p.Client
 	if hc == nil {
 		hc = &http.Client{Timeout: 5 * time.Second}
 	}
@@ -122,7 +128,7 @@ func (p *Pictures) read(ctx context.Context, tenant string) (yes, ok bool) {
 	if err != nil || len(raw) > 1<<10 {
 		return false, false
 	}
-	return pictureAnswer(raw)
+	return yesAnswer(raw, field)
 }
 
 // pictureAnswer reads exactly {"pictures": true|false} and nothing else,
@@ -132,11 +138,17 @@ func (p *Pictures) read(ctx context.Context, tenant string) (yes, ok bool) {
 // {"pictures":false,"PICTURES":true} would read as yes; read here, it and
 // every other second key, case or escape are no.
 func pictureAnswer(raw []byte) (yes, ok bool) {
+	return yesAnswer(raw, "pictures")
+}
+
+// yesAnswer reads exactly {field: true|false}, as pictureAnswer reads
+// {"pictures": …}.
+func yesAnswer(raw []byte, field string) (yes, ok bool) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return false, false
 	}
-	if t, err := d.Token(); err != nil || t != "pictures" {
+	if t, err := d.Token(); err != nil || t != field {
 		return false, false
 	}
 	t, err := d.Token()
