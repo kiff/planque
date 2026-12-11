@@ -287,6 +287,37 @@ func TestPayReadsThePageAgainAfterTheFill(t *testing.T) {
 	}
 }
 
+// 4c. The payment's network guard lists the shop's exact host: a subdomain
+// of it, which the test map would reach, is refused while the card is in
+// the fields.
+func TestPayReachesTheShopsExactHostOnly(t *testing.T) {
+	r := newPayRig(t)
+	r.w.Map["www.shop.example:443"] = r.shop.Listener.Addr().String()
+	job := r.job(t, "/pay")
+	var sub, same string
+	r.w.afterFill = func(s *session) {
+		reach := func(u string) string {
+			var ev struct {
+				Result struct {
+					Value string `json:"value"`
+				} `json:"result"`
+			}
+			js := `fetch("` + u + `", {mode: "no-cors"}).then(() => "reached", () => "refused")`
+			if err := s.c.call(context.Background(), s.sid, "Runtime.evaluate", map[string]any{"expression": js, "awaitPromise": true, "returnByValue": true}, &ev); err != nil {
+				t.Errorf("fetch %s: %v", u, err)
+			}
+			return ev.Result.Value
+		}
+		sub, same = reach("https://www.shop.example/pay/next"), reach("https://shop.example/pay/next")
+	}
+	if res, err := r.w.Pay(context.Background(), job); err != nil || res.Outcome != "ordered" {
+		t.Fatalf("pay: %+v, %v", res, err)
+	}
+	if same != "reached" || sub != "refused" {
+		t.Errorf("during the payment, the shop %q and its subdomain %q: want reached and refused", same, sub)
+	}
+}
+
 // 5. The pay-once guard: armed before the click; a guard that refuses
 // (another payment of the same case armed it first) clicks nothing.
 func TestPayClicksNothingWhenTheGuardRefuses(t *testing.T) {
