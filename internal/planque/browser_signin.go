@@ -268,6 +268,9 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		// the busy lease above is, never as the browser being down.
 		s.dropBrowserLease(context.WithoutCancel(r.Context()), lease)
 		secs := max(int(workerBusyWait/time.Second), 1)
+		if se := (*browser.SettlingError)(nil); errors.As(err, &se) {
+			secs = max(se.RetryAfter, 1)
+		}
 		busy := words.For("en").BusyFresh(secs)
 		s.log().WarnContext(r.Context(), "browser busy", slog.String("grant", g.ID), slog.String("tool", "sign_in_view"), slog.Int("retry_after", secs))
 		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyFresh(secs), "retry_after": secs})

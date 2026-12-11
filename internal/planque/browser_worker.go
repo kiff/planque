@@ -130,6 +130,11 @@ const workerBusyWait = browserworker.MaxCrawlDelay
 // a taf waits out, and never as the browser being down. Anything else is
 // browserDown's.
 func (s *Server) startRefused(ctx context.Context, g *Grant, tool string, err error) map[string]any {
+	var settling *browser.SettlingError
+	if errors.As(err, &settling) {
+		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", settling.RetryAfter))
+		return settlingRefusal(settling)
+	}
 	if errors.Is(err, browser.ErrWorkerBusy) {
 		s.log().WarnContext(ctx, "browser busy", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", int(workerBusyWait/time.Second)))
 		return workerBusyRefusal(workerBusyWait)
@@ -158,6 +163,16 @@ func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, e
 		r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the site asks for a pause between pages (its robots.txt crawl-delay); open the page again in about %d seconds", paced.RetryAfter), false)
 		r["structuredContent"].(map[string]any)["retry_after"] = paced.RetryAfter
 		return r
+	}
+	// A start the worker wasn't ready for, right after the last session
+	// ended: the browser is getting ready, never down (browser_settle.go).
+	// Today every start's error is answered by startRefused first, which says
+	// this itself; this stays so a settling error that reaches here by
+	// another path is never said as the browser being down.
+	var settling *browser.SettlingError
+	if errors.As(err, &settling) {
+		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.Int("retry_after", settling.RetryAfter))
+		return settlingRefusal(settling)
 	}
 	why := what + ": " + err.Error()
 	attrs := []any{slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), logerr.Err(err)}

@@ -205,7 +205,7 @@ func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach
 // session handed on when the warm browser is on.
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
 	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
-	return w.Start(ctx, start)
+	return s.startWhenReady(ctx, w, start)
 }
 
 // closeHosted closes a hosted session under l: with the warm browser on,
@@ -213,6 +213,9 @@ func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLe
 // plus also: hosts other requests sent it to) and kept for the next
 // session, and the warm browser's lease freed.
 func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *browserLease, also browser.Pace) ([]byte, error) {
+	// The worker's task ends with its one session: the next start meets its
+	// fresh one (browser_settle.go).
+	defer s.noteHostedEnd(context.WithoutCancel(ctx))
 	paced, ok := sess.(browser.Paced)
 	if l == nil || l.Global == nil || !ok {
 		return sess.Close(ctx)

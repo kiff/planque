@@ -1094,6 +1094,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 	}
+	// The call's own clock, for KIFF's forward timeout: a start that waits
+	// for the worker counts the lease's wait too (browser_settle.go).
+	ctx = withCallBegan(ctx, time.Now())
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, p)
 	if errors.Is(err, errBrowserBusy) {
 		return OpNotSent, busyRefusal(left)
@@ -1705,6 +1708,9 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 	}
+	// The call's own clock, for KIFF's forward timeout: a start that waits
+	// for the worker counts the lease's wait too (browser_settle.go).
+	ctx = withCallBegan(ctx, time.Now())
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, p)
 	if errors.Is(err, errBrowserBusy) {
 		return OpNotSent, busyRefusal(left)
