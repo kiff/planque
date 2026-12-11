@@ -14,19 +14,25 @@ So scaling out is first a change to where the spacing lives. The task count come
 ## 1. Spacing per site, not one lease for all
 
 The one global lease becomes **one lease per site**, in planque's store.
-- **A site's record** (`BROWSERSITE#<host>`) holds that site's pace, as the global record holds every site's today: its last page and its spacing.
-- **At its start, a session takes the lease of every site it may reach:** its connection's sites and their subdomains. A session is handed only its own sites' paces, as today.
+- **A site's record** (`BROWSERSITE#<registrable domain>`) holds that site's lease and the pace of each of its hosts, as the global record holds every site's today: each host's last page and its spacing.
+- **The lease key is a registrable domain** (`browser.RegistrableDomain`, planque's own copy of the Public Suffix List). At its start, a session leases the registrable domain of every site its connection lists. `www.otto.de` and `otto.de` lease `otto.de`, and sites that nest (`example.com` and `shop.example.com`, where `listed` lets one cover the other's hosts) take the same lease. So two sessions can never reach the same host of a listed site at once. It's coarser than the per-host spacing (two subdomains of one domain wait for each other), and that's the price of a key that can't be split around. A session is handed only its own sites' paces, as today.
   - Two sessions on **different** sites run at once.
   - Two on the **same** site run one after the other, so "one page at a time on a site" holds across tasks and accounts.
 - **At its close, a session hands each site's pace back and frees its leases,** as the global record does today. Only planque's own close call writes a pace. planque's check against the hosts it sent the session to is unchanged: a host the pace leaves out counts as lost.
 - **A session that never hands back** (a task ended, a close failed) leaves its sites' leases taken. Each of those sites then waits its lease's end plus the longest spacing (60 seconds), as a fresh task does today.
-- **A page host outside the session's sites** (a redirect, an embedded page) that no lease covers is paced with the longest spacing, as a lost host is today.
-- Leases are taken all at once, in a fixed order (sorted by host), so two sessions can't hold each other's sites.
+- **Page hosts aren't leased.** Each listed site brings up to 12 page hosts (`page_hosts.txt`, `pageHostsOf`), and some of them, the bot checks' hosts among them, sit under many sites. Leasing them would put most sessions back in one line, as today.
+  - **So page hosts stay outside the one-at-a-time promise, and their spacing is kept in the store instead of in a task's memory.** Each page host has a shared pace record (`BROWSERPACE#<host>`). Before each page on that host, the task reserves its slot with one conditional write (the last page plus the spacing is past, then the last page is now). No two tasks, on any account, send to the same page host closer than its spacing.
+  - **A host outside both** (a redirect, an embedded page) is reserved the same way, with the longest spacing (60 seconds), as a lost host is paced today.
+- **Taking the leases:** planque's store has no multi-item transaction (`Put` takes one condition), so a session's leases are taken one at a time, in sorted order. That's at most 20, one per listed site, since page hosts aren't leased. If any is held, the ones already taken are freed at once, and the session waits in line (section 3). No session waits while holding part of a set, so two sessions can't block each other.
+- **The spacing PR's tests:**
+  - two sessions listing `example.com` and `shop.example.com` don't run at once;
+  - two sessions on different sites that share a page host never send to it closer than its spacing;
+  - a set taken halfway is freed before the wait.
 - **A site's record carries only times and spacing:** for each host, its last page's time and its spacing in seconds. It never carries a URL, a path, a query or anything a page said. The record is shared across accounts, so an address in it would hand one account's page to another's session. The spacing PR pins this with a test that a session's close with an address in its pace keeps only the host, the time and the spacing.
 - **One session can't hold a site for long.** A session's site leases last exactly as long as its own lease on the account's browser, which planque already bounds by kind:
   - a taf's call: its deadline plus 30 seconds, at most 5 minutes;
   - the owner's sign-in view, or a send handed to the person: 10 minutes;
-  - a sign-in's health check: 1 minute.
+  - a sign-in's health check: 1 minute (`healthLease`, `internal/planque/health.go`).
   - So no session holds any site past 10 minutes, and a call's session (most of them) about a minute. A session that ends sooner frees its sites at once.
   - A browser connection lists at most 20 sites, so that's the most one session can hold.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
@@ -47,11 +53,13 @@ The one global lease becomes **one lease per site**, in planque's store.
   - **The ceiling holds outside planque. planque never calls ECS itself.** `UpdateService` can set any count and can also change the task definition or the network, and no IAM condition limits the count. So:
     - **A small setter function** of its own holds `ecs:UpdateService` on that one service and nothing else. It takes one number. It clamps it to the minimum and maximum in its own settings (`BROWSER_MIN_TASKS`, `BROWSER_MAX_TASKS`, set by the deploy), and calls `UpdateService` with the desired count only: never a task definition, network or other field.
     - planque's role may only invoke that function. A bug in planque, or a stolen planque credential, can ask for any count but get no more than the maximum, and can't change what runs.
-    - **A backstop outside both:** an alarm on the service's running task count above the maximum sets the desired count back to the minimum and alerts, and a budget alert fires at the month's approved cost.
+    - **A backstop outside both:** an alarm on the service's running task count above the maximum alerts. An alarm can't call `UpdateService` itself, so its state change goes to a rule that may only invoke the setter, with the minimum. A budget alert fires at the month's approved cost.
     - **Tested:** the setter's own tests refuse a count above the maximum (clamped) and send nothing but the count. The deploy's plan reads back the setter's and planque's policies and refuses any other ECS action.
   - **A task with a session is protected from scale-in** (ECS task scale-in protection), so lowering the count only ever stops idle tasks.
     - The worker sets it on itself when it takes a session, through the ECS agent's own endpoint. It expires after the session's longest life, never longer.
     - The worker runs pages from the web, so anything its task role can do is reachable from a browser exploit. **`ecs:UpdateTaskProtection` on its own cluster is the only ECS action the worker's role gets.**
+    - **The requirement:** the worker can protect only its own task, never for longer than one session's longest life (10 minutes), and every other task's protection is out of its reach. The PR scopes the role to that if IAM allows it, and its plan reads the policy back.
+    - **If IAM can't limit the action to the caller's own task** (we know of no condition that does), the bound is the cost instead. A page exploit could protect every task in the cluster, for the API's longest (48 hours), which stops scale-in but can't start a task. So the most it costs is the maximum's tasks held for 48 hours: 10 × 48 × $0.040, about $19. The alarm on the count and the budget alert see it.
 - **Not chosen for launch:**
   - **`RunTask` per session,** as the pay task runs. Every session would cold-start (about a minute) unless we kept a pool, and then we'd be writing the service ourselves.
   - **Fargate Spot.** It's about 70% cheaper, but an interruption ends a session mid-run, a form hold included.
@@ -62,9 +70,10 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **Inside KIFF's forward timeout,** the call waits for a task, building on the existing "settling" wait. A task that's starting is a wait, never "down".
 - **Past that,** the call is refused as `browser_busy` with nothing sent. It carries:
   - `retry_after`, from its place and the median session length;
-  - `place`, only while it waits for a task: its place in the one line every account shares;
+  - `place`, only while it waits for a task: its place in the one line every account shares. It's a count across all accounts and carries nothing else: no account, site or session;
   - `reason`: `waiting` or `settling`, and `site_busy` only when the session holding the site is the same account's.
 - **Nothing in an answer or a line tells one account about another's session.** A site held by another account is said as a plain wait ("waiting for a browser, about 2 minutes"), never as a busy site. On a niche site, such as a company's own domain, "busy" would say someone else is there.
+- **The pace wait is the one cross-account signal we accept.** When another account's session just used a site, the next session's first page waits out that site's spacing, up to 60 seconds more. That wait is said in the same words as a wait for a browser, never as a site's pace. All it can tell is that someone, on any account, used that domain within its spacing, and its words can't tell it apart from a wait for a free task.
 - **The taf waits it out,** as it does today. The run shows one line, never a silent hang, for example: "Waiting for a browser: 3rd in line, about 2 minutes." The words go through review in every language.
 - **When the maximum is reached,** new sessions queue and the line says so. Past a longest wait (10 minutes), the call is refused as busy, and the taf tries again later, with nothing sent.
 
@@ -73,13 +82,13 @@ The one global lease becomes **one lease per site**, in planque's store.
 - One session per task. The task ends with it, and no state is kept between sessions.
 - A fresh browser profile each time, on the task's own `/tmp`, which ends with the task. The root filesystem is read-only.
 - The task has no public IP and goes out through the NAT. It is never reachable from outside.
-- The only thing shared between sessions is each site's pace, and a session is handed only its own sites' paces.
+- The only things shared between sessions are each site's pace and each page host's pace slot (times and spacing only). A session is handed only its own sites' paces.
 
 ## 5. Cost and limits
 
 **A task is 1 vCPU and 2 GB, ARM64, on demand:**
 - about $0.0323 per vCPU-hour plus $0.0035 per GB-hour, so **about $0.040 a task-hour, or $28.84 a month always on**;
-- these are list prices, to be confirmed on the bill;
+- these are list prices for AWS eu-west-1 (Ireland), where planque is hosted, to be confirmed on the bill;
 - tasks are billed while they run, so a pool that follows demand costs the hours used, plus its spare.
 
 **At once:**
