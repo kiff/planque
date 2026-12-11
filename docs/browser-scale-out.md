@@ -23,10 +23,14 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **A page host outside the session's sites** (a redirect, an embedded page) that no lease covers is paced with the longest spacing, as a lost host is today.
 - Leases are taken all at once, in a fixed order (sorted by host), so two sessions can't hold each other's sites.
 - **A site's record carries only times and spacing:** for each host, its last page's time and its spacing in seconds. It never carries a URL, a path, a query or anything a page said. The record is shared across accounts, so an address in it would hand one account's page to another's session. The spacing PR pins this with a test that a session's close with an address in its pace keeps only the host, the time and the spacing.
-- **One session can't hold many sites for long:**
-  - It takes the leases of at most 5 sites: the sites its call's pages are on, never every site its connection lists. A page on another listed site waits for that site's lease, as a new session would.
-  - It frees a site's lease once that site's spacing has passed after its last page there. It doesn't hold it to its own end. planque sees every page a session opens, so it knows when.
-  - No session holds a site for more than 10 minutes while another account waits for it. At 10 minutes its next page on that site waits its turn behind the others, in arrival order.
+- **One session can't hold a site for long.** A session's site leases last exactly as long as its own lease on the account's browser, which planque already bounds by kind:
+  - a taf's call: its deadline plus 30 seconds, at most 5 minutes;
+  - the owner's sign-in view, or a send handed to the person: 10 minutes;
+  - a sign-in's health check: 1 minute.
+  - So no session holds any site past 10 minutes, and a call's session (most of them) about a minute. A session that ends sooner frees its sites at once.
+  - A browser connection lists at most 20 sites, so that's the most one session can hold.
+  - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
+- **Turns on a busy site:** a session that finds a site held waits in the line of section 3, in arrival order, so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
 - **Once spacing comes from the store, a fresh task no longer waits a minute before its first session** (`NotBefore`). It's handed the spacing it needs. This removes a minute from every session's start.
 - The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`).
 
