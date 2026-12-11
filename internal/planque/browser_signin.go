@@ -260,7 +260,9 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		s.fail(w, r, err)
 		return
 	}
-	sess, err := s.startHosted(r.Context(), resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
+	// The sign-in view is where a site sets its first cookies: it asks as the
+	// taf's own calls do, with the account's yes (gpc.go).
+	sess, err := s.startHosted(r.Context(), resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites, GPC: s.sendsGPC(r.Context(), g.Tenant)})
 	if errors.Is(err, browser.ErrWorkerBusy) {
 		// Between sessions (each worker task serves one): a wait, said as
 		// the busy lease above is, never as the browser being down.
