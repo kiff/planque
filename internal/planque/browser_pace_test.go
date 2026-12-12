@@ -56,38 +56,72 @@ func warmServer(w browser.Worker, now *time.Time) *Server {
 	return s
 }
 
-func paceRecord(t *testing.T, s *Server) browserPaceRecord {
+// paceTestDomains are the domains these tests' hosts are paced under.
+var paceTestDomains = []string{"shop.example", "mail.example", "forged.example", "clinic.example", "other.example", "pay.example", "kept.example"}
+
+// paceView is the hosts' slots, as a pace.
+type paceView struct{ Pace browser.Pace }
+
+func paceRecord(t *testing.T, s *Server) paceView {
 	t.Helper()
-	it, found, err := s.KV.Get(context.Background(), pkBrowsers, skBrowsersLease)
-	if err != nil || !found {
-		t.Fatalf("the warm browser's record: %v %v", found, err)
+	out := browser.Pace{}
+	for _, d := range paceTestDomains {
+		items, err := s.KV.Query(context.Background(), pkPacePrefix+d, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			var slot paceSlot
+			if err := json.Unmarshal(it.Doc, &slot); err != nil {
+				t.Fatal(err)
+			}
+			out[it.SK] = slot.Last
+		}
 	}
-	var rec browserPaceRecord
-	if err := json.Unmarshal(it.Doc, &rec); err != nil {
-		t.Fatal(err)
-	}
-	return rec
+	return paceView{Pace: out}
 }
 
-// With the warm browser on, one hosted session runs at a time across every
-// account: another account's take waits, with the time left, until the
-// first session closes; with it off, accounts don't wait on each other.
-func TestTheWarmBrowserRunsOneHostedSessionAcrossAccounts(t *testing.T) {
+// siteRecord is domain's lease record, and its end.
+func siteRecord(t *testing.T, s *Server, domain string) (siteLeaseRecord, int64) {
+	t.Helper()
+	it, found, err := s.KV.Get(context.Background(), pkSite(domain), skSiteLease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec siteLeaseRecord
+	if found {
+		if err := json.Unmarshal(it.Doc, &rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rec, it.Lease
+}
+
+// With the warm browser on, one hosted session runs at a time on a site,
+// across every account: another account's take of that site waits, with
+// the time left, until the first session closes, while a session on
+// another site runs at once; with it off, accounts don't wait on each
+// other.
+func TestTheWarmBrowserRunsOneHostedSessionPerSiteAcrossAccounts(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	w := &pacedWorker{contract: browser.PaceContract}
 	s := warmServer(w, &now)
-	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
-	if err != nil || a.Global == nil {
+	shop := []string{"shop.example"}
+	a, _, err := s.takeBrowserLease(ctx, "t_a", shop, now.Add(time.Minute))
+	if err != nil || a.Sites == nil || len(a.Sites.Held) != 1 {
 		t.Fatalf("the first account: %v", err)
 	}
-	if _, left, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < 59*time.Second {
-		t.Fatalf("another account while the first runs: %v, %s", err, left)
+	if _, left, err := s.takeBrowserLease(ctx, "t_b", []string{"www.shop.example"}, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < 59*time.Second || left > time.Minute {
+		t.Fatalf("another account on the same site while the first runs: %v, %s", err, left)
 	}
-	// Its own account's lease was let go with the refusal.
-	if l, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err == nil {
-		t.Fatalf("t_b took a session beside t_a's: %+v", l)
+	// Its own account's lease was let go with the refusal: another site
+	// takes it at once.
+	c, _, err := s.takeBrowserLease(ctx, "t_b", []string{"other.example"}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("another account on another site: %v", err)
 	}
+	s.dropBrowserLease(ctx, c)
 	sess, err := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a"})
 	if err != nil {
 		t.Fatal(err)
@@ -96,16 +130,16 @@ func TestTheWarmBrowserRunsOneHostedSessionAcrossAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.dropBrowserLease(ctx, a)
-	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); err != nil {
 		t.Fatalf("another account after the first closed: %v", err)
 	}
 
 	off := &Server{KV: &store.Memory{}}
 	off.Now = func() time.Time { return now }
-	if _, _, err := off.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); err != nil {
+	if _, _, err := off.takeBrowserLease(ctx, "t_a", shop, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := off.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := off.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); err != nil {
 		t.Fatalf("without the warm browser, another account: %v", err)
 	}
 }
@@ -118,7 +152,7 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 	last := time.Now().Add(-2 * time.Second).UnixMilli()
 	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}, sent: browser.Pace{"shop.example": last - 500}}
 	s := warmServer(w, &now)
-	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, err := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,10 +167,10 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.dropBrowserLease(ctx, a)
-	if rec := paceRecord(t, s); rec.Taken || rec.Lost != 0 || rec.Pace["shop.example"] != last {
-		t.Fatalf("the record after a close: %+v", rec)
+	if rec := paceRecord(t, s); rec.Pace["shop.example"] != last {
+		t.Fatalf("the slots after a close: %+v", rec)
 	}
-	b, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute))
+	b, _, err := s.takeBrowserLease(ctx, "t_b", []string{"lease-b.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +191,8 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 // planque checks the worker's pace against the hosts it sent the session
 // to: one the pace leaves out, or names before planque's own last call
 // there, is lost and waits the longest spacing; a host the session never
-// went to isn't. A pace too big to be one is ignored, and a time far ahead
-// is taken as the longest spacing.
+// went to isn't. A pace too big to be one is ignored, and a time ahead of
+// planque's now is taken as now: a worker can't stall a host.
 func TestAPaceMissingOrBehindASentHostCountsItLost(t *testing.T) {
 	now := time.Now()
 	ms := now.UnixMilli()
@@ -188,8 +222,8 @@ func TestAPaceMissingOrBehindASentHostCountsItLost(t *testing.T) {
 	if got, _ := checkedPace(nil, big, nil, paceReach{Sites: []string{"example"}}, now); len(got) != 0 {
 		t.Fatalf("a pace over %d hosts was taken: %d", browser.PaceHosts, len(got))
 	}
-	if got, _ := checkedPace(nil, browser.Pace{"far.example": ms + int64(time.Hour/time.Millisecond)}, nil, paceReach{Sites: []string{"far.example"}}, now); got["far.example"] != now.Add(2*browserPaceSpare).UnixMilli() {
-		t.Fatalf("a time an hour ahead: %v", got)
+	if got, _ := checkedPace(nil, browser.Pace{"far.example": ms + int64(time.Hour/time.Millisecond)}, nil, paceReach{Sites: []string{"far.example"}}, now); got["far.example"] != ms {
+		t.Fatalf("a time an hour ahead wasn't kept at planque's now: %v", got)
 	}
 }
 
@@ -202,42 +236,43 @@ func TestALostPaceMakesTheNextSessionWaitTheLongestSpacing(t *testing.T) {
 	now := time.Now()
 	w := &pacedWorker{contract: browser.PaceContract}
 	s := warmServer(w, &now)
+	shop := []string{"shop.example"}
 
-	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, err := s.takeBrowserLease(ctx, "t_a", shop, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.dropBrowserLease(ctx, a) // never started
-	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); err != nil {
 		t.Fatalf("after a lease that never started: %v", err)
 	}
 
 	s = warmServer(w, &now)
-	a, _, _ = s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, _ = s.takeBrowserLease(ctx, "t_a", shop, now.Add(time.Minute))
 	if _, err := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a"}); err != nil {
 		t.Fatal(err)
 	}
 	s.dropBrowserLease(ctx, a) // started, never closed with its pace
-	if _, left, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-time.Second {
+	if _, left, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-time.Second {
 		t.Fatalf("right after a lost pace: %v, %s", err, left)
 	}
 	now = now.Add(browserPaceSpare + time.Second)
-	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); err != nil {
 		t.Fatalf("past the longest spacing: %v", err)
 	}
 
 	// A lease never freed (planque stopped mid-call) lapses by itself, and the
 	// next session waits the longest spacing past its end.
 	s = warmServer(w, &now)
-	if _, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", shop, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute + time.Second)
-	if _, left, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-2*time.Second {
+	if _, left, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-2*time.Second {
 		t.Fatalf("right after a lapsed lease: %v, %s", err, left)
 	}
 	now = now.Add(browserPaceSpare)
-	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", shop, now.Add(time.Minute)); err != nil {
 		t.Fatalf("past the lapsed lease and the longest spacing: %v", err)
 	}
 }
@@ -251,7 +286,7 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 	last := time.Now().UnixMilli()
 	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}}
 	s := warmServer(w, &now)
-	a, _, _ := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, _ := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
 	sess, _ := s.startHosted(ctx, w, a, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}})
 	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
 		t.Fatal(err)
@@ -259,7 +294,7 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 	s.dropBrowserLease(ctx, a)
 	want := paceRecord(t, s).Pace
 
-	b, _, _ := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute))
+	b, _, _ := s.takeBrowserLease(ctx, "t_b", []string{"lease-b.example"}, now.Add(time.Minute))
 	if got := paceRecord(t, s).Pace; got["shop.example"] != want["shop.example"] || len(got) != len(want) {
 		t.Fatalf("taking the lease changed the pace: %v", got)
 	}
@@ -306,7 +341,7 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 	last := time.Now().Add(-time.Second).UnixMilli()
 	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last, "mail.example": last}}}
 	s := warmServer(c, &now)
-	a, _, _ := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, _ := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
 	sess, _ := s.startHosted(ctx, c, a, browser.Start{Grant: "g_a", Sites: []string{"shop.example", "mail.example"}})
 	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
 		t.Fatal(err)
@@ -320,8 +355,11 @@ func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
 		t.Fatalf("the check started with %v, not the last session's pace for its own site alone", c.got)
 	}
 	rec := paceRecord(t, s)
-	if rec.Taken || rec.Lost != 0 || rec.Pace["mail.example"] != c.res["mail.example"] || rec.Pace["shop.example"] != last {
-		t.Fatalf("the record after a check: %+v", rec)
+	if rec.Pace["mail.example"] != c.res["mail.example"] || rec.Pace["shop.example"] != last {
+		t.Fatalf("the slots after a check: %+v", rec)
+	}
+	if site, end := siteRecord(t, s, "mail.example"); site.Taken || site.Lost != 0 || end != 0 {
+		t.Fatalf("the check's site after it: %+v until %d", site, end)
 	}
 	// A check whose pace leaves out the page it opened: that host is lost.
 	c.res, c.loads = browser.Pace{"shop.example": last}, nil
@@ -399,7 +437,7 @@ func TestASessionThatReadsAndActsLosesNothing(t *testing.T) {
 	c := &browser.Client{URL: srv.URL, Key: "k"}
 	now := time.Now()
 	s := warmServer(c, &now)
-	l, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	l, _, err := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,11 +473,8 @@ func TestASessionThatReadsAndActsLosesNothing(t *testing.T) {
 	if rec.Pace["pay.example"] != w.at["pay.example"] || rec.Pace["pay.example"] == 0 {
 		t.Fatalf("the host a step moved to: %v", rec.Pace)
 	}
-	if rec.Taken || rec.Lost != 0 {
-		t.Fatalf("the record after a session that lost nothing: %+v", rec)
-	}
 	// The next session isn't held.
-	if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", []string{"lease-b.example"}, now.Add(time.Minute)); err != nil {
 		t.Fatalf("the next session after one that lost nothing: %v", err)
 	}
 }
@@ -456,22 +491,22 @@ func TestAWorkersPaceNeverMovesAHostEarlier(t *testing.T) {
 	}
 }
 
-// A record planque can't read is a pace it doesn't have: the next take
+// A site's record planque can't read is a pace it doesn't have: the next take
 // waits the longest spacing past that lease's end, as after a lost pace.
 func TestAnUnreadablePaceRecordWaitsTheLongestSpacing(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
 	ended := now.Add(-time.Second)
-	if err := s.KV.Put(ctx, store.Item{PK: pkBrowsers, SK: skBrowsersLease, Doc: []byte("{not json"), Ver: 1, Lease: ended.UnixMilli()}, store.Cond{NotExists: true}); err != nil {
+	if err := s.KV.Put(ctx, store.Item{PK: pkSite("shop.example"), SK: skSiteLease, Doc: []byte("{not json"), Ver: 1, Lease: ended.UnixMilli()}, store.Cond{NotExists: true}); err != nil {
 		t.Fatal(err)
 	}
-	_, wait, err := s.takeGlobalLease(ctx, now.Add(time.Minute))
+	_, wait, err := s.takeSiteLeases(ctx, []string{"shop.example"}, now.Add(time.Minute))
 	if !errors.Is(err, errBrowserBusy) || wait < browserPaceSpare-2*time.Second {
 		t.Fatalf("an unreadable record: %v, wait %v", err, wait)
 	}
 	now = ended.Add(browserPaceSpare + time.Second)
-	if _, _, err := s.takeGlobalLease(ctx, now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeSiteLeases(ctx, []string{"shop.example"}, now.Add(time.Minute)); err != nil {
 		t.Fatalf("after the longest spacing: %v", err)
 	}
 }
@@ -494,7 +529,7 @@ func TestASignInViewsSiteIsCheckedAtItsClose(t *testing.T) {
 	w := resumingWorker{&pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"other.example": now.UnixMilli()}}}
 	s := warmServer(w, &now)
 	g := &Grant{ID: "g_a", Tenant: "t_a"}
-	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, now.Add(time.Minute))
+	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, []string{"shop.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +556,7 @@ func TestASignInViewsSiteIsCheckedAtItsDone(t *testing.T) {
 	if err := s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
-	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, now.Add(time.Minute))
+	lease, _, err := s.takeBrowserLease(ctx, g.Tenant, []string{"shop.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +591,7 @@ func TestASessionIsHandedOnlyItsOwnHostsPace(t *testing.T) {
 	last := time.Now().Add(-2 * time.Second).UnixMilli()
 	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"clinic.example": last, "www.shop.example": last}, sent: browser.Pace{"clinic.example": last - 500}}
 	s := warmServer(w, &now)
-	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, err := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +607,7 @@ func TestASessionIsHandedOnlyItsOwnHostsPace(t *testing.T) {
 		t.Fatalf("planque's record after A's session: %v", rec.Pace)
 	}
 
-	b, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute))
+	b, _, err := s.takeBrowserLease(ctx, "t_b", []string{"lease-b.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -593,7 +628,7 @@ func TestASessionIsHandedOnlyItsOwnHostsPace(t *testing.T) {
 	}
 
 	// A start with no sites is handed nothing.
-	c, _, err := s.takeBrowserLease(ctx, "t_c", now.Add(time.Minute))
+	c, _, err := s.takeBrowserLease(ctx, "t_c", []string{"lease-c.example"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

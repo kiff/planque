@@ -221,8 +221,8 @@ func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 		cmd := exec.Command("bash", "-c", script)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf, "PLANQUE_AGENT_ORIGIN="+origin, "TASKS="+tasks)
 		o, err := cmd.CombinedOutput()
-		if tasks == "2" && origin == "" {
-			if err == nil || !strings.Contains(string(o), "BROWSER_TASKS=2 needs the agent's identity") {
+		if tasks != "1" && origin == "" {
+			if err == nil || !strings.Contains(string(o), "BROWSER_TASKS="+tasks+" needs the agent's identity") {
 				t.Fatalf("two tasks without the agent's identity weren't refused: %v\n%s", err, o)
 			}
 			return "", string(o)
@@ -247,8 +247,9 @@ func TestTheAgentsKeyIsMadeOnceIntoSecretsManagerAndNeverPrinted(t *testing.T) {
 	}
 	// Two tasks without the agent: the worker would keep no pace to hand on,
 	// so every host would count lost. Refused before anything is made.
-	tasks = "2"
-	run("", false)
+	for _, tasks = range []string{"2", "5"} {
+		run("", false)
+	}
 	tasks = "1"
 	log, out = run("https://agent.example", false)
 	if !strings.Contains(log, "create-secret --name planque/agent-keys --secret-string file:///dev/stdin") || !strings.Contains(out, "arn=arn:aws:secretsmanager") || strings.Contains(log, "get-secret-value") {
@@ -479,5 +480,52 @@ func TestTheWorkerImageIsTheOneBuiltOnAWSByDigest(t *testing.T) {
 	log, out, err = run(`echo "browser `+digest+` chromium=1 build=b"`, true)
 	if err == nil || strings.Contains(log, "images verify") || strings.Contains(out, "IMAGE=") || !strings.Contains(out, "changes that aren't in") {
 		t.Fatalf("a tree with changes: %v\n%s\n%s", err, out, log)
+	}
+}
+
+// The worker's task count is 0 to 10: more than one only with planque's
+// warm browser on (each session leases its sites and keeps its hosts'
+// spacing in planque's store), and more than 10 waits for planque to set
+// the count itself.
+func TestTheWorkersTaskCountIsCappedAndNeedsTheWarmBrowser(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cap := regexp.MustCompile(`(?ms)^TASKS=\$\{BROWSER_TASKS:-1\}$.*?^W=`).FindString(string(raw))
+	warm := regexp.MustCompile(`(?ms)^if \[\[ "\$TASKS" -ge 2 \]\]; then$.*?^fi$`).FindString(string(raw))
+	if cap == "" || warm == "" {
+		t.Fatal("the task count's checks are missing")
+	}
+	run := func(tasks, warmOn string) (string, error) {
+		t.Helper()
+		dir := t.TempDir()
+		fake := "#!/usr/bin/env bash\necho " + warmOn + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		script := strings.Join([]string{"set -euo pipefail", `REGION=eu-west-1 FN=planque NAME=planque`, strings.TrimSuffix(cap, "W="), warm, `echo "ok $TASKS"`}, "\n")
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "BROWSER_TASKS="+tasks)
+		o, err := cmd.CombinedOutput()
+		return string(o), err
+	}
+	for _, tasks := range []string{"0", "1", "2", "5", "10"} {
+		if out, err := run(tasks, "on"); err != nil || !strings.Contains(out, "ok "+tasks) {
+			t.Errorf("%s tasks with the warm browser on: %v %s", tasks, err, out)
+		}
+	}
+	for _, tasks := range []string{"11", "100", "-1", "two", "2 ", ""} {
+		if out, err := run(tasks, "on"); err == nil && tasks != "" {
+			t.Errorf("%q tasks taken: %s", tasks, out)
+		}
+	}
+	for _, tasks := range []string{"2", "10"} {
+		if out, err := run(tasks, "off"); err == nil || !strings.Contains(out, "needs planque's warm browser on") {
+			t.Errorf("%s tasks with the warm browser off: %v %s", tasks, err, out)
+		}
+	}
+	if out, err := run("1", "off"); err != nil {
+		t.Errorf("one task with the warm browser off: %v %s", err, out)
 	}
 }

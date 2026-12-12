@@ -1,13 +1,13 @@
 # The hosted browser, scaled out
 
-A design, with no code yet. Today the hosted browser serves **one session at a time, across every account**: one worker task runs (`BROWSER_TASKS=1`), each task serves one session in its life, and a second caller is told to wait (`browser_busy` with `retry_after`). This is how it serves many people at once on the same worker, with every guarantee as it is: the view-act block, the form hold, KIFF's receipts, one session per task, a fresh profile each time.
+A design. Section 1 is built (`internal/planque/browser_pace.go`); sections 2 and 3 are still to come. Before it, the hosted browser serves **one session at a time, across every account**: one worker task runs (`BROWSER_TASKS=1`), each task serves one session in its life, and a second caller is told to wait (`browser_busy` with `retry_after`). This is how it serves many people at once on the same worker, with every guarantee as it is: the view-act block, the form hold, KIFF's receipts, one session per task, a fresh profile each time.
 
-## Why it's one at a time today
+## Why it was one at a time
 
-The cap isn't the number of tasks. It's each site's spacing, the agent's promise to every site: one page at a time on a site, and its `robots.txt` crawl-delay, at least the agent's least gap (`browserworker/agent.go`).
+The cap wasn't the number of tasks. It's each site's spacing, the agent's promise to every site: one page at a time on a site, and its `robots.txt` crawl-delay, at least the agent's least gap (`browserworker/agent.go`).
 - A task keeps that spacing in its own memory.
-- With the warm browser on, planque hands it from one session to the next through one global lease (`BROWSERS / LEASE#0`, `browser_pace.go`). Every hosted session takes that lease, so the sessions run one after another.
-- That's why `deploy/browserworker/aws.sh` refuses more than two tasks: more would only wait.
+- With the warm browser on, planque handed it from one session to the next through one global lease (`BROWSERS / LEASE#0`). Every hosted session took that lease, so the sessions ran one after another.
+- That's why `deploy/browserworker/aws.sh` refused more than two tasks: more would only wait. With section 1 it takes up to 10 with the warm browser on, until planque sets the count itself (section 2).
 
 So scaling out is first a change to where the spacing lives. The task count comes after.
 
@@ -15,24 +15,26 @@ So scaling out is first a change to where the spacing lives. The task count come
 
 The one global lease becomes **one lease per site**, in planque's store.
 - **A site's record** (`BROWSERSITE#<registrable domain>`) holds only that site's lease: which session holds it, and until when.
-- **Every host is paced by exactly one record, its own slot** (`BROWSERPACE#<host>`), whoever reaches it and however: a listed site's host, a page host, a redirect. Before each page, the task asks planque to reserve that host's slot, and planque does it with one conditional write (the last page plus the spacing is past, then the last page is now). planque answers go, or wait so many seconds.
-  - **Only planque writes the slots, and the worker holds no store credential.** Today the worker has no task role at all, so a page exploit reaches no AWS credential, and that stays true: the ask goes over the session's existing authenticated path to planque. planque writes the time from its own clock, never a time the worker sends, so a forged ask can at most reserve a slot now, never push a host's next page into the future and stall it for other accounts.
-  - **A page can't keep a host to itself either.** planque reserves only for a live session, with at most one ask in flight per session, and only for hosts it sent that session to: its listed sites' hosts and their page hosts. Any other host (a redirect, an embedded page) takes the longest spacing, 60 seconds, so a session that keeps asking can't take a shared host's slot each time its spacing ends. So a host that one session reaches as a page host while another session holds its domain's lease is still paced by its one slot, and no two tasks, on any account, send to the same host closer than its spacing.
+- **Every host is paced by exactly one record, its own slot** (`BROWSERPACE#<registrable domain>` / `<host>`, so a session reads its sites' slots in one query each). A session starts with its hosts' slots, and its close writes back each host's last page from the worker's pace, never later than planque's own now. **No other session loads a page on a leased site's host while the lease is held**, so the slots need no write between a session's start and its close:
+  - the worker's browser reaches only its session's sites, through its proxy (`browserworker/proxy.go`), so a redirect or an embedded page off them loads nothing;
+  - a page host gets only the worker's own fetch of an asset, never a page (`browserworker/assets.go`), and the spacing counts pages only;
+  - every hosted call and sign-in view is on a connection that lists its sites (`grantSitesRefusal`): one with none is refused before any browser starts.
+  - **Only planque writes the slots, and the worker holds no store credential and no path to planque.** The worker has no task role at all, so a page exploit reaches no AWS credential, and that stays true. A worker's time is never kept past planque's own now, so nothing a page does can push a host's next page into the future and stall it for other accounts.
 - **The lease key is a registrable domain** (`browser.RegistrableDomain`, planque's own copy of the Public Suffix List). At its start, a session leases the registrable domain of every site its connection lists. `www.otto.de` and `otto.de` lease `otto.de`, and sites that nest (`example.com` and `shop.example.com`, where `listed` lets one cover the other's hosts) take the same lease. So two sessions can never reach the same host of a listed site at once. It's coarser than the per-host spacing (two subdomains of one domain wait for each other), and that's the price of a key that can't be split around. A session reads only the slots of the hosts it reaches.
   - Two sessions on **different** sites run at once.
   - Two on the **same** site run one after the other, so "one page at a time on a site" holds across tasks and accounts.
-- **At its close, a session frees its leases.** Paces are written page by page in the hosts' slots, so there's nothing to hand back. planque's check against the hosts it sent the session to is unchanged: a host outside them counts as lost.
+- **At its close, a session frees its leases**, after writing its hosts' slots. planque's check against the hosts it sent the session to is unchanged: a host outside them counts as lost.
 - **A session that never hands back** (a task ended, a close failed) leaves its sites' leases taken. Each of those sites then waits its lease's end plus the longest spacing (60 seconds), as a fresh task does today.
 - **Page hosts aren't leased.** Each listed site brings up to 12 page hosts (`page_hosts.txt`, `pageHostsOf`): asset hosts only, since the list rules bot checks out. Some of them serve many sites, so leasing them would put most sessions back in one line, as today. They stay outside the one-at-a-time promise, and their spacing is kept by their slots.
-  - **A host outside both** (a redirect, an embedded page) is reserved the same way, with the longest spacing (60 seconds), as a lost host is paced today.
 - **Taking the leases:** planque's store has no multi-item transaction (`Put` takes one condition), so a session's leases are taken one at a time, in sorted order. That's at most 20, one per listed site, since page hosts aren't leased. If any is held, the ones already taken are freed at once, and the session waits in line (section 3). No session waits while holding part of a set, so two sessions can't block each other.
-- **The spacing PR's tests:**
-  - two sessions listing `example.com` and `shop.example.com` don't run at once;
-  - two sessions on different sites that share a page host never send to it closer than its spacing;
+- **The spacing PR's tests** (`browser_site_test.go`, `browser_pace_test.go`):
+  - two sessions listing `example.com` and `shop.example.com` don't run at once, and sites under other domains do;
   - a set taken halfway is freed before the wait;
-  - a host that one session reaches as a page host while another holds its domain's lease is paced by its one slot: the two sessions never send to it closer than its spacing;
-  - a reservation ask that carries a time is refused, and the slot takes planque's own clock; the deploy's plan reads the worker's roles back and refuses a task role or any store access on them.
-- **The shared records carry only times:** a host's slot, its last page's time and its spacing in seconds; a site's lease, its holder and its end. Neither ever carries a URL, a path, a query or anything a page said. They're shared across accounts, so an address in one would hand one account's page to another's session. The spacing PR pins this with a test that a reservation made with a full address keeps only the host, the time and the spacing.
+  - a session's site leases last as long as its own lease, and a held send's hand-over moves them;
+  - a slot keeps only its host and its time, and never moves earlier;
+  - a session that never handed back leaves its sites waiting the longest spacing;
+  - the worker's own tests already hold the rest: a redirect off the sites reaches nothing (`TestWorkerRefusesARedirectOffTheSites`), and a page host gets only asset fetches (`assets_test.go`).
+- **The shared records carry only times:** a host's slot, its last page's time; a site's lease, a random holder id and its end. Neither ever carries a URL, a path, a query, an account or anything a page said. They're shared across accounts, so an address in one would hand one account's page to another's session.
 - **One session can't hold a site for long.** A session's site leases last exactly as long as its own lease on the account's browser, which planque already bounds by kind:
   - a taf's call: its deadline plus 30 seconds, at most 5 minutes;
   - the owner's sign-in view, or a send handed to the person: 10 minutes;
@@ -41,7 +43,7 @@ The one global lease becomes **one lease per site**, in planque's store.
   - A browser connection lists at most 20 sites, so that's the most one session can hold.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
 - **Turns on a busy site:** a session that finds a site held waits in the line of section 3, in arrival order, so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
-- **Once spacing comes from the store, a fresh task no longer waits a minute before its first session** (`NotBefore`). It's handed the spacing it needs. This removes a minute from every session's start.
+- **Once spacing comes from the store, a fresh task no longer needs to wait a minute before its first session** (`NotBefore`): it's handed the spacing it needs. The wait stays until every running planque has this section, and goes in its own change after.
 - The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`).
 
 ## 2. Tasks from a minimum to a maximum, set by planque
