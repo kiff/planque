@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -99,6 +100,11 @@ type KIFF struct {
 	// PatchSlow holds each PATCH of a tool this long before it's taken,
 	// outside the lock, so PATCHes sent together overlap as at KIFF.
 	PatchSlow time.Duration
+
+	// PictureHostsTold are the picture-host registrations taken;
+	// PictureHostsDown makes the route answer 503.
+	PictureHostsTold []PictureHostsTold
+	PictureHostsDown bool
 
 	mu      sync.Mutex
 	halts   map[string]halt       // tenant/agent ("" the account) → its halt
@@ -212,6 +218,68 @@ func (k *KIFF) SetSignedOutDown(down bool) {
 	k.mu.Unlock()
 }
 
+// pictureHosts answers as KIFF's API's POST /v1/commerce/picture-hosts:
+// only a connector key, the account the key's, exactly the two fields, 1
+// to 10 plain lower-case DNS names (no address, port, wildcard or upper
+// case). 204, 400 bad_hosts, 403 connector_only, 503 when down.
+func (k *KIFF) pictureHosts(w http.ResponseWriter, r *http.Request) {
+	me, ok := k.who(r)
+	if !ok || !slices.Contains(me.Roles, "connector") {
+		writeJSON(w, 403, map[string]string{"error": "connector_only"})
+		return
+	}
+	var req kiff.PictureHosts
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || !plainHost(req.PageHost) || len(req.ImageHosts) < 1 || len(req.ImageHosts) > 10 ||
+		slices.ContainsFunc(req.ImageHosts, func(h string) bool { return !plainHost(h) }) {
+		writeJSON(w, 400, map[string]string{"error": "bad_hosts"})
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.PictureHostsDown {
+		writeJSON(w, 503, map[string]string{"error": "unavailable"})
+		return
+	}
+	k.PictureHostsTold = append(k.PictureHostsTold, PictureHostsTold{Tenant: me.TenantID, PictureHosts: req})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// plainHost is a plain lower-case DNS name, as KIFF takes a picture host.
+func plainHost(h string) bool {
+	if h == "" || len(h) > 253 || !strings.Contains(h, ".") || strings.HasSuffix(h, ".") || net.ParseIP(h) != nil {
+		return false
+	}
+	for _, r := range h {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// PictureHostsTold is a registration KIFF took, with the account its key
+// named.
+type PictureHostsTold struct {
+	Tenant string
+	kiff.PictureHosts
+}
+
+// PictureHostsSeen is what planque registered so far.
+func (k *KIFF) PictureHostsSeen() []PictureHostsTold {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.PictureHostsTold)
+}
+
+// SetPictureHostsDown makes the route answer 503, or answer again.
+func (k *KIFF) SetPictureHostsDown(down bool) {
+	k.mu.Lock()
+	k.PictureHostsDown = down
+	k.mu.Unlock()
+}
+
 // setupReads answers as KIFF's API's POST /v1/me/setup-reads: a connector key
 // asks for Setup's read Card with the owner's approval, kept here as asked.
 func (k *KIFF) setupReads(w http.ResponseWriter, r *http.Request) {
@@ -297,6 +365,7 @@ var connectorRoutes = []string{
 	"POST /v1/me/connections/signed-out",
 	"POST /v1/profiles/words",
 	"POST /v1/me/profile-approvals",
+	"POST /v1/commerce/picture-hosts",
 }
 
 // connectorAllowed says whether KIFF serves r to a connector key, as KIFF's
@@ -352,6 +421,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/kiff-permit-keys.json", k.jwks)
 	mux.HandleFunc("POST /v1/me/setup-reads", k.setupReads)
 	mux.HandleFunc("POST /v1/me/connections/signed-out", k.signedOut)
+	mux.HandleFunc("POST /v1/commerce/picture-hosts", k.pictureHosts)
 	mux.HandleFunc("GET /v1/agents/{id}/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/switches", k.switches)

@@ -17,7 +17,7 @@ const (
 	refusedVectorPath = "testdata/page-refused.json"
 	// refusedVectorSHA256 is the vendored file's hash: a copy edited here, not
 	// taken again from kiff/tafs, fails.
-	refusedVectorSHA256 = "cd0c31ab5f963b874ef5387a9f5673014ecb2fda2b5a5cc09119ff47b3212241"
+	refusedVectorSHA256 = "6187281c8a25ec814b32e53945320d0d2dba05b3df98334993bc4021f0eef44d"
 )
 
 // refusedVectorCase is one page of the vector, as its browser saw it.
@@ -38,8 +38,9 @@ type refusedVector struct {
 		Captcha  []string `json:"captcha"`
 		BotCheck []string `json:"bot_check"`
 	} `json:"hosts"`
-	Paths []struct{ Host, Path, Why string } `json:"paths"`
-	Cases []refusedVectorCase                `json:"cases"`
+	Paths   []struct{ Host, Path, Why string } `json:"paths"`
+	Passive []struct{ Host, Path string }      `json:"passive_paths"`
+	Cases   []refusedVectorCase                `json:"cases"`
 }
 
 func readRefusedVector(t *testing.T) refusedVector {
@@ -74,6 +75,14 @@ func TestTheChallengeListsAreTheVectors(t *testing.T) {
 	for i, p := range v.Paths {
 		if c := challengePaths[i]; c.host != p.Host || c.path != p.Path || c.why != p.Why {
 			t.Errorf("challenge path %d: %+v, the vector's %+v", i, c, p)
+		}
+	}
+	if len(passivePaths) != len(v.Passive) {
+		t.Fatalf("%d passive paths, the vector has %d", len(passivePaths), len(v.Passive))
+	}
+	for i, p := range v.Passive {
+		if c := passivePaths[i]; c.host != p.Host || c.path != p.Path {
+			t.Errorf("passive path %d: %+v, the vector's %+v", i, c, p)
 		}
 	}
 }
