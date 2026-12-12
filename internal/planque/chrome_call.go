@@ -768,6 +768,7 @@ var chromeWhy = map[string]string{
 	"seal_origin":     "the owner's tab is no longer on the page the owner allowed, so nothing was filled",
 	"sealed_field":    "that field was filled before, so the owner's Chrome filled nothing",
 	"read_only":       "that field can't be typed into, so nothing was filled",
+	"form_invalid":    "the page doesn't accept what was filled in (a value outside its own bounds, or a required field left empty), so its form wasn't sent: read the page again, and fill those fields as the page asks",
 	"release_missing": "the owner's release for this fill isn't in their Chrome",
 }
 

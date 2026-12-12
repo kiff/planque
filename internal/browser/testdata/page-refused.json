@@ -1,5 +1,5 @@
 {
-  "about": "Why a site refused a taf's browser (`refused`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): a refusal is the site's answer, so the taf stops there with `site_refused` and is never moved to another browser to get past it. `hosts.captcha` and `hosts.bot_check` serve nothing but a captcha or a bot check: a load from one, or from a subdomain of one (the host compared in lower case, without a trailing dot), is that challenge. `paths` are a challenge served from a host that serves other things too: a load whose host is `host` (any host where it's empty) and whose path starts with `path`. Each case is one page as its browser saw it: `page.status` is the HTTP status of the page's own document (0 when it isn't known), `page.loads` every address the tab loaded for this page in order (the document, its frames, scripts and fetches), and `page.empty` whether it has nothing to read or act on (no text, field, control, link, payment frame or checkout). `expect.refused` is, in this order: the challenge of the first load whose host is a challenge host; else the challenge of the first load on a challenge path (`captcha` or `bot_check`); else `denied` when the status is 401, 403 or 429; else `empty` when the status is 2xx and the page is empty; else \"\", not refused. A browser that can't see a page's loads or status still never guesses one: an unknown status is never denied or empty. Only `refused` leaves the browser, never the loads.",
+  "about": "Why a site refused a taf's browser (`refused`), the same in the hosted browser (planque's worker) and in the owner's Chrome (tafs' extension): a refusal is the site's answer, so the taf stops there with `site_refused` and is never moved to another browser to get past it. `hosts.captcha` and `hosts.bot_check` serve nothing but a captcha or a bot check: a load from one, or from a subdomain of one (the host compared in lower case, without a trailing dot), is that challenge. `paths` are a challenge served from a host that serves other things too: a load whose host is `host` (any host where it's empty) and whose path starts with `path`, unless it's on one of `passive_paths` (same match): a script the site's protection puts on its ordinary pages, with nothing shown, which is no challenge (Cloudflare's JavaScript detection, `/cdn-cgi/challenge-platform/scripts/jsd/`). Each case is one page as its browser saw it: `page.status` is the HTTP status of the page's own document (0 when it isn't known), `page.loads` every address the tab loaded for this page in order (the document, its frames, scripts and fetches), and `page.empty` whether it has nothing to read or act on (no text, field, control, link, payment frame or checkout). `expect.refused` is, in this order: the challenge of the first load whose host is a challenge host; else the challenge of the first load on a challenge path (`captcha` or `bot_check`); else `denied` when the status is 401, 403 or 429; else `empty` when the status is 2xx and the page is empty; else \"\", not refused. A browser that can't see a page's loads or status still never guesses one: an unknown status is never denied or empty. Only `refused` leaves the browser, never the loads.",
   "hosts": {
     "captcha": [
       "hcaptcha.com",
@@ -36,6 +36,12 @@
       "host": "",
       "path": "/cdn-cgi/challenge-platform/",
       "why": "bot_check"
+    }
+  ],
+  "passive_paths": [
+    {
+      "host": "",
+      "path": "/cdn-cgi/challenge-platform/scripts/jsd/"
     }
   ],
   "cases": [
@@ -179,6 +185,49 @@
       },
       "expect": {
         "refused": ""
+      }
+    },
+    {
+      "name": "Cloudflare's passive JavaScript detection on an ordinary page: not a challenge, the page is the shop's answer",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/",
+          "https://shop.example/cdn-cgi/challenge-platform/scripts/jsd/main.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": ""
+      }
+    },
+    {
+      "name": "Cloudflare's passive detection beside its challenge: the challenge path names it",
+      "page": {
+        "status": 403,
+        "loads": [
+          "https://shop.example/",
+          "https://shop.example/cdn-cgi/challenge-platform/scripts/jsd/main.js",
+          "https://shop.example/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=8e"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
+      }
+    },
+    {
+      "name": "A path that only starts like the passive script's is still a challenge",
+      "page": {
+        "status": 200,
+        "loads": [
+          "https://shop.example/",
+          "https://shop.example/cdn-cgi/challenge-platform/scripts/jsdx/main.js"
+        ],
+        "empty": false
+      },
+      "expect": {
+        "refused": "bot_check"
       }
     },
     {

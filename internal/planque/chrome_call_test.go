@@ -1462,3 +1462,14 @@ func TestAStepThatSaysItSendsNothingGoesOnlyToAFencedChrome(t *testing.T) {
 		t.Errorf("a select with submits left out was refused on the older Chrome: %s", out)
 	}
 }
+
+// A submit the page's own validation stops (the extension's form_invalid) is
+// told in planque's words: nothing was sent, and the taf fills the fields as
+// the page asks, never "refused the step" with a bare code.
+func TestAFormThePageWontTakeIsToldInPlanquesWords(t *testing.T) {
+	res := chromeFailed(&chromeRefusal{Code: "form_invalid", Detail: "the page's own detail"}, 0)
+	out, _ := textOf(res)
+	if !strings.Contains(out, chromeWhy["form_invalid"]) || strings.Contains(out, "refused the step") || strings.Contains(out, "own detail") {
+		t.Fatalf("form_invalid: %s", out)
+	}
+}
