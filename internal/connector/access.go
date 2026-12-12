@@ -135,6 +135,30 @@ var reviewedHeld = map[string][]string{
 		"STRIPE_LIST_FILE_LINKS",
 		"STRIPE_GET_FILES_FILE",
 		"STRIPE_LIST_FILES",
+		// A finalized invoice answers hosted_invoice_url, "the URL for the
+		// hosted invoice page, which allows customers to view and pay an
+		// invoice", and invoice_pdf, the link to download its PDF; anyone
+		// holding the page sees the customer's name, address and amounts and
+		// pays it, for up to 120 days. A charge answers receipt_url, which
+		// opens its receipt with no sign-in for 30 days (Stripe's invoice and
+		// charge references). The links sit beside the object's details with
+		// no expiry, so no response shape shows them.
+		"STRIPE_GET_INVOICES_INVOICE",
+		"STRIPE_LIST_INVOICES",
+		"STRIPE_SEARCH_INVOICES",
+		"STRIPE_RETRIEVE_CHARGE",
+		"STRIPE_LIST_CHARGES",
+		"STRIPE_SEARCH_CHARGES",
+		// An open Checkout Session answers its url, the hosted payment page:
+		// with no sign-in it shows the amount, the line items and the email,
+		// and anyone holding it can pay. Its line items answer no url.
+		"STRIPE_RETRIEVE_CHECKOUT_SESSION",
+		"STRIPE_LIST_CHECKOUT_SESSIONS",
+		// A credit note answers pdf, "the link to download the PDF of the
+		// credit note", on the same hosted pages as an invoice's PDF. Holding
+		// it only adds an ask, and the gateway holds both reads the same way.
+		"STRIPE_GET_CREDIT_NOTES_ID",
+		"STRIPE_LIST_CREDIT_NOTES",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
@@ -180,6 +204,20 @@ var reviewedHeld = map[string][]string{
 		"DISCORDBOT_GET_WEBHOOK",
 		"DISCORDBOT_LIST_CHANNEL_INVITES",
 		"DISCORDBOT_LIST_GUILD_INVITES",
+	},
+	// A Shopify draft order answers invoice_url, "the link to the checkout,
+	// which is sent to the customer in the invoice email" (Shopify's
+	// DraftOrder reference): whoever holds it opens the checkout with no
+	// sign-in, sees the lines and prices, and pays. It sits beside the draft's
+	// details with no expiry, so no response shape shows it.
+	"shopify": {
+		"SHOPIFY_GET_DRAFT_ORDER",
+		"SHOPIFY_LIST_DRAFT_ORDERS",
+		// An abandoned checkout answers abandonedCheckoutUrl, "the URL for the
+		// buyer to recover their checkout", which merchants send to customers
+		// to resume their purchase, with the buyer's details beside it.
+		"SHOPIFY_GET_ABANDONMENT",
+		"SHOPIFY_GET_ABANDONMENT_BY_ABANDONED_CHECKOUT_ID",
 	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.
