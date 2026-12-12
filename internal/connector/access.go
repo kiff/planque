@@ -109,6 +109,53 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
 		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
 	},
+	// Google Analytics' measurement protocol secrets list answers each
+	// secret's secretValue, which Google says to pass as the Measurement
+	// Protocol's api_secret when sending hits to the secret's property: its
+	// holder writes events into the property. The list needs only
+	// analytics.readonly, and secretValue reads as no credential field.
+	"googlesuper": {
+		"GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+	},
+	// Analytics' own app answers the same secrets.
+	"google_analytics": {
+		"GOOGLE_ANALYTICS_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+	},
+	// Supabase's API keys reads answer each key's api_key, and with reveal the
+	// secret keys themselves, which Supabase's guide says give "full access to
+	// your project's data, bypassing Row Level Security". Supabase's own
+	// schema shows it, but the catalog serves only a generic data object.
+	// Its PostgREST settings answer the project's jwt_secret, which Supabase
+	// says signs "the anon and service_role keys, all user access tokens":
+	// its holder makes a token for any role.
+	"supabase": {
+		"SUPABASE_GET_PROJECT_API_KEY",
+		"SUPABASE_GET_PROJECT_API_KEYS",
+		"SUPABASE_GET_PROJECT_POSTGREST_CONFIG",
+		// The auth config answers the SMTP password (smtp_pass), the sign-in
+		// providers' client secrets and the auth hooks' secrets: its holder
+		// sends mail as the project, or signs in as its providers.
+		"SUPABASE_GET_AUTH_CONFIG",
+	},
+	// Cal.com's Stripe connect URL is an OAuth link: whoever completes it
+	// connects their Stripe account as the team's, so payments go to it.
+	"cal": {
+		"CAL_GET_STRIPE_CONNECT_URL",
+	},
+	// Wrike's attachment URL is a public link that opens the file with no
+	// sign-in, for as long as it lasts.
+	"wrike": {
+		"WRIKE_GET_ATTACHMENTS_URL",
+	},
+	// Sentry's client keys answer each DSN, its secret part included, which
+	// lets its holder send events into the project; its repository tokens
+	// let their holder upload to it.
+	"sentry": {
+		"SENTRY_LIST_AN_ORGANIZATION_S_CLIENT_KEYS",
+		"SENTRY_RETRIEVE_PROJECT_KEYS_BY_ORG_AND_PROJECT",
+		"SENTRY_RETRIEVE_PROJECT_KEY_DETAILS",
+		"SENTRY_RETRIEVE_PAGINATED_REPOSITORY_TOKENS",
+	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't

@@ -130,6 +130,56 @@ func TestTheCopilotReportsAreHeldByTheirReviewedEntries(t *testing.T) {
 	}
 }
 
+// A read that answers a credential under a name and a catalog schema that say
+// none of it is held by its reviewed entry: Analytics' measurement protocol
+// secrets (secretValue lets its holder send hits into the property) and
+// Supabase's API keys (with reveal, the secret keys). Their neighbours that
+// answer no secret stay reads.
+func TestTheCredentialReadsAreHeldByTheirReviewedEntries(t *testing.T) {
+	secrets := json.RawMessage(`{"type":"object","properties":{"measurementProtocolSecrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"displayName":{"type":"string"},"secretValue":{"type":"string"}}}},"nextPageToken":{"type":"string"}}}`)
+	generic := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object"},"successful":{"type":"boolean"},"error":{"type":"string"}}}`)
+	held := map[string][]json.RawMessage{
+		"googlesuper":      {nil, secrets, generic},
+		"supabase":         {nil, generic},
+		"google_analytics": {nil, secrets, generic},
+	}
+	for toolkit, outs := range held {
+		if len(reviewedHeld[toolkit]) == 0 {
+			t.Fatalf("%s: no reviewed entries", toolkit)
+		}
+		for _, slug := range reviewedHeld[toolkit] {
+			if accessByName(toolkit, slug) {
+				t.Errorf("%s: raised by its name, the entry would be needless", slug)
+			}
+			for _, o := range outs {
+				if (Tool{Toolkit: toolkit, Slug: slug, ReadOnly: true, Output: o}).Reads() {
+					t.Errorf("%s (schema %s): a read", slug, o)
+				}
+			}
+			if reviewedWrite("googlesheets", slug) || reviewedWrite(toolkit, slug+"_X") {
+				t.Errorf("%s: the entry holds beyond its own tool", slug)
+			}
+		}
+	}
+	jwt := json.RawMessage(`{"type":"object","properties":{"db_schema":{"type":"string"},"max_rows":{"type":"integer"},"db_extra_search_path":{"type":"string"},"jwt_secret":{"type":"string"}}}`)
+	if (Tool{Toolkit: "supabase", Slug: "SUPABASE_GET_PROJECT_POSTGREST_CONFIG", ReadOnly: true, Output: jwt}).Reads() {
+		t.Error("SUPABASE_GET_PROJECT_POSTGREST_CONFIG with Supabase's own schema: a read")
+	}
+	if AccessByResponse(secrets) {
+		t.Error("the secrets list's schema alone raises it: its entry would be needless")
+	}
+	for _, r := range []struct{ toolkit, slug string }{
+		{"supabase", "SUPABASE_GET_PROJECT_SIGNING_KEYS"},
+		{"supabase", "SUPABASE_GET_PROJECT_LEGACY_API_KEYS"},
+		{"googlesuper", "GOOGLESUPER_LIST_PROPERTIES"},
+		{"github", "GITHUB_GET_A_REPOSITORY_SECRET"},
+	} {
+		if !(Tool{Toolkit: r.toolkit, Slug: r.slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s: no longer a read", r.slug)
+		}
+	}
+}
+
 // The name is a backstop that only raises: it ends in a link that lets its
 // holder in or a credential, once what the read goes by or is for comes off.
 func TestANameThatHandsOutAccessOnlyRaises(t *testing.T) {
