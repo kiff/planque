@@ -318,9 +318,16 @@
       return "";
     }
   }
-  /** Whether [host] is one of [sites] or under it, as the run's own check reads a host (sites.js `within`). */
+  /** Whether [host] is one of [sites] or under it, as the run's own check reads a host (sites.js `within`). An exact
+   *  site ("=httpbin.org", a shared host's own site) is its one host only, never a host under it. */
   function within(host, sites) {
-    return (sites || []).some((s) => typeof s === "string" && (host === s || host.endsWith("." + s)));
+    const h = String(host || "").toLowerCase().replace(/\.$/, "");
+    return (sites || []).some((s) => {
+      if (typeof s !== "string") return false;
+      const site = s.trim().toLowerCase().replace(/\.$/, "");
+      if (site.startsWith("=")) return h !== "" && h === site.slice(1);
+      return site !== "" && (h === site || h.endsWith("." + site));
+    });
   }
   // ---- The structured read (docs/chrome.md, "The structured read"): the page as a tree of {ref, role, name}, by elements,
   // and the view acts a read allows. Its refs are paths, so they live in their own map, apart from the text read's.

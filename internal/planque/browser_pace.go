@@ -127,8 +127,7 @@ type paceReach struct {
 func (r paceReach) has(key string) bool {
 	host := strings.ToLower(paceHostOf(key))
 	for _, s := range r.Sites {
-		s = strings.ToLower(s)
-		if s != "" && (host == s || strings.HasSuffix(host, "."+s)) {
+		if browser.SiteCovers(s, host) {
 			return true
 		}
 	}
@@ -163,7 +162,7 @@ func paceHostOf(key string) string {
 // registrable domain, or the host itself when it has none (an address, a
 // name under no suffix).
 func leaseDomain(site string) string {
-	host := strings.TrimSuffix(strings.ToLower(paceHostOf(strings.TrimSpace(site))), ".")
+	host := strings.TrimSuffix(strings.ToLower(paceHostOf(browser.SiteHost(strings.TrimSpace(site)))), ".")
 	if d, ok := browser.RegistrableDomain(host); ok {
 		return d
 	}

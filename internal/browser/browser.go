@@ -1417,9 +1417,41 @@ func CheckSite(name string) error {
 	// A shared host or a registry's suffix covers every owner's site under
 	// it: a grant names one owner's site instead.
 	if PublicSuffix(name) {
+		if PrivateSuffix(name) {
+			return fmt.Errorf("%q is a shared domain, where anyone can have a site (the Public Suffix List): name the one site, such as shop.%s, or the shared host's own site alone, as %s%s", name, name, ExactMark, name)
+		}
 		return fmt.Errorf("%q is a shared domain, where anyone can have a site (the Public Suffix List): name the one site, such as shop.%s", name, name)
 	}
 	return nil
+}
+
+// CheckGrantSite says name is a site a browser grant may list: a site
+// (CheckSite), or a shared host's own site alone, as "=httpbin.org", for a
+// name that is a private-section suffix and nothing else (PrivateSuffix). A
+// page-host list or a pay site takes only CheckSite's.
+func CheckGrantSite(name string) error {
+	host, exact := ExactSite(name)
+	if !exact {
+		return CheckSite(name)
+	}
+	if !siteName.MatchString(host) || local(host) {
+		return fmt.Errorf("%q isn't a site: a host name such as shop.example, no scheme, port or path", name)
+	}
+	if !PrivateSuffix(host) {
+		return fmt.Errorf("%q: only a shared host's own name is listed as one host; list %s as a site", name, host)
+	}
+	return nil
+}
+
+// GrantSite is name as a grant lists it: a private-section suffix asked bare
+// ("httpbin.org", which CheckSite refuses, as it would reach every other
+// owner's site under it) becomes its own site alone ("=httpbin.org"), the
+// narrower grant; any other name is as given.
+func GrantSite(name string) string {
+	if _, exact := ExactSite(name); !exact && PrivateSuffix(name) {
+		return ExactMark + name
+	}
+	return name
 }
 
 // local says host is one a browser never goes to on a taf's behalf: an
@@ -1473,10 +1505,8 @@ func Allowed(raw string, sites []string) (code, why string) {
 		}
 		return "", ""
 	}
-	for _, s := range sites {
-		if host == s || strings.HasSuffix(host, "."+s) {
-			return "", ""
-		}
+	if SitesCover(sites, host) {
+		return "", ""
 	}
 	return CodeSiteNotListed, host + " isn't one of the sites this connection may use (" + strings.Join(sites, ", ") + ")"
 }

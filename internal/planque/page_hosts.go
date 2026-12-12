@@ -110,6 +110,7 @@ func pageHostRefusal(site, h string) string {
 func pageHostsOf(sites []string) []string {
 	var out []string
 	for _, s := range sites {
+		s = browser.SiteHost(s)
 		for site, hosts := range pageHostList {
 			if s == site || strings.HasSuffix(s, "."+site) {
 				out = append(out, hosts...)

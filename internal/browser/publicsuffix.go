@@ -16,18 +16,48 @@ import (
 var publicSuffixRaw string
 
 // publicSuffixes are the list's rules: "x" a suffix, "*.x" every name one
-// label under x, "!x" an exception to a wildcard.
-var publicSuffixes = func() map[string]bool {
-	m := map[string]bool{}
+// label under x, "!x" an exception to a wildcard. privateSuffixes are the
+// plain rules of its private section (after "===BEGIN PRIVATE DOMAINS==="):
+// a company's shared host ("github.io", "httpbin.org"), never a registry's.
+var publicSuffixes, privateSuffixes = func() (map[string]bool, map[string]bool) {
+	m, private := map[string]bool{}, map[string]bool{}
+	inPrivate := false
 	for _, line := range strings.Split(publicSuffixRaw, "\n") {
 		line = strings.TrimSpace(line)
+		if strings.Contains(line, "===BEGIN PRIVATE DOMAINS===") {
+			inPrivate = true
+		}
 		if line == "" || strings.HasPrefix(line, "//") {
 			continue
 		}
 		m[strings.ToLower(line)] = true
+		if inPrivate {
+			private[strings.ToLower(line)] = true
+		}
 	}
-	return m
+	return m, private
 }()
+
+// PrivateSuffix says name is itself a rule of the list's private section and
+// of no ICANN rule: a shared host a company runs, which can also serve its own
+// site at that very name (httpbin.org answers its own pages, while each
+// x.httpbin.org is someone else's). A wildcard's or an ICANN suffix never is.
+func PrivateSuffix(name string) bool {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	return privateSuffixes[name] && !icannSuffix(name)
+}
+
+// icannSuffix says the list's ICANN section names name, or a wildcard there
+// covers it.
+func icannSuffix(name string) bool {
+	if publicSuffixes[name] && !privateSuffixes[name] {
+		return true
+	}
+	if _, parent, ok := strings.Cut(name, "."); ok && publicSuffixes["*."+parent] && !privateSuffixes["*."+parent] {
+		return true
+	}
+	return false
+}
 
 // PublicSuffix reports that name (a host name, lower case) is itself a
 // public suffix: a rule of the list, or one label under a wildcard rule that

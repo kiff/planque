@@ -362,7 +362,8 @@ func chromeURLRead(g *Grant, u string, latest *chromeRead) (string, string) {
 		// A host is compared in lower case, as a browser reads it.
 		host := strings.ToLower(start.Host)
 		for _, site := range g.Request.Browser.Sites {
-			if host == site || host == "www."+site {
+			// An exact site's home page is its host's alone, never www. under it.
+			if host == browser.SiteHost(site) || browser.SiteCovers(site, host) && host == "www."+site {
 				return "", ""
 			}
 		}

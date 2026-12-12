@@ -53,8 +53,8 @@ func sitesChangeRefusal(g *Grant) string {
 func checkedSites(in []string) ([]string, string) {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if err := browser.CheckSite(s); err != nil {
+		s = browser.GrantSite(strings.ToLower(strings.TrimSpace(s)))
+		if err := browser.CheckGrantSite(s); err != nil {
 			return nil, "sites: " + err.Error()
 		}
 		if !slices.Contains(out, s) {

@@ -342,7 +342,7 @@ func (p *Proxy) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 func (p *Proxy) listed(host string, sites []string) bool {
 	if p.Exact {
 		for _, s := range sites {
-			if host == s {
+			if host == browser.SiteHost(s) {
 				return true
 			}
 		}
@@ -351,13 +351,10 @@ func (p *Proxy) listed(host string, sites []string) bool {
 	return listed(host, sites)
 }
 
+// listed says one of sites reaches host: a site or a host under it, an exact
+// site ("=httpbin.org") its one host only (browser.SitesCover).
 func listed(host string, sites []string) bool {
-	for _, s := range sites {
-		if host == s || strings.HasSuffix(host, "."+s) {
-			return true
-		}
-	}
-	return false
+	return browser.SitesCover(sites, host)
 }
 
 func isLoopback(host string) bool {

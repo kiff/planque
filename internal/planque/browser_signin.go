@@ -235,7 +235,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	}
 	start := strings.TrimSpace(req.URL)
 	if start == "" && len(sites) > 0 {
-		start = "https://" + sites[0] + "/"
+		start = "https://" + browser.SiteHost(sites[0]) + "/"
 	}
 	if start != "" {
 		if code, why := browser.Allowed(start, sites); code != "" {

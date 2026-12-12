@@ -131,7 +131,7 @@ func grantSitesRefusal(g *Grant) string {
 		return "this connection names no site, and a browser reaches only the sites listed: ask for it again with its sites"
 	}
 	for _, site := range g.Request.Browser.Sites {
-		if err := browser.CheckSite(site); err != nil {
+		if err := browser.CheckGrantSite(site); err != nil {
 			return err.Error() + ": ask for this connection again with that one site"
 		}
 	}
@@ -261,8 +261,8 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 	}
 	sites := make([]string, 0, len(b.Sites))
 	for _, s := range b.Sites {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if err := browser.CheckSite(s); err != nil {
+		s = browser.GrantSite(strings.ToLower(strings.TrimSpace(s)))
+		if err := browser.CheckGrantSite(s); err != nil {
 			return nil, nil, nil, "browser.sites: " + err.Error()
 		}
 		if !slices.Contains(sites, s) {
@@ -431,13 +431,23 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 	return json.Marshal(p)
 }
 
+// siteHosts are a grant's sites as people read them: each one's host, an
+// exact site's without its mark (browser.SiteHost).
+func siteHosts(sites []string) []string {
+	out := make([]string, len(sites))
+	for i, s := range sites {
+		out[i] = browser.SiteHost(s)
+	}
+	return out
+}
+
 // browserVendorName names the connection for people: the sites it is
 // limited to, else "Websites".
 func browserVendorName(b *BrowserRequest) string {
 	if b == nil || len(b.Sites) == 0 {
 		return browserVendor
 	}
-	name := strings.Join(b.Sites, ", ")
+	name := strings.Join(siteHosts(b.Sites), ", ")
 	if len(name) > MaxLabel-3 {
 		name = name[:MaxLabel-3] + "…"
 	}
@@ -483,11 +493,11 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	var out strings.Builder
 	switch {
 	case b.Driver == DriverExtension:
-		fmt.Fprintf(&out, w.ChromeSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "), b.ChromeName)
+		fmt.Fprintf(&out, w.ChromeSitesF, tafWordsFirst(w, q), strings.Join(siteHosts(b.Sites), ", "), b.ChromeName)
 	case len(b.Sites) == 0:
 		fmt.Fprintf(&out, w.AnySiteF, tafWordsFirst(w, q))
 	default:
-		fmt.Fprintf(&out, w.TheseSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "))
+		fmt.Fprintf(&out, w.TheseSitesF, tafWordsFirst(w, q), strings.Join(siteHosts(b.Sites), ", "))
 	}
 	for _, t := range q.Tools {
 		how := w.Changes
@@ -1838,7 +1848,7 @@ func refusedSite(g *Grant, raw string) *RefusedSite {
 	host, listed := strings.TrimSuffix(browser.Site(raw), "."), listedSite(g, raw)
 	for i := range g.BrowserRefused {
 		r := strings.ToLower(g.BrowserRefused[i].Site)
-		if r != "" && (host == r || strings.HasSuffix(host, "."+r) || strings.HasSuffix(r, "."+listed)) {
+		if r != "" && (browser.SiteCovers(r, host) || browser.SiteCovers(listed, r) && r != browser.SiteHost(listed)) {
 			return &g.BrowserRefused[i]
 		}
 	}
@@ -1854,7 +1864,7 @@ func listedSite(g *Grant, raw string) string {
 	if g.Request.Browser != nil {
 		for _, s := range g.Request.Browser.Sites {
 			s = strings.ToLower(s)
-			if (host == s || strings.HasSuffix(host, "."+s)) && (best == "" || len(s) < len(best)) {
+			if browser.SiteCovers(s, host) && (best == "" || len(s) < len(best)) {
 				best = s
 			}
 		}
