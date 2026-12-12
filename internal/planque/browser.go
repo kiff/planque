@@ -79,6 +79,11 @@ type BrowserRequest struct {
 	// ChromeScreenshots, when it's asked; an ask can't. The owner's words
 	// say which it is, and only a grant approved with it is ever pictured.
 	Shots bool `json:"shots,omitempty"`
+	// Acts are, for a grant in the owner's Chrome, the kinds of write each
+	// site is named for (sign_in, submit, upload) once the owner approves it
+	// with the full scope (chrome_full.go): a site left out is named for
+	// every kind. A listed grant ignores them.
+	Acts map[string][]string `json:"acts,omitempty"`
 }
 
 // maxSites bounds a grant's site list.
@@ -127,6 +132,16 @@ const CodeSitesUnsafe = "sites_unsafe"
 // the checks an ask makes (browserAsk), made again at each use, so a grant
 // asked before them is held to them too.
 func grantSitesRefusal(g *Grant) string {
+	// A full-scope grant's sites are the Card's named sites for writes, not
+	// a fence: one that only reads names none (chrome_full.go).
+	if fullScoped(g) {
+		for _, site := range g.Request.Browser.Sites {
+			if err := browser.CheckSite(site); err != nil {
+				return err.Error() + ": ask for this connection again with that one site"
+			}
+		}
+		return ""
+	}
 	if g.Request.Browser == nil || len(g.Request.Browser.Sites) == 0 {
 		return "this connection names no site, and a browser reaches only the sites listed: ask for it again with its sites"
 	}
@@ -255,7 +270,7 @@ func browserMCPTools() []mcpTool {
 // browserAsk checks a browser grant's ask and gives its request, tools and
 // profile. pay is whether the hosted browser pays (Server.BrowserPay): off,
 // browse_pay is neither offered nor taken there.
-func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bool) (*BrowserRequest, []ToolRequest, json.RawMessage, string) {
+func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, full bool) (*BrowserRequest, []ToolRequest, json.RawMessage, string) {
 	if b == nil {
 		b = &BrowserRequest{}
 	}
@@ -274,11 +289,23 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 	}
 	// Every browser grant names its sites: an all-sites browser is the whole
 	// public web for a page's instructions to lead the taf to, and for what it
-	// read to leave by.
-	if len(sites) == 0 {
+	// read to leave by. While the full scope is offered (chrome_full.go), a
+	// grant in the owner's Chrome names the sites its writes happen on, and
+	// one that only reads names none: the owner approves it with the full
+	// scope, or it isn't approved.
+	fullAsk := full && b.Driver == DriverExtension
+	if len(sites) == 0 && !fullAsk {
 		return nil, nil, nil, "browser.sites is required: a browser reaches only the sites listed"
 	}
 	b.Sites = sites
+	if len(b.Acts) > 0 && b.Driver != DriverExtension {
+		return nil, nil, nil, "browser.acts goes only with the owner's Chrome (browser.driver \"extension\")"
+	}
+	acts, msg := checkedActs(b.Acts, sites)
+	if msg != "" {
+		return nil, nil, nil, msg
+	}
+	b.Acts = acts
 	b.Currency = strings.TrimSpace(b.Currency)
 	if b.Currency != "" && !currencyCode.MatchString(b.Currency) {
 		return nil, nil, nil, "browser.currency is an ISO 4217 code, such as EUR"
@@ -302,8 +329,9 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay bo
 			return nil, nil, nil, "browser.chrome is the paired Chrome the grant uses (chr_…)"
 		}
 		// The owner's Chrome is signed in everywhere: a grant names its sites,
-		// and an all-sites grant isn't offered (tafs docs/chrome.md).
-		if len(sites) == 0 {
+		// and an all-sites grant isn't offered (tafs docs/chrome.md), but with
+		// the full scope, which only the owner's approval signs.
+		if len(sites) == 0 && !fullAsk {
 			return nil, nil, nil, "browser.sites is required with the owner's Chrome: it reaches only the sites listed"
 		}
 	default:
@@ -987,6 +1015,10 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if tool.Tool == browsePay && !chromeGrant(g) && !s.paysAt(a.URL) {
 		return OpNotSent, browserRefusal(CodePayOff, "the hosted browser pays only at the test shops listed for it, and this isn't one: nothing was paid", false)
 	}
+	// A full-scope grant runs only while the switch offers it.
+	if fullScoped(g) && !s.ChromeFull {
+		return OpNotSent, browserRefusal(CodeChromeFullOff, "the owner's Chrome without a site list is off for now: nothing was opened", false)
+	}
 	// The sites an ask is held to now, at each use too.
 	if why := grantSitesRefusal(g); why != "" {
 		return OpNotSent, browserRefusal(CodeSitesUnsafe, why, false)
@@ -1006,7 +1038,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if g.Request.Browser != nil {
 		sites = g.Request.Browser.Sites
 	}
-	if code, why := browser.Allowed(a.URL, sites); code != "" {
+	if code, why := grantAllowed(g, a.URL); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
 	// The owner's sign-in view, or a step handed to them, holds the
@@ -1139,7 +1171,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	}
 	// The page the browser landed on, not the URL asked for: a redirect
 	// off the sites is refused, and the page it reached is not read.
-	if code, why := browser.Allowed(page.URL, sites); code != "" {
+	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	if page.Refused != "" && !chromeGrant(g) {
@@ -1433,10 +1465,6 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
-	sites := []string(nil)
-	if g.Request.Browser != nil {
-		sites = g.Request.Browser.Sites
-	}
 	// No step runs on a worker that wouldn't hold its sends.
 	if len(a.Steps) > 0 {
 		if r := s.unfenced(ctx, sess); r != nil {
@@ -1480,6 +1508,13 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
 		}
+		// On a full-scope grant, a write-class step runs only on a site the
+		// Card names for that kind of write: anywhere else it's held for the
+		// owner's one tap on the phone (chrome_full.go).
+		holdHost, holdAct := "", ""
+		if code == "" {
+			code, why, holdHost, holdAct = fullStepRefusal(g, page, st)
+		}
 		if code != "" {
 			state := OpNotSent
 			if ran > 0 {
@@ -1487,6 +1522,10 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			}
 			res := browserRefusal(code, fmt.Sprintf("step %d: %s", i+1, why), ran > 0)
 			res["structuredContent"].(map[string]any)["steps_run"] = ran
+			if holdHost != "" {
+				sc := res["structuredContent"].(map[string]any)
+				sc["host"], sc["act"], sc["grant"] = holdHost, holdAct, g.ID
+			}
 			if ran > 0 {
 				res["structuredContent"].(map[string]any)["evidence"] = s.keepEvidence(ctx, g, p.Op, sess, before, page)
 			}
@@ -1591,7 +1630,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		page = next
 		// The owner's watch: the page this step ended on, covered (watch.go).
 		s.noteWatch(ctx, g, p.Run, sess, page, watchStep(ran, len(a.Steps), page))
-		if code, why := browser.Allowed(page.URL, sites); code != "" {
+		if code, why := grantAllowed(g, page.URL); code != "" {
 			// A step took the browser off the grant's sites: it stops
 			// there, and the page reached is not read.
 			res := browserRefusal(code, fmt.Sprintf("after step %d, %s", i+1, why), true)
@@ -1730,7 +1769,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
 	}
-	if code, why := browser.Allowed(page.URL, sites); code != "" {
+	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
 	}
 	if page.Refused != "" {

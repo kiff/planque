@@ -547,6 +547,69 @@ refused (`signing_in`), a checkout's place-order included; after it, the
 taf's net is as before (`payment_step`). A taf's hand-over is unchanged: it
 ends on a page that takes a payment.
 
+### The owner's Chrome with the full scope
+
+Off by default (`PLANQUE_CHROME_FULL=on` offers it, to the accounts the
+owner's Chrome is offered to). With it off, a full-scope grant's calls are
+refused (`chrome_full_off`) and nothing runs.
+
+Only the owner's signed approval sets the scope (`chrome_scope: "full"`).
+The phone signs it under `tafs-chrome/sites/v2`, over `{chrome_id, grant,
+scope, sites: [{site, acts}]}`, and the extension checks that signature
+with the phone key it pinned. planque relays the signature and can't
+widen it.
+
+**Which pages open:**
+- **Any public site** opens and is read, read as a grant's site list is
+  (https, a name, never an address or a local name).
+- **Never, named or not:** our own sites and the connection service's, and
+  sign-in or console pages (`any-site.json`).
+- **Only where the Card names them:** a person's mail, files and messages,
+  sensitive sites, and health and government sites
+  (`internal/browser/named-only.json`). That file is the owner's rule of
+  12 Dec: these open only where this Card names them. Its labels err
+  towards naming: a site they catch opens once named.
+
+**What a step may send.** A step that sends something runs only on a site
+the Card names for that kind of write. The kind is told from the page's
+markup, as the extension's guard tells it, never from its words:
+- **sign in:** a password field, a sealed fill, or a submit on a page with
+  one;
+- **upload:** a file field;
+- **submit:** a click on a control, Enter, or a fill into a personal field.
+  Enter is pressed, or a line break typed key by key into a field that
+  isn't a textarea, where the page takes it as Enter. In a textarea, a line
+  break is text.
+
+A site named with `acts: []` is named to read only. A site named with no
+`acts` is named for every kind. Anywhere else, the step is held as
+`site_not_named`, with its host and kind. The owner adds the site with one
+tap, which is a site change they sign on the phone. A link the model made
+goes freely only to a named site.
+
+**The purchase hold.** Under the Card's limits, a click or Enter (pressed,
+or a line break typed into a one-line field) is held as money whenever its
+page can pay, even on a named site
+(`browser.HoldsMoney`). A page can pay, by its structure, when it:
+- is a payment page;
+- takes a payment: a checkout read, a payment provider's frame, a control
+  that places an order, or a filled card field;
+- shows a saved card, read by its masking marks and last four digits
+  (`•••• 4242`);
+- or shows an amount with its currency's mark: a symbol, an ISO code, or a
+  unit after the figure.
+
+A link is held too:
+- on a page that can pay, every link, since any of them may be the page's
+  own pay;
+- on a page that only shows a price, a link that stays on the page (only
+  its fragment differs, or it isn't an http(s) address).
+
+A link to another page goes, and that page is read before anything on it
+runs. No word for "pay", "price" or "total" is needed, so a page in any
+language reads the same. Only `browse_pay`, or the owner's own hand-over,
+pays.
+
 ### Evidence pictures
 
 With `PLANQUE_EVIDENCE=on`, a hosted browser's write keeps a picture of the
@@ -658,6 +721,24 @@ The token in the URL is the only credential, as a sign-in link's is: it
 is random, hashed at rest, bound to one grant's one open view, and spent
 by Done or the lapse.
 
+
+**Paying in the owner's own view.** The owner's sign-in view may reach a
+page that takes a payment, and the owner may tap through the shop's
+checkout with what the shop already holds. Two things hold there, whatever
+the owner does:
+- **A card is never typed through planque.** Typed text is refused on a
+  page that can pay, read by its structure as the purchase hold reads it (so
+  a security code or an expiry never reaches a page that shows a saved
+  card), and on any page when it holds a card number,
+  whether typed whole or in pieces across fields (digits, groups and Luhn).
+  A URL holding a card number, as written or decoded, is never sent. Taps,
+  Enter, Backspace and scroll still go.
+- **The shop's session never outlives the order.** The first page that
+  takes a payment deletes the grant's sealed sign-ins, and Done seals
+  nothing from that view. A view that lapses or is replaced keeps nothing.
+  A sign-in that can't be deleted never starts a session.
+
+A taf's hand-over is unchanged: it ends on such a page.
 
 ### Sign-in health checks in the hosted browser
 

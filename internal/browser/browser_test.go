@@ -43,6 +43,8 @@ func TestRefuseKeepsMoneyAndSecretsOutOfSteps(t *testing.T) {
 		{"a field that isn't there", Step{Fill: "f9", Value: "x"}, CodeRefUnknown},
 		{"a control that isn't there", Step{Click: "c9"}, CodeRefUnknown},
 		{"typing an email", Step{Fill: "f1", Value: "b@example.com"}, ""},
+		{"a line break typed into the email", Step{Fill: "f1", Value: "b@example.com\n", Keys: true}, CodePaymentStep},
+		{"a line break set whole into the email", Step{Fill: "f1", Value: "b@example.com\n"}, ""},
 		{"a plain click on a payment page", Step{Click: "c3"}, CodePaymentStep},
 		{"a plain link on a payment page", Step{Click: "l1"}, CodePaymentStep},
 	} {
@@ -58,6 +60,15 @@ func TestRefuseKeepsMoneyAndSecretsOutOfSteps(t *testing.T) {
 	form := Page{Fields: []Field{{Ref: "f1", Label: "Name", Kind: "text"}}, Controls: []Control{{Ref: "c1", Label: "Search", Submits: true}}}
 	if code, why := Refuse(form, Step{Click: "c1"}); code != "" {
 		t.Errorf("a search submit: %s %s", code, why)
+	}
+	// A line break typed key by key into a one-line field is Enter: it runs
+	// off a payment page; in a textarea it's text, even on a checkout.
+	if code, why := Refuse(form, Step{Fill: "f1", Value: "Ana\n", Keys: true}); code != "" {
+		t.Errorf("a typed line break off a payment page: %s %s", code, why)
+	}
+	notes := Page{Checkout: &Checkout{Total: "2.50", Currency: "EUR"}, Fields: []Field{{Ref: "f1", Label: "Delivery notes", Kind: "textarea"}}}
+	if code, why := Refuse(notes, Step{Fill: "f1", Value: "Leave it\nat the door", Keys: true}); code != "" {
+		t.Errorf("a line break in a checkout's textarea: %s %s", code, why)
 	}
 	// A control whose words pay is refused even off a payment page.
 	buy := Page{Controls: []Control{{Ref: "c1", Label: "Buy now"}}}
