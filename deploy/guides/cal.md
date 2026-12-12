@@ -28,8 +28,10 @@ API reference shows.
 | `CAL_LIST_EVENT_TYPES` | Lists the owner's kinds of meeting (a 30-minute call, say) | read | event type ids, slugs |
 | `CAL_RETRIEVE_EVENT_TYPE_BY_ID` | Reads one event type's length, questions and rules | read | the event type id |
 | `CAL_GET_AVAILABLE_SLOTS_INFO` | Lists free times for an event type between two dates | read | start times, by date |
-| `CAL_FETCH_ALL_BOOKINGS` | Lists bookings, filtered by status or dates | read | booking ids and uids |
-| `CAL_RETRIEVE_BOOKING_DETAILS_BY_UID` | Reads one booking with its attendees | read | the booking uid, start, end, status |
+| `CAL_FETCH_ALL_BOOKINGS` | Lists bookings, filtered by status or dates, with each booking's uid, which cancels or moves it with no sign-in: it asks first | write | booking ids and uids |
+| `CAL_RETRIEVE_BOOKING_DETAILS_BY_UID` | Reads one booking with its attendees and its uid, which cancels or moves it with no sign-in: it asks first | write | the booking uid, start, end, status |
+| `CAL_GET_TEAM_BOOKINGS` | Lists a team's bookings, with each uid: it asks first | write | booking ids and uids |
+| `CAL_GET_BOOKING_REFERENCE_BY_ID` / `CAL_LIST_BOOKING_REFERENCES` | Reads stored booking references, which can hold a meeting's join link and password: it asks first | write | the reference |
 | `CAL_RETRIEVE_SCHEDULES_LIST` | Reads the owner's working hours | read | schedule ids |
 | `CAL_POST_NEW_BOOKING_REQUEST` | Books a time for an attendee | write, with attendees | the booking id and uid |
 | `CAL_RESCHEDULE_BOOKING_BY_UID` | Moves a booking to another time | write, with attendees | the booking uid |
@@ -44,8 +46,9 @@ Never search for a booking the taf made: use the uid it kept.
 just returned, in the attendee's time zone, so the booking matches what Cal
 offers.
 
-**Start with reads.** "Tell me what's booked tomorrow" needs only read
-tools. Booking, moving, cancelling or declining touches someone else's day:
+**Start with reads.** A booking's uid is its cancel and reschedule link
+(`/booking/{uid}?cancel=true`), so listing or reading bookings asks first,
+like a write. Booking, moving, cancelling or declining touches someone else's day:
 offer those tools only when the owner asked, and say each one waits for
 their yes. A cancelled recurring booking can take every later one with it.
 
