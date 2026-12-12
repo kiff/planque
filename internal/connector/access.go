@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -105,12 +106,15 @@ const maxFacets = 32
 // A link with nothing beside it (an issue's html_url) and the provider's own
 // bookmark (a page or sync token) are no access.
 func AccessByResponse(output json.RawMessage) bool {
-	if len(output) == 0 {
+	// No schema (none, or null) says nothing, so it's no access. A schema
+	// that isn't an object (malformed, an array, a bare true) can't be read,
+	// and what wasn't read can't be said to let no one in: it's held.
+	if t := bytes.TrimSpace(output); len(t) == 0 || bytes.Equal(t, []byte("null")) {
 		return false
 	}
 	var root map[string]any
 	if json.Unmarshal(output, &root) != nil {
-		return false
+		return true
 	}
 	defs := map[string]map[string]any{}
 	for _, key := range []string{"$defs", "definitions"} {
