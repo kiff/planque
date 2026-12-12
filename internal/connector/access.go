@@ -30,7 +30,8 @@ var credentialProps = map[string]bool{
 	"apikey": true, "apitoken": true, "clientsecret": true, "secret": true, "privatekey": true, "password": true,
 }
 
-// expiryProps are response properties that say how long something lasts.
+// expiryProps are the ends of response properties that say how long
+// something lasts (isExpiry).
 var expiryProps = map[string]bool{
 	"expires": true, "expiresat": true, "expiresin": true, "expiration": true, "expirationtime": true,
 	"expirationdate": true, "expiry": true, "expiresafter": true, "validuntil": true, "ttl": true,
@@ -118,20 +119,38 @@ func AccessByResponse(output json.RawMessage) bool {
 			}
 		}
 	}
-	visits := 0
+	// A schema too big to walk whole is held as access: what wasn't read
+	// can't be said to let no one in.
+	visits, exhausted, seen := 0, false, map[string]bool{}
 	var walk func(n map[string]any) bool
 	walk = func(n map[string]any) bool {
-		if n == nil || visits >= maxAccessVisits {
+		if n == nil {
+			return false
+		}
+		if visits >= maxAccessVisits {
+			exhausted = true
 			return false
 		}
 		visits++
 		if ref, ok := n["$ref"].(string); ok {
+			// Each definition is walked once: met again (a cycle, or a
+			// second use), it has nothing new to say.
+			if seen[ref] {
+				return false
+			}
+			seen[ref] = true
 			return walk(defs[ref])
 		}
 		props, _ := n["properties"].(map[string]any)
 		link, token, lasts := false, false, false
-		for prop, p := range props {
-			pm, _ := p.(map[string]any)
+		// In the properties' sorted order, so a schema reads the same each time.
+		names := make([]string, 0, len(props))
+		for prop := range props {
+			names = append(names, prop)
+		}
+		slices.Sort(names)
+		for _, prop := range names {
+			pm, _ := props[prop].(map[string]any)
 			k := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(prop))
 			if credentialProps[k] || markedCredential(pm) {
 				return true
@@ -140,7 +159,7 @@ func AccessByResponse(output json.RawMessage) bool {
 				link = link || isLink(k, pm)
 				token = token || strings.HasSuffix(k, "token") && !bookmark(k)
 			}
-			lasts = lasts || expiryProps[k] || scopeProps[k]
+			lasts = lasts || isExpiry(k) || scopeProps[k]
 			if walk(pm) {
 				return true
 			}
@@ -163,7 +182,19 @@ func AccessByResponse(output json.RawMessage) bool {
 		}
 		return false
 	}
-	return walk(root)
+	return walk(root) || exhausted
+}
+
+// isExpiry: a property that says how long something lasts, by its name's
+// end, so a prefix keeps it one: download_expires_at, url_expiry,
+// link_expires_in.
+func isExpiry(k string) bool {
+	for e := range expiryProps {
+		if strings.HasSuffix(k, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // markedCredential: the schema says the value is a secret (format password,

@@ -4,13 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
-// accessContractHash pins testdata/access-responses.json. KIFF's gateway
-// keeps the same file under the same hash, so the two read one contract.
-const accessContractHash = "33dfeaaf636dcca4cc896fb832aead5ebc44b610f168eb66e7a7d10f98298ff3"
+// responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
+// the same file under the same hash, so the two read one contract.
+const responsesSHA256 = "1ce67f3946239a93cd7d1a95280433ad4444d2b4e6849e50b53ac68e6d426f00"
 
 type accessCase struct {
 	Case     string          `json:"case"`
@@ -25,7 +27,7 @@ func accessContract(t *testing.T) []accessCase {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != accessContractHash {
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != responsesSHA256 {
 		t.Fatalf("access-responses.json isn't the pinned contract: change it in both repositories, and both hashes")
 	}
 	var f struct {
@@ -131,5 +133,38 @@ func TestAnAccessWalkIsBounded(t *testing.T) {
 	cyc := json.RawMessage(`{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}}}}}`)
 	if AccessByResponse(cyc) {
 		t.Error("a cycle with no access in it hands out access")
+	}
+}
+
+// A schema too big to walk whole is held as access, and the walk reads the
+// same each time: 600 plain objects, then a link beside its expiry, is access
+// on every run; so is 600 plain objects with nothing after them, since what
+// wasn't read can't be said to let no one in. Under the limit, plain objects
+// are no access.
+func TestASchemaPastTheWalksLimitIsHeld(t *testing.T) {
+	schema := func(n int, tail string) json.RawMessage {
+		var props []string
+		for i := range n {
+			props = append(props, fmt.Sprintf(`"p%03d":{"type":"object","properties":{"name":{"type":"string"}}}`, i))
+		}
+		if tail != "" {
+			props = append(props, tail)
+		}
+		return json.RawMessage(`{"type":"object","properties":{` + strings.Join(props, ",") + `}}`)
+	}
+	link := `"zz":{"type":"object","properties":{"download_url":{"type":"string"},"expires_at":{"type":"string"}}}`
+	for run := range 20 {
+		if !AccessByResponse(schema(600, link)) {
+			t.Fatalf("run %d: a link beside its expiry past the walk's limit reads as no access", run)
+		}
+		if !AccessByResponse(schema(600, "")) {
+			t.Fatalf("run %d: a schema past the walk's limit reads as no access", run)
+		}
+	}
+	if AccessByResponse(schema(100, "")) {
+		t.Fatal("100 plain objects read as access")
+	}
+	if !AccessByResponse(schema(100, link)) {
+		t.Fatal("a link beside its expiry under the limit reads as no access")
 	}
 }
