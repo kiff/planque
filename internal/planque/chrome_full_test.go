@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -576,4 +577,32 @@ func TestAFullGrantRunsOnlyOnABuildMarkedFull(t *testing.T) {
 	refused("the listed hash at another version")
 	running(&ChromeRunning{Version: b.Version, ManifestHash: strings.Repeat("b", 64)})
 	refused("a build the list doesn't have")
+}
+
+// The shipped builds list marks `full` only on a build that checks the full
+// scope's own signed label: 0.2.42 is the first, and 0.2.41 and older check
+// only the site list. A full mark on an older line would send that build
+// steps it refuses. The 0.2.42 line is the package's build name for kiff/tafs
+// c7d0d95 (chrome/store/package.py).
+// Plant: 0.2.41's line marked full; 0.2.42's mark dropped.
+func TestTheShippedBuildsListMarksFullOnlyFrom0242(t *testing.T) {
+	f, err := os.Open("../../deploy/chrome-builds.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	shipped, err := ChromeBuildsFrom(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first = "0.2.42"
+	for hash, b := range shipped {
+		if b.Full && !versionAtLeast(b.Version, first) {
+			t.Fatalf("%s (%s) is marked full, before %s", hash, b.Version, first)
+		}
+	}
+	b, ok := shipped["fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b"]
+	if !ok || b.Version != first || !b.Full || !b.Screenshots || !b.Look {
+		t.Fatalf("0.2.42's line: %+v %v", b, ok)
+	}
 }
