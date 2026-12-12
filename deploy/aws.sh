@@ -792,7 +792,7 @@ if os.environ.get("PLANQUE_HANDS_URL") == "off":
     v.pop("PLANQUE_HAND_KEY", None); v.pop("PLANQUE_HANDS_URL", None)
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
     v.pop("PLANQUE_CHROME_STEP_KEY", None); v.pop("PLANQUE_CHROME_WS_ENDPOINT", None)
-for k in ("PLANQUE_DIGEST","PLANQUE_WINDOW_REQUIRED","PLANQUE_COMPUTER_WINDOW_REQUIRED","PLANQUE_LIVE_GSI","PLANQUE_LIVE_LIST"):
+for k in ("PLANQUE_DIGEST","PLANQUE_WINDOW_REQUIRED","PLANQUE_COMPUTER_WINDOW_REQUIRED","PLANQUE_LIVE_GSI","PLANQUE_LIVE_LIST","PLANQUE_PICTURE_HOSTS"):
     if os.environ.get(k) or now.get(k): v[k]=os.environ.get(k) or now[k]
 print(json.dumps({"Variables": v}))' "$1" "$TABLE" "$ALIAS"
   fi

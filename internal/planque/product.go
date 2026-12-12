@@ -3,9 +3,16 @@ package planque
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -78,7 +85,74 @@ func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, s
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
 		return OpDone, browserRefusal(CodeRecordUnavailable, "the product was read but couldn't be kept for a pick", true)
 	}
+	if s.PictureHosts {
+		s.registerPictureHosts(ctx, g, page, pr.Image)
+	}
 	return OpDone, browserAnswer(productAnswer(rec))
+}
+
+// maxPictureHosts is how many image hosts one registration names, as KIFF
+// takes them.
+const maxPictureHosts = 10
+
+// pictureHosts is what KIFF is told of a product page: its host and the
+// hosts it loaded an image from (the worker's own record, never the page's
+// markup), the product image's host first when it loaded, at most
+// maxPictureHosts. ok is false when there is nothing to tell: the page's
+// host isn't a name or is a blocked site (browser.AnySiteRefused), or no
+// image loaded from a host that isn't one.
+func pictureHosts(pageURL string, loaded []string, image string) (kiff.PictureHosts, bool) {
+	u, err := url.Parse(pageURL)
+	if err != nil || u.Scheme != "https" {
+		return kiff.PictureHosts{}, false
+	}
+	page := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if page == "" || net.ParseIP(page) != nil || browser.AnySiteRefused(page) != "" {
+		return kiff.PictureHosts{}, false
+	}
+	// A blocked site's host (any-site.json and the sensitive sites, as the
+	// browser and the owner's Chrome refuse them) is never one KIFF fetches
+	// from, even as another page's image host.
+	shown := slices.DeleteFunc(slices.Clone(loaded), func(h string) bool { return browser.AnySiteRefused(h) != "" })
+	hosts := make([]string, 0, maxPictureHosts)
+	if iu, err := url.Parse(image); err == nil {
+		if h := strings.TrimSuffix(strings.ToLower(iu.Hostname()), "."); slices.Contains(shown, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	for _, h := range shown {
+		if len(hosts) == maxPictureHosts {
+			break
+		}
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	if len(hosts) == 0 {
+		return kiff.PictureHosts{}, false
+	}
+	return kiff.PictureHosts{PageHost: page, ImageHosts: hosts}, true
+}
+
+// registerPictureHosts tells KIFF the product page's image hosts under the
+// account's connector key, before the answer goes back, so the taf's
+// picture can be fetched. Best effort: a failure is logged with KIFF's
+// code, never an address, and the read answers all the same (KIFF then
+// shows no picture).
+func (s *Server) registerPictureHosts(ctx context.Context, g *Grant, page browser.Page, image string) {
+	h, ok := pictureHosts(page.URL, page.ImageHosts, image)
+	if !ok || s.KIFF == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tellWait)
+	defer cancel()
+	key, err := s.connectorKey(ctx, g.Tenant)
+	if err == nil {
+		err = s.KIFF.RegisterPictureHosts(ctx, key, h)
+	}
+	if err != nil {
+		s.log().WarnContext(ctx, "picture hosts not told to KIFF", slog.String("grant", g.ID), slog.Int("hosts", len(h.ImageHosts)), logerr.Err(err))
+	}
 }
 
 // productAnswer is a kept read as the taf reads it: its id, the page, and
