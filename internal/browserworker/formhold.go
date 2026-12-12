@@ -36,6 +36,15 @@ import (
 //     sends nothing, so every page load, in the tab or a frame, is failed,
 //     and it passes only when none was made.
 //
+// A get mark that names its fields (browser.FormMark Fields) holds the
+// request to them too, read from the request itself, not the form: each
+// name in its query must be one the mark names, sent no more often than
+// its count. A page's formdata listener adding a name or another copy of
+// one, as its submit handler rewriting the form's action or method, fails
+// the request before it leaves. The read's exact bytes (formfields.go)
+// hold it as well; the mark's check stands on its own, so what KIFF signed
+// is what the request is held to.
+//
 // A post mark's request still meets the send fence after the hold: with no
 // reviewed row it's held there (held_send), as any form post is.
 type formHold struct {
@@ -90,8 +99,9 @@ func sends(p requestPaused, u *url.URL) (string, bool) {
 }
 
 // arm holds the act to mark. It answers false, holding nothing, for a mark
-// that isn't one: a method other than get, post or dialog, or an action
-// that isn't an https address with a host.
+// that isn't one: a method other than get, post or dialog, an action that
+// isn't an https address with a host, or fields that aren't a mark's
+// (browser.FormFields).
 func (h *formHold) arm(mark browser.FormMark) bool {
 	u, err := url.Parse(mark.Action)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
@@ -100,6 +110,9 @@ func (h *formHold) arm(mark browser.FormMark) bool {
 	switch mark.Method {
 	case "get", "post", "dialog":
 	default:
+		return false
+	}
+	if !browser.FormFields(mark) {
 		return false
 	}
 	h.mu.Lock()
@@ -149,6 +162,12 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	if !st.seen {
 		st.seen = true
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
+			if st.mark.Fields != nil && !withinFields(u.RawQuery, st.mark.Fields) {
+				// A name the mark doesn't name, or one sent more often than
+				// its count, never leaves.
+				st.off = true
+				return true
+			}
 			if got, ok := sends(p, u); st.bodySet && (!ok || got != st.body) {
 				// What the page's script added, dropped or rewrote since the
 				// read never leaves.
@@ -194,4 +213,20 @@ func formPath(u *url.URL) string {
 		return p
 	}
 	return "/"
+}
+
+// withinFields says a get request's query sends only names fields names,
+// each no more often than its count. A query that doesn't parse as a form's
+// (a semicolon, a bad escape) isn't one.
+func withinFields(query string, fields map[string]int) bool {
+	got, err := url.ParseQuery(query)
+	if err != nil {
+		return false
+	}
+	for name, values := range got {
+		if n, ok := fields[name]; !ok || len(values) > n {
+			return false
+		}
+	}
+	return true
 }
