@@ -230,3 +230,26 @@ func TestAnAnalyticsMeasurementSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Supabase's Management API answers a project's PostgREST settings with its
+// jwt_secret (PostgrestConfigWithJWTSecretResponse). Supabase says that one
+// shared secret signs "the anon and service_role keys, all user access
+// tokens": whoever holds it makes a token for any role. The read is marked
+// read-only and named as a read: on an account without KIFF's mark it is
+// never sent as a read.
+func TestASupabaseJWTSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Supabase's Management API answers.
+	config := json.RawMessage(`{"type":"object","properties":{"db_schema":{"type":"string"},"max_rows":{"type":"integer"},"db_extra_search_path":{"type":"string"},"db_pool":{"type":"integer","nullable":true},"jwt_secret":{"type":"string"}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	const slug = "SUPABASE_GET_PROJECT_POSTGREST_CONFIG"
+	for _, o := range []json.RawMessage{nil, config} {
+		tool := connector.Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+		}
+	}
+}
