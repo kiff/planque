@@ -641,6 +641,7 @@ type Evidence interface {
 // The codes a browser call is refused with, beyond the relay's own.
 const (
 	CodeSiteNotListed    = "site_not_listed"     // the URL's site isn't one the grant lists
+	CodeSiteBlocked      = "site_blocked"        // the owner's full scope never opens the site: ours, or a sign-in page
 	CodeAddressPrivate   = "address_private"     // a literal or local address, never a site
 	CodeBadURL           = "bad_url"             // not an https URL planque can open
 	CodePaymentStep      = "payment_step"        // a step that would pay or place an order: only browse_pay may
