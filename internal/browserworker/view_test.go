@@ -81,6 +81,13 @@ func newViewRig(t *testing.T) *viewRig {
 // answer.
 func (r *viewRig) act(t *testing.T, html, target, choose string) map[string]any {
 	t.Helper()
+	sel, _ := json.Marshal(target)
+	return r.actAt(t, html, `document.querySelector(`+string(sel)+`)`, choose)
+}
+
+// actAt is act on the element a page expression finds (one in a shadow root).
+func (r *viewRig) actAt(t *testing.T, html, target, choose string) map[string]any {
+	t.Helper()
 	ctx := context.Background()
 	r.page.Store(html)
 	if _, err := r.sess.Open(ctx, "https://shop.example/tv"); err != nil {
@@ -98,8 +105,7 @@ func (r *viewRig) act(t *testing.T, html, target, choose string) map[string]any 
 		t.Fatalf("the read: %v %s", err, raw)
 	}
 	id, _ := r.sess.treeContext(ctx)
-	sel, _ := json.Marshal(target)
-	refRaw, err := r.sess.treeEval(ctx, id, `globalThis.__planqueTree.refOf(document.querySelector(`+string(sel)+`))`)
+	refRaw, err := r.sess.treeEval(ctx, id, `globalThis.__planqueTree.refOf(`+target+`)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,5 +384,26 @@ func TestAViewActOffAnHTTPSPageRunsNothing(t *testing.T) {
 	_ = json.Unmarshal(out, &m)
 	if m["error"] != browser.CodeNotAView {
 		t.Fatalf("a view act on %q answered %v, want %s", at, m, browser.CodeNotAView)
+	}
+}
+
+// A disclosure inside an open shadow root (a help page's question built as a
+// web component) names what it opens by an id in its own root, which the
+// document can't see. Looked up in the element's own root, it opens in place.
+func TestADisclosureInsideAShadowRootOpensInPlace(t *testing.T) {
+	r := newViewRig(t)
+	html := `<help-faq></help-faq><script>
+const host = document.querySelector("help-faq");
+const root = host.attachShadow({mode: "open"});
+root.innerHTML = '<button id="q" type="button" aria-expanded="false" aria-controls="a">When does it ship?</button><div id="a" hidden>Two working days.</div>';
+root.querySelector("#q").addEventListener("click", (e) => { e.target.setAttribute("aria-expanded", "true"); root.querySelector("#a").hidden = false; });
+</script>`
+	if out := r.actAt(t, html, `document.querySelector("help-faq").shadowRoot.querySelector("#q")`, ""); out["error"] != nil {
+		t.Fatalf("the shadow disclosure: %v", out)
+	}
+	id, _ := r.sess.treeContext(context.Background())
+	open, _ := r.sess.treeEval(context.Background(), id, `document.querySelector("help-faq").shadowRoot.querySelector("#a").hidden`)
+	if string(open) != "false" {
+		t.Fatalf("the answer is still hidden: %s", open)
 	}
 }
