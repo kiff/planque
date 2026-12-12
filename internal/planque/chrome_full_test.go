@@ -137,12 +137,14 @@ func TestAFullGrantsStepsCarryThePhonesV2Signature(t *testing.T) {
 }
 
 // With the full scope a taf opens any public site, as a person would, but
-// our own, and a sign-in, console, mail, health, government or sensitive
-// site only where the Card names it. Nothing goes to the Chrome for a
+// our own and a sign-in or console page, never, and a mail, health,
+// government or sensitive site only where the Card names it. Nothing goes to the Chrome for a
 // refused one. Turned off, every full grant stops at its next call.
 func TestAFullGrantOpensAnyPublicSiteButOursAndTheNamedOnly(t *testing.T) {
 	c := newChromeRig(t)
-	g := c.fullGrant(t, []string{"shop.example", "impots.gouv.fr"}, nil)
+	// accounts.google.com is named too: a sign-in page stays closed even
+	// where the Card names it, since a taf never signs in for the person.
+	g := c.fullGrant(t, []string{"shop.example", "impots.gouv.fr", "accounts.google.com"}, nil)
 	c.answer = func(step map[string]any) (bool, map[string]any, string) {
 		u, _ := step["url"].(string)
 		return true, shopPage("rd_"+step["id"].(string), map[string]any{"url": u}), ""
@@ -160,7 +162,11 @@ func TestAFullGrantOpensAnyPublicSiteButOursAndTheNamedOnly(t *testing.T) {
 		"https://kiff.dev/":               browser.CodeSiteNotListed,
 		"https://app.kiff.dev/":           browser.CodeSiteNotListed,
 		"https://mail.google.com/":        browser.CodeSiteNotNamed,
-		"https://accounts.google.com/":    browser.CodeSiteNotNamed,
+		"https://accounts.google.com/":    browser.CodeSiteNotListed,
+		"https://cloud.tafs.kiff.dev/":    browser.CodeSiteNotListed,
+		"https://planque.kiff.dev/":       browser.CodeSiteNotListed,
+		"https://mcp.kiff.dev/":           browser.CodeSiteNotListed,
+		"https://api.kiff.dev/":           browser.CodeSiteNotListed,
 		"https://www.paypal.com/":         browser.CodeSiteNotNamed,
 		"https://online-banking.example/": browser.CodeSiteNotNamed,
 		"https://service.gov.uk/":         browser.CodeSiteNotNamed,

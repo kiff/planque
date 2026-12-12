@@ -12,9 +12,9 @@ import (
 
 // A paired Chrome with the owner's full scope (kiff/tafs docs/chrome.md,
 // "Full scope"): no site list fences it. It opens and reads any public site
-// but our own, and the sign-in, console, mail, files, messages, health,
-// government and sensitive ones, which open only where the Card names them
-// (browser.AllowedFull). A write-class act runs only on a named site, for
+// but our own and sign-in or console pages, never, and the mail, files,
+// messages, health, government and sensitive ones, which open only where the
+// Card names them (browser.AllowedFull). A write-class act runs only on a named site, for
 // the kinds of write named for it (Acts); anywhere else it's held for the
 // owner's one tap, which is a site change they sign on the phone
 // (askSites, approveSites). Only the owner's signed approval sets the
