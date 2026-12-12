@@ -154,6 +154,11 @@ var reviewedHeld = map[string][]string{
 		// and anyone holding it can pay. Its line items answer no url.
 		"STRIPE_RETRIEVE_CHECKOUT_SESSION",
 		"STRIPE_LIST_CHECKOUT_SESSIONS",
+		// A credit note answers pdf, "the link to download the PDF of the
+		// credit note", on the same hosted pages as an invoice's PDF. Holding
+		// it only adds an ask, and the gateway already asks for both reads.
+		"STRIPE_GET_CREDIT_NOTES_ID",
+		"STRIPE_LIST_CREDIT_NOTES",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement

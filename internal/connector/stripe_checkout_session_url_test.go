@@ -17,3 +17,16 @@ func TestAStripeCheckoutSessionReadIsNoRead(t *testing.T) {
 		t.Error("a session's line items answer no link, and stay a read")
 	}
 }
+
+// A credit note answers its PDF's download link, as an invoice answers
+// invoice_pdf; its lines answer no link and stay a read.
+func TestAStripeCreditNoteReadIsNoRead(t *testing.T) {
+	for _, slug := range []string{"STRIPE_GET_CREDIT_NOTES_ID", "STRIPE_LIST_CREDIT_NOTES"} {
+		if (Tool{Toolkit: "stripe", Slug: slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s is sent as a read, and its answer holds the credit note's PDF link", slug)
+		}
+	}
+	if !(Tool{Toolkit: "stripe", Slug: "STRIPE_GET_CREDIT_NOTES_CREDIT_NOTE_LINES", ReadOnly: true}).Reads() {
+		t.Error("a credit note's lines answer no link, and stay a read")
+	}
+}
