@@ -396,7 +396,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "browser.look: pictures of pages aren't offered yet")
 			return
 		}
-		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.browserPays())
+		b, tools, raw, msg := browserAsk(req.Browser, *req.Tools, s.ChromeHand, s.HostedHand, s.browserPays(), s.ChromeFull)
 		if msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
 			return
@@ -1443,8 +1443,15 @@ type grantView struct {
 	// key ("Your Chrome" 1), never taking planque's word for them.
 	ChromeSitesSig     string `json:"chrome_sites_sig,omitempty"`
 	ChromeSitesCarried string `json:"chrome_sites_carried,omitempty"`
-	Audience           string `json:"audience"`
-	Reason             string `json:"reason,omitempty"`
+	// ChromeScope is "full" for a grant approved with the full scope;
+	// ChromeScopeOffered is "full" while it's on offer for this grant
+	// (PLANQUE_CHROME_FULL), so the phone signs v2, over ChromeNamed: the
+	// named sites with their kinds of write, in the order it signs them.
+	ChromeScope        string      `json:"chrome_scope,omitempty"`
+	ChromeScopeOffered string      `json:"chrome_scope_offered,omitempty"`
+	ChromeNamed        []namedSite `json:"chrome_named,omitempty"`
+	Audience           string      `json:"audience"`
+	Reason             string      `json:"reason,omitempty"`
 	// SignedOutCause is why a signed-out connection's sign-in ended, as planque's
 	// code (refresh_refused, reused_sign_in_gone, no_refresh_token), so an app
 	// words it from the cause. Empty for a connection that isn't signed out,
@@ -1569,6 +1576,13 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	}
 	if b := g.Request.Browser; b != nil && b.Driver == DriverExtension {
 		v.ChromeSitesSig, v.ChromeSitesCarried = g.ChromeSitesSig, g.ChromeSitesCarried
+		v.ChromeScope = g.ChromeScope
+		if s.fullOffered(g) || fullScoped(g) {
+			v.ChromeNamed = namedSites(b)
+		}
+		if s.fullOffered(g) {
+			v.ChromeScopeOffered = chromeScopeFull
+		}
 	}
 	if isTelegram(g) {
 		// An app knows a Telegram bot by these, not by planque's description
@@ -1609,7 +1623,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		v.Picked, v.Picking = slices.Clone(g.Picked), pickingOf(g)
 	}
 	if c := s.pendingSites(g); c != nil {
-		v.SitesChange = &SitesChange{Sites: slices.Clone(c.Sites), By: c.By}
+		v.SitesChange = &SitesChange{Sites: slices.Clone(c.Sites), Acts: c.Acts, By: c.By}
 	}
 	return v
 }
@@ -2494,6 +2508,11 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		// ChromeSitesSig is the phone's signature over an extension grant's
 		// sites (tafs-chrome/sites/v1), carried in this signed approval.
 		ChromeSitesSig string `json:"chrome_sites_sig,omitempty"`
+		// ChromeScope "full" is the owner's own choice, in their signed
+		// approval, of the full scope for a grant in their Chrome
+		// (chrome_full.go): ChromeSitesSig is then the phone's v2 signature.
+		// Only here and in a site change's approval, never in an ask.
+		ChromeScope string `json:"chrome_scope,omitempty"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2577,12 +2596,16 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 			return
 		}
 	}
+	if msg := s.chromeScopeRefusal(g, req.ChromeScope); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
+		return
+	}
 	if g.Request.Kind == KindBrowser && g.Status == StatusPending {
 		// A browser grant has no vendor to sign in at: approving it
 		// connects at once. A site's sign-in, when one is needed, is the
 		// owner's own, later, in the live view (or in their own Chrome).
 		a := sr.approval
-		g.ChromeSitesSig = req.ChromeSitesSig
+		g.ChromeSitesSig, g.ChromeScope = req.ChromeSitesSig, req.ChromeScope
 		g.Approval = &a
 		g.event(s.now(), "approved "+a.Who())
 		if err := s.connect(r.Context(), g, ""); err != nil {
