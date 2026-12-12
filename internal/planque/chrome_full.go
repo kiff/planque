@@ -192,6 +192,14 @@ func fullStepRefusal(g *Grant, page browser.Page, st browser.Step) (code, why, h
 	if act == "" {
 		return "", "", "", ""
 	}
+	// The purchase hold: a click or Enter that submits or signs in, on a
+	// page that can pay by its structure or shows a price with its
+	// currency, is held as money on every site, named for submit or not.
+	// Only browse_pay, or the owner's own hand-over, pays
+	// (browser.HoldsMoney; no word is needed to hold it).
+	if act != actUpload && (st.Click != "" || st.Press != "" && st.Key == "Enter") && browser.HoldsMoney(page) {
+		return browser.CodePaymentStep, "this page can take a payment or shows a price, so a click or Enter on it is held as money, whatever the Card names for the site: paying is browse_pay's, or the owner's own in a hand-over", "", ""
+	}
 	return namedFor(g, page.URL, act)
 }
 

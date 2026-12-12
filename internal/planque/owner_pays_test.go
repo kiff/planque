@@ -541,6 +541,7 @@ func dropTime(groups []string, a slog.Attr) slog.Attr {
 func TestACardTypedInPiecesIsNeverSent(t *testing.T) {
 	const gift = "https://shop.example/gift"
 	mark := &browser.FormMark{Method: "get", Action: gift}
+	other := &browser.FormMark{Method: "get", Action: gift + "/other"}
 	for _, c := range []struct {
 		name   string
 		fields []browser.Field
@@ -554,6 +555,10 @@ func TestACardTypedInPiecesIsNeverSent(t *testing.T) {
 			{Ref: "b1", Label: "Ref", Kind: "text", Form: mark}, {Ref: "b2", Label: "", Kind: "text", Form: mark},
 			{Ref: "b3", Label: "", Kind: "text", Form: mark}, {Ref: "b4", Label: "", Kind: "text", Form: mark}},
 			[]string{"b1", "b2", "b3", "b4"}, []string{"4242", "4242", "4242", "4242"}, 3},
+		{"boxes in two forms never join", []browser.Field{
+			{Ref: "b1", Label: "", Kind: "text", Form: mark}, {Ref: "b2", Label: "", Kind: "text", Form: mark},
+			{Ref: "b3", Label: "", Kind: "text", Form: other}, {Ref: "b4", Label: "", Kind: "text", Form: other}},
+			[]string{"b1", "b2", "b3", "b4"}, []string{"4242", "4242", "4242", "4242"}, -1},
 		{"a number that isn't a card", []browser.Field{{Ref: "note", Label: "Note", Kind: "text"}},
 			[]string{"note", "note", "note", "note"}, []string{"4242", "4242", "4242", "4243"}, -1},
 	} {

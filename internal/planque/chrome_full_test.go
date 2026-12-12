@@ -201,7 +201,7 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 	page := func(u string) browser.Page {
 		return browser.Page{URL: u,
 			Fields:   []browser.Field{{Ref: "f1", Kind: "password"}, {Ref: "f2", Kind: "search"}, {Ref: "f3", Kind: "email", Personal: true}, {Ref: "f4", Kind: "file"}},
-			Controls: []browser.Control{{Ref: "c1", Label: "Go"}, {Ref: "c2", Label: "Pay", Submits: true}},
+			Controls: []browser.Control{{Ref: "c1", Label: "Go"}, {Ref: "c2", Label: "Send", Submits: true}},
 			Links:    []browser.Link{{Ref: "l1", URL: u + "next"}}}
 	}
 	noPassword := func(u string) browser.Page {
@@ -347,5 +347,50 @@ func TestASiteNamedWithNoKindIsNamedToReadOnly(t *testing.T) {
 	}
 	if _, _, msg := askedSites([]json.RawMessage{json.RawMessage(`{"site":"` + gov + `"}`)}); msg == "" {
 		t.Error("{site} without acts was taken")
+	}
+}
+
+// The purchase hold (row 16 D, row 17): under the Card's limits a click or
+// Enter that submits, on a page that can pay by its structure or shows a
+// price with its currency, is held as money on every site, the ones the
+// Card names for submit included. A Japanese shop with a saved card and no
+// payment word is held; the same in English; a price alone is held. A page
+// with none of them, on a named site, goes; a link and a fill are never
+// held by it.
+func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
+	g := &Grant{ID: "grt_x", ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef",
+		Sites: []string{"shop.example"}, Acts: map[string][]string{"shop.example": {actSubmit}}}}}
+	shop := func(text, button string) browser.Page {
+		return browser.Page{URL: "https://shop.example/cart", Text: text,
+			Fields:   []browser.Field{{Ref: "f1", Kind: "text", Label: "メモ"}},
+			Controls: []browser.Control{{Ref: "c1", Label: button, Submits: true}},
+			Links:    []browser.Link{{Ref: "l1", URL: "https://shop.example/help"}}}
+	}
+	for _, c := range []struct {
+		name string
+		page browser.Page
+		st   browser.Step
+		held bool
+	}{
+		{"a Japanese shop with a saved card", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Click: "c1"}, true},
+		{"the same in English", shop("Card on file •••• 4242", "Continue"), browser.Step{Click: "c1"}, true},
+		{"Enter on it", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Press: "f1", Key: "Enter"}, true},
+		{"a price in yen", shop("合計 1,200円", "次へ"), browser.Step{Click: "c1"}, true},
+		{"a price with a symbol", shop("Basket: 12,50 €", "Continue"), browser.Step{Click: "c1"}, true},
+		{"a payment frame", func() browser.Page { p := shop("", "Continue"); p.PaymentFrame = true; return p }(), browser.Step{Click: "c1"}, true},
+		{"no price, no card, a named site", shop("Your note was saved", "Continue"), browser.Step{Click: "c1"}, false},
+		{"a link on a saved-card page", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Click: "l1"}, false},
+		{"a fill on a saved-card page", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Fill: "f1", Value: "gift"}, false},
+	} {
+		if browser.Payment(c.page) && !c.page.PaymentFrame {
+			t.Fatalf("%s: the plant needs a page no payment word reads", c.name)
+		}
+		code, why, _, _ := fullStepRefusal(g, c.page, c.st)
+		if held := code == browser.CodePaymentStep; held != c.held {
+			t.Errorf("%s: %q %q, held %v", c.name, code, why, c.held)
+		}
+		if !c.held && code != "" {
+			t.Errorf("%s: refused %q", c.name, code)
+		}
 	}
 }
