@@ -157,11 +157,21 @@ The account-authenticated catalog endpoints include upstream discovery:
    `cursor=...` for the next page. `skipped` counts entries that fail adapter
    validation; they do not discard valid entries or the next-page cursor.
    Configured reviewed entries remain available.
-   With no search, only an app the provider project can sign someone in to
-   is listed: one with an enabled auth config, read with the scoped key and
-   cached for five minutes. This includes API-key and bearer-token configs,
-   whose hosted page collects the owner's credential. If the auth configs
-   can't be read, the provider's apps aren't listed. A search lists every app
+   With no search, the opening list is every app someone can be signed in to
+   now: one with an enabled auth config (read with the scoped key and cached
+   for five minutes; this includes API-key and bearer-token configs, whose
+   hosted page collects the owner's credential), and one the provider signs
+   people in to with its own credentials (`composio_managed_auth_schemes`),
+   with or without a config yet, which is set up on the owner's pick (step
+   2). So the list doesn't hang on which configs happen to exist: the
+   provider deletes configs with no connections. An app that takes only a
+   key or token with none set up, needs no sign-in, or needs our own
+   developer app first isn't on it; a search finds it. If the auth configs
+   can't be read, the provider's apps aren't listed. The catalog's cap keeps
+   the account's own connections first, then the apps people connect first
+   (`planque.AppsFirst`: the guides' first apps and the countries' top apps),
+   and the generated guides follow the same rule, without an app planque
+   refuses as managed (`ManagedExcept`). A search lists every app
    the provider has (kiff/planque#87), each as it stands: one with an enabled
    config; one the provider can sign people in to with its own credentials
    (`composio_managed_auth_schemes`), takes only a key or token, or needs no

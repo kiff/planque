@@ -51,3 +51,35 @@ func TestTheCatalogCapCutsOnlyPastTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// Past the cap, the apps people connect first stay too, in AppsFirst's
+// order, after the account's own: a managed catalog that grows past the cap
+// never drops Teams or HubSpot because they sort late.
+func TestTheCatalogCapKeepsTheAppsPeopleConnectFirst(t *testing.T) {
+	var entries []catalogEntryView
+	for i := 0; i < 400; i++ {
+		entries = append(entries, catalogEntryView{Entry: fmt.Sprintf("connector:composio:app%03d", i), Vendor: fmt.Sprintf("app%03d", i), State: "available"})
+	}
+	entries = append(entries,
+		catalogEntryView{Entry: "connector:composio:zz_mine", Vendor: "zz_mine", State: "connected"},
+		catalogEntryView{Entry: "connector:composio:microsoft_teams", Vendor: "microsoft_teams", State: "available"},
+		catalogEntryView{Entry: "connector:composio:hubspot", Vendor: "hubspot", State: "available"},
+		catalogEntryView{Entry: "stripe", Vendor: "Stripe", State: "available"},
+	)
+	kept, more := capCatalog(entries)
+	if len(kept) != maxCatalogEntries || more != len(entries)-maxCatalogEntries {
+		t.Fatalf("%d kept, %d more", len(kept), more)
+	}
+	if kept[0].Entry != "connector:composio:zz_mine" {
+		t.Errorf("the account's own app isn't first: %s", kept[0].Entry)
+	}
+	order := []string{"stripe", "connector:composio:hubspot", "connector:composio:microsoft_teams", "connector:composio:app000"}
+	for i, want := range order {
+		if kept[1+i].Entry != want {
+			t.Errorf("place %d: %s, want %s", 1+i, kept[1+i].Entry, want)
+		}
+	}
+	if firstRank(catalogEntryView{Vendor: "app399"}) != len(AppsFirst) {
+		t.Error("an app not in AppsFirst has a place in it")
+	}
+}

@@ -279,6 +279,16 @@ func (a wireApp) setUp(app *connector.App, config authConfig, ok bool) {
 // (Page.Partial), so an app that wasn't seen isn't taken as absent.
 const catalogPages, catalogLimit = 10, 1000
 
+// opening says an app is on the list Connect apps opens on: a sign-in set
+// up on our project, or the provider's own managed sign-in, which planque
+// sets up on the person's pick (SetUp). So the list is what a person can
+// connect, never which sign-ins happen to exist. An app that takes the
+// person's own key, needs none, or needs an operator's credentials is found
+// by a search.
+func opening(app connector.App) bool {
+	return app.Setup == connector.SetupReady || app.Setup == connector.SetupOnDemand && app.Managed
+}
+
 func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.Page[connector.App], error) {
 	if len(search) > 200 || len(cursor) > 4096 {
 		return connector.Page[connector.App]{}, connector.ErrDefinition
@@ -298,9 +308,9 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			return cached, nil
 		}
 	}
-	// With no search, only the apps with a sign-in set up: the short list
-	// Connect apps opens on. A search finds every app, each saying how it
-	// can be set up (kiff/planque#87).
+	// With no search, the apps a person can connect at once (opening): the
+	// list Connect apps opens on. A search finds every app, each saying how
+	// it can be set up (kiff/planque#87).
 	every := search != ""
 	result := connector.Page[connector.App]{Items: []connector.App{}}
 	for range catalogPages {
@@ -334,7 +344,7 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			}
 			config, ok := setUp[strings.ToLower(app.Slug)]
 			a.setUp(&app, config, ok)
-			if !every && app.Setup != connector.SetupReady {
+			if !every && !opening(app) {
 				continue
 			}
 			result.Items = append(result.Items, app)

@@ -117,8 +117,10 @@ func schemaInputs(schema json.RawMessage) (required, optional []string) {
 	return required, optional
 }
 
-// CollectGuideApps reads every app the provider can sign someone in to
-// now (the list Connect apps opens on), and each one's tools.
+// CollectGuideApps reads every app a person can connect at once (the list
+// Connect apps opens on: a sign-in set up, or the provider's managed one set
+// up on the pick), but the ones the published list refuses, and each one's
+// tools.
 func CollectGuideApps(ctx context.Context, p connector.Provider) ([]GuideApp, error) {
 	var apps []connector.App
 	cursor := ""
@@ -135,6 +137,11 @@ func CollectGuideApps(ctx context.Context, p connector.Provider) ([]GuideApp, er
 	}
 	out := make([]GuideApp, 0, len(apps))
 	for _, a := range apps {
+		// No guide for an app planque refuses a sign-in to (the published
+		// list's exceptions): a guide would offer what Connect refuses.
+		if !ManagedSeedAllows(a.Slug) {
+			continue
+		}
 		var tools []connector.Tool
 		skipped, cursor := 0, ""
 		for len(tools) < guideTools {

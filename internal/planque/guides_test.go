@@ -2,6 +2,9 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
+
+	"github.com/kiff/planque/internal/connector"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,13 +23,20 @@ func TestEveryConnectableAppGetsItsGeneratedGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	var desk *GuideApp
+	unset := false
 	for i := range apps {
 		if apps[i].Slug == "desk_demo" {
 			desk = &apps[i]
 		}
-		if apps[i].Slug == "unset_demo" || apps[i].Slug == "own_demo" {
+		// unset_demo has no config yet, but the provider signs people in to
+		// it by itself, so it's on the opening list and gets its guide.
+		unset = unset || apps[i].Slug == "unset_demo"
+		if apps[i].Slug == "own_demo" {
 			t.Fatalf("an app that can't be signed in to now got a guide: %s", apps[i].Slug)
 		}
+	}
+	if !unset {
+		t.Fatalf("an app the provider signs people in to got no guide: %+v", apps)
 	}
 	if desk == nil || len(desk.Tools) != 2 {
 		t.Fatalf("the desk app: %+v", apps)
@@ -123,5 +133,41 @@ func TestEveryAppHasAnAdaptedGuideAndRow(t *testing.T) {
 		if !strings.Contains(string(readme), "]("+name+".md)") {
 			t.Errorf("%s has no row in the README", m[1])
 		}
+	}
+}
+
+// guideProvider answers the catalog and tools only: what the generator reads.
+type guideProvider struct {
+	connector.Provider
+	apps []connector.App
+}
+
+func (g guideProvider) Catalog(context.Context, string, string) (connector.Page[connector.App], error) {
+	return connector.Page[connector.App]{Items: g.apps}, nil
+}
+
+func (g guideProvider) Tools(_ context.Context, app, _ string) (connector.Page[connector.Tool], error) {
+	return connector.Page[connector.Tool]{Items: []connector.Tool{{Slug: strings.ToUpper(app) + "_LIST_ITEMS", Toolkit: app, Name: "List items", InputSchema: json.RawMessage(`{"type":"object"}`)}}}, nil
+}
+
+// An app the published list refuses a managed sign-in to gets no guide, even
+// when the provider offers it: Connect would refuse what its guide offers.
+func TestAnAppPlanqueRefusesGetsNoGuide(t *testing.T) {
+	if !ManagedAll || !ManagedExcept[provedKey("QuickBooks")] {
+		t.Skip("the shipped list no longer refuses QuickBooks")
+	}
+	p := guideProvider{apps: []connector.App{
+		{Slug: "microsoft_teams", Name: "Microsoft Teams", Setup: connector.SetupOnDemand, Managed: true},
+		{Slug: "quickbooks", Name: "QuickBooks", Setup: connector.SetupOnDemand, Managed: true},
+	}}
+	apps, err := CollectGuideApps(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(apps) != 1 || apps[0].Slug != "microsoft_teams" {
+		t.Fatalf("guides for %+v, want Teams alone", apps)
+	}
+	if !ManagedSeedAllows("microsoft_teams") || ManagedSeedAllows("quickbooks") || ManagedSeedAllows("QuickBooks") {
+		t.Error("the published list's answer")
 	}
 }

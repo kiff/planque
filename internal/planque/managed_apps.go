@@ -136,6 +136,17 @@ func DecodeNames(raw []byte, fold func(string) string) (map[string]bool, error) 
 // toolkit's slug is matched by its folded form to a folded published name
 // ("googlesheets" to "Google Sheets"); an app whose slug isn't its name
 // folded is refused until the two are made to match, never let through.
+// ManagedSeedAllows says the published list alone allows a managed sign-in
+// to toolkit (on the list in the list mode, not an exception in the all
+// mode), with no account's choice and no operator's mark: what every account
+// is offered. The guides are written for those apps only.
+func ManagedSeedAllows(toolkit string) bool {
+	if ManagedAll {
+		return !ManagedExcept[provedKey(toolkit)]
+	}
+	return ManagedApps[provedKey(toolkit)]
+}
+
 func (s *Server) managedAllowed(tenant, toolkit string) bool {
 	return !s.ownClientFor(tenant, toolkit) && s.managedListed(tenant, toolkit)
 }

@@ -106,14 +106,39 @@ func catalogLang(r *http.Request) string {
 // maxCatalogEntries is how many apps one catalog read lists.
 const maxCatalogEntries = 300
 
+// AppsFirst are the apps people connect first, by slug: the apps Explore
+// shows, then the launched countries' top apps (the country launch
+// tracker's Top apps column, the ones on most countries' rows first). The
+// guides index lists them first, and Connect apps keeps them past its cap.
+// A slug the provider doesn't offer matches nothing.
+var AppsFirst = []string{"gmail", "googlesheets", "stripe", "github", "linkedin", "qonto",
+	"googlecalendar", "googledrive", "googledocs", "outlook", "slack", "notion", "hubspot", "shopify", "calendly", "trello", "asana", "airtable",
+	"microsoft_teams", "whatsapp", "zoom", "webex", "sumup", "xero", "sage", "odoo", "bexio", "personio", "fortnox"}
+
+// firstRank is an entry's place in AppsFirst, by its vendor's slug, or past
+// the end for any other.
+func firstRank(e catalogEntryView) int {
+	if i := slices.Index(AppsFirst, strings.ToLower(e.Vendor)); i >= 0 {
+		return i
+	}
+	return len(AppsFirst)
+}
+
 // capCatalog is entries cut to maxCatalogEntries, and how many it left out:
 // the ones the account has a connection to (any state but "available") stay,
-// whatever their place, then the rest in the order given.
+// whatever their place, then AppsFirst in its order, then the rest in the
+// order given. So a list the managed apps grow past the cap never drops the
+// apps people connect first.
 func capCatalog(entries []catalogEntryView) ([]catalogEntryView, int) {
 	if len(entries) <= maxCatalogEntries {
 		return entries, 0
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].State != "available" && entries[j].State == "available" })
+	sort.SliceStable(entries, func(i, j int) bool {
+		if own, other := entries[i].State != "available", entries[j].State != "available"; own != other {
+			return own
+		}
+		return firstRank(entries[i]) < firstRank(entries[j])
+	})
 	return entries[:maxCatalogEntries], len(entries) - maxCatalogEntries
 }
 

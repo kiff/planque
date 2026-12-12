@@ -462,9 +462,19 @@ func TestConnectorCatalogAndApprovalBoundary(t *testing.T) {
 	path := "/v1/accounts/" + tenant + "/catalog"
 	// One read walks the provider's pages until it has enough apps that can
 	// be connected, or reaches the end, beside planque's own Stripe and Qonto.
+	// An app the provider signs people in to by itself is on it with no
+	// config yet (unset_demo, the ondemand_N apps); one that needs our own
+	// developer app first (own_demo) isn't.
 	st, out := e.do("GET", path, nil, nil, "k_setup")
-	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 4 {
+	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 17 {
 		t.Fatalf("catalog: %d %v", st, out)
+	}
+	listed := map[string]bool{}
+	for _, x := range out["entries"].([]any) {
+		listed[x.(map[string]any)["entry"].(string)] = true
+	}
+	if !listed["connector:composio:unset_demo"] || !listed["connector:composio:ondemand_12"] || listed["connector:composio:own_demo"] {
+		t.Fatalf("the opening list doesn't follow who can sign in now: %v", out)
 	}
 	st, out = e.do("GET", path+"?provider=composio&cursor=next", nil, nil, "k_setup")
 	if st != 200 || out["entries"].([]any)[0].(map[string]any)["vendor"] != "calendar_demo" {
@@ -1092,7 +1102,9 @@ func TestConnectorAnyAppIsSetUpOnTheOwnersPick(t *testing.T) {
 		return m
 	}
 	short := states("")
-	if short["connector:composio:desk_demo"] != "available" || short["connector:composio:unset_demo"] != "" || short["connector:composio:own_demo"] != "" {
+	// The opening list has the app the provider signs people in to with no
+	// config yet, set up on the pick; never the one that needs our own app.
+	if short["connector:composio:desk_demo"] != "available" || short["connector:composio:unset_demo"] != "available" || short["connector:composio:own_demo"] != "" {
 		t.Fatalf("the short list: %v", short)
 	}
 	found := states("&q=demo")

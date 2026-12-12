@@ -22,11 +22,6 @@ import (
 	"github.com/kiff/planque/internal/secretstore"
 )
 
-// guidesFirst are the apps whose guides come first: what Explore shows and
-// what people connect first. Every other app follows, alphabetically.
-var guidesFirst = []string{"gmail", "googlesheets", "stripe", "github", "linkedin", "qonto",
-	"googlecalendar", "googledrive", "googledocs", "outlook", "slack", "notion", "hubspot", "shopify", "calendly", "trello", "asana", "airtable"}
-
 var guideSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // guides writes every app's generated guide part, and the app list in
@@ -99,7 +94,7 @@ func guides(args []string) error {
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(*out, "apps.md"), []byte(planque.GuideBatches(apps, guidesFirst, *size, *date)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(*out, "apps.md"), []byte(planque.GuideBatches(apps, planque.AppsFirst, *size, *date)), 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "%d apps written to %s\n", len(apps), *out)

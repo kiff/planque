@@ -383,8 +383,10 @@ type Platform struct {
 // preflight, immediately before sending, and never retry an uncertain write.
 type Provider interface {
 	Platform() Platform
-	// Catalog with no search lists the apps with a sign-in set up; with one,
-	// every app matching it, each saying how it can be set up (App.Setup).
+	// Catalog with no search lists the apps a person can connect at once (a
+	// sign-in set up, or the provider's managed sign-in, set up on the pick);
+	// with one, every app matching it, each saying how it can be set up
+	// (App.Setup).
 	Catalog(context.Context, string, string) (Page[App], error)
 	App(context.Context, string) (App, error)
 	// SetUp sets up the sign-in for an app the provider can sign people in

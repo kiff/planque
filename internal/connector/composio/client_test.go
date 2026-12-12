@@ -505,7 +505,10 @@ func TestCatalogSaysHowEachAppIsSetUpAndWhenARegionWasNotRead(t *testing.T) {
 		}
 	})
 	first, err := c.Catalog(context.Background(), "", "")
-	if err != nil || len(first.Items) != 1 || first.Items[0].Slug != "desk" || first.Items[0].Setup != connector.SetupReady || first.Partial {
+	// The opening list: the app set up, and the managed one with no sign-in of
+	// ours yet (set up on the pick); never the key-only, the open or the own app.
+	if err != nil || len(first.Items) != 2 || first.Items[0].Slug != "desk" || first.Items[0].Setup != connector.SetupReady ||
+		first.Items[1].Slug != "mail" || first.Items[1].Setup != connector.SetupOnDemand || !first.Items[1].Managed || first.Partial {
 		t.Fatalf("first page: %+v err=%v", first, err)
 	}
 	all, err := c.Catalog(context.Background(), "app", "")
@@ -522,6 +525,31 @@ func TestCatalogSaysHowEachAppIsSetUpAndWhenARegionWasNotRead(t *testing.T) {
 	endless, err := c.Catalog(context.Background(), "endless", "")
 	if err != nil || !endless.Partial || endless.Next == "" || pages != catalogPages {
 		t.Fatalf("an endless catalog: partial=%v next=%q pages=%d err=%v", endless.Partial, endless.Next, pages, err)
+	}
+}
+
+// The opening list doesn't hang on which configs exist: with none at all
+// (the provider deleted the unused ones), an app the provider signs people
+// in to by itself is still on it, and a key-only app nobody gave a key to
+// isn't.
+func TestTheOpeningListKeepsAManagedAppWithNoConfigAndNoKeyOnlyApp(t *testing.T) {
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/api/v3.1/auth_configs":
+			return response(200, `{"items":[]}`), nil
+		case "/api/v3.1/toolkits":
+			return response(200, `{"items":[`+
+				`{"slug":"microsoft_teams","name":"Microsoft Teams","composio_managed_auth_schemes":["OAUTH2"],"auth_schemes":["OAUTH2"]},`+
+				`{"slug":"keyonly","name":"Key only","auth_schemes":["API_KEY"]}]}`), nil
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+			return nil, nil
+		}
+	})
+	first, err := c.Catalog(context.Background(), "", "")
+	if err != nil || len(first.Items) != 1 || first.Items[0].Slug != "microsoft_teams" ||
+		first.Items[0].Setup != connector.SetupOnDemand || !first.Items[0].Managed || first.Items[0].AuthConfig != "" {
+		t.Fatalf("opening list: %+v err=%v", first, err)
 	}
 }
 
