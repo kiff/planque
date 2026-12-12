@@ -76,6 +76,8 @@ jobs:
         run: go vet ./... && go vet -tags live ./live
       - name: When the worker's image is built (tools/worker-image-changed.sh)
         run: bash tools/worker-image-changed_test.sh
+      - name: Which changed parts fail the deploy job, and which are a warning (tools/parts-left.sh)
+        run: bash tools/parts-left_test.sh
       - name: The test shards run every internal/planque test, once
         run: |
           for s in planque/0/3 planque/1/3 planque/2/3; do bash tools/test-shard.sh --list "$s"; done | sort > shards.txt
@@ -283,8 +285,10 @@ jobs:
         # fake vendor and planque's configuration are deployed by hand (deploy/browserworker/aws.sh,
         # deploy/pay/aws.sh, FAKESHOP=1 / FAKEVENDOR=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
         # The worker reports its commit, so it must contain the worker's last change; the others don't,
-        # so a push that changes them fails here, naming each deploy to run from this commit. Each is
-        # read back after.
+        # so a push that changes the pay task or the configuration fails here, naming each deploy to run
+        # from this commit, each read back after. The test shop and the fake vendor import planque's
+        # shared packages, so most pushes change them: they're a warning with their deploy, never a
+        # failure (tools/parts-left.sh).
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -314,14 +318,20 @@ jobs:
           else
             echo "browser worker: ${live:0:12} has its last change (${last:0:12})"
           fi
-          while read -r part _; do
-            case "$part" in
-              pay) left+=("pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check") ;;
-              fakeshop) left+=("fakeshop: FAKESHOP=1 bash deploy/aws.sh up, with its FAKESHOP_STRIPE_* kept") ;;
-              fakevendor) left+=("fakevendor: FAKEVENDOR=1 bash deploy/aws.sh up, with its FAKEVENDOR_* kept") ;;
-              config) left+=("config: bash deploy/aws.sh up (planque's configuration)") ;;
+          # The parts CI doesn't deploy (tools/parts-left.sh): a production one is left, and fails this
+          # step; a test service (the test shop, the fake vendor) is a warning naming its deploy. Its
+          # output is taken first, so a parts-left.sh that fails stops the step (set -e): read from a
+          # process substitution, its exit status would be lost and nothing would be left. A line of any
+          # other kind is left too. tools/parts-left_test.sh runs this block as it is here.
+          out=$(bash tools/parts-left.sh <<<"$parts")
+          while read -r kind what; do
+            case "$kind" in
+              "") ;;
+              left) left+=("$what") ;;
+              test) echo "::warning::test service changed, not deployed from ${GITHUB_SHA:0:12}: $what" ;;
+              *) left+=("tools/parts-left.sh printed a line of no known kind: $kind $what") ;;
             esac
-          done <<<"$parts"
+          done <<<"$out"
           if (( ${#left[@]} )); then
             echo "::error::planque's code is live, but these parts aren't deployed from ${GITHUB_SHA:0:12} yet:"
             printf '  - %s\n' "${left[@]}"

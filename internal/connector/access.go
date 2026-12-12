@@ -142,6 +142,18 @@ var reviewedHeld = map[string][]string{
 	"cal": {
 		"CAL_GET_STRIPE_CONNECT_URL",
 	},
+	// Discord's webhook reads answer each webhook's token, which Discord says
+	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
+	// nothing else, so its holder posts as the webhook. Its invite lists
+	// answer invite codes, each "a code that when used, adds a user to a
+	// guild": a join link.
+	"discordbot": {
+		"DISCORDBOT_LIST_CHANNEL_WEBHOOKS",
+		"DISCORDBOT_GET_GUILD_WEBHOOKS",
+		"DISCORDBOT_GET_WEBHOOK",
+		"DISCORDBOT_LIST_CHANNEL_INVITES",
+		"DISCORDBOT_LIST_GUILD_INVITES",
+	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.
 	"wrike": {
