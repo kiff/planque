@@ -54,7 +54,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	}
 	// The hand-over holds the account's browser while it waits for the
 	// person, as the sign-in view does.
-	lease, left, err := s.takeBrowserLease(ctx, g.Tenant, s.now().Add(signInViewTTL))
+	lease, left, err := s.takeBrowserLease(ctx, g.Tenant, sites, s.now().Add(signInViewTTL))
 	if errors.Is(err, errBrowserBusy) {
 		return OpNotSent, busyRefusal(left)
 	} else if err != nil {

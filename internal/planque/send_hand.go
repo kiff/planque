@@ -169,7 +169,7 @@ func digestShort(d string) string {
 }
 
 // holdBrowserLease keeps l held until until: a held send's hand-over holds
-// the account's browser, and the warm browser's, for its window.
+// the account's browser, and its sites' leases, for its window.
 func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until time.Time) error {
 	if l == nil {
 		return errors.New("no lease")
@@ -177,8 +177,13 @@ func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until ti
 	if err := s.holdLeaseAt(ctx, l.PK, l.SK, &l.Ver, until); err != nil {
 		return err
 	}
-	if l.Global != nil {
-		return s.holdLeaseAt(ctx, pkBrowsers, skBrowsersLease, &l.Global.Ver, until)
+	if l.Sites != nil {
+		for i := range l.Sites.Held {
+			h := &l.Sites.Held[i]
+			if err := s.holdLeaseAt(ctx, pkSite(h.Domain), skSiteLease, &h.Ver, until); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
