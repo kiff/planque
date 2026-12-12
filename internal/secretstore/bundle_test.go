@@ -84,3 +84,31 @@ func TestAnUnreadableOneSecretFallsBackAndIsReadAgain(t *testing.T) {
 		t.Errorf("no bundle: %q", got)
 	}
 }
+
+// A part whose keys rotate is read through Keys: one key as a string, or the
+// one in use and the next as a JSON list, either way as its reader parses
+// it. A list isn't a value Or reads, and a list with a blank or a multi-line
+// entry is no list.
+func TestRotatingKeysAreReadAsAStringOrAList(t *testing.T) {
+	ctx := context.Background()
+	store := &failingStore{fakeStore: fakeStore{raw: `{"one":"k1","two":["k1","k2"],"blank":["k1",""],"multi":["k1","a\nb"],"empty":[],"mixed":["k1",7]}`}}
+	b := NewBundle(store, "planque")
+	if got, err := b.Keys("one")(ctx); err != nil || got != "k1" {
+		t.Errorf("one: %q %v", got, err)
+	}
+	if got, err := b.Keys("two")(ctx); err != nil || got != `["k1","k2"]` {
+		t.Errorf("two: %q %v", got, err)
+	}
+	for _, name := range []string{"blank", "multi", "empty", "mixed", "missing"} {
+		if got, err := b.Keys(name)(ctx); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %q %v, want unavailable", name, got, err)
+		}
+	}
+	if got, err := b.Or("two", old("from-own"))(ctx); err != nil || got != "from-own" {
+		t.Errorf("a list read as a value: %q %v", got, err)
+	}
+	var none *Bundle
+	if _, err := none.Keys("one")(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("no bundle: %v", err)
+	}
+}

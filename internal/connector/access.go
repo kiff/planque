@@ -108,6 +108,33 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
 		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
 		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+		// The contents read answers download_url beside a file's details. For
+		// a private repository it carries its own token and answers the file
+		// with no sign-in (two GETs with no credential both answered 200);
+		// GitHub's reference says only that "download URLs expire and are
+		// meant to be used just once". No expiry beside it, and the name
+		// doesn't show it. The README reads answer the same contents object.
+		"GITHUB_GET_REPOSITORY_CONTENT",
+		"GITHUB_GET_A_REPOSITORY_README",
+		"GITHUB_GET_A_REPOSITORY_README_FOR_A_DIRECTORY",
+		// A file's create or update answers the same object for the file it
+		// wrote. It's a write already, so this only keeps the list the same
+		// as the gateway's.
+		"GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS",
+	},
+	// A Stripe file link's url is "the publicly accessible URL to download
+	// the file" (Stripe's file link reference): anyone holding it reads the
+	// file, with no sign-in. Retrieving or listing file links answers it, and
+	// only a schema that sets url beside expires_at shows it by shape, so the
+	// hold doesn't hang on the provider's schema. A File object answers its
+	// links too ("a list of file links that point at this file", returned
+	// by default), each with that public url, so the file reads are held
+	// beside them.
+	"stripe": {
+		"STRIPE_GET_FILE_LINKS_LINK",
+		"STRIPE_LIST_FILE_LINKS",
+		"STRIPE_GET_FILES_FILE",
+		"STRIPE_LIST_FILES",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement

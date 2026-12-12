@@ -17,3 +17,14 @@ func TestAStripeFileLinkReadIsNoRead(t *testing.T) {
 		}
 	}
 }
+
+// A File object answers its links by default ("a list of file links that
+// point at this file"), each with its public url, so the file reads are no
+// reads either. Downloading a file's contents answers its bytes, not a link.
+func TestAStripeFileReadThatAnswersItsLinksIsNoRead(t *testing.T) {
+	for _, slug := range []string{"STRIPE_GET_FILES_FILE", "STRIPE_LIST_FILES"} {
+		if (Tool{Toolkit: "stripe", Slug: slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s is sent as a read, and its answer holds the file's public links", slug)
+		}
+	}
+}
