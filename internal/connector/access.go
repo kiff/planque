@@ -122,6 +122,20 @@ var reviewedHeld = map[string][]string{
 		// as the gateway's.
 		"GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS",
 	},
+	// A Stripe file link's url is "the publicly accessible URL to download
+	// the file" (Stripe's file link reference): anyone holding it reads the
+	// file, with no sign-in. Retrieving or listing file links answers it, and
+	// only a schema that sets url beside expires_at shows it by shape, so the
+	// hold doesn't hang on the provider's schema. A File object answers its
+	// links too ("a list of file links that point at this file", returned
+	// by default), each with that public url, so the file reads are held
+	// beside them.
+	"stripe": {
+		"STRIPE_GET_FILE_LINKS_LINK",
+		"STRIPE_LIST_FILE_LINKS",
+		"STRIPE_GET_FILES_FILE",
+		"STRIPE_LIST_FILES",
+	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
 	// Protocol's api_secret when sending hits to the secret's property: its
