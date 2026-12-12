@@ -61,6 +61,10 @@ type Server struct {
 	// decide each call's class: servesAll. Off, every account keeps the
 	// tools planque serves by name.
 	LiveListTest bool
+	// PictureHosts tells KIFF the image hosts of each product page
+	// browse_product reads, so KIFF shows that product's picture
+	// (PLANQUE_PICTURE_HOSTS=on). Off until KIFF's route is live.
+	PictureHosts bool
 	// BaseURL is where planque is reached publicly, without a trailing
 	// slash: the vendor redirects the owner back to BaseURL/oauth/callback.
 	BaseURL string

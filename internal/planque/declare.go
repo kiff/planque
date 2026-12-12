@@ -23,7 +23,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 	return kiff.Connection{FixedArgs: t.kiffFixedJSON(), Name: t.Name, Title: t.Title, URL: g.Audience, Tool: t.Name,
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
-		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
+		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly && !staleReadMark(t), Mode: "relay", Audience: g.Audience, Credential: transport,
 		ResourceArg: t.ResourceArg, UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t)}
 }

@@ -330,6 +330,9 @@ type session struct {
 	docStatus     atomic.Int64
 	hostChallenge atomic.Value
 	pathChallenge atomic.Value
+	// images are the hosts the page's own frame loaded an image from since
+	// its main document (imageHost), in load order, at most maxImageHosts.
+	images imageHosts
 	// callUntil is the running call's deadline (unix ns; 0 between calls):
 	// the request handler measures a site's pause against it, so a pause the
 	// call can't wait out is answered at once.
@@ -703,6 +706,8 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// Whether the site refused the browser is the worker's own reading,
 	// never what the page's script said.
 	p.Refused = s.refusedNow(p)
+	// The hosts that answered an image are the worker's own record too.
+	p.ImageHosts = s.images.list()
 	// A plain-http address is never a site's page: the proxy refused it, and the
 	// browser shows a proxy's answer to an http request as the page itself, at
 	// the address refused (a redirect to http://169.254.170.2/ read as a page).
@@ -1071,6 +1076,7 @@ func (s *session) watchRefusals(m cdpMessage) {
 			s.docStatus.Store(0)
 			s.hostChallenge.Store("")
 			s.pathChallenge.Store("")
+			s.images.reset()
 			s.proxy.ResetChallenge()
 		}
 		// The first of each names it (browser.RefusedOf): a later one doesn't
@@ -1088,11 +1094,23 @@ func (s *session) watchRefusals(m cdpMessage) {
 			Type     string `json:"type"`
 			FrameID  string `json:"frameId"`
 			Response struct {
-				Status int64 `json:"status"`
+				URL      string `json:"url"`
+				Status   int64  `json:"status"`
+				MimeType string `json:"mimeType"`
 			} `json:"response"`
 		}
-		if json.Unmarshal(m.Params, &p) == nil && p.Type == "Document" && p.FrameID == s.target {
+		if json.Unmarshal(m.Params, &p) != nil {
+			return
+		}
+		if p.Type == "Document" && p.FrameID == s.target {
 			s.docStatus.Store(p.Response.Status)
+		}
+		// Only the page's own frame: a frame's images are an ad's or a
+		// widget's, never the product's.
+		if p.Type == "Image" && p.FrameID == s.target {
+			if h := imageHost(p.Response.URL, p.Response.Status, p.Response.MimeType); h != "" {
+				s.images.add(h)
+			}
 		}
 	}
 }
