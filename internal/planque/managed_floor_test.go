@@ -302,3 +302,24 @@ func TestAFreshdeskContactExportGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Dropbox's copy reference saves the file or folder into another user's
+// Dropbox through the same app, and is set to expire far enough ahead that it
+// effectively doesn't; Dropbox asks for the files content write scope to make
+// one. It hands a copy of the file out: on an account without KIFF's mark it
+// is never sent as a read.
+func TestADropboxCopyReferenceGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Dropbox's copy reference answers.
+	ref := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"copy_reference":{"type":"string"},"expires":{"type":"string"},"metadata":{"type":"object"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, o := range []json.RawMessage{nil, ref} {
+		tool := connector.Tool{Toolkit: "dropbox", Slug: "DROPBOX_GET_COPY_REFERENCE", ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): sent on an account without KIFF's mark", o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): held on an account KIFF marks", o != nil)
+		}
+	}
+}
