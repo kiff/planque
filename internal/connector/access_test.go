@@ -12,7 +12,7 @@ import (
 
 // responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
 // the same file under the same hash, so the two read one contract.
-const responsesSHA256 = "fb087fe6fec51d72dc91bef74ed617cc0749116ff09ca719747c51892db06692"
+const responsesSHA256 = "f844223f1838484a7521524143d70736edd3203e42942c20f3e91377c125545a"
 
 type accessCase struct {
 	Case     string          `json:"case"`

@@ -119,6 +119,20 @@ func AccessByResponse(output json.RawMessage) bool {
 			}
 		}
 	}
+	// deref is the definition a property's $ref names, following a chain of
+	// references a few hops at most: nil for none, or one it can't find.
+	deref := func(p map[string]any) map[string]any {
+		var d map[string]any
+		for hop := 0; hop < 8 && p != nil; hop++ {
+			ref, ok := p["$ref"].(string)
+			if !ok {
+				return d
+			}
+			p = defs[ref]
+			d = p
+		}
+		return d
+	}
 	// A schema too big to walk whole is held as access: what wasn't read
 	// can't be said to let no one in.
 	visits, exhausted, seen := 0, false, map[string]bool{}
@@ -151,12 +165,15 @@ func AccessByResponse(output json.RawMessage) bool {
 		slices.Sort(names)
 		for _, prop := range names {
 			pm, _ := props[prop].(map[string]any)
+			// A property defined by reference is read as its definition too:
+			// its format and marks are there ({"$ref": "#/$defs/Url"}).
+			rd := deref(pm)
 			k := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(prop))
-			if credentialProps[k] || markedCredential(pm) {
+			if credentialProps[k] || markedCredential(pm) || markedCredential(rd) {
 				return true
 			}
 			if stringTyped(pm) {
-				link = link || isLink(k, pm)
+				link = link || isLink(k, pm) || isLink(k, rd)
 				token = token || strings.HasSuffix(k, "token") && !bookmark(k)
 			}
 			lasts = lasts || isExpiry(k) || scopeProps[k]
