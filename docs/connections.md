@@ -558,7 +558,8 @@ widen it.
 - **Any public site** opens and is read, read as a grant's site list is
   (https, a name, never an address or a local name).
 - **Never, named or not:** our own sites and the connection service's, and
-  sign-in or console pages (`any-site.json`).
+  sign-in or console pages (`any-site.json`), refused `site_blocked`, the
+  code the owner's Chrome answers for the sites it never opens.
 - **Only where the Card names them:** a person's mail, files and messages,
   sensitive sites, and health and government sites
   (`internal/browser/named-only.json`). That file is the owner's rule of

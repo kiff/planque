@@ -167,21 +167,21 @@ func TestAFullGrantOpensAnyPublicSiteButOursAndTheNamedOnly(t *testing.T) {
 	waitFor(t, func() bool { return len(c.sent()) >= len(opens) })
 	sent := len(c.sent())
 	for u, want := range map[string]string{
-		"https://kiff.dev/":               browser.CodeSiteNotListed,
-		"https://app.kiff.dev/":           browser.CodeSiteNotListed,
+		"https://kiff.dev/":               browser.CodeSiteBlocked,
+		"https://app.kiff.dev/":           browser.CodeSiteBlocked,
 		"https://mail.google.com/":        browser.CodeSiteNotNamed,
-		"https://accounts.google.com/":    browser.CodeSiteNotListed,
-		"https://cloud.tafs.kiff.dev/":    browser.CodeSiteNotListed,
-		"https://planque.kiff.dev/":       browser.CodeSiteNotListed,
-		"https://mcp.kiff.dev/":           browser.CodeSiteNotListed,
-		"https://api.kiff.dev/":           browser.CodeSiteNotListed,
+		"https://accounts.google.com/":    browser.CodeSiteBlocked,
+		"https://cloud.tafs.kiff.dev/":    browser.CodeSiteBlocked,
+		"https://planque.kiff.dev/":       browser.CodeSiteBlocked,
+		"https://mcp.kiff.dev/":           browser.CodeSiteBlocked,
+		"https://api.kiff.dev/":           browser.CodeSiteBlocked,
 		"https://www.paypal.com/":         browser.CodeSiteNotNamed,
 		"https://online-banking.example/": browser.CodeSiteNotNamed,
 		"https://service.gov.uk/":         browser.CodeSiteNotNamed,
 		"https://www.nhs.uk/":             browser.CodeSiteNotNamed,
 		"https://127.0.0.1/":              browser.CodeAddressPrivate,
 		"https://0x7f.1/":                 browser.CodeAddressPrivate,
-		"https://shop。example。kiff.dev/":  browser.CodeSiteNotListed,
+		"https://shop。example。kiff.dev/":  browser.CodeSiteBlocked,
 		"https://xn--pypal-4ve.com/":      "",
 	} {
 		if _, sc := c.call(g, browseOpen, map[string]any{"url": u}); code(sc) != want && !(want == "" && code(sc) == "") {
