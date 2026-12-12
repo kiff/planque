@@ -2,6 +2,7 @@ package composio
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -103,6 +104,38 @@ func TestAToolWhoseAnswerHandsOutAccessIsNeverReadOnly(t *testing.T) {
 		}
 		if tl.ReadOnly != c.read {
 			t.Errorf("read-only %v, want %v, for %s", tl.ReadOnly, c.read, c.output)
+		}
+	}
+}
+
+// A response schema sent but too big to keep, or not JSON, is held: dropped,
+// it would read as no schema, and the read would go as a read.
+func TestAToolWhoseAnswerCantBeReadIsNeverReadOnly(t *testing.T) {
+	big := `{"type":"object","description":"` + strings.Repeat("x", 256<<10) + `"}`
+	for _, c := range []struct {
+		name, output string
+		read         bool
+	}{
+		{"too big", big, false},
+		{"not JSON", `"{not json"`, false},
+		{"no schema", `null`, true},
+		{"a plain answer", `{"type":"object","properties":{"name":{"type":"string"}}}`, true},
+	} {
+		raw := []byte(`{"slug":"ACME_GET_FILE","name":"Get File","toolkit":{"slug":"acme"},"version":"20300101_00",` +
+			`"description":"Reads one file.","input_parameters":{"type":"object","properties":{"id":{"type":"string"}}},"tags":["readOnlyHint"],"output_parameters":` + c.output + `}`)
+		var w wireTool
+		if err := json.Unmarshal(raw, &w); err != nil {
+			t.Fatal(err)
+		}
+		if c.name == "not JSON" {
+			w.Output = json.RawMessage("{not json")
+		}
+		tl, err := w.tool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tl.ReadOnly != c.read {
+			t.Errorf("%s: read-only %v, want %v", c.name, tl.ReadOnly, c.read)
 		}
 	}
 }

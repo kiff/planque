@@ -86,6 +86,11 @@ func reviewedWrite(toolkit, slug string) bool {
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), func(w string) bool { return strings.EqualFold(w, slug) })
 }
 
+// UnreadOutput stands for a response schema the provider sent that couldn't
+// be kept (too big, or not JSON). It isn't a JSON object, so AccessByResponse
+// holds it, and it names no fields a call returns.
+var UnreadOutput = json.RawMessage(`"unread"`)
+
 // maxAccessVisits bounds the nodes one response schema's walk visits.
 const maxAccessVisits = 500
 
