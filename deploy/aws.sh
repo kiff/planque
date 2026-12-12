@@ -17,6 +17,12 @@
 #                         versions' settings differ, it names them (never a
 #                         value) and refuses, unless --with-config
 #
+# CODE=keep (with PLANQUE_ALIAS): up sets the settings and moves the alias
+# without uploading code, for a settings change after CI's deploy put the
+# code live. It refuses unless the function's current code is exactly the
+# live alias's (the same CodeSha256): then the version it publishes runs the
+# code CI tested, with the new settings, and nothing large leaves this machine.
+#
 # PLANQUE_ALIAS (e.g. live) puts planque behind a Lambda alias: up publishes
 # each version and points the alias at it, and the function URL, its
 # permissions, the relay's WebSocket API and the hourly sweep all call the
@@ -908,6 +914,26 @@ check_secrets() {
   fi
 }
 
+# upload_code ZIP: the function's code from ZIP, or with CODE=keep, no upload
+# at all when the function's current code is the live alias's (CI deployed
+# it): refused otherwise, with nothing changed.
+upload_code() {
+  if [[ "${CODE:-}" == keep ]]; then
+    if [[ -z "$LIVE" ]]; then echo "CODE=keep needs PLANQUE_ALIAS: there's no live version to keep the code of" >&2; return 1; fi
+    local now live
+    now=$(aws lambda get-function-configuration --function-name "$FN" --query CodeSha256 --output text) || return 1
+    live=$(aws lambda get-function-configuration --function-name "$FN" --qualifier "$LIVE" --query CodeSha256 --output text) || return 1
+    if [[ -z "$now" || "$now" != "$live" ]]; then
+      echo "CODE=keep: the function's current code isn't the live alias's, so the settings would go live with other code; nothing was changed" >&2
+      return 1
+    fi
+    echo "CODE=keep: the code stays as it is live; only the settings change" >&2
+    return 0
+  fi
+  aws lambda update-function-code --function-name "$FN" --zip-file "fileb://$1" --query FunctionName >/dev/null
+  aws lambda wait function-updated-v2 --function-name "$FN"
+}
+
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
   RELAY=$(relay_setting) || exit 1
@@ -923,8 +949,7 @@ up() {
   local zip; zip=$(build)
   local role_arn; role_arn=$(aws iam get-role --role-name "$ROLE" --query Role.Arn)
   if aws lambda get-function --function-name "$FN" --query Configuration.FunctionName >/dev/null 2>&1; then
-    aws lambda update-function-code --function-name "$FN" --zip-file "fileb://$zip" --query FunctionName >/dev/null
-    aws lambda wait function-updated-v2 --function-name "$FN"
+    upload_code "$zip" || exit 1
   else
     for i in 1 2 3 4 5; do # a new role takes a moment to be assumable
       if aws lambda create-function --function-name "$FN" --runtime provided.al2023 --architectures arm64 \
