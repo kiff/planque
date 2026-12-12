@@ -712,7 +712,9 @@ page that takes a payment, and the owner may tap through the shop's
 checkout with what the shop already holds. Two things hold there, whatever
 the owner does:
 - **A card is never typed through planque.** Typed text is refused on a
-  page that takes a payment, and on any page when it holds a card number,
+  page that can pay, read by its structure as the purchase hold reads it (so
+  a security code or an expiry never reaches a page that shows a saved
+  card), and on any page when it holds a card number,
   whether typed whole or in pieces across fields (digits, groups and Luhn).
   A URL holding a card number, as written or decoded, is never sent. Taps,
   Enter, Backspace and scroll still go.
