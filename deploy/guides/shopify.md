@@ -37,7 +37,7 @@ or sends. The ids below are what Shopify's answers carry.
 | `SHOPIFY_SEARCH_PRODUCTS` | Finds products by title, type, tag or status | read | product ids, a page cursor |
 | `SHOPIFY_GET_INVENTORY_LEVELS` | Reads stock per item and location | read | inventory item ids, location ids |
 | `SHOPIFY_UPDATE_ORDER` | Changes an order's note, tags or contact details | write | the order id |
-| `SHOPIFY_CREATE_DRAFT_ORDER` | Drafts an order for the owner to review; charges nothing | write | the draft order id |
+| `SHOPIFY_CREATE_DRAFT_ORDER` | Drafts an order for the owner to review; charges nothing | write | draft order, checkout link |
 | `SHOPIFY_UPDATE_FULFILLMENT_TRACKING` | Adds or corrects a shipment's tracking | write | the fulfilment id |
 | `SHOPIFY_CREATE_REFUND` | Refunds money on an order | write, money | the refund id |
 

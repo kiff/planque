@@ -200,6 +200,20 @@ var reviewedHeld = map[string][]string{
 		"DISCORDBOT_LIST_CHANNEL_INVITES",
 		"DISCORDBOT_LIST_GUILD_INVITES",
 	},
+	// A Shopify draft order answers invoice_url, "the link to the checkout,
+	// which is sent to the customer in the invoice email" (Shopify's
+	// DraftOrder reference): whoever holds it opens the checkout with no
+	// sign-in, sees the lines and prices, and pays. It sits beside the draft's
+	// details with no expiry, so no response shape shows it.
+	"shopify": {
+		"SHOPIFY_GET_DRAFT_ORDER",
+		"SHOPIFY_LIST_DRAFT_ORDERS",
+		// An abandoned checkout answers abandonedCheckoutUrl, "the URL for the
+		// buyer to recover their checkout", which merchants send to customers
+		// to resume their purchase, with the buyer's details beside it.
+		"SHOPIFY_GET_ABANDONMENT",
+		"SHOPIFY_GET_ABANDONMENT_BY_ABANDONED_CHECKOUT_ID",
+	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.
 	"wrike": {
