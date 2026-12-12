@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"unicode"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
@@ -112,10 +113,78 @@ func typedRefusal(l words.Lines, page browser.Page, read bool, text string) stri
 	if !read {
 		return l.WhyPageUnread
 	}
+	if cardWithFields(page, text) {
+		return l.WhyCardTyped
+	}
 	if browser.Payment(page) {
 		return l.WhyPaymentTyped
 	}
 	return ""
+}
+
+// boxesBack is how many filled fields before the one typed into a card
+// typed box by box can span: four boxes of four, or 4-6-5, with room.
+const boxesBack = 6
+
+// cardWithFields says text, typed in a live view, would complete a card
+// number with what the page's fields already hold, so it isn't sent. The
+// view doesn't know which field has the focus, so every one is asked: the
+// text after a field's own value, and the values of the fields just
+// before it in one form, one group each, then the text, in the next box or
+// at the end of that one. A card typed four digits at a time, into one
+// field or box by box, is the same card. Digits, their groups and Luhn
+// decide (browser.MaskText), never a word on the page: a page Payment()
+// misses is asked the same. A secret field shows no value and is skipped
+// (a card field is a payment page, which takes nothing typed anyway).
+func cardWithFields(page browser.Page, text string) bool {
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	cardIn := func(s string) bool { return browser.MaskText(s) != s }
+	fs := page.Fields
+	for i := range fs {
+		if browser.Secret(fs[i]) || strings.TrimSpace(fs[i].Value) == "" {
+			continue
+		}
+		if before := fs[i].Value; cardIn(before+text) && !cardIn(before) {
+			return true
+		}
+		// The boxes ending at this one: filled, digits only, in one form.
+		groups := []string{}
+		for j := i; j >= 0 && j > i-boxesBack; j-- {
+			v := strings.TrimSpace(fs[j].Value)
+			if browser.Secret(fs[j]) || v == "" || !digitsOnly(v) || !sameForm(fs[j].Form, fs[i].Form) {
+				break
+			}
+			groups = append([]string{v}, groups...)
+			before := strings.Join(groups, " ")
+			if cardIn(before) {
+				break
+			}
+			if cardIn(before+" "+text) || cardIn(before+text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// digitsOnly: s is digits, with spaces or dashes between them.
+func digitsOnly(s string) bool {
+	for _, r := range s {
+		if !unicode.IsDigit(r) && r != ' ' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// sameForm: two fields' marks name one form, or neither is in a form.
+func sameForm(a, b *browser.FormMark) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // ownerViewPays marks the owner's own view as having reached a page that

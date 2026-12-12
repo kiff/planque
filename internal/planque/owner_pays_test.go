@@ -532,3 +532,59 @@ func dropTime(groups []string, a slog.Attr) slog.Attr {
 	}
 	return a
 }
+
+// 12. A card typed in pieces is the same card (row 17): on a page that
+// shows no payment by any word, four digits at a time into one field, or
+// box by box across a form's four fields, the piece that completes a card
+// number is refused and never reaches the page. Digits, groups and Luhn
+// decide; a number that isn't a card still goes.
+func TestACardTypedInPiecesIsNeverSent(t *testing.T) {
+	const gift = "https://shop.example/gift"
+	mark := &browser.FormMark{Method: "get", Action: gift}
+	for _, c := range []struct {
+		name   string
+		fields []browser.Field
+		into   []string
+		pieces []string
+		refuse int // the piece refused, -1 for none
+	}{
+		{"one field", []browser.Field{{Ref: "note", Label: "Note", Kind: "text"}},
+			[]string{"note", "note", "note", "note"}, []string{"4242", "4242", "4242", "4242"}, 3},
+		{"four boxes in one form", []browser.Field{
+			{Ref: "b1", Label: "Ref", Kind: "text", Form: mark}, {Ref: "b2", Label: "", Kind: "text", Form: mark},
+			{Ref: "b3", Label: "", Kind: "text", Form: mark}, {Ref: "b4", Label: "", Kind: "text", Form: mark}},
+			[]string{"b1", "b2", "b3", "b4"}, []string{"4242", "4242", "4242", "4242"}, 3},
+		{"a number that isn't a card", []browser.Field{{Ref: "note", Label: "Note", Kind: "text"}},
+			[]string{"note", "note", "note", "note"}, []string{"4242", "4242", "4242", "4243"}, -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			e.b.Pages = map[string]browser.Page{gift: {URL: gift, Title: "Gift", Fields: c.fields}}
+			if browser.Payment(e.b.Pages[gift]) {
+				t.Fatal("the page must show no payment by its words")
+			}
+			st, out := e.startView(g.ID, map[string]any{"url": gift})
+			if st != 200 {
+				t.Fatalf("start: %d %v", st, out)
+			}
+			viewURL := out["view"].(string)
+			before := len(e.b.Inputs)
+			for i, piece := range c.pieces {
+				e.b.TypeInto = c.into[i]
+				st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "type", "text": piece})
+				if i == c.refuse {
+					if st != 409 || !strings.Contains(string(raw), "card number") {
+						t.Fatalf("piece %d: %d %s", i, st, raw)
+					}
+				} else if st != 200 {
+					t.Fatalf("piece %d: %d %s", i, st, raw)
+				}
+			}
+			sent := len(e.b.Inputs) - before
+			if want := len(c.pieces); c.refuse >= 0 && sent != want-1 || c.refuse < 0 && sent != want {
+				t.Fatalf("pieces sent: %d of %d", sent, want)
+			}
+		})
+	}
+}
