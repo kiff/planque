@@ -14,7 +14,10 @@
 # line, marks included, from the zip.
 # Only a build listed here pairs and connects (PLANQUE_CHROME_BUILDS_FILE).
 # A line is added by the extension's release, in a planque PR with two
-# reviews; removing one stops that build at the next deploy. With no line,
+# reviews, and only for a build anyone can make again: CI packs the tafs
+# commit that set the line's version twice, and the zips must be the same
+# bytes and print the same line (tools/chrome-builds-check.sh). Removing a
+# line stops that build at the next deploy. With no line,
 # the owner's own Chrome isn't offered.
 # The hash is what the extension says of itself: it keeps old and dev builds
 # out by version, and proves nothing about a build being the store's (the
