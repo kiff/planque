@@ -425,7 +425,9 @@ provider sends a response schema: a value the schema marks as a credential
 an API key, a client secret or a private key), or, in one object, a link
 (`format: uri`, or a url, uri, link or href) or a token beside an expiry or a
 scope. A link with nothing beside it (`html_url`) and a page token are no
-access. Items, alternatives and references are walked, bounded. A reviewed
+access. Items, alternatives and references are walked, each definition
+once, up to 500 nodes; a schema too big to walk whole is held. An expiry is
+read by its name's end, so `download_expires_at` is one. A reviewed
 guide row that marks the tool a write decides too (`guides.Writes`): that's
 how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable
 reads are held, whatever their schema says. Words in a description never
