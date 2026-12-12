@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +33,10 @@ type Bundle struct {
 
 type bundleDoc struct {
 	values map[string]string
-	apps   map[string]json.RawMessage
+	// lists are the values held as a JSON list of one-line strings (keys
+	// in rotation: the one in use and the next), read only through Keys.
+	lists map[string][]string
+	apps  map[string]json.RawMessage
 }
 
 // NewBundle reads the secret at reference; an empty reference is no bundle.
@@ -70,7 +74,7 @@ func (b *Bundle) read(ctx context.Context) (bundleDoc, bool) {
 	if len(raw) > 64<<10 || d.Decode(&fields) != nil || d.Decode(new(any)) != io.EOF {
 		return bundleDoc{}, false
 	}
-	doc := bundleDoc{values: map[string]string{}}
+	doc := bundleDoc{values: map[string]string{}, lists: map[string][]string{}}
 	for name, v := range fields {
 		if name == "apps" {
 			if json.Unmarshal(v, &doc.apps) != nil {
@@ -83,6 +87,14 @@ func (b *Bundle) read(ctx context.Context) (bundleDoc, bool) {
 		// read from its own secret, as if the bundle lacked it.
 		if json.Unmarshal(v, &s) == nil && strings.TrimSpace(s) != "" && !strings.ContainsAny(s, "\r\n\x00") {
 			doc.values[name] = s
+			continue
+		}
+		// A list of one-line strings is kept apart: only Keys reads it.
+		var list []string
+		if json.Unmarshal(v, &list) == nil && len(list) > 0 && !slices.ContainsFunc(list, func(s string) bool {
+			return strings.TrimSpace(s) == "" || strings.ContainsAny(s, "\r\n\x00")
+		}) {
+			doc.lists[name] = list
 		}
 	}
 	b.doc, b.until = doc, time.Now().Add(time.Minute)
@@ -102,6 +114,27 @@ func (b *Bundle) Or(name string, fallback func(context.Context) (string, error))
 			return "", ErrUnavailable
 		}
 		return fallback(ctx)
+	}
+}
+
+// Keys reads the keys the value name holds, for a part whose keys rotate:
+// a one-line string as is, or a JSON list of one-line strings ("in use"
+// and "next") as that list's JSON text, which the part's own reader parses.
+// Not in the bundle (or unreadable): ErrUnavailable. There's no fallback.
+func (b *Bundle) Keys(name string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		doc, ok := b.read(ctx)
+		if !ok {
+			return "", ErrUnavailable
+		}
+		if v, ok := doc.values[name]; ok {
+			return v, nil
+		}
+		if l, ok := doc.lists[name]; ok {
+			raw, err := json.Marshal(l)
+			return string(raw), err
+		}
+		return "", ErrUnavailable
 	}
 }
 
