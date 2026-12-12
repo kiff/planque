@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed *.md
@@ -49,6 +50,29 @@ func Adapted(slug string) (text, checked string, ok bool) {
 // guide doesn't list, or marks otherwise ("write", "write, outside"), is not
 // one: unknown stays a write.
 func Reads(slug string) []string {
+	return marked(slug, func(cell string) bool { return cell == "read" })
+}
+
+// Writes are the tools an app's adapted guide marks a write ("write", "write,
+// outside"), by their slugs as the guide writes them: a person checked each
+// one against the vendor's own reference and found it changes something, or
+// lets someone in. A reviewed write is never a read, whatever the provider's
+// read-only mark (connector.Tool.Reads).
+func Writes(slug string) []string {
+	if v, ok := writes.Load(slug); ok {
+		return v.([]string)
+	}
+	w := marked(slug, func(cell string) bool { return cell == "write" || strings.HasPrefix(cell, "write,") })
+	writes.Store(slug, w)
+	return w
+}
+
+// writes is Writes by app: the guides are built in, so each is read once.
+var writes sync.Map
+
+// marked are the tools an app's adapted guide's tools table marks as is says,
+// in its "Read or write" column.
+func marked(slug string, is func(cell string) bool) []string {
 	text, _, ok := Adapted(slug)
 	if !ok {
 		return nil
@@ -71,7 +95,7 @@ func Reads(slug string) []string {
 			}
 			continue
 		}
-		if col >= len(cells) || cells[col] != "read" {
+		if col >= len(cells) || !is(cells[col]) {
 			continue
 		}
 		for _, m := range toolSlug.FindAllStringSubmatch(cells[0], -1) {

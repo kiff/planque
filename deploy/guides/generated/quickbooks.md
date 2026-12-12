@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-114 tools: 76 read, 38 write (a tool not marked read-only counts as a write).
+114 tools: 74 read, 40 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -45,7 +45,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `QUICKBOOKS_DELETE_ITEM` | Delete Item | write | `item_id`, `sync_token`; *minorversion* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_EXECUTE_BATCH_OPERATION` | Execute Batch Operation | write | `BatchItemRequest`; *minorversion* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT` | Aged Receivables Report | read | *aging_method, aging_period, arpaid, customer_ids, date_macro, minorversion, num_periods, report_date* |  | `com.intuit.quickbooks.accounting` |
-| `QUICKBOOKS_GET_ATTACHABLE` | Get Attachable | read | `attachable_id`; *minorversion* |  | `com.intuit.quickbooks.accounting` |
+| `QUICKBOOKS_GET_ATTACHABLE` | Get Attachable | write | `attachable_id`; *minorversion* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_GET_BALANCE_SHEET_REPORT` | Get Balance Sheet Report | read | *accounting_method, date_macro, department_ids, report_date, sort_order, summarize_column_by* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_GET_BANK_ACCOUNT` | Get Bank Account | read | `bank_account_id`, `customer_id` |  | `com.intuit.quickbooks.payment` |
 | `QUICKBOOKS_GET_BILL` | Get Bill | read | `bill_id`; *minorversion* |  | `com.intuit.quickbooks.accounting` |
@@ -101,7 +101,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `QUICKBOOKS_LIST_INVOICES` | List Invoices | read | *fields, max_results, start_position* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_QUERY_ACCOUNT` | Query Account Entities | read | `query` |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_QUERY_ACCOUNTS` | Query Account Entities | read | `query` |  | `com.intuit.quickbooks.accounting` |
-| `QUICKBOOKS_QUERY_ATTACHABLE` | Query Attachable Entities | read | *query* |  | `com.intuit.quickbooks.accounting` |
+| `QUICKBOOKS_QUERY_ATTACHABLE` | Query Attachable Entities | write | *query* |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_QUERY_BILLS` | Query Bills | read | `query` |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_QUERY_CUSTOMERS` | Query Customer Entities | read | `query` |  | `com.intuit.quickbooks.accounting` |
 | `QUICKBOOKS_QUERY_ENTITIES` | Query QuickBooks Entities | read | `query` |  | `com.intuit.quickbooks.accounting` |

@@ -67,8 +67,9 @@ func (t Tool) Reads() bool {
 		return false
 	}
 	// A read that hands out access (a temporary, signed or share link, or a
-	// credential) lets its holder in: never a read (HandsOutAccess).
-	if HandsOutAccess(t.Toolkit, t.Slug, t.Description, t.Output) {
+	// credential) lets its holder in: never a read, by what it returns
+	// (HandsOutAccess) or as a reviewed guide marks it (reviewedWrite).
+	if HandsOutAccess(t.Toolkit, t.Slug, t.Output) || reviewedWrite(t.Toolkit, t.Slug) {
 		return false
 	}
 	tokens := nameTokens(t)
