@@ -555,7 +555,7 @@ func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { sess.Close(ctx) })
+		defer sess.Close(ctx)
 		p, err := sess.Open(ctx, "https://shop.example/")
 		if err != nil {
 			t.Fatal(err)
@@ -567,11 +567,14 @@ func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
 		`<input type="checkbox" name="colour" value="red" aria-label="Red"><input type="checkbox" name="colour" value="green" aria-label="Green">`+
 		`<input type="radio" name="size" value="s" aria-label="Small"><input type="radio" name="size" value="l" aria-label="Large">`+
 		`<select name="tag" multiple aria-label="Tags"><option>a</option><option>b</option><option>c</option></select>`+
-		`<textarea name="note" dirname="note.dir" aria-label="Note"></textarea>`+
+		`<textarea name="note" aria-label="Note"></textarea>`+
+		`<select name="pick" multiple aria-label="Pick"><option>a</option><option disabled>b</option></select>`+
 		`<input name="off" disabled aria-label="Off"><input aria-label="Nameless">`+
-		`<button name="go" value="1">Find</button><button name="other" value="2">Other</button>`+
+		`<button name="go" value="1">Find</button><button name="other" value="2">Other</button><input type="submit" name="also" value="Also">`+
 		`<input type="image" name="pic" alt="Picture" title="Picture" src="data:,"></form>`)
-	base := map[string]int{"q": 1, "list": 1, "colour": 2, "size": 1, "tag": 3, "note": 1, "note.dir": 1}
+	// A disabled option can't go out, and a named submit that isn't the
+	// submitter sends nothing.
+	base := map[string]int{"q": 1, "list": 1, "colour": 2, "size": 1, "tag": 3, "note": 1, "pick": 1}
 	with := func(extra ...string) map[string]int {
 		m := map[string]int{}
 		for k, v := range base {
@@ -607,7 +610,24 @@ func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
 	for i := 0; i < 64; i++ {
 		many += fmt.Sprintf(`<input type="hidden" name="h%d" value="1">`, i)
 	}
+	// Fields named as an object's own properties are names like any other.
+	p = read(t, `<form action="/find"><input name="q" aria-label="Search"><input type="hidden" name="constructor" value="1">`+
+		`<input type="hidden" name="toString" value="1"><input type="hidden" name="valueOf" value="1"><input type="hidden" name="__proto__" value="1"><button>Find</button></form>`)
+	if c := find(p.Controls, "Find"); c == nil || c.Form == nil || !c.Form.Same(mark(map[string]int{"q": 1, "constructor": 1, "toString": 1, "valueOf": 1, "__proto__": 1})) {
+		t.Errorf("an object's own names: %+v", c)
+	}
+	// 64 names, at the bound, still take a mark.
+	sixty := ""
+	for i := 0; i < 63; i++ {
+		sixty += fmt.Sprintf(`<input type="hidden" name="h%d" value="1">`, i)
+	}
+	if c := find(read(t, `<form action="/find"><input name="q" aria-label="Search">`+sixty+`<button>Find</button></form>`).Controls, "Find"); c == nil || c.Form == nil || len(c.Form.Fields) != 64 {
+		t.Errorf("64 names: %+v", c)
+	}
 	for name, html := range map[string]string{
+		"a dirname": `<form action="/find"><input name="q" dirname="q.dir" aria-label="Search"><button>Find</button></form>`,
+		"a custom element": `<script>customElements.define("x-pick",class extends HTMLElement{static formAssociated=true;constructor(){super();this.attachInternals().setFormValue("v")}})</script>` +
+			`<form action="/find"><input name="q" aria-label="Search"><x-pick name="extra"></x-pick><button>Find</button></form>`,
 		"65 names":              `<form action="/find"><input name="q" aria-label="Search">` + many + `<button>Find</button></form>`,
 		"a name with a newline": `<form action="/find"><input name="q&#10;note" aria-label="Search"><button>Find</button></form>`,
 		"a name of 129 bytes":   `<form action="/find"><input name="` + strings.Repeat("n", 129) + `" aria-label="Search"><button>Find</button></form>`,

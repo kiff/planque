@@ -170,9 +170,14 @@ func FormFields(f FormMark) bool {
 
 // FormName says whether name is a field's name as a mark may carry it: not
 // empty, at most MaxFormName bytes of valid UTF-8, with no control
-// character.
+// character, and nothing a read masks (MaskText).
 func FormName(name string) bool {
 	if name == "" || len(name) > MaxFormName || !utf8.ValidString(name) {
+		return false
+	}
+	// A name is the page's own text: one a read would mask (a card number, a
+	// key) never rides in a mark.
+	if MaskText(name) != name {
 		return false
 	}
 	for _, r := range name {

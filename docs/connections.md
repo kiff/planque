@@ -415,11 +415,12 @@ send, so the permit KIFF signs names it: `{method, action, enctype, fields}`,
 `enctype` `application/x-www-form-urlencoded` and `fields` each name the
 form can send with the most times it can go out, from its structure at the
 read: every enabled named field once (a hidden one too, a radio group once,
-a multiple select once per option, a `dirname` once more), and of the
-buttons only the submitter (an image button as `name.x` and `name.y`).
+a multiple select once per option that can be picked), and of the buttons
+only the submitter (an image button as `name.x` and `name.y`).
 Never a value, and the act's own steps never change it. A `get` form with
-more than 64 names, a name sent more than 64 times, a name over 128 bytes or
-with a control character, or names over 2,048 bytes in all takes no mark;
+more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
+a control character or holding what a read masks, names over 2,048 bytes in
+all, a `dirname` or a form-associated custom element takes no mark;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
 `form`, exactly as the read gave it; planque refuses it before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step

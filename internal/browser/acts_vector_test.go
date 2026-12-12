@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -328,6 +329,22 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 	for i := 0; i <= 64; i++ {
 		many["f"+strconv.Itoa(i)] = 1
 	}
+	sixtyFour := map[string]int{}
+	for i := 0; i < 64; i++ {
+		sixtyFour["f"+strconv.Itoa(i)] = 1
+	}
+	// atTotal is names of n bytes in all: 100-byte names, and the rest in one
+	// (for 2,048 and 2,049 the rest is 48 and 49 bytes).
+	atTotal := func(n int) map[string]int {
+		m := map[string]int{}
+		for i := 0; n > 0; i++ {
+			k := min(n, 100)
+			name := fmt.Sprintf("%02d", i) + strings.Repeat("n", k-2)
+			m[name] = 1
+			n -= k
+		}
+		return m
+	}
 	total := map[string]int{}
 	for i := 0; i < 17; i++ {
 		total[string(rune('a'+i))+long[1:]] = 1
@@ -347,6 +364,8 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		"a name with U+0085":    {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q\u0085": 1}},
 		"a name not UTF-8":      {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q\xff": 1}},
 		"names over 2,048":      {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: total},
+		"names at 2,049":        {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: atTotal(2049)},
+		"a card number as name": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"ref 4111 1111 1111 1111": 1}},
 	} {
 		if FormFields(f) {
 			t.Errorf("%s: FormFields took it", name)
@@ -360,6 +379,9 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		"one name":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
 		"names at every bound":   {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{long: 64, "検索": 1}},
 		"names in other scripts": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"recherche[catégorie]": 2}},
+		"64 names":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: sixtyFour},
+		"names at 2,048":         {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: atTotal(2048)},
+		"prototype names":        {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"constructor": 1, "toString": 1, "valueOf": 1, "__proto__": 1}},
 	} {
 		if !FormFields(f) {
 			t.Errorf("%s: FormFields refused it", name)
