@@ -131,3 +131,29 @@ func TestAReadThatHandsOutAccessGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Shopify's bulk operation answers the result's signed download link: anyone
+// holding it reads the whole export, with no sign-in, for a week. The tools
+// that answer it are marked read-only and named as reads, and the link's field
+// (url) has no expiry beside it, so neither the name nor what the call returns
+// shows it: on an account without KIFF's mark it is never sent as a read.
+func TestAShopifyBulkResultLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Shopify's BulkOperation has.
+	bulk := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{` +
+		`"id":{"type":"string"},"status":{"type":"string"},"errorCode":{"type":"string"},"createdAt":{"type":"string"},` +
+		`"completedAt":{"type":"string"},"objectCount":{"type":"string"},"fileSize":{"type":"string"},` +
+		`"url":{"type":"string"},"partialDataUrl":{"type":"string"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, slug := range []string{"SHOPIFY_GET_BULK_OPERATION", "SHOPIFY_LIST_BULK_OPERATIONS", "SHOPIFY_QUERY_CURRENT_BULK_OPERATION"} {
+		for _, out := range []json.RawMessage{nil, bulk} {
+			tool := connector.Tool{Toolkit: "shopify", Slug: slug, ReadOnly: true, Output: out}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, out != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, out != nil)
+			}
+		}
+	}
+}
