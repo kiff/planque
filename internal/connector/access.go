@@ -135,6 +135,20 @@ var reviewedHeld = map[string][]string{
 		"STRIPE_LIST_FILE_LINKS",
 		"STRIPE_GET_FILES_FILE",
 		"STRIPE_LIST_FILES",
+		// A finalized invoice answers hosted_invoice_url, "the URL for the
+		// hosted invoice page, which allows customers to view and pay an
+		// invoice", and invoice_pdf, the link to download its PDF; anyone
+		// holding the page sees the customer's name, address and amounts and
+		// pays it, for up to 120 days. A charge answers receipt_url, which
+		// opens its receipt with no sign-in for 30 days (Stripe's invoice and
+		// charge references). The links sit beside the object's details with
+		// no expiry, so no response shape shows them.
+		"STRIPE_GET_INVOICES_INVOICE",
+		"STRIPE_LIST_INVOICES",
+		"STRIPE_SEARCH_INVOICES",
+		"STRIPE_RETRIEVE_CHARGE",
+		"STRIPE_LIST_CHARGES",
+		"STRIPE_SEARCH_CHARGES",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
