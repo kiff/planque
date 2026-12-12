@@ -19,7 +19,8 @@ import (
 // an account without KIFF's mark, and KIFF is told it writes, so KIFF asks.
 //
 // What decides is what the call returns, by its shape (AccessByResponse), or a
-// reviewed guide that marks the tool a write (reviewedWrite): never a word in
+// reviewed guide that marks the tool a write, or a reviewed entry its guide
+// can't hold yet (reviewedWrite): never a word in
 // its description. A name never lowers a class: it can only raise one, when it
 // ends in what such a read returns (accessByName), as a backstop.
 
@@ -84,7 +85,30 @@ var forWhat = regexp.MustCompile(`_(for|to)_[a-z0-9_]+$`)
 // read by the provider's mark, and its answer is only a link and the file's
 // details, with the four hours in the words alone).
 func reviewedWrite(toolkit, slug string) bool {
-	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), func(w string) bool { return strings.EqualFold(w, slug) })
+	same := func(w string) bool { return strings.EqualFold(w, slug) }
+	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
+		slices.ContainsFunc(reviewedHeld[strings.ToLower(toolkit)], same)
+}
+
+// reviewedHeld are tools a person checked against the vendor's reference and
+// found hand out access, which the app's generated guide doesn't list yet, so
+// its adapted guide can't mark them a write (a guide names only tools its
+// generated guide has). Each entry moves to its app's guide, as a write, once
+// the guide is generated with it. Like a guide's write, an entry only raises.
+var reviewedHeld = map[string][]string{
+	// GitHub's Copilot usage reports answer download_links: the reports are
+	// "made available for download through signed URLs with a limited
+	// expiration time" (GitHub's REST reference), and the users reports hold
+	// each person's engagement. The schema names no expiry and the names no
+	// link, so neither the shape nor the name shows it.
+	"github": {
+		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
+		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't
