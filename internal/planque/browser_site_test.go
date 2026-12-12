@@ -220,3 +220,89 @@ func TestAWarmSessionWithNoSitesIsRefused(t *testing.T) {
 		t.Fatalf("after the refusal: %v", err)
 	}
 }
+
+// A session is handed only the slots of the hosts it may reach: another
+// account's host under the same registrable domain stays out of its pace,
+// so one account never learns where another browsed. A host it may reach
+// is handed, from whichever account kept it.
+func TestASessionIsHandedOnlyTheSlotsItMayReach(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	last := time.Now().Add(-time.Second).UnixMilli()
+	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"b.shop.example": last, "a.shop.example": last - 50}}
+	s := warmServer(w, &now)
+	l1 := siteSession(t, s, "t_1", []string{"shop.example"}, nil, now.Add(time.Minute))
+	one, err := s.startHosted(ctx, w, l1, browser.Start{Grant: "g_1", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.closeHosted(ctx, one, l1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.KV.Query(ctx, pkPacePrefix+"shop.example", ""); err != nil || len(items) != 2 {
+		t.Fatalf("account 1's slots: %+v %v", items, err)
+	}
+	w.closes = nil
+	l2 := siteSession(t, s, "t_2", []string{"a.shop.example"}, nil, now.Add(time.Minute))
+	if _, err := s.startHosted(ctx, w, l2, browser.Start{Grant: "g_2", Sites: []string{"a.shop.example"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.started[len(w.started)-1]
+	if _, leaked := got["b.shop.example"]; leaked || got["a.shop.example"] != last-50 || len(got) != 1 {
+		t.Fatalf("account 2, on a.shop.example, was handed %v", got)
+	}
+	if l2.Sites.Pace["b.shop.example"] != 0 {
+		t.Fatalf("account 2's lease holds another account's host: %v", l2.Sites.Pace)
+	}
+}
+
+// A close never moves a slot earlier: another session kept the host at T
+// after this one started, and this one hands back T−10 s. The slot stays
+// at T.
+func TestACloseNeverMovesAnotherSessionsSlotEarlier(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	at := time.Now().Add(-time.Second).UnixMilli()
+	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": at - 10_000}}
+	s := warmServer(w, &now)
+	l := siteSession(t, s, "t_a", []string{"shop.example"}, nil, now.Add(time.Minute))
+	sess, err := s.startHosted(ctx, w, l, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Kept by another session meanwhile (a page host this one shares).
+	if !s.keepSlot(ctx, "shop.example", at) {
+		t.Fatal("the other session's slot wasn't kept")
+	}
+	if _, err := s.closeHosted(ctx, sess, l, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := paceRecord(t, s).Pace["shop.example"]; got != at {
+		t.Fatalf("the slot moved from %d to %d", at, got)
+	}
+}
+
+// A session leases at most siteLeasesMost sites: one more is refused
+// before any is taken.
+func TestMoreSitesThanTheMostAreRefusedWithNoneTaken(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
+	var many []string
+	for i := range siteLeasesMost + 1 {
+		many = append(many, "s"+string(rune('a'+i))+".example")
+	}
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", many, now.Add(time.Minute)); err == nil || errors.Is(err, errBrowserBusy) {
+		t.Fatalf("%d sites: %v", len(many), err)
+	}
+	for _, d := range leaseDomains(many) {
+		if _, found, _ := s.KV.Get(ctx, pkSite(d), skSiteLease); found {
+			t.Fatalf("%s was leased", d)
+		}
+	}
+	// The most is still taken.
+	l, _, err := s.takeBrowserLease(ctx, "t_a", many[:siteLeasesMost], now.Add(time.Minute))
+	if err != nil || len(l.Sites.Held) != siteLeasesMost {
+		t.Fatalf("%d sites: %v", siteLeasesMost, err)
+	}
+}
