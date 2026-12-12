@@ -108,6 +108,15 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
 		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
 		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+		// The contents read answers download_url beside a file's details. For
+		// a private repository it carries its own token and answers the file
+		// with no sign-in (two GETs with no credential both answered 200);
+		// GitHub's reference says only that "download URLs expire and are
+		// meant to be used just once". No expiry beside it, and the name
+		// doesn't show it. The README reads answer the same contents object.
+		"GITHUB_GET_REPOSITORY_CONTENT",
+		"GITHUB_GET_A_REPOSITORY_README",
+		"GITHUB_GET_A_REPOSITORY_README_FOR_A_DIRECTORY",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
