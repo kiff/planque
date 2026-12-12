@@ -149,6 +149,11 @@ var reviewedHeld = map[string][]string{
 		"STRIPE_RETRIEVE_CHARGE",
 		"STRIPE_LIST_CHARGES",
 		"STRIPE_SEARCH_CHARGES",
+		// An open Checkout Session answers its url, the hosted payment page:
+		// with no sign-in it shows the amount, the line items and the email,
+		// and anyone holding it can pay. Its line items answer no url.
+		"STRIPE_RETRIEVE_CHECKOUT_SESSION",
+		"STRIPE_LIST_CHECKOUT_SESSIONS",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
