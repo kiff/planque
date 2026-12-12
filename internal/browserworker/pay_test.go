@@ -265,6 +265,7 @@ func TestPayReadsThePageAgainAfterTheFill(t *testing.T) {
 		{"another address shown", "/pay?text=1", `document.querySelector("p.ship").textContent = "Deliver to: Acme SAS, 1 avenue Foch, 75116 Paris, France"`, "address_after_fill"},
 		{"a page that went elsewhere", "/pay", `document.open(); document.write("<title>Next steps</title><p>We'll email you shortly.</p>"); document.close()`, "checkout_changed"},
 		{"another control that pays", "/pay", `document.querySelector("form").insertAdjacentHTML("beforeend", "<button formaction=/pay/place>Pay now</button>")`, "pay_control_changed"},
+		{"the control that pays replaced by a new one", "/pay", `(b => b.replaceWith(Object.assign(document.createElement("button"), {formAction: b.formAction, textContent: b.textContent})))([...document.querySelectorAll("button")].pop())`, "pay_control_changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newPayRig(t)
