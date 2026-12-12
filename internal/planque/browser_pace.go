@@ -11,7 +11,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -42,14 +41,16 @@ import (
 //     and the next session waits the longest spacing there. A worker's time
 //     is never kept past planque's own now, so no close can push a host's
 //     next page into the future for other accounts.
-//   - reservePace takes a host's slot now, on planque's clock, with one
-//     conditional write: it's how a host gets a page while another session
-//     may be on it (a page host shared by sites).
+//   - No other session loads a page on a leased site's host while the lease
+//     is held: the worker's browser reaches only its session's sites (its
+//     proxy), and a page host gets only the worker's own fetch of an asset,
+//     never a page, which the spacing doesn't count (browserworker's
+//     assets.go). So the slots need no write between a session's start and
+//     its close.
 //   - A session that never handed its pace back (a task that ended, a close
 //     that failed, a planque that stopped) leaves its sites' leases taken:
 //     each of those sites waits until its lease's end plus the longest
-//     spacing, as a fresh task does today, and its page hosts take the
-//     longest spacing.
+//     spacing, as a fresh task does today.
 //   - The records are every account's, and stay in planque. A session is
 //     handed only the hosts it may reach itself (its own sites and their
 //     subdomains, and its page hosts), and planque keeps from its close only
@@ -70,9 +71,6 @@ const (
 	siteLeasesMost = 20
 )
 
-// errPaceWait: a host's spacing since its last page hasn't passed.
-var errPaceWait = errors.New("the host's spacing since its last page hasn't passed")
-
 // siteLeaseRecord is a site's lease record. Its end is the item's Lease.
 type siteLeaseRecord struct {
 	// Holder names the session's leases (a random id, never an account).
@@ -85,14 +83,13 @@ type siteLeaseRecord struct {
 	Lost int64 `json:"lost,omitempty"`
 }
 
-// paceSlot is a host's slot: its last page and the spacing after it. Only
-// times: it's shared across accounts.
+// paceSlot is a host's slot: its last page's time, and nothing else. It's
+// shared across accounts, so it never carries an address, a path or
+// anything a page said.
 type paceSlot struct {
 	// Last is the host's last page, Unix ms; a lost host's is set the
 	// longest spacing ahead.
 	Last int64 `json:"last"`
-	// Gap is the spacing after it, in seconds, as the reservation asked.
-	Gap int `json:"gap,omitempty"`
 }
 
 // siteHold is one site's lease, held at Ver.
@@ -116,8 +113,6 @@ type siteLeases struct {
 	// hosts it's handed, and (with those planque sent it to) the only ones
 	// kept from its close.
 	Reach paceReach `json:"reach,omitempty"`
-	// asking: a reservation for this session is in flight.
-	asking atomic.Bool
 }
 
 // paceReach is the hosts a session may reach: its sites, each with its
@@ -299,97 +294,6 @@ func (s *Server) readPace(ctx context.Context, reach paceReach) browser.Pace {
 	return out
 }
 
-// paceKeyOf is the host addr is a page on, as a slot names it: addr is a
-// URL, or a host (with a port other than the scheme's own). Nothing else of
-// it is kept.
-func paceKeyOf(addr string) string {
-	addr = strings.TrimSpace(addr)
-	if !strings.Contains(addr, "://") {
-		addr = "https://" + addr
-	}
-	key := browser.PaceKey(addr)
-	if len(key) > browser.PaceHostMax {
-		return ""
-	}
-	return strings.ToLower(key)
-}
-
-// spacingOf is the spacing a reservation keeps after a page: gap, at most
-// the longest spacing; a gap not given is the longest.
-func spacingOf(gap time.Duration) time.Duration {
-	if gap <= 0 || gap > browserPaceSpare {
-		return browserPaceSpare
-	}
-	return gap
-}
-
-// reservePace takes addr's host's slot now, on planque's own clock, when its
-// spacing since its last page has passed: one conditional write, of the time
-// and the spacing (gap) only. Otherwise it answers errPaceWait with the wait.
-func (s *Server) reservePace(ctx context.Context, addr string, gap time.Duration) (time.Duration, error) {
-	key := paceKeyOf(addr)
-	if key == "" {
-		return 0, fmt.Errorf("not a web page's address")
-	}
-	gap = spacingOf(gap)
-	for range 3 {
-		now := time.Now()
-		it, found, err := s.KV.Get(ctx, pkPace(key), key)
-		if err != nil {
-			return 0, err
-		}
-		var slot paceSlot
-		if found && json.Unmarshal(it.Doc, &slot) != nil {
-			// A slot planque can't read is a page it doesn't know: the
-			// longest spacing from its write.
-			slot = paceSlot{Last: now.UnixMilli(), Gap: int(browserPaceSpare / time.Second)}
-		}
-		if found {
-			spacing := max(gap, time.Duration(slot.Gap)*time.Second)
-			if next := time.UnixMilli(slot.Last).Add(spacing); now.Before(next) {
-				return max(next.Sub(now), time.Second), errPaceWait
-			}
-		}
-		err = s.putSlot(ctx, key, paceSlot{Last: now.UnixMilli(), Gap: int((gap + time.Second - 1) / time.Second)}, it, found)
-		if errors.Is(err, store.ErrCondition) {
-			// Another session reserved it between the read and the write.
-			continue
-		}
-		return 0, err
-	}
-	return browserLeasePoll, errPaceWait
-}
-
-// reserveFor reserves addr's host's slot for the session under l, with its
-// spacing (gap): only while the session holds its leases, one ask at a
-// time, and with the longest spacing for a host it may not reach (a
-// redirect, an embedded page).
-func (s *Server) reserveFor(ctx context.Context, l *browserLease, addr string, gap time.Duration) (time.Duration, error) {
-	if l == nil || l.Sites == nil || l.Sites.Kept || !s.siteLeasesLive(ctx, l.Sites) {
-		return 0, errors.New("no live session")
-	}
-	if !l.Sites.asking.CompareAndSwap(false, true) {
-		return browserLeasePoll, errPaceWait
-	}
-	defer l.Sites.asking.Store(false)
-	if key := paceKeyOf(addr); key == "" || !l.Sites.Reach.has(key) {
-		gap = browserPaceSpare
-	}
-	return s.reservePace(ctx, addr, gap)
-}
-
-// siteLeasesLive is whether every one of sl's leases is still held, unlapsed.
-func (s *Server) siteLeasesLive(ctx context.Context, sl *siteLeases) bool {
-	now := s.now().UnixMilli()
-	for _, h := range sl.Held {
-		it, found, err := s.KV.Get(ctx, pkSite(h.Domain), skSiteLease)
-		if err != nil || !found || it.Ver != h.Ver || it.Lease <= now {
-			return false
-		}
-	}
-	return true
-}
-
 // putSlot writes key's slot over it (as read, found or not), conditional on
 // it being unchanged.
 func (s *Server) putSlot(ctx context.Context, key string, slot paceSlot, it store.Item, found bool) error {
@@ -544,18 +448,10 @@ func checkedPace(started, worker, sent browser.Pace, reach paceReach, now time.T
 
 // dropSiteLeases frees a session's sites after it didn't hand its pace
 // back: one that never started frees them as they were; one that started
-// counts as lost, its sites and its page hosts waiting the longest spacing.
+// counts as lost, its sites waiting the longest spacing.
 func (s *Server) dropSiteLeases(ctx context.Context, sl *siteLeases) {
 	if sl == nil || sl.Kept {
 		return
-	}
-	if sl.Started {
-		late := time.Now().Add(browserPaceSpare).UnixMilli()
-		for _, h := range sl.Reach.PageHosts {
-			if key := paceKeyOf(h); key != "" {
-				s.keepSlot(ctx, key, late)
-			}
-		}
 	}
 	s.freeSiteLeases(ctx, sl, sl.Started)
 	sl.Kept = true

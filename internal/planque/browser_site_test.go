@@ -117,158 +117,37 @@ func TestASessionsSitesLastAsLongAsItsLease(t *testing.T) {
 	}
 }
 
-// Two sessions on different sites run at once, and a page host they share
-// is paced by its one slot: the second can't send to it before its spacing
-// since the first's page has passed.
-func TestTwoSitesSharingAPageHostKeepItsSpacing(t *testing.T) {
+// A slot keeps only a host and its last page's time: never the address
+// of a page, its path or query, or anything else the worker hands back.
+// Its key is the host, under its registrable domain.
+func TestASlotKeepsOnlyTheHostAndItsTime(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	shared := []string{"assets.cdn.example"}
-	a := siteSession(t, s, "t_a", []string{"one.example"}, shared, now.Add(time.Minute))
-	b := siteSession(t, s, "t_b", []string{"two.example"}, shared, now.Add(time.Minute))
-	if _, err := s.reserveFor(ctx, a, "https://assets.cdn.example/app.js", 5*time.Second); err != nil {
-		t.Fatalf("the first session's page there: %v", err)
-	}
-	wait, err := s.reserveFor(ctx, b, "https://assets.cdn.example/app.js", 5*time.Second)
-	if !errors.Is(err, errPaceWait) || wait < 4*time.Second || wait > 5*time.Second {
-		t.Fatalf("the second session at once: %v, wait %s", err, wait)
-	}
-	// Its own site is its own slot.
-	if _, err := s.reserveFor(ctx, b, "https://two.example/", 5*time.Second); err != nil {
-		t.Fatalf("the second session's own site: %v", err)
-	}
-}
-
-// A host one session reaches as a page host while another session holds
-// its domain's lease is paced by its one slot: whichever sends first, the
-// other waits its spacing.
-func TestAPageHostUnderAnotherSessionsLeaseIsPacedByItsSlot(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	owner := siteSession(t, s, "t_a", []string{"shop.example"}, nil, now.Add(time.Minute))
-	guest := siteSession(t, s, "t_b", []string{"mall.example"}, []string{"static.shop.example"}, now.Add(time.Minute))
-	if _, err := s.reserveFor(ctx, guest, "https://static.shop.example/logo.png", 3*time.Second); err != nil {
+	last := time.Now().Add(-time.Second).UnixMilli()
+	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"www.shop.example": last}, sent: browser.Pace{"www.shop.example": last - 100}}
+	s := warmServer(w, &now)
+	l := siteSession(t, s, "t_a", []string{"shop.example"}, nil, now.Add(time.Minute))
+	sess, err := s.startHosted(ctx, w, l, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if wait, err := s.reserveFor(ctx, owner, "https://static.shop.example/", 3*time.Second); !errors.Is(err, errPaceWait) || wait < 2*time.Second {
-		t.Fatalf("the lease holder right after the guest's page: %v, wait %s", err, wait)
-	}
-}
-
-// A reservation keeps only the host, planque's own time and the spacing:
-// never the address's path, query, fragment or credentials, and never a
-// time from anywhere but planque's clock.
-func TestAReservationKeepsOnlyTheHostTheTimeAndTheSpacing(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	before := time.Now().UnixMilli()
-	if _, err := s.reservePace(ctx, "https://user:secret@Shop.Example/cart/42?card=4242#pay", 2*time.Second); err != nil {
+	if _, err := s.closeHosted(ctx, sess, l, nil); err != nil {
 		t.Fatal(err)
 	}
-	after := time.Now().UnixMilli()
 	items, err := s.KV.Query(ctx, pkPacePrefix+"shop.example", "")
-	if err != nil || len(items) != 1 {
-		t.Fatalf("the slots: %v %v", items, err)
-	}
-	if items[0].SK != "shop.example" {
-		t.Fatalf("the slot's key: %q", items[0].SK)
+	if err != nil || len(items) != 1 || items[0].SK != "www.shop.example" {
+		t.Fatalf("the slots: %+v %v", items, err)
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(items[0].Doc, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc) != 2 || doc["gap"] != float64(2) {
-		t.Fatalf("the slot holds more than a time and a spacing: %s", items[0].Doc)
+	if len(doc) != 1 || int64(doc["last"].(float64)) != last {
+		t.Fatalf("the slot holds more than its time: %s", items[0].Doc)
 	}
-	if last := int64(doc["last"].(float64)); last < before || last > after {
-		t.Fatalf("the slot's time %d isn't planque's now (%d to %d)", last, before, after)
-	}
-	for _, word := range []string{"cart", "4242", "secret", "user", "pay"} {
-		if strings.Contains(string(items[0].Doc), word) || strings.Contains(items[0].PK, word) {
-			t.Fatalf("the slot keeps %q: %s %s", word, items[0].PK, items[0].Doc)
-		}
-	}
-	// A spacing over the longest is the longest; none given is the longest.
-	if _, err := s.reservePace(ctx, "https://far.example/", time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.reservePace(ctx, "far.example", 0); !errors.Is(err, errPaceWait) {
-		t.Fatalf("right after a reservation: %v", err)
-	}
-	if it, _, _ := s.KV.Get(ctx, pkPacePrefix+"far.example", "far.example"); !strings.Contains(string(it.Doc), `"gap":60`) {
-		t.Fatalf("an hour's spacing: %s", it.Doc)
-	}
-	if _, err := s.reservePace(ctx, "javascript:alert(1)", time.Second); err == nil {
-		t.Fatal("a reservation for no web page")
-	}
-}
-
-// A host the session may not reach (a redirect, an embedded page) takes
-// the longest spacing, whatever it asks.
-func TestAHostOutsideTheSessionTakesTheLongestSpacing(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	l := siteSession(t, s, "t_a", []string{"shop.example"}, []string{"cdn.example"}, now.Add(time.Minute))
-	if _, err := s.reserveFor(ctx, l, "https://elsewhere.example/landing", time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if it, _, _ := s.KV.Get(ctx, pkPacePrefix+"elsewhere.example", "elsewhere.example"); !strings.Contains(string(it.Doc), `"gap":60`) {
-		t.Fatalf("a host outside the session: %s", it.Doc)
-	}
-	if _, err := s.reserveFor(ctx, l, "https://www.shop.example/", time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if it, _, _ := s.KV.Get(ctx, pkPacePrefix+"shop.example", "www.shop.example"); !strings.Contains(string(it.Doc), `"gap":1`) {
-		t.Fatalf("the session's own site: %s", it.Doc)
-	}
-}
-
-// Only a live session reserves, one ask at a time: none after its leases
-// are freed or lapsed, and none beside one in flight.
-func TestOnlyALiveSessionReservesOneAskAtATime(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	l := siteSession(t, s, "t_a", []string{"shop.example"}, nil, now.Add(time.Minute))
-	l.Sites.asking.Store(true)
-	if _, err := s.reserveFor(ctx, l, "https://shop.example/", time.Second); !errors.Is(err, errPaceWait) {
-		t.Fatalf("beside an ask in flight: %v", err)
-	}
-	l.Sites.asking.Store(false)
-	now = now.Add(time.Minute + time.Second)
-	if _, err := s.reserveFor(ctx, l, "https://shop.example/", time.Second); err == nil || errors.Is(err, errPaceWait) {
-		t.Fatalf("after its lease lapsed: %v", err)
-	}
-	now = now.Add(-time.Minute)
-	s.dropBrowserLease(ctx, l)
-	if _, err := s.reserveFor(ctx, l, "https://shop.example/", time.Second); err == nil || errors.Is(err, errPaceWait) {
-		t.Fatalf("after its leases were freed: %v", err)
-	}
-	if _, err := s.reserveFor(ctx, nil, "https://shop.example/", time.Second); err == nil {
-		t.Fatal("with no session")
-	}
-}
-
-// A session that started and never handed its pace back leaves its page
-// hosts at the longest spacing, as its sites wait their lease's end plus
-// the longest spacing: another site's session waits there too.
-func TestALostSessionsPageHostsTakeTheLongestSpacing(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	shared := []string{"assets.cdn.example"}
-	a := siteSession(t, s, "t_a", []string{"one.example"}, shared, now.Add(time.Minute))
-	s.dropBrowserLease(ctx, a)
-	b := siteSession(t, s, "t_b", []string{"two.example"}, shared, now.Add(time.Minute))
-	if wait, err := s.reserveFor(ctx, b, "https://assets.cdn.example/", time.Second); !errors.Is(err, errPaceWait) || wait < browserPaceSpare-2*time.Second {
-		t.Fatalf("a lost session's page host: %v, wait %s", err, wait)
-	}
-	if _, left, err := s.takeBrowserLease(ctx, "t_c", []string{"one.example"}, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-time.Second {
-		t.Fatalf("a lost session's site: %v, %s", err, left)
+	// The sites' leases are free once it closed, with no wait.
+	if rec, end := siteRecord(t, s, "shop.example"); rec.Taken || rec.Lost != 0 || end != 0 {
+		t.Fatalf("the site after a close: %+v until %d", rec, end)
 	}
 }
 
@@ -278,10 +157,8 @@ func TestASlotNeverMovesEarlier(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
-	if _, err := s.reservePace(ctx, "https://shop.example/", time.Second); err != nil {
-		t.Fatal(err)
-	}
-	at := paceRecord(t, s).Pace["shop.example"]
+	at := time.Now().UnixMilli()
+	s.keepSlot(ctx, "shop.example", at)
 	s.keepSlot(ctx, "shop.example", at-10_000)
 	if got := paceRecord(t, s).Pace["shop.example"]; got != at {
 		t.Fatalf("a slot moved from %d to %d", at, got)
