@@ -566,6 +566,9 @@ markup, as the extension's guard tells it, never from its words:
   one;
 - **upload:** a file field;
 - **submit:** a click on a control, Enter, or a fill into a personal field.
+  Enter is pressed, or a line break typed key by key into a field that
+  isn't a textarea, where the page takes it as Enter. In a textarea, a line
+  break is text.
 
 A site named with `acts: []` is named to read only. A site named with no
 `acts` is named for every kind. Anywhere else, the step is held as
@@ -573,8 +576,9 @@ A site named with `acts: []` is named to read only. A site named with no
 tap, which is a site change they sign on the phone. A link the model made
 goes freely only to a named site.
 
-**The purchase hold.** Under the Card's limits, a click or Enter is held as
-money whenever its page can pay, even on a named site
+**The purchase hold.** Under the Card's limits, a click or Enter (pressed,
+or a line break typed into a one-line field) is held as money whenever its
+page can pay, even on a named site
 (`browser.HoldsMoney`). A page can pay, by its structure, when it:
 - is a payment page;
 - takes a payment: a checkout read, a payment provider's frame, a control

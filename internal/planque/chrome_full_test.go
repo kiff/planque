@@ -200,7 +200,7 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 		Sites: []string{"shop.example", "files.example"}, Acts: map[string][]string{"shop.example": {actSubmit}, "files.example": {actUpload}}}}}
 	page := func(u string) browser.Page {
 		return browser.Page{URL: u,
-			Fields:   []browser.Field{{Ref: "f1", Kind: "password"}, {Ref: "f2", Kind: "search"}, {Ref: "f3", Kind: "email", Personal: true}, {Ref: "f4", Kind: "file"}},
+			Fields:   []browser.Field{{Ref: "f1", Kind: "password"}, {Ref: "f2", Kind: "search"}, {Ref: "f3", Kind: "email", Personal: true}, {Ref: "f4", Kind: "file"}, {Ref: "f5", Kind: "textarea"}},
 			Controls: []browser.Control{{Ref: "c1", Label: "Go"}, {Ref: "c2", Label: "Send", Submits: true}},
 			Links:    []browser.Link{{Ref: "l1", URL: u + "next"}}}
 	}
@@ -220,9 +220,15 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 		{page("https://news.example/"), browser.Step{Click: "l1"}, "", ""},
 		{page("https://news.example/"), browser.Step{Scroll: "down"}, "", ""},
 		{page("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "", ""},
+		// A line break is text in a textarea, and in a value set whole.
+		{page("https://news.example/"), browser.Step{Fill: "f5", Value: "line one\nline two", Keys: true}, "", ""},
+		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "SAVE10\n"}, "", ""},
 		// Writes on an unnamed site: held, by kind.
 		{noPassword("https://news.example/"), browser.Step{Click: "c2"}, "news.example", actSubmit},
 		{noPassword("https://news.example/"), browser.Step{Press: "f2", Key: "Enter"}, "news.example", actSubmit},
+		// A line break typed key by key into a one-line field is Enter there.
+		{noPassword("https://news.example/"), browser.Step{Fill: "f2", Value: "SAVE10\n", Keys: true}, "news.example", actSubmit},
+		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "SAVE10\r", Keys: true}, "news.example", actSignIn},
 		{page("https://news.example/"), browser.Step{Fill: "f3", Value: "a@b.example"}, "news.example", actSubmit},
 		{page("https://news.example/"), browser.Step{Click: "c1"}, "news.example", actSignIn},
 		{page("https://news.example/"), browser.Step{Fill: "f1", Value: "x"}, "news.example", actSignIn},
@@ -351,7 +357,8 @@ func TestASiteNamedWithNoKindIsNamedToReadOnly(t *testing.T) {
 }
 
 // The purchase hold (row 16 D, row 17): under the Card's limits a click or
-// Enter that submits, on a page that can pay by its structure or shows a
+// Enter that submits (pressed, or a line break typed key by key into a
+// one-line field), on a page that can pay by its structure or shows a
 // price with its currency, is held as money on every site, the ones the
 // Card names for submit included. A Japanese shop with a saved card and no
 // payment word is held; the same in English; a price alone is held. A page
@@ -362,7 +369,7 @@ func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
 		Sites: []string{"shop.example"}, Acts: map[string][]string{"shop.example": {actSubmit}}}}}
 	shop := func(text, button string) browser.Page {
 		return browser.Page{URL: "https://shop.example/cart", Text: text,
-			Fields:   []browser.Field{{Ref: "f1", Kind: "text", Label: "メモ"}},
+			Fields:   []browser.Field{{Ref: "f1", Kind: "text", Label: "メモ"}, {Ref: "f2", Kind: "textarea", Label: "備考"}},
 			Controls: []browser.Control{{Ref: "c1", Label: button, Submits: true}},
 			Links:    []browser.Link{{Ref: "l1", URL: "https://shop.example/help"}}}
 	}
@@ -375,6 +382,8 @@ func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
 		{"a Japanese shop with a saved card", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Click: "c1"}, true},
 		{"the same in English", shop("Card on file •••• 4242", "Continue"), browser.Step{Click: "c1"}, true},
 		{"Enter on it", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Press: "f1", Key: "Enter"}, true},
+		{"a line break typed into it", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Fill: "f1", Value: "SAVE10\n", Keys: true}, true},
+		{"a line break typed in a textarea", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Fill: "f2", Value: "置き配\nお願いします", Keys: true}, false},
 		{"a price in yen", shop("合計 1,200円", "次へ"), browser.Step{Click: "c1"}, true},
 		{"a price with a symbol", shop("Basket: 12,50 €", "Continue"), browser.Step{Click: "c1"}, true},
 		{"a payment frame", func() browser.Page { p := shop("", "Continue"); p.PaymentFrame = true; return p }(), browser.Step{Click: "c1"}, true},

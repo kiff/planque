@@ -124,8 +124,10 @@ func grantAllowed(g *Grant, raw string) (code, why string) {
 // stepAct is the kind of write st is on page, or "" for a step that sends
 // nothing: told from markup, as the extension's guard tells it. A fill into
 // a password field, a sealed sign-in, or a submit on a page with a password
-// field signs in; a file field uploads; a click on a control, Enter, or a
-// fill into a field holding the person's own details submits. A link's
+// field signs in; a file field uploads; a click on a control, Enter (pressed,
+// or a line break typed key by key into a field that isn't a textarea:
+// keyedLine), or a fill into a field holding the person's own details
+// submits. A link's
 // click goes where the page itself points (a link the page shows), and
 // ticks, selects, scrolls, back and other fills send nothing yet.
 func stepAct(page browser.Page, st browser.Step) string {
@@ -156,6 +158,8 @@ func stepAct(page browser.Page, st browser.Step) string {
 			return actSignIn
 		case f.Kind == "file":
 			return actUpload
+		case keyedLine(page, st):
+			return submits()
 		case f.Personal:
 			return actSubmit
 		}
@@ -179,6 +183,17 @@ func stepAct(page browser.Page, st browser.Step) string {
 	return ""
 }
 
+// keyedLine says st types a line break key by key into one of page's fields
+// that isn't a textarea: an Enter there, as the page takes it (the worker's
+// typedEnter and the extension's writeKind). In a textarea it's text.
+func keyedLine(page browser.Page, st browser.Step) bool {
+	if st.Fill == "" || !st.Keys || !strings.ContainsAny(st.Value, "\r\n") {
+		return false
+	}
+	i := slices.IndexFunc(page.Fields, func(f browser.Field) bool { return f.Ref == st.Fill })
+	return i >= 0 && page.Fields[i].Kind != "textarea"
+}
+
 // fullStepRefusal says why st can't run on page under g's full scope: a
 // write-class act on a host the Card doesn't name for that kind of write.
 // It answers the code, its words, and the host and kind the owner's phone
@@ -197,12 +212,13 @@ func fullStepRefusal(g *Grant, page browser.Page, st browser.Step) (code, why, h
 		}
 		return "", "", "", ""
 	}
-	// The purchase hold: a click or Enter that submits or signs in, on a
+	// The purchase hold: a click or Enter (pressed, or a line break typed
+	// key by key into a one-line field) that submits or signs in, on a
 	// page that can pay by its structure or shows a price with its
 	// currency, is held as money on every site, named for submit or not.
 	// Only browse_pay, or the owner's own hand-over, pays
 	// (browser.HoldsMoney; no word is needed to hold it).
-	if act != actUpload && (st.Click != "" || st.Press != "" && st.Key == "Enter") && browser.HoldsMoney(page) {
+	if act != actUpload && (st.Click != "" || st.Press != "" && st.Key == "Enter" || keyedLine(page, st)) && browser.HoldsMoney(page) {
 		return browser.CodePaymentStep, "this page can take a payment or shows a price, so a click or Enter on it is held as money, whatever the Card names for the site: paying is browse_pay's, or the owner's own in a hand-over", "", ""
 	}
 	return namedFor(g, page.URL, act)

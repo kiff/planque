@@ -1102,7 +1102,8 @@ func Payment(p Page) bool {
 // Refuse says why step may not run on p: its code and words, or "" when
 // it may. A fill or select of a secret field, a click that pays, any
 // click on a control of a checkout or payment page (labelled or not,
-// submitting or not: a button's effect can't be read from outside), and a
+// submitting or not: a button's effect can't be read from outside), Enter
+// there (pressed, or a line break typed key by key into a one-line field), and a
 // ref the page doesn't have are refused. A link is followed unless its words
 // say pay, or it stays on a checkout or payment page.
 func Refuse(p Page, step Step) (code, why string) {
@@ -1183,6 +1184,10 @@ func Refuse(p Page, step Step) (code, why string) {
 			return CodePaymentStep, "typing into " + quote(f.Label) + " would enter card details; the taf never types those"
 		case Secret(f):
 			return CodeSecretField, "typing into " + quote(f.Label) + " would enter a password or a code; the taf never types those"
+		case step.Keys && f.Kind != "textarea" && strings.ContainsAny(step.Value, "\r\n") && (p.Checkout != nil || Payment(p)):
+			// A line break typed key by key into a one-line field is an Enter
+			// there: refused where a pressed Enter is.
+			return CodePaymentStep, "a line break typed into " + quote(f.Label) + " is Enter: on a checkout or payment page it may place the order; only browse_pay may, held for the owner"
 		}
 		return "", ""
 	}
