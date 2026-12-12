@@ -415,18 +415,28 @@ is a read all the same, and a name with no write verb first follows the mark
 (`connector.Classify`).
 
 A read that hands out access isn't a read either (`connector.HandsOutAccess`,
-in `Reads`): a temporary download link, a signed or presigned URL, a share or
-setup link, or an access token lets whoever holds it into a private file or
-the account, with no sign-in, until it expires. The mark says the call
-changes nothing in the account, which is true, so it proves nothing here.
-What the call returns decides: its response schema when the provider sends
-one (a property such as `TempDownloadUri`, `signed_url` or `access_token`, or
-a link or bare token beside how long it lasts, through items, alternatives
-and references), and its description. Its name only raises: one that ends in
-such a link or credential (`GET_TEMPORARY_LINK`, `GET_FILE_SIGNED_URL`,
-`FETCH_PROVIDER_ACCESS_TOKEN`) is a write, and one that reads through a link
-it's given (`GET_DRIVE_ITEM_BY_SHARING_URL`) stays a read. Such a tool is
-held on an account without KIFF's mark, and KIFF is told it writes.
+in `Reads`): a temporary download link, a signed URL, a share or setup link,
+or an access token lets whoever holds it into a private file or the account,
+with no sign-in, until it expires. The mark says the call changes nothing in
+the account, which is true, so it proves nothing here. What decides is what
+the call returns, by its shape (`connector.AccessByResponse`), when the
+provider sends a response schema: a value the schema marks as a credential
+(`format: password`, `writeOnly`, or an access, refresh, id or session token,
+an API key, a client secret or a private key), or, in one object, a link
+(`format: uri`, or a url, uri, link or href) or a token beside an expiry or a
+scope. A link with nothing beside it (`html_url`) and a page token are no
+access. Items, alternatives and references are walked, bounded. A reviewed
+guide row that marks the tool a write decides too (`guides.Writes`): that's
+how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable
+reads are held, whatever their schema says. Words in a description never
+decide. A name only raises, as a backstop: one that ends in such a link or
+credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`) is a write
+once what it goes by (`_FROM_REFRESH_TOKEN`) or is for (`_FOR_UPLOAD`) comes
+off, and one that reads through a link it's given
+(`GET_DRIVE_ITEM_BY_SHARING_URL`) stays a read. The shapes are pinned in
+`internal/connector/testdata/access-responses.json`, which KIFF's gateway
+holds too, by the same hash. Such a tool is held on an account without
+KIFF's mark, and KIFF is told it writes.
 
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs
