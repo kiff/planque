@@ -319,13 +319,19 @@ jobs:
             echo "browser worker: ${live:0:12} has its last change (${last:0:12})"
           fi
           # The parts CI doesn't deploy (tools/parts-left.sh): a production one is left, and fails this
-          # step; a test service (the test shop, the fake vendor) is a warning naming its deploy.
+          # step; a test service (the test shop, the fake vendor) is a warning naming its deploy. Its
+          # output is taken first, so a parts-left.sh that fails stops the step (set -e): read from a
+          # process substitution, its exit status would be lost and nothing would be left. A line of any
+          # other kind is left too. tools/parts-left_test.sh runs this block as it is here.
+          out=$(bash tools/parts-left.sh <<<"$parts")
           while read -r kind what; do
             case "$kind" in
+              "") ;;
               left) left+=("$what") ;;
               test) echo "::warning::test service changed, not deployed from ${GITHUB_SHA:0:12}: $what" ;;
+              *) left+=("tools/parts-left.sh printed a line of no known kind: $kind $what") ;;
             esac
-          done < <(bash tools/parts-left.sh <<<"$parts")
+          done <<<"$out"
           if (( ${#left[@]} )); then
             echo "::error::planque's code is live, but these parts aren't deployed from ${GITHUB_SHA:0:12} yet:"
             printf '  - %s\n' "${left[@]}"
