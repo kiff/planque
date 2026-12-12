@@ -156,7 +156,7 @@ var reviewedHeld = map[string][]string{
 		"STRIPE_LIST_CHECKOUT_SESSIONS",
 		// A credit note answers pdf, "the link to download the PDF of the
 		// credit note", on the same hosted pages as an invoice's PDF. Holding
-		// it only adds an ask, and the gateway already asks for both reads.
+		// it only adds an ask, and the gateway holds both reads the same way.
 		"STRIPE_GET_CREDIT_NOTES_ID",
 		"STRIPE_LIST_CREDIT_NOTES",
 	},
