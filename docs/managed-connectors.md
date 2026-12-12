@@ -437,9 +437,15 @@ schema at all says nothing. An expiry is
 read by its name's end, so `download_expires_at` is one. A reviewed
 guide row that marks the tool a write decides too (`guides.Writes`): that's
 how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable
-reads are held, whatever their schema says. Words in a description never
+reads are held, whatever their schema says. A tool the app's generated guide
+doesn't list yet is held by a reviewed entry in `internal/connector/access.go`
+(`reviewedHeld`) until the guide is generated with it: GitHub's six Copilot usage
+reports answer signed download links that neither their schema nor their name
+shows. Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
-credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`) is a write
+credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
+reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
+it as their own copy, and it effectively never expires), is a write
 once what it goes by (`_FROM_REFRESH_TOKEN`) or is for (`_FOR_UPLOAD`) comes
 off, and one that reads through a link it's given
 (`GET_DRIVE_ITEM_BY_SHARING_URL`) stays a read. The shapes are pinned in

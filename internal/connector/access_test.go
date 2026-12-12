@@ -94,6 +94,42 @@ func TestTheRealToolsAreHeldWithTheNameRuleOff(t *testing.T) {
 	}
 }
 
+// GitHub's Copilot usage reports hand out signed download links, which
+// neither their schema nor their name shows: they're held by their reviewed
+// entries, with or without a schema. A Copilot read that answers no link
+// stays one.
+func TestTheCopilotReportsAreHeldByTheirReviewedEntries(t *testing.T) {
+	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"download_links":{"type":"array","items":{"type":"string","format":"uri"}},"report_start_day":{"type":"string","format":"date"},"report_end_day":{"type":"string","format":"date"}}}}}`)
+	if AccessByResponse(links) {
+		t.Fatal("the report's schema alone raises it: the entries would be needless")
+	}
+	if len(reviewedHeld["github"]) != 6 {
+		t.Fatalf("github: %d reviewed entries, want 6", len(reviewedHeld["github"]))
+	}
+	for _, slug := range reviewedHeld["github"] {
+		if accessByName("github", slug) {
+			t.Errorf("%s: raised by its name, the entry would be needless", slug)
+		}
+		for _, o := range []json.RawMessage{nil, links} {
+			if (Tool{Toolkit: "github", Slug: slug, ReadOnly: true, Output: o}).Reads() {
+				t.Errorf("%s (schema %v): a read", slug, o != nil)
+			}
+		}
+		// In another app's case, or with a letter changed, the entry doesn't hold.
+		if reviewedWrite("gitlab", slug) || reviewedWrite("github", slug+"_X") {
+			t.Errorf("%s: the entry holds beyond its own tool", slug)
+		}
+	}
+	if !reviewedWrite("GitHub", "github_copilot_organization_usage_metrics") {
+		t.Error("an entry is matched by case")
+	}
+	for _, slug := range []string{"GITHUB_GET_COPILOT_ORGANIZATION_DETAILS", "GITHUB_LIST_COPILOT_SEATS_FOR_ORGANIZATION"} {
+		if !(Tool{Toolkit: "github", Slug: slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s: no longer a read", slug)
+		}
+	}
+}
+
 // The name is a backstop that only raises: it ends in a link that lets its
 // holder in or a credential, once what the read goes by or is for comes off.
 func TestANameThatHandsOutAccessOnlyRaises(t *testing.T) {
@@ -102,6 +138,7 @@ func TestANameThatHandsOutAccessOnlyRaises(t *testing.T) {
 		access        bool
 	}{
 		{"dropbox", "DROPBOX_GET_TEMPORARY_LINK", true},
+		{"dropbox", "DROPBOX_GET_COPY_REFERENCE", true},
 		{"hubspot", "HUBSPOT_GET_FILE_SIGNED_URL", true},
 		{"agent_mail", "AGENT_MAIL_GET_DOMAIN_SETUP_LINK", true},
 		{"shopify", "SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS", true},

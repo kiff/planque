@@ -19,7 +19,8 @@ import (
 // an account without KIFF's mark, and KIFF is told it writes, so KIFF asks.
 //
 // What decides is what the call returns, by its shape (AccessByResponse), or a
-// reviewed guide that marks the tool a write (reviewedWrite): never a word in
+// reviewed guide that marks the tool a write, or a reviewed entry its guide
+// can't hold yet (reviewedWrite): never a word in
 // its description. A name never lowers a class: it can only raise one, when it
 // ends in what such a read returns (accessByName), as a backstop.
 
@@ -44,9 +45,10 @@ var scopeProps = map[string]bool{"scope": true, "scopes": true}
 // linkProps are response properties that hold a link.
 var linkProps = map[string]bool{"url": true, "uri": true, "link": true, "href": true}
 
-// accessName is a name that ends in a link that lets its holder in, or in a
-// credential, once the toolkit's prefix is dropped.
-var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expiring|share|shared|sharing|setup|invite|magic)(_download)?_(link|links|url|urls|uri)|(access|refresh|session|bearer)_tokens?)$|(^|_)presigned(_|$)`)
+// accessName is a name that ends in a link that lets its holder in, in a
+// credential, or in a reference another user can save as their own copy
+// (Dropbox's copy reference), once the toolkit's prefix is dropped.
+var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expiring|share|shared|sharing|setup|invite|magic)(_download)?_(link|links|url|urls|uri)|(access|refresh|session|bearer)_tokens?|copy_references?)$|(^|_)presigned(_|$)`)
 
 // readThrough is the part of a name that says what the read goes by, not
 // what it returns: GET_DRIVE_ITEM_BY_SHARING_URL reads the item a link names.
@@ -83,7 +85,30 @@ var forWhat = regexp.MustCompile(`_(for|to)_[a-z0-9_]+$`)
 // read by the provider's mark, and its answer is only a link and the file's
 // details, with the four hours in the words alone).
 func reviewedWrite(toolkit, slug string) bool {
-	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), func(w string) bool { return strings.EqualFold(w, slug) })
+	same := func(w string) bool { return strings.EqualFold(w, slug) }
+	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
+		slices.ContainsFunc(reviewedHeld[strings.ToLower(toolkit)], same)
+}
+
+// reviewedHeld are tools a person checked against the vendor's reference and
+// found hand out access, which the app's generated guide doesn't list yet, so
+// its adapted guide can't mark them a write (a guide names only tools its
+// generated guide has). Each entry moves to its app's guide, as a write, once
+// the guide is generated with it. Like a guide's write, an entry only raises.
+var reviewedHeld = map[string][]string{
+	// GitHub's Copilot usage reports answer download_links: the reports are
+	// "made available for download through signed URLs with a limited
+	// expiration time" (GitHub's REST reference), and the users reports hold
+	// each person's engagement. The schema names no expiry and the names no
+	// link, so neither the shape nor the name shows it.
+	"github": {
+		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
+		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't
@@ -110,11 +135,6 @@ const maxFacets = 32
 //
 // A link with nothing beside it (an issue's html_url) and the provider's own
 // bookmark (a page or sync token) are no access.
-//
-// No schema (none sent, or null) is no access. A schema that was sent but
-// isn't a JSON object (an array, true, not JSON at all, or UnreadOutput) is
-// held, as a reference the schema doesn't hold is: what wasn't read can't be
-// said to let no one in.
 func AccessByResponse(output json.RawMessage) bool {
 	// No schema (none, or null) says nothing, so it's no access. A schema
 	// that isn't an object (malformed, an array, a bare true) can't be read,
