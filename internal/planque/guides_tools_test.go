@@ -150,7 +150,11 @@ func TestEveryToolAGuideNamesIsInItsGeneratedGuide(t *testing.T) {
 					t.Errorf("%s: the tools table names `%s`, not a tool of the generated guide", slug, name)
 					continue
 				}
-				if hasAccess && gen != "" && (said == "read") != (gen == "read") {
+				// A guide may mark a write what the generated guide calls a read, when a person found
+				// against the vendor's reference that its answer hands out access (Calendly's invitee
+				// links): that only raises (guides.Writes). Never the other way.
+				raised := gen == "read" && (said == "write" || strings.HasPrefix(said, "write,"))
+				if hasAccess && gen != "" && (said == "read") != (gen == "read") && !raised {
 					t.Errorf("%s: `%s` is %q here, %q in the generated guide", slug, name, said, gen)
 				}
 			}
