@@ -1,72 +1,127 @@
 package connector
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"os"
 	"testing"
 )
 
-// What a call returns decides whether it hands out access: a link that lets its
-// holder in, or a credential, read from the response schema; the description
-// says so; or the name ends in one. Planted: without each rule, its cases read.
-func TestAReadThatHandsOutAccessIsNoRead(t *testing.T) {
-	plain := json.RawMessage(`{"type":"object","properties":{}}`)
-	obj := func(props string) json.RawMessage {
-		return json.RawMessage(`{"type":"object","properties":{` + props + `}}`)
+// accessContractHash pins testdata/access-responses.json. KIFF's gateway
+// keeps the same file under the same hash, so the two read one contract.
+const accessContractHash = "33dfeaaf636dcca4cc896fb832aead5ebc44b610f168eb66e7a7d10f98298ff3"
+
+type accessCase struct {
+	Case     string          `json:"case"`
+	Tool     string          `json:"tool"`
+	Response json.RawMessage `json:"response"`
+	Access   bool            `json:"access"`
+}
+
+func accessContract(t *testing.T) []accessCase {
+	t.Helper()
+	b, err := os.ReadFile("testdata/access-responses.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		why                 string
-		toolkit, slug, desc string
-		output              json.RawMessage
-		access              bool
-	}{
-		// The response schema.
-		{"a temporary download link (an attached file's)", "quickbooks", "QUICKBOOKS_GET_ATTACHABLE", "", obj(`"Attachable":{"type":"object","properties":{"FileName":{"type":"string"},"TempDownloadUri":{"type":"string"}}}`), true},
-		{"a signed URL", "acme", "ACME_GET_FILE", "", obj(`"signed_url":{"type":"string"}`), true},
-		{"a link beside how long it lasts", "acme", "ACME_GET_FILE", "", obj(`"url":{"type":"string"},"expiresAt":{"type":"string"}`), true},
-		{"a token beside how long it lasts", "acme", "ACME_GET_INSTALLATION", "", obj(`"token":{"type":"string"},"expires_at":{"type":"string"}`), true},
-		{"an access token", "acme", "ACME_GET_PROVIDER", "", obj(`"access_token":{"type":"string"}`), true},
-		{"a share link in a list's items", "acme", "ACME_LIST_FILES", "", obj(`"files":{"type":"array","items":{"type":"object","properties":{"shareLink":{"type":"string"}}}}`), true},
-		{"a signed URL by reference", "acme", "ACME_GET_FILE", "", json.RawMessage(`{"$ref":"#/$defs/F","$defs":{"F":{"type":"object","properties":{"presignedUrl":{"type":"string"}}}}}`), true},
-		{"a link with no expiry", "github", "GITHUB_GET_AN_ISSUE", "", obj(`"html_url":{"type":"string"},"url":{"type":"string"}`), false},
-		{"a page token", "googledrive", "GOOGLEDRIVE_LIST_FILES", "", obj(`"nextPageToken":{"type":"string"},"files":{"type":"array"}`), false},
-		{"a bare token with no expiry", "acme", "ACME_LIST_ITEMS", "", obj(`"token":{"type":"string"}`), false},
-		{"no schema", "gmail", "GMAIL_LIST_LABELS", "", nil, false},
-		// The description.
-		{"a temporary link, by its description", "acme", "ACME_GET_FILE_LINK_X", "Get a temporary link to stream content of a file. This link will expire in four hours.", plain, true},
-		{"a signed URL, by its description", "acme", "ACME_GET_FILE", "Generates a signed URL for a private file.", plain, true},
-		{"a link that expires, by its description", "acme", "ACME_GET_FILE", "Returns a download link for the file; the link expires after 15 minutes.", plain, true},
-		{"an access token, by its description", "acme", "ACME_GET_PROVIDER", "Returns the provider's access token.", plain, true},
-		{"a read's plain description", "gmail", "GMAIL_LIST_LABELS", "Lists all labels in the account.", plain, false},
-		// The name, which only raises.
-		{"a temporary link, by its name", "dropbox", "DROPBOX_GET_TEMPORARY_LINK", "", nil, true},
-		{"a signed URL, by its name", "hubspot", "HUBSPOT_GET_FILE_SIGNED_URL", "", nil, true},
-		{"a setup link, by its name", "agent_mail", "AGENT_MAIL_GET_DOMAIN_SETUP_LINK", "", nil, true},
-		{"access tokens, by their name", "shopify", "SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS", "", nil, true},
-		{"shared links, by their name", "dropbox", "DROPBOX_LIST_SHARED_LINKS", "", nil, true},
-		{"a file read through a shared link", "dropbox", "DROPBOX_GET_SHARED_LINK_FILE", "", nil, false},
-		{"a link's metadata", "dropbox", "DROPBOX_GET_SHARED_LINK_METADATA", "", nil, false},
-		{"an item read through a sharing URL", "one_drive", "ONE_DRIVE_GET_DRIVE_ITEM_BY_SHARING_URL", "", nil, false},
-	} {
-		if got := HandsOutAccess(c.toolkit, c.slug, c.desc, c.output); got != c.access {
-			t.Errorf("%s (%s): hands out access %v, want %v", c.why, c.slug, got, c.access)
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != accessContractHash {
+		t.Fatalf("access-responses.json isn't the pinned contract: change it in both repositories, and both hashes")
+	}
+	var f struct {
+		Cases []accessCase `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	return f.Cases
+}
+
+// A response's shape alone decides, with the name rule out of it: each case
+// of the shared contract, under a name that says nothing (ACME_GET_X), so
+// only the response can raise it. Planted: without each signal, its cases
+// read.
+func TestAResponseThatHandsOutAccessIsNoRead(t *testing.T) {
+	for _, c := range accessContract(t) {
+		resp := c.Response
+		if string(resp) == "null" {
+			resp = nil
+		}
+		if got := AccessByResponse(resp); got != c.Access {
+			t.Errorf("%s: hands out access %v, want %v", c.Case, got, c.Access)
+		}
+		if got := HandsOutAccess("acme", "ACME_GET_X", resp); got != c.Access {
+			t.Errorf("%s, under a plain name: hands out access %v, want %v", c.Case, got, c.Access)
 		}
 	}
 }
 
-// Reads, the one place every layer reads, says no for a tool that hands out
-// access, whatever the provider's read-only mark and a read's name.
-func TestReadsSaysNoForAToolThatHandsOutAccess(t *testing.T) {
+// The two real tools, each with the name rule switched off: HubSpot's signed
+// URL is raised by its response alone, and Dropbox's temporary link, whose
+// response says nothing of the four hours, by its reviewed guide row alone.
+// QuickBooks' attachable reads, whose download link has nothing beside it,
+// are held by their reviewed rows too.
+func TestTheRealToolsAreHeldWithTheNameRuleOff(t *testing.T) {
+	byTool := map[string]json.RawMessage{}
+	for _, c := range accessContract(t) {
+		byTool[c.Tool] = c.Response
+	}
+	if !AccessByResponse(byTool["HUBSPOT_GET_FILE_SIGNED_URL"]) {
+		t.Error("HubSpot's signed URL: not raised by its response")
+	}
 	for _, tl := range []Tool{
-		{Toolkit: "dropbox", Slug: "DROPBOX_GET_TEMPORARY_LINK", ReadOnly: true},
-		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL", ReadOnly: true},
-		{Toolkit: "quickbooks", Slug: "QUICKBOOKS_GET_ATTACHABLE", ReadOnly: true, Output: json.RawMessage(`{"type":"object","properties":{"TempDownloadUri":{"type":"string"}}}`)},
+		{Toolkit: "dropbox", Slug: "DROPBOX_GET_TEMPORARY_LINK"},
+		{Toolkit: "quickbooks", Slug: "QUICKBOOKS_GET_ATTACHABLE"},
+		{Toolkit: "quickbooks", Slug: "QUICKBOOKS_QUERY_ATTACHABLE"},
+		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL"},
 	} {
+		if !reviewedWrite(tl.Toolkit, tl.Slug) {
+			t.Errorf("%s: no reviewed write row", tl.Slug)
+		}
+		tl.ReadOnly, tl.Output = true, byTool[tl.Slug]
 		if tl.Reads() {
 			t.Errorf("%s: a read", tl.Slug)
 		}
 	}
-	if !(Tool{Toolkit: "quickbooks", Slug: "QUICKBOOKS_GET_ATTACHABLE", ReadOnly: true}).Reads() {
-		t.Error("QUICKBOOKS_GET_ATTACHABLE with no schema: not a read")
+	// A reviewed read stays one.
+	if reviewedWrite("dropbox", "DROPBOX_GET_METADATA") || !(Tool{Toolkit: "dropbox", Slug: "DROPBOX_GET_METADATA", ReadOnly: true}).Reads() {
+		t.Error("DROPBOX_GET_METADATA: not a read")
+	}
+}
+
+// The name is a backstop that only raises: it ends in a link that lets its
+// holder in or a credential, once what the read goes by or is for comes off.
+func TestANameThatHandsOutAccessOnlyRaises(t *testing.T) {
+	for _, c := range []struct {
+		toolkit, slug string
+		access        bool
+	}{
+		{"dropbox", "DROPBOX_GET_TEMPORARY_LINK", true},
+		{"hubspot", "HUBSPOT_GET_FILE_SIGNED_URL", true},
+		{"agent_mail", "AGENT_MAIL_GET_DOMAIN_SETUP_LINK", true},
+		{"shopify", "SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS", true},
+		{"dropbox", "DROPBOX_LIST_SHARED_LINKS", true},
+		{"acme", "ACME_GET_ACCESS_TOKEN_FROM_REFRESH_TOKEN", true},
+		{"acme", "ACME_GET_SIGNED_URL_FOR_UPLOAD", true},
+		{"dropbox", "DROPBOX_GET_SHARED_LINK_FILE", false},
+		{"dropbox", "DROPBOX_GET_SHARED_LINK_METADATA", false},
+		{"one_drive", "ONE_DRIVE_GET_DRIVE_ITEM_BY_SHARING_URL", false},
+		{"acme", "ACME_LIST_ITEMS_FOR_USER", false},
+		{"gmail", "GMAIL_LIST_LABELS", false},
+	} {
+		if got := accessByName(c.toolkit, c.slug); got != c.access {
+			t.Errorf("%s: hands out access %v, want %v", c.slug, got, c.access)
+		}
+		if got := HandsOutAccess(c.toolkit, c.slug, nil); got != c.access {
+			t.Errorf("%s with no schema: hands out access %v, want %v", c.slug, got, c.access)
+		}
+	}
+	// A description is never read: words say nothing here.
+	if (Tool{Toolkit: "acme", Slug: "ACME_GET_FILE", ReadOnly: true, Description: "Get a temporary link to stream content of a file. This link will expire in four hours."}).Reads() == false {
+		t.Error("a description's words made a read a write")
 	}
 }
 
@@ -74,7 +129,7 @@ func TestReadsSaysNoForAToolThatHandsOutAccess(t *testing.T) {
 // bound, never forever.
 func TestAnAccessWalkIsBounded(t *testing.T) {
 	cyc := json.RawMessage(`{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}}}}}`)
-	if HandsOutAccess("acme", "ACME_GET_X", "", cyc) {
+	if AccessByResponse(cyc) {
 		t.Error("a cycle with no access in it hands out access")
 	}
 }

@@ -46,6 +46,8 @@ each answer carries are not checked here.
 | `QUICKBOOKS_CREATE_INVOICE` | Makes an invoice for a customer from item lines | write, the books | not checked here |
 | `QUICKBOOKS_UPDATE_SPARSE_INVOICE` | Changes only the invoice fields sent | write, the books | not checked here |
 | `QUICKBOOKS_CREATE_PAYMENT` | Records a customer's payment against invoices | write, the books | not checked here |
+| `QUICKBOOKS_GET_ATTACHABLE` | Reads one attached file's details, with a download link anyone holding it can open for a short time, with no sign-in: it asks first | write | the attachment, its download link |
+| `QUICKBOOKS_QUERY_ATTACHABLE` | Finds attached files, each with a download link anyone holding it can open for a short time, with no sign-in: it asks first | write | the attachments, their download links |
 
 **What to keep:** the ids of the invoices, customers and payments the taf
 made or acts on; read an invoice again just before changing it. Never look an invoice up by its number when the taf has its id.
