@@ -82,6 +82,18 @@ jobs:
         run: bash deploy/aws_code_keep_test.sh
       - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
         run: bash deploy/browserworker/environ-check_test.sh
+      - name: Which added Chrome builds are refused (tools/chrome-builds-check.sh)
+        run: bash tools/chrome-builds-check_test.sh
+      # Only a build anyone can make again from a merged tafs commit pairs: each line a pull request adds to
+      # deploy/chrome-builds.txt is packed twice from the tafs commit that set its version, and must be the same
+      # bytes and the same line. Nothing is fetched when no line was added.
+      - name: Each added Chrome build packs again from tafs, the same bytes and the same line
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          BASE="origin/$BASE" bash tools/chrome-builds-check.sh
+        env:
+          BASE: ${{ github.base_ref || inputs.base }}
       - name: The test shards run every internal/planque test, once
         run: |
           for s in planque/0/3 planque/1/3 planque/2/3; do bash tools/test-shard.sh --list "$s"; done | sort > shards.txt
