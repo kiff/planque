@@ -1,12 +1,15 @@
 # The tafs Chrome extension's released builds, one per line:
-#   <SHA-256 of the packed manifest.json, lower-case hex> <version> [screenshots] [look]
+#   <SHA-256 of the packed manifest.json, lower-case hex> <version> [screenshots] [look] [full]
 # "screenshots" marks a build released with its pictures of a run's acts
 # switched on (its config.js). A line without it is a build that takes none,
 # and a grant in a Chrome running it is never worded as keeping pictures.
 # "look" marks a build that answers the agent's look (browse_look: a covered
 # picture of the run's page, for the model, nothing kept but its hash). A
 # look is asked of a Chrome only on a build marked "look", and only on a grant
-# worded with the pictures sentence, so "look" goes with "screenshots". Each
+# worded with the pictures sentence, so "look" goes with "screenshots".
+# "full" marks a build that runs a connection with no site list (the full
+# scope) with its fence whole; a Chrome on a build without it runs none of
+# that connection's steps (chrome_build_no_full). Each
 # mark at most once, in either order. The extension's release prints the
 # line, marks included, from the zip.
 # Only a build listed here pairs and connects (PLANQUE_CHROME_BUILDS_FILE).
@@ -57,3 +60,4 @@ e3b99e10c5e20cdba3265f6a44215f949238536f49a214cfe55c423d0651ceb5 0.2.33
 9d1d40b3d2854014a8d13786fd9b659995a031a269fd65085d0c65f9f971d629 0.2.39 screenshots look
 fb1a71359d80860ae32c3cb3cefa25c8cf6f4175dfd2cbb3d32792628d7ee634 0.2.40 screenshots look
 d0307da92dbd4afc01365f60de2d76995b3b02766bf1c67a82e8b664114752d3 0.2.41 screenshots look
+fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b 0.2.42 screenshots look full
