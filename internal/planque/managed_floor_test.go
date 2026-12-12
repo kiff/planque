@@ -213,3 +213,50 @@ func TestADiscordInviteCodeGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// A Cal.com private link is a booking URL for an event type that isn't
+// listed: whoever holds it can book, until it expires or is used up. The two
+// tools that list them are marked read-only and named as reads: on an
+// account without KIFF's mark they are never sent as reads.
+func TestACalPrivateLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Cal.com's private link answers carry.
+	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"status":{"type":"string"},` +
+		`"data":{"type":"array","items":{"type":"object","properties":{"linkId":{"type":"string"},"eventTypeId":{"type":"number"},` +
+		`"isExpired":{"type":"boolean"},"bookingUrl":{"type":"string","format":"uri"},"expiresAt":{"type":"string"},` +
+		`"maxUsageCount":{"type":"number"},"usageCount":{"type":"number"}}}}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, slug := range []string{"CAL_GET_EVENT_TYPE_PRIVATE_LINKS", "CAL_GET_PRIVATE_LINKS"} {
+		for _, o := range []json.RawMessage{nil, links} {
+			tool := connector.Tool{Toolkit: "cal", Slug: slug, ReadOnly: true, Output: o}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			}
+		}
+	}
+}
+
+// sevDesk's invoice render is a POST that renders an invoice's PDF again,
+// and with forceReload it re-renders one already sent to the customer,
+// which sevDesk itself calls not an allowed bookkeeping step. It is marked
+// read-only and its verb is no write verb: on an account without KIFF's mark
+// it is never sent as a read.
+func TestASevdeskInvoiceRenderGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields sevDesk's render answers.
+	pdf := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"pdf":{"type":"string"},` +
+		`"docId":{"type":"string"},"parameters":{"type":"array","items":{"type":"object"}}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, o := range []json.RawMessage{nil, pdf} {
+		tool := connector.Tool{Toolkit: "sevdesk", Slug: "SEVDESK_RENDER_INVOICE", ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("SEVDESK_RENDER_INVOICE (schema %v): sent on an account without KIFF's mark", o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("SEVDESK_RENDER_INVOICE (schema %v): held on an account KIFF marks", o != nil)
+		}
+	}
+}
