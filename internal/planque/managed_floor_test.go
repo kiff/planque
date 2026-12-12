@@ -260,3 +260,45 @@ func TestASevdeskInvoiceRenderGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// OneDrive's preview answers an embeddable URL that Microsoft Graph says is
+// for the caller's own use: anyone who opens it acts as the caller, with the
+// caller's permissions, until it expires. It is marked read-only and its verb
+// is no read verb: on an account without KIFF's mark it is never sent as a read.
+func TestAOneDrivePreviewLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Graph's preview answers.
+	preview := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"getUrl":{"type":"string","format":"uri"},` +
+		`"postUrl":{"type":"string","format":"uri"},"postParameters":{"type":"string"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, o := range []json.RawMessage{nil, preview} {
+		tool := connector.Tool{Toolkit: "one_drive", Slug: "ONE_DRIVE_PREVIEW_DRIVE_ITEM", ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("ONE_DRIVE_PREVIEW_DRIVE_ITEM (schema %v): sent on an account without KIFF's mark", o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("ONE_DRIVE_PREVIEW_DRIVE_ITEM (schema %v): held on an account KIFF marks", o != nil)
+		}
+	}
+}
+
+// Freshdesk's contact export is a POST that starts a background job (its
+// scope is exports.create) writing every contact's chosen fields to a CSV
+// whose URL works for 15 days, one export per account at a time. It is
+// marked read-only and its verb is a read verb: on an account without KIFF's
+// mark it is never sent as a read.
+func TestAFreshdeskContactExportGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The field Freshdesk's export answers: the job's id.
+	job := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"id":{"type":"string"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, o := range []json.RawMessage{nil, job} {
+		tool := connector.Tool{Toolkit: "freshdesk", Slug: "FRESHDESK_EXPORT_CONTACTS", ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("FRESHDESK_EXPORT_CONTACTS (schema %v): sent on an account without KIFF's mark", o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("FRESHDESK_EXPORT_CONTACTS (schema %v): held on an account KIFF marks", o != nil)
+		}
+	}
+}
