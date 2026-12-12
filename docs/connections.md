@@ -339,7 +339,19 @@ currency, a struck-through `was` price, seller, delivery days and returns,
 never the page's prose. Each read is kept for an hour under a `read_id`
 with the account, connection, taf, run, call, final address and time. The
 switch is read at each call: once it's off, a connection that took the tool
-reads nothing (`product_off`, before any browser opens, nothing kept). `sites` are the only hosts (and subdomains) the browser
+reads nothing (`product_off`, before any browser opens, nothing kept).
+With `PLANQUE_PICTURE_HOSTS=on`, a read that finds a product also tells
+KIFF, under the account's connector key, the page's host and the hosts
+the page's own frame loaded an image from (`POST
+/v1/commerce/picture-hosts`, at most 10, the product picture's host
+first when it loaded), so KIFF shows that product's picture and fetches
+it only from those hosts. Only what the hosted worker saw answer counts:
+an https image that answered 2xx with an image type, never a host the
+page only names, a frame's image, an address or another port. A page on
+a blocked site (`browser.AnySiteRefused`) tells nothing, and a blocked
+site among the image hosts is dropped. It's best effort: when KIFF
+doesn't take it, the read answers all the same and shows no picture.
+The answer never carries the hosts. `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
 registry's suffix (`co.uk`): the Public Suffix List

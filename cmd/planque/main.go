@@ -550,6 +550,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		DigestV2:           os.Getenv("PLANQUE_DIGEST") == "v2",
 		LiveIndex:          os.Getenv("PLANQUE_LIVE_GSI") == "on",
 		LiveListTest:       os.Getenv("PLANQUE_LIVE_LIST") == "test",
+		PictureHosts:       os.Getenv("PLANQUE_PICTURE_HOSTS") == "on",
 		Browser:            browserWorker,
 		BrowserOffer:       browserOffer,
 		ChromeBuilds:       chromeBuilds,
