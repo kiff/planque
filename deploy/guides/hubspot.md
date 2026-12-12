@@ -32,6 +32,7 @@ is what a taf keeps.
 | `HUBSPOT_GET_COMPANY` | Reads one company | read | the company and its id |
 | `HUBSPOT_SEARCH_DEALS` | Finds deals by stage, amount, close date or owner | read | deal ids, a paging cursor |
 | `HUBSPOT_GET_DEAL` | Reads one deal | read | the deal and its id |
+| `HUBSPOT_GET_FILE_SIGNED_URL` | Makes a link to a private file that anyone holding it can open, with no sign-in, until it expires: it asks first | write | the link, when it expires |
 | `HUBSPOT_RETRIEVE_ALL_PIPELINES_FOR_SPECIFIED_OBJECT_TYPE` | Lists the deal pipelines and their stages | read | pipeline and stage ids |
 | `HUBSPOT_RETRIEVE_OWNERS` | Lists the people records can be assigned to | read | owner ids |
 | `HUBSPOT_LIST_CONTACT_NOTES` | Lists the notes on one contact | read | note ids |

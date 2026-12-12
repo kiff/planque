@@ -414,6 +414,45 @@ such a tool read-only would let it run unasked; one over every item
 is a read all the same, and a name with no write verb first follows the mark
 (`connector.Classify`).
 
+A read that hands out access isn't a read either (`connector.HandsOutAccess`,
+in `Reads`): a temporary download link, a signed URL, a share or setup link,
+or an access token lets whoever holds it into a private file or the account,
+with no sign-in, until it expires. The mark says the call changes nothing in
+the account, which is true, so it proves nothing here. What decides is what
+the call returns, by its shape (`connector.AccessByResponse`), when the
+provider sends a response schema: a value the schema marks as a credential
+(`format: password`, `writeOnly`, or an access, refresh, id or session token,
+an API key, a client secret or a private key), or, in one object, a link
+(`format: uri`, or a url, uri, link or href) or a token beside an expiry or a
+scope. A link with nothing beside it (`html_url`) and a page token are no
+access. Items, alternatives and references are walked, each definition
+once, up to 500 nodes; a schema too big to walk whole is held. A
+property is read as every schema it can be, for its format, type and marks:
+itself, the definitions its references name, and its `anyOf`, `oneOf` and
+`allOf` alternatives, so an optional value (`anyOf` with `null`) is read as
+what it is when present. A reference's own keys are read beside where it
+points, and a reference the schema doesn't hold is held. So is an output schema
+that isn't an object (a list, a bare value, or one that doesn't parse); no
+schema at all says nothing. An expiry is
+read by its name's end, so `download_expires_at` is one. A reviewed
+guide row that marks the tool a write decides too (`guides.Writes`): that's
+how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable
+reads are held, whatever their schema says. A tool the app's generated guide
+doesn't list yet is held by a reviewed entry in `internal/connector/access.go`
+(`reviewedHeld`) until the guide is generated with it: GitHub's six Copilot usage
+reports answer signed download links that neither their schema nor their name
+shows. Words in a description never
+decide. A name only raises, as a backstop: one that ends in such a link or
+credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
+reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
+it as their own copy, and it effectively never expires), is a write
+once what it goes by (`_FROM_REFRESH_TOKEN`) or is for (`_FOR_UPLOAD`) comes
+off, and one that reads through a link it's given
+(`GET_DRIVE_ITEM_BY_SHARING_URL`) stays a read. The shapes are pinned in
+`internal/connector/testdata/access-responses.json`, which KIFF's gateway
+holds too, by the same hash. Such a tool is held on an account without
+KIFF's mark, and KIFF is told it writes.
+
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs
 Setup a read it can't make. A search's query whose description says so

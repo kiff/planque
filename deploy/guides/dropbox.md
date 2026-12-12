@@ -30,7 +30,7 @@ catalog gives none for this app.
 | `DROPBOX_SEARCH_CONTINUE` | Reads the next page of a search | read | matches, a cursor |
 | `DROPBOX_GET_METADATA` | Reads one item's details | read | id, path, rev, size, dates |
 | `DROPBOX_READ_FILE` | Downloads one file | read | the file's content and metadata |
-| `DROPBOX_GET_TEMPORARY_LINK` | Makes a private download link that stops working after four hours | read | the link, the file's metadata |
+| `DROPBOX_GET_TEMPORARY_LINK` | Makes a download link anyone holding it can open, with no sign-in, for four hours: it asks first | write | the link, the file's metadata |
 | `DROPBOX_LIST_FILE_REVISIONS` | Lists a file's earlier versions | read | revs, dates |
 | `DROPBOX_CREATE_FOLDER` | Creates a folder | write | the folder's id and path |
 | `DROPBOX_UPLOAD_FILE` | Saves one file, up to 150 MB | write | id, path, rev |

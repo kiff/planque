@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-352 tools: 169 read, 183 write (a tool not marked read-only counts as a write). 2 more couldn't be read and are left out.
+352 tools: 168 read, 184 write (a tool not marked read-only counts as a write). 2 more couldn't be read and are left out.
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -161,7 +161,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `HUBSPOT_GET_EXCHANGE_RATE` | Get exchange rate | read | `exchange_rate_id` |  | `settings.currencies.read` |
 | `HUBSPOT_GET_FILE` | Get file | read | `file_id`; *properties* |  | `files.read` |
 | `HUBSPOT_GET_FILE_IMPORT_STATUS` | Get file import status | read | `task_id` |  | `files.ui_hidden.read` |
-| `HUBSPOT_GET_FILE_SIGNED_URL` | Get file signed URL | read | `file_id`; *expiration_seconds, size, upscale* |  | `files`, `files.read`, `files.ui_hidden.read` |
+| `HUBSPOT_GET_FILE_SIGNED_URL` | Get file signed URL | write | `file_id`; *expiration_seconds, size, upscale* |  | `files`, `files.read`, `files.ui_hidden.read` |
 | `HUBSPOT_GET_FORM` | Get form | read | `form_id`; *archived* |  | `forms` |
 | `HUBSPOT_GET_IMPORT_RECORD_INFORMATION` | Get import record information | read | `importId` |  | `crm.import` |
 | `HUBSPOT_GET_LANDING_PAGE` | Get landing page | read | `page_id`; *archived, property* |  | `content`, `content.landing_pages.read` |

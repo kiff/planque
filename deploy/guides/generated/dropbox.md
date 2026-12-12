@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-175 tools: 93 read, 82 write (a tool not marked read-only counts as a write).
+175 tools: 91 read, 84 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -97,7 +97,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `DROPBOX_GET_TEAM_MEMBERS_INFO` | Get team members info | read | `members` |  | `members.read` |
 | `DROPBOX_GET_TEAM_MEMBER_CUSTOM_QUOTA` | Get team member custom quota | write | *users* |  | `members.read` |
 | `DROPBOX_GET_TEAM_PROPERTIES_TEMPLATE` | Get property template for team | read | `template_id` |  | `files.team_metadata.read`, `files.team_metadata.write` |
-| `DROPBOX_GET_TEMPORARY_LINK` | Get temporary link | read | `path` |  | `files.content.read` |
+| `DROPBOX_GET_TEMPORARY_LINK` | Get temporary link | write | `path` |  | `files.content.read` |
 | `DROPBOX_GET_TEMPORARY_UPLOAD_LINK` | Get temporary upload link | write | `commit_info`; *duration* |  | `files.content.write` |
 | `DROPBOX_GET_THUMBNAIL` | Get thumbnail | read | `path`; *format, mode, size* |  | `files.content.read` |
 | `DROPBOX_GET_THUMBNAIL_BATCH` | Get thumbnail batch | read | `entries` |  | `files.content.read` |
@@ -122,7 +122,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `DROPBOX_LIST_PAPER_DOCS_CONTINUE` | List Paper documents (continue) | read | `cursor` |  | `files.metadata.read` |
 | `DROPBOX_LIST_RECEIVED_FILES` | List received files | read | *actions, limit* |  | `sharing.read` |
 | `DROPBOX_LIST_SHARED_FOLDERS` | List shared folders | read | *limit* |  | `sharing.read` |
-| `DROPBOX_LIST_SHARED_LINKS` | List shared links | read | *cursor, direct_only, path* |  | `sharing.read` |
+| `DROPBOX_LIST_SHARED_LINKS` | List shared links | write | *cursor, direct_only, path* |  | `sharing.read` |
 | `DROPBOX_LIST_SHARING_ALLOWLIST` | List team sharing allowlist | read | *limit* |  | `team_info.read` |
 | `DROPBOX_LIST_TEAM_DEVICES` | List team devices | read | *cursor, include_desktop_clients, include_mobile_clients, include_web_sessions* |  | `sessions.list` |
 | `DROPBOX_LIST_TEAM_FOLDERS` | List team folders | read | *limit* |  | `team_data.content.read` |

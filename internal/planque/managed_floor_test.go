@@ -111,3 +111,73 @@ func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Tools the provider marks read-only, under a name that only reads, that hand
+// out access: a link to a private file anyone holding it can open until it
+// expires. Each is unproved, so it goes only where KIFF's mark is.
+func TestAReadThatHandsOutAccessGoesOnlyWhereKIFFAsks(t *testing.T) {
+	access := []connector.Tool{
+		{Toolkit: "dropbox", Slug: "DROPBOX_GET_TEMPORARY_LINK", ReadOnly: true},
+		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL", ReadOnly: true},
+	}
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, tool := range access {
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("%s %s: sent on an account without KIFF's mark", tool.Toolkit, tool.Slug)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("%s %s: held on an account KIFF marks", tool.Toolkit, tool.Slug)
+		}
+	}
+}
+
+// Dropbox's copy reference saves the file or folder into another user's
+// Dropbox through the same app, and is set to expire far enough ahead that it
+// effectively doesn't; Dropbox asks for the files content write scope to make
+// one. It hands a copy of the file out: on an account without KIFF's mark it
+// is never sent as a read.
+func TestADropboxCopyReferenceGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Dropbox's copy reference answers.
+	ref := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"copy_reference":{"type":"string"},"expires":{"type":"string"},"metadata":{"type":"object"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, o := range []json.RawMessage{nil, ref} {
+		tool := connector.Tool{Toolkit: "dropbox", Slug: "DROPBOX_GET_COPY_REFERENCE", ReadOnly: true, Output: o}
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): sent on an account without KIFF's mark", o != nil)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): held on an account KIFF marks", o != nil)
+		}
+	}
+}
+
+// GitHub's Copilot usage reports answer download_links: signed URLs to the
+// report files, the user-level ones per person, that anyone holding them can
+// open with no sign-in until they expire. Each is marked read-only and named
+// as a read: on an account without KIFF's mark none is sent as a read.
+func TestAGitHubCopilotReportLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields GitHub's report answers.
+	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"download_links":{"type":"array","items":{"type":"string","format":"uri"}},"report_start_day":{"type":"string","format":"date"},"report_end_day":{"type":"string","format":"date"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, slug := range []string{
+		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
+		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+	} {
+		for _, o := range []json.RawMessage{nil, links} {
+			tool := connector.Tool{Toolkit: "github", Slug: slug, ReadOnly: true, Output: o}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			}
+		}
+	}
+}

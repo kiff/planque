@@ -66,6 +66,12 @@ func (t Tool) Reads() bool {
 	if !t.ReadOnly || Classify(t) != ClassRead {
 		return false
 	}
+	// A read that hands out access (a temporary, signed or share link, or a
+	// credential) lets its holder in: never a read, by what it returns
+	// (HandsOutAccess) or as a reviewed guide marks it (reviewedWrite).
+	if HandsOutAccess(t.Toolkit, t.Slug, t.Output) || reviewedWrite(t.Toolkit, t.Slug) {
+		return false
+	}
 	tokens := nameTokens(t)
 	// A write verb joined on ("or", "and", "then") is a second act, wherever it comes:
 	// GET_OR_CREATE_RECORD, SEARCH_AND_UPDATE_TICKETS, LIST_THEN_ARCHIVE.

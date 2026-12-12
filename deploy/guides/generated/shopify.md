@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-386 tools: 199 read, 187 write (a tool not marked read-only counts as a write).
+386 tools: 198 read, 188 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -236,7 +236,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `SHOPIFY_GET_SMART_COLLECTIONS` | Get smart collections | read | *fields, handle, ids, limit, product_id, published_at_max, published_at_min, published_status and 4 more* |  | `read_products` |
 | `SHOPIFY_GET_SMART_COLLECTIONS_COUNT` | Get smart collections count | read | *product_id, published_at_max, published_at_min, published_status, title, updated_at_max, updated_at_min* |  |  |
 | `SHOPIFY_GET_SMART_COLLECTION_BY_ID` | Get smart collection by ID | read | `smart_collection_id`; *fields* |  | `read_products` |
-| `SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS` | Get storefront access tokens | read |  |  | `unauthenticated_read_checkouts` |
+| `SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS` | Get storefront access tokens | write |  |  | `unauthenticated_read_checkouts` |
 | `SHOPIFY_GET_TENDER_TRANSACTIONS` | Get tender transactions | read | *limit, order, processed_at, processed_at_max, processed_at_min, since_id* |  | `unauthenticated_read_checkouts` |
 | `SHOPIFY_GET_THEME` | Retrieve a single theme | read | `theme_id`; *fields* |  | `read_themes` |
 | `SHOPIFY_GET_THEMES` | Get themes | read | *fields* |  | `read_themes` |

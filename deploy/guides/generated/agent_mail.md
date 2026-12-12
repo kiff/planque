@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-93 tools: 46 read, 47 write (a tool not marked read-only counts as a write).
+93 tools: 45 read, 48 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -50,7 +50,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `AGENT_MAIL_GET_CALENDAR_EVENT` | Get Calendar Event | read | `event_id`, `inbox_id`; *consistency* |  | `calendar_event_read` |
 | `AGENT_MAIL_GET_CURRENT_IDENTITY` | Get Current Identity | read |  |  |  |
 | `AGENT_MAIL_GET_DOMAIN` | Get Domain | read | `domain_id` |  | `domain_read` |
-| `AGENT_MAIL_GET_DOMAIN_SETUP_LINK` | Get Domain Setup Link | read | `domain_id` |  | `domain_read` |
+| `AGENT_MAIL_GET_DOMAIN_SETUP_LINK` | Get Domain Setup Link | write | `domain_id` |  | `domain_read` |
 | `AGENT_MAIL_GET_DOMAIN_ZONE_FILE` | Get Domain Zone File | read | `domain_id` |  | `domain_read` |
 | `AGENT_MAIL_GET_DRAFT` | Get Draft | read | `draft_id`, `inbox_id` |  | `draft_read` |
 | `AGENT_MAIL_GET_DRAFT_ATTACHMENT` | Get Draft Attachment | read | `attachment_id`, `draft_id` |  | `draft_read` |
