@@ -102,6 +102,7 @@ func TestANameThatHandsOutAccessOnlyRaises(t *testing.T) {
 		access        bool
 	}{
 		{"dropbox", "DROPBOX_GET_TEMPORARY_LINK", true},
+		{"dropbox", "DROPBOX_GET_COPY_REFERENCE", true},
 		{"hubspot", "HUBSPOT_GET_FILE_SIGNED_URL", true},
 		{"agent_mail", "AGENT_MAIL_GET_DOMAIN_SETUP_LINK", true},
 		{"shopify", "SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS", true},

@@ -44,9 +44,10 @@ var scopeProps = map[string]bool{"scope": true, "scopes": true}
 // linkProps are response properties that hold a link.
 var linkProps = map[string]bool{"url": true, "uri": true, "link": true, "href": true}
 
-// accessName is a name that ends in a link that lets its holder in, or in a
-// credential, once the toolkit's prefix is dropped.
-var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expiring|share|shared|sharing|setup|invite|magic)(_download)?_(link|links|url|urls|uri)|(access|refresh|session|bearer)_tokens?)$|(^|_)presigned(_|$)`)
+// accessName is a name that ends in a link that lets its holder in, in a
+// credential, or in a reference another user can save as their own copy
+// (Dropbox's copy reference), once the toolkit's prefix is dropped.
+var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expiring|share|shared|sharing|setup|invite|magic)(_download)?_(link|links|url|urls|uri)|(access|refresh|session|bearer)_tokens?|copy_references?)$|(^|_)presigned(_|$)`)
 
 // readThrough is the part of a name that says what the read goes by, not
 // what it returns: GET_DRIVE_ITEM_BY_SHARING_URL reads the item a link names.
