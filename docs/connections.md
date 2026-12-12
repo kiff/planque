@@ -584,8 +584,16 @@ money whenever its page can pay, even on a named site
 - or shows an amount with its currency's mark: a symbol, an ISO code, or a
   unit after the figure.
 
-No word for "pay", "price" or "total" is needed, so a page in any language
-reads the same. Only `browse_pay`, or the owner's own hand-over, pays.
+A link is held too:
+- on a page that can pay, every link, since any of them may be the page's
+  own pay;
+- on a page that only shows a price, a link that stays on the page (only
+  its fragment differs, or it isn't an http(s) address).
+
+A link to another page goes, and that page is read before anything on it
+runs. No word for "pay", "price" or "total" is needed, so a page in any
+language reads the same. Only `browse_pay`, or the owner's own hand-over,
+pays.
 
 ### Evidence pictures
 
