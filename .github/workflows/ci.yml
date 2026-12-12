@@ -80,6 +80,8 @@ jobs:
         run: bash tools/parts-left_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
         run: bash deploy/aws_code_keep_test.sh
+      - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
+        run: bash deploy/browserworker/environ-check_test.sh
       - name: The test shards run every internal/planque test, once
         run: |
           for s in planque/0/3 planque/1/3 planque/2/3; do bash tools/test-shard.sh --list "$s"; done | sort > shards.txt

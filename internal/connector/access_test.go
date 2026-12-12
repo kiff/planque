@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,10 +104,12 @@ func TestTheCopilotReportsAreHeldByTheirReviewedEntries(t *testing.T) {
 	if AccessByResponse(links) {
 		t.Fatal("the report's schema alone raises it: the entries would be needless")
 	}
-	if len(reviewedHeld["github"]) != 6 {
-		t.Fatalf("github: %d reviewed entries, want 6", len(reviewedHeld["github"]))
+	// The six Copilot reports; the contents read beside them has its own test.
+	copilot := slices.DeleteFunc(slices.Clone(reviewedHeld["github"]), func(s string) bool { return !strings.Contains(s, "_COPILOT_") })
+	if len(copilot) != 6 {
+		t.Fatalf("github: %d Copilot entries, want 6", len(copilot))
 	}
-	for _, slug := range reviewedHeld["github"] {
+	for _, slug := range copilot {
 		if accessByName("github", slug) {
 			t.Errorf("%s: raised by its name, the entry would be needless", slug)
 		}
