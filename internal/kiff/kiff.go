@@ -235,6 +235,23 @@ func (c *Client) ConnectionSignedOut(ctx context.Context, connectorKey string, s
 	return err
 }
 
+// PictureHosts is a product page planque's browser read, as KIFF takes it
+// (POST /v1/commerce/picture-hosts): the page's host and the hosts it
+// loaded an image from, 1 to 10. KIFF fetches a product's picture for the
+// account only from a host a live registration names, and takes the
+// account from the connector key, never from the body.
+type PictureHosts struct {
+	PageHost   string   `json:"page_host"`
+	ImageHosts []string `json:"image_hosts"`
+}
+
+// RegisterPictureHosts tells KIFF the image hosts of a product page the
+// account's run has open.
+func (c *Client) RegisterPictureHosts(ctx context.Context, connectorKey string, h PictureHosts) error {
+	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/commerce/picture-hosts", connectorKey, h, nil)
+	return err
+}
+
 // Connection is a tool registered in KIFF's gateway, as planque sends it.
 type Connection struct {
 	Name           string `json:"name"`
