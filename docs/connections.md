@@ -541,6 +541,12 @@ ends on a page that takes a payment.
 Off by default (`PLANQUE_CHROME_FULL=on` offers it, to the accounts the
 owner's Chrome is offered to). With it off, a full-scope grant's calls are
 refused (`chrome_full_off`) and nothing runs.
+It runs only on a Chrome whose running build (the version and manifest
+hash it reports) is marked `full` on the builds list
+(`deploy/chrome-builds.txt`, `PLANQUE_CHROME_BUILDS_FILE`). On any other build,
+an older one that checks only the site list included, its calls are
+refused (`chrome_build_no_full`) and nothing is sent; it runs once that
+Chrome updates.
 
 Only the owner's signed approval sets the scope (`chrome_scope: "full"`).
 The phone signs it under `tafs-chrome/sites/v2`, over `{chrome_id, grant,

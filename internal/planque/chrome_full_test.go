@@ -3,12 +3,15 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/store"
 )
 
 // fullGrant is a grant in the owner's Chrome the owner approved with the
@@ -16,6 +19,11 @@ import (
 func (c *chromeRig) fullGrant(t *testing.T, sites []string, acts map[string][]string, tools ...string) *Grant {
 	t.Helper()
 	c.s.ChromeFull = true
+	// The rig's Chrome runs a build the builds list marks "full": a
+	// full-scope grant runs on no other (TestAFullGrantRunsOnlyOnABuildMarkedFull).
+	b := c.s.ChromeBuilds[releasedManifest]
+	b.Full = true
+	c.s.ChromeBuilds[releasedManifest] = b
 	g := c.askFull(t, sites, acts, tools...)
 	st, out := c.approveFull(g, chromeScopeFull)
 	if st != 200 || out["status"] != StatusConnected {
@@ -501,5 +509,100 @@ func TestBrowseActHoldsAClickAsMoneyOnAFullGrantWhateverTheCardNames(t *testing.
 				t.Fatalf("a click on a page with neither: %q, %d acts sent: %v", code(sc), acts, sc)
 			}
 		})
+	}
+}
+
+// A full-scope grant runs only on a build the builds list marks "full", the
+// one released with the fence whole, checked on every call against the build
+// the Chrome last proved it runs. A build without the mark, a Chrome that
+// went on to an unlisted build, or a listed build whose running version
+// isn't the listed one, runs none of its steps: nothing reaches the Chrome.
+// A grant with a site list runs on any listed build, as before.
+func TestAFullGrantRunsOnlyOnABuildMarkedFull(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.fullGrant(t, []string{"shop.example"}, nil)
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		u, _ := step["url"].(string)
+		return true, shopPage("rd_"+step["id"].(string), map[string]any{"url": u}), ""
+	}
+	c.online(t)
+	opened := 0
+	open := func() string {
+		t.Helper()
+		opened++
+		_, sc := c.call(g, browseOpen, map[string]any{"url": fmt.Sprintf("https://news%d.example/", opened)})
+		return code(sc)
+	}
+	if got := open(); got != "" {
+		t.Fatalf("on a build marked full: %q", got)
+	}
+	waitFor(t, func() bool { return len(c.sent()) == 1 })
+	running := func(r *ChromeRunning) {
+		t.Helper()
+		ctx := context.Background()
+		var ch Chrome
+		it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.Running = r
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK}, ch, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(name string) {
+		t.Helper()
+		before := len(c.sent())
+		if got := open(); got != CodeChromeBuildNoFull {
+			t.Fatalf("%s: %q, want %s", name, got, CodeChromeBuildNoFull)
+		}
+		if len(c.sent()) != before {
+			t.Fatalf("%s: a step reached the Chrome", name)
+		}
+	}
+	b := c.s.ChromeBuilds[releasedManifest]
+	// The same build listed without the mark: refused, and once it's marked
+	// again, the same grant runs.
+	unmarked := b
+	unmarked.Full = false
+	c.s.ChromeBuilds[releasedManifest] = unmarked
+	refused("a listed build without the mark")
+	c.s.ChromeBuilds[releasedManifest] = b
+	if got := open(); got != "" {
+		t.Fatalf("marked again: %q", got)
+	}
+	// The build the Chrome last proved it runs is what counts, not the one it
+	// paired with.
+	running(&ChromeRunning{Version: "0.0.1", ManifestHash: releasedManifest})
+	refused("the listed hash at another version")
+	running(&ChromeRunning{Version: b.Version, ManifestHash: strings.Repeat("b", 64)})
+	refused("a build the list doesn't have")
+}
+
+// The shipped builds list marks `full` only on a build that checks the full
+// scope's own signed label: 0.2.42 is the first, and 0.2.41 and older check
+// only the site list. A full mark on an older line would send that build
+// steps it refuses. The 0.2.42 line is the package's build name for kiff/tafs
+// c7d0d95 (chrome/store/package.py).
+// Plant: 0.2.41's line marked full; 0.2.42's mark dropped.
+func TestTheShippedBuildsListMarksFullOnlyFrom0242(t *testing.T) {
+	f, err := os.Open("../../deploy/chrome-builds.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	shipped, err := ChromeBuildsFrom(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first = "0.2.42"
+	for hash, b := range shipped {
+		if b.Full && !versionAtLeast(b.Version, first) {
+			t.Fatalf("%s (%s) is marked full, before %s", hash, b.Version, first)
+		}
+	}
+	b, ok := shipped["fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b"]
+	if !ok || b.Version != first || !b.Full || !b.Screenshots || !b.Look {
+		t.Fatalf("0.2.42's line: %+v %v", b, ok)
 	}
 }
