@@ -30,36 +30,36 @@ func TestAnAccountsBrowserRunsOneSessionAtATime(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	s.Now = func() time.Time { return now }
-	a, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	a, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute))
 	if err != nil || a == nil {
 		t.Fatalf("the first: %v", err)
 	}
-	if _, left, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < 59*time.Second || left > time.Minute {
+	if _, left, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < 59*time.Second || left > time.Minute {
 		t.Fatalf("the second on the same account: %v, %s", err, left)
 	}
-	b, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute))
+	b, _, err := s.takeBrowserLease(ctx, "t_b", nil, now.Add(time.Minute))
 	if err != nil || b == nil {
 		t.Fatalf("another account: %v", err)
 	}
 	// Another account freeing its own never frees this one's.
 	s.dropBrowserLease(ctx, b)
-	if _, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
 		t.Fatalf("t_a freed by t_b's drop: %v", err)
 	}
 	s.dropBrowserLease(ctx, a)
-	again, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Second))
+	again, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Second))
 	if err != nil {
 		t.Fatalf("after the drop: %v", err)
 	}
 	// One that lapses frees itself, and its holder's late drop doesn't free
 	// the session another call took since.
 	now = now.Add(2 * time.Second)
-	taken, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute))
+	taken, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("after the lapse: %v", err)
 	}
 	s.dropBrowserLease(ctx, again)
-	if _, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
 		t.Fatalf("a lapsed holder's drop freed the new holder's session: %v", err)
 	}
 	s.dropBrowserLease(ctx, taken)
@@ -75,7 +75,7 @@ func TestOnlyOneCallTakesTheAccountsBrowser(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, _, err := s.takeBrowserLease(context.Background(), "t_a", time.Now().Add(time.Minute)); err == nil {
+			if _, _, err := s.takeBrowserLease(context.Background(), "t_a", nil, time.Now().Add(time.Minute)); err == nil {
 				mu.Lock()
 				won++
 				mu.Unlock()
@@ -95,7 +95,7 @@ func TestAnApprovedCallWaitsForTheAccountsBrowser(t *testing.T) {
 	s := &Server{KV: &store.Memory{}}
 	ctx := context.Background()
 	hold := func() *browserLease {
-		l, _, err := s.takeBrowserLease(ctx, "t_a", time.Now().Add(time.Minute))
+		l, _, err := s.takeBrowserLease(ctx, "t_a", nil, time.Now().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestAnApprovedCallWaitsForTheAccountsBrowser(t *testing.T) {
 	l := hold()
 	go func() { time.Sleep(100 * time.Millisecond); s.dropBrowserLease(ctx, l) }()
 	start := time.Now()
-	got, _, err := s.leaseForCall(ctx, "t_a", approved)
+	got, _, err := s.leaseForCall(ctx, "t_a", nil, approved)
 	if err != nil || got == nil || time.Since(start) < 100*time.Millisecond {
 		t.Fatalf("an approved call waiting for a freed browser: %v after %s", err, time.Since(start))
 	}
@@ -116,18 +116,18 @@ func TestAnApprovedCallWaitsForTheAccountsBrowser(t *testing.T) {
 	// Not approved: refused at once.
 	l = hold()
 	start = time.Now()
-	if _, left, err := s.leaseForCall(ctx, "t_a", permit.Permit{Expires: time.Now().Add(time.Minute)}); !errors.Is(err, errBrowserBusy) || left <= 0 || time.Since(start) > 500*time.Millisecond {
+	if _, left, err := s.leaseForCall(ctx, "t_a", nil, permit.Permit{Expires: time.Now().Add(time.Minute)}); !errors.Is(err, errBrowserBusy) || left <= 0 || time.Since(start) > 500*time.Millisecond {
 		t.Fatalf("an unapproved call: %v, %s, after %s", err, left, time.Since(start))
 	}
 	// Approved, never freed: refused when the bound runs out.
 	start = time.Now()
-	if _, _, err := s.leaseForCall(ctx, "t_a", approved); !errors.Is(err, errBrowserBusy) || time.Since(start) < 2*time.Second {
+	if _, _, err := s.leaseForCall(ctx, "t_a", nil, approved); !errors.Is(err, errBrowserBusy) || time.Since(start) < 2*time.Second {
 		t.Fatalf("an approved call past the bound: %v after %s", err, time.Since(start))
 	}
 	// Its permit ending first ends the wait first.
 	start = time.Now()
 	soon := permit.Permit{Approval: "exc_2", Expires: time.Now().Add(200 * time.Millisecond)}
-	if _, _, err := s.leaseForCall(ctx, "t_a", soon); !errors.Is(err, errBrowserBusy) || time.Since(start) > time.Second {
+	if _, _, err := s.leaseForCall(ctx, "t_a", nil, soon); !errors.Is(err, errBrowserBusy) || time.Since(start) > time.Second {
 		t.Fatalf("an approved call past its permit: %v after %s", err, time.Since(start))
 	}
 	s.dropBrowserLease(ctx, l)
@@ -141,7 +141,7 @@ func TestABrowserCallOnABusyAccountIsRefusedBeforeAnythingStarts(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
 	ctx := context.Background()
-	other, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute))
+	other, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestABrowserCallOnABusyAccountIsRefusedBeforeAnythingStarts(t *testing.T) {
 		t.Fatalf("once free: %s", out)
 	}
 	// The call freed its own lease as it ended.
-	if l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute)); err != nil {
+	if l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute)); err != nil {
 		t.Fatalf("the call kept the account's session: %v", err)
 	} else {
 		e.s.dropBrowserLease(ctx, l)
@@ -170,7 +170,7 @@ func TestTheSignInViewHoldsTheAccountsBrowser(t *testing.T) {
 	g := e.connect()
 	ctx := context.Background()
 	// A taf's call holds the account's browser: the view waits for none.
-	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute))
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,13 +182,13 @@ func TestTheSignInViewHoldsTheAccountsBrowser(t *testing.T) {
 	if st != 200 {
 		t.Fatalf("the view: %d %v", st, out)
 	}
-	if _, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
+	if _, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
 		t.Fatalf("the open view doesn't hold the account's browser: %v", err)
 	}
 	if st, _, body := e.view("POST", out["view"].(string)+"/done", nil); st != 200 {
 		t.Fatalf("done: %d %s", st, body)
 	}
-	if l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute)); err != nil {
+	if l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute)); err != nil {
 		t.Fatalf("done kept the account's browser: %v", err)
 	} else {
 		e.s.dropBrowserLease(ctx, l)
@@ -202,7 +202,7 @@ func TestAnApprovedBrowserCallRunsOnceTheAccountsBrowserFrees(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
 	ctx := context.Background()
-	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, time.Now().Add(time.Minute))
+	l, _, err := e.s.takeBrowserLease(ctx, g.Tenant, nil, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestAnApprovedCallsWaitFitsInsideKIFFsForwardTimeout(t *testing.T) {
 func TestAnApprovedCallsWaitLeavesTheRunItsTime(t *testing.T) {
 	shortLeaseWaits(t, 20*time.Second)
 	s := &Server{KV: &store.Memory{}}
-	l, _, err := s.takeBrowserLease(context.Background(), "t_a", time.Now().Add(time.Minute))
+	l, _, err := s.takeBrowserLease(context.Background(), "t_a", nil, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestAnApprovedCallsWaitLeavesTheRunItsTime(t *testing.T) {
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), c.left)
 		start := time.Now()
-		_, _, err := s.leaseForCall(ctx, "t_a", approved)
+		_, _, err := s.leaseForCall(ctx, "t_a", nil, approved)
 		cancel()
 		if !errors.Is(err, errBrowserBusy) || time.Since(start) > c.most {
 			t.Fatalf("%s left: %v after %s", c.left, err, time.Since(start))
@@ -267,14 +267,14 @@ func TestAnAccountsBrowserRunsTheSessionsSet(t *testing.T) {
 	for set, want := range map[int]int{0: 1, 1: 1, 2: 2, 3: 3, 9: 3} {
 		s := &Server{KV: &store.Memory{}, BrowserSessions: set}
 		for n := range want {
-			if _, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); err != nil {
+			if _, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); err != nil {
 				t.Fatalf("set %d: session %d: %v", set, n+1, err)
 			}
 		}
-		if _, _, err := s.takeBrowserLease(ctx, "t_a", now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
+		if _, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
 			t.Errorf("set %d: session %d taken: %v", set, want+1, err)
 		}
-		if _, _, err := s.takeBrowserLease(ctx, "t_b", now.Add(time.Minute)); err != nil {
+		if _, _, err := s.takeBrowserLease(ctx, "t_b", nil, now.Add(time.Minute)); err != nil {
 			t.Errorf("set %d: another account: %v", set, err)
 		}
 	}

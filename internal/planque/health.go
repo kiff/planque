@@ -188,7 +188,7 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 	case !ok:
 		rec.RetryAt = now.Add(healthBackoff)
 	default:
-		lease, _, err := s.takeBrowserLease(ctx, g.Tenant, now.Add(healthLease))
+		lease, _, err := s.takeBrowserLease(ctx, g.Tenant, []string{site}, now.Add(healthLease))
 		if err != nil {
 			// The account's sessions are busy, or unreadable: nothing kept, so
 			// the next ask runs it.
@@ -196,10 +196,10 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 		}
 		sentAt := time.Now()
 		res, err := checker.Health(ctx, browser.HealthCheck{Grant: g.ID, State: state, Site: site, URL: page.URL, Shows: page.Shows, Pace: s.startPace(ctx, lease, paceReach{Sites: []string{site}})})
-		if err == nil && lease.Global != nil {
+		if err == nil && lease.Sites != nil {
 			// The check opened its one page: the pace it closed with is
 			// handed on, checked against that page's host.
-			s.keepPace(context.WithoutCancel(ctx), lease.Global, res.Pace, browser.Pace{browser.PaceKey(page.URL): sentAt.UnixMilli()})
+			s.keepPace(context.WithoutCancel(ctx), lease.Sites, res.Pace, browser.Pace{browser.PaceKey(page.URL): sentAt.UnixMilli()})
 		}
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 		switch {
