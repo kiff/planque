@@ -467,6 +467,15 @@ the runtime all treat a read-only tool as one that only reads, and the owner
 is told "reads only". A GraphQL tool a vendor tags read-only while it "may
 perform mutations" is granted as a write.
 
+A grant keeps each tool's mark as it stood when the owner approved it, and
+the rule can tighten after (a reviewed entry or a name rule added since).
+What planque says now follows the rule as it stands (`connector.Tool.Reads`,
+read afresh): the tool list's `readOnlyHint`, and the read-only flag of a
+connection declared to KIFF. A connection KIFF already holds as a read keeps
+that flag there, so a call of such a tool is refused before the provider is
+asked (`staleReadMark`, code `operation_changed`): nothing is sent until the
+owner asks for it again and approves it with what it changes.
+
 ## Read-only live discovery check
 
 With an operator-controlled project already configured, run:
