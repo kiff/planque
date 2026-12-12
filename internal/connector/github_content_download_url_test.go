@@ -1,6 +1,9 @@
 package connector
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // GitHub's contents read answers download_url beside a file's details. For a
 // private repository that URL carries its own token and answers the file to
@@ -29,5 +32,18 @@ func TestAGitHubReadmeReadIsNoReadAndABlobReadStaysOne(t *testing.T) {
 		if !(Tool{Toolkit: "github", Slug: slug, ReadOnly: true}).Reads() {
 			t.Errorf("%s answers no link, and isn't a read", slug)
 		}
+	}
+}
+
+// A file's create or update answers the same contents object for the file it
+// wrote. It's a write by its guide, and the reviewed entry keeps it one, so
+// the list matches the gateway's.
+func TestAGitHubFileWriteIsHeldLikeTheContentsRead(t *testing.T) {
+	const slug = "GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS"
+	if !reviewedWrite("github", slug) {
+		t.Errorf("%s isn't held", slug)
+	}
+	if !slices.Contains(reviewedHeld["github"], slug) {
+		t.Errorf("%s isn't a reviewed entry beside the contents read", slug)
 	}
 }

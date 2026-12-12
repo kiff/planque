@@ -720,17 +720,21 @@ func refundTenants(v string) map[string]bool {
 	return out
 }
 
-// signInReader is the sign-in reader key's SHA-256 from its hex, or none when
-// it isn't 64 lowercase hex characters.
-// productsKeys reads the bundle's part tafs_products, or nothing without a
-// bundle.
+// productsKeysPart is the bundle part that holds tafs cloud's key for the
+// kept product reads: one key, or a JSON list of the one in use and the next.
+const productsKeysPart = "tafs_products"
+
+// productsKeys reads tafs cloud's product keys from the bundle (Keys: a
+// string or a list), or nothing without a bundle.
 func productsKeys(bundle *secretstore.Bundle) func(context.Context) (string, error) {
 	if bundle == nil {
 		return nil
 	}
-	return bundle.Or("tafs_products", nil)
+	return bundle.Keys(productsKeysPart)
 }
 
+// signInReader is the sign-in reader key's SHA-256 from its hex, or none when
+// it isn't 64 lowercase hex characters.
 func signInReader(h string) []byte {
 	b, err := hex.DecodeString(h)
 	if err != nil || len(b) != 32 || strings.ToLower(h) != h {

@@ -117,6 +117,10 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_GET_REPOSITORY_CONTENT",
 		"GITHUB_GET_A_REPOSITORY_README",
 		"GITHUB_GET_A_REPOSITORY_README_FOR_A_DIRECTORY",
+		// A file's create or update answers the same object for the file it
+		// wrote. It's a write already, so this only keeps the list the same
+		// as the gateway's.
+		"GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement

@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -136,9 +137,22 @@ func TestTheProductKeyIsSetAndRotatedOnlyAsAPartAllows(t *testing.T) {
 		}
 	}
 	part = productsKeyB
-	for _, k := range []string{"", productsKeyA, productsKeyB + "x", productsKeyB[:MinProductsKey]} {
+	for _, k := range []string{"", productsKeyA, productsKeyB + "x", productsKeyB[:MinProductsKey], strings.ToUpper(productsKeyB)} {
 		if st, _ := e.do("GET", path, nil, nil, k); st != 401 {
 			t.Errorf("key %q after the rotation: %d, want 401", k, st)
+		}
+	}
+	// The key goes as a Bearer, nothing else: the bare key, or under another scheme, opens nothing.
+	for _, h := range []string{productsKeyB, "Basic " + productsKeyB, "bearer " + productsKeyB} {
+		req, _ := http.NewRequest("GET", e.url+path, nil)
+		req.Header.Set("Authorization", h)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 401 {
+			t.Errorf("Authorization %q: %d, want 401", h[:8], resp.StatusCode)
 		}
 	}
 }

@@ -112,8 +112,8 @@ func (s *Server) readProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "product reads aren't served here")
 		return
 	}
-	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !isProductsKey(key, keys) {
+	key, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || !isProductsKey(key, keys) {
 		writeErr(w, http.StatusUnauthorized, "tafs cloud's product key is required")
 		return
 	}
