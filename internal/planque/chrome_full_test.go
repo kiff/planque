@@ -355,8 +355,8 @@ func TestASiteNamedWithNoKindIsNamedToReadOnly(t *testing.T) {
 // price with its currency, is held as money on every site, the ones the
 // Card names for submit included. A Japanese shop with a saved card and no
 // payment word is held; the same in English; a price alone is held. A page
-// with none of them, on a named site, goes; a link and a fill are never
-// held by it.
+// with none of them, on a named site, goes; a fill is never held by it, and
+// a link on a page that can pay is (TestALinkOnAPageThatCanPayIsHeldAsMoney).
 func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
 	g := &Grant{ID: "grt_x", ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef",
 		Sites: []string{"shop.example"}, Acts: map[string][]string{"shop.example": {actSubmit}}}}}
@@ -379,7 +379,8 @@ func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
 		{"a price with a symbol", shop("Basket: 12,50 €", "Continue"), browser.Step{Click: "c1"}, true},
 		{"a payment frame", func() browser.Page { p := shop("", "Continue"); p.PaymentFrame = true; return p }(), browser.Step{Click: "c1"}, true},
 		{"no price, no card, a named site", shop("Your note was saved", "Continue"), browser.Step{Click: "c1"}, false},
-		{"a link on a saved-card page", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Click: "l1"}, false},
+		{"a link on a saved-card page", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Click: "l1"}, true},
+		{"a link on a page with neither", shop("Your note was saved", "Continue"), browser.Step{Click: "l1"}, false},
 		{"a fill on a saved-card page", shop("お支払い方法 •••• 4242", "次へ"), browser.Step{Fill: "f1", Value: "gift"}, false},
 	} {
 		if browser.Payment(c.page) && !c.page.PaymentFrame {
@@ -392,5 +393,54 @@ func TestThePurchaseHoldIsStructuralAndNamedSitesDontLiftIt(t *testing.T) {
 		if !c.held && code != "" {
 			t.Errorf("%s: refused %q", c.name, code)
 		}
+	}
+}
+
+// The purchase hold takes a link too, by structure: on a page that can pay
+// every link is held (any may be the page's own pay, drawn as a link), and on
+// a page that only shows a price, a link that stays on the page. A link to
+// another page goes, and so does any link on a page that shows neither. A
+// site the Card names for submit lifts none of it.
+func TestALinkOnAPageThatCanPayIsHeldAsMoney(t *testing.T) {
+	g := &Grant{ID: "grt_x", ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef",
+		Sites: []string{"shop.example"}, Acts: map[string][]string{"shop.example": {actSubmit}}}}}
+	const item = "https://shop.example/item/42"
+	saved := browser.Page{URL: "https://shop.example/kounyuu", Text: "ご注文内容 お支払い •••• 4242",
+		Links: []browser.Link{{Ref: "l1", Label: "続ける", URL: "https://shop.example/kounyuu#"}, {Ref: "l2", Label: "戻る", URL: "https://shop.example/"}}}
+	priced := browser.Page{URL: item, Text: "Lampe de bureau 3 200 ¥",
+		Links: []browser.Link{
+			{Ref: "l1", Label: "Weiter", URL: item + "#buy"},
+			{Ref: "l2", Label: "Weiter", URL: "javascript:void(0)"},
+			{Ref: "l3", Label: "Weiter", URL: ""},
+			{Ref: "l4", Label: "Andere Lampe", URL: "https://shop.example/item/43"},
+			{Ref: "l5", Label: "Andere Lampe", URL: item + "?color=red"},
+		}}
+	plain := browser.Page{URL: "https://news.example/a", Text: "Order 1200, 3 items",
+		Links: []browser.Link{{Ref: "l1", Label: "Plus", URL: "https://news.example/a#more"}}}
+	for _, c := range []struct {
+		name string
+		page browser.Page
+		ref  string
+		held bool
+	}{
+		{"a saved card's page: a link back to it", saved, "l1", true},
+		{"a saved card's page: a link elsewhere", saved, "l2", true},
+		{"a price: the same page's fragment", priced, "l1", true},
+		{"a price: a script's link", priced, "l2", true},
+		{"a price: a link with no address", priced, "l3", true},
+		{"a price: another product", priced, "l4", false},
+		{"a price: the same path, another query", priced, "l5", false},
+		{"no price, no card: a fragment", plain, "l1", false},
+	} {
+		code, _, _, _ := fullStepRefusal(g, c.page, browser.Step{Click: c.ref})
+		if held := code == browser.CodePaymentStep; held != c.held {
+			t.Errorf("%s: %q, held %v, want %v", c.name, code, held, c.held)
+		}
+	}
+	// A listed grant is held by browser.Refuse's own rules, not this one.
+	listed := *g
+	listed.ChromeScope = ""
+	if code, _, _, _ := fullStepRefusal(&listed, saved, browser.Step{Click: "l1"}); code != "" {
+		t.Errorf("a listed grant met the full scope's link hold: %s", code)
 	}
 }

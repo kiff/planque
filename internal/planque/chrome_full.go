@@ -190,6 +190,11 @@ func fullStepRefusal(g *Grant, page browser.Page, st browser.Step) (code, why, h
 	}
 	act = stepAct(page, st)
 	if act == "" {
+		// A link sends nothing of its own, but on a page that can pay a link
+		// can be the pay: a one-tap buy drawn as <a href="#"> with a script.
+		if st.Click != "" && linkHoldsMoney(page, st.Click) {
+			return browser.CodePaymentStep, "this page can take a payment, so a link on it is held as money: it may be the page's own pay, whatever its words say. Paying is browse_pay's, or the owner's own in a hand-over", "", ""
+		}
 		return "", "", "", ""
 	}
 	// The purchase hold: a click or Enter that submits or signs in, on a
@@ -201,6 +206,41 @@ func fullStepRefusal(g *Grant, page browser.Page, st browser.Step) (code, why, h
 		return browser.CodePaymentStep, "this page can take a payment or shows a price, so a click or Enter on it is held as money, whatever the Card names for the site: paying is browse_pay's, or the owner's own in a hand-over", "", ""
 	}
 	return namedFor(g, page.URL, act)
+}
+
+// linkHoldsMoney says a click on the link ref is held as money under the
+// full scope's purchase hold, by structure: on a page that can pay
+// (browser.CanPay: a payment page, one that takes a payment, or one showing
+// a saved card) every link is, since any of them may be the page's own pay;
+// on a page that only shows a price, a link that stays on the page (only its
+// fragment differs, or it isn't an http(s) address) is, since it goes
+// nowhere but the page's script. A link to another page goes: that page is
+// read before anything on it runs.
+func linkHoldsMoney(page browser.Page, ref string) bool {
+	i := slices.IndexFunc(page.Links, func(l browser.Link) bool { return l.Ref == ref })
+	if i < 0 {
+		return false
+	}
+	if browser.CanPay(page) {
+		return true
+	}
+	return browser.PriceShown(page) && staysOnPage(page.Links[i].URL, page.URL)
+}
+
+// staysOnPage says the link target goes nowhere but the page it's on: an
+// address that isn't http(s) (or isn't one at all), or the page's own
+// address with only its fragment changed.
+func staysOnPage(target, page string) bool {
+	t, err := url.Parse(strings.TrimSpace(target))
+	if err != nil || target == "" || (t.Scheme != "https" && t.Scheme != "http") {
+		return true
+	}
+	p, err := url.Parse(page)
+	if err != nil {
+		return true
+	}
+	t.Fragment, t.RawFragment, p.Fragment, p.RawFragment = "", "", "", ""
+	return t.String() == p.String()
 }
 
 // namedFor says why act can't run on raw's host under g's full scope, or ""

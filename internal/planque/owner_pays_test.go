@@ -11,6 +11,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // signedInView is the owner's own view, signed in at the shop and that
@@ -625,5 +626,30 @@ func TestASavedCardMarksTheViewWhateverItsWords(t *testing.T) {
 				t.Fatal("Done sealed a session showing a saved card")
 			}
 		})
+	}
+}
+
+// Typing in the owner's view is held on a page that can pay by its
+// structure, not only by its words: a page with no payment word whose list
+// shows a saved card takes no security code or expiry, which no Luhn check
+// catches. A page that shows neither still takes them.
+func TestACodeTypedOnAPageShowingASavedCardIsNeverSent(t *testing.T) {
+	l := words.For("en")
+	saved := browser.Page{URL: "https://shop.example/kakunin", Text: "ご注文の確認",
+		Fields: []browser.Field{
+			{Ref: "f1", Kind: "select", Label: "お支払い", Options: []string{"•••• 4242", "新しいカード"}},
+			{Ref: "f2", Kind: "text", Label: "セキュリティコード"},
+		}}
+	if browser.Payment(saved) || !browser.CanPay(saved) {
+		t.Fatal("the plant needs a page no payment word reads, that can pay by its structure")
+	}
+	for _, text := range []string{"737", "12/29"} {
+		if why := typedRefusal(l, saved, true, text); why != l.WhyPaymentTyped {
+			t.Errorf("%q on a saved card's page: %q", text, why)
+		}
+	}
+	plain := browser.Page{URL: "https://shop.example/notes", Text: "Notes", Fields: []browser.Field{{Ref: "f1", Kind: "text", Label: "Note"}}}
+	if why := typedRefusal(l, plain, true, "737"); why != "" {
+		t.Errorf("a page with no way to pay: %q", why)
 	}
 }

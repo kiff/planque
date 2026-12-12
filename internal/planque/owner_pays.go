@@ -116,7 +116,11 @@ func typedRefusal(l words.Lines, page browser.Page, read bool, text string) stri
 	if cardWithFields(page, text) {
 		return l.WhyCardTyped
 	}
-	if browser.Payment(page) {
+	// By structure, as the view's own paying mark is (browser.CanPay): a
+	// page with no payment word that shows a saved card, or takes a payment,
+	// still has its security code or expiry typed into it, which no Luhn
+	// check catches.
+	if browser.CanPay(page) {
 		return l.WhyPaymentTyped
 	}
 	return ""
