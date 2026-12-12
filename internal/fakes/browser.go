@@ -132,6 +132,10 @@ type Browser struct {
 	// Pages, when set, replace a URL's page: a test re-renders a page at the
 	// same address (a form whose fields change between a read and a step).
 	Pages map[string]browser.Page
+	// TypeInto is the ref of the field the owner's typing goes into, as
+	// the focus would put it: the text is added to its value, so the next
+	// look shows it. Empty: typing fills no field.
+	TypeInto string
 	// Checks are the sign-in health checks run, in order; HealthDown makes
 	// the next ones fail as a worker that couldn't start would.
 	Checks     []browser.HealthCheck
@@ -675,6 +679,15 @@ func (s *browserSession) Input(ctx context.Context, in browser.Input) error {
 		s.b.mu.Lock()
 		if s.page.URL == ShopLogin && in.Text == "hunter2" {
 			s.typedPassword = true
+		}
+		if s.b.TypeInto != "" {
+			fs := append([]browser.Field(nil), s.page.Fields...)
+			for i := range fs {
+				if fs[i].Ref == s.b.TypeInto {
+					fs[i].Value += in.Text
+				}
+			}
+			s.page.Fields = fs
 		}
 		s.b.mu.Unlock()
 	case "key":

@@ -23,8 +23,12 @@ const sitesChangeTTL = 24 * time.Hour
 // when it's signed, so a change to the grant meanwhile changes the digest,
 // and an old signature matches nothing.
 type SitesChange struct {
-	Sites []string  `json:"sites"`
-	By    time.Time `json:"by"`
+	Sites []string `json:"sites"`
+	// Acts are a full-scope grant's kinds of write per named site, as the
+	// phone asked them ([{site, acts}]); a site left out is named for every
+	// kind (chrome_full.go).
+	Acts map[string][]string `json:"acts,omitempty"`
+	By   time.Time           `json:"by"`
 }
 
 // pendingSites is g's site change waiting for a signature, or nil when
@@ -104,10 +108,13 @@ func sitesDiff(was, now []string) string {
 // withSites is g as it will be once sites replace its own: the same grant,
 // tools and Card, with its request's sites (and the hosted browser's page
 // hosts) and its words and digest made again. g itself is unchanged.
-func withSites(g *Grant, sites []string) *Grant {
+func withSites(g *Grant, sites []string, acts ...map[string][]string) *Grant {
 	c := *g
 	b := *g.Request.Browser
 	b.Sites = slices.Clone(sites)
+	if len(acts) > 0 {
+		b.Acts = acts[0]
+	}
 	if b.Driver == "" {
 		b.PageHosts = pageHostsOf(b.Sites)
 	}
@@ -142,15 +149,28 @@ func sitesOffer(c *Grant, change *SitesChange, lang string) (map[string]any, err
 // the first.
 func (s *Server) askSites(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	var req struct {
-		Sites []string `json:"sites"`
+		// Sites are each a site, or, for a full-scope grant, a named site
+		// with its kinds of write ({site, acts}): the owner's one tap adds a
+		// host this way, for the act it was held for.
+		Sites []json.RawMessage `json:"sites"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	sites, msg := checkedSites(req.Sites)
+	names, asked, msg := askedSites(req.Sites)
 	if msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	sites, msg := checkedSites(names)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	acts, msg := checkedActs(asked, sites)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, strings.Replace(msg, "browser.acts", "sites' acts", 1))
 		return
 	}
 	g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
@@ -166,12 +186,20 @@ func (s *Server) askSites(w http.ResponseWriter, r *http.Request, sr signedReque
 		writeErr(w, http.StatusConflict, why)
 		return
 	}
-	if slices.Equal(sites, g.Request.Browser.Sites) {
+	if fullScoped(g) && len(acts) != len(sites) {
+		writeErr(w, http.StatusBadRequest, "this connection has no site list: name each of its sites with its kinds of write ({site, acts})")
+		return
+	}
+	if len(acts) > 0 && !fullScoped(g) && !s.fullOffered(g) {
+		writeErr(w, http.StatusBadRequest, "a site's acts go only with the owner's Chrome without a site list")
+		return
+	}
+	if slices.Equal(sites, g.Request.Browser.Sites) && actsEqual(g.Request.Browser, withSites(g, sites, acts).Request.Browser) {
 		writeErr(w, http.StatusConflict, "those are the sites this connection already has")
 		return
 	}
-	change := &SitesChange{Sites: sites, By: s.now().Add(sitesChangeTTL).UTC()}
-	offer, err := sitesOffer(withSites(g, sites), change, words.Pick("", r.Header.Get("Accept-Language")))
+	change := &SitesChange{Sites: sites, Acts: acts, By: s.now().Add(sitesChangeTTL).UTC()}
+	offer, err := sitesOffer(withSites(g, sites, acts), change, words.Pick("", r.Header.Get("Accept-Language")))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -198,6 +226,10 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 	var req struct {
 		Digest         string `json:"digest"`
 		ChromeSitesSig string `json:"chrome_sites_sig,omitempty"`
+		// ChromeScope "full": the phone's signature is v2, over the full
+		// scope and the new named sites (chrome_full.go). A full-scope grant
+		// changes its sites only with it.
+		ChromeScope string `json:"chrome_scope,omitempty"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
@@ -221,7 +253,7 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 		writeErr(w, http.StatusConflict, "no new site list is waiting to be signed: nothing changed")
 		return
 	}
-	c := withSites(g, change.Sites)
+	c := withSites(g, change.Sites, change.Acts)
 	lang, text, ok := c.signed(req.Digest)
 	if !ok {
 		writeErr(w, http.StatusConflict, "the signed digest is not this site change's: nothing changed")
@@ -234,6 +266,14 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 			return
 		}
 	}
+	if fullScoped(g) && req.ChromeScope != chromeScopeFull {
+		writeErr(w, http.StatusConflict, "this connection has no site list: its sites change only with chrome_scope full and the phone's v2 signature, nothing changed")
+		return
+	}
+	if msg := s.chromeScopeRefusal(c, req.ChromeScope); msg != "" {
+		writeErr(w, http.StatusConflict, strings.Replace(msg, "nothing was granted", "nothing changed", 1))
+		return
+	}
 	diff := sitesDiff(b.Sites, c.Request.Browser.Sites)
 	g.Request, g.Text, g.Texts, g.Digest = c.Request, c.Text, c.Texts, c.Digest
 	// The name people read for it lists its sites (browserVendorName). The
@@ -241,7 +281,7 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 	g.VendorName = browserVendorName(g.Request.Browser)
 	g.SitesChange = nil
 	if g.Request.Browser.Driver == DriverExtension {
-		g.ChromeSitesSig, g.ChromeSitesCarried = req.ChromeSitesSig, ""
+		g.ChromeSitesSig, g.ChromeSitesCarried, g.ChromeScope = req.ChromeSitesSig, "", req.ChromeScope
 	}
 	// The receipt of this change is its own: the grant's approval, which
 	// holds the KIFF profile digests, is kept as signed.

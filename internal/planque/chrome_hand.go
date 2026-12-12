@@ -277,7 +277,7 @@ func (s *Server) settleHandAt(ctx context.Context, pk, outcome, why string, page
 		blank := blankFields(*page)
 		// A page that takes a payment, sent with its text (a Chrome before 0.2.31, or a hand-over begun on the cart that
 		// ended on the payment page): planque keeps its facts only, never what a card preview mirrored of what was typed.
-		if !blank.CheckoutOnly && (browser.Payment(blank) || blank.Checkout != nil) {
+		if !blank.CheckoutOnly && (browser.CanPay(blank) || blank.Checkout != nil) {
 			blank = checkoutFacts(blank)
 		}
 		h.Page = &blank

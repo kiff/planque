@@ -74,7 +74,7 @@ func TestAProductReadIsOfferedOnlyWhenOnAndAskedForByName(t *testing.T) {
 		t.Errorf("the owner's words: %s", g.Text)
 	}
 	if _, _, _, msg := browserAsk(&BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef", Sites: []string{"shop.example"}},
-		[]ToolRequest{{Tool: browseProduct}}, false, false, false); !strings.Contains(msg, "hosted browser only") {
+		[]ToolRequest{{Tool: browseProduct}}, false, false, false, false); !strings.Contains(msg, "hosted browser only") {
 		t.Errorf("the owner's Chrome: %q", msg)
 	}
 }

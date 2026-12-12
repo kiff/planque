@@ -368,7 +368,7 @@ func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, 
 		return OpNotSent, chromeFailed(err, 0)
 	}
 	page := cp.Page
-	if code, why := browser.Allowed(page.URL, g.Request.Browser.Sites); code != "" {
+	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	// The field the owner is shown is the one the taf named, on the read it

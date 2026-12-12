@@ -151,6 +151,11 @@ type Server struct {
 	// connection approved before keeps its tools. On in production unless
 	// PLANQUE_CHROME_HAND=off (cmd/planque); false in a bare Server.
 	ChromeHand bool
+	// ChromeFull offers the full scope to grants in the owner's Chrome
+	// (PLANQUE_CHROME_FULL on, chrome_full.go): the owner's approval may then
+	// sign it. Off, no grant is approved with it, and a grant that has it
+	// runs nothing until it's on again.
+	ChromeFull bool
 	// BrowserSessions is how many sessions one account's hosted browser
 	// runs at once (PLANQUE_BROWSER_SESSIONS, 1 to 3; 1 when unset).
 	BrowserSessions int

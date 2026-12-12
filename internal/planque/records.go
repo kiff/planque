@@ -394,6 +394,10 @@ type Grant struct {
 	// given with its approval. planque relays it on every step, and the
 	// extension runs nothing without it.
 	ChromeSitesSig string `json:"chrome_sites_sig,omitempty"`
+	// ChromeScope is "full" for an extension grant the owner approved with
+	// the full scope (chrome_full.go), whose ChromeSitesSig is then the
+	// phone's tafs-chrome/sites/v2 signature; empty for a listed one.
+	ChromeScope string `json:"chrome_scope,omitempty"`
 	// ChromeSitesCarried is the Chrome whose pairing carried this grant's
 	// sites when it replaced the Chrome they were signed for (kiff/tafs
 	// docs/chrome.md, "Your Chrome" 1): that extension vouches for them from

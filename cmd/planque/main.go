@@ -108,6 +108,11 @@
 //	PLANQUE_CHROME_HAND off stops offering the hand-over's two tools
 //	                   (browse_hand, browse_hand_result) to new connections
 //	                   in the owner's Chrome; unset or anything else, on
+//	PLANQUE_CHROME_FULL on offers the full scope to connections in the owner's
+//	                   own Chrome: no site list, the Card's named sites for
+//	                   writes, signed on the phone (tafs-chrome/sites/v2);
+//	                   unset or anything else, off, and a full connection
+//	                   runs nothing
 //	PLANQUE_NEVER_USE  optional grants:<id>[,<id>]: grants whose sign-ins are
 //	                   never reused or called, by any grant on the same
 //	                   account at the app; set at deploy, never in the repository
@@ -563,6 +568,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// The hand-over's tools, offered to new Chrome connections only: on
 		// unless PLANQUE_CHROME_HAND=off (chromeHandOn).
 		ChromeHand: chromeHandOn(os.Getenv("PLANQUE_CHROME_HAND")),
+		ChromeFull: strings.TrimSpace(os.Getenv("PLANQUE_CHROME_FULL")) == "on",
 		HostedHand: os.Getenv("PLANQUE_HOSTED_HAND") == "on",
 		Watch:      os.Getenv("PLANQUE_WATCH") == "on",
 		// browse_look, pictures of a page for the model: on only when set to
