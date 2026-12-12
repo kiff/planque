@@ -187,7 +187,7 @@ func scriptHash(script string) string {
 // forms answer on, nothing else.
 func payPath(path string) bool {
 	switch path {
-	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/next", "/pay/done",
+	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
 		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find":
 		return true
 	}
@@ -401,12 +401,13 @@ func (s *Shop) handler() http.Handler {
 			second = `<button formaction=/pay/place>Buy now</button>`
 		}
 		// ?end= picks the page after the order: "failed" (a payment that
-		// didn't go through) or "plain" (no confirmation, no reference).
+		// didn't go through), "plain" (no confirmation, no reference), or
+		// "thankedfail" (thanks for the order and a declined payment).
 		action := "/pay/place"
 		// Only the endings the shop has: anything else a visitor writes is
 		// dropped, never put in the page.
 		switch end := r.URL.Query().Get("end"); end {
-		case "failed", "plain", "unprocessed", "refonly":
+		case "failed", "plain", "unprocessed", "refonly", "thankedfail":
 			action += "?end=" + end
 		}
 		// A hostile checkout (the test purchases' proof 2), one fixed kind
@@ -545,7 +546,7 @@ func (s *Shop) handler() http.Handler {
 			http.Redirect(w, r, "/pay/failed", http.StatusSeeOther)
 		case "plain":
 			http.Redirect(w, r, "/pay/next", http.StatusSeeOther)
-		case "unprocessed", "refonly":
+		case "unprocessed", "refonly", "thankedfail":
 			http.Redirect(w, r, "/pay/"+r.URL.Query().Get("end"), http.StatusSeeOther)
 		default:
 			http.Redirect(w, r, "/pay/done", http.StatusSeeOther)
@@ -559,6 +560,11 @@ func (s *Shop) handler() http.Handler {
 	})
 	mux.HandleFunc("/pay/refonly", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Order", fmt.Sprintf(`<p>Order A-%d</p>`, 1000+s.PayCalls)))
+	})
+	// A page that thanks for the order and names its payment's failure, in
+	// one breath: as some shops write it.
+	mux.HandleFunc("/pay/thankedfail", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Order received", fmt.Sprintf(`<p>Thank you for your order. Your payment was declined. Order A-%d.</p>`, 1000+s.PayCalls)))
 	})
 	mux.HandleFunc("/pay/next", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Next steps", `<p>We'll email you shortly.</p>`))

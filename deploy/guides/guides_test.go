@@ -28,6 +28,29 @@ func TestReadsAreTheRowsTheGuideMarksRead(t *testing.T) {
 	}
 }
 
+// A guide's writes are the rows its tools table marks "write", and those
+// marked "write, outside" too (a write that reaches past the app is still a
+// write): never a read, or an app with no guide.
+func TestWritesAreTheRowsTheGuideMarksWriteOutsideIncluded(t *testing.T) {
+	writes := Writes("dropbox")
+	for _, want := range []string{"DROPBOX_GET_TEMPORARY_LINK", "DROPBOX_CREATE_SHARED_LINK", "DROPBOX_CREATE_FILE_REQUEST"} {
+		if !slices.Contains(writes, want) {
+			t.Errorf("%s isn't among dropbox's writes %v", want, writes)
+		}
+	}
+	if slices.Contains(writes, "DROPBOX_GET_METADATA") {
+		t.Errorf("DROPBOX_GET_METADATA, a read, is a write: %v", writes)
+	}
+	for _, want := range []string{"MAILCHIMP_SEND_TEST_EMAIL", "MAILCHIMP_SCHEDULE_CAMPAIGN"} {
+		if !slices.Contains(Writes("mailchimp"), want) {
+			t.Errorf("%s, a write outside, isn't among mailchimp's writes", want)
+		}
+	}
+	if got := Writes("no-such-app"); got != nil {
+		t.Errorf("an app with no guide has writes: %v", got)
+	}
+}
+
 // Every guide ends with what a failed call returns, whatever the app, with
 // the app's own name in it; the shared part is never a guide of its own.
 func TestEveryGuideEndsWithWhatAFailedCallReturns(t *testing.T) {

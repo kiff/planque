@@ -4,13 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
-// accessContractHash pins testdata/access-responses.json. KIFF's gateway
-// keeps the same file under the same hash, so the two read one contract.
-const accessContractHash = "33dfeaaf636dcca4cc896fb832aead5ebc44b610f168eb66e7a7d10f98298ff3"
+// responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
+// the same file under the same hash, so the two read one contract.
+const responsesSHA256 = "8ee63643eece14083007fae73c444963cce6e522c92eca2543d03926da314e17"
 
 type accessCase struct {
 	Case     string          `json:"case"`
@@ -25,7 +27,7 @@ func accessContract(t *testing.T) []accessCase {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != accessContractHash {
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != responsesSHA256 {
 		t.Fatalf("access-responses.json isn't the pinned contract: change it in both repositories, and both hashes")
 	}
 	var f struct {
@@ -131,5 +133,59 @@ func TestAnAccessWalkIsBounded(t *testing.T) {
 	cyc := json.RawMessage(`{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}}}}}`)
 	if AccessByResponse(cyc) {
 		t.Error("a cycle with no access in it hands out access")
+	}
+}
+
+// A schema too big to walk whole is held as access, and the walk reads the
+// same each time: 600 plain objects, then a link beside its expiry, is access
+// on every run; so is 600 plain objects with nothing after them, since what
+// wasn't read can't be said to let no one in. Under the limit, plain objects
+// are no access.
+func TestASchemaPastTheWalksLimitIsHeld(t *testing.T) {
+	schema := func(n int, tail string) json.RawMessage {
+		var props []string
+		for i := range n {
+			props = append(props, fmt.Sprintf(`"p%03d":{"type":"object","properties":{"name":{"type":"string"}}}`, i))
+		}
+		if tail != "" {
+			props = append(props, tail)
+		}
+		return json.RawMessage(`{"type":"object","properties":{` + strings.Join(props, ",") + `}}`)
+	}
+	link := `"zz":{"type":"object","properties":{"download_url":{"type":"string"},"expires_at":{"type":"string"}}}`
+	for run := range 20 {
+		if !AccessByResponse(schema(600, link)) {
+			t.Fatalf("run %d: a link beside its expiry past the walk's limit reads as no access", run)
+		}
+		if !AccessByResponse(schema(600, "")) {
+			t.Fatalf("run %d: a schema past the walk's limit reads as no access", run)
+		}
+	}
+	if AccessByResponse(schema(100, "")) {
+		t.Fatal("100 plain objects read as access")
+	}
+	if !AccessByResponse(schema(100, link)) {
+		t.Fatal("a link beside its expiry under the limit reads as no access")
+	}
+}
+
+// A property read as more schemas than maxFacets is held: the alternatives
+// past the bound, a secret among them, weren't read.
+func TestAPropertyPastTheFacetBoundIsHeld(t *testing.T) {
+	alts := []any{}
+	for i := 0; i < maxFacets+8; i++ {
+		alts = append(alts, map[string]any{"type": "integer"})
+	}
+	b, _ := json.Marshal(map[string]any{"type": "object", "properties": map[string]any{
+		"value": map[string]any{"anyOf": append(alts, map[string]any{"type": "string", "format": "password"})},
+	}})
+	if !AccessByResponse(b) {
+		t.Error("a property past the facet bound, with a secret beyond it, reads as no access")
+	}
+	b, _ = json.Marshal(map[string]any{"type": "object", "properties": map[string]any{
+		"value": map[string]any{"anyOf": alts[:4]},
+	}})
+	if AccessByResponse(b) {
+		t.Error("a property with four plain alternatives reads as access")
 	}
 }

@@ -73,6 +73,10 @@ func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
 		{Toolkit: "googlesheets", Slug: "GOOGLESHEETS_FIND_REPLACE"},
 		{Toolkit: "dropbox", Slug: "DROPBOX_RESTORE_FILE"},
 		{Toolkit: "dropbox", Slug: "DROPBOX_MOVE_BATCH"},
+		// Shares a file, and replies on its own to every mail that arrives,
+		// under the account's name.
+		{Toolkit: "googledrive", Slug: "GOOGLEDRIVE_ADD_FILE_SHARING_PREFERENCE"},
+		{Toolkit: "gmail", Slug: "GMAIL_UPDATE_VACATION_SETTINGS"},
 		// A plain write, a name that reads with no mark from the provider, a write the provider marks read-only.
 		{Toolkit: "gmail", Slug: "GMAIL_CREATE_EMAIL_DRAFT"},
 		{Toolkit: "gmail", Slug: "GMAIL_LIST_LABELS"},
