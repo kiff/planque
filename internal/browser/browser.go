@@ -1448,24 +1448,9 @@ func local(host string) bool {
 // site list was required (which planque refuses earlier, at every call),
 // any public site but those AnySiteRefused names: defense in depth.
 func Allowed(raw string, sites []string) (code, why string) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return CodeBadURL, "the URL must be https, with a host and no user info"
-	}
-	// A browser reads another script's full stop as a dot (UTS 46), so a
-	// host is checked as it will read it; any other non-ASCII name is
-	// refused, a site's name being given in ASCII (its xn-- form).
-	host := strings.TrimSuffix(strings.ToLower(ideographicDots.Replace(u.Hostname())), ".")
-	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil || endsInANumber(host) {
-		return CodeAddressPrivate, "the browser opens sites by name, never an address"
-	}
-	for _, r := range host {
-		if r > 0x7f {
-			return CodeBadURL, "the site's name must be in ASCII (its xn-- form)"
-		}
-	}
-	if local(host) {
-		return CodeAddressPrivate, host + " is a local name, not a site"
+	host, code, why := hostAllowed(raw)
+	if code != "" {
+		return code, why
 	}
 	if len(sites) == 0 {
 		if why := AnySiteRefused(host); why != "" {
@@ -1479,6 +1464,33 @@ func Allowed(raw string, sites []string) (code, why string) {
 		}
 	}
 	return CodeSiteNotListed, host + " isn't one of the sites this connection may use (" + strings.Join(sites, ", ") + ")"
+}
+
+// hostAllowed is raw's host, lower case and with no trailing dot, when it's
+// a URL a browser may open on a taf's behalf at all: https, with a host and
+// no user info, a name in ASCII, never an address or a local name. Otherwise
+// its code and words.
+func hostAllowed(raw string) (host, code, why string) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", CodeBadURL, "the URL must be https, with a host and no user info"
+	}
+	// A browser reads another script's full stop as a dot (UTS 46), so a
+	// host is checked as it will read it; any other non-ASCII name is
+	// refused, a site's name being given in ASCII (its xn-- form).
+	host = strings.TrimSuffix(strings.ToLower(ideographicDots.Replace(u.Hostname())), ".")
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil || endsInANumber(host) {
+		return "", CodeAddressPrivate, "the browser opens sites by name, never an address"
+	}
+	for _, r := range host {
+		if r > 0x7f {
+			return "", CodeBadURL, "the site's name must be in ASCII (its xn-- form)"
+		}
+	}
+	if local(host) {
+		return "", CodeAddressPrivate, host + " is a local name, not a site"
+	}
+	return host, "", ""
 }
 
 // ideographicDots are the full stops a browser reads as a dot in a host.

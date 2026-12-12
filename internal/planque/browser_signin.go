@@ -238,7 +238,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		start = "https://" + sites[0] + "/"
 	}
 	if start != "" {
-		if code, why := browser.Allowed(start, sites); code != "" {
+		if code, why := grantAllowed(g, start); code != "" {
 			signInRefused(w, http.StatusBadRequest, code, "url: "+why, urlRefusedWords(l, code))
 			return
 		}
@@ -496,11 +496,7 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Kind == "go" {
-		sites := []string(nil)
-		if g.Request.Browser != nil {
-			sites = g.Request.Browser.Sites
-		}
-		if code, why := browser.Allowed(in.URL, sites); code != "" {
+		if code, why := grantAllowed(g, in.URL); code != "" {
 			writeErr(w, http.StatusBadRequest, why)
 			return
 		}

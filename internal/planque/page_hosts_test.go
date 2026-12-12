@@ -77,7 +77,7 @@ func TestAHostedGrantTakesItsSitesPageHostsAsApproved(t *testing.T) {
 	e := newBrowserEnv(t)
 
 	// The ask's own page hosts are dropped for the list's.
-	b, _, _, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "EUR", PageHosts: []string{"evil.example"}}, nil, false, false, false)
+	b, _, _, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "EUR", PageHosts: []string{"evil.example"}}, nil, false, false, false, false)
 	if b == nil || strings.Join(b.PageHosts, ",") != "cdn.example,consent.example" {
 		t.Fatalf("the ask's page hosts: %v %s", b, msg)
 	}
@@ -139,7 +139,7 @@ func TestAGrantApprovedWithoutPageHostsGetsNone(t *testing.T) {
 func TestTheOwnersChromeTakesNoPageHosts(t *testing.T) {
 	withPageHosts(t, "shop.example cdn.example\n")
 	b := &BrowserRequest{Sites: []string{"shop.example"}, Driver: DriverExtension, Chrome: "chr_" + strings.Repeat("a", 22)}
-	got, _, _, msg := browserAsk(b, nil, false, false, false)
+	got, _, _, msg := browserAsk(b, nil, false, false, false, false)
 	if got == nil {
 		t.Skipf("the extension ask was refused here: %s", msg)
 	}
