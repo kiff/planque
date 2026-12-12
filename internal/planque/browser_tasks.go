@@ -166,7 +166,8 @@ func (s *Server) putTaskRecord(ctx context.Context, addr, holder string, until i
 
 func (s *Server) protectTask(ctx context.Context, addr string) {
 	if err := s.BrowserScaler.Protect(ctx, addr); err != nil {
-		s.log().WarnContext(ctx, "the browser's task wasn't protected from scale-in", logerr.Err(err), slog.String("why", protectWhy(err)))
+		why := protectWhy(err)
+		s.log().WarnContext(ctx, "the browser's task wasn't protected from scale-in", logerr.Err(err), slog.String("why", why))
 	}
 }
 
