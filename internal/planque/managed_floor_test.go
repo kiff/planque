@@ -107,3 +107,25 @@ func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Tools the provider marks read-only, under a name that only reads, that hand
+// out access: a link to a private file anyone holding it can open until it
+// expires, or every contact exported to a file fetched by its link. Each is
+// unproved, so it goes only where KIFF's mark is.
+func TestAReadThatHandsOutAccessGoesOnlyWhereKIFFAsks(t *testing.T) {
+	access := []connector.Tool{
+		{Toolkit: "dropbox", Slug: "DROPBOX_GET_TEMPORARY_LINK", ReadOnly: true},
+		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL", ReadOnly: true},
+		{Toolkit: "freshdesk", Slug: "FRESHDESK_EXPORT_CONTACTS", ReadOnly: true},
+	}
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, tool := range access {
+		if !(&Server{}).managedUnproved(ten, &tool) {
+			t.Errorf("%s %s: sent on an account without KIFF's mark", tool.Toolkit, tool.Slug)
+		}
+		if marked.managedUnproved(ten, &tool) {
+			t.Errorf("%s %s: held on an account KIFF marks", tool.Toolkit, tool.Slug)
+		}
+	}
+}
