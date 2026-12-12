@@ -192,6 +192,13 @@ var reviewedHeld = map[string][]string{
 	// connects their Stripe account as the team's, so payments go to it.
 	"cal": {
 		"CAL_GET_STRIPE_CONNECT_URL",
+		// A private link's bookingUrl is the "full booking URL for this
+		// private link", and Cal.com's help says "anyone with a private URL
+		// can use it while it is valid": a booking the owner meant to ration,
+		// for invite-only sessions or limited offers. Reading the links
+		// answers it, with no expiry the shape shows.
+		"CAL_GET_PRIVATE_LINKS",
+		"CAL_GET_EVENT_TYPE_PRIVATE_LINKS",
 	},
 	// Discord's webhook reads answer each webhook's token, which Discord says
 	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
