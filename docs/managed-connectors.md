@@ -414,6 +414,20 @@ such a tool read-only would let it run unasked; one over every item
 is a read all the same, and a name with no write verb first follows the mark
 (`connector.Classify`).
 
+A read that hands out access isn't a read either (`connector.HandsOutAccess`,
+in `Reads`): a temporary download link, a signed or presigned URL, a share or
+setup link, or an access token lets whoever holds it into a private file or
+the account, with no sign-in, until it expires. The mark says the call
+changes nothing in the account, which is true, so it proves nothing here.
+What the call returns decides: its response schema when the provider sends
+one (a property such as `TempDownloadUri`, `signed_url` or `access_token`, or
+a link or bare token beside how long it lasts, through items, alternatives
+and references), and its description. Its name only raises: one that ends in
+such a link or credential (`GET_TEMPORARY_LINK`, `GET_FILE_SIGNED_URL`,
+`FETCH_PROVIDER_ACCESS_TOKEN`) is a write, and one that reads through a link
+it's given (`GET_DRIVE_ITEM_BY_SHARING_URL`) stays a read. Such a tool is
+held on an account without KIFF's mark, and KIFF is told it writes.
+
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs
 Setup a read it can't make. A search's query whose description says so
