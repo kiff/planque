@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-883 tools: 459 read, 424 write (a tool not marked read-only counts as a write).
+883 tools: 458 read, 425 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -575,7 +575,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `GITHUB_LIST_ORG_PROJECT_VIEW_ITEMS` | List organization project view items | read | `org`, `project_number`, `view_number`; *after, before, fields, per_page* |  | `project`, `read:project`, `repo` |
 | `GITHUB_LIST_ORG_REPOS_WITH_GITHUB_ACTIONS_ENABLED` | List organization repositories with Github Actions enabled | read | `org`; *page, per_page* |  | `admin:org` |
 | `GITHUB_LIST_ORG_RESOURCES_WITH_PERSONAL_TOKENS` | List org resources with personal tokens | read | `org`; *direction, last_used_after, last_used_before, owner, page, per_page, permission, repository and 2 more* |  | `admin:org`, `read:org` |
-| `GITHUB_LIST_ORG_RESOURCE_ACCESS_TOKENS` | List org resource access tokens | read | `org`; *direction, last_used_after, last_used_before, owner, page, per_page, permission, repository and 2 more* |  | `admin:org`, `read:org` |
+| `GITHUB_LIST_ORG_RESOURCE_ACCESS_TOKENS` | List org resource access tokens | write | `org`; *direction, last_used_after, last_used_before, owner, page, per_page, permission, repository and 2 more* |  | `admin:org`, `read:org` |
 | `GITHUB_LIST_ORG_SECRETS_WITHOUT_VALUES` | List organization Dependabot secrets without values | read | `org`; *page, per_page* |  | `admin:org` |
 | `GITHUB_LIST_OUTSIDE_COLLABORATORS_FOR_AN_ORGANIZATION` | List outside collaborators for an organization | read | `org`; *filter, page, per_page* |  | `read:org` |
 | `GITHUB_LIST_OWNED_PACKAGE_VERSIONS` | List owned package versions | read | `package_name`, `package_type`; *page, per_page, state* |  | `delete:packages`, `read:packages`, `write:packages` |
