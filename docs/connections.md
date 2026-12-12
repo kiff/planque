@@ -425,6 +425,29 @@ An account's hosted browser runs one session at a time: a taf's call, a pay
 or the owner's sign-in view. A call that finds it busy is refused before
 anything starts (`browser_busy`, with `retry_after` in seconds); one the
 owner approved waits for it, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
+The worker can be busy too: each of its tasks serves one session, and a
+fresh task keeps a site's spacing for a minute before its first. A start
+the worker refuses as busy (its 503, "every session is in use") is the same
+`browser_busy`, sent false, with `retry_after` the fresh task's wait, on
+`browse_open`, `browse_act`, `browse_pay` and the hand-over; the phone's
+sign-in view answers 409 `browser_busy` and gives its lease back. It's never
+`browser_unavailable`, which stays for a worker that can't start at all.
+
+The hosted worker serves one session in a task's life: when a session ends,
+its task ends and a fresh one starts, which takes about a minute, and then
+waits out the longest spacing between pages on a site (60 seconds) before it
+takes a session. So a call that comes right after another, as a taf's second
+call in one message does, finds no task ready. Its start waits for one within
+the call, up to 15 seconds, and never past what leaves room for the call
+inside KIFF's forward timeout, counting any wait for the account's browser.
+A start still not taken fails closed with nothing started or sent, as
+`browser_busy` with `reason: "settling"` and `retry_after` in seconds, words
+that say it's waiting for the browser, never that every session is in use.
+That's said when the worker itself says it's settling (its 503 carries
+`settling`, the seconds left), or when planque ended a hosted session within
+the last two and a half minutes. A worker that can't be reached with no
+recent end is still `browser_unavailable`: only a recent end tells the gap
+from an outage.
 
 Money goes only through `browse_pay`. Its profile takes the amount from
 planque's signed checkout block for the pay (`amount.from:

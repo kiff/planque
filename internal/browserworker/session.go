@@ -81,6 +81,34 @@ const noWebRTC = `(() => {
 	try { Object.defineProperty(navigator, 'mediaDevices', {value: undefined, writable: false, configurable: false}); } catch (e) {}
 })();`
 
+// gpcScript says, in every page and frame of a session that sends Global
+// Privacy Control (browser.Start.GPC), that the person asks sites not to
+// sell or share their data: navigator.globalPrivacyControl is true, as a
+// property the page can't put back. It's a property Chromium doesn't have,
+// carrying the person's own choice beside the header: it reports nothing
+// about the browser, so it disguises nothing (TestTheWorkerOverridesNoBrowserValue
+// allows this one form). The header that goes with it, Sec-GPC:
+// 1, is set on each request as it goes on (proceed, and the worker's own
+// asset fetches).
+const gpcScript = `(() => {
+	try { Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, writable: false, configurable: false, enumerable: true}); } catch (e) {}
+})();`
+
+// docScript is the script every document and frame of the session runs
+// before its own: no WebRTC, passwords remembered, and, with GPC, the page
+// side of Global Privacy Control.
+func (s *session) docScript() string {
+	return docScriptFor(s.gpc)
+}
+
+func docScriptFor(gpc bool) string {
+	src := noWebRTC + "\n" + rememberPasswords
+	if gpc {
+		src += "\n" + gpcScript
+	}
+	return src
+}
+
 // Options is how the worker runs its browsers.
 type Options struct {
 	// Chrome is the browser's path; empty, chromePath looks.
@@ -132,7 +160,7 @@ type Local struct {
 }
 
 // ErrBusy: the worker runs its most sessions already.
-var ErrBusy = errors.New("the browser worker is busy: every session is in use")
+var ErrBusy = browser.ErrWorkerBusy
 
 func (l *Local) limit() int {
 	if l.MaxSessions > 0 {
@@ -229,7 +257,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		return nil, err
 	}
 	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
-		agent: l.Agent, ua: ua}
+		agent: l.Agent, ua: ua, gpc: start.GPC && !health}
 	s.fence.init(start.Submits, start.Sites, assets, start.HoldSends)
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
@@ -277,9 +305,13 @@ type session struct {
 	held atomic.Pointer[browser.Held]
 	// agent signs the session's requests (agent.go), ua is the User-Agent
 	// it launched with, and robots each host's robots.txt for the session.
-	agent         *Agent
-	ua            string
-	proxyAddr     string
+	agent     *Agent
+	ua        string
+	proxyAddr string
+	// gpc: the session's tabs send Global Privacy Control (browser.Start.GPC):
+	// Sec-GPC: 1 on every request, and navigator.globalPrivacyControl in
+	// every document (gpcScript). Never on a health check.
+	gpc           bool
 	robotsMu      sync.Mutex
 	robots        map[string]*hostRobots
 	robotsHTTP    *http.Client
@@ -310,6 +342,9 @@ type session struct {
 	// form holds a click that says what its form sends to that mark
 	// (formhold.go).
 	form formHold
+	// fields is the act's read's forms and what its steps did to them
+	// (formfields.go).
+	fields formFields
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
@@ -360,7 +395,7 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 	// alone still lets STUN checks out (measured): every document the
 	// session loads, frames included, has WebRTC taken away before its
 	// own script runs, as a property it can't put back.
-	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil); err != nil {
+	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": s.docScript()}, nil); err != nil {
 		return err
 	}
 	// A cross-site frame is a target of its own under site isolation, and
@@ -478,7 +513,7 @@ func (s *session) armChild(m cdpMessage) {
 	if !s.health && len(s.assets) == 0 && !s.agentTarget(ctx, p) {
 		return
 	}
-	armTarget(ctx, s.c, p, s.log())
+	armTarget(ctx, s.c, p, s.docScript(), s.log())
 }
 
 // armTarget arms one attached target and releases it, or, when a frame
@@ -486,11 +521,11 @@ func (s *session) armChild(m cdpMessage) {
 // WebRTC never runs (fail closed). A worker has no Page domain; the script
 // is for documents, and takes only once the domain is enabled on that
 // target. The auto-attach applies to every kind.
-func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, logger *slog.Logger) (released bool) {
+func armTarget(ctx context.Context, c cdpCaller, p attachedTarget, script string, logger *slog.Logger) (released bool) {
 	if p.TargetInfo.Type == "iframe" || p.TargetInfo.Type == "page" {
 		err := c.call(ctx, p.SessionID, "Page.enable", nil, nil)
 		if err == nil {
-			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noWebRTC + "\n" + rememberPasswords}, nil)
+			err = c.call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": script}, nil)
 		}
 		if err != nil {
 			logger.Warn("a frame couldn't be armed against WebRTC: closed, never run", slog.String("target", p.TargetInfo.TargetID), logerr.Err(err))
@@ -541,7 +576,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if err := s.settle(ctx); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // navError is a browser's network error in words.
@@ -727,9 +764,14 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
 		}
-		if !s.form.arm(mark) {
+		// The exact request the read's form would send, with only this act's
+		// typed words and choices: anything else is refused here, before the
+		// click (formfields.go).
+		body, err := s.armForm(ctx, step.Click)
+		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
+		s.form.expect(body)
 		defer s.form.end()
 		var armed struct {
 			Result struct {
@@ -772,6 +814,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		return fail(errors.New("the step failed: " + ev.Result.Value))
 	}
+	// What the step did to a kept form's fields (formfields.go).
+	s.stepTouched(ctx, step)
 	// A step may have started a download whose first event hasn't come:
 	// Downloads waits a moment for it (download.go).
 	s.dl.stepped()
@@ -822,7 +866,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	if err := s.agentRefusal(); err != nil {
 		return browser.Page{}, err
 	}
-	return s.page(ctx)
+	return s.readPage(ctx)
 }
 
 // errFormLeft: a click's form was sent as its mark says, and its page then
@@ -860,7 +904,9 @@ func (s *session) Look(ctx context.Context) (browser.Page, error) {
 	if ev.Result.Value != "complete" {
 		return browser.Page{}, errors.New("the page is still loading")
 	}
-	return s.page(ctx)
+	// The read keeps a new document's forms, as a held click compares them
+	// (formfields.go).
+	return s.readPage(ctx)
 }
 
 // Screenshot is the page as shown, PNG.

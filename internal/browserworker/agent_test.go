@@ -201,6 +201,11 @@ func TestTheWorkerOverridesNoBrowserValue(t *testing.T) {
 			`Object.defineProperty(navigator, 'mediaDevices', {value: undefined,`,
 			`Object.defineProperty(navigator.serviceWorker, "register", {value: () => Promise.reject(`,
 			`Object.defineProperty(navigator.serviceWorker, "register", no)`,
+			// Global Privacy Control (gpcScript): a property Chromium doesn't have,
+			// set true only in a session whose account said yes. It's the
+			// person's choice, the page half of the Sec-GPC header, and says
+			// nothing about the browser.
+			`Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, writable: false, configurable: false, enumerable: true})`,
 		} {
 			rest = strings.ReplaceAll(rest, allowed, "")
 		}

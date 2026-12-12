@@ -95,8 +95,11 @@ type Field struct {
 // is get, post or dialog (one that can't be read is post, the strictest);
 // Action is the https address with no query or fragment (a GET's fields
 // replace its query), masked as a read masks any address. A form holding a
-// password, card, code, personal or file field, or whose action isn't
-// https, takes no mark, so no step can name it. The page's structure
+// password, card, code, personal or file field, a GET form showing no field
+// to type in or choose from (an enabled, editable, rendered text or search
+// field, textarea or select on the page: page.js shownField; KIFF lowers a
+// GET form's submit to a write only with its mark), or a form whose action
+// isn't https, takes no mark, so no step can name it. The page's structure
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 type FormMark struct {
@@ -246,10 +249,12 @@ type Step struct {
 	Scroll string `json:"scroll,omitempty"`
 	Back   bool   `json:"back,omitempty"`
 	Keys   bool   `json:"keys,omitempty"`
-	// Sealed, with Fill and no Value, names a sign-in saved in the owner's
-	// Chrome (a handle from a read's page.sealed): the extension fills it
-	// only with the owner's phone's release, and nobody else sees the value.
-	Sealed string `json:"sealed,omitempty"`
+	// Saved fills one or two fields with a sign-in saved on the owner's
+	// phone (tafs docs/chrome.md, "Release v2 and the seal"): each entry a
+	// field's ref and which part goes there. The phone releases it sealed
+	// to the owner's Chrome, which alone opens it: the taf names the part,
+	// never a value, and nobody on the way sees one.
+	Saved []SavedField `json:"saved,omitempty"`
 	// Label is the words the read gave the step's ref (its field's,
 	// control's or link's label); Submits says a control submits a form,
 	// and To is the host a link goes to, both as the read says. They're
@@ -267,17 +272,19 @@ type Step struct {
 	Form json.RawMessage `json:"form,omitempty"`
 }
 
-// SealedHandle is a sealed value's handle: one saved sign-in's part, as the
-// tafs extension names it (tafs docs/chrome.md, "Sealed values").
-var SealedHandle = regexp.MustCompile(`^sec_[A-Za-z0-9_-]{1,64}:(password|username)$`)
-
-// SealedPart is which part a sealed handle names: "password" or "username".
-func SealedPart(handle string) string {
-	if m := SealedHandle.FindStringSubmatch(handle); m != nil {
-		return m[1]
-	}
-	return ""
+// SavedField is one field of a saved fill: the field's ref, and the part of
+// the saved sign-in that goes there.
+type SavedField struct {
+	Ref  string `json:"ref"`
+	Part string `json:"part"`
 }
+
+// SavedParts are the parts a saved fill may name. An address or a one-time
+// code is no saved part.
+var SavedParts = []string{"username", "password"}
+
+// maxSavedRef bounds a saved field's ref, as every ref a read gives is short.
+const maxSavedRef = 64
 
 // PressKeys are the keys a step may press: no Tab, no shortcuts.
 var PressKeys = []string{"Enter", "Escape", "ArrowDown", "ArrowUp"}
@@ -306,7 +313,7 @@ func (s Step) Ref() string {
 // ChromeOnly says only the owner's Chrome runs the step: the hosted
 // browser has fill, select and click.
 func (s Step) ChromeOnly() bool {
-	return s.Tick != "" || s.Press != "" || s.Scroll != "" || s.Back || s.Keys
+	return s.Tick != "" || s.Press != "" || s.Scroll != "" || s.Back || s.Keys || len(s.Saved) > 0
 }
 
 // Check says the step is well formed: one of fill, select, click, check,
@@ -321,9 +328,14 @@ func (s Step) Check() error {
 	if s.Back {
 		n++
 	}
+	if s.Saved != nil {
+		n++
+	}
 	switch {
 	case n != 1:
-		return errors.New("a step is one of {fill, value, keys?}, {select, option}, {click}, {check}, {press, key}, {scroll} or {back: true}")
+		return errors.New("a step is one of {fill, value, keys?}, {select, option}, {click}, {check}, {press, key}, {scroll}, {back: true} or {saved}")
+	case s.Saved != nil:
+		return s.checkSaved()
 	case s.Fill == "" && s.Value != "", s.Select == "" && s.Option != "":
 		return errors.New("value goes with fill, option with select")
 	case s.Keys && s.Fill == "":
@@ -334,16 +346,39 @@ func (s Step) Check() error {
 		return errors.New("press names its key: Enter, Escape, ArrowDown or ArrowUp")
 	case s.Select != "" && s.Option == "":
 		return errors.New("select names the option to pick")
-	case s.Sealed != "" && (s.Fill == "" || s.Value != ""):
-		return errors.New("sealed goes with fill, and no value: the value stays in the owner's Chrome")
-	case s.Sealed != "" && !SealedHandle.MatchString(s.Sealed):
-		return errors.New("sealed is a handle from a read's page.sealed: sec_…:password or sec_…:username")
 	case len(s.Value) > 4096:
 		return errors.New("a value is at most 4,096 characters")
 	case s.Submits && (s.Select != "" || s.Tick != "" || s.Back || s.Scroll != ""):
 		// A select, a check, back and a scroll send nothing: a step that says
 		// they submit runs nothing, in either browser.
 		return errors.New("a select, a check, back and a scroll submit nothing: say submits: false, or leave it out")
+	}
+	return nil
+}
+
+// checkSaved says a saved step is well formed: one or two fields, each a
+// ref and the part username or password, no ref and no part twice, and
+// nothing else in the step: no value, label, keys, submits, link or form.
+func (s Step) checkSaved() error {
+	switch {
+	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || len(s.Form) > 0:
+		return errors.New("a saved step is only saved: [{ref, part}], with no value, label or other key: the value stays on the owner's phone")
+	case len(s.Saved) < 1 || len(s.Saved) > 2:
+		return errors.New("saved names one or two fields")
+	}
+	refs, parts := map[string]bool{}, map[string]bool{}
+	for _, f := range s.Saved {
+		switch {
+		case f.Ref == "" || len(f.Ref) > maxSavedRef:
+			return errors.New("each saved field names a field's ref from the read")
+		case !slices.Contains(SavedParts, f.Part):
+			return errors.New("each saved field's part is username or password")
+		case refs[f.Ref]:
+			return errors.New("saved names a field once")
+		case parts[f.Part]:
+			return errors.New("saved names a part once: one username and one password at most")
+		}
+		refs[f.Ref], parts[f.Part] = true, true
 	}
 	return nil
 }
@@ -377,6 +412,13 @@ type Start struct {
 	// for the person (held.go): only of a worker of HoldContract, and only
 	// when planque keeps the session as a view.
 	HoldSends bool
+	// GPC sends Global Privacy Control in the session's tabs: Sec-GPC: 1 on
+	// every request its pages make, the worker's own asset fetches included,
+	// and navigator.globalPrivacyControl true in every page and frame. It
+	// asks each site not to sell or share the person's data. Only of a
+	// worker of GPCContract, and only with the account's yes, read from
+	// tafs cloud (planque's gpc.go).
+	GPC bool
 }
 
 // SubmitRow is one send a reviewed row allows: its method, its origin
@@ -616,6 +658,12 @@ const (
 	CodeNotVisible       = "not_visible"         // the step's element is hidden, or something else is on top of it where the act would land
 	CodeConsentWall      = "consent_wall"        // the step's element sits in a consent banner, or one is on top of it where the act would land: the person answers it
 )
+
+// ReasonSettling is a browser_busy refusal's reason when the browser is
+// getting ready: a fresh one-session worker after the last session ended,
+// still starting or keeping a site's spacing (a SettlingError). Nothing was
+// sent, and retry_after says when to try again.
+const ReasonSettling = "settling"
 
 // StepRefusedError is a step the page's own check refused before anything
 // was done (the worker's step script, as the tafs extension's act): its

@@ -102,3 +102,16 @@ func TestEveryLanguageHasEveryConnectionWord(t *testing.T) {
 		t.Errorf("connection words in %d languages, approval words in %d", len(connections), len(approvals))
 	}
 }
+
+// The sign-in view's busy lines say the seconds to wait in every language.
+func TestBusyLinesTakeSeconds(t *testing.T) {
+	for lang := range catalog {
+		l := For(lang)
+		if got := l.BusyTaf(37); !strings.Contains(got, "37") || strings.Contains(got, "%!") {
+			t.Errorf("%s BusyTaf: %q", lang, got)
+		}
+		if got := l.BusyFresh(60); !strings.Contains(got, "60") || strings.Contains(got, "%!") {
+			t.Errorf("%s BusyFresh: %q", lang, got)
+		}
+	}
+}

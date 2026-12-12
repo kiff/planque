@@ -60,10 +60,10 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	} else if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
-	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites})
+	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites, GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-		return OpNotSent, s.browserDown(ctx, g, browseHand, "the browser couldn't be started", err)
+		return OpNotSent, s.startRefused(ctx, g, browseHand, err)
 	}
 	kept := false
 	defer func() {

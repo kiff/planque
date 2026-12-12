@@ -221,3 +221,25 @@ func TestShopHandlerServesTheShownPasswordSignIn(t *testing.T) {
 		}
 	}
 }
+
+// The deployed shop serves the newsletter page and both pages its forms answer
+// on: a live read that presses either button lands on a page the shop serves.
+func TestTheDeployedShopServesTheNewsletterAndItsAnswers(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, path := range []string{"/newsletter", "/newsletter/leave?list=weekly&member=m-1001", "/newsletter/find?q=pens"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Security-Policy") != shopPolicy {
+			t.Errorf("GET %s: %d, policy %q", path, res.StatusCode, res.Header.Get("Content-Security-Policy"))
+		}
+		if path == "/newsletter/find?q=pens" && !strings.Contains(string(body), "matching pens") {
+			t.Errorf("GET %s: %s", path, body)
+		}
+	}
+}

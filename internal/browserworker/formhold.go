@@ -1,6 +1,7 @@
 package browserworker
 
 import (
+	"encoding/base64"
 	"net"
 	"net/url"
 	"strings"
@@ -55,6 +56,37 @@ type formState struct {
 	// failed; frameOff: a page load in a frame (not the tab's own) was
 	// failed before the mark's request went.
 	seen, went, off, frameOff bool
+	// body is the exact query (get) or body (post) the read's form sends
+	// with the act's own words (formfields.go); set, the mark's request must
+	// carry exactly it.
+	body    string
+	bodySet bool
+}
+
+// expect holds the armed act's request to body as well.
+func (h *formHold) expect(body string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st.body, h.st.bodySet = body, true
+}
+
+// sends is the request's own query (get) or urlencoded body (post).
+func sends(p requestPaused, u *url.URL) (string, bool) {
+	if p.Request.Method == "GET" {
+		return u.RawQuery, true
+	}
+	if p.Request.PostData != "" || !p.Request.HasPostData {
+		return p.Request.PostData, true
+	}
+	var b []byte
+	for _, e := range p.Request.PostDataEntries {
+		part, err := base64.StdEncoding.DecodeString(e.Bytes)
+		if err != nil {
+			return "", false
+		}
+		b = append(b, part...)
+	}
+	return string(b), len(b) > 0
 }
 
 // arm holds the act to mark. It answers false, holding nothing, for a mark
@@ -117,6 +149,12 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	if !st.seen {
 		st.seen = true
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
+			if got, ok := sends(p, u); st.bodySet && (!ok || got != st.body) {
+				// What the page's script added, dropped or rewrote since the
+				// read never leaves.
+				st.off = true
+				return true
+			}
 			st.went = true
 			return false
 		}

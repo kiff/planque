@@ -112,18 +112,36 @@ func (s *Server) unclaim() {
 	s.mu.Unlock()
 }
 
-// claimRefused is why a start was refused: still settling, or served.
-func (s *Server) claimRefused() string {
+// claimRefused is why a start was refused: still settling, or served. A
+// fresh worker still keeping a site's spacing also says how many seconds are
+// left of it (settling); 0 for any other refusal.
+func (s *Server) claimRefused() (why string, settling int) {
 	s.mu.Lock()
 	draining := s.draining
 	s.mu.Unlock()
 	if draining {
-		return "session not started: this worker is stopping"
+		return "session not started: this worker is stopping", 0
 	}
-	if time.Now().Before(s.NotBefore) {
-		return "session not started: a fresh worker keeps a site's spacing first"
+	if left := time.Until(s.NotBefore); left > 0 {
+		return "session not started: a fresh worker keeps a site's spacing first", int((left + time.Second - 1) / time.Second)
 	}
-	return "session not started: this worker served its one session"
+	return "session not started: this worker served its one session", 0
+}
+
+// refuseClaim answers a start or health check this worker didn't take as
+// busy, as it always has, so an older planque reads it as before. A fresh
+// worker still keeping a site's spacing adds the seconds left of it
+// (settling): planque's start then waits for it, or says the browser is
+// getting ready, never that every session is in use. It's its own field, not
+// retry_after, which planque reads as a site's crawl-delay.
+func (s *Server) refuseClaim(w http.ResponseWriter) {
+	why, settling := s.claimRefused()
+	s.log().Warn(why)
+	if settling > 0 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": ErrBusy.Error(), "settling": settling})
+		return
+	}
+	writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
 }
 
 // ended says OneSession's session is over: Ended is called, once.
@@ -164,7 +182,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.HoldContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.GPCContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -244,6 +262,8 @@ type startBody struct {
 	Submits []browser.SubmitRow `json:"submits,omitempty"`
 	// HoldSends keeps a step's first held send for the person (hold.go).
 	HoldSends bool `json:"hold_sends,omitempty"`
+	// GPC sends Global Privacy Control in the session's tabs (gpc.go).
+	GPC bool `json:"gpc,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -256,12 +276,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.claim() {
-		s.log().Warn(s.claimRefused())
-		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		s.refuseClaim(w)
 		return
 	}
 	defer s.claimed()
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends, GPC: in.GPC})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")
@@ -705,7 +724,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	// A health check opens a site in a browser too: it is the worker's one
 	// session.
 	if !s.claim() {
-		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
+		s.refuseClaim(w)
 		return
 	}
 	defer s.claimed()

@@ -53,11 +53,80 @@ type workerError struct {
 
 func (e *workerError) Error() string { return e.msg }
 
+// Is makes a worker's busy answer (503, its ErrWorkerBusy words) the
+// ErrWorkerBusy it is: errors.Is(err, ErrWorkerBusy).
+func (e *workerError) Is(target error) bool {
+	return target == ErrWorkerBusy && e.status == http.StatusServiceUnavailable && e.msg == ErrWorkerBusy.Error()
+}
+
+// ErrWorkerBusy is the worker refusing a session's start because it already
+// runs its most: a task that served its one session and is ending, a fresh
+// task still keeping a site's spacing (its first minute), or a task being
+// stopped. It's a wait for the next task, never the browser being down; the
+// worker answers it as 503 with these words (browserworker.ErrBusy is this).
+var ErrWorkerBusy = errors.New("the browser worker is busy: every session is in use")
+
 // unavailable says the task didn't take the request: it's busy with its one
-// session, or it couldn't start one. Another task may.
+// session, it couldn't start one, or it's a fresh one still keeping a site's
+// spacing (SettlingError). Another task may.
 func unavailable(err error) bool {
 	var we *workerError
-	return errors.As(err, &we) && we.status == http.StatusServiceUnavailable
+	var se *SettlingError
+	return errors.As(err, &we) && we.status == http.StatusServiceUnavailable || errors.As(err, &se)
+}
+
+// ErrUnreachable: the browser worker couldn't be reached at all (its name
+// has no address, or no task answered). Its words stay "the browser worker
+// couldn't be reached: …".
+var ErrUnreachable = errors.New("the browser worker couldn't be reached")
+
+// ErrNotSent marks a request that never reached a task: the worker's name had
+// no address, or no connection was made. Its words are the cause's own, after
+// ErrUnreachable's. A request that failed after it was sent (a timeout, or a
+// connection dropped while its answer was read) isn't ErrNotSent: its task
+// may have taken it.
+var ErrNotSent = errors.New("the request never reached a task")
+
+// notSent is a cause that left the request unsent (errors.Is ErrNotSent).
+type notSent struct{ err error }
+
+func (e notSent) Error() string        { return e.err.Error() }
+func (e notSent) Unwrap() error        { return e.err }
+func (e notSent) Is(target error) bool { return target == ErrNotSent }
+
+// neverSent says a client's error came before any connection was made: a
+// dial that failed (no listener, no route, a name that didn't resolve).
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// SettlingError is a start or health check no task took because a fresh
+// one-session worker is still keeping a site's spacing from the session
+// before it (browserworker's NotBefore): nothing was started, and a start
+// may be taken after RetryAfter seconds. It's a wait, never a failure.
+type SettlingError struct {
+	RetryAfter int
+}
+
+// Is makes a settling task a busy one too (errors.Is(err, ErrWorkerBusy)):
+// both are a wait for a task, never the browser being down. A caller that
+// can say how long checks for SettlingError first.
+func (e *SettlingError) Is(target error) bool { return target == ErrWorkerBusy }
+
+func (e *SettlingError) Error() string {
+	return fmt.Sprintf("the browser worker is getting ready: a fresh worker keeps a site's spacing first (%d s left)", e.RetryAfter)
+}
+
+// NotReady says a start found no task ready to take it, so it can be sent
+// again: every task busy, a fresh one still settling, or none reached before
+// anything was sent (ErrNotSent). Right after a one-session worker ends, its
+// next one is starting, so this is how that gap looks; a worker that is down
+// looks the same, which only waiting tells apart. A start that failed after
+// it was sent is not: its task may have started the session, and sending it
+// again would start a second one.
+func NotReady(err error) bool {
+	return unavailable(err) || errors.Is(err, ErrNotSent)
 }
 
 // tasks are the worker's tasks, each as a base URL, in the order the name
@@ -78,7 +147,7 @@ func (c *Client) tasks(ctx context.Context) ([]string, error) {
 	}
 	addrs, err := lookup(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("the browser worker couldn't be reached: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, notSent{err})
 	}
 	var out []string
 	for _, a := range addrs {
@@ -90,7 +159,7 @@ func (c *Client) tasks(ctx context.Context) ([]string, error) {
 		out = append(out, t.String())
 	}
 	if len(out) == 0 {
-		return nil, errors.New("the browser worker couldn't be reached: its name has no address")
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, notSent{errors.New("its name has no address")})
 	}
 	return out, nil
 }
@@ -114,12 +183,22 @@ func (c *Client) onFreeTask(ctx context.Context, send func(base string) error) (
 	if err != nil {
 		return "", err
 	}
+	// A task still settling is the one to wait for: when no task takes the
+	// request, the soonest one's wait is the answer.
+	var soonest *SettlingError
 	for _, b := range bases {
 		if err = send(b); err == nil {
 			return b, nil
 		} else if !unavailable(err) {
 			return "", err
 		}
+		var se *SettlingError
+		if errors.As(err, &se) && (soonest == nil || se.RetryAfter < soonest.RetryAfter) {
+			soonest = se
+		}
+	}
+	if soonest != nil {
+		return "", soonest
 	}
 	return "", err
 }
@@ -143,7 +222,10 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 	}
 	res, err := c.http().Do(req)
 	if err != nil {
-		return fmt.Errorf("the browser worker couldn't be reached: %w", err)
+		if neverSent(err) {
+			err = notSent{err}
+		}
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
@@ -161,8 +243,12 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			Digest     string `json:"digest"`
 			Unshown    string `json:"unshown"`
 			Wall       string `json:"wall"`
+			Settling   int    `json:"settling"`
 		}
 		_ = json.Unmarshal(raw, &e)
+		if e.Settling > 0 && res.StatusCode == http.StatusServiceUnavailable {
+			return &SettlingError{RetryAfter: e.Settling}
+		}
 		if refused := StepRefusal(e.Error, e.Wall); refused != nil && res.StatusCode == http.StatusConflict {
 			return refused
 		}
@@ -218,6 +304,11 @@ const PaceContract = 6
 // held_send, and takes submits at /sessions. planque sends submits only to
 // a worker that reports it.
 const FenceContract = 7
+
+// GPCContract is the worker contract that takes Start.GPC: Global Privacy
+// Control in a session's tabs. planque asks for it only of a worker that
+// reports it, since an older one refuses the field.
+const GPCContract = 9
 
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
@@ -284,6 +375,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// HoldContract takes it, and planque asks for it only of one.
 	if start.HoldSends {
 		in["hold_sends"] = true
+	}
+	// Global Privacy Control likewise: only a worker of GPCContract takes
+	// it, and planque asks for it only of one, with the account's yes.
+	if start.GPC {
+		in["gpc"] = true
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)

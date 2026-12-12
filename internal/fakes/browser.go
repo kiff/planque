@@ -26,6 +26,9 @@ type Browser struct {
 	LineItem string
 	// Down: the worker can't be reached; Start fails.
 	Down bool
+	// Busy: the worker refuses each start as busy (browser.ErrWorkerBusy),
+	// as a task that served its one session does until a fresh one is up.
+	Busy bool
 	// LookDown: a session's page can't be read (Look fails).
 	LookDown bool
 	// OldContract: the worker predates planque's contract (WorkerContract
@@ -88,7 +91,10 @@ type Browser struct {
 	Arrived        []string
 	Dropped        int
 	StartedHolding []bool
-	Kept           map[string]time.Time
+	// StartedGPC: whether each session was started sending Global Privacy
+	// Control (browser.Start.GPC), in order.
+	StartedGPC []bool
+	Kept       map[string]time.Time
 	// Clock, when set, is the fake worker's clock, for a hold's window.
 	Clock func() time.Time
 	// LaxHolds: the fake worker releases a hold whatever digest it's given,
@@ -335,9 +341,9 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 		return b.Contract, nil
 	}
 	// The fake takes pictures and trees, holds a step's sends as the fence
-	// does (HoldSends), and keeps one paused for the person (Holds): today's
-	// worker.
-	return browser.HoldContract, nil
+	// does (HoldSends), keeps one paused for the person (Holds), and takes
+	// Global Privacy Control (GPC): today's worker.
+	return browser.GPCContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -346,12 +352,16 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	if b.Down {
 		return nil, errors.New("the browser worker is down")
 	}
+	if b.Busy {
+		return nil, browser.ErrWorkerBusy
+	}
 	b.Sessions++
 	b.States = append(b.States, start.State)
 	b.PageHosts = append(b.PageHosts, start.PageHosts)
 	b.seq++
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
 	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
+	b.StartedGPC = append(b.StartedGPC, start.GPC)
 	b.lastStarted = b.seq
 	if start.Downloads {
 		b.StartedWithDownloads++
