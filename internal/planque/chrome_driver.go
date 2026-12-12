@@ -41,6 +41,10 @@ const (
 	// CodeChromeUnpaired: the grant's Chrome isn't paired to this account any
 	// more, or the owner's Chrome isn't offered to it.
 	CodeChromeUnpaired = "chrome_unpaired"
+	// CodeChromeBuildNoFull: a full-scope grant's Chrome runs a build the
+	// builds list doesn't mark "full", so nothing was sent; the owner's
+	// Chrome runs it once it updates.
+	CodeChromeBuildNoFull = "chrome_build_no_full"
 )
 
 // chromeWait bounds how long a step waits for its signed result. planque's
@@ -251,6 +255,12 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	carried := !fullScoped(g) && g.ChromeSitesSig == "" && g.ChromeSitesCarried != "" && g.ChromeSitesCarried == b.Chrome
 	if g.ChromeSitesSig == "" && !carried {
 		return nil, CodeSitesUnsigned, "the owner's phone hasn't signed this connection's sites, so the Chrome would run nothing"
+	}
+	// A full-scope grant runs only on a build marked "full", checked on every
+	// call against the build the Chrome last proved it runs: an older one, or
+	// one from before its fence was whole, runs none of its steps.
+	if fullScoped(g) && !s.buildTakesFull(c) {
+		return nil, CodeChromeBuildNoFull, "this Chrome runs a build that doesn't take a connection without a site list: nothing was sent; it runs once the Chrome updates"
 	}
 	// What the Chrome can do is its running build's: one updated since it was
 	// paired reads pages as a tree without pairing again.
