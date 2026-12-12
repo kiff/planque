@@ -34,7 +34,7 @@ for part in $(sed -n 's/^PARTS=(\(.*\))$/\1/p' tools/parts.sh); do
 done
 # The deploy step's own block (.github/workflows/ci.yml, "Every part this push changed is live"), from
 # its "The parts CI doesn't deploy" comment to the loop's end, run as GitHub runs it: a parts-left.sh
-# that fails, or prints a line of no known kind, must leave the step red (qa-kiff: a process
+# that fails, or prints a line of no known kind, must leave the step red (a process
 # substitution's exit status is lost, so the loop read nothing and the step passed).
 block=$(awk '/# The parts CI doesn.t deploy/{on=1} on{print} on&&/^ *done <<<"\$out"$/{exit}' .github/workflows/ci.yml | sed 's/^          //')
 if [[ "$block" != *'done <<<"$out"'* ]]; then echo "FAIL the deploy step's parts-left block wasn't found in ci.yml"; fail=1; fi
