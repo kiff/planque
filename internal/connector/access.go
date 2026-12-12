@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -85,6 +86,11 @@ func reviewedWrite(toolkit, slug string) bool {
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), func(w string) bool { return strings.EqualFold(w, slug) })
 }
 
+// UnreadOutput stands for a response schema the provider sent that couldn't
+// be kept (too big, or not JSON). It isn't a JSON object, so AccessByResponse
+// holds it, and it names no fields a call returns.
+var UnreadOutput = json.RawMessage(`"unread"`)
+
 // maxAccessVisits bounds the nodes one response schema's walk visits.
 const maxAccessVisits = 500
 
@@ -104,13 +110,19 @@ const maxFacets = 32
 //
 // A link with nothing beside it (an issue's html_url) and the provider's own
 // bookmark (a page or sync token) are no access.
+//
+// No schema (none sent, or null) is no access. A schema that was sent but
+// isn't a JSON object (an array, true, not JSON at all, or UnreadOutput) is
+// held, as a reference the schema doesn't hold is: what wasn't read can't be
+// said to let no one in.
 func AccessByResponse(output json.RawMessage) bool {
+	output = bytes.TrimSpace(output)
 	if len(output) == 0 {
 		return false
 	}
 	var root map[string]any
 	if json.Unmarshal(output, &root) != nil {
-		return false
+		return true
 	}
 	defs := map[string]map[string]any{}
 	for _, key := range []string{"$defs", "definitions"} {
