@@ -109,6 +109,30 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
 		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
 	},
+	// Google Analytics' measurement protocol secrets list answers each
+	// secret's secretValue, which Google says to pass as the Measurement
+	// Protocol's api_secret when sending hits to the secret's property: its
+	// holder writes events into the property. The list needs only
+	// analytics.readonly, and secretValue reads as no credential field.
+	"googlesuper": {
+		"GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+	},
+	// Analytics' own app answers the same secrets.
+	"google_analytics": {
+		"GOOGLE_ANALYTICS_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+	},
+	// Supabase's API keys reads answer each key's api_key, and with reveal the
+	// secret keys themselves, which Supabase's guide says give "full access to
+	// your project's data, bypassing Row Level Security". Supabase's own
+	// schema shows it, but the catalog serves only a generic data object.
+	// Its PostgREST settings answer the project's jwt_secret, which Supabase
+	// says signs "the anon and service_role keys, all user access tokens":
+	// its holder makes a token for any role.
+	"supabase": {
+		"SUPABASE_GET_PROJECT_API_KEY",
+		"SUPABASE_GET_PROJECT_API_KEYS",
+		"SUPABASE_GET_PROJECT_POSTGREST_CONFIG",
+	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't

@@ -646,11 +646,13 @@
     return rel.includes("nofollow") && [...el.attributes].some((a) => a.name.startsWith("data-"));
   }
 
-  /** The elements `aria-controls` names, or null when it names none or one isn't on the page. */
+  /** The elements `aria-controls` names, or null when it names none or one isn't on the page.
+   *  An id is looked up in the element's own root first: inside a shadow root, the document can't see it. */
   function controlled(el) {
     const ids = (el.getAttribute("aria-controls") || "").trim().split(/\s+/).filter(Boolean);
     if (!ids.length) return null;
-    const els = ids.map((id) => document.getElementById(id));
+    const at = el.getRootNode();
+    const els = ids.map((id) => (at.getElementById && at.getElementById(id)) || document.getElementById(id));
     return els.every(Boolean) ? els : null;
   }
 
