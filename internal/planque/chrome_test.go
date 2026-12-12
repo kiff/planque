@@ -215,6 +215,24 @@ func TestChromeBuildsFrom(t *testing.T) {
 	if _, err := ChromeBuildsFrom(strings.NewReader("ABC 1.0.0\n")); err == nil {
 		t.Fatal("a bad line was taken")
 	}
+	// "full" is a mark of its own, in any order, at most once.
+	for line, want := range map[string]ChromeBuild{
+		releasedManifest + " 0.2.42 screenshots look full": {Screenshots: true, Look: true, Full: true},
+		releasedManifest + " 0.2.42 full":                  {Full: true},
+		releasedManifest + " 0.2.42 full screenshots":      {Screenshots: true, Full: true},
+		releasedManifest + " 0.2.42 screenshots look":      {Screenshots: true, Look: true},
+	} {
+		got, err := ChromeBuildsFrom(strings.NewReader(line + "\n"))
+		b := got[releasedManifest]
+		if err != nil || b.Screenshots != want.Screenshots || b.Look != want.Look || b.Full != want.Full || b.Version != "0.2.42" {
+			t.Fatalf("%q: %+v %v", line, b, err)
+		}
+	}
+	for _, line := range []string{" 0.2.42 full full", " 0.2.42 screenshots look full full", " 0.2.42 fulll"} {
+		if _, err := ChromeBuildsFrom(strings.NewReader(releasedManifest + line + "\n")); err == nil {
+			t.Fatalf("%q was taken", line)
+		}
+	}
 }
 
 func TestChromeOfferFrom(t *testing.T) {

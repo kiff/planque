@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -308,11 +309,24 @@ func TestAHeldSendsRecordKeepsTheDigestAndOriginOnly(t *testing.T) {
 		all.Write(it.Doc)
 	}
 	all.WriteString(logs.String())
-	for _, secret := range []string{"0189", ibanValue, "qty=500", "gift", "Add to cart\"", "500\""} {
+	for _, secret := range []string{ibanValue, "qty=500", "gift", "Add to cart\""} {
 		if strings.Contains(all.String(), secret) {
 			t.Fatalf("%q was kept", secret)
 		}
 	}
+	// The last 4 and the field's 500 are short enough to turn up inside a
+	// random digest or id (hex, or a uuid's dashed groups), so they count
+	// only standing alone, as a value or in words.
+	for _, secret := range []*regexp.Regexp{alone("0189"), regexp.MustCompile(`(^|[^0-9A-Za-z_-])500"`)} {
+		if m := secret.FindString(all.String()); m != "" {
+			t.Fatalf("%q was kept", m)
+		}
+	}
+}
+
+// alone matches s with no letter, digit, dash or underscore either side.
+func alone(s string) *regexp.Regexp {
+	return regexp.MustCompile(`(^|[^0-9A-Za-z_-])` + regexp.QuoteMeta(s) + `($|[^0-9A-Za-z_-])`)
 }
 
 // Can't be shown, not sent: a body the worker can't read, or one tied to a

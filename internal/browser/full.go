@@ -71,7 +71,10 @@ func Named(host string, named []string) bool {
 }
 
 // AllowedFull says why raw isn't a URL a paired Chrome with the owner's full
-// scope may open: its code and words, or "" when it is. It opens any public
+// scope may open: its code and words, or "" when it is. Ours and sign-in pages
+// answer CodeSiteBlocked, the code the extension answers for the sites it
+// never opens, so both sides say the same: a scope that lists no sites has
+// nothing for a site to be "not listed" on. It opens any public
 // site, read as Allowed reads it (https, a name in ASCII, never an address
 // or a local name), but our own (Ours) and sign-in pages (SignIn), never,
 // and those NamedOnly names,
@@ -82,10 +85,10 @@ func AllowedFull(raw string, named []string) (code, why string) {
 		return code, why
 	}
 	if Ours(host) {
-		return CodeSiteNotListed, host + " is one of our own sites, which a taf never opens"
+		return CodeSiteBlocked, host + " is one of our own sites, which a taf never opens"
 	}
 	if SignIn(host) {
-		return CodeSiteNotListed, host + " is a sign-in, account or console page, which a taf never opens, named or not"
+		return CodeSiteBlocked, host + " is a sign-in, account or console page, which a taf never opens, named or not"
 	}
 	if why := NamedOnly(host); why != "" && !Named(host, named) {
 		return CodeSiteNotNamed, why + ", which opens only where the Card names it (" + namedList(named) + ")"

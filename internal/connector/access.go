@@ -108,6 +108,57 @@ var reviewedHeld = map[string][]string{
 		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
 		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
 		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+		// The contents read answers download_url beside a file's details. For
+		// a private repository it carries its own token and answers the file
+		// with no sign-in (two GETs with no credential both answered 200);
+		// GitHub's reference says only that "download URLs expire and are
+		// meant to be used just once". No expiry beside it, and the name
+		// doesn't show it. The README reads answer the same contents object.
+		"GITHUB_GET_REPOSITORY_CONTENT",
+		"GITHUB_GET_A_REPOSITORY_README",
+		"GITHUB_GET_A_REPOSITORY_README_FOR_A_DIRECTORY",
+		// A file's create or update answers the same object for the file it
+		// wrote. It's a write already, so this only keeps the list the same
+		// as the gateway's.
+		"GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS",
+	},
+	// A Stripe file link's url is "the publicly accessible URL to download
+	// the file" (Stripe's file link reference): anyone holding it reads the
+	// file, with no sign-in. Retrieving or listing file links answers it, and
+	// only a schema that sets url beside expires_at shows it by shape, so the
+	// hold doesn't hang on the provider's schema. A File object answers its
+	// links too ("a list of file links that point at this file", returned
+	// by default), each with that public url, so the file reads are held
+	// beside them.
+	"stripe": {
+		"STRIPE_GET_FILE_LINKS_LINK",
+		"STRIPE_LIST_FILE_LINKS",
+		"STRIPE_GET_FILES_FILE",
+		"STRIPE_LIST_FILES",
+		// A finalized invoice answers hosted_invoice_url, "the URL for the
+		// hosted invoice page, which allows customers to view and pay an
+		// invoice", and invoice_pdf, the link to download its PDF; anyone
+		// holding the page sees the customer's name, address and amounts and
+		// pays it, for up to 120 days. A charge answers receipt_url, which
+		// opens its receipt with no sign-in for 30 days (Stripe's invoice and
+		// charge references). The links sit beside the object's details with
+		// no expiry, so no response shape shows them.
+		"STRIPE_GET_INVOICES_INVOICE",
+		"STRIPE_LIST_INVOICES",
+		"STRIPE_SEARCH_INVOICES",
+		"STRIPE_RETRIEVE_CHARGE",
+		"STRIPE_LIST_CHARGES",
+		"STRIPE_SEARCH_CHARGES",
+		// An open Checkout Session answers its url, the hosted payment page:
+		// with no sign-in it shows the amount, the line items and the email,
+		// and anyone holding it can pay. Its line items answer no url.
+		"STRIPE_RETRIEVE_CHECKOUT_SESSION",
+		"STRIPE_LIST_CHECKOUT_SESSIONS",
+		// A credit note answers pdf, "the link to download the PDF of the
+		// credit note", on the same hosted pages as an invoice's PDF. Holding
+		// it only adds an ask, and the gateway holds both reads the same way.
+		"STRIPE_GET_CREDIT_NOTES_ID",
+		"STRIPE_LIST_CREDIT_NOTES",
 	},
 	// Google Analytics' measurement protocol secrets list answers each
 	// secret's secretValue, which Google says to pass as the Measurement
@@ -141,6 +192,13 @@ var reviewedHeld = map[string][]string{
 	// connects their Stripe account as the team's, so payments go to it.
 	"cal": {
 		"CAL_GET_STRIPE_CONNECT_URL",
+		// A private link's bookingUrl is the "full booking URL for this
+		// private link", and Cal.com's help says "anyone with a private URL
+		// can use it while it is valid": a booking the owner meant to ration,
+		// for invite-only sessions or limited offers. Reading the links
+		// answers it, with no expiry the shape shows.
+		"CAL_GET_PRIVATE_LINKS",
+		"CAL_GET_EVENT_TYPE_PRIVATE_LINKS",
 	},
 	// Discord's webhook reads answer each webhook's token, which Discord says
 	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
@@ -153,6 +211,20 @@ var reviewedHeld = map[string][]string{
 		"DISCORDBOT_GET_WEBHOOK",
 		"DISCORDBOT_LIST_CHANNEL_INVITES",
 		"DISCORDBOT_LIST_GUILD_INVITES",
+	},
+	// A Shopify draft order answers invoice_url, "the link to the checkout,
+	// which is sent to the customer in the invoice email" (Shopify's
+	// DraftOrder reference): whoever holds it opens the checkout with no
+	// sign-in, sees the lines and prices, and pays. It sits beside the draft's
+	// details with no expiry, so no response shape shows it.
+	"shopify": {
+		"SHOPIFY_GET_DRAFT_ORDER",
+		"SHOPIFY_LIST_DRAFT_ORDERS",
+		// An abandoned checkout answers abandonedCheckoutUrl, "the URL for the
+		// buyer to recover their checkout", which merchants send to customers
+		// to resume their purchase, with the buyer's details beside it.
+		"SHOPIFY_GET_ABANDONMENT",
+		"SHOPIFY_GET_ABANDONMENT_BY_ABANDONED_CHECKOUT_ID",
 	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.

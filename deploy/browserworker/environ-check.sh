@@ -30,9 +30,18 @@ docker run -d --name "$name" --read-only --tmpfs /tmp:mode=1777 -p 127.0.0.1::87
   -e PLANQUE_AGENT_KEYS="$one,$two" \
   "$image" >/dev/null
 
+# logged LINE: the worker's log so far holds LINE. The log is read whole first: piped into
+# `grep -q`, which stops at the first match, a docker logs still writing gets SIGPIPE, and
+# under pipefail the pipeline fails though the line is there.
+logged() {
+  local logs
+  logs=$(docker logs "$name" 2>&1) || true
+  grep -qF -- "$1" <<<"$logs"
+}
+
 up=""
 for _ in $(seq 1 60); do
-  if docker logs "$name" 2>&1 | grep -q '"browser worker listening"'; then up=1; break; fi
+  if logged '"browser worker listening"'; then up=1; break; fi
   if [[ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]]; then break; fi
   sleep 1
 done
@@ -41,7 +50,7 @@ if [[ -z "$up" ]]; then
   docker logs "$name" >&2 || true
   exit 1
 fi
-if ! docker logs "$name" 2>&1 | grep -q '"web bot auth on"'; then
+if ! logged '"web bot auth on"'; then
   echo "the seeds didn't reach the worker:" >&2
   docker logs "$name" >&2
   exit 1

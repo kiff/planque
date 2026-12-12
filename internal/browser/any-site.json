@@ -1,5 +1,5 @@
 {
-  "about": "The hosts a browser connection with no site list never opens, beyond the sensitive sites (chrome-sensitive.json): a connection asked before a site list was required reaches any public site, and these stay closed to it. Each is a host and its subdomains. ours: tafs' and planque's own sites, and the connection service that keeps connections' sign-ins. sign_in: pages where a person signs in to an account or runs a cloud's console. personal: a person's mail, files, messages and business bank, where their own browser is signed in, so a connection with no list never acts in them outside an app's own connection.",
+  "about": "The hosts a browser connection with no site list never opens, beyond the sensitive sites (chrome-sensitive.json): a connection asked before a site list was required reaches any public site, and these stay closed to it. Each is a host and its subdomains. ours: tafs' and planque's own sites, and the connection service that keeps connections' sign-ins. sign_in: pages where a person signs in to an account or runs a cloud's console, and the account pages that hold its saved passwords and payment methods and the browser's own store of extensions, as the paired Chrome never opens them either. personal: a person's mail, files, messages and business bank, where their own browser is signed in, so a connection with no list never acts in them outside an app's own connection.",
   "ours": [
     "kiff.dev",
     "composio.dev"
@@ -36,7 +36,11 @@
     "admin.microsoft.com",
     "entra.microsoft.com",
     "account.apple.com",
-    "dashboard.stripe.com"
+    "dashboard.stripe.com",
+    "passwords.google.com",
+    "pay.google.com",
+    "chromewebstore.google.com",
+    "chrome.google.com"
   ],
   "personal": [
     "mail.google.com",

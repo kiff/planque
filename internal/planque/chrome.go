@@ -80,6 +80,12 @@ type ChromeBuild struct {
 	// Look is whether this build answers a look step (chrome_look.go): a
 	// picture of its page for the model, covered as page-look.json says.
 	Look bool
+	// Full is whether this build runs a full-scope grant (chrome_full.go)
+	// with its fence whole: the worker's own requests, the page's address
+	// rules and the sign-in hold over every site its tabs went to. A Chrome
+	// on a build without it runs no step of a full-scope grant, so an older
+	// build, or a build from before the fence was whole, never runs one.
+	Full bool
 }
 
 // The shapes a refused build's own words are logged in: anything else is
@@ -102,7 +108,7 @@ func shown(v string, shape *regexp.Regexp) string {
 }
 
 // ChromeBuildsFrom reads the release allowlist: one build per line,
-// "<manifest sha256> <version> [screenshots] [look]", # comments and blank
+// "<manifest sha256> <version> [screenshots] [look] [full]", # comments and blank
 // lines skipped.
 func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 	out := map[string]ChromeBuild{}
@@ -116,7 +122,7 @@ func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 			continue
 		}
 		f := strings.Fields(line)
-		b, ok := ChromeBuild{}, len(f) >= 2 && len(f) <= 4 && manifestHashRe.MatchString(f[0])
+		b, ok := ChromeBuild{}, len(f) >= 2 && len(f) <= 5 && manifestHashRe.MatchString(f[0])
 		// Each mark at most once, in either order: what the build takes.
 		for i := 2; ok && i < len(f); i++ {
 			switch {
@@ -124,12 +130,14 @@ func ChromeBuildsFrom(r io.Reader) (map[string]ChromeBuild, error) {
 				b.Screenshots = true
 			case f[i] == "look" && !b.Look:
 				b.Look = true
+			case f[i] == "full" && !b.Full:
+				b.Full = true
 			default:
 				ok = false
 			}
 		}
 		if !ok {
-			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version> [screenshots] [look]\"", n)
+			return nil, fmt.Errorf("chrome builds line %d: want \"<manifest sha256, lower-case hex> <version> [screenshots] [look] [full]\"", n)
 		}
 		// A look is asked only on a grant worded with the pictures sentence,
 		// so a build that looks takes pictures too.
@@ -936,6 +944,14 @@ func (s *Server) buildTakesLook(c Chrome) bool {
 	version, hash := c.runs()
 	b, ok := s.ChromeBuilds[hash]
 	return ok && b.Version == version && b.Look
+}
+
+// buildTakesFull is whether the build a Chrome last proved it runs is a
+// released one that runs a full-scope grant with its fence whole.
+func (s *Server) buildTakesFull(c Chrome) bool {
+	version, hash := c.runs()
+	b, ok := s.ChromeBuilds[hash]
+	return ok && b.Version == version && b.Full
 }
 
 // chromeTakesShots is whether a grant in the owner's Chrome may be worded

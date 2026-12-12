@@ -624,9 +624,13 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BaseURL:              base,
 		AppReturn:            appReturn,
 		SignInReader:         signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
-		KV:                   kv,
-		Sealer:               sealer,
-		KIFF:                 &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
+		// tafs cloud's key for the kept product reads: only from the
+		// bundle's part tafs_products, read again each minute, so a new key
+		// is taken without a restart. No bundle, no part: the route answers 503.
+		ProductsKeys: productsKeys(bundle),
+		KV:           kv,
+		Sealer:       sealer,
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},
@@ -720,6 +724,19 @@ func refundTenants(v string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// productsKeysPart is the bundle part that holds tafs cloud's key for the
+// kept product reads: one key, or a JSON list of the one in use and the next.
+const productsKeysPart = "tafs_products"
+
+// productsKeys reads tafs cloud's product keys from the bundle (Keys: a
+// string or a list), or nothing without a bundle.
+func productsKeys(bundle *secretstore.Bundle) func(context.Context) (string, error) {
+	if bundle == nil {
+		return nil
+	}
+	return bundle.Keys(productsKeysPart)
 }
 
 // signInReader is the sign-in reader key's SHA-256 from its hex, or none when

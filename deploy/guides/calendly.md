@@ -35,8 +35,8 @@ ending in its id).
 | `CALENDLY_GET_EVENT_TYPE` | Reads one kind of meeting | read | the event type's link |
 | `CALENDLY_LIST_SCHEDULED_EVENTS` | Lists booked meetings in a date range, optionally by guest email | read | event links, a page token |
 | `CALENDLY_GET_EVENT` | Reads one booked meeting: time, place, status | read | the event's link |
-| `CALENDLY_LIST_EVENT_INVITEES` | Lists who booked a meeting and their answers | read | invitee links, reschedule and cancel urls |
-| `CALENDLY_GET_EVENT_INVITEE` | Reads one guest of a meeting | read | the invitee's link |
+| `CALENDLY_LIST_EVENT_INVITEES` | Lists who booked a meeting and their answers, with each guest's cancel and reschedule links, which anyone holding them can use with no sign-in: it asks first | write | invitee links, reschedule and cancel urls |
+| `CALENDLY_GET_EVENT_INVITEE` | Reads one guest of a meeting, with their cancel and reschedule links, which anyone holding them can use with no sign-in: it asks first | write | the invitee's link, reschedule and cancel urls |
 | `CALENDLY_LIST_EVENT_TYPE_AVAILABLE_TIMES` | Lists open slots for one kind of meeting | read | start times, booking urls |
 | `CALENDLY_LIST_USER_BUSY_TIMES` | Lists when the person is busy | read | busy periods |
 | `CALENDLY_CREATE_SINGLE_USE_SCHEDULING_LINK` | Makes a booking link that works for one booking | write | the link's url |
