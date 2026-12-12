@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -304,5 +306,70 @@ func TestMoreSitesThanTheMostAreRefusedWithNoneTaken(t *testing.T) {
 	l, _, err := s.takeBrowserLease(ctx, "t_a", many[:siteLeasesMost], now.Add(time.Minute))
 	if err != nil || len(l.Sites.Held) != siteLeasesMost {
 		t.Fatalf("%d sites: %v", siteLeasesMost, err)
+	}
+}
+
+// A health check leases the site it checks: while another account's
+// session holds that site, the check doesn't run beside it.
+func TestAHealthCheckWaitsForItsSitesLease(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	// The checker stamps each host it loads in res: a stamp is a check that ran.
+	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract}, res: browser.Pace{}, loads: []string{"ran.example"}}
+	s := warmServer(c, &now)
+	held := siteSession(t, s, "t_a", []string{"mail.example"}, nil, now.Add(time.Minute))
+	g := &Grant{ID: "g_b", Tenant: "t_b"}
+	rec := s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
+	if c.res["ran.example"] != 0 || rec.Verdict != browser.HealthUnknown {
+		t.Fatalf("the check ran beside the session on its site: %v %+v", c.res, rec)
+	}
+	// On another site, the same check runs.
+	rec = s.runHealth(ctx, g, "shop.example", HealthPage{URL: "https://shop.example/account", Shows: "Orders"}, []byte(`{"cookies":[]}`), 0)
+	if c.res["ran.example"] == 0 {
+		t.Fatalf("a check on a free site didn't run: %+v", rec)
+	}
+	s.dropBrowserLease(ctx, held)
+}
+
+// A sign-in view leases its grant's sites: while another account's session
+// holds one, the view isn't opened, and no session starts.
+func TestASignInViewWaitsForItsGrantsSites(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.BrowserWarm = true
+	g := e.connect()
+	now := time.Now()
+	held, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != http.StatusConflict || out["code"] != browser.CodeBrowserBusy || e.b.Sessions != 0 {
+		t.Fatalf("a view on a held site: %d %v (sessions %d)", st, out, e.b.Sessions)
+	}
+	e.s.dropBrowserLease(context.Background(), held)
+	// A new ask (the same body again would be a replay).
+	if st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin + "?again=1"}); st == http.StatusConflict {
+		t.Fatalf("a view once the site was free: %d %v", st, out)
+	}
+}
+
+// A page host that isn't one of the sites (an image host the pages load
+// from) has its slot read too: the next session that may reach it is
+// handed its last page's time.
+func TestAPageHostsSlotIsHandedOn(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	w := &pacedWorker{contract: browser.PaceContract}
+	s := warmServer(w, &now)
+	last := time.Now().Add(-time.Second).UnixMilli()
+	if !s.keepSlot(ctx, "img.cdnhost.example", last) {
+		t.Fatal("the slot wasn't kept")
+	}
+	l := siteSession(t, s, "t_a", []string{"shop.example"}, []string{"img.cdnhost.example"}, now.Add(time.Minute))
+	if _, err := s.startHosted(ctx, w, l, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}, PageHosts: []string{"img.cdnhost.example"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.started[len(w.started)-1]; got["img.cdnhost.example"] != last {
+		t.Fatalf("the page host's slot wasn't handed on: %v", got)
 	}
 }

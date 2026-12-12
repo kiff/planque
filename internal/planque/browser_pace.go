@@ -67,8 +67,8 @@ const (
 	pkPacePrefix     = "BROWSERPACE#"
 	browserPaceSpare = browserworker.MaxCrawlDelay
 	// siteLeasesMost is the most sites one session leases: a browser
-	// connection lists at most 20.
-	siteLeasesMost = 20
+	// connection lists at most maxSites.
+	siteLeasesMost = maxSites
 )
 
 // siteLeaseRecord is a site's lease record. Its end is the item's Lease.
