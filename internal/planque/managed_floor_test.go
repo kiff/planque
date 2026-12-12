@@ -157,3 +157,59 @@ func TestAShopifyBulkResultLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// Discord's webhook object carries the webhook's token for an incoming
+// webhook, and the webhook's id and token are all it takes to post into its
+// channel, with no sign-in. The three tools that answer webhook objects are
+// marked read-only and named as reads, and the token's field (token) is
+// neither a link nor a credential name the access check knows: on an account
+// without KIFF's mark they are never sent as reads.
+func TestADiscordWebhookTokenGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Discord's webhook object has.
+	hook := `"id":{"type":"string"},"type":{"type":"integer"},"guild_id":{"type":"string"},"channel_id":{"type":"string"},` +
+		`"name":{"type":"string"},"avatar":{"type":"string"},"token":{"type":"string"},"application_id":{"type":"string"},"url":{"type":"string"}`
+	one := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{` + hook + `}}}}`)
+	many := json.RawMessage(`{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","properties":{` + hook + `}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for slug, out := range map[string]json.RawMessage{
+		"DISCORDBOT_GET_WEBHOOK":           one,
+		"DISCORDBOT_LIST_CHANNEL_WEBHOOKS": many,
+		"DISCORDBOT_GET_GUILD_WEBHOOKS":    many,
+	} {
+		for _, o := range []json.RawMessage{nil, out} {
+			tool := connector.Tool{Toolkit: "discordbot", Slug: slug, ReadOnly: true, Output: o}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			}
+		}
+	}
+}
+
+// A Discord invite's code adds whoever uses it to the server. The two tools
+// that list a server's or a channel's invites are marked read-only and named
+// as reads, and the code's field (code) is not a link: on an account without
+// KIFF's mark they are never sent as reads.
+func TestADiscordInviteCodeGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields Discord's invite object, with its metadata, has.
+	invites := json.RawMessage(`{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","properties":{` +
+		`"type":{"type":"integer"},"code":{"type":"string"},"guild":{"type":"object"},"channel":{"type":"object"},` +
+		`"inviter":{"type":"object"},"expires_at":{"type":"string"},"uses":{"type":"integer"},"max_uses":{"type":"integer"},` +
+		`"max_age":{"type":"integer"},"temporary":{"type":"boolean"},"created_at":{"type":"string"}}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, slug := range []string{"DISCORDBOT_LIST_GUILD_INVITES", "DISCORDBOT_LIST_CHANNEL_INVITES"} {
+		for _, o := range []json.RawMessage{nil, invites} {
+			tool := connector.Tool{Toolkit: "discordbot", Slug: slug, ReadOnly: true, Output: o}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			}
+		}
+	}
+}
