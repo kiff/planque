@@ -40,6 +40,10 @@
 //	                   to, once PLANQUE_BROWSER_URL is set: on (every one),
 //	                   test (only PLANQUE_BROWSER_TENANTS, tenants:<id>[,<id>]),
 //	                   or off; unset, none
+//	PLANQUE_BROWSER_SCALER_URL the browser worker's task setter's AWS_IAM
+//	                   function URL (deploy/browserworker/aws.sh): with
+//	                   PLANQUE_BROWSER_WARM on, planque asks it for the tasks
+//	                   its sessions need; unset, the deploy's count stands
 //	PLANQUE_BROWSER_PAY on lets the hosted browser pay (browse_pay, held
 //	                   for the owner each time); unset or anything else, it
 //	                   pays nothing and doesn't offer browse_pay
@@ -145,6 +149,7 @@ import (
 	"github.com/kiff/planque/internal/appcredentials"
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/browserscale"
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/egress"
 	"github.com/kiff/planque/internal/issuing"
@@ -639,6 +644,15 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if os.Getenv("PLANQUE_EVIDENCE") == "on" {
 		srv.Evidence = srv.SealedEvidence()
 	}
+	// The worker's task setter, with the warm browser on: planque asks it
+	// for the tasks its sessions need (docs/browser-scale-out.md §2).
+	scaler, err := browserScalerFrom(os.Getenv("PLANQUE_BROWSER_SCALER_URL"), srv.BrowserWarm, region)
+	if err != nil {
+		return nil, err
+	}
+	if scaler != nil {
+		srv.BrowserScaler = scaler
+	}
 	// Whether picked files are on, and whether the picker they need is set:
 	// on with no picker, a new Sheets sign-in is refused, never widened.
 	logger.Info("planque picked files", slog.Bool("picked_files", srv.PickedFiles),
@@ -871,4 +885,23 @@ func workerHTTP(scheme, pins string) (*http.Client, error) {
 		return nil, errors.New("an https PLANQUE_BROWSER_URL needs PLANQUE_BROWSER_PIN: the worker's key's SPKI SHA-256, hex, one, or two through a rotation")
 	}
 	return browser.PinnedHTTP(list, 90*time.Second)
+}
+
+// browserScalerFrom is the task setter's client from its function URL: none
+// when unset. It needs the warm browser, whose leases keep the spacing
+// across tasks.
+func browserScalerFrom(raw string, warm bool, region string) (*browserscale.Client, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" ||
+		!strings.HasSuffix(u.Hostname(), ".lambda-url."+region+".on.aws") {
+		return nil, errors.New("PLANQUE_BROWSER_SCALER_URL is the setter's function URL in planque's region: https://<id>.lambda-url.<region>.on.aws")
+	}
+	if !warm {
+		return nil, errors.New("PLANQUE_BROWSER_SCALER_URL needs PLANQUE_BROWSER_WARM=on: more than one task keeps a site's spacing only with it")
+	}
+	return &browserscale.Client{URL: "https://" + u.Host, Region: region, Creds: awsapi.FromEnv, HTTP: &http.Client{Timeout: 10 * time.Second}}, nil
 }

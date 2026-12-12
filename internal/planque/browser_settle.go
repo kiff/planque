@@ -106,10 +106,16 @@ func (s *Server) startWhenReady(ctx context.Context, w browser.Worker, start bro
 			end = last
 		}
 	}
+	asked := false
 	for {
 		sess, err := w.Start(ctx, start)
 		if err == nil || !browser.NotReady(err) {
 			return sess, err
+		}
+		// No task free: this session waits, so one more is asked for, once.
+		if !asked {
+			asked = true
+			s.askTasks(ctx, 1)
 		}
 		wait := browserSettlePoll
 		var se *browser.SettlingError

@@ -35,6 +35,13 @@ func PaceKey(u string) string {
 	return webbotauth.Authority(p.Scheme, p.Host)
 }
 
+// Tasked is a session that names the worker task running it: its
+// address, as the worker's name gave it, or "" when the URL named one
+// task. planque keeps a record per task by it (the task setter's).
+type Tasked interface {
+	Task() string
+}
+
 // Paced is a session that hands its pace on: the hosted worker's.
 type Paced interface {
 	// ClosePace is Close, with the worker's pace after the session.

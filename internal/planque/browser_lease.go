@@ -75,6 +75,10 @@ type browserLease struct {
 	// Sites is the session's sites' leases, held with the account's while
 	// the warm browser is on (browser_pace.go).
 	Sites *siteLeases `json:",omitempty"`
+	// Until is when the lease ends (ms), and Task the worker task its
+	// session runs on, once one took it (browser_tasks.go).
+	Until int64  `json:",omitempty"`
+	Task  string `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
@@ -112,7 +116,7 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 		} else if err != nil {
 			return nil, 0, err
 		}
-		l := &browserLease{PK: pk, SK: sk, Ver: next.Ver}
+		l := &browserLease{PK: pk, SK: sk, Ver: next.Ver, Until: until.UnixMilli()}
 		if s.BrowserWarm {
 			// One hosted session at a time on a site, across accounts, as
 			// the warm browser keeps a site's spacing (browser_pace.go).

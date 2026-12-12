@@ -424,6 +424,18 @@ func (c *Client) remoteAt(base, id string) *remote {
 
 // ID is the worker's session id, after the task's address when the
 // worker's name was resolved to reach it: "10.0.1.5:8787/<id>".
+// Task is the address of the worker task running the session, "" when the
+// worker's URL named that one task itself.
+func (r *remote) Task() string {
+	if r.addr == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(r.addr); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	return strings.Trim(r.addr, "[]")
+}
+
 func (r *remote) ID() string {
 	if r.addr != "" {
 		return r.addr + "/" + r.id

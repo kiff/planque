@@ -375,7 +375,11 @@ func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach
 // the warm browser is on.
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
 	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
-	return s.startWhenReady(ctx, w, start)
+	sess, err := s.startWhenReady(ctx, w, start)
+	if err == nil {
+		s.taskTaken(ctx, sess, l)
+	}
+	return sess, err
 }
 
 // closeHosted closes a hosted session under l: with the warm browser on,
@@ -386,6 +390,7 @@ func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *brows
 	// The worker's task ends with its one session: the next start meets its
 	// fresh one (browser_settle.go).
 	defer s.noteHostedEnd(context.WithoutCancel(ctx))
+	defer s.taskFreed(context.WithoutCancel(ctx), l)
 	paced, ok := sess.(browser.Paced)
 	if l == nil || l.Sites == nil || !ok {
 		return sess.Close(ctx)

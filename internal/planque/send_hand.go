@@ -185,6 +185,9 @@ func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until ti
 			}
 		}
 	}
+	l.Until = until.UnixMilli()
+	// Its task stays protected as long as the hold.
+	s.taskHeld(ctx, l)
 	return nil
 }
 

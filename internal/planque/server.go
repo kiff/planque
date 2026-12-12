@@ -155,6 +155,12 @@ type Server struct {
 	// the next (browser_pace.go), so the worker may run a second task, kept
 	// warm.
 	BrowserWarm bool
+	// BrowserScaler (PLANQUE_BROWSER_SCALER_URL, with the warm browser on)
+	// is the worker's task setter: planque asks it for the tasks its
+	// sessions need, and to protect a busy task from scale-in
+	// (browser_tasks.go). Nil: the worker's count is the deploy's.
+	BrowserScaler browserScaler
+	browserTasks  taskCount
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.
