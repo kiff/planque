@@ -12,7 +12,7 @@ import (
 
 // responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
 // the same file under the same hash, so the two read one contract.
-const responsesSHA256 = "f844223f1838484a7521524143d70736edd3203e42942c20f3e91377c125545a"
+const responsesSHA256 = "8ee63643eece14083007fae73c444963cce6e522c92eca2543d03926da314e17"
 
 type accessCase struct {
 	Case     string          `json:"case"`
@@ -166,5 +166,26 @@ func TestASchemaPastTheWalksLimitIsHeld(t *testing.T) {
 	}
 	if !AccessByResponse(schema(100, link)) {
 		t.Fatal("a link beside its expiry under the limit reads as no access")
+	}
+}
+
+// A property read as more schemas than maxFacets is held: the alternatives
+// past the bound, a secret among them, weren't read.
+func TestAPropertyPastTheFacetBoundIsHeld(t *testing.T) {
+	alts := []any{}
+	for i := 0; i < maxFacets+8; i++ {
+		alts = append(alts, map[string]any{"type": "integer"})
+	}
+	b, _ := json.Marshal(map[string]any{"type": "object", "properties": map[string]any{
+		"value": map[string]any{"anyOf": append(alts, map[string]any{"type": "string", "format": "password"})},
+	}})
+	if !AccessByResponse(b) {
+		t.Error("a property past the facet bound, with a secret beyond it, reads as no access")
+	}
+	b, _ = json.Marshal(map[string]any{"type": "object", "properties": map[string]any{
+		"value": map[string]any{"anyOf": alts[:4]},
+	}})
+	if AccessByResponse(b) {
+		t.Error("a property with four plain alternatives reads as access")
 	}
 }

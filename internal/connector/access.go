@@ -88,6 +88,9 @@ func reviewedWrite(toolkit, slug string) bool {
 // maxAccessVisits bounds the nodes one response schema's walk visits.
 const maxAccessVisits = 500
 
+// maxFacets bounds the schemas one property is read as (facets).
+const maxFacets = 32
+
 // AccessByResponse reports whether a call's response schema hands out access,
 // by its shape alone, at any depth (properties, an array's items, anyOf,
 // oneOf, allOf, and references within the schema), up to maxAccessVisits
@@ -119,41 +122,67 @@ func AccessByResponse(output json.RawMessage) bool {
 			}
 		}
 	}
-	// deref is the definition a property's $ref names, following a chain of
-	// references a few hops at most: nil for none, or one it can't find.
-	deref := func(p map[string]any) map[string]any {
-		var d map[string]any
-		for hop := 0; hop < 8 && p != nil; hop++ {
-			ref, ok := p["$ref"].(string)
-			if !ok {
-				return d
+	// A schema too big to walk whole, or one that refers to a definition it
+	// doesn't hold, is held as access: what wasn't read can't be said to let
+	// no one in.
+	visits, unread, seen := 0, false, map[string]bool{}
+	// facets are the schemas a property can be: itself, what its $ref names,
+	// and its anyOf, oneOf and allOf alternatives, followed to maxFacets
+	// schemas. Its format, type and marks are read on each, so an optional
+	// value ({"anyOf": [{"format": "password"}, {"type": "null"}]}) or one
+	// defined by reference is read as what it is.
+	facets := func(p map[string]any) []map[string]any {
+		var out []map[string]any
+		met := map[string]bool{}
+		next := []map[string]any{p}
+		for len(next) > 0 {
+			f := next[0]
+			next = next[1:]
+			if f == nil {
+				continue
 			}
-			p = defs[ref]
-			d = p
+			if len(out) == maxFacets {
+				unread = true
+				break
+			}
+			out = append(out, f)
+			// A reference it can't follow is held by walk, which meets it too.
+			if ref, ok := f["$ref"].(string); ok && !met[ref] {
+				met[ref] = true
+				next = append(next, defs[ref])
+			}
+			for _, key := range []string{"anyOf", "oneOf", "allOf"} {
+				alts, _ := f[key].([]any)
+				for _, a := range alts {
+					if am, ok := a.(map[string]any); ok {
+						next = append(next, am)
+					}
+				}
+			}
 		}
-		return d
+		return out
 	}
-	// A schema too big to walk whole is held as access: what wasn't read
-	// can't be said to let no one in.
-	visits, exhausted, seen := 0, false, map[string]bool{}
 	var walk func(n map[string]any) bool
 	walk = func(n map[string]any) bool {
 		if n == nil {
 			return false
 		}
 		if visits >= maxAccessVisits {
-			exhausted = true
+			unread = true
 			return false
 		}
 		visits++
-		if ref, ok := n["$ref"].(string); ok {
-			// Each definition is walked once: met again (a cycle, or a
-			// second use), it has nothing new to say.
-			if seen[ref] {
-				return false
-			}
+		// A reference is read where it points, and the node's own keys beside
+		// it are read too: {"$ref": …, "properties": {"access_token": …}}.
+		// Each definition is walked once: met again (a cycle, or a second
+		// use), it has nothing new to say.
+		if ref, ok := n["$ref"].(string); ok && !seen[ref] {
 			seen[ref] = true
-			return walk(defs[ref])
+			if d, found := defs[ref]; !found {
+				unread = true
+			} else if walk(d) {
+				return true
+			}
 		}
 		props, _ := n["properties"].(map[string]any)
 		link, token, lasts := false, false, false
@@ -165,16 +194,18 @@ func AccessByResponse(output json.RawMessage) bool {
 		slices.Sort(names)
 		for _, prop := range names {
 			pm, _ := props[prop].(map[string]any)
-			// A property defined by reference is read as its definition too:
-			// its format and marks are there ({"$ref": "#/$defs/Url"}).
-			rd := deref(pm)
 			k := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(prop))
-			if credentialProps[k] || markedCredential(pm) || markedCredential(rd) {
+			if credentialProps[k] {
 				return true
 			}
-			if stringTyped(pm) {
-				link = link || isLink(k, pm) || isLink(k, rd)
-				token = token || strings.HasSuffix(k, "token") && !bookmark(k)
+			for _, f := range facets(pm) {
+				if markedCredential(f) {
+					return true
+				}
+				if stringTyped(f) {
+					link = link || isLink(k, f)
+					token = token || strings.HasSuffix(k, "token") && !bookmark(k)
+				}
 			}
 			lasts = lasts || isExpiry(k) || scopeProps[k]
 			if walk(pm) {
@@ -199,7 +230,7 @@ func AccessByResponse(output json.RawMessage) bool {
 		}
 		return false
 	}
-	return walk(root) || exhausted
+	return walk(root) || unread
 }
 
 // isExpiry: a property that says how long something lasts, by its name's
