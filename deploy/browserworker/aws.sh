@@ -69,11 +69,23 @@
 #     the key is in no function's environment. Rotating: put "<new>,<old>"
 #     in the secret's "keys", roll, then "<new>" alone.
 #
+#   - the task setter, with BROWSER_SCALER=on (docs/browser-scale-out.md,
+#     section 2): a Lambda (<name>-browser-scaler) behind an AWS_IAM URL that
+#     sets the service's count between BROWSER_MIN_TASKS and
+#     BROWSER_MAX_TASKS and protects a task a session runs on from scale-in.
+#     It holds the only ECS actions on the service; planque's role may only
+#     invoke its URL; the worker's task has no role at all. Each policy is
+#     read back after it's written, and a run stops on any difference. A
+#     rule runs the setter's check at each task start: past the maximum,
+#     the count goes back to the minimum.
+#
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default
 # planque), BROWSER_VPC_CIDR (default 10.42.0.0/16), BROWSER_NAMESPACE
 # (default planque.internal), BROWSER_CPU / BROWSER_MEMORY (default 1024 /
 # 2048), BROWSER_MAX_SESSIONS (default 1; see above), BROWSER_TASKS (how
-# many tasks run, default 1), BROWSER_IMAGE_TAG (default the commit and the
+# many tasks run, default 1), BROWSER_SCALER (on: planque sets the count,
+# between BROWSER_MIN_TASKS, default 1, and BROWSER_MAX_TASKS, which has no
+# default; default off), BROWSER_IMAGE_TAG (default the commit and the
 # ISO week, e.g. 1e0c04c12345-202648). The image is the one built on AWS
 # from this commit (deploy/planque-images), taken by its digest; building it
 # here instead (PLANQUE_LOCAL_BUILD=1) needs docker with buildx (linux/arm64).
@@ -100,8 +112,22 @@ TASKS=${BROWSER_TASKS:-1}
 # planque sets the count itself (the design's section 2).
 TASKS_MOST=10
 [[ "$TASKS" =~ ^[0-9]+$ && "$TASKS" -le "$TASKS_MOST" ]] || { echo "BROWSER_TASKS is 0 to $TASKS_MOST: more waits for planque to set the count itself, between a minimum and a maximum" >&2; exit 2; }
+# The task setter (docs/browser-scale-out.md, section 2): with
+# BROWSER_SCALER=on, planque sets the count itself through it, between
+# BROWSER_MIN_TASKS (default 1) and BROWSER_MAX_TASKS (no default: the most
+# tasks is a monthly cost, said each time), and BROWSER_TASKS isn't used.
+SCALER_ON=${BROWSER_SCALER:-off}
+[[ "$SCALER_ON" == on || "$SCALER_ON" == off ]] || { echo "BROWSER_SCALER is on or off" >&2; exit 2; }
+LOW=$TASKS HIGH=$TASKS
+if [[ "$SCALER_ON" == on ]]; then
+  LOW=${BROWSER_MIN_TASKS:-1} HIGH=${BROWSER_MAX_TASKS:-}
+  [[ "$LOW" =~ ^[0-9]+$ && "$HIGH" =~ ^[0-9]+$ && "$HIGH" -ge 1 && "$LOW" -le "$HIGH" && "$HIGH" -le "$TASKS_MOST" ]] || {
+    echo "BROWSER_SCALER=on needs 0 <= BROWSER_MIN_TASKS <= BROWSER_MAX_TASKS <= $TASKS_MOST, with BROWSER_MAX_TASKS set and at least 1" >&2; exit 2; }
+fi
 W=$NAME-browser
 FN=$NAME
+TABLE=$NAME
+SCALER=$W-scaler
 LAMBDA_ROLE=$NAME-lambda
 EXEC_ROLE=$W-exec
 LOGS=/ecs/$W
@@ -116,10 +142,10 @@ case "$MODE" in
   *) echo "usage: $0 [plan|up|down]" >&2; exit 2 ;;
 esac
 
-if [[ "$TASKS" -ge 2 ]]; then
+if [[ "$HIGH" -ge 2 ]]; then
   WARM=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" \
     --query 'Environment.Variables.PLANQUE_BROWSER_WARM' --output text 2>/dev/null || true)
-  [[ "$WARM" == on ]] || { echo "BROWSER_TASKS=$TASKS needs planque's warm browser on (PLANQUE_BROWSER_WARM=on, read: ${WARM:-none}): without it a second task would open pages on a site before its spacing has passed" >&2; exit 2; }
+  [[ "$WARM" == on ]] || { echo "$HIGH tasks need planque's warm browser on (PLANQUE_BROWSER_WARM=on, read: ${WARM:-none}): without it a second task would open pages on a site before its spacing has passed" >&2; exit 2; }
 fi
 
 ACCOUNT=$(aws sts get-caller-identity --query Account)
@@ -556,16 +582,156 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   local DEPLOY="maximumPercent=100,minimumHealthyPercent=0"
   if [[ "$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then
     have "ECS service worker"
+    # With the setter on, a roll keeps the count it set.
+    # (A word list, not an array: an empty one fails under set -u in bash 3.2.)
+    local count="--desired-count $TASKS"; [[ "$SCALER_ON" == off ]] || count=""
     if step "roll the service onto the new task"; then
-      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$TASKS" --network-configuration "$net" \
+      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" $count --network-configuration "$net" \
         --deployment-configuration "$DEPLOY" --availability-zone-rebalancing DISABLED --query service.status >/dev/null
     fi
-  elif step "create the ECS service worker: $TASKS task(s), private subnets, no public IP, named worker.$NS"; then
-    aws ecs create-service --cluster "$W" --service-name worker --task-definition "$td" --desired-count "$TASKS" \
+  elif step "create the ECS service worker: $LOW task(s), private subnets, no public IP, named worker.$NS"; then
+    aws ecs create-service --cluster "$W" --service-name worker --task-definition "$td" --desired-count "$LOW" \
       --deployment-configuration "$DEPLOY" --availability-zone-rebalancing DISABLED --launch-type FARGATE --platform-version LATEST --network-configuration "$net" \
       --service-registries "registryArn=$SVC_REG" --query service.status >/dev/null
   fi
   if [[ "$MODE" == up ]]; then aws ecs wait services-stable --cluster "$W" --services worker; fi
+}
+
+# --- the task setter -----------------------------------------------------
+
+# scaler_policy is the setter role's one policy: the count on the worker's
+# service (and reading it, for the alarm's check), protection on the
+# worker's tasks and finding one by its address, and planque's task records
+# alone (GetItem, its BROWSERTASK partition). Its own logs, nothing else.
+scaler_policy() {
+  local ecs="arn:aws:ecs:$REGION:$ACCOUNT"
+  printf '%s' "{\"Version\":\"2012-10-17\",\"Statement\":[\
+{\"Effect\":\"Allow\",\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"arn:aws:logs:$REGION:$ACCOUNT:log-group:/aws/lambda/$SCALER:*\"},\
+{\"Effect\":\"Allow\",\"Action\":[\"ecs:UpdateService\",\"ecs:DescribeServices\"],\"Resource\":\"$ecs:service/$W/worker\"},\
+{\"Effect\":\"Allow\",\"Action\":[\"ecs:UpdateTaskProtection\",\"ecs:DescribeTasks\"],\"Resource\":\"$ecs:task/$W/*\"},\
+{\"Effect\":\"Allow\",\"Action\":\"ecs:ListTasks\",\"Resource\":\"*\",\"Condition\":{\"ArnEquals\":{\"ecs:cluster\":\"$ecs:cluster/$W\"}}},\
+{\"Effect\":\"Allow\",\"Action\":\"dynamodb:GetItem\",\"Resource\":\"arn:aws:dynamodb:$REGION:$ACCOUNT:table/$TABLE\",\"Condition\":{\"ForAllValues:StringEquals\":{\"dynamodb:LeadingKeys\":[\"BROWSERTASK\"]}}}]}"
+}
+
+# invoke_policy is planque's one grant on the setter: its AWS_IAM URL, and
+# the function only through that URL, so planque can't invoke it directly
+# with the alarm's own event.
+invoke_policy() {
+  local fn="arn:aws:lambda:$REGION:$ACCOUNT:function:$SCALER"
+  printf '%s' "{\"Version\":\"2012-10-17\",\"Statement\":[\
+{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunctionUrl\",\"Resource\":\"$fn\",\"Condition\":{\"StringEquals\":{\"lambda:FunctionUrlAuthType\":\"AWS_IAM\"}}},\
+{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"$fn\",\"Condition\":{\"Bool\":{\"lambda:InvokedViaFunctionUrl\":\"true\"}}}]}"
+}
+
+# The alarm's rule: each worker task that starts in the cluster.
+alarm_pattern() {
+  printf '%s' "{\"source\":[\"aws.ecs\"],\"detail-type\":[\"ECS Task State Change\"],\"detail\":{\"clusterArn\":[\"arn:aws:ecs:$REGION:$ACCOUNT:cluster/$W\"],\"lastStatus\":[\"RUNNING\"]}}"
+}
+
+# POLICY_SAME compares a policy IAM hands back (stdin) with the one sent
+# (argv[1]) as policies: keys' order, a lone value or a list of one, and
+# statements' order and Sids aside. Anything else is a difference.
+POLICY_SAME='import json,sys
+def norm(x):
+  if isinstance(x,dict): return {k:norm(v) for k,v in x.items() if k!="Sid"}
+  if isinstance(x,list):
+    v=[norm(i) for i in x]
+    return v[0] if len(v)==1 and not isinstance(v[0],dict) else sorted(v,key=lambda i:json.dumps(i,sort_keys=True))
+  return x
+try: have=json.loads(sys.stdin.read())
+except Exception: sys.exit(1)
+sys.exit(0 if norm(have)==norm(json.loads(sys.argv[1])) else 1)'
+
+# put_policy role name policy: writes an inline policy and reads it back;
+# anything but what was sent ends the run.
+put_policy() {
+  aws iam put-role-policy --role-name "$1" --policy-name "$2" --policy-document "$3"
+  if ! command aws --region "$REGION" --output json iam get-role-policy --role-name "$1" --policy-name "$2" --query PolicyDocument \
+    | python3 -c "$POLICY_SAME" "$3"; then
+    echo "$1's $2 policy reads back other than it was written: stopping" >&2
+    exit 1
+  fi
+}
+
+# no_ecs_for_worker: the worker's task has no role to call AWS with, and its
+# execution role (which ECS uses to start it, not the task) holds no ECS
+# action: only the setter changes the count or protects a task.
+no_ecs_for_worker() {
+  local role
+  role=$(aws ecs describe-task-definition --task-definition "$W" --query taskDefinition.taskRoleArn 2>/dev/null || true)
+  if [[ -n "$role" && "$role" != None ]]; then echo "the worker's task has a role: stopping" >&2; exit 1; fi
+  local p
+  for p in $(aws iam list-role-policies --role-name "$EXEC_ROLE" --query PolicyNames); do
+    if command aws --region "$REGION" --output json iam get-role-policy --role-name "$EXEC_ROLE" --policy-name "$p" --query PolicyDocument | grep -q '"ecs:'; then
+      echo "the worker's execution role's $p policy names an ECS action: stopping" >&2; exit 1
+    fi
+  done
+  for p in $(aws iam list-attached-role-policies --role-name "$EXEC_ROLE" --query 'AttachedPolicies[].PolicyArn'); do
+    [[ "$p" == arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy ]] && continue
+    echo "the worker's execution role has $p attached: stopping" >&2; exit 1
+  done
+}
+
+scaler() {
+  if [[ "$SCALER_ON" == off ]]; then
+    if aws lambda get-function --function-name "$SCALER" --query Configuration.FunctionName >/dev/null 2>&1; then
+      say "  the setter is there and BROWSER_SCALER is off: planque is taken off it below; down removes it"
+    fi
+    return 0
+  fi
+  if ! step "the task setter $SCALER: sets the worker's count between $LOW and $HIGH and protects a busy task; an AWS_IAM URL only planque's role may invoke; a rule that runs its check at each task start"; then return 0; fi
+  local srole=$SCALER
+  if ! aws iam get-role --role-name "$srole" --query Role.RoleName >/dev/null 2>&1; then
+    aws iam create-role --role-name "$srole" --query Role.RoleName --assume-role-policy-document \
+      '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
+    sleep 10 # IAM is eventually consistent
+  fi
+  put_policy "$srole" "$srole" "$(scaler_policy)"
+  no_ecs_for_worker
+  aws logs create-log-group --log-group-name "/aws/lambda/$SCALER" >/dev/null 2>&1 || true
+  aws logs put-retention-policy --log-group-name "/aws/lambda/$SCALER" --retention-in-days 30
+  local out; out=$(mktemp -d)
+  (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags=-s -o "$out/bootstrap" ./cmd/browserscaler)
+  (cd "$out" && zip -q function.zip bootstrap)
+  local env="Variables={BROWSER_CLUSTER=$W,BROWSER_SERVICE=worker,BROWSER_MIN_TASKS=$LOW,BROWSER_MAX_TASKS=$HIGH,PLANQUE_TABLE=$TABLE,PLANQUE_ROLE=$LAMBDA_ROLE}"
+  if aws lambda get-function --function-name "$SCALER" --query Configuration.FunctionName >/dev/null 2>&1; then
+    aws lambda update-function-code --function-name "$SCALER" --zip-file "fileb://$out/function.zip" --query FunctionName >/dev/null
+    aws lambda wait function-updated-v2 --function-name "$SCALER"
+    aws lambda update-function-configuration --function-name "$SCALER" --environment "$env" --query FunctionName >/dev/null
+    aws lambda wait function-updated-v2 --function-name "$SCALER"
+  else
+    local srole_arn; srole_arn=$(aws iam get-role --role-name "$srole" --query Role.Arn)
+    local i
+    for i in 1 2 3 4 5; do # a new role takes a moment to be assumable
+      if aws lambda create-function --function-name "$SCALER" --runtime provided.al2023 --architectures arm64 \
+        --handler bootstrap --role "$srole_arn" --zip-file "fileb://$out/function.zip" --timeout 15 --memory-size 128 \
+        --environment "$env" --query FunctionName >/dev/null 2>&1; then break; fi
+      sleep 5
+    done
+    aws lambda wait function-active-v2 --function-name "$SCALER"
+  fi
+  # One at a time: two counts never race.
+  aws lambda put-function-concurrency --function-name "$SCALER" --reserved-concurrent-executions 1 >/dev/null
+  if ! aws lambda get-function-url-config --function-name "$SCALER" --query FunctionUrl >/dev/null 2>&1; then
+    aws lambda create-function-url-config --function-name "$SCALER" --auth-type AWS_IAM --query FunctionUrl >/dev/null
+  fi
+  [[ "$(aws lambda get-function-url-config --function-name "$SCALER" --query AuthType)" == AWS_IAM ]] || {
+    echo "the setter's URL isn't AWS_IAM: stopping" >&2; exit 1; }
+  put_policy "$LAMBDA_ROLE" browser-scaler "$(invoke_policy)"
+  # The alarm's rule: its one target is the setter, with the scheduled
+  # event's fixed body; the setter's permission names this rule alone.
+  local rule=$W-tasks fn_arn
+  fn_arn=$(aws lambda get-function --function-name "$SCALER" --query Configuration.FunctionArn)
+  local rule_arn; rule_arn=$(aws events put-rule --name "$rule" --event-pattern "$(alarm_pattern)" --state ENABLED --query RuleArn)
+  local target; target=$(python3 -c 'import json,sys; print(json.dumps([{"Id": "setter", "Arn": sys.argv[1], "Input": json.dumps({"rawPath": "/v1/count", "headers": {}, "body": "{}", "requestContext": {"domainName": "schedule.internal", "http": {"method": "POST", "sourceIp": "127.0.0.1"}}})}]))' "$fn_arn")
+  aws events put-targets --rule "$rule" --targets "$target" --query FailedEntryCount >/dev/null
+  local t; for t in $(aws events list-targets-by-rule --rule "$rule" --query 'Targets[].Id'); do
+    [[ "$t" == setter ]] || aws events remove-targets --rule "$rule" --ids "$t" --query FailedEntryCount >/dev/null
+  done
+  if ! out=$(aws lambda add-permission --function-name "$SCALER" --statement-id tasks-rule --principal events.amazonaws.com \
+    --action lambda:InvokeFunction --source-arn "$rule_arn" 2>&1 >/dev/null); then
+    grep -q ResourceConflictException <<<"$out" || { echo "the rule's permission couldn't be added: $out" >&2; exit 1; }
+  fi
 }
 
 # --- planque -------------------------------------------------------------
@@ -573,17 +739,27 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
 planque() {
   # The worker's address for planque: https once it has a TLS key.
   local url="http://worker.$NS:$PORT"; [[ -z "${TLS_PIN:-}" ]] || url="https://worker.$NS:$PORT"
-  if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=$url (with the worker's pin when https), and PLANQUE_BROWSER_KEY (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
+  if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=$url (with the worker's pin when https), PLANQUE_BROWSER_KEY, and the setter's URL with BROWSER_SCALER=on (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
   aws iam attach-role-policy --role-name "$LAMBDA_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
   if [[ -n "$AGENT_ARN" ]]; then
     # planque reads the agent's key by reference, that one secret only.
     aws iam put-role-policy --role-name "$LAMBDA_ROLE" --policy-name agent-keys --policy-document \
       "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"$AGENT_ARN\"}]}"
   fi
+  # The setter's URL with it on; without it, planque's off it (the deploy's count stands).
+  local surl=""
+  if [[ "$SCALER_ON" == on ]]; then surl=$(aws lambda get-function-url-config --function-name "$SCALER" --query FunctionUrl); surl=${surl%/}; fi
+  if [[ "$SCALER_ON" == off ]] && aws iam get-role-policy --role-name "$LAMBDA_ROLE" --policy-name browser-scaler --query PolicyName >/dev/null 2>&1; then
+    aws iam delete-role-policy --role-name "$LAMBDA_ROLE" --policy-name browser-scaler
+  fi
   local env; env=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json \
-    | PLANQUE_BROWSER_KEY="$KEY" AGENT_ORIGIN="$AGENT_ORIGIN" AGENT_ARN="$AGENT_ARN" PIN="${TLS_PIN:-}" python3 -c 'import json,os,sys
+    | PLANQUE_BROWSER_KEY="$KEY" AGENT_ORIGIN="$AGENT_ORIGIN" AGENT_ARN="$AGENT_ARN" PIN="${TLS_PIN:-}" SCALER_URL="$surl" python3 -c 'import json,os,sys
 v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
 v["PLANQUE_BROWSER_URL"]=sys.argv[1]; v["PLANQUE_BROWSER_KEY"]=os.environ["PLANQUE_BROWSER_KEY"]
+if os.environ.get("SCALER_URL"):
+  v["PLANQUE_BROWSER_SCALER_URL"]=os.environ["SCALER_URL"]
+else:
+  v.pop("PLANQUE_BROWSER_SCALER_URL", None)
 if os.environ.get("PIN"):
   v["PLANQUE_BROWSER_PIN"]=os.environ["PIN"]
 else:
@@ -598,10 +774,12 @@ print(json.dumps({"Variables":v}))' "$url")
 }
 
 cost() {
-  python3 - "$CPU" "$MEM" "$TASKS" <<'EOF' >&2
+  python3 - "$CPU" "$MEM" "$HIGH" "$SCALER_ON" <<'EOF' >&2
 import sys
 cpu, mem = int(sys.argv[1]) / 1024, int(sys.argv[2]) / 1024
 tasks = int(sys.argv[3])
+# With the setter, the most it may run, always on: the ceiling, not the bill.
+label = f"Fargate worker x{tasks}, " + ("at most" if sys.argv[4] == "on" else "always on")
 h = 730  # hours in a month
 # eu-west-1 on-demand list prices; check them before quoting.
 fargate = tasks * (cpu * 0.03238 + mem * 0.00356) * h  # Fargate, Linux/ARM, per task
@@ -610,10 +788,10 @@ ip = 0.005 * h                                         # its public IPv4 address
 dns = 0.50 + 1.00                                      # private hosted zone, Cloud Map
 ecr = 0.10 * 1.0                                       # about 1 GB of images
 print("\nmonthly, before traffic (USD, eu-west-1, on-demand):")
-for k, v in ((f"Fargate worker x{tasks}, always on", fargate), ("NAT gateway", nat), ("NAT public IPv4", ip),
+for k, v in ((label, fargate), ("NAT gateway", nat), ("NAT public IPv4", ip),
              ("private DNS, Cloud Map", dns), ("image storage", ecr)):
-    print(f"  {k:<28} {v:7.2f}")
-print(f"  {'total':<28} {fargate + nat + ip + dns + ecr:7.2f}")
+    print(f"  {k:<30} {v:7.2f}")
+print(f"  {'total':<30} {fargate + nat + ip + dns + ecr:7.2f}")
 print("plus per GB: NAT processing 0.048 (what planque and the browser fetch), logs 0.57 ingested")
 print("DynamoDB goes through its free gateway endpoint, not the NAT.")
 EOF
@@ -626,12 +804,21 @@ down() {
   local env; env=$(command aws --region "$REGION" lambda get-function-configuration --function-name "$FN" --output json \
     | python3 -c 'import json,sys
 v=(json.load(sys.stdin).get("Environment") or {}).get("Variables",{})
-v.pop("PLANQUE_BROWSER_URL",None); v.pop("PLANQUE_BROWSER_KEY",None); v.pop("PLANQUE_BROWSER_PIN",None)
+v.pop("PLANQUE_BROWSER_URL",None); v.pop("PLANQUE_BROWSER_KEY",None); v.pop("PLANQUE_BROWSER_PIN",None); v.pop("PLANQUE_BROWSER_SCALER_URL",None)
 print(json.dumps({"Variables":v}))')
   aws lambda update-function-configuration --function-name "$FN" --environment "$env" \
     --vpc-config SubnetIds=[],SecurityGroupIds=[] --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
   aws iam detach-role-policy --role-name "$LAMBDA_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole 2>/dev/null || true
+
+  aws iam delete-role-policy --role-name "$LAMBDA_ROLE" --policy-name browser-scaler 2>/dev/null || true
+  # The setter before the service, so nothing sets a count while it goes.
+  aws events remove-targets --rule "$W-tasks" --ids setter --query FailedEntryCount >/dev/null 2>&1 || true
+  aws events delete-rule --name "$W-tasks" 2>/dev/null || true
+  aws lambda delete-function --function-name "$SCALER" 2>/dev/null || true
+  command aws --region "$REGION" logs delete-log-group --log-group-name "/aws/lambda/$SCALER" 2>/dev/null || true
+  aws iam delete-role-policy --role-name "$SCALER" --policy-name "$SCALER" 2>/dev/null || true
+  aws iam delete-role --role-name "$SCALER" 2>/dev/null || true
 
   aws ecs update-service --cluster "$W" --service worker --desired-count 0 --query service.status >/dev/null 2>&1 || true
   aws ecs delete-service --cluster "$W" --service worker --force --query service.status >/dev/null 2>&1 || true
@@ -697,6 +884,7 @@ workertls
 pinfirst
 discovery
 worker
+scaler
 planque
 cost
 if [[ "$MODE" == up ]]; then say "worker.$NS:$PORT is up; planque offers the browser"; fi

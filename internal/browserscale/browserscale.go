@@ -108,6 +108,42 @@ func (s *Setter) SetCount(ctx context.Context, n int) (int, error) {
 	return set, nil
 }
 
+// Watch is the alarm's check, run at each worker task's start: it reads
+// the service's desired and running counts and, when either is past the
+// maximum, which no count the setter sets can be, sets the minimum. A
+// count within bounds is left as it is. It answers what it read, and the
+// count set when it set one.
+func (s *Setter) Watch(ctx context.Context) (map[string]any, error) {
+	if err := s.Check(); err != nil {
+		return nil, err
+	}
+	var out struct {
+		Services []struct {
+			DesiredCount int `json:"desiredCount"`
+			RunningCount int `json:"runningCount"`
+		} `json:"services"`
+	}
+	in := map[string]any{"cluster": s.Cluster, "services": []string{s.Service}}
+	if err := s.ECS.Do(ctx, "DescribeServices", in, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Services) != 1 {
+		return nil, errors.New("the worker's service isn't there")
+	}
+	d, r := out.Services[0].DesiredCount, out.Services[0].RunningCount
+	res := map[string]any{"desired": d, "running": r}
+	if d <= s.Max && r <= s.Max {
+		return res, nil
+	}
+	s.log().ErrorContext(ctx, "browser tasks past the maximum", slog.Int("desired", d), slog.Int("running", r), slog.Int("max", s.Max))
+	set, err := s.SetCount(ctx, s.Min)
+	if err != nil {
+		return nil, err
+	}
+	res["set"] = set
+	return res, nil
+}
+
 // Protect protects the task at addr from scale-in while planque's record
 // says a live session holds it: on only, for at most MaxProtect and never
 // past the session's lease. It answers how long.
@@ -192,14 +228,15 @@ func (s *Setter) taskAt(ctx context.Context, ip netip.Addr) (string, error) {
 // POST /v1/protect {"task": "<address>"}, from caller alone (allowed, the
 // IAM ARN that signed the request; the URL's AWS_IAM auth already holds
 // any other principal out); and the alarm's event (scheduled), which sets
-// the minimum.
+// the minimum when the service is past the maximum (Watch).
 func (s *Setter) Handler(caller func(*http.Request) string, allowed func(arn string) bool, scheduled func(*http.Request) bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/count", func(w http.ResponseWriter, r *http.Request) {
 		if scheduled(r) {
-			// The alarm: the service is past the maximum, or ran away. Back to the minimum.
-			set, err := s.SetCount(r.Context(), s.Min)
-			answer(w, map[string]any{"set": set}, err)
+			// The alarm's rule, at each task start: past the maximum is a
+			// runaway, back to the minimum; otherwise nothing changes.
+			out, err := s.Watch(r.Context())
+			answer(w, out, err)
 			return
 		}
 		if !allowed(caller(r)) {

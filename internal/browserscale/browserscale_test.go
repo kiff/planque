@@ -21,6 +21,8 @@ type fakeECS struct {
 	calls []call
 	tasks map[string]string // address → task ARN
 	fail  bool
+	// DescribeServices's answer
+	desired, running int
 }
 
 type call struct {
@@ -51,6 +53,8 @@ func (f *fakeECS) Do(_ context.Context, action string, in, out any) error {
 				map[string]any{"type": "ElasticNetworkInterface", "details": []any{map[string]any{"name": "privateIPv4Address", "value": addr}}}}})
 		}
 		b, _ = json.Marshal(map[string]any{"tasks": tasks})
+	case "DescribeServices":
+		b, _ = json.Marshal(map[string]any{"services": []any{map[string]any{"desiredCount": f.desired, "runningCount": f.running}}})
 	default:
 		return nil
 	}
@@ -220,10 +224,23 @@ func TestOnlyPlanqueAndTheAlarmReachTheSetter(t *testing.T) {
 	if st, _ := do("/v1/protect", `{"task":"10.0.2.9"}`, planque, false); st != 409 {
 		t.Fatalf("a task with no session: %d", st)
 	}
-	// The alarm's event: the minimum, whatever it asks.
-	f.calls = nil
-	if st, body := do("/v1/count", `{"count":10}`, "", true); st != 200 || !strings.Contains(body, `"set":1`) || f.calls[0].in["desiredCount"] != float64(1) {
-		t.Fatalf("the alarm: %d %s %v", st, body, f.calls)
+	// The alarm's event, whatever it asks: within the maximum, it reads
+	// and changes nothing; past it, desired or running, the minimum.
+	for _, c := range []struct {
+		desired, running int
+		set              bool
+	}{{3, 3, false}, {10, 10, false}, {0, 0, false}, {11, 4, true}, {4, 12, true}} {
+		f.calls, f.desired, f.running = nil, c.desired, c.running
+		st, body := do("/v1/count", `{"count":10}`, "", true)
+		if st != 200 || f.calls[0].action != "DescribeServices" || f.calls[0].in["services"].([]any)[0] != "worker" {
+			t.Fatalf("the alarm at %v: %d %s %v", c, st, body, f.calls)
+		}
+		if !c.set && (len(f.calls) != 1 || strings.Contains(body, `"set"`)) {
+			t.Fatalf("the alarm within bounds changed the count: %v %s %v", c, body, f.actions())
+		}
+		if c.set && (len(f.calls) != 2 || f.calls[1].in["desiredCount"] != float64(1) || !strings.Contains(body, `"set":1`)) {
+			t.Fatalf("the alarm past the maximum: %v %s %v", c, body, f.calls)
+		}
 	}
 	// ECS failing is said, never a count.
 	f.fail = true

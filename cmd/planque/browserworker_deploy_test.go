@@ -283,7 +283,7 @@ func TestPlanquesFunctionNeverHoldsTheAgentsKey(t *testing.T) {
 	logf := filepath.Join(dir, "log")
 	script := strings.Join([]string{
 		"set -euo pipefail",
-		`REGION=eu-west-1 W=planque-browser FN=planque LAMBDA_ROLE=planque-lambda NS=planque.internal PORT=8787 PRIV_A=a PRIV_B=b SG_P=sg KEY=browserkey`,
+		`REGION=eu-west-1 W=planque-browser FN=planque LAMBDA_ROLE=planque-lambda NS=planque.internal PORT=8787 PRIV_A=a PRIV_B=b SG_P=sg KEY=browserkey SCALER_ON=off SCALER=planque-browser-scaler`,
 		`AGENT_ORIGIN=https://agent.example AGENT_ARN=arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x`,
 		`aws() ( command aws --region "$REGION" --output text "$@" )`,
 		`step() { return 0; }`, fn, "planque",
@@ -493,20 +493,20 @@ func TestTheWorkersTaskCountIsCappedAndNeedsTheWarmBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap := regexp.MustCompile(`(?ms)^TASKS=\$\{BROWSER_TASKS:-1\}$.*?^W=`).FindString(string(raw))
-	warm := regexp.MustCompile(`(?ms)^if \[\[ "\$TASKS" -ge 2 \]\]; then$.*?^fi$`).FindString(string(raw))
+	warm := regexp.MustCompile(`(?ms)^if \[\[ "\$HIGH" -ge 2 \]\]; then$.*?^fi$`).FindString(string(raw))
 	if cap == "" || warm == "" {
 		t.Fatal("the task count's checks are missing")
 	}
-	run := func(tasks, warmOn string) (string, error) {
+	run := func(tasks, warmOn string, env ...string) (string, error) {
 		t.Helper()
 		dir := t.TempDir()
 		fake := "#!/usr/bin/env bash\necho " + warmOn + "\n"
 		if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		script := strings.Join([]string{"set -euo pipefail", `REGION=eu-west-1 FN=planque NAME=planque`, strings.TrimSuffix(cap, "W="), warm, `echo "ok $TASKS"`}, "\n")
+		script := strings.Join([]string{"set -euo pipefail", `REGION=eu-west-1 FN=planque NAME=planque`, strings.TrimSuffix(cap, "W="), warm, `echo "ok $TASKS $LOW $HIGH"`}, "\n")
 		cmd := exec.Command("bash", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "BROWSER_TASKS="+tasks)
+		cmd.Env = append(append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "BROWSER_TASKS="+tasks), env...)
 		o, err := cmd.CombinedOutput()
 		return string(o), err
 	}
@@ -521,11 +521,29 @@ func TestTheWorkersTaskCountIsCappedAndNeedsTheWarmBrowser(t *testing.T) {
 		}
 	}
 	for _, tasks := range []string{"2", "10"} {
-		if out, err := run(tasks, "off"); err == nil || !strings.Contains(out, "needs planque's warm browser on") {
+		if out, err := run(tasks, "off"); err == nil || !strings.Contains(out, "need planque's warm browser on") {
 			t.Errorf("%s tasks with the warm browser off: %v %s", tasks, err, out)
 		}
 	}
 	if out, err := run("1", "off"); err != nil {
 		t.Errorf("one task with the warm browser off: %v %s", err, out)
+	}
+	// With the setter on, its minimum and maximum are the bounds, the
+	// maximum is said each time (no default), and BROWSER_TASKS isn't used.
+	for _, c := range []struct{ min, max, want string }{{"", "3", "ok 1 1 3"}, {"0", "1", "ok 1 0 1"}, {"2", "10", "ok 1 2 10"}} {
+		if out, err := run("1", "on", "BROWSER_SCALER=on", "BROWSER_MIN_TASKS="+c.min, "BROWSER_MAX_TASKS="+c.max); err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("the setter between %q and %q: %v %s", c.min, c.max, err, out)
+		}
+	}
+	for _, c := range []struct{ min, max string }{{"1", ""}, {"1", "0"}, {"4", "3"}, {"1", "11"}, {"-1", "3"}, {"1", "three"}} {
+		if out, err := run("1", "on", "BROWSER_SCALER=on", "BROWSER_MIN_TASKS="+c.min, "BROWSER_MAX_TASKS="+c.max); err == nil {
+			t.Errorf("the setter between %q and %q taken: %s", c.min, c.max, out)
+		}
+	}
+	if out, err := run("1", "off", "BROWSER_SCALER=on", "BROWSER_MAX_TASKS=2"); err == nil || !strings.Contains(out, "need planque's warm browser on") {
+		t.Errorf("a setter maximum of 2 with the warm browser off: %v %s", err, out)
+	}
+	if out, err := run("1", "on", "BROWSER_SCALER=yes"); err == nil {
+		t.Errorf("BROWSER_SCALER=yes taken: %s", out)
 	}
 }
