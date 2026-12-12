@@ -431,7 +431,9 @@ property is read as every schema it can be, for its format, type and marks:
 itself, the definitions its references name, and its `anyOf`, `oneOf` and
 `allOf` alternatives, so an optional value (`anyOf` with `null`) is read as
 what it is when present. A reference's own keys are read beside where it
-points, and a reference the schema doesn't hold is held. An expiry is
+points, and a reference the schema doesn't hold is held. So is an output schema
+that isn't an object (a list, a bare value, or one that doesn't parse); no
+schema at all says nothing. An expiry is
 read by its name's end, so `download_expires_at` is one. A reviewed
 guide row that marks the tool a write decides too (`guides.Writes`): that's
 how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable

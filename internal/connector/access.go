@@ -116,8 +116,10 @@ const maxFacets = 32
 // held, as a reference the schema doesn't hold is: what wasn't read can't be
 // said to let no one in.
 func AccessByResponse(output json.RawMessage) bool {
-	output = bytes.TrimSpace(output)
-	if len(output) == 0 {
+	// No schema (none, or null) says nothing, so it's no access. A schema
+	// that isn't an object (malformed, an array, a bare true) can't be read,
+	// and what wasn't read can't be said to let no one in: it's held.
+	if t := bytes.TrimSpace(output); len(t) == 0 || bytes.Equal(t, []byte("null")) {
 		return false
 	}
 	var root map[string]any
