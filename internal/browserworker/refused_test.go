@@ -233,8 +233,10 @@ func TestTheFakeShopsNewsletterMarksOnlyTheFormThatShowsAField(t *testing.T) {
 	if leave.Form != nil {
 		t.Errorf("Leave the list, of hidden fields only, took the mark %+v", leave.Form)
 	}
-	if find.Form == nil || *find.Form != (browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find"}) {
-		t.Errorf("Find, with a search field, has the mark %+v", find.Form)
+	// The mark names what the form can send: its one search field, q.
+	want := browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}}
+	if find.Form == nil || !find.Form.Same(want) {
+		t.Errorf("Find, with a search field, has the mark %+v, want %+v", find.Form, want)
 	}
 }
 

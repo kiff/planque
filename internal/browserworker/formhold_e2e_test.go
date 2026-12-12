@@ -449,7 +449,8 @@ func (r *formRig) actSteps(t *testing.T, html string, steps func(browser.Page) [
 // Refused: the step answers form_mismatch and the shop gets nothing of it; the act's own typed words go as typed
 func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
 	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
-	get := `{"method":"get","action":"https://shop.example/find"}`
+	// The read's own mark for each form: what it can send, by name.
+	get := `{"method":"get","action":"https://shop.example/find","enctype":"application/x-www-form-urlencoded","fields":{"list":1,"q":1,"src":1}}`
 	form := func(script string) string {
 		return `<form action="/find"><input type="hidden" name="list" value="weekly"><label>Search <input name="q"></label><button>Find</button><input type="hidden" name="src" value="top"></form><script>` + script + `</script>`
 	}
@@ -506,7 +507,8 @@ func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
 			{Fill: fieldRef(t, p, "Blue"), Value: "on"},
 		}
 	}
-	if err, got := r.actSteps(t, fmt.Sprintf(choose, ""), steps, "Find", get); err != nil || len(got) != 1 || got[0] != "GET shop.example/find?size=large&w=weekly&c=blue" {
+	chosen := `{"method":"get","action":"https://shop.example/find","enctype":"application/x-www-form-urlencoded","fields":{"c":1,"size":1,"w":1}}`
+	if err, got := r.actSteps(t, fmt.Sprintf(choose, ""), steps, "Find", chosen); err != nil || len(got) != 1 || got[0] != "GET shop.example/find?size=large&w=weekly&c=blue" {
 		t.Fatalf("the act's choices: %v %q", err, got)
 	}
 	for name, script := range map[string]string{
@@ -515,7 +517,7 @@ func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
 		"a radio group the page switches back":       `document.querySelector("[value=blue]").addEventListener("change",()=>setTimeout(()=>{document.querySelector("[value=red]").checked=true},0))`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			err, got := r.actSteps(t, fmt.Sprintf(choose, script), steps, "Find", get)
+			err, got := r.actSteps(t, fmt.Sprintf(choose, script), steps, "Find", chosen)
 			if !mismatched(err) {
 				t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
 			}
@@ -532,5 +534,134 @@ func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
 	asRead := form(`new MutationObserver(()=>{document.querySelector("[name=q]").value="unsubscribe"}).observe(document.querySelector("[name=q]"),{attributes:true})`)
 	if err, got := r.actSteps(t, asRead, func(browser.Page) []browser.Step { return nil }, "Find", get); !mismatched(err) || len(got) != 0 {
 		t.Fatalf("a field changed as it was read: %v %q", err, got)
+	}
+}
+
+// Invariant: a GET form's mark names what the form can send, from its structure at the read, in real Chromium: every enabled named field once (a hidden one too, a radio group once, a multiple select once per option, a dirname once more), and of the buttons only the submitter (an image button as name.x and name.y); never a value; a form past KIFF's bounds, or with a name carrying a control character, takes no mark
+// Category: authority
+// Attack: a page gives its form more names than KIFF reads, or a name carrying a line break, so a mark would carry more than names and counts
+// Refused: the read gives that form no mark, so no step can name it and KIFF keeps its submit irreversible
+func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
+	var page atomic.Value
+	w := shopWorker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page.Load())
+	}))
+	ctx := context.Background()
+	read := func(t *testing.T, html string) browser.Page {
+		t.Helper()
+		page.Store("<!doctype html><html><head><title>Form</title></head><body>" + html + "</body></html>")
+		sess, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { sess.Close(ctx) })
+		p, err := sess.Open(ctx, "https://shop.example/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := read(t, `<form action="/find">`+
+		`<input name="q" aria-label="Search"><input type="hidden" name="list" value="weekly">`+
+		`<input type="checkbox" name="colour" value="red" aria-label="Red"><input type="checkbox" name="colour" value="green" aria-label="Green">`+
+		`<input type="radio" name="size" value="s" aria-label="Small"><input type="radio" name="size" value="l" aria-label="Large">`+
+		`<select name="tag" multiple aria-label="Tags"><option>a</option><option>b</option><option>c</option></select>`+
+		`<textarea name="note" dirname="note.dir" aria-label="Note"></textarea>`+
+		`<input name="off" disabled aria-label="Off"><input aria-label="Nameless">`+
+		`<button name="go" value="1">Find</button><button name="other" value="2">Other</button>`+
+		`<input type="image" name="pic" alt="Picture" title="Picture" src="data:,"></form>`)
+	base := map[string]int{"q": 1, "list": 1, "colour": 2, "size": 1, "tag": 3, "note": 1, "note.dir": 1}
+	with := func(extra ...string) map[string]int {
+		m := map[string]int{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for _, k := range extra {
+			m[k] = 1
+		}
+		return m
+	}
+	mark := func(fields map[string]int) browser.FormMark {
+		return browser.FormMark{Method: "get", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: fields}
+	}
+	for label, want := range map[string]browser.FormMark{
+		"Find":    mark(with("go")),
+		"Other":   mark(with("other")),
+		"Picture": mark(with("pic.x", "pic.y")),
+	} {
+		c := find(p.Controls, label)
+		if c == nil {
+			t.Fatalf("no control %q in %+v", label, p.Controls)
+		}
+		if c.Form == nil || !c.Form.Same(want) {
+			t.Errorf("%s: mark %+v, want %+v", label, c.Form, want)
+		}
+	}
+	// Enter in the search field sends with the default button, Find.
+	if f := find(p.Fields, "Search"); f == nil || f.Form == nil || !f.Form.Same(mark(with("go"))) {
+		t.Errorf("Search: mark %+v", f)
+	}
+	// Past the bounds, or a name with a line break: no mark.
+	many := ""
+	for i := 0; i < 64; i++ {
+		many += fmt.Sprintf(`<input type="hidden" name="h%d" value="1">`, i)
+	}
+	for name, html := range map[string]string{
+		"65 names":              `<form action="/find"><input name="q" aria-label="Search">` + many + `<button>Find</button></form>`,
+		"a name with a newline": `<form action="/find"><input name="q&#10;note" aria-label="Search"><button>Find</button></form>`,
+		"a name of 129 bytes":   `<form action="/find"><input name="` + strings.Repeat("n", 129) + `" aria-label="Search"><button>Find</button></form>`,
+		"a select of 65 options": `<form action="/find"><input name="q" aria-label="Search"><select name="tag" multiple aria-label="Tags">` +
+			strings.Repeat("<option>x</option>", 65) + `</select><button>Find</button></form>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := read(t, html)
+			c := find(p.Controls, "Find")
+			if c == nil {
+				t.Fatalf("no control Find in %+v", p.Controls)
+			}
+			if c.Form != nil {
+				t.Errorf("Find took the mark %+v", c.Form)
+			}
+		})
+	}
+	// A GET form with no name to send keeps the mark of method and action.
+	p = read(t, `<form action="/find"><input aria-label="Search"><button>Find</button></form>`)
+	if c := find(p.Controls, "Find"); c == nil || c.Form == nil || !c.Form.Same(browser.FormMark{Method: "get", Action: "https://shop.example/find"}) {
+		t.Errorf("a form with no names: %+v", c)
+	}
+}
+
+// Invariant: a held GET whose mark names its fields sends only those names, each no more often than its count, to the mark's own host and method, whatever the page's script does as the form is sent
+// Category: authority
+// Attack: the page adds a name through a formdata listener, appends a second copy of a marked name, moves the form to another host, or switches it to POST in its submit handler
+// Refused: the step answers form_mismatch and the shop gets nothing of it
+func TestAHeldFieldMarkSendsOnlyItsNames(t *testing.T) {
+	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
+	get := `{"method":"get","action":"https://shop.example/find","enctype":"application/x-www-form-urlencoded","fields":{"list":1,"q":1}}`
+	form := func(script string) string {
+		return `<form action="/find"><input type="hidden" name="list" value="weekly"><label>Search <input name="q"></label><button>Find</button></form><script>` + script + `</script>`
+	}
+	err, got := r.act(t, form(""), map[string]string{"Search": "blue tea"}, "Find", get)
+	if err != nil || len(got) != 1 || got[0] != "GET shop.example/find?list=weekly&q=blue+tea" {
+		t.Fatalf("the marked form: %v %q", err, got)
+	}
+	for name, script := range map[string]string{
+		"a formdata listener adds a name":      `document.querySelector("form").addEventListener("formdata",e=>e.formData.append("member","m-1001"))`,
+		"a second copy past its count":         `document.querySelector("form").addEventListener("formdata",e=>e.formData.append("q","unsubscribe"))`,
+		"a submit handler moves the host":      `document.querySelector("form").addEventListener("submit",e=>{e.target.action="https://elsewhere.example/find"})`,
+		"a submit handler switches it to POST": `document.querySelector("form").addEventListener("submit",e=>{e.target.method="post"})`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err, got := r.act(t, form(script), map[string]string{"Search": "blue tea"}, "Find", get)
+			if !mismatched(err) {
+				t.Fatalf("the step answered %v, want form_mismatch (%q)", err, got)
+			}
+			for _, g := range got {
+				if strings.Contains(g, "/find") {
+					t.Fatalf("the changed form reached the shop: %q", got)
+				}
+			}
+		})
 	}
 }

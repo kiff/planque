@@ -410,7 +410,17 @@ its form's `form`: `{method, action}`, the method `get`, `post` or `dialog`
 and the action an https address without its query or fragment, read from
 the submitter's own `formmethod` and `formaction` first, then the form's. A
 form holding a password, code, card, file or personal field, or one whose
-action isn't https, takes none. A click or a press that submits may say
+action isn't https, takes none. A `get` mark also names what its form can
+send, so the permit KIFF signs names it: `{method, action, enctype, fields}`,
+`enctype` `application/x-www-form-urlencoded` and `fields` each name the
+form can send with the most times it can go out, from its structure at the
+read: every enabled named field once (a hidden one too, a radio group once,
+a multiple select once per option, a `dirname` once more), and of the
+buttons only the submitter (an image button as `name.x` and `name.y`).
+Never a value, and the act's own steps never change it. A `get` form with
+more than 64 names, a name sent more than 64 times, a name over 128 bytes or
+with a control character, or names over 2,048 bytes in all takes no mark;
+one with no name to send keeps `{method, action}`. A click or a press that submits may say
 `form`, exactly as the read gave it; planque refuses it before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
 sends no form (a fill, a select, a scroll, back, a link). In the hosted
@@ -418,8 +428,9 @@ browser the click is then held to the mark twice: at the submit, in the
 page, a submit whose own submitter and form now send otherwise (the page's
 script moved the action, changed the method or added a field after the
 read) is stopped; and at the request, the tab's first page request must be
-the mark's method to its exact origin and path, and one that isn't is
-failed before it leaves. Until that request has gone, a page load in any
+the mark's method to its exact origin and path, and, for a mark that
+names its fields, its query may carry only those names, each no more often
+than its count; one that isn't is failed before it leaves. Until that request has gone, a page load in any
 frame is failed too, so a form sent into an iframe never leaves; after it,
 the answer's own frames load as any page's do. Where the hold failed a
 request, the step answers `form_mismatch` and nothing of it was sent. A

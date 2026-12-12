@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -240,7 +241,7 @@ func TestAMarkIsMaskedAndHeldToHTTPS(t *testing.T) {
 		},
 		Fields: []Field{{Ref: "f1", Label: "Find", Kind: "text", Form: &FormMark{Method: "get", Action: "javascript:alert(1)"}}},
 	}, 0)
-	if f := p.Controls[0].Form; f == nil || *f != (FormMark{Method: "get", Action: "https://shop.example/search"}) {
+	if f := p.Controls[0].Form; f == nil || !f.Same(FormMark{Method: "get", Action: "https://shop.example/search"}) {
 		t.Errorf("c1: %+v", f)
 	}
 	for _, i := range []int{1, 2} {
@@ -289,5 +290,82 @@ func TestAControlSubmitsByItsWordsInMatches(t *testing.T) {
 	}
 	if code, why := Matches(p, Step{Click: "c2", Label: "Show more", Submits: true}); code != CodeLabelMismatch {
 		t.Errorf(`"Show more" with submits: %q (%s), want label_mismatch`, code, why)
+	}
+}
+
+// Invariant: a GET mark that names its fields is the same mark only with the same enctype and the same names at the same counts, and a mark's fields are only urlencoded on a get, 1 to 64 names, each 1 to 64 times, each at most 128 bytes of UTF-8 with no control character, 2,048 bytes in all; anything else is no mark
+// Category: authority
+// Attack: a taf names a form by a mark with fewer names, a higher count, a value in a field's place, or a value riding in a name, so what goes out isn't what KIFF signed
+// Refused: SameForm answers false (form_mismatch) and SaidForm and FormFields refuse it, so the worker holds nothing to it and the read drops the mark
+func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
+	mark := FormMark{Method: "get", Action: "https://shop.example/search", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1, "colour": 3}}
+	const head = `{"method":"get","action":"https://shop.example/search",`
+	for said, want := range map[string]bool{
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1,"colour":3}}`:             true,
+		head + `"fields":{"colour":3,"q":1},"enctype":"application/x-www-form-urlencoded"}`:             true,
+		`{"method":"get","action":"https://shop.example/search"}`:                                       false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1}}`:                        false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1,"colour":4}}`:             false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1,"colour":3,"member":1}}`:  false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1,"colour":3.0}}`:           false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":"blue tea","colour":3}}`:    false,
+		head + `"enctype":"multipart/form-data","fields":{"q":1,"colour":3}}`:                           false,
+		head + `"enctype":"application/x-www-form-urlencoded"}`:                                         false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":{"q":1,"colour":3},"values":{}}`: false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":[["q",1],["colour",3]]}`:         false,
+		head + `"enctype":"application/x-www-form-urlencoded","fields":null}`:                           false,
+	} {
+		if got := SameForm(mark, json.RawMessage(said)); got != want {
+			t.Errorf("%s: %v, want %v", said, got, want)
+		}
+	}
+	// A two-key mark is still the same only as two keys.
+	if SameForm(FormMark{Method: "get", Action: "https://shop.example/search"}, json.RawMessage(head+`"enctype":"application/x-www-form-urlencoded","fields":{"q":1}}`)) {
+		t.Error("a four-key step matched a two-key mark")
+	}
+	long := strings.Repeat("n", 128)
+	many := map[string]int{}
+	for i := 0; i <= 64; i++ {
+		many["f"+strconv.Itoa(i)] = 1
+	}
+	total := map[string]int{}
+	for i := 0; i < 17; i++ {
+		total[string(rune('a'+i))+long[1:]] = 1
+	}
+	for name, f := range map[string]FormMark{
+		"a post naming fields":  {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"fields, no enctype":    {Method: "get", Action: "https://shop.example/s", Fields: map[string]int{"q": 1}},
+		"an enctype, no fields": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded},
+		"another enctype":       {Method: "get", Action: "https://shop.example/s", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
+		"no names":              {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{}},
+		"an empty name":         {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"": 1}},
+		"a zero count":          {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 0}},
+		"a count over 64":       {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 65}},
+		"65 names":              {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: many},
+		"a name of 129 bytes":   {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{long + "n": 1}},
+		"a name with a newline": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q\nnote": 1}},
+		"a name with U+0085":    {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q\u0085": 1}},
+		"a name not UTF-8":      {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q\xff": 1}},
+		"names over 2,048":      {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: total},
+	} {
+		if FormFields(f) {
+			t.Errorf("%s: FormFields took it", name)
+		}
+		if maskForm(&f) != nil {
+			t.Errorf("%s: the read kept the mark", name)
+		}
+	}
+	for name, f := range map[string]FormMark{
+		"two keys":               {Method: "get", Action: "https://shop.example/s"},
+		"one name":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"names at every bound":   {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{long: 64, "検索": 1}},
+		"names in other scripts": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"recherche[catégorie]": 2}},
+	} {
+		if !FormFields(f) {
+			t.Errorf("%s: FormFields refused it", name)
+		}
+		if m := maskForm(&f); m == nil || !m.Same(f) {
+			t.Errorf("%s: the read's mark is %+v", name, m)
+		}
 	}
 }
