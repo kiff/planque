@@ -441,7 +441,12 @@ reads are held, whatever their schema says. A tool the app's generated guide
 doesn't list yet is held by a reviewed entry in `internal/connector/access.go`
 (`reviewedHeld`) until the guide is generated with it: GitHub's six Copilot usage
 reports answer signed download links that neither their schema nor their name
-shows. Words in a description never
+shows. The same entries hold reads that answer a credential under a name and a
+schema that say none of it: Google Analytics' measurement protocol secrets
+(googlesuper's list and Analytics' own app's; `secretValue` lets its holder send
+hits into the property) and Supabase's API keys and PostgREST settings (with
+`reveal`, the secret keys; the project's `jwt_secret`, which signs a token for
+any role). Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
