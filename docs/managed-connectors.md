@@ -449,8 +449,10 @@ hits into the property) and Supabase's API keys and PostgREST settings (with
 any role), Supabase's auth config (the SMTP password, the sign-in providers'
 client secrets and the hooks' secrets), Sentry's client keys (each DSN, its
 secret part included) and repository tokens, Cal.com's Stripe connect URL (an
-OAuth link that connects its holder's Stripe account as the team's) and
-Wrike's attachment URL (opens the file with no sign-in). Words in a description never
+OAuth link that connects its holder's Stripe account as the team's),
+Wrike's attachment URL (opens the file with no sign-in), and Discord Bot's
+webhook reads (each webhook's token lets its holder post as it) and invite
+lists (each code adds whoever uses it to the server). Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
