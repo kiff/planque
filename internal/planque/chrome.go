@@ -1250,7 +1250,8 @@ func (s *Server) chromesConnections(ctx context.Context, tenant string) (map[str
 			c := chromeConnection{Grant: g.ID, Agent: g.Request.Agent, Name: name, Sites: b.Sites}
 			if g.ChromeSitesSig != "" {
 				// The same {sites, sig} the grant's steps carry (startChrome).
-				c.SitesSigned = &chromeSitesSigned{Sites: b.Sites, Sig: g.ChromeSitesSig}
+				signed := sitesSignedOf(&g, false)
+				c.SitesSigned = &signed
 			}
 			on[b.Chrome] = append(on[b.Chrome], c)
 		}
