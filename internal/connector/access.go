@@ -132,6 +132,29 @@ var reviewedHeld = map[string][]string{
 		"SUPABASE_GET_PROJECT_API_KEY",
 		"SUPABASE_GET_PROJECT_API_KEYS",
 		"SUPABASE_GET_PROJECT_POSTGREST_CONFIG",
+		// The auth config answers the SMTP password (smtp_pass), the sign-in
+		// providers' client secrets and the auth hooks' secrets: its holder
+		// sends mail as the project, or signs in as its providers.
+		"SUPABASE_GET_AUTH_CONFIG",
+	},
+	// Cal.com's Stripe connect URL is an OAuth link: whoever completes it
+	// connects their Stripe account as the team's, so payments go to it.
+	"cal": {
+		"CAL_GET_STRIPE_CONNECT_URL",
+	},
+	// Wrike's attachment URL is a public link that opens the file with no
+	// sign-in, for as long as it lasts.
+	"wrike": {
+		"WRIKE_GET_ATTACHMENTS_URL",
+	},
+	// Sentry's client keys answer each DSN, its secret part included, which
+	// lets its holder send events into the project; its repository tokens
+	// let their holder upload to it.
+	"sentry": {
+		"SENTRY_LIST_AN_ORGANIZATION_S_CLIENT_KEYS",
+		"SENTRY_RETRIEVE_PROJECT_KEYS_BY_ORG_AND_PROJECT",
+		"SENTRY_RETRIEVE_PROJECT_KEY_DETAILS",
+		"SENTRY_RETRIEVE_PAGINATED_REPOSITORY_TOKENS",
 	},
 }
 

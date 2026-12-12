@@ -446,7 +446,11 @@ schema that say none of it: Google Analytics' measurement protocol secrets
 (googlesuper's list and Analytics' own app's; `secretValue` lets its holder send
 hits into the property) and Supabase's API keys and PostgREST settings (with
 `reveal`, the secret keys; the project's `jwt_secret`, which signs a token for
-any role). Words in a description never
+any role), Supabase's auth config (the SMTP password, the sign-in providers'
+client secrets and the hooks' secrets), Sentry's client keys (each DSN, its
+secret part included) and repository tokens, Cal.com's Stripe connect URL (an
+OAuth link that connects its holder's Stripe account as the team's) and
+Wrike's attachment URL (opens the file with no sign-in). Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
