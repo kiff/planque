@@ -159,9 +159,9 @@ func TestPayFillsOnceAndTheCanaryFindsNothing(t *testing.T) {
 	job := r.job(t, "/pay")
 	var profileHits []cardfill.Hit
 	var profileDir string
-	r.w.afterFill = func(c *chrome) {
-		profileDir = c.dir
-		profileHits = canaryFiles(t, c.dir, testCard.Number)
+	r.w.afterFill = func(s *session) {
+		profileDir = s.c.dir
+		profileHits = canaryFiles(t, s.c.dir, testCard.Number)
 	}
 	res, err := r.w.Pay(context.Background(), job)
 	if err != nil {
@@ -215,10 +215,10 @@ func TestPayChecksTheDeliveryAddress(t *testing.T) {
 		t.Fatalf("the read's delivery: %+v", fields.Approved.Delivery)
 	}
 	r.shop.Ship = [3]string{"1 avenue Foch", "75116", "Paris"}
-	if res, err := r.w.Pay(context.Background(), text); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" {
+	if res, err := r.w.Pay(context.Background(), text); !errors.Is(err, cardfill.ErrAddressNotShown) || res.Outcome != "not_ordered" || NotOrderedClass(err) != "address" {
 		t.Errorf("text, another address: %+v, %v", res, err)
 	}
-	if res, err := r.w.Pay(context.Background(), fields); err == nil || res.Outcome != "not_ordered" {
+	if res, err := r.w.Pay(context.Background(), fields); err == nil || res.Outcome != "not_ordered" || NotOrderedClass(err) != "checkout_differs" {
 		t.Errorf("fields, another address: %+v, %v", res, err)
 	}
 	// The approval itself names another address than the case's: refused.
@@ -238,7 +238,7 @@ func TestPayRefusesAChangedCheckout(t *testing.T) {
 	job := r.job(t, "/pay")
 	r.shop.Total = "25.00"
 	res, err := r.w.Pay(context.Background(), job)
-	if err == nil || res.Outcome != "not_ordered" || r.armed != 0 || r.shop.PayCalls != 0 {
+	if err == nil || res.Outcome != "not_ordered" || NotOrderedClass(err) != "checkout_differs" || r.armed != 0 || r.shop.PayCalls != 0 {
 		t.Errorf("a changed checkout: %+v, %v; armed %d, orders %d", res, err, r.armed, r.shop.PayCalls)
 	}
 }
@@ -247,8 +247,75 @@ func TestPayRefusesAChangedCheckout(t *testing.T) {
 func TestPayNeedsOneControlThatPays(t *testing.T) {
 	r := newPayRig(t)
 	res, err := r.w.Pay(context.Background(), r.job(t, "/pay?two=1"))
-	if err == nil || !strings.Contains(err.Error(), "more than one") || res.Outcome != "not_ordered" || r.shop.PayCalls != 0 {
+	if err == nil || !strings.Contains(err.Error(), "more than one") || res.Outcome != "not_ordered" || NotOrderedClass(err) != "pay_control" || r.shop.PayCalls != 0 {
 		t.Errorf("two controls: %+v, %v", res, err)
+	}
+}
+
+// 4b. The page read again after the fill: a page changed between the fill
+// and the click ends the payment at the check that sees it, before the
+// arm, with nothing clicked. Each change is made in the page itself, once
+// the card is in: another total, another address shown, a page that went
+// elsewhere, another control that pays.
+func TestPayReadsThePageAgainAfterTheFill(t *testing.T) {
+	for _, c := range []struct {
+		name, path, js, step string
+	}{
+		{"another total", "/pay", `[...document.querySelectorAll("table.order tr")].pop().cells[1].textContent = "9.99 EUR"`, "checkout_changed"},
+		{"another address shown", "/pay?text=1", `document.querySelector("p.ship").textContent = "Deliver to: Acme SAS, 1 avenue Foch, 75116 Paris, France"`, "address_after_fill"},
+		{"a page that went elsewhere", "/pay", `document.open(); document.write("<title>Next steps</title><p>We'll email you shortly.</p>"); document.close()`, "checkout_changed"},
+		{"another control that pays", "/pay", `document.querySelector("form").insertAdjacentHTML("beforeend", "<button formaction=/pay/place>Pay now</button>")`, "pay_control_changed"},
+		{"the control that pays replaced by a new one", "/pay", `(b => b.replaceWith(Object.assign(document.createElement("button"), {formAction: b.formAction, textContent: b.textContent})))([...document.querySelectorAll("button")].pop())`, "pay_control_changed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPayRig(t)
+			job := r.job(t, c.path)
+			ran := false
+			r.w.afterFill = func(s *session) {
+				ran = true
+				if err := s.c.call(context.Background(), s.sid, "Runtime.evaluate", map[string]any{"expression": c.js}, nil); err != nil {
+					t.Errorf("change the page: %v", err)
+				}
+			}
+			res, err := r.w.Pay(context.Background(), job)
+			if !ran {
+				t.Fatal("the fill never ran")
+			}
+			if res.Outcome != "not_ordered" || NotOrderedClass(err) != c.step || r.armed != 0 || r.shop.PayCalls != 0 {
+				t.Errorf("%+v, %v (ended at %q, want %q); armed %d, orders %d", res, err, NotOrderedClass(err), c.step, r.armed, r.shop.PayCalls)
+			}
+		})
+	}
+}
+
+// 4c. The payment's network guard lists the shop's exact host: a subdomain
+// of it, which the test map would reach, is refused while the card is in
+// the fields.
+func TestPayReachesTheShopsExactHostOnly(t *testing.T) {
+	r := newPayRig(t)
+	r.w.Map["www.shop.example:443"] = r.shop.Listener.Addr().String()
+	job := r.job(t, "/pay")
+	var sub, same string
+	r.w.afterFill = func(s *session) {
+		reach := func(u string) string {
+			var ev struct {
+				Result struct {
+					Value string `json:"value"`
+				} `json:"result"`
+			}
+			js := `fetch("` + u + `", {mode: "no-cors"}).then(() => "reached", () => "refused")`
+			if err := s.c.call(context.Background(), s.sid, "Runtime.evaluate", map[string]any{"expression": js, "awaitPromise": true, "returnByValue": true}, &ev); err != nil {
+				t.Errorf("fetch %s: %v", u, err)
+			}
+			return ev.Result.Value
+		}
+		sub, same = reach("https://www.shop.example/pay/next"), reach("https://shop.example/pay/next")
+	}
+	if res, err := r.w.Pay(context.Background(), job); err != nil || res.Outcome != "ordered" {
+		t.Fatalf("pay: %+v, %v", res, err)
+	}
+	if same != "reached" || sub != "refused" {
+		t.Errorf("during the payment, the shop %q and its subdomain %q: want reached and refused", same, sub)
 	}
 }
 
@@ -314,7 +381,7 @@ func TestPayRefusesBeforeABrowserStarts(t *testing.T) {
 func TestPayKilledLeavesNoFile(t *testing.T) {
 	r := newPayRig(t)
 	job := r.job(t, "/pay")
-	r.w.afterFill = func(c *chrome) { _ = c.cmd.Process.Kill() }
+	r.w.afterFill = func(s *session) { _ = s.c.cmd.Process.Kill() }
 	res, err := r.w.Pay(context.Background(), job)
 	if err == nil || res.Outcome != "not_ordered" || r.armed != 0 || r.shop.PayCalls != 0 {
 		t.Errorf("killed: %+v, %v; armed %d, orders %d", res, err, r.armed, r.shop.PayCalls)
@@ -541,6 +608,26 @@ func TestPayOrderedOnlyWhenThePageConfirmsIt(t *testing.T) {
 		if res.Outcome != want || (want == "ordered") != (err == nil) {
 			t.Errorf("%s: %+v, %v; want %s", path, res, err, want)
 		}
+	}
+}
+
+// A page after the click that thanks for the order and names a failure
+// ("Thank you for your order. Your payment was declined.") is never ordered:
+// the failure wins, whatever thanks or reference the page also shows, and
+// the outcome is unknown, for reconciliation to settle. The thanks and the
+// reference alone would read as ordered, so this holds the failure's place
+// in the rule.
+func TestPayAFailureWinsOverThanks(t *testing.T) {
+	r := newPayRig(t)
+	res, err := r.w.Pay(context.Background(), r.job(t, "/pay?end=thankedfail"))
+	if res.Outcome != "unknown" || res.OrderRef != "" || err == nil {
+		t.Fatalf("thanks and a declined payment: %+v, %v; want unknown", res, err)
+	}
+	if r.shop.PayCalls != 1 {
+		t.Errorf("the shop took %d payments, want the one click", r.shop.PayCalls)
+	}
+	if log := r.logs.String(); !strings.Contains(log, "path=/pay/thankedfail") || !strings.Contains(log, "failure_named=true") || !strings.Contains(log, "order_confirmed=true") {
+		t.Errorf("the unknown's cause isn't logged as a failure beside a confirmation: %s", log)
 	}
 }
 
