@@ -136,8 +136,14 @@ var errPageDropped = errors.New("the step ran; the page after it was too large t
 // phone made it: the extension checks it with the phone key it pinned when
 // it was paired.
 type chromeSitesSigned struct {
-	Sites []string `json:"sites"`
-	Sig   string   `json:"sig"`
+	// V and Scope: 2 and "full" for a full-scope grant, whose Sites are its
+	// named sites with their kinds of write ([]namedSite) and whose Sig is
+	// the phone's tafs-chrome/sites/v2 over {chrome_id, grant, scope,
+	// sites}; absent for v1, whose Sites are the grant's list ([]string).
+	V     int    `json:"v,omitempty"`
+	Scope string `json:"scope,omitempty"`
+	Sites any    `json:"sites"`
+	Sig   string `json:"sig"`
 	// Carried: no signature of its own; the extension's pairing carried these
 	// sites for the grant ("Your Chrome" 1) and it checks them against those.
 	Carried bool `json:"carried,omitempty"`
@@ -240,7 +246,9 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	} else if err != nil {
 		return nil, CodeRecordUnavailable, "planque could not read the Chrome's pairing"
 	}
-	carried := g.ChromeSitesSig == "" && g.ChromeSitesCarried != "" && g.ChromeSitesCarried == b.Chrome
+	// A full-scope grant is carried by no pairing: only the phone's v2
+	// signature over its scope and named sites proves it.
+	carried := !fullScoped(g) && g.ChromeSitesSig == "" && g.ChromeSitesCarried != "" && g.ChromeSitesCarried == b.Chrome
 	if g.ChromeSitesSig == "" && !carried {
 		return nil, CodeSitesUnsigned, "the owner's phone hasn't signed this connection's sites, so the Chrome would run nothing"
 	}
@@ -248,7 +256,7 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	// paired reads pages as a tree without pairing again.
 	version, _ := c.runs()
 	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedShots(g),
-		signed: chromeSitesSigned{Sites: b.Sites, Sig: g.ChromeSitesSig, Carried: carried}, deadline: time.Now().Add(chromeCallBudget)}, "", ""
+		signed: sitesSignedOf(g, carried), deadline: time.Now().Add(chromeCallBudget)}, "", ""
 }
 
 func (c *chromeSession) ID() string { return c.run }

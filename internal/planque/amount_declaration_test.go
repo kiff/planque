@@ -12,7 +12,7 @@ import (
 // so it declares no amount, unit or scale (KIFF refuses a unit or scale with
 // no argument for it to describe).
 func TestACheckoutBlockPayDeclaresNoAmountUnitOrScale(t *testing.T) {
-	b, tools, raw, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "EUR"}, nil, false, false, true)
+	b, tools, raw, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "EUR"}, nil, false, false, true, false)
 	if msg != "" {
 		t.Fatal(msg)
 	}

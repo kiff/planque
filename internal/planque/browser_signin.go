@@ -238,7 +238,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		start = "https://" + sites[0] + "/"
 	}
 	if start != "" {
-		if code, why := browser.Allowed(start, sites); code != "" {
+		if code, why := grantAllowed(g, start); code != "" {
 			signInRefused(w, http.StatusBadRequest, code, "url: "+why, urlRefusedWords(l, code))
 			return
 		}
@@ -409,10 +409,11 @@ func (s *Server) browserViewFrame(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, why)
 		return
 	}
-	// The owner's own view on a page that takes a payment: the grant's
-	// sealed sign-ins go now, and Done will keep nothing (owner_pays.go).
+	// The owner's own view on a page a payment can be made from (browser.CanPay,
+	// by structure): the grant's sealed sign-ins go now, and Done will keep
+	// nothing (owner_pays.go).
 	if rec.Hand == "" && !rec.Paid {
-		if page, ok := livePage(r.Context(), sess); ok && browser.Payment(page) {
+		if page, ok := livePage(r.Context(), sess); ok && browser.CanPay(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
 				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), viewLines(r, g), g))
 				return
@@ -482,7 +483,7 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusConflict, viewLines(r, g).WhyPageUnread)
 			return
 		}
-		if rec.Hand == "" && browser.Payment(page) {
+		if rec.Hand == "" && browser.CanPay(page) {
 			if s.ownerViewPays(r.Context(), g, rec, browser.Site(page.URL)) {
 				writeErr(w, http.StatusNotFound, s.whyViewEnded(r.Context(), viewLines(r, g), g))
 				return
@@ -496,11 +497,7 @@ func (s *Server) browserViewInput(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Kind == "go" {
-		sites := []string(nil)
-		if g.Request.Browser != nil {
-			sites = g.Request.Browser.Sites
-		}
-		if code, why := browser.Allowed(in.URL, sites); code != "" {
+		if code, why := grantAllowed(g, in.URL); code != "" {
 			writeErr(w, http.StatusBadRequest, why)
 			return
 		}
@@ -546,7 +543,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	if rec.Hand == "" {
 		if page, ok := livePage(r.Context(), sess); ok {
 			site = browser.Site(page.URL)
-			paid = paid || browser.Payment(page)
+			paid = paid || browser.CanPay(page)
 		} else {
 			// A page it can't read may be anything: the view keeps nothing.
 			unchecked = true

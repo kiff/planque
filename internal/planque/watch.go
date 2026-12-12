@@ -90,7 +90,7 @@ func (s *Server) noteWatch(ctx context.Context, g *Grant, run string, sess brows
 	}
 	item := watchItem{Run: run, Session: sess.ID(), Step: step, At: s.now()}
 	switch {
-	case browser.Payment(page):
+	case browser.CanPay(page):
 		// The worker refuses a payment page too; planque doesn't even ask.
 		item.Held = "look_payment"
 	case !s.Pictures.Yes(ctx, g.Tenant):

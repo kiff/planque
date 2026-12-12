@@ -11,6 +11,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // signedInView is the owner's own view, signed in at the shop and that
@@ -531,4 +532,124 @@ func dropTime(groups []string, a slog.Attr) slog.Attr {
 		return slog.Attr{}
 	}
 	return a
+}
+
+// 12. A card typed in pieces is the same card (row 17): on a page that
+// shows no payment by any word, four digits at a time into one field, or
+// box by box across a form's four fields, the piece that completes a card
+// number is refused and never reaches the page. Digits, groups and Luhn
+// decide; a number that isn't a card still goes.
+func TestACardTypedInPiecesIsNeverSent(t *testing.T) {
+	const gift = "https://shop.example/gift"
+	mark := &browser.FormMark{Method: "get", Action: gift}
+	other := &browser.FormMark{Method: "get", Action: gift + "/other"}
+	for _, c := range []struct {
+		name   string
+		fields []browser.Field
+		into   []string
+		pieces []string
+		refuse int // the piece refused, -1 for none
+	}{
+		{"one field", []browser.Field{{Ref: "note", Label: "Note", Kind: "text"}},
+			[]string{"note", "note", "note", "note"}, []string{"4242", "4242", "4242", "4242"}, 3},
+		{"four boxes in one form", []browser.Field{
+			{Ref: "b1", Label: "Ref", Kind: "text", Form: mark}, {Ref: "b2", Label: "", Kind: "text", Form: mark},
+			{Ref: "b3", Label: "", Kind: "text", Form: mark}, {Ref: "b4", Label: "", Kind: "text", Form: mark}},
+			[]string{"b1", "b2", "b3", "b4"}, []string{"4242", "4242", "4242", "4242"}, 3},
+		{"boxes in two forms never join", []browser.Field{
+			{Ref: "b1", Label: "", Kind: "text", Form: mark}, {Ref: "b2", Label: "", Kind: "text", Form: mark},
+			{Ref: "b3", Label: "", Kind: "text", Form: other}, {Ref: "b4", Label: "", Kind: "text", Form: other}},
+			[]string{"b1", "b2", "b3", "b4"}, []string{"4242", "4242", "4242", "4242"}, -1},
+		{"a number that isn't a card", []browser.Field{{Ref: "note", Label: "Note", Kind: "text"}},
+			[]string{"note", "note", "note", "note"}, []string{"4242", "4242", "4242", "4243"}, -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			e.b.Pages = map[string]browser.Page{gift: {URL: gift, Title: "Gift", Fields: c.fields}}
+			if browser.Payment(e.b.Pages[gift]) {
+				t.Fatal("the page must show no payment by its words")
+			}
+			st, out := e.startView(g.ID, map[string]any{"url": gift})
+			if st != 200 {
+				t.Fatalf("start: %d %v", st, out)
+			}
+			viewURL := out["view"].(string)
+			before := len(e.b.Inputs)
+			for i, piece := range c.pieces {
+				e.b.TypeInto = c.into[i]
+				st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "type", "text": piece})
+				if i == c.refuse {
+					if st != 409 || !strings.Contains(string(raw), "card number") {
+						t.Fatalf("piece %d: %d %s", i, st, raw)
+					}
+				} else if st != 200 {
+					t.Fatalf("piece %d: %d %s", i, st, raw)
+				}
+			}
+			sent := len(e.b.Inputs) - before
+			if want := len(c.pieces); c.refuse >= 0 && sent != want-1 || c.refuse < 0 && sent != want {
+				t.Fatalf("pieces sent: %d of %d", sent, want)
+			}
+		})
+	}
+}
+
+// 13. The payment page is told by structure, not words (row 17): a shop
+// that shows a saved card, in Japanese or in English, with no word a
+// payment list reads, is a page a payment can be made from. The owner's
+// view there forgets the grant's sealed sign-ins, and Done keeps nothing.
+func TestASavedCardMarksTheViewWhateverItsWords(t *testing.T) {
+	for _, c := range []struct{ name, text, button string }{
+		{"Japanese", "ご注文内容 ¥1,200 お支払い方法 •••• 4242", "注文を確定する"},
+		{"English", "Your basket: one blue pen. Card on file •••• 4242", "Continue"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			saved := browser.Page{URL: fakes.ShopCart, Title: "Shop", Text: c.text, Controls: []browser.Control{{Ref: "c1", Label: c.button}}}
+			if browser.Payment(saved) {
+				t.Fatal("the plant needs a page no payment word reads")
+			}
+			e.b.Pages = map[string]browser.Page{fakes.ShopCart: saved}
+			viewURL := e.signedInView(g)
+			if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "scroll", "delta_y": 100}); st != 200 {
+				t.Fatalf("scroll: %d %s", st, raw)
+			}
+			if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
+				t.Fatal("a page showing a saved card kept the sealed sign-in")
+			}
+			if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || !strings.Contains(string(raw), "forgot") {
+				t.Fatalf("done: %d %s", st, raw)
+			}
+			if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
+				t.Fatal("Done sealed a session showing a saved card")
+			}
+		})
+	}
+}
+
+// Typing in the owner's view is held on a page that can pay by its
+// structure, not only by its words: a page with no payment word whose list
+// shows a saved card takes no security code or expiry, which no Luhn check
+// catches. A page that shows neither still takes them.
+func TestACodeTypedOnAPageShowingASavedCardIsNeverSent(t *testing.T) {
+	l := words.For("en")
+	saved := browser.Page{URL: "https://shop.example/kakunin", Text: "ご注文の確認",
+		Fields: []browser.Field{
+			{Ref: "f1", Kind: "select", Label: "お支払い", Options: []string{"•••• 4242", "新しいカード"}},
+			{Ref: "f2", Kind: "text", Label: "セキュリティコード"},
+		}}
+	if browser.Payment(saved) || !browser.CanPay(saved) {
+		t.Fatal("the plant needs a page no payment word reads, that can pay by its structure")
+	}
+	for _, text := range []string{"737", "12/29"} {
+		if why := typedRefusal(l, saved, true, text); why != l.WhyPaymentTyped {
+			t.Errorf("%q on a saved card's page: %q", text, why)
+		}
+	}
+	plain := browser.Page{URL: "https://shop.example/notes", Text: "Notes", Fields: []browser.Field{{Ref: "f1", Kind: "text", Label: "Note"}}}
+	if why := typedRefusal(l, plain, true, "737"); why != "" {
+		t.Errorf("a page with no way to pay: %q", why)
+	}
 }

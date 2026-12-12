@@ -229,8 +229,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		return OpNotSent, chromeFailed(err, 0)
 	}
 	page, more, next = cp.Page, cp.More, cp.NextOffset
-	sites := g.Request.Browser.Sites
-	if code, why := browser.Allowed(page.URL, sites); code != "" {
+	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	grew := false
@@ -357,6 +356,9 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 // own: the taf knows the one it sent, and an app shows a step's words with
 // addresses taken out.
 func chromeURLRead(g *Grant, u string, latest *chromeRead) (string, string) {
+	if fullScoped(g) {
+		return chromeURLReadFull(g, u, latest)
+	}
 	if start, err := url.Parse(u); err == nil && start.Scheme == "https" && start.User == nil && start.Port() == "" &&
 		(start.Path == "" || start.Path == "/") && start.RawQuery == "" && !start.ForceQuery && start.Fragment == "" && start.Opaque == "" {
 		// A host is compared in lower case, as a browser reads it.
@@ -549,7 +551,11 @@ func readParts(page browser.Page) []chromePart {
 	return parts
 }
 
-// pagePays says the page takes a payment as read.
+// pagePays says the page takes a payment as read. It marks the page for the
+// approval's snapshot, and both sides of that comparison read it here, so it
+// keeps the word layer it always had: a structural read would refuse a
+// rebind without holding anything more. What a step may do on such a page
+// is held by structure elsewhere (browser.HoldsMoney, browser.CanPay).
 func pagePays(page browser.Page) bool { return page.Checkout != nil || browser.Payment(page) }
 
 // earlierReads are prev's earlier reads with prev itself in front when it

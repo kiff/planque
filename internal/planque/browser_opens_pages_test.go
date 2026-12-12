@@ -18,7 +18,7 @@ import (
 // "opens pages", never "changes nothing".
 func TestABrowsersOpenReadAndCheckoutOpenPagesAsKIFFsVectorSays(t *testing.T) {
 	b := &BrowserRequest{Sites: []string{"mediamarkt.de", "otto.de"}, Currency: "EUR"}
-	_, tools, raw, msg := browserAsk(b, []ToolRequest{{Tool: browseOpen}, {Tool: browseRead}, {Tool: browseCheckout}}, false, false, false)
+	_, tools, raw, msg := browserAsk(b, []ToolRequest{{Tool: browseOpen}, {Tool: browseRead}, {Tool: browseCheckout}}, false, false, false, false)
 	if raw == nil {
 		t.Fatalf("the ask was refused: %s", msg)
 	}
@@ -60,7 +60,7 @@ func TestABrowserToolsFlagAndTitleArePlanques(t *testing.T) {
 		{Tool: browseRead, Title: "Read a page and take a screenshot", ReadOnly: true},
 		{Tool: browseCheckout, ReadOnly: true},
 	}
-	got, tools, raw, msg := browserAsk(b, asked, false, false, false)
+	got, tools, raw, msg := browserAsk(b, asked, false, false, false, false)
 	if raw == nil {
 		t.Fatalf("an ask that marks them read-only was refused: %s", msg)
 	}
@@ -95,7 +95,7 @@ func TestABrowserToolsFlagAndTitleArePlanques(t *testing.T) {
 func TestABrowserPaysAmountIsItsCheckoutBlock(t *testing.T) {
 	for currency, scale := range map[string]int{"EUR": 2, "JPY": 0, "KWD": 3} {
 		b := &BrowserRequest{Sites: []string{"shop.example"}, Currency: currency}
-		_, tools, raw, msg := browserAsk(b, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true)
+		_, tools, raw, msg := browserAsk(b, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true, false)
 		if raw == nil {
 			t.Fatalf("%s: the ask was refused: %s", currency, msg)
 		}
@@ -120,7 +120,7 @@ func TestABrowserPaysAmountIsItsCheckoutBlock(t *testing.T) {
 		}
 	}
 	// A currency ISO lists no minor unit for: no pay.
-	if _, _, raw, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "XAU"}, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true); raw != nil || !strings.Contains(msg, "ISO 4217") {
+	if _, _, raw, msg := browserAsk(&BrowserRequest{Sites: []string{"shop.example"}, Currency: "XAU"}, []ToolRequest{{Tool: browseCheckout}, {Tool: browsePay}}, false, false, true, false); raw != nil || !strings.Contains(msg, "ISO 4217") {
 		t.Errorf("XAU: %s", msg)
 	}
 }
