@@ -427,8 +427,11 @@ an API key, a client secret or a private key), or, in one object, a link
 scope. A link with nothing beside it (`html_url`) and a page token are no
 access. Items, alternatives and references are walked, each definition
 once, up to 500 nodes; a schema too big to walk whole is held. A
-property defined by reference is read as its definition too, for its format
-and marks. An expiry is
+property is read as every schema it can be, for its format, type and marks:
+itself, the definitions its references name, and its `anyOf`, `oneOf` and
+`allOf` alternatives, so an optional value (`anyOf` with `null`) is read as
+what it is when present. A reference's own keys are read beside where it
+points, and a reference the schema doesn't hold is held. An expiry is
 read by its name's end, so `download_expires_at` is one. A reviewed
 guide row that marks the tool a write decides too (`guides.Writes`): that's
 how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable

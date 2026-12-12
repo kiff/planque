@@ -12,7 +12,7 @@ import (
 
 // responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
 // the same file under the same hash, so the two read one contract.
-const responsesSHA256 = "8ee63643eece14083007fae73c444963cce6e522c92eca2543d03926da314e17"
+const responsesSHA256 = "bb7db36eb98011897ca1cf9511bd46e67e08d843721d663dd8561a26f2964354"
 
 type accessCase struct {
 	Case     string          `json:"case"`
@@ -187,5 +187,17 @@ func TestAPropertyPastTheFacetBoundIsHeld(t *testing.T) {
 	}})
 	if AccessByResponse(b) {
 		t.Error("a property with four plain alternatives reads as access")
+	}
+}
+
+// A non-empty output that isn't JSON is held; no output, or null, is none.
+func TestAnOutputThatIsntJSONIsHeld(t *testing.T) {
+	for out, want := range map[string]bool{"not json": true, "{": true, "": false, " \n\t": false, "null": false, "  null \n": false, "{}": false} {
+		if got := AccessByResponse(json.RawMessage(out)); got != want {
+			t.Errorf("%q: access %v, want %v", out, got, want)
+		}
+	}
+	if !AccessByResponse(UnreadOutput) {
+		t.Error("UnreadOutput reads as no access")
 	}
 }

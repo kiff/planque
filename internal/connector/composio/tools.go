@@ -37,8 +37,15 @@ func (w wireTool) tool() (connector.Tool, error) {
 		return connector.Tool{}, err
 	}
 	t := connector.Tool{Slug: w.Slug, Toolkit: w.Toolkit.Slug, Version: w.Version, Name: w.Name, Description: w.Description, InputSchema: schema, Scopes: w.Scopes}
-	if len(w.Output) > 0 && len(w.Output) <= 256<<10 && json.Valid(w.Output) {
-		t.Output = relayed(w.Output)
+	// A response schema sent but too big to keep, or not JSON, is kept as
+	// unread, never dropped: dropped, it would read as no schema at all, and
+	// a read whose answer hands out access would go as a read.
+	if len(w.Output) > 0 {
+		if len(w.Output) <= 256<<10 && json.Valid(w.Output) {
+			t.Output = relayed(w.Output)
+		} else {
+			t.Output = connector.UnreadOutput
+		}
 	}
 	// Read-only only when the provider tags it so and nothing about it says
 	// it can change things (connector.MayChange): unknown means a write.
