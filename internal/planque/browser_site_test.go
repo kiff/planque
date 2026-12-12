@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/store"
 )
 
 // siteSession is a warm-browser session for tenant on sites, started with
@@ -162,5 +163,60 @@ func TestASlotNeverMovesEarlier(t *testing.T) {
 	s.keepSlot(ctx, "shop.example", at-10_000)
 	if got := paceRecord(t, s).Pace["shop.example"]; got != at {
 		t.Fatalf("a slot moved from %d to %d", at, got)
+	}
+}
+
+// slotsDown is a store whose slot writes fail.
+type slotsDown struct{ *store.Memory }
+
+func (d slotsDown) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.PK, pkPacePrefix) {
+		return errors.New("the store is down")
+	}
+	return d.Memory.Put(ctx, it, c)
+}
+
+// A close whose pace can't all be kept frees its sites as lost: the next
+// session on them waits the longest spacing, as after a session that never
+// handed back.
+func TestAPaceNotKeptIsAPaceLost(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	last := time.Now().Add(-time.Second).UnixMilli()
+	w := &pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last}, sent: browser.Pace{"shop.example": last - 100}}
+	s := warmServer(w, &now)
+	s.KV = slotsDown{&store.Memory{}}
+	l := siteSession(t, s, "t_a", []string{"shop.example"}, nil, now.Add(time.Minute))
+	sess, err := s.startHosted(ctx, w, l, browser.Start{Grant: "g_a", Sites: []string{"shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.closeHosted(ctx, sess, l, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.dropBrowserLease(ctx, l)
+	if _, left, err := s.takeBrowserLease(ctx, "t_b", []string{"shop.example"}, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) || left < browserPaceSpare-2*time.Second {
+		t.Fatalf("the next session after a pace that wasn't kept: %v, %s", err, left)
+	}
+	now = now.Add(browserPaceSpare + time.Second)
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", []string{"shop.example"}, now.Add(time.Minute)); err != nil {
+		t.Fatalf("past the longest spacing: %v", err)
+	}
+}
+
+// With the warm browser on, a session that lists no site is refused, never
+// run with no site held: every hosted session lists its sites.
+func TestAWarmSessionWithNoSitesIsRefused(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	s := warmServer(&pacedWorker{contract: browser.PaceContract}, &now)
+	for _, sites := range [][]string{nil, {}, {" "}} {
+		if l, _, err := s.takeBrowserLease(ctx, "t_a", sites, now.Add(time.Minute)); err == nil || errors.Is(err, errBrowserBusy) {
+			t.Fatalf("%q: %+v, %v", sites, l, err)
+		}
+	}
+	// The account's own lease was let go with the refusal.
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", []string{"shop.example"}, now.Add(time.Minute)); err != nil {
+		t.Fatalf("after the refusal: %v", err)
 	}
 }

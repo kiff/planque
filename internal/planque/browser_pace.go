@@ -191,6 +191,11 @@ func pkPace(key string) string    { return pkPacePrefix + leaseDomain(key) }
 // answers errBrowserBusy with how long until that one may be free.
 func (s *Server) takeSiteLeases(ctx context.Context, sites []string, until time.Time) (*siteLeases, time.Duration, error) {
 	domains := leaseDomains(sites)
+	if len(domains) == 0 {
+		// Every hosted session lists its sites (grantSitesRefusal): one with
+		// none would run with no site held and no spacing kept.
+		return nil, 0, errors.New("a hosted session lists at least one site")
+	}
 	if len(domains) > siteLeasesMost {
 		return nil, 0, fmt.Errorf("a session leases at most %d sites, not %d", siteLeasesMost, len(domains))
 	}
@@ -310,22 +315,28 @@ func (s *Server) putSlot(ctx context.Context, key string, slot paceSlot, it stor
 	return s.KV.Put(ctx, store.Item{PK: pkPace(key), SK: key, Doc: doc, Ver: it.Ver + 1, TTL: ttl}, cond)
 }
 
-// keepSlot moves key's slot's last page to at least ms: never earlier.
-func (s *Server) keepSlot(ctx context.Context, key string, ms int64) {
+// keepSlot moves key's slot's last page to at least ms, never earlier, and
+// answers whether the slot holds it: false when the store failed, or
+// another writer kept winning.
+func (s *Server) keepSlot(ctx context.Context, key string, ms int64) bool {
 	for range 3 {
 		it, found, err := s.KV.Get(ctx, pkPace(key), key)
 		if err != nil {
-			return
+			return false
 		}
 		var slot paceSlot
 		if found && json.Unmarshal(it.Doc, &slot) == nil && slot.Last >= ms {
-			return
+			return true
 		}
 		slot.Last = ms
-		if err := s.putSlot(ctx, key, slot, it, found); !errors.Is(err, store.ErrCondition) {
-			return
+		switch err := s.putSlot(ctx, key, slot, it, found); {
+		case err == nil:
+			return true
+		case !errors.Is(err, store.ErrCondition):
+			return false
 		}
 	}
+	return false
 }
 
 // livePace is p without the hosts whose last page is past any spacing,
@@ -402,12 +413,18 @@ func (s *Server) keepPace(ctx context.Context, sl *siteLeases, pace browser.Pace
 	if len(lost) > 0 {
 		s.log().WarnContext(ctx, "the browser's pace left out or moved back hosts planque sent it to: each waits the longest spacing", slog.Any("hosts", lost))
 	}
+	kept := true
 	for host, ms := range livePace(next, now) {
-		if ms > sl.Pace[host] {
-			s.keepSlot(ctx, host, ms)
+		if ms > sl.Pace[host] && !s.keepSlot(ctx, host, ms) {
+			kept = false
 		}
 	}
-	s.freeSiteLeases(ctx, sl, false)
+	if !kept {
+		s.log().WarnContext(ctx, "a closed session's pace couldn't all be kept: its sites wait the longest spacing")
+	}
+	// A pace not kept is a pace lost: the sites wait, as for a session that
+	// never handed back.
+	s.freeSiteLeases(ctx, sl, !kept)
 	sl.Kept = true
 }
 
