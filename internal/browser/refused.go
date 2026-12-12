@@ -37,6 +37,12 @@ var (
 		{"www.gstatic.com", "/recaptcha/", RefusedCaptcha},
 		{"", "/cdn-cgi/challenge-platform/", RefusedBotCheck},
 	}
+	// passivePaths are under a challenge path but challenge nothing: Cloudflare
+	// loads its passive detection script there on the ordinary pages it fronts,
+	// with nothing shown, so a load on one is the shop's own page.
+	passivePaths = []struct{ host, path string }{
+		{"", "/cdn-cgi/challenge-platform/scripts/jsd/"},
+	}
 )
 
 // ChallengeHosts are every host that serves only a captcha or a bot check,
@@ -89,11 +95,16 @@ func load(raw string) (host, path string, ok bool) {
 
 // ChallengePath is why a request to raw is a challenge by its path on a host
 // that serves other things too (Google's reCAPTCHA, a site's own Cloudflare
-// challenge), or "".
+// challenge), or "": never on a passive path (passivePaths).
 func ChallengePath(raw string) string {
 	host, path, ok := load(raw)
 	if !ok {
 		return ""
+	}
+	for _, p := range passivePaths {
+		if (p.host == "" || host == p.host) && strings.HasPrefix(path, p.path) {
+			return ""
+		}
 	}
 	for _, c := range challengePaths {
 		if (c.host == "" || host == c.host) && strings.HasPrefix(path, c.path) {
