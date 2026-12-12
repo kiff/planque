@@ -618,9 +618,13 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BaseURL:              base,
 		AppReturn:            appReturn,
 		SignInReader:         signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
-		KV:                   kv,
-		Sealer:               sealer,
-		KIFF:                 &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
+		// tafs cloud's key for the kept product reads: only from the
+		// bundle's part tafs_products, read again each minute, so a new key
+		// is taken without a restart. No bundle, no part: the route answers 503.
+		ProductsKeys: productsKeys(bundle),
+		KV:           kv,
+		Sealer:       sealer,
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},
@@ -718,6 +722,15 @@ func refundTenants(v string) map[string]bool {
 
 // signInReader is the sign-in reader key's SHA-256 from its hex, or none when
 // it isn't 64 lowercase hex characters.
+// productsKeys reads the bundle's part tafs_products, or nothing without a
+// bundle.
+func productsKeys(bundle *secretstore.Bundle) func(context.Context) (string, error) {
+	if bundle == nil {
+		return nil
+	}
+	return bundle.Or("tafs_products", nil)
+}
+
 func signInReader(h string) []byte {
 	b, err := hex.DecodeString(h)
 	if err != nil || len(b) != 32 || strings.ToLower(h) != h {

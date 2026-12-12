@@ -385,6 +385,10 @@ type Server struct {
 	// sign-in): for the nightly connect matrix, and nothing else. Unset,
 	// the route isn't there.
 	SignInReader []byte
+	// ProductsKeys reads tafs cloud's key part for the kept product reads
+	// (product_read.go): one key, or a JSON list of the one in use and the
+	// next. Unset, or holding none, the route answers 503.
+	ProductsKeys func(context.Context) (string, error)
 	// RefreshWait bounds how long a call waits for another one's refresh.
 	RefreshWait time.Duration
 
@@ -493,6 +497,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /v1/extension/", extensionPreflight)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/halts/confirm", s.confirmHalt)
 	mux.HandleFunc("GET /v1/catalog/{entry}/sign-in", s.signInState)
+	mux.HandleFunc("GET /v1/accounts/{tenant}/products/{read_id}", s.readProduct)
 	// The catalog kept as data, for its operators (catalog_store.go).
 	mux.HandleFunc("GET /v1/marks", s.listMarks)
 	mux.HandleFunc("POST /v1/marks/managed", s.setManagedMark)
