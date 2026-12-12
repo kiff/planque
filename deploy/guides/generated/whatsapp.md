@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-127 tools: 50 read, 77 write (a tool not marked read-only counts as a write).
+127 tools: 49 read, 78 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -80,7 +80,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `WHATSAPP_GET_REACH_ESTIMATE` | Get reach estimate | read | `date_interval`, `targeting_spec`, `waba_id` |  | `whatsapp_business_management` |
 | `WHATSAPP_GET_SCHEDULES` | Get WhatsApp Schedules | read | *after, before, fields, filtering, limit, sort, waba_id* |  | `whatsapp_business_management` |
 | `WHATSAPP_GET_SETTINGS` | Get WhatsApp Cloud API Settings | read | `phone_number_id`; *include_sip_credentials* |  | `whatsapp_business_management`, `whatsapp_business_messaging` |
-| `WHATSAPP_GET_SOLUTION_ACCESS_TOKEN` | Get solution access token | read | `business_id`, `solution_id` |  | `whatsapp_business_management`, `whatsapp_business_messaging` |
+| `WHATSAPP_GET_SOLUTION_ACCESS_TOKEN` | Get solution access token | write | `business_id`, `solution_id` |  | `whatsapp_business_management`, `whatsapp_business_messaging` |
 | `WHATSAPP_GET_SUBSCRIBED_APPS` | Get Subscribed Apps | read | *fields, waba_id* |  | `whatsapp_business_management`, `whatsapp_business_messaging` |
 | `WHATSAPP_GET_TEMPLATE_LIBRARY` | Get message template library | read | *after, category, country, language, limit, name_or_content, status* |  | `whatsapp_business_messaging`, `whatsapp_business_management` |
 | `WHATSAPP_GET_TEMPLATE_STATUS` | Get template status | read | `template_id`; *fields* |  | `whatsapp_business_management` |

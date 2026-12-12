@@ -10,7 +10,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 
 ## Tools
 
-170 tools: 78 read, 92 write (a tool not marked read-only counts as a write).
+170 tools: 77 read, 93 write (a tool not marked read-only counts as a write).
 
 | Tool | What it does | Read or write | Inputs (required; *optional*) | Returns | Access, any one of |
 |---|---|---|---|---|---|
@@ -74,7 +74,7 @@ Checked: 2026-11-13 · Generated from planque's catalog: don't edit by hand, run
 | `CAL_FETCH_ALL_BOOKINGS` | Fetch all bookings | read | *afterStart, attendeeEmail, attendeeName, beforeEnd, eventTypeId, eventTypeIds, skip, sortCreated and 6 more* |  |  |
 | `CAL_FETCH_EVENT_TYPE_DETAILS` | Fetch event type details | read | `eventTypeId`, `orgId`, `teamId` |  |  |
 | `CAL_FETCH_ORGANIZATION_ATTRIBUTE_BY_ID` | Fetch organization attribute by id | read | `attributeId`, `orgId` |  |  |
-| `CAL_FETCH_PROVIDER_ACCESS_TOKEN` | Fetch provider access token | read | `clientId` |  |  |
+| `CAL_FETCH_PROVIDER_ACCESS_TOKEN` | Fetch provider access token | write | `clientId` |  |  |
 | `CAL_FETCH_SCHEDULE_BY_ID` | Fetch schedule by id | read | `scheduleId` |  |  |
 | `CAL_FETCH_USER_SCHEDULE_BY_ORG_ID` | Fetch user schedule by org id | read | `orgId`, `scheduleId`, `userId` |  |  |
 | `CAL_FETCH_WEBHOOK_BY_EVENT_TYPE_ID` | Fetch webhook by event type id | read | `eventTypeId`, `webhookId` |  |  |

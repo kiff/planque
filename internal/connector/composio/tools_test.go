@@ -79,3 +79,30 @@ func TestAToolsOutputIsWhatACallRelays(t *testing.T) {
 		}
 	}
 }
+
+// A tool the provider tags read-only whose answer hands out access, by its
+// response schema (an attached file's temporary download link), is never
+// read-only: planque holds it and tells KIFF it writes.
+func TestAToolWhoseAnswerHandsOutAccessIsNeverReadOnly(t *testing.T) {
+	for _, c := range []struct {
+		output string
+		read   bool
+	}{
+		{`{"type":"object","properties":{"data":{"type":"object","properties":{"Attachable":{"type":"object","properties":{"FileName":{"type":"string"},"TempDownloadUri":{"type":"string"}}}}},"error":{"type":"string"},"successful":{"type":"boolean"}}}`, false},
+		{`{"type":"object","properties":{"data":{"type":"object","properties":{"Attachable":{"type":"object","properties":{"FileName":{"type":"string"}}}}},"error":{"type":"string"},"successful":{"type":"boolean"}}}`, true},
+	} {
+		var w wireTool
+		raw := `{"slug":"QUICKBOOKS_GET_ATTACHABLE","name":"Get Attachable","toolkit":{"slug":"quickbooks"},"version":"20300101_00",` +
+			`"description":"Reads one attachable.","input_parameters":{"type":"object","properties":{"id":{"type":"string"}}},"tags":["readOnlyHint"],"output_parameters":` + c.output + `}`
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
+			t.Fatal(err)
+		}
+		tl, err := w.tool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tl.ReadOnly != c.read {
+			t.Errorf("read-only %v, want %v, for %s", tl.ReadOnly, c.read, c.output)
+		}
+	}
+}
