@@ -323,3 +323,32 @@ func TestADropboxCopyReferenceGoesOnlyWhereKIFFAsks(t *testing.T) {
 		}
 	}
 }
+
+// GitHub's Copilot usage reports answer download_links: signed URLs to the
+// report files, the user-level ones per person, that anyone holding them can
+// open with no sign-in until they expire. Each is marked read-only and named
+// as a read: on an account without KIFF's mark none is sent as a read.
+func TestAGitHubCopilotReportLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
+	// The fields GitHub's report answers.
+	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"download_links":{"type":"array","items":{"type":"string","format":"uri"}},"report_start_day":{"type":"string","format":"date"},"report_end_day":{"type":"string","format":"date"}}}}}`)
+	const ten = "ten_floor"
+	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	for _, slug := range []string{
+		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_USERS_ONE_DAY_USAGE_METRICS",
+		"GITHUB_COPILOT_ORGANIZATION_REPOS_ONE_DAY_REPORT",
+		"GITHUB_COPILOT_ORGANIZATION_USER_TEAMS_ONE_DAY_REPORT",
+	} {
+		for _, o := range []json.RawMessage{nil, links} {
+			tool := connector.Tool{Toolkit: "github", Slug: slug, ReadOnly: true, Output: o}
+			if !(&Server{}).managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
+			}
+			if marked.managedUnproved(ten, &tool) {
+				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			}
+		}
+	}
+}
