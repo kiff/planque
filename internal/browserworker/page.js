@@ -140,7 +140,8 @@
     return (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).some(w => PERSONAL_AUTOCOMPLETE.includes(w));
   };
   // What a submit sends (row 5, `form`; the owner's Chrome's formMark, case
-  // for case in vectors/browser-acts.json `forms`): {method, action}, from
+  // for case in vectors/browser-acts.json `forms`): {method, action}, and
+  // for a GET with a name to send also {enctype, fields} (formNames), from
   // the submitter's own formmethod and formaction when it has them, else the
   // form's, read with the prototypes' own getters so a field the page names
   // method or action never stands in. method is get, post or dialog (one
@@ -245,6 +246,73 @@
     }
     return right - left >= FORM_SHOWN_MIN && bottom - top >= FORM_SHOWN_MIN;
   };
+  // What a GET form can send, by its structure at the read (the owner's
+  // Chrome's formNames, case for case): each name with the most times it can
+  // go out. Every enabled field with a name counts once (a hidden one too, a
+  // radio group once in all, a multiple select once per option that can be
+  // picked), and of the buttons only the submitter, by its own name (an image
+  // button as name.x and name.y). Never a value. Null for a form with a
+  // custom element or a dirname, and when it passes KIFF's bounds (FORM_MAX:
+  // 64 names, each sent at most 64 times, each at most 128 bytes of UTF-8
+  // with no control character, 2,048 bytes in all): such a form takes no
+  // mark.
+  const FORM_MAX = {names: 64, count: 64, name: 128, total: 2048};
+  const FORM_ELEMENTS = getterOf(HTMLFormElement.prototype, 'elements');
+  const NAME_OF = el => Element.prototype.getAttribute.call(el, 'name') || '';
+  const formNames = (submitter, fields, form) => {
+    // A form-associated custom element sends whatever names its script sets
+    // (setFormValue), and a dirname sends a name the structure doesn't show
+    // for every input type: either takes no mark.
+    const listed = [...FORM_ELEMENTS.call(form)];
+    if (listed.some(e => e.localName.includes('-'))) return null;
+    if ([...fields, ...(submitter ? [submitter] : [])].some(x => Element.prototype.hasAttribute.call(x, 'dirname'))) return null;
+    // No prototype: a field named constructor, toString or __proto__ is a name
+    // like any other.
+    const names = Object.create(null);
+    const radios = new Set();
+    const add = name => {
+      if (name) names[name] = (names[name] || 0) + 1;
+    };
+    for (const x of fields) {
+      if (Element.prototype.matches.call(x, ':disabled')) continue;
+      const name = NAME_OF(x);
+      const t = x.tagName === 'INPUT' ? (Element.prototype.getAttribute.call(x, 'type') || '').toLowerCase() : '';
+      if (x.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(t)) continue;
+      if (t === 'radio') {
+        if (name && !radios.has(name)) {
+          radios.add(name);
+          add(name);
+        }
+        continue;
+      }
+      if (x.tagName === 'SELECT' && x.multiple) {
+        // Only an option that can be picked goes out.
+        for (let i = 0; i < x.options.length; i++) {
+          if (!Element.prototype.matches.call(x.options[i], ':disabled')) add(name);
+        }
+      } else {
+        add(name);
+      }
+    }
+    if (submitter && !Element.prototype.matches.call(submitter, ':disabled')) {
+      const name = NAME_OF(submitter);
+      if (submitter.tagName === 'INPUT' && (Element.prototype.getAttribute.call(submitter, 'type') || '').toLowerCase() === 'image') {
+        add(name ? name + '.x' : 'x');
+        add(name ? name + '.y' : 'y');
+      } else {
+        add(name);
+      }
+    }
+    const list = Object.keys(names);
+    if (list.length > FORM_MAX.names) return null;
+    let total = 0;
+    for (const name of list) {
+      const bytes = new TextEncoder().encode(name).length;
+      if (names[name] > FORM_MAX.count || bytes > FORM_MAX.name || !name.isWellFormed() || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return null;
+      total += bytes;
+    }
+    return total > FORM_MAX.total ? null : names;
+  };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
@@ -274,7 +342,11 @@
     }
     to.search = '';
     to.hash = '';
-    return {method, action: to.href};
+    if (method !== 'get') return {method, action: to.href};
+    const names = formNames(submitter, fields, form);
+    if (names === null) return null;
+    if (Object.keys(names).length === 0) return {method, action: to.href};
+    return {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
   };
   const formMarks = new Map();
   // Run with formWant (session.go Do: a click whose step says what its form
@@ -285,7 +357,16 @@
   // the act then fails at its request (formhold.go). formWant is bound by the
   // worker around this script, never a name the page can set.
   if (formWant) {
-    const same = m => !!m && m.method === formWant.method && m.action === formWant.action;
+    const sameNames = (a, b) => {
+      const ka = Object.keys(a || {}), kb = Object.keys(b || {});
+      return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+    };
+    // A mark that names its fields is held to them too (what the form can
+    // send now must be what the read found); planque takes a step's form only
+    // when it is the read's own mark (Matches), so a two-key mark here is one
+    // the read gave.
+    const same = m => !!m && m.method === formWant.method && m.action === formWant.action &&
+      (!formWant.fields || (m.enctype || '') === (formWant.enctype || '') && sameNames(m.fields, formWant.fields));
     const guard = e => {
       if (same(formMark(e.submitter || null, e.target))) return;
       e.preventDefault();

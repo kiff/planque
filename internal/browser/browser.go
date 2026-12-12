@@ -12,12 +12,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/egress"
@@ -108,9 +111,81 @@ type Field struct {
 // isn't https, takes no mark, so no step can name it. The page's structure
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
+//
+// A GET mark also says what its form can send (FormFields), so the permit
+// KIFF signs names it: Enctype is urlencoded, and Fields is each name the
+// form can send with the most times it can go out, taken from the form's
+// structure at the read (each control carrying the name, a multiple
+// select's options, the submitter's own name), never a value. The act's own
+// steps (a box ticked, an option picked) never change it, and the worker
+// holds the request itself to it (formhold.go). A GET form with no name to
+// send, or more than the bounds allow (FormFields), keeps the mark of
+// method and action alone.
 type FormMark struct {
-	Method string `json:"method"`
-	Action string `json:"action"`
+	Method  string         `json:"method"`
+	Action  string         `json:"action"`
+	Enctype string         `json:"enctype,omitempty"`
+	Fields  map[string]int `json:"fields,omitempty"`
+}
+
+// FormURLEncoded is the one enctype a mark names.
+const FormURLEncoded = "application/x-www-form-urlencoded"
+
+// The bounds on a mark's fields, as KIFF reads them: at most
+// MaxFormFields names, each sent at most MaxFormCount times, each at most
+// MaxFormName bytes of UTF-8 with no control character, MaxFormNames bytes
+// in all.
+const (
+	MaxFormFields = 64
+	MaxFormCount  = 64
+	MaxFormName   = 128
+	MaxFormNames  = 2048
+)
+
+// Same says f and g are the same mark: the same method, action and
+// enctype, and the same names with the same counts.
+func (f FormMark) Same(g FormMark) bool {
+	return f.Method == g.Method && f.Action == g.Action && f.Enctype == g.Enctype && maps.Equal(f.Fields, g.Fields)
+}
+
+// FormFields says whether f's enctype and fields are a mark's: both unset,
+// or a get mark's urlencoded enctype with 1 to MaxFormFields names, each a
+// FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all.
+func FormFields(f FormMark) bool {
+	if f.Enctype == "" && f.Fields == nil {
+		return true
+	}
+	if f.Method != "get" || f.Enctype != FormURLEncoded || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
+		return false
+	}
+	total := 0
+	for name, n := range f.Fields {
+		if !FormName(name) || n < 1 || n > MaxFormCount {
+			return false
+		}
+		total += len(name)
+	}
+	return total <= MaxFormNames
+}
+
+// FormName says whether name is a field's name as a mark may carry it: not
+// empty, at most MaxFormName bytes of valid UTF-8, with no control
+// character, and nothing a read masks (MaskText).
+func FormName(name string) bool {
+	if name == "" || len(name) > MaxFormName || !utf8.ValidString(name) {
+		return false
+	}
+	// A name is the page's own text: one a read would mask (a card number, a
+	// key) never rides in a mark.
+	if MaskText(name) != name {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Control is a button or a submit, with a stable ref.
@@ -822,14 +897,14 @@ func Mask(p Page, maxText int) Page {
 // is no address the form sends to, so a step that names it fails at the
 // request, never elsewhere.
 func maskForm(f *FormMark) *FormMark {
-	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) {
+	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) || !FormFields(*f) {
 		return nil
 	}
 	a := maskAddress(f.Action)
 	if !strings.HasPrefix(a, "https://") {
 		return nil
 	}
-	return &FormMark{Method: f.Method, Action: a}
+	return &FormMark{Method: f.Method, Action: a, Enctype: f.Enctype, Fields: maps.Clone(f.Fields)}
 }
 
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
@@ -1315,30 +1390,42 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 
 // SameForm says said, a step's form as written, is exactly mark: an object
 // with method and action, each a string equal to the mark's (get in lower
-// case, the same action), and no other key.
+// case, the same action), with enctype and fields exactly the mark's when
+// it has them, and no other key.
 func SameForm(mark FormMark, said json.RawMessage) bool {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(said, &m) != nil || len(m) != 2 {
-		return false
-	}
-	var method, action string
-	if json.Unmarshal(m["method"], &method) != nil || json.Unmarshal(m["action"], &action) != nil {
-		return false
-	}
-	return method == mark.Method && action == mark.Action
+	f, ok := SaidForm(said)
+	return ok && f.Same(mark)
 }
 
 // SaidForm is a step's form as a mark, when it is one: an object with a
-// string method and action and nothing else. The worker holds a submit to
-// it once Matches has found it to be the read's.
+// string method and action and nothing else, or with also a string
+// enctype and fields of whole counts (FormFields). The worker holds a
+// submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
 	var m map[string]json.RawMessage
-	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 {
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 && len(m) != 4 {
 		return FormMark{}, false
 	}
 	var f FormMark
 	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
 		return FormMark{}, false
+	}
+	if len(m) == 4 {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(m["enctype"], &f.Enctype) != nil || json.Unmarshal(m["fields"], &fields) != nil || fields == nil {
+			return FormMark{}, false
+		}
+		f.Fields = make(map[string]int, len(fields))
+		for name, raw := range fields {
+			n, err := strconv.Atoi(string(raw))
+			if err != nil {
+				return FormMark{}, false
+			}
+			f.Fields[name] = n
+		}
+		if !FormFields(f) {
+			return FormMark{}, false
+		}
 	}
 	return f, true
 }

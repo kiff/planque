@@ -243,8 +243,18 @@ func TestEachFormMarkThroughTheRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The shared vector's marks are method and action until kiff/tafs
+			// gives them fields (the owner's Chrome's half); planque's own
+			// field marks are held exactly by TestAGetFormsMarkNamesWhatItCanSend.
+			// Where the vector names fields, the whole mark must be the same.
 			same := func(got, want *browser.FormMark) bool {
-				return got == nil && want == nil || got != nil && want != nil && *got == *want
+				if got == nil || want == nil {
+					return got == nil && want == nil
+				}
+				if want.Fields == nil {
+					return got.Method == want.Method && got.Action == want.Action
+				}
+				return got.Same(*want)
 			}
 			for _, m := range f.Marks {
 				if m.Field != "" {

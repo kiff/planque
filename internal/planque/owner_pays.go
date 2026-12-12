@@ -188,7 +188,7 @@ func sameForm(a, b *browser.FormMark) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return *a == *b
+	return a.Same(*b)
 }
 
 // ownerViewPays marks the owner's own view as having reached a page that
