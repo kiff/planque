@@ -944,7 +944,8 @@ func (s *Server) connectorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.S
 			return nil, mcp.Server{}, connector.ErrDefinition
 		}
 		aliases[t.Alias()] = true
-		annotations, _ := json.Marshal(map[string]bool{"readOnlyHint": t.ReadOnly})
+		// A read as the rule stands now (connector.Tool.Reads), not as the mark was kept at approval.
+		annotations, _ := json.Marshal(map[string]bool{"readOnlyHint": t.Reads()})
 		listed = append(listed, mcpTool{Name: t.Alias(), Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, Annotations: annotations})
 	}
 	return listed, mcp.Server{Name: g.VendorName}, nil
@@ -1131,6 +1132,11 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	// What it does isn't proved, and no Card check opens it on this account (managed_floor.go).
 	if s.managedUnproved(g.Tenant, t.Connector) {
 		return OpNotSent, refusal(CodeToolNotServed, errManagedUnproved(t.Connector.Slug))
+	}
+	// Approved, and told to KIFF, as a read that planque's rule no longer calls one (a reviewed hold or a word rule
+	// added since): KIFF wouldn't ask the Card for it, so it isn't sent until the owner approves it again as a write.
+	if staleReadMark(t) {
+		return OpNotSent, refusal(CodeOperationChanged, errStaleReadMark(t.Connector.Slug))
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	if errors.Is(err, connector.ErrChanged) {

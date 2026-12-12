@@ -446,7 +446,11 @@ schema that say none of it: Google Analytics' measurement protocol secrets
 (googlesuper's list and Analytics' own app's; `secretValue` lets its holder send
 hits into the property) and Supabase's API keys and PostgREST settings (with
 `reveal`, the secret keys; the project's `jwt_secret`, which signs a token for
-any role). Words in a description never
+any role), Supabase's auth config (the SMTP password, the sign-in providers'
+client secrets and the hooks' secrets), Sentry's client keys (each DSN, its
+secret part included) and repository tokens, Cal.com's Stripe connect URL (an
+OAuth link that connects its holder's Stripe account as the team's) and
+Wrike's attachment URL (opens the file with no sign-in). Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
@@ -466,6 +470,15 @@ This matters past planque: KIFF's gateway, Setup's read Card, the meter and
 the runtime all treat a read-only tool as one that only reads, and the owner
 is told "reads only". A GraphQL tool a vendor tags read-only while it "may
 perform mutations" is granted as a write.
+
+A grant keeps each tool's mark as it stood when the owner approved it, and
+the rule can tighten after (a reviewed entry or a name rule added since).
+What planque says now follows the rule as it stands (`connector.Tool.Reads`,
+read afresh): the tool list's `readOnlyHint`, and the read-only flag of a
+connection declared to KIFF. A connection KIFF already holds as a read keeps
+that flag there, so a call of such a tool is refused before the provider is
+asked (`staleReadMark`, code `operation_changed`): nothing is sent until the
+owner asks for it again and approves it with what it changes.
 
 ## Read-only live discovery check
 
