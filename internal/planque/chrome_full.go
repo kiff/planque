@@ -61,8 +61,8 @@ func (s *Server) fullOffered(g *Grant) bool {
 // actsOf is the kinds of write site is named for in b: those its ask or a
 // site change gave, or every kind when none were given.
 func actsOf(b *BrowserRequest, site string) []string {
-	if acts, ok := b.Acts[site]; ok && len(acts) > 0 {
-		return acts
+	if acts, ok := b.Acts[site]; ok {
+		return append([]string{}, acts...)
 	}
 	return slices.Clone(allActs)
 }
@@ -78,8 +78,10 @@ func namedSites(b *BrowserRequest) []namedSite {
 	return out
 }
 
-// checkedActs is acts as a grant keeps them: only for sites, each a
-// non-empty, sorted set of known kinds. msg says why not.
+// checkedActs is acts as a grant keeps them: only for sites, each a sorted
+// set of known kinds. An empty set names the site to read only (a mail,
+// health or government site the job reads), never for every kind: a site
+// left out of acts is the one named for every kind. msg says why not.
 func checkedActs(in map[string][]string, sites []string) (map[string][]string, string) {
 	if len(in) == 0 {
 		return nil, ""
@@ -90,10 +92,7 @@ func checkedActs(in map[string][]string, sites []string) (map[string][]string, s
 		if !slices.Contains(sites, site) {
 			return nil, "browser.acts names " + site + ", which isn't one of browser.sites"
 		}
-		if len(acts) == 0 {
-			return nil, "browser.acts for " + site + " names no kind of write: leave the site out of acts for every kind"
-		}
-		var kept []string
+		kept := []string{}
 		for _, a := range acts {
 			if !slices.Contains(allActs, a) {
 				return nil, "browser.acts for " + site + ": " + a + " isn't a kind of write (" + strings.Join(allActs, ", ") + ")"
@@ -273,6 +272,10 @@ func askedSites(in []json.RawMessage) ([]string, map[string][]string, string) {
 		}
 		if _, twice := acts[site]; twice {
 			return nil, nil, "sites: " + site + " is named twice"
+		}
+		// {site} alone says nothing of its kinds: [] reads only, and a bare site is named for every kind.
+		if n.Acts == nil {
+			return nil, nil, "sites: " + site + " carries no acts: give [] to name it for reading only, or the site alone for every kind"
 		}
 		acts[site] = n.Acts
 		names = append(names, site)

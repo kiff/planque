@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -107,7 +108,7 @@ func TestTheFullScopeIsSignedOnlyInTheOwnersApprovalWhileOffered(t *testing.T) {
 		t.Fatalf("approved: %q %s", w.ChromeScope, w.Status)
 	}
 	// An ask's acts name only its sites, and only known kinds.
-	for _, acts := range []map[string][]string{{"other.example": {"submit"}}, {"shop.example": {"pay"}}, {"shop.example": {}}} {
+	for _, acts := range []map[string][]string{{"other.example": {"submit"}}, {"shop.example": {"pay"}}} {
 		b := map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": []string{"shop.example"}, "acts": acts}
 		if st, out := c.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"kind": KindBrowser, "agent": "agt_taf", "agent_name": "Shop runs", "tools": []any{}, "browser": b}, nil, "k_setup"); st != 400 {
 			t.Errorf("acts %v: %d %v", acts, st, out)
@@ -309,5 +310,36 @@ func TestTheOneTapAddIsASignedSiteChangeWithItsKind(t *testing.T) {
 	}
 	if code, _, _, act := fullStepRefusal(w, browser.Page{URL: "https://news.example/", Fields: []browser.Field{{Ref: "f1", Kind: "password"}}}, browser.Step{Fill: "f1"}); code == "" || act != actSignIn {
 		t.Errorf("the tap named the host for another kind: %q %q", code, act)
+	}
+}
+
+// A site named with no kind of write ([]) is named to read only: a named-only
+// site (here a government one) opens, a write on it is held with its host and
+// kind, and the phone signs it with "acts":[]. A site left out of acts is
+// named for every kind. Planted: with [] read as every kind, the write runs.
+func TestASiteNamedWithNoKindIsNamedToReadOnly(t *testing.T) {
+	const gov, shop = "forms.service.gov.uk", "shop.example"
+	g := &Grant{ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension,
+		Sites: []string{gov, shop}, Acts: map[string][]string{gov: {}}}}}
+	if code, why := grantAllowed(g, "https://"+gov+"/apply"); code != "" {
+		t.Fatalf("a named-only site named to read doesn't open: %s %s", code, why)
+	}
+	for _, act := range allActs {
+		if code, _, host, kind := namedFor(g, "https://"+gov+"/apply", act); code != browser.CodeSiteNotNamed || host != gov || kind != act {
+			t.Errorf("%s on a site named to read only: %q %q %q", act, code, host, kind)
+		}
+		if code, _, _, _ := namedFor(g, "https://"+shop+"/cart", act); code != "" {
+			t.Errorf("%s on a site named for every kind: %q", act, code)
+		}
+	}
+	b, _ := json.Marshal(namedSites(g.Request.Browser))
+	if want := `[{"site":"` + gov + `","acts":[]},{"site":"` + shop + `","acts":["sign_in","submit","upload"]}]`; string(b) != want {
+		t.Errorf("signed sites: %s, want %s", b, want)
+	}
+	if acts, msg := checkedActs(map[string][]string{gov: {}}, []string{gov}); msg != "" || acts[gov] == nil || len(acts[gov]) != 0 {
+		t.Errorf("[] kept as %v (%s)", acts[gov], msg)
+	}
+	if _, _, msg := askedSites([]json.RawMessage{json.RawMessage(`{"site":"` + gov + `"}`)}); msg == "" {
+		t.Error("{site} without acts was taken")
 	}
 }
