@@ -453,3 +453,53 @@ func TestALinkOnAPageThatCanPayIsHeldAsMoney(t *testing.T) {
 		t.Errorf("a listed grant met the full scope's link hold: %s", code)
 	}
 }
+
+// The money hold is the step loop's, not only fullStepRefusal's: browse_act
+// on a full grant, on a page that shows a saved card or a price and no
+// checkout, with a click the Card names the site for (submit), answers
+// payment_step and sends the Chrome nothing to run. The same click on a page
+// with neither runs, so the test sees a step when one goes.
+func TestBrowseActHoldsAClickAsMoneyOnAFullGrantWhateverTheCardNames(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		held       bool
+	}{
+		{"a saved card", "お支払い方法 •••• 4242", true},
+		{"a price", "Basket: 12,50 €", true},
+		{"neither", "Your note was saved", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newChromeRig(t)
+			g := r.fullGrant(t, []string{"shop.example"}, map[string][]string{"shop.example": {"submit"}})
+			r.answer = func(step map[string]any) (bool, map[string]any, string) {
+				return true, shopPage("rd_"+step["id"].(string), map[string]any{"url": "https://shop.example/basket", "text": c.text,
+					"fields":   []any{map[string]any{"ref": "f2", "label": "Gift note", "kind": "text"}},
+					"controls": []any{map[string]any{"ref": "c1", "label": "Continue", "submits": true}},
+					"links":    []any{}}), ""
+			}
+			r.online(t)
+			_, sc := r.call(g, browseOpen, map[string]any{"url": "https://shop.example/basket"})
+			read, _ := sc["read"].(string)
+			if read == "" {
+				t.Fatalf("open: %v", sc)
+			}
+			before := len(r.sent())
+			_, sc = r.call(g, browseAct, map[string]any{"url": "https://shop.example/basket", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Continue", "submits": true}}})
+			acts := 0
+			for _, st := range r.sent()[before:] {
+				if st["op"] == "act" {
+					acts++
+				}
+			}
+			if c.held {
+				if code(sc) != browser.CodePaymentStep || acts != 0 {
+					t.Fatalf("held as money: %q, %d acts sent: %v", code(sc), acts, sc)
+				}
+				return
+			}
+			if code(sc) != "" || acts != 1 {
+				t.Fatalf("a click on a page with neither: %q, %d acts sent: %v", code(sc), acts, sc)
+			}
+		})
+	}
+}
