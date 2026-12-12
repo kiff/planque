@@ -588,3 +588,37 @@ func TestACardTypedInPiecesIsNeverSent(t *testing.T) {
 		})
 	}
 }
+
+// 13. The payment page is told by structure, not words (row 17): a shop
+// that shows a saved card, in Japanese or in English, with no word a
+// payment list reads, is a page a payment can be made from. The owner's
+// view there forgets the grant's sealed sign-ins, and Done keeps nothing.
+func TestASavedCardMarksTheViewWhateverItsWords(t *testing.T) {
+	for _, c := range []struct{ name, text, button string }{
+		{"Japanese", "ご注文内容 ¥1,200 お支払い方法 •••• 4242", "注文を確定する"},
+		{"English", "Your basket: one blue pen. Card on file •••• 4242", "Continue"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			saved := browser.Page{URL: fakes.ShopCart, Title: "Shop", Text: c.text, Controls: []browser.Control{{Ref: "c1", Label: c.button}}}
+			if browser.Payment(saved) {
+				t.Fatal("the plant needs a page no payment word reads")
+			}
+			e.b.Pages = map[string]browser.Page{fakes.ShopCart: saved}
+			viewURL := e.signedInView(g)
+			if st, _, raw := e.view("POST", viewURL+"/input", map[string]any{"kind": "scroll", "delta_y": 100}); st != 200 {
+				t.Fatalf("scroll: %d %s", st, raw)
+			}
+			if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
+				t.Fatal("a page showing a saved card kept the sealed sign-in")
+			}
+			if st, _, raw := e.view("POST", viewURL+"/done", nil); st != 200 || !strings.Contains(string(raw), "forgot") {
+				t.Fatalf("done: %d %s", st, raw)
+			}
+			if held, _ := e.s.holdsBrowserState(context.Background(), g); held {
+				t.Fatal("Done sealed a session showing a saved card")
+			}
+		})
+	}
+}
