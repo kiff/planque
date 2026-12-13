@@ -15,3 +15,18 @@ func TestACalBookingReadIsNoRead(t *testing.T) {
 		}
 	}
 }
+
+// Cal.com's first API's booking references (by id, or all of them) answered
+// the stored record with its meetingUrl and meetingPassword: a join link and
+// its password. v2 reaches references only by the booking's uid, and its
+// answer carries neither, so that read stays a read.
+func TestACalStoredReferenceReadIsNoRead(t *testing.T) {
+	for _, slug := range []string{"CAL_GET_BOOKING_REFERENCE_BY_ID", "CAL_LIST_BOOKING_REFERENCES"} {
+		if (Tool{Toolkit: "cal", Slug: slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s is sent as a read, and its answer can hold a meeting's join link and password", slug)
+		}
+	}
+	if !(Tool{Toolkit: "cal", Slug: "CAL_GET_BOOKING_REFERENCES", ReadOnly: true}).Reads() {
+		t.Error("CAL_GET_BOOKING_REFERENCES, v2's references by uid with no link or password, is no longer a read")
+	}
+}

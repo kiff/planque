@@ -717,8 +717,14 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError("TUNNEL_CONNECTION_FAILED"))
 	}
 	// Masked at the source; masked again here, so no value of a secret
-	// field leaves the worker whatever the script did.
-	return browser.Mask(p, 0), nil
+	// field leaves the worker whatever the script did. The product's raw
+	// read and the image hosts go to planque as read: browse_product types
+	// the one (browser.CheckProduct) and checks the other, and planque masks
+	// every page it answers, which drops both (browser.Mask). Dropped here,
+	// browse_product would never see a product.
+	m := browser.Mask(p, 0)
+	m.Product, m.ImageHosts = p.Product, p.ImageHosts
+	return m, nil
 }
 
 // stepQuiet is how long a step's page asks for nothing before the step
