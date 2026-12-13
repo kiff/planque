@@ -3,6 +3,8 @@ package connector
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -19,7 +21,7 @@ import (
 var kiffClassFiles embed.FS
 
 // kiffRow is the part of a KIFF row planque reads: its tool, its class and
-// what it hands out. A draft row counts for nothing here, as in KIFF.
+// what it hands out. A draft row only raises, as in KIFF: its hands_out holds.
 type kiffRow struct {
 	Name     string `json:"name"`
 	Class    string `json:"class"`
@@ -41,22 +43,34 @@ func kiffToolkit(app string) string {
 // kiffRows reads the pinned tables once, by toolkit and tool. A table that
 // doesn't read is a build that can't start: the tables are built in.
 var kiffRows = sync.OnceValue(func() map[string]map[string]kiffRow {
-	files, err := kiffClassFiles.ReadDir("kiffclasses")
+	rows, err := readKiffTables(kiffClassFiles)
 	if err != nil {
 		panic("connector: KIFF's pinned class tables: " + err.Error())
 	}
+	return rows
+})
+
+// readKiffTables reads every kiffclasses/*.json in files. A draft row only
+// raises, as in KIFF: a draft that hands out access holds the tool here too,
+// beside or in place of a reviewed row, and a draft never takes a reviewed
+// row's hands_out away.
+func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
+	entries, err := fs.ReadDir(files, "kiffclasses")
+	if err != nil {
+		return nil, err
+	}
 	rows := map[string]map[string]kiffRow{}
-	for _, f := range files {
+	for _, f := range entries {
 		if path.Ext(f.Name()) != ".json" {
 			continue
 		}
-		raw, err := kiffClassFiles.ReadFile("kiffclasses/" + f.Name())
+		raw, err := fs.ReadFile(files, "kiffclasses/"+f.Name())
 		if err != nil {
-			panic("connector: " + f.Name() + ": " + err.Error())
+			return nil, fmt.Errorf("%s: %w", f.Name(), err)
 		}
 		var t kiffTable
 		if err := json.Unmarshal(raw, &t); err != nil {
-			panic("connector: " + f.Name() + ": " + err.Error())
+			return nil, fmt.Errorf("%s: %w", f.Name(), err)
 		}
 		byName := rows[kiffToolkit(t.App)]
 		if byName == nil {
@@ -64,13 +78,25 @@ var kiffRows = sync.OnceValue(func() map[string]map[string]kiffRow {
 			rows[kiffToolkit(t.App)] = byName
 		}
 		for _, r := range t.Tools {
-			if !r.Draft {
+			had, ok := byName[r.Name]
+			switch {
+			case !ok:
+				byName[r.Name] = r
+			case r.Draft:
+				if had.HandsOut == "" {
+					had.HandsOut = r.HandsOut
+					byName[r.Name] = had
+				}
+			case had.Draft:
+				if r.HandsOut == "" {
+					r.HandsOut = had.HandsOut
+				}
 				byName[r.Name] = r
 			}
 		}
 	}
-	return rows
-})
+	return rows, nil
+}
 
 // kiffHandsOut: KIFF's reviewed row for the tool says it hands out access
 // (hands_out credential or link). Only that reason holds a read here: a row

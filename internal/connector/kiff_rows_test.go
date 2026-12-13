@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/kiff/planque/deploy/guides"
 )
@@ -106,5 +107,33 @@ func TestTheKIFFPinNamesItsCommit(t *testing.T) {
 	f := strings.Fields(string(raw))
 	if len(f) < 4 || f[0] != "kiff/cloud" || len(f[len(f)-1]) != 40 {
 		t.Errorf("SOURCE should be `kiff/cloud <path> at <40-character sha>`, got %q", raw)
+	}
+}
+
+// A draft row only raises, as in KIFF, where a draft that hands out access
+// asks every call: its hands_out holds the tool here too, alone or beside a
+// reviewed row, in either order, and never takes a reviewed row's away.
+func TestADraftThatHandsOutAccessHolds(t *testing.T) {
+	table := `{"app": "acme-files", "tools": [
+		{"name": "ACME_DRAFT_ONLY", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_REVIEWED_THEN_DRAFT", "class": "read"},
+		{"name": "ACME_REVIEWED_THEN_DRAFT", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_DRAFT_THEN_REVIEWED", "class": "irreversible", "hands_out": "credential", "draft": true},
+		{"name": "ACME_DRAFT_THEN_REVIEWED", "class": "read"},
+		{"name": "ACME_REVIEWED_HOLDS", "class": "irreversible", "hands_out": "link"},
+		{"name": "ACME_REVIEWED_HOLDS", "class": "read", "draft": true},
+		{"name": "ACME_DRAFT_READ", "class": "read", "draft": true}
+	]}`
+	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/acme-files.json": {Data: []byte(table)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"ACME_DRAFT_ONLY": "link", "ACME_REVIEWED_THEN_DRAFT": "link", "ACME_DRAFT_THEN_REVIEWED": "credential",
+		"ACME_REVIEWED_HOLDS": "link", "ACME_DRAFT_READ": "",
+	} {
+		if got := rows["acme_files"][name].HandsOut; got != want {
+			t.Errorf("%s: hands_out %q, want %q", name, got, want)
+		}
 	}
 }
