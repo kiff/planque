@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -82,4 +83,19 @@ func kiffHandsOut(toolkit, slug string) bool {
 		}
 	}
 	return false
+}
+
+// heldByReview are the tools a review holds for the toolkit, whatever they
+// answer: KIFF's pinned rows that hand out access, then planque's own entries
+// (reviewedHeld).
+func heldByReview(toolkit string) []string {
+	toolkit = strings.ToLower(toolkit)
+	var held []string
+	for name, r := range kiffRows()[toolkit] {
+		if r.HandsOut != "" {
+			held = append(held, name)
+		}
+	}
+	slices.Sort(held)
+	return append(held, reviewedHeld[toolkit]...)
 }

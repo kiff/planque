@@ -107,7 +107,7 @@ func TestTheCopilotReportsAreHeldByTheirReviewedEntries(t *testing.T) {
 		t.Fatal("the report's schema alone raises it: the entries would be needless")
 	}
 	// The six Copilot reports; the contents read beside them has its own test.
-	copilot := slices.DeleteFunc(slices.Clone(reviewedHeld["github"]), func(s string) bool { return !strings.Contains(s, "_COPILOT_") })
+	copilot := slices.DeleteFunc(slices.Clone(heldByReview("github")), func(s string) bool { return !strings.Contains(s, "_COPILOT_") })
 	if len(copilot) != 6 {
 		t.Fatalf("github: %d Copilot entries, want 6", len(copilot))
 	}
@@ -149,10 +149,10 @@ func TestTheCredentialReadsAreHeldByTheirReviewedEntries(t *testing.T) {
 		"google_analytics": {nil, secrets, generic},
 	}
 	for toolkit, outs := range held {
-		if len(reviewedHeld[toolkit]) == 0 {
+		if len(heldByReview(toolkit)) == 0 {
 			t.Fatalf("%s: no reviewed entries", toolkit)
 		}
-		for _, slug := range reviewedHeld[toolkit] {
+		for _, slug := range heldByReview(toolkit) {
 			if accessByName(toolkit, slug) {
 				t.Errorf("%s: raised by its name, the entry would be needless", slug)
 			}
