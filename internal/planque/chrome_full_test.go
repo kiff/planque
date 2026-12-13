@@ -201,7 +201,8 @@ func TestAFullGrantOpensAnyPublicSiteButOursAndTheNamedOnly(t *testing.T) {
 
 // A write-class step is held on a site the Card doesn't name for that kind
 // of write, with the host and the kind for the owner's one tap; a step that
-// sends nothing runs anywhere. The kind is the page's markup, never its
+// sends nothing (a link, a scroll, Escape) runs anywhere, and any fill,
+// select, tick or other key is a write. The kind is the page's markup, never its
 // words.
 func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 	g := &Grant{ID: "grt_x", ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef",
@@ -224,13 +225,22 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 		act  string
 	}{
 		// Nothing leaves: anywhere.
-		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "lamps"}, "", ""},
 		{page("https://news.example/"), browser.Step{Click: "l1"}, "", ""},
 		{page("https://news.example/"), browser.Step{Scroll: "down"}, "", ""},
-		{page("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "", ""},
-		// A line break is text in a textarea, and in a value set whole.
-		{page("https://news.example/"), browser.Step{Fill: "f5", Value: "line one\nline two", Keys: true}, "", ""},
-		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "SAVE10\n"}, "", ""},
+		{page("https://news.example/"), browser.Step{Press: "f2", Key: "Escape"}, "", ""},
+		// An arrow on a script-driven list makes a select's choice: a write.
+		{page("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "news.example", actSignIn},
+		{noPassword("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "news.example", actSubmit},
+		{noPassword("https://news.example/"), browser.Step{Press: "c2", Key: "ArrowUp"}, "news.example", actSubmit},
+		// Any fill is a write: a page's script reads a field as it's typed
+		// into. On a page with a password field it signs in.
+		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "lamps"}, "news.example", actSignIn},
+		{noPassword("https://news.example/"), browser.Step{Fill: "f2", Value: "lamps"}, "news.example", actSubmit},
+		// A line break is text in a textarea, and in a value set whole: a
+		// fill, so a write as any fill is.
+		{page("https://news.example/"), browser.Step{Fill: "f5", Value: "line one\nline two", Keys: true}, "news.example", actSignIn},
+		{noPassword("https://news.example/"), browser.Step{Fill: "f5", Value: "line one\nline two", Keys: true}, "news.example", actSubmit},
+		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "SAVE10\n"}, "news.example", actSignIn},
 		// Writes on an unnamed site: held, by kind.
 		{noPassword("https://news.example/"), browser.Step{Click: "c2"}, "news.example", actSubmit},
 		{noPassword("https://news.example/"), browser.Step{Press: "f2", Key: "Enter"}, "news.example", actSubmit},
@@ -244,6 +254,7 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 		{page("https://news.example/"), browser.Step{Click: "f4"}, "news.example", actUpload},
 		// A named site, for its kinds only.
 		{noPassword("https://shop.example/"), browser.Step{Click: "c2"}, "", ""},
+		{noPassword("https://shop.example/"), browser.Step{Fill: "f2", Value: "lamps"}, "", ""},
 		{noPassword("https://www.shop.example/cart"), browser.Step{Click: "c2"}, "", ""},
 		{page("https://shop.example/"), browser.Step{Fill: "f1", Value: "x"}, "shop.example", actSignIn},
 		{page("https://shop.example/"), browser.Step{Click: "f4"}, "shop.example", actUpload},
