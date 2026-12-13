@@ -420,3 +420,26 @@ func TestEachReviewedStripeReadIsAGET(t *testing.T) {
 		}
 	}
 }
+
+// Every account is only the exact word on (spaces around it aside), on both
+// settings: a value in another case, or one that starts with on, marks no
+// account. PLANQUE_K4 refuses to start on it; the mark leaves every account
+// held.
+func TestOnlyTheExactWordOnCoversEveryAccount(t *testing.T) {
+	for _, v := range []string{"ON", "On", "oN", "online", "on,", "on;", "onn", "on tenants:t_a", "o n", "yes", "true", "1", "all", "*"} {
+		if all, _, err := K4From(v); all || err == nil {
+			t.Errorf("PLANQUE_K4=%q: every account %v, refused %v", v, all, err != nil)
+		}
+		if all, tenants, ok := KIFFDefaultDenyFrom(v); all || ok || len(tenants) != 0 {
+			t.Errorf("PLANQUE_KIFF_DEFAULT_DENY=%q: every account %v, read %v, %d named", v, all, ok, len(tenants))
+		}
+	}
+	for _, v := range []string{"on", " on", "on\n", "\ton "} {
+		if all, _, err := K4From(v); !all || err != nil {
+			t.Errorf("PLANQUE_K4=%q: every account %v, %v", v, all, err)
+		}
+		if all, _, ok := KIFFDefaultDenyFrom(v); !all || !ok {
+			t.Errorf("PLANQUE_KIFF_DEFAULT_DENY=%q: every account %v, read %v", v, all, ok)
+		}
+	}
+}
