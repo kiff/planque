@@ -44,9 +44,17 @@ case "$*" in
 esac
 GH
 chmod +x "$t/bin/gh"
+# go, as itself, noting whether a test run sees the token.
+real_go=$(command -v go)
+cat > "$t/bin/go" <<GO
+#!/usr/bin/env bash
+[ "\$1" = test ] && echo "token:\${GH_TOKEN:-}\${GITHUB_TOKEN:-}" >> "$t/go.log"
+exec "$real_go" "\$@"
+GO
+chmod +x "$t/bin/go"
 run() {
   (cd "$t/work" && git fetch --quiet origin && git checkout --quiet -f main && git reset --quiet --hard origin/main &&
-    env PATH="$t/bin:$PATH" CLOUD="$t/cloud" GITHUB_REPOSITORY=o/planque GH_LOG="$t/gh.log" OPEN="$t/open" CLOSED="$t/closed" \
+    env PATH="$t/bin:$PATH" GH_TOKEN=t0ken GITHUB_TOKEN=t0ken CLOUD="$t/cloud" GITHUB_REPOSITORY=o/planque GH_LOG="$t/gh.log" OPEN="$t/open" CLOSED="$t/closed" \
       bash tools/kiff-repin.sh) > "$t/out" 2>&1
 }
 branch=repin/kiff-classes
@@ -70,6 +78,8 @@ grep -q "1 tool now asks first (new-app)" <(git -C "$t/origin.git" show "$first:
 grep -q "pulls -f title=Fix: re-pin KIFF's class tables to cloud" "$t/gh.log" || fail "new: no pull request opened"
 grep -q "workflows/ci.yml/dispatches -f ref=$branch" "$t/gh.log" || fail "new: CI not started on the branch"
 grep -qE "/merge|approve|/reviews" "$t/gh.log" && fail "new: a merge or a review asked"
+grep -qx "token:" "$t/go.log" || fail "new: the connector tests didn't run"
+grep -q "t0ken" "$t/go.log" && fail "new: the connector tests saw the token"
 
 # 3. Nothing new since: the open pull request is left as it is.
 : > "$t/gh.log"
@@ -97,6 +107,20 @@ echo "Fix: re-pin KIFF's class tables to cloud $(git -C "$t/cloud" rev-parse --s
 : > "$t/gh.log"
 run || { fail "closed: the run failed"; cat "$t/out"; }
 grep -q "pulls -f" "$t/gh.log" && fail "closed: opened again"
+
+# 6. The copy step leaves another file changed, on the open pull request's branch: the run stops before any push, test or
+# pull request update.
+echo 7 > "$t/open"
+cloud "a fourth table" fourth-app.json '{"app":"fourth-app","tools":[{"name":"FOURTH_APP_LIST","class":"read"}]}'
+tip() { git -C "$t/origin.git" rev-parse --verify --quiet "refs/heads/$branch" || echo none; }
+before=$(tip)
+echo "not the copy" > "$t/work/stray.txt"
+: > "$t/gh.log"
+run && fail "stray: the run passed"
+grep -q "the re-pin changed more than the copy" "$t/out" || { fail "stray: not refused for the stray file"; cat "$t/out"; }
+[ "$(tip)" = "$before" ] || fail "stray: the branch moved"
+grep -qE "pulls -f|X PATCH|dispatches" "$t/gh.log" && fail "stray: a pull request or CI touched"
+rm -f "$t/work/stray.txt"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo "all kiff-repin cases pass"

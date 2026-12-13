@@ -21,6 +21,16 @@ copy=internal/connector/kiffclasses
 work=$(mktemp -d)
 go build -o "$work/kiffrepin" ./cmd/kiffrepin
 
+# The token goes to git's pushes alone, in the environment of that one command:
+# never into .git/config or a command line, so the connector tests below, which
+# run code from the branch, can't read it (they also run without GH_TOKEN).
+push() {
+  local auth
+  auth=$(printf 'x-access-token:%s' "${GH_TOKEN:-}" | base64 -w0)
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+    git push --quiet origin "$@"
+}
+
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch --quiet origin main
@@ -47,7 +57,7 @@ else
   fi
   # A branch left from a merged or closed pull request goes; the copy starts again from main.
   if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-    git push --quiet origin --delete "$branch"
+    push --delete "$branch"
   fi
   git checkout --quiet -B "$branch" origin/main
 fi
@@ -67,7 +77,7 @@ fi
 # The connector tests on the copy: a failure is said in the pull request, and
 # a person pushes the fix on the branch.
 : > "$work/tests"
-if ! go test ./internal/connector/ > "$work/out" 2>&1; then
+if ! env -u GH_TOKEN -u GITHUB_TOKEN go test ./internal/connector/ > "$work/out" 2>&1; then
   grep -E -- '^(--- FAIL|    .*_test\.go:[0-9]+:|FAIL)' "$work/out" | head -40 > "$work/tests"
 fi
 pinned=$(awk '{print $4}' "$base/SOURCE")
@@ -84,7 +94,7 @@ if [ -n "$open" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branc
   echo "#$open is already cloud $short's tables on main"
   exit 0
 fi
-git push --quiet origin "HEAD:refs/heads/$branch"
+push "HEAD:refs/heads/$branch"
 
 title="Fix: re-pin KIFF's class tables to cloud $short"
 if [ -n "$open" ]; then

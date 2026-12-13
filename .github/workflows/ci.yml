@@ -122,6 +122,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.head_ref || github.ref_name }}
+          # A pull request's branch is taken as the re-pin's only from this repository.
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          REPO: ${{ github.repository }}
   # The tests with -race, in parallel shards: internal/planque, by far the slowest package, is split in
   # three (tools/test-shard.sh), and internal/browserworker runs on its own.
   shard:

@@ -64,12 +64,20 @@ func TestTablesRefusesWhatIsntAClassTable(t *testing.T) {
 			t.Errorf("%s: read as tables", name)
 		}
 	}
-	d := dir(t, map[string]string{"slack.json": slackOld})
-	if err := os.Symlink("/etc/hostname", filepath.Join(d, "evil.json")); err != nil {
+	// A link named like a table, to a file that reads as one: refused as a
+	// link, since reading it would follow it to any file on the runner.
+	outside := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.WriteFile(outside, []byte(slackOld), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Tables(d); err == nil {
-		t.Error("a link read as a table")
+	for _, target := range []string{"/etc/hostname", outside} {
+		d := dir(t, map[string]string{"zoho-books.json": zohoOld})
+		if err := os.Symlink(target, filepath.Join(d, "slack.json")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Tables(d); err == nil {
+			t.Errorf("a link to %s read as a table", target)
+		}
 	}
 }
 
