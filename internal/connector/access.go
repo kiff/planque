@@ -202,8 +202,28 @@ var reviewedHeld = map[string][]string{
 	// Protocol's api_secret when sending hits to the secret's property: its
 	// holder writes events into the property. The list needs only
 	// analytics.readonly, and secretValue reads as no credential field.
+	// Google Slides' page thumbnail (presentations.pages.getThumbnail)
+	// answers contentUrl, which Google says "has a default lifetime of 30
+	// minutes" and is "tagged with the account of the requester. Anyone with
+	// the URL effectively accesses the image as the original requester." No
+	// expiry field beside it shows it's temporary.
 	"googlesuper": {
 		"GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+		"GOOGLESUPER_GET_PRESENTATION_PAGE_THUMBNAIL",
+		"GOOGLESUPER_GET_PAGE_THUMBNAIL2",
+	},
+	"googledrive": {
+		"GOOGLEDRIVE_GET_PRESENTATION_PAGE_THUMBNAIL",
+	},
+	// Agent Mail's file and attachment reads answer download_url, a "Signed
+	// HTTPS CDN URL to download the attachment bytes" until expires_at: it
+	// opens with no sign-in. The shape rule sees it only when the schema names
+	// both; with none, or a data-only one, nothing did. (Its message
+	// attachment read is a write in the adapted guide.)
+	"agent_mail": {
+		"AGENT_MAIL_GET_FILE",
+		"AGENT_MAIL_GET_THREAD_ATTACHMENT",
+		"AGENT_MAIL_GET_DRAFT_ATTACHMENT",
 	},
 	// Analytics' own app answers the same secrets.
 	"google_analytics": {
@@ -236,6 +256,34 @@ var reviewedHeld = map[string][]string{
 		// answers it, with no expiry the shape shows.
 		"CAL_GET_PRIVATE_LINKS",
 		"CAL_GET_EVENT_TYPE_PRIVATE_LINKS",
+	},
+	// A file's no-sign-in download link: Asana's attachment reads answer
+	// download_url, a signed storage link "only valid for two minutes from
+	// the time of retrieval" (its permanent_url needs a sign-in);
+	// monday.com's assets answer public_url, valid for an hour, which "will
+	// allow users without a monday.com user profile to see the file
+	// directly"; Airtable's attachment info answers download URLs that "can
+	// be opened in a browser without Airtable access" until they expire. As
+	// with Wrike's, neither the name nor a schema with no expiry beside the
+	// link shows it.
+	"asana": {
+		"ASANA_GET_ATTACHMENT",
+		"ASANA_GET_TASK_ATTACHMENTS",
+	},
+	"monday": {
+		"MONDAY_GET_ASSETS",
+	},
+	"airtable": {
+		"AIRTABLE_GET_ATTACHMENT_INFO",
+	},
+	// Figma's image-fills read answers "URLs at which the images may be
+	// downloaded", which "expire after no more than 14 days": signed storage
+	// links that open with no Figma sign-in. The answer is a map of image
+	// refs to strings, so no shape or name rule sees a link. (Its render
+	// read, which answers the same kind of link for 30 days, is a write in
+	// the adapted guide.)
+	"figma": {
+		"FIGMA_GET_IMAGE_FILLS",
 	},
 	// Zoom's Get a Meeting and Get a Webinar answer start_url, the host's
 	// start link, signed afresh with the host's zak token on each read:
@@ -271,6 +319,12 @@ var reviewedHeld = map[string][]string{
 		// to resume their purchase, with the buyer's details beside it.
 		"SHOPIFY_GET_ABANDONMENT",
 		"SHOPIFY_GET_ABANDONMENT_BY_ABANDONED_CHECKOUT_ID",
+		// A finished bulk operation answers url, a signed download link to
+		// the whole export (orders, customers) that opens with no sign-in for
+		// a week. Its field names no expiry, so no shape rule sees it.
+		"SHOPIFY_GET_BULK_OPERATION",
+		"SHOPIFY_LIST_BULK_OPERATIONS",
+		"SHOPIFY_QUERY_CURRENT_BULK_OPERATION",
 	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.
