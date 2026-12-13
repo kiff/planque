@@ -43,7 +43,7 @@ func TestAGitHubFileWriteIsHeldLikeTheContentsRead(t *testing.T) {
 	if !reviewedWrite("github", slug) {
 		t.Errorf("%s isn't held", slug)
 	}
-	if !slices.Contains(reviewedHeld["github"], slug) {
+	if !slices.Contains(heldByReview("github"), slug) {
 		t.Errorf("%s isn't a reviewed entry beside the contents read", slug)
 	}
 }
