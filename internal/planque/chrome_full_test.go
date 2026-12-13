@@ -201,8 +201,8 @@ func TestAFullGrantOpensAnyPublicSiteButOursAndTheNamedOnly(t *testing.T) {
 
 // A write-class step is held on a site the Card doesn't name for that kind
 // of write, with the host and the kind for the owner's one tap; a step that
-// sends nothing (a link, a scroll, a key that isn't Enter) runs anywhere, and
-// any fill, select or tick is a write. The kind is the page's markup, never its
+// sends nothing (a link, a scroll, Escape) runs anywhere, and any fill,
+// select, tick or other key is a write. The kind is the page's markup, never its
 // words.
 func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 	g := &Grant{ID: "grt_x", ChromeScope: chromeScopeFull, Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Chrome: "chr_0123456789abcdef",
