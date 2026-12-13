@@ -198,6 +198,9 @@ func TestEveryReviewedReadStaysARead(t *testing.T) {
 			if Classify(t2) != ClassRead {
 				continue // a held class, or a write verb first (#455): not this rule's
 			}
+			if HandsOutAccess(t2.Toolkit, t2.Slug, t2.Output) || reviewedWrite(t2.Toolkit, t2.Slug) {
+				continue // it hands out access (a link or a credential), as a reviewed row says: never a read, by design
+			}
 			checked++
 			if !t2.Reads() {
 				t.Errorf("%s: the guide marks it read, and Reads makes it a write", slug)
