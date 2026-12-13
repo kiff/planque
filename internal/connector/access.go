@@ -182,8 +182,28 @@ var reviewedHeld = map[string][]string{
 	// Protocol's api_secret when sending hits to the secret's property: its
 	// holder writes events into the property. The list needs only
 	// analytics.readonly, and secretValue reads as no credential field.
+	// Google Slides' page thumbnail (presentations.pages.getThumbnail)
+	// answers contentUrl, which Google says "has a default lifetime of 30
+	// minutes" and is "tagged with the account of the requester. Anyone with
+	// the URL effectively accesses the image as the original requester." No
+	// expiry field beside it shows it's temporary.
 	"googlesuper": {
 		"GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS",
+		"GOOGLESUPER_GET_PRESENTATION_PAGE_THUMBNAIL",
+		"GOOGLESUPER_GET_PAGE_THUMBNAIL2",
+	},
+	"googledrive": {
+		"GOOGLEDRIVE_GET_PRESENTATION_PAGE_THUMBNAIL",
+	},
+	// Agent Mail's file and attachment reads answer download_url, a "Signed
+	// HTTPS CDN URL to download the attachment bytes" until expires_at: it
+	// opens with no sign-in. The shape rule sees it only when the schema names
+	// both; with none, or a data-only one, nothing did. (Its message
+	// attachment read is a write in the adapted guide.)
+	"agent_mail": {
+		"AGENT_MAIL_GET_FILE",
+		"AGENT_MAIL_GET_THREAD_ATTACHMENT",
+		"AGENT_MAIL_GET_DRAFT_ATTACHMENT",
 	},
 	// Analytics' own app answers the same secrets.
 	"google_analytics": {
