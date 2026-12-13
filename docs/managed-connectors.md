@@ -422,7 +422,9 @@ the account, which is true, so it proves nothing here. What decides is what
 the call returns, by its shape (`connector.AccessByResponse`), when the
 provider sends a response schema: a value the schema marks as a credential
 (`format: password`, `writeOnly`, or an access, refresh, id or session token,
-an API key, a client secret or a private key), or, in one object, a link
+an API key, a client secret or a private key, or a link that carries its own
+credential: `start_url`, or a url, uri or link whose name also names a token,
+a zak, a secret or a password), or, in one object, a link
 (`format: uri`, or a url, uri, link or href) or a token beside an expiry or a
 scope. A link with nothing beside it (`html_url`) and a page token are no
 access. Items, alternatives and references are walked, each definition
@@ -450,9 +452,11 @@ any role), Supabase's auth config (the SMTP password, the sign-in providers'
 client secrets and the hooks' secrets), Sentry's client keys (each DSN, its
 secret part included) and repository tokens, Cal.com's Stripe connect URL (an
 OAuth link that connects its holder's Stripe account as the team's),
-Wrike's attachment URL (opens the file with no sign-in), and Discord Bot's
+Wrike's attachment URL (opens the file with no sign-in), Discord Bot's
 webhook reads (each webhook's token lets its holder post as it) and invite
-lists (each code adds whoever uses it to the server). Words in a description never
+lists (each code adds whoever uses it to the server), and Zoom's Get a Meeting
+and Get a Webinar (each answers `start_url`, the host's start link signed with
+the host's zak token, with which anyone starts the meeting as its host). Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
