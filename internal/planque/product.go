@@ -80,7 +80,7 @@ func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, s
 			"product": nil, "code": browser.CodeNoProduct, "why": why})
 	}
 	rec := productRecord{ID: productReadID(), Tenant: g.Tenant, Grant: g.ID, Agent: g.Request.Agent, Run: p.Run, Op: p.Op,
-		Site: site, URL: answerURL(page.URL), Product: pr, Source: page.Product.Source, ReadAt: s.now().UTC()}
+		Site: site, URL: answerURL(page.URL), Product: pr, Source: productSource(page.Product.Source), ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skProduct(rec.ID), Ver: 1, TTL: rec.ReadAt.Add(productKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
 		return OpDone, browserRefusal(CodeRecordUnavailable, "the product was read but couldn't be kept for a pick", true)
@@ -153,6 +153,15 @@ func (s *Server) registerPictureHosts(ctx context.Context, g *Grant, page browse
 	if err != nil {
 		s.log().WarnContext(ctx, "picture hosts not told to KIFF", slog.String("grant", g.ID), slog.Int("hosts", len(h.ImageHosts)), logerr.Err(err))
 	}
+}
+
+// productSource is where a read says its facts came from, kept only as one
+// of the two the worker reads: "json-ld" or "microdata"; anything else, "".
+func productSource(s string) string {
+	if s == "json-ld" || s == "microdata" {
+		return s
+	}
+	return ""
 }
 
 // productAnswer is a kept read as the taf reads it: its id, the page, and
