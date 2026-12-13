@@ -195,3 +195,88 @@ func TestSetupReadsAreAskedAgainOnlyOnAHeldConnection(t *testing.T) {
 		t.Errorf("after the refusals: %s, KIFF asked %d times", g.Status, len(e.kiff.SetupReads))
 	}
 }
+
+// Attack: the grant changes between the re-ask and its approve, or the re-ask names a read the vendor no longer marks
+// read-only: a Setup read withdrawn, the sign-in no longer held (at the ask or the approve), the grant no longer connected
+// Refused: each is refused, KIFF isn't asked, and a re-ask on a grant no longer connected isn't shown
+func TestSetupReadsAskedAgainFollowTheGrantAsItIsNow(t *testing.T) {
+	grants := "/v1/accounts/" + tenant + "/grants/"
+	change := func(e *env, id string, f func(g *Grant)) {
+		t.Helper()
+		g, err := e.s.loadGrant(t.Context(), tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f(g)
+		if err := e.s.saveGrant(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reask := func(e *env, id string) string {
+		t.Helper()
+		st, out := e.do("POST", grants+id+"/setup-reads", map[string]any{"setup_reads": []string{"stripe_api_details"}}, nil, "k_setup")
+		if st != 202 {
+			t.Fatalf("re-ask: %d %v", st, out)
+		}
+		return out["digest"].(string)
+	}
+	approve := func(e *env, id, digest string) (int, map[string]any) {
+		t.Helper()
+		return e.do("POST", grants+id+"/approve", map[string]any{"digest": digest}, e.phone, "")
+	}
+	for name, c := range map[string]struct {
+		between func(g *Grant)
+		want    int
+	}{
+		"a Setup read withdrawn after the ask": {func(g *Grant) {
+			for i := range g.Tools {
+				if g.Tools[i].Tool == "stripe_api_read" {
+					g.Tools = slices.Delete(g.Tools, i, i+1)
+					return
+				}
+			}
+			t.Fatal("no get_charge read on the grant")
+		}, 409},
+		"the sign-in no longer held at the approve": {func(g *Grant) { g.SignedIn = false }, 409},
+		"the grant no longer connected":             {func(g *Grant) { g.Status = StatusNeedsReconnect }, 409},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			id, _ := e.reaskGrant()
+			digest := reask(e, id)
+			change(e, id, c.between)
+			if st, out := approve(e, id, digest); st != c.want || len(e.kiff.SetupReads) != 1 {
+				t.Errorf("approve: %d %v, want %d; KIFF asked %d times", st, out, c.want, len(e.kiff.SetupReads))
+			}
+			if name == "the grant no longer connected" {
+				if _, g := e.do("GET", grants+id, nil, nil, "k_setup"); g["setup_reads_ask"] != nil {
+					t.Errorf("a re-ask is shown on a grant no longer connected: %v", g["setup_reads_ask"])
+				}
+			}
+		})
+	}
+	for name, f := range map[string]func(g *Grant){
+		"the sign-in no longer held": func(g *Grant) { g.SignedIn = false },
+		"a read the server's list no longer marks read-only": func(g *Grant) {
+			// The server's list as read now: it names the read, without its read-only mark.
+			i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == "stripe_api_details" })
+			if i < 0 {
+				g.Catalog = append(g.Catalog, CatalogTool{Name: "stripe_api_details"})
+			} else {
+				g.Catalog[i].ReadOnly = false
+			}
+		},
+	} {
+		t.Run("re-ask: "+name, func(t *testing.T) {
+			e := newEnv(t)
+			id, _ := e.reaskGrant()
+			change(e, id, f)
+			if st, out := e.do("POST", grants+id+"/setup-reads", map[string]any{"setup_reads": []string{"stripe_api_details"}}, nil, "k_setup"); st < 400 {
+				t.Errorf("re-ask: %d %v", st, out)
+			}
+			if g, _ := e.s.loadGrant(t.Context(), tenant, id); g.SetupReadsAsk != nil {
+				t.Errorf("a refused re-ask was kept: %+v", g.SetupReadsAsk)
+			}
+		})
+	}
+}
