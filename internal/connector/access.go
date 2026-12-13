@@ -32,6 +32,26 @@ var credentialProps = map[string]bool{
 	"apikey": true, "apitoken": true, "clientsecret": true, "secret": true, "privatekey": true, "password": true,
 }
 
+// credentialLink says a response property, k as credentialProps reads it,
+// is a link that carries its own credential: Zoom's start_url (the host's
+// start link, signed with the host's zak token), or any link whose name also
+// names a token, a zak, a secret or a password. Whoever holds such a link
+// acts as its owner with no sign-in, so the link is the credential.
+func credentialLink(k string) bool {
+	if k == "starturl" {
+		return true
+	}
+	if !strings.HasSuffix(k, "url") && !strings.HasSuffix(k, "uri") && !strings.HasSuffix(k, "link") {
+		return false
+	}
+	for _, w := range []string{"token", "zak", "secret", "password"} {
+		if strings.Contains(k, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // expiryProps are the ends of response properties that say how long
 // something lasts (isExpiry).
 var expiryProps = map[string]bool{
@@ -217,6 +237,15 @@ var reviewedHeld = map[string][]string{
 		"CAL_GET_PRIVATE_LINKS",
 		"CAL_GET_EVENT_TYPE_PRIVATE_LINKS",
 	},
+	// Zoom's Get a Meeting and Get a Webinar answer start_url, the host's
+	// start link, signed afresh with the host's zak token on each read:
+	// "anyone with the start url with the Zak token can start the meeting"
+	// (a Zoom staffer, on Zoom's developer forum), as its host, with no
+	// sign-in. Neither the name nor a schema without start_url shows it.
+	"zoom": {
+		"ZOOM_GET_A_MEETING",
+		"ZOOM_GET_A_WEBINAR",
+	},
 	// Discord's webhook reads answer each webhook's token, which Discord says
 	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
 	// nothing else, so its holder posts as the webhook. Its invite lists
@@ -377,7 +406,7 @@ func AccessByResponse(output json.RawMessage) bool {
 		for _, prop := range names {
 			pm, _ := props[prop].(map[string]any)
 			k := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(prop))
-			if credentialProps[k] {
+			if credentialProps[k] || credentialLink(k) {
 				return true
 			}
 			for _, f := range facets(pm) {
