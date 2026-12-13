@@ -217,6 +217,25 @@ var reviewedHeld = map[string][]string{
 		"CAL_GET_PRIVATE_LINKS",
 		"CAL_GET_EVENT_TYPE_PRIVATE_LINKS",
 	},
+	// A file's no-sign-in download link: Asana's attachment reads answer
+	// download_url, a signed storage link "only valid for two minutes from
+	// the time of retrieval" (its permanent_url needs a sign-in);
+	// monday.com's assets answer public_url, valid for an hour, which "will
+	// allow users without a monday.com user profile to see the file
+	// directly"; Airtable's attachment info answers download URLs that "can
+	// be opened in a browser without Airtable access" until they expire. As
+	// with Wrike's, neither the name nor a schema with no expiry beside the
+	// link shows it.
+	"asana": {
+		"ASANA_GET_ATTACHMENT",
+		"ASANA_GET_TASK_ATTACHMENTS",
+	},
+	"monday": {
+		"MONDAY_GET_ASSETS",
+	},
+	"airtable": {
+		"AIRTABLE_GET_ATTACHMENT_INFO",
+	},
 	// Discord's webhook reads answer each webhook's token, which Discord says
 	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
 	// nothing else, so its holder posts as the webhook. Its invite lists
