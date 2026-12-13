@@ -135,6 +135,12 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
+	// Slack's and Slack Bot's file downloads answer "a publicly accessible
+	// URL" to the file (the connection service's own description of both
+	// tools), which opens it with no Slack sign-in. KIFF asks for them only as
+	// unknown, with no reviewed row yet.
+	"slack":    {"SLACK_DOWNLOAD_SLACK_FILE"},
+	"slackbot": {"SLACKBOT_DOWNLOAD_FILE"},
 	// A charge answers receipt_url, which opens its receipt with no sign-in
 	// for 30 days (Stripe's charge reference). KIFF classes the three money,
 	// with no hands_out yet.
