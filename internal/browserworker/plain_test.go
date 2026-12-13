@@ -269,7 +269,7 @@ func TestAPlainReadRefusesAPrivateName(t *testing.T) {
 	if _, err := plainRead(t, l, []string{"shop.test"}, "https://shop.test/pen"); plainCode(err) != browser.CodeAddressPrivate {
 		t.Fatalf("a metadata address among public ones: %v", err)
 	}
-	if _, err := plainRead(t, l, nil, "https://127.0.0.1/pen"); plainCode(err) != browser.CodeAddressPrivate {
+	if _, err := plainRead(t, l, []string{"127.0.0.1"}, "https://127.0.0.1/pen"); plainCode(err) != browser.CodeAddressPrivate {
 		t.Fatalf("an address literal: %v", err)
 	}
 	if paths, _ := sh.requests(); len(paths) != 0 {
@@ -427,12 +427,13 @@ func TestAPlainReadSendsNoCredential(t *testing.T) {
 		}
 	}
 	for name, st := range map[string]browser.Start{
-		"state":      {Plain: true, State: []byte(`{"cookies":[]}`)},
-		"page hosts": {Plain: true, PageHosts: []string{"cdn.example"}},
-		"submits":    {Plain: true, Submits: []browser.SubmitRow{{Method: "POST", Origin: "https://shop.test", Path: "/"}}},
-		"hold":       {Plain: true, HoldSends: true},
-		"gpc":        {Plain: true, GPC: true},
-		"downloads":  {Plain: true, Downloads: true},
+		"state":      {Plain: true, Sites: []string{"shop.test"}, State: []byte(`{"cookies":[]}`)},
+		"page hosts": {Plain: true, Sites: []string{"shop.test"}, PageHosts: []string{"cdn.example"}},
+		"submits":    {Plain: true, Sites: []string{"shop.test"}, Submits: []browser.SubmitRow{{Method: "POST", Origin: "https://shop.test", Path: "/"}}},
+		"hold":       {Plain: true, Sites: []string{"shop.test"}, HoldSends: true},
+		"gpc":        {Plain: true, Sites: []string{"shop.test"}, GPC: true},
+		"downloads":  {Plain: true, Sites: []string{"shop.test"}, Downloads: true},
+		"no sites":   {Plain: true},
 	} {
 		if _, err := l.Start(context.Background(), st); err == nil {
 			t.Errorf("a plain start with %s was taken", name)
@@ -441,6 +442,33 @@ func TestAPlainReadSendsNoCredential(t *testing.T) {
 	l.Agent = nil
 	if _, err := l.Start(context.Background(), browser.Start{Plain: true}); err == nil {
 		t.Error("a plain start on a worker with no agent was taken")
+	}
+}
+
+// A page that isn't HTML gives nothing: an answer of JSON, an image or plain
+// text is refused page_not_html, never parsed for a product.
+func TestAPlainReadTakesOnlyHTML(t *testing.T) {
+	sh := newPlainShop(t)
+	for path, mt := range map[string]string{"/json": "application/json", "/png": "image/png", "/text": "text/plain", "/none": ""} {
+		sh.handle(path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", mt)
+			_, _ = w.Write([]byte(plainProductPage))
+		})
+	}
+	sh.handle("/xhtml", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xhtml+xml; charset=utf-8")
+		_, _ = w.Write([]byte(plainProductPage))
+	})
+	l, _ := plainLocal(t, sh)
+	for _, path := range []string{"/json", "/png", "/text", "/none"} {
+		_, err := plainRead(t, l, []string{"shop.test"}, "https://shop.test"+path)
+		if plainCode(err) != browser.CodePlainNotHTML {
+			t.Errorf("%s: %v, want %s", path, err, browser.CodePlainNotHTML)
+		}
+	}
+	p, err := plainRead(t, l, []string{"shop.test"}, "https://shop.test/xhtml")
+	if err != nil || p.Product == nil {
+		t.Fatalf("an XHTML page: %v %+v", err, p.Product)
 	}
 }
 
