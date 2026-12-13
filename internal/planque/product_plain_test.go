@@ -138,3 +138,70 @@ func TestAPlainProductReadSkipsASiteThatRefusedTheBrowser(t *testing.T) {
 		t.Fatalf("a site that refused the browser: %v", sc)
 	}
 }
+
+// browse_product_data with catalog: true reads by the worker's catalog read
+// (a plain session asking for the shop's catalog), keeps the facts marked
+// way catalog, and names the shop in its refusals; an older worker, which
+// would answer the page's own data as the catalog's, is never asked, and
+// no other tool takes catalog.
+func TestACatalogProductReadIsKeptAndRefusedByWay(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product = true
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Product: productRead()}}
+	sessions := len(e.b.StartedCatalog)
+	answer, sc := e.call(g, productData, map[string]any{"url": productPage, "catalog": true})
+	id, _ := sc["read_id"].(string)
+	if code(sc) != "" || !strings.HasPrefix(id, "prd_") || sc["way"] != wayCatalog {
+		t.Fatalf("read: %s %v", answer, sc)
+	}
+	if len(e.b.StartedCatalog) != sessions+1 || !e.b.StartedCatalog[sessions] || !e.b.StartedPlain[len(e.b.StartedPlain)-1] {
+		t.Fatalf("the session wasn't a plain catalog read: %v %v", e.b.StartedCatalog, e.b.StartedPlain)
+	}
+	var rec productRecord
+	if _, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skProduct(id), &rec); err != nil || rec.Way != wayCatalog {
+		t.Fatalf("kept: %+v %v", rec, err)
+	}
+	// Without catalog, the same tool is a plain read of the page, as before.
+	if _, sc := e.call(g, productData, map[string]any{"url": productPage}); sc["way"] != wayPlainGet || e.b.StartedCatalog[len(e.b.StartedCatalog)-1] {
+		t.Fatalf("without catalog: %v", sc)
+	}
+	for c, pe := range map[string]*browser.PlainReadError{
+		"none":   {Code: browser.CodeCatalogNone},
+		"status": {Code: browser.CodeCatalogStatus, Status: 404},
+		"json":   {Code: browser.CodeCatalogNotJSON},
+		"big":    {Code: browser.CodeCatalogTooBig},
+	} {
+		e.b.PlainErrors = map[string]*browser.PlainReadError{productPage: pe}
+		out, sc := e.call(g, productData, map[string]any{"url": productPage, "catalog": true})
+		if code(sc) != pe.Code || sc["site"] != "shop.example" || sc["read_id"] != nil || !strings.Contains(out, "shop.example") || !strings.Contains(out, "without catalog") {
+			t.Errorf("%s: %s %v", c, out, sc)
+		}
+		if pe.Code == browser.CodeCatalogStatus && fmt.Sprint(sc["status"]) != "404" {
+			t.Errorf("%s: the status: %v", c, sc["status"])
+		}
+	}
+	e.b.PlainErrors = nil
+	// No other tool takes catalog.
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": productPage, "catalog": true}); code(sc) != CodeBadArguments {
+		t.Errorf("browse_open with catalog: %v", sc)
+	}
+	// A worker that reads plain pages but no catalog: nothing starts.
+	e.b.Contract = browser.ProductDataContract
+	e.s.worker.mu.Lock()
+	e.s.worker.state = ""
+	e.s.worker.mu.Unlock()
+	started := len(e.b.StartedCatalog)
+	if out, sc := e.call(g, productData, map[string]any{"url": productPage, "catalog": true}); code(sc) != browser.CodeBrowserDown || !strings.Contains(out, "without catalog") {
+		t.Fatalf("an older worker: %s %v", out, sc)
+	}
+	if len(e.b.StartedCatalog) != started {
+		t.Fatal("an older worker was started for a catalog read")
+	}
+	if _, sc := e.call(g, productData, map[string]any{"url": productPage}); sc["way"] != wayPlainGet {
+		t.Fatalf("an older worker, without catalog: %v", sc)
+	}
+}

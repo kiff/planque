@@ -321,6 +321,12 @@ const GPCContract = 9
 // worker that reports it.
 const ProductDataContract = 10
 
+// ProductCatalogContract is the worker contract that takes Start.Catalog: a
+// plain session that reads a product from its shop's own public catalog
+// (browse_product_data with catalog). planque asks for one only of a worker
+// that reports it.
+const ProductCatalogContract = 11
+
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
 // that asks.
@@ -396,6 +402,10 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// it, and planque asks for one only of such a worker.
 	if start.Plain {
 		in["plain"] = true
+	}
+	// And a catalog read: only a worker of ProductCatalogContract takes it.
+	if start.Catalog {
+		in["catalog"] = true
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)

@@ -1187,7 +1187,14 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	if result.Refused {
 		return OpDone, toolResult(refusedWords(vendorName(g), result)+" No claim is made about whether an effect occurred.", true)
 	}
-	return OpDone, toolResult(string(result.Data), false)
+	// A Docs or Slides read answers each picture with a 30-minute link that opens it as the owner: taken out here,
+	// before the answer reaches the taf or is kept, so the read stays a read (image_links.go).
+	data, ok := withoutImageLinks(t.Connector.Toolkit, t.Connector.Slug, result.Data)
+	if !ok {
+		s.log().WarnContext(ctx, "answer withheld: its picture links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
+		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out its pictures' links, so it isn't passed on. Nothing was changed; try the read again.", true)
+	}
+	return OpDone, toolResult(string(data), false)
 }
 
 // refusedWords says who refused a connector call and why, so the taf can
