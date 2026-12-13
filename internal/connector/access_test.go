@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/deploy/guides"
 )
 
 // responsesSHA256 pins testdata/access-responses.json. KIFF's gateway keeps
@@ -319,5 +321,35 @@ func TestAReadNamedForAnExportOrAWebhookIsHeld(t *testing.T) {
 		if !reviewedRead(tl[0], tl[1]) || !(Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
 			t.Errorf("%s: the guide's read doesn't stand", tl[1])
 		}
+	}
+}
+
+// TestTheNameRuleLetsOnlyTheseReviewedReadsThrough pins which reviewed reads
+// keep a read against the export and webhook name rule. A guide line that
+// marks such a tool a read lowers a hold, so a new one fails here until it is
+// read the way a hold is read, and added by name.
+func TestTheNameRuleLetsOnlyTheseReviewedReadsThrough(t *testing.T) {
+	entries, err := os.ReadDir("../../deploy/guides")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var through []string
+	for _, e := range entries {
+		toolkit, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || strings.HasPrefix(toolkit, "_") || toolkit == "README" {
+			continue
+		}
+		for _, slug := range guides.Reads(toolkit) {
+			if containerName.MatchString(strings.ToLower(slug)) {
+				through = append(through, toolkit+" "+slug)
+			}
+		}
+	}
+	want := []string{
+		"googledocs GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF",
+		"googledrive GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE",
+	}
+	if !slices.Equal(through, want) {
+		t.Fatalf("reviewed reads named for an export or a webhook: %q, want %q", through, want)
 	}
 }
