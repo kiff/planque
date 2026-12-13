@@ -97,8 +97,11 @@ type Browser struct {
 	// StartedPlain: whether each session was a plain read (browser.Start.Plain),
 	// and PlainErrors what a plain read of a URL answers instead of its page.
 	StartedPlain []bool
-	PlainErrors  map[string]*browser.PlainReadError
-	Kept         map[string]time.Time
+	// StartedCatalog: whether each session was a catalog read
+	// (browser.Start.Catalog).
+	StartedCatalog []bool
+	PlainErrors    map[string]*browser.PlainReadError
+	Kept           map[string]time.Time
 	// Clock, when set, is the fake worker's clock, for a hold's window.
 	Clock func() time.Time
 	// LaxHolds: the fake worker releases a hold whatever digest it's given,
@@ -351,8 +354,9 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	// The fake takes pictures and trees, holds a step's sends as the fence
 	// does (HoldSends), keeps one paused for the person (Holds), and takes
 	// Global Privacy Control (GPC), and reads a page without a browser
-	// (Start.Plain): today's worker.
-	return browser.ProductDataContract, nil
+	// (Start.Plain), from its shop's catalog too (Start.Catalog): today's
+	// worker.
+	return browser.ProductCatalogContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -372,6 +376,7 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
 	b.StartedGPC = append(b.StartedGPC, start.GPC)
 	b.StartedPlain = append(b.StartedPlain, start.Plain)
+	b.StartedCatalog = append(b.StartedCatalog, start.Catalog)
 	if start.Plain {
 		s.plain = true
 	}

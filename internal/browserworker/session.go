@@ -202,6 +202,9 @@ func (l *Local) Start(ctx context.Context, start browser.Start) (browser.Session
 	if start.Plain {
 		return l.startPlain(start)
 	}
+	if start.Catalog {
+		return nil, errors.New("a catalog read is a plain read")
+	}
 	return l.start(ctx, start, false)
 }
 

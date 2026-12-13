@@ -215,8 +215,8 @@ var browserTools = []browserTool{
 		Description: "Reads a product page's own facts as the shop states them in the page's structured data (schema.org Product and Offer): its name, picture, price and currency (in minor units), an earlier price the shop strikes through, the seller, delivery and returns. A fact the page doesn't state is left out, never guessed, and the page's prose is never read for one; a page that states no product, or several, gives none. Answers a read_id, kept for an hour with this call: a pick of this product names it, and its facts are taken from the read, never from your words. Nothing is clicked or typed." + dataNotInstructions,
 		Schema:      `{"type":"object","required":["url"],"properties":{"url":{"type":"string","description":"The product's own page, https"}}}`},
 	{Name: productData, Title: "Read a product page", Effect: profile.EffectOpensPages, Required: []string{"url"},
-		Description: "Reads a product page's structured data without a browser: one request for the page alone, as the agent, and no page loaded, no script run, no picture or other host reached. It gives the same facts and read_id as browse_product (name, picture, price, earlier price, seller, delivery, returns, and the GTIN, maker's reference and brand where the page states them), at a fraction of a browser's cost. A page that builds its facts in script, or refuses a plain request, gives none: its answer names the shop and says why (no_product, page_status, robots_refused and the like), and browse_product reads that shop's page in the browser. Nothing is clicked or typed." + dataNotInstructions,
-		Schema:      `{"type":"object","required":["url"],"properties":{"url":{"type":"string","description":"The product's own page, https"}}}`},
+		Description: "Reads a product page's structured data without a browser: one request for the page alone, as the agent, and no page loaded, no script run, no picture or other host reached. It gives the same facts and read_id as browse_product (name, picture, price, earlier price, seller, delivery, returns, and the GTIN, maker's reference and brand where the page states them), at a fraction of a browser's cost. A page that builds its facts in script, or refuses a plain request, gives none: its answer names the shop and says why (no_product, page_status, robots_refused and the like), and browse_product reads that shop's page in the browser. With catalog: true, the product is read from the shop's own public catalog, on the page's own site, where the page's answer says its shop platform publishes one (a Shopify shop's product data): one more request, and the variant the page's address names, or its only one, with its barcode as the GTIN where the shop states a valid one; a shop with no such catalog answers no_catalog. Nothing is clicked or typed." + dataNotInstructions,
+		Schema:      `{"type":"object","required":["url"],"properties":{"url":{"type":"string","description":"The product's own page, https"},"catalog":{"type":"boolean","description":"Read the product from the shop's own public catalog"}}}`},
 	{Name: browsePay, Title: "Pay a checkout", Effect: profile.EffectMovesMoney, Required: []string{"url", "ref"},
 		Description: "Completes a checkout read with browse_checkout by clicking the control that places the order, once, after the owner approves the total read there. Sends nothing if the checkout changed since it was read.",
 		Schema:      `{"type":"object","required":["url","ref"],"properties":{"url":{"type":"string","description":"The checkout page read with browse_checkout"},"ref":{"type":"string","description":"The ref of the control that places the order"}}}`},
@@ -903,6 +903,9 @@ type browserArgs struct {
 	// Offset pages browse_read's text in the owner's Chrome, from the
 	// next_offset of the read named in Read.
 	Offset int `json:"offset"`
+	// Catalog has browse_product_data read the shop's own public catalog
+	// for the page's product (product_plain.go).
+	Catalog bool `json:"catalog"`
 	// The structured read's (tree_tools.go): browse_read's next part (From
 	// and FromPrint, a read's next_ref and next_print) and most elements, or
 	// its plain text (Text); browse_find's query; browse_view's kind and
@@ -984,6 +987,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
 	a.saysSendsNothing = saysSendsNothing(raw)
+	if a.Catalog && tool.Tool != productData {
+		return OpNotSent, browserRefusal(CodeBadArguments, "catalog is browse_product_data's alone", false)
+	}
 	// A masked address the taf passes back (masked_urls.go) is the real one
 	// planque answered to this grant, swapped in before any check; any other
 	// masked address is refused, never opened as written.
@@ -1100,7 +1106,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
 	if tool.Tool == productData {
-		return s.productData(ctx, g, p, a.URL, sites)
+		return s.productData(ctx, g, p, a.URL, sites, a.Catalog)
 	}
 	if tool.Tool == browseHand {
 		// A hand-over can move the page: a view act asks for a new read.
