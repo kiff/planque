@@ -290,6 +290,12 @@ var reviewedHeld = map[string][]string{
 		// to resume their purchase, with the buyer's details beside it.
 		"SHOPIFY_GET_ABANDONMENT",
 		"SHOPIFY_GET_ABANDONMENT_BY_ABANDONED_CHECKOUT_ID",
+		// A finished bulk operation answers url, a signed download link to
+		// the whole export (orders, customers) that opens with no sign-in for
+		// a week. Its field names no expiry, so no shape rule sees it.
+		"SHOPIFY_GET_BULK_OPERATION",
+		"SHOPIFY_LIST_BULK_OPERATIONS",
+		"SHOPIFY_QUERY_CURRENT_BULK_OPERATION",
 	},
 	// Wrike's attachment URL is a public link that opens the file with no
 	// sign-in, for as long as it lasts.
