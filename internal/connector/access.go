@@ -327,9 +327,15 @@ var reviewedHeld = map[string][]string{
 		"SHOPIFY_QUERY_CURRENT_BULK_OPERATION",
 	},
 	// Wrike's attachment URL is a public link that opens the file with no
-	// sign-in, for as long as it lasts.
+	// sign-in, for as long as it lasts. Its attachment lists answer the same
+	// link when asked with withUrls ("The link for attachment from Wrike is
+	// valid for 24 hours from when you make the request", Wrike's reference),
+	// and planque can't see the call's arguments, so they're held too.
 	"wrike": {
 		"WRIKE_GET_ATTACHMENTS_URL",
+		"WRIKE_GET_TASKS_ATTACHMENTS",
+		"WRIKE_GET_FOLDERS_ATTACHMENTS",
+		"WRIKE_LIST_ATTACHMENTS",
 	},
 	// Sentry's client keys answer each DSN, its secret part included, which
 	// lets its holder send events into the project; its repository tokens
