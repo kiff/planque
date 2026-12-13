@@ -14,6 +14,12 @@ const (
 	CodePlainTooBig      = "page_too_big"       // the page is over MaxPlainPage bytes, decoded
 	CodePlainNotHTML     = "page_not_html"      // the page isn't HTML
 	CodePlainUnreachable = "page_unreachable"   // the page couldn't be reached, or not in time
+	// A catalog read's (Start.Catalog): the page names no platform whose
+	// public catalog the worker reads, or its catalog answer isn't one.
+	CodeCatalogNone    = "no_catalog"     // the page's answer names no public catalog the worker reads
+	CodeCatalogStatus  = "catalog_status" // the catalog answered an HTTP error (Status)
+	CodeCatalogTooBig  = "catalog_too_big"
+	CodeCatalogNotJSON = "catalog_not_json"
 )
 
 // The plain read's bounds: redirects followed, each checked as the first
@@ -22,6 +28,8 @@ const (
 const (
 	MaxPlainRedirects = 5
 	MaxPlainPage      = 2 << 20
+	// MaxCatalog is a catalog answer's size, decoded.
+	MaxCatalog = 256 << 10
 )
 
 // PlainReadError is why a plain read gave no page: Code is one of the
@@ -36,6 +44,9 @@ type PlainReadError struct {
 func (e *PlainReadError) Error() string {
 	if e.Code == CodePlainStatus {
 		return "the page answered HTTP " + strconv.Itoa(e.Status)
+	}
+	if e.Code == CodeCatalogStatus {
+		return "the shop's catalog answered HTTP " + strconv.Itoa(e.Status)
 	}
 	return "the page wasn't read: " + e.Code
 }

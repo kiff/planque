@@ -59,7 +59,10 @@ type plainSession struct {
 	// robots.txt, read through the plain client.
 	shim   *session
 	client *http.Client
-	ua     string
+	// catalog: Open reads the product from the shop's public catalog
+	// (catalog.go), not from the page's structured data.
+	catalog bool
+	ua      string
 	// dial reaches an address the dialer checked; tests reach their own
 	// servers with it. Nil, the network.
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -85,7 +88,7 @@ func (l *Local) startPlain(start browser.Start) (browser.Session, error) {
 	if len(start.Sites) == 0 {
 		return nil, errors.New("a plain read reaches only the sites it names, and names none")
 	}
-	p := &plainSession{id: "p_" + rand.Text(), owner: l, sites: start.Sites}
+	p := &plainSession{id: "p_" + rand.Text(), owner: l, sites: start.Sites, catalog: start.Catalog}
 	p.ua = l.Agent.Token + " (+" + l.Agent.Signer.Agent + ")"
 	p.client = p.newClient()
 	p.shim = &session{owner: l, agent: l.Agent, ua: p.ua, logger: l.Logger, robotsHTTP: p.client}
@@ -309,7 +312,15 @@ func (p *plainSession) Open(ctx context.Context, raw string) (browser.Page, erro
 			continue
 		}
 		defer res.Body.Close()
-		return p.page(u, res)
+		page, doc, err := p.page(u, res)
+		if err != nil || !p.catalog {
+			return page, err
+		}
+		page.Product, err = p.catalogProduct(ctx, u, res.Header, doc)
+		if err != nil {
+			return browser.Page{}, err
+		}
+		return page, nil
 	}
 }
 
@@ -332,28 +343,28 @@ func (p *plainSession) get(ctx context.Context, u *url.URL) (*http.Response, err
 
 // page is the answer for a page that wasn't a redirect: its product, read
 // from at most browser.MaxPlainPage decoded bytes of HTML.
-func (p *plainSession) page(u *url.URL, res *http.Response) (browser.Page, error) {
+func (p *plainSession) page(u *url.URL, res *http.Response) (browser.Page, *html.Node, error) {
 	if res.StatusCode != http.StatusOK {
-		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainStatus, Status: res.StatusCode}
+		return browser.Page{}, nil, &browser.PlainReadError{Code: browser.CodePlainStatus, Status: res.StatusCode}
 	}
 	mt, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if mt != "text/html" && mt != "application/xhtml+xml" {
-		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainNotHTML}
+		return browser.Page{}, nil, &browser.PlainReadError{Code: browser.CodePlainNotHTML}
 	}
 	// The body as decoded (the transport undoes gzip): one byte past the cap
 	// read is a page too big, never a page cut short.
 	body, err := io.ReadAll(io.LimitReader(res.Body, browser.MaxPlainPage+1))
 	if err != nil {
-		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainUnreachable}
+		return browser.Page{}, nil, &browser.PlainReadError{Code: browser.CodePlainUnreachable}
 	}
 	if len(body) > browser.MaxPlainPage {
-		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainTooBig}
+		return browser.Page{}, nil, &browser.PlainReadError{Code: browser.CodePlainTooBig}
 	}
 	doc, err := html.Parse(strings.NewReader(string(body)))
 	if err != nil {
-		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainNotHTML}
+		return browser.Page{}, nil, &browser.PlainReadError{Code: browser.CodePlainNotHTML}
 	}
-	return browser.Page{URL: u.String(), Product: readProductHTML(doc, u)}, nil
+	return browser.Page{URL: u.String(), Product: readProductHTML(doc, u)}, doc, nil
 }
 
 // A plain session runs no browser: it opens pages, and does nothing else.
