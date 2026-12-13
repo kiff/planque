@@ -22,7 +22,7 @@ var productPages = map[string]string{
 "shippingDetails":{"@type":"OfferShippingDetails","shippingRate":{"value":0,"currency":"EUR"},"deliveryTime":{"handlingTime":{"minValue":0,"maxValue":1,"unitCode":"DAY"},"transitTime":{"minValue":1,"maxValue":3,"unitCode":"DAY"}}},
 "hasMerchantReturnPolicy":{"returnPolicyCategory":"https://schema.org/MerchantReturnFiniteReturnWindow","merchantReturnDays":30,"returnFees":"https://schema.org/FreeReturn"}}}</script><h1>Blue pen</h1>`,
 	"graph": `<script type="application/ld+json">{"@graph":[{"@type":"WebPage","mainEntity":{"@type":["Product","Thing"],"name":"TV 55","offers":[{"@type":"AggregateOffer","lowPrice":"379.00","priceCurrency":"EUR"}]}},{"@type":"Organization","name":"Shop"}]}</script>`,
-	"two": `<script type="application/ld+json">[{"@type":"Product","name":"A"},{"@type":"schema:Product","name":"B"}]</script>`,
+	"two":   `<script type="application/ld+json">[{"@type":"Product","name":"A"},{"@type":"schema:Product","name":"B"}]</script>`,
 	"bad json, then microdata": `<script type="application/ld+json">{"@type":"Product",}</script>
 <div itemscope itemtype="https://schema.org/Product"><span itemprop="name">Lamp</span><meta itemprop="gtin" content="96385074"><span itemprop="mpn">L-9</span>
 <div itemprop="brand" itemscope itemtype="https://schema.org/Brand"><span itemprop="name">Lumo</span></div>
@@ -31,9 +31,9 @@ var productPages = map[string]string{
 <div itemscope itemtype="https://schema.org/Review"><span itemprop="name">not the product's name</span></div></div>`,
 	"hidden in a template and a comment": `<template><script type="application/ld+json">{"@type":"Product","name":"Hidden"}</script></template>
 <!-- <script type="application/ld+json">{"@type":"Product","name":"Commented"}</script> -->`,
-	"in noscript": `<noscript><script type="application/ld+json">{"@type":"Product","name":"Noscript"}</script></noscript>`,
+	"in noscript":               `<noscript><script type="application/ld+json">{"@type":"Product","name":"Noscript"}</script></noscript>`,
 	"a graph that isn't a list": `<script type="application/ld+json">{"@graph":{"@type":"Product","name":"Odd"}}</script>`,
-	"none": `<h1>Just a page</h1>`,
+	"none":                      `<h1>Just a page</h1>`,
 }
 
 // The browser's read and the plain read state the same product, field for

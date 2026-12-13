@@ -358,8 +358,8 @@ func (p *plainSession) Do(context.Context, browser.Step) (browser.Page, error) {
 	return browser.Page{}, errPlainOnly
 }
 func (p *plainSession) Screenshot(context.Context) ([]byte, error) { return nil, errPlainOnly }
-func (p *plainSession) Input(context.Context, browser.Input) error  { return errPlainOnly }
-func (p *plainSession) Frame(context.Context) ([]byte, error)       { return nil, errPlainOnly }
+func (p *plainSession) Input(context.Context, browser.Input) error { return errPlainOnly }
+func (p *plainSession) Frame(context.Context) ([]byte, error)      { return nil, errPlainOnly }
 
 // Close ends it: there's no browser, and no state to give back.
 func (p *plainSession) Close(context.Context) ([]byte, error) { return nil, nil }

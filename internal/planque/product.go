@@ -63,7 +63,7 @@ type productRecord struct {
 	URL     string          `json:"url"`
 	Product browser.Product `json:"product"`
 	// Source is where the facts were read: "json-ld" or "microdata".
-	Source string    `json:"source"`
+	Source string `json:"source"`
 	// Way is how the page was read: "plain_get" for browse_product_data; empty,
 	// the browser (browse_product).
 	Way    string    `json:"way,omitempty"`
@@ -89,7 +89,7 @@ func (s *Server) keepProduct(ctx context.Context, g *Grant, p permit.Permit, sit
 			"product": nil, "code": browser.CodeNoProduct, "why": why})
 	}
 	rec := productRecord{ID: productReadID(), Tenant: g.Tenant, Grant: g.ID, Agent: g.Request.Agent, Run: p.Run, Op: p.Op,
-		Site: site, URL: answerURL(page.URL), Product: pr, Source: page.Product.Source, Way: way, ReadAt: s.now().UTC()}
+		Site: site, URL: answerURL(page.URL), Product: pr, Source: productSource(page.Product.Source), Way: way, ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skProduct(rec.ID), Ver: 1, TTL: rec.ReadAt.Add(productKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
 		return OpDone, browserRefusal(CodeRecordUnavailable, "the product was read but couldn't be kept for a pick", true)
@@ -162,6 +162,15 @@ func (s *Server) registerPictureHosts(ctx context.Context, g *Grant, page browse
 	if err != nil {
 		s.log().WarnContext(ctx, "picture hosts not told to KIFF", slog.String("grant", g.ID), slog.Int("hosts", len(h.ImageHosts)), logerr.Err(err))
 	}
+}
+
+// productSource is where a read says its facts came from, kept only as one
+// of the two the worker reads: "json-ld" or "microdata"; anything else, "".
+func productSource(s string) string {
+	if s == "json-ld" || s == "microdata" {
+		return s
+	}
+	return ""
 }
 
 // productAnswer is a kept read as the taf reads it: its id, the page, and
