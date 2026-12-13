@@ -338,7 +338,7 @@ schema.org `Product` and answers its typed facts: name, picture, price and
 currency, a struck-through `was` price, seller, delivery days and returns,
 never the page's prose. A page that states its product only as a
 `ProductGroup` (Shopify's shape) is read as the variant the page's address
-names, else its only variant: a variant's `url`, else an `@id` that's more
+names, else its only variant: a variant's `url`, else its `@id`, each only when it's more
 than a fragment, is the page's address (scheme, host, path and query, the
 fragment dropped, the host's case, a default port, a trailing `/` and
 percent-escapes aside), or carries a query the page's address carries key

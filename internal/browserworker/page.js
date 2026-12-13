@@ -724,7 +724,7 @@
     // variants, as Shopify does): of its first 50 variants, the one whose
     // address is the page's own, else its only variant (productread.go's
     // groupVariant and variantNamed, rule for rule). A variant's address is
-    // its url, else its @id unless that's only a fragment. The page names a
+    // its url, else its @id, each unless it's only a fragment. The page names a
     // variant whose address is the same; failing that, one whose address has
     // a query that the page's carries key for key, the page's other keys
     // aside. Several variants with none named, or more than one named, are
@@ -761,6 +761,7 @@
         const here = addrOf(location.href);
         const addrs = vs.map(x => {
           let u = str(x.url);
+          if (u.startsWith('#')) u = '';
           if (u === '') { const id = str(x['@id']); if (!id.startsWith('#')) u = id; }
           return u === '' ? null : addrOf(u);
         });

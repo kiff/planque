@@ -47,6 +47,10 @@ var productPages = map[string]string{
 	"a group with a trailing slash":     strings.ReplaceAll(groupAt("a%20group%20with%20a%20trailing%20slash", "", ""), "slash?variant=", "slash/?variant="),
 	"a group with two variants at one address": strings.ReplaceAll(groupAt("a%20group%20with%20two%20variants%20at%20one%20address", "", ""),
 		"?variant=1", "?variant=2"),
+	"a group with a fragment url": `<script type="application/ld+json">{"@type":"ProductGroup","name":"Planner","hasVariant":[
+{"@type":"Product","url":"#red","name":"Planner - Red"},{"@type":"Product","url":"/p/a%20group%20with%20a%20fragment%20url?variant=2","name":"Planner - Blue"}]}</script>`,
+	"a group with a fragment url and an @id": `<script type="application/ld+json">{"@type":"ProductGroup","name":"Planner","hasVariant":[
+{"@type":"Product","url":"#red","@id":"/p/a%20group%20with%20a%20fragment%20url%20and%20an%20@id","name":"Planner - Red"},{"@type":"Product","url":"/p/x?variant=2","name":"Planner - Blue"}]}</script>`,
 	"a group named only by fragments": `<script type="application/ld+json">{"@type":"ProductGroup","name":"Planner","hasVariant":[
 {"@type":"Product","@id":"#variant-1","name":"Planner - Grey"},{"@type":"Product","@id":"#variant-2","name":"Planner - Blue"}]}</script>`,
 	"a group naming its 51st variant": manyVariants("a%20group%20naming%20its%2051st%20variant", 51),

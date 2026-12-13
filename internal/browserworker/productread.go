@@ -206,7 +206,7 @@ func groupVariant(ld []map[string]any, page *url.URL) (v map[string]any, variant
 
 // variantNamed is which of vs the page's address names, -1 for none, and
 // several when more than one is. A variant's address is its url, else its
-// @id unless that's only a fragment (every fragment is the page itself). The
+// @id, each unless it's only a fragment (every fragment is the page itself). The
 // page's address names a variant whose address is the same (variantAddress);
 // failing that, one whose address carries a query, the same but for the
 // page's own extra query keys (a page opened with a campaign's keys still
@@ -220,6 +220,9 @@ func variantNamed(vs []map[string]any, page *url.URL) (i int, several bool) {
 	has := make([]bool, len(vs))
 	for k, x := range vs {
 		u := jsStr(x["url"])
+		if strings.HasPrefix(u, "#") {
+			u = ""
+		}
 		if u == "" {
 			if id := jsStr(x["@id"]); !strings.HasPrefix(id, "#") {
 				u = id
