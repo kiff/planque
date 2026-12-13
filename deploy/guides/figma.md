@@ -1,6 +1,6 @@
 # Figma
 
-Checked: 2026-11-14 · Sources: the connection service's Figma tool
+Checked: 2026-12-13 · Sources: the connection service's Figma tool
 definitions as planque reads them (52 tools, [generated](generated/figma.md)),
 and Figma's REST API reference.
 Failure table checked against planque's answers on 2026-11-16.
@@ -21,7 +21,7 @@ Failure table checked against planque's answers on 2026-11-16.
 | `FIGMA_GET_FILES_IN_A_PROJECT` | Lists a project's files | read | **file keys** |
 | `FIGMA_GET_FILE_METADATA` | Reads a file's name, owner, last change | read | |
 | `FIGMA_GET_FILE_NODES` | Reads chosen frames of a file | read | node ids |
-| `FIGMA_RENDER_IMAGES_OF_FILE_NODES` | Exports frames as PNG, SVG or PDF | read | the image links, which expire |
+| `FIGMA_RENDER_IMAGES_OF_FILE_NODES` | Exports frames as PNG, SVG or PDF, as links anyone holding them can open, with no sign-in, for 30 days: it asks first | write | the image links, which expire |
 | `FIGMA_GET_VERSIONS_OF_A_FILE` | Lists a file's saved versions | read | version ids |
 | `FIGMA_GET_COMMENTS_IN_A_FILE` | Reads a file's comments | read | comment ids |
 | `FIGMA_ADD_A_COMMENT_TO_A_FILE` | Adds a comment, or a reply | write, visible to others | the comment's id |
@@ -31,7 +31,8 @@ Failure table checked against planque's answers on 2026-11-16.
 ids of the frames the job exports. A team's id is in the team page's link:
 the API can't list the owner's teams, so ask for that link once.
 
-**Exported images are links that expire** after 30 days. Download what
+**Exported images are links that expire** after 30 days, and anyone holding
+one opens it with no Figma sign-in, so each export asks first. Download what
 needs keeping.
 
 ## Don't offer

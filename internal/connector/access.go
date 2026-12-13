@@ -236,6 +236,15 @@ var reviewedHeld = map[string][]string{
 	"airtable": {
 		"AIRTABLE_GET_ATTACHMENT_INFO",
 	},
+	// Figma's image-fills read answers "URLs at which the images may be
+	// downloaded", which "expire after no more than 14 days": signed storage
+	// links that open with no Figma sign-in. The answer is a map of image
+	// refs to strings, so no shape or name rule sees a link. (Its render
+	// read, which answers the same kind of link for 30 days, is a write in
+	// the adapted guide.)
+	"figma": {
+		"FIGMA_GET_IMAGE_FILLS",
+	},
 	// Discord's webhook reads answer each webhook's token, which Discord says
 	// is "the secure token of the webhook": POST /webhooks/{id}/{token} needs
 	// nothing else, so its holder posts as the webhook. Its invite lists
