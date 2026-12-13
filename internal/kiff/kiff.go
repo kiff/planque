@@ -194,9 +194,12 @@ func (c *Client) DeletionAccepted(ctx context.Context, intent, signature string)
 // signed approval of the grant, which KIFF checks itself. Each read is then
 // a call KIFF decides, and planque's relay sends it only with KIFF's permit.
 type SetupReads struct {
-	Agent    string   `json:"agent"`
-	Grant    string   `json:"grant"`
-	Tools    []string `json:"tools"`
+	Agent string   `json:"agent"`
+	Grant string   `json:"grant"`
+	Tools []string `json:"tools"`
+	// Reask is planque's id of Setup's reads asked again on a connected
+	// grant, whose digest the approve names; empty for a first request.
+	Reask    string `json:"reask,omitempty"`
 	Approval struct {
 		DeviceID  string `json:"device_id"`
 		Message   string `json:"message"`   // the exact text the device signed
