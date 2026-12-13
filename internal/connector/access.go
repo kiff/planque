@@ -50,6 +50,16 @@ var linkProps = map[string]bool{"url": true, "uri": true, "link": true, "href": 
 // (Dropbox's copy reference), once the toolkit's prefix is dropped.
 var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expiring|share|shared|sharing|setup|invite|magic)(_download)?_(link|links|url|urls|uri)|(access|refresh|session|bearer)_tokens?|copy_references?)$|(^|_)presigned(_|$)`)
 
+// containerName is a read named for what holds the data or the key to it,
+// whatever it answers: an export (its answer is the data, or a link that
+// opens it with no sign-in, as Mailchimp's account export and HubSpot's CRM
+// export status are), or a webhook (its answer is the hook's configuration,
+// where a vendor keeps the secret its deliveries are signed with, as
+// Cal.com's does). Read by name, it holds a call with no schema too; it
+// also holds such reads that answer neither, which only asks once more. A
+// read the app's reviewed guide marks read stays one (reviewedRead).
+var containerName = regexp.MustCompile(`(^|_)(exports?|webhooks?)(_|$)`)
+
 // readThrough is the part of a name that says what the read goes by, not
 // what it returns: GET_DRIVE_ITEM_BY_SHARING_URL reads the item a link names.
 var readThrough = regexp.MustCompile(`_(by|from|via|with)_[a-z0-9_]*(link|links|url|urls|uri|token|tokens)$`)
@@ -74,7 +84,14 @@ func accessByName(toolkit, slug string) bool {
 			name = name[:i[0]]
 		}
 	}
-	return accessName.MatchString(name)
+	return accessName.MatchString(name) || containerName.MatchString(name) && !reviewedRead(toolkit, slug)
+}
+
+// reviewedRead: the app's reviewed guide marks the tool a read. A person
+// checked what it answers against the vendor's reference, so a name that
+// only says what kind of thing it reads (containerName) doesn't outweigh it.
+func reviewedRead(toolkit, slug string) bool {
+	return slices.ContainsFunc(guides.Reads(strings.ToLower(toolkit)), func(r string) bool { return strings.EqualFold(r, slug) })
 }
 
 // forWhat is what a name says its result is for: GET_SIGNED_URL_FOR_UPLOAD.

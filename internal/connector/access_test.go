@@ -291,3 +291,33 @@ func TestAnOutputThatIsntJSONIsHeld(t *testing.T) {
 		t.Error("UnreadOutput reads as no access")
 	}
 }
+
+// A read named for an export or a webhook is held by its name, with or
+// without a schema, for any app: an export's answer is the data or a link
+// that opens it, and a webhook's is its configuration, where its signing
+// secret is kept. A name that only shares letters with them stays a read, and
+// so does a read the app's reviewed guide marks read.
+func TestAReadNamedForAnExportOrAWebhookIsHeld(t *testing.T) {
+	data := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object"}}}`)
+	for _, slug := range []string{
+		"ACME_GET_EXPORT", "ACME_LIST_EXPORTS", "ACME_GET_CRM_EXPORT_STATUS", "ACME_GET_ACCOUNT_EXPORT_INFO",
+		"ACME_LIST_WEBHOOKS", "ACME_GET_WEBHOOK_BY_ID", "ACME_RETRIEVE_WEBHOOK_DETAILS_FOR_OAUTH_CLIENT",
+	} {
+		for _, o := range []json.RawMessage{nil, data} {
+			if (Tool{Toolkit: "acme", Slug: slug, ReadOnly: true, Output: o}).Reads() {
+				t.Errorf("%s (schema %v): a read", slug, o != nil)
+			}
+		}
+	}
+	for _, slug := range []string{"ACME_GET_EXPORTER_SETTINGS", "ACME_LIST_EXPORTED_FIELDS", "ACME_LIST_HOOK_EVENTS", "ACME_GET_WEBHOOKLESS_STATUS"} {
+		if !(Tool{Toolkit: "acme", Slug: slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s: no longer a read", slug)
+		}
+	}
+	// A person checked these against the vendor's reference and marked them read.
+	for _, tl := range [][2]string{{"googledocs", "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF"}, {"googledrive", "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE"}} {
+		if !reviewedRead(tl[0], tl[1]) || !(Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
+			t.Errorf("%s: the guide's read doesn't stand", tl[1])
+		}
+	}
+}
