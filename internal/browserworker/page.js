@@ -746,12 +746,17 @@
         returns: list(o.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
       };
     };
+    // Its GTINs, every one stated (planque checks they agree and hold), its
+    // maker's reference and its brand: the schema.org properties only.
+    const gtinProps = ['gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'];
     if (found.length) {
       const p = found[0];
       return {
         source: 'json-ld', count: found.length, name: str(p.name), image: urlOf(list(p.image)[0]),
         offers: list(p.offers).map(offerOf).filter(Boolean).slice(0, 20),
         returns: list(p.hasMerchantReturnPolicy).slice(0, 5).map(returnsOf).filter(Boolean),
+        gtin: gtinProps.flatMap(k => list(p[k]).slice(0, 5).map(str)).filter(Boolean).slice(0, 10),
+        mpn: str(p.mpn), brand: nameOf(p.brand),
       };
     }
     // Microdata: each Product item's own properties, never a nested item's.
@@ -767,7 +772,10 @@
       price: value(own(o, 'price')[0]), low: value(own(o, 'lowPrice')[0]), currency: value(own(o, 'priceCurrency')[0]),
       was: null, seller: sellerOf(own(o, 'seller')[0]), shipping: [], returns: [],
     }));
-    return {source: 'microdata', count: items.length, name: value(own(p, 'name')[0]), image: value(own(p, 'image')[0]), offers, returns: []};
+    const brand = own(p, 'brand')[0];
+    return {source: 'microdata', count: items.length, name: value(own(p, 'name')[0]), image: value(own(p, 'image')[0]), offers, returns: [],
+      gtin: gtinProps.flatMap(k => own(p, k).slice(0, 5).map(value)).filter(Boolean).slice(0, 10),
+      mpn: value(own(p, 'mpn')[0]), brand: sellerOf(brand)};
   })();
 
   const checkout = total ? {lines, total: total.amount, currency: total.currency, shipping, tax, merchant, delivery} : null;

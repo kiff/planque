@@ -26,6 +26,11 @@ type ProductRead struct {
 	Image   string        `json:"image"`
 	Offers  []OfferRead   `json:"offers"`
 	Returns []ReturnsRead `json:"returns"`
+	// GTIN is every GTIN the product states (gtin, gtin8, gtin12, gtin13,
+	// gtin14), as stated; MPN its maker's reference, Brand its brand's name.
+	GTIN  []string `json:"gtin,omitempty"`
+	MPN   string   `json:"mpn,omitempty"`
+	Brand string   `json:"brand,omitempty"`
 }
 
 // OfferRead is one schema.org Offer (or AggregateOffer) as read.
@@ -89,6 +94,14 @@ type Product struct {
 	Seller   string    `json:"seller,omitempty"`
 	Delivery *Delivery `json:"delivery,omitempty"`
 	Returns  *Returns  `json:"returns,omitempty"`
+	// GTIN is the product's GTIN as the shop states it: 8, 12, 13 or 14
+	// digits whose check digit holds, and the same in every GTIN the product
+	// states; absent otherwise. It's the shop's claim: it may say two shops'
+	// products are the same one, and nothing more. MPN is the maker's
+	// reference and Brand the brand's name, each the shop's words.
+	GTIN  string `json:"gtin,omitempty"`
+	MPN   string `json:"mpn,omitempty"`
+	Brand string `json:"brand,omitempty"`
 }
 
 // Money is an amount in minor units at its currency's ISO 4217 exponent
@@ -119,6 +132,7 @@ const (
 	maxProductName  = 200
 	maxProductParty = 120
 	maxProductImage = 2048
+	maxProductRef   = 70
 	maxReturnDays   = 365
 	maxDeliveryDays = 365
 )
@@ -158,7 +172,56 @@ func CheckProduct(r *ProductRead) (p Product, why string) {
 	if len(returns) == 1 {
 		p.Returns = returnsOf(returns[0])
 	}
+	p.GTIN = gtinOf(r.GTIN)
+	p.MPN = MaskShown(plainLine(r.MPN, maxProductRef), "")
+	p.Brand = MaskShown(plainLine(r.Brand, maxProductParty), "")
 	return p, ""
+}
+
+// gtinOf is the GTIN a product states: every stated one the same number
+// (compared at 14 digits, as GS1 pads them), each only digits, 8, 12, 13
+// or 14 of them, with its check digit right. The first as stated; "" when
+// none is stated, or any one doesn't hold.
+func gtinOf(stated []string) string {
+	out, at14 := "", ""
+	for _, raw := range stated {
+		g := strings.TrimSpace(raw)
+		if !validGTIN(g) {
+			return ""
+		}
+		padded := strings.Repeat("0", 14-len(g)) + g
+		if out != "" && padded != at14 {
+			return ""
+		}
+		if out == "" {
+			out, at14 = g, padded
+		}
+	}
+	return out
+}
+
+// validGTIN says whether g is a GTIN-8, -12, -13 or -14: ASCII digits only,
+// its last one the GS1 check digit of the rest.
+func validGTIN(g string) bool {
+	switch len(g) {
+	case 8, 12, 13, 14:
+	default:
+		return false
+	}
+	sum := 0
+	for i := len(g) - 2; i >= 0; i-- {
+		c := g[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		d := int(c - '0')
+		if (len(g)-2-i)%2 == 0 {
+			d *= 3
+		}
+		sum += d
+	}
+	last := g[len(g)-1]
+	return last >= '0' && last <= '9' && int(last-'0') == (10-sum%10)%10
 }
 
 // offerPrice is the price the offers state: one offer's own price; an

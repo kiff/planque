@@ -500,6 +500,12 @@ type Start struct {
 	// worker of GPCContract, and only with the account's yes, read from
 	// tafs cloud (planque's gpc.go).
 	GPC bool
+	// Plain asks for a session that runs no browser (ProductDataContract):
+	// its Open reads the page by one plain GET, signed as the agent, and
+	// answers the URL it reached and its product's structured data, nothing
+	// else. It takes no state, page host, submit, hold or GPC, and sends no
+	// cookie or credential: only the sites and the pace.
+	Plain bool
 }
 
 // SubmitRow is one send a reviewed row allows: its method, its origin
