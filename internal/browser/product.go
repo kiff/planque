@@ -21,11 +21,16 @@ type ProductRead struct {
 	Source string `json:"source"`
 	// Count is how many products the page states. Only a page that states
 	// exactly one is read: planque never picks among several.
-	Count   int           `json:"count"`
-	Name    string        `json:"name"`
-	Image   string        `json:"image"`
-	Offers  []OfferRead   `json:"offers"`
-	Returns []ReturnsRead `json:"returns"`
+	Count int `json:"count"`
+	// Variants is how many variants a product stated in its variants (a
+	// schema.org ProductGroup) has, when the page's address names none of
+	// them and there's more than one: nothing else is read then, since
+	// planque never picks a size or colour the person didn't name.
+	Variants int           `json:"variants,omitempty"`
+	Name     string        `json:"name"`
+	Image    string        `json:"image"`
+	Offers   []OfferRead   `json:"offers"`
+	Returns  []ReturnsRead `json:"returns"`
 	// GTIN is every GTIN the product states (gtin, gtin8, gtin12, gtin13,
 	// gtin14), as stated; MPN its maker's reference, Brand its brand's name.
 	GTIN  []string `json:"gtin,omitempty"`
@@ -151,6 +156,8 @@ func CheckProduct(r *ProductRead) (p Product, why string) {
 		return Product{}, "the page states no product in its structured data (schema.org Product)"
 	case r.Count > 1:
 		return Product{}, "the page states " + strconv.Itoa(r.Count) + " products, not one: open the product's own page"
+	case r.Variants > 1:
+		return Product{}, "the page states a product in " + strconv.Itoa(r.Variants) + " variants and names none: open the variant's own page"
 	}
 	p.Name = MaskShown(plainLine(r.Name, maxProductName), "")
 	if p.Name == "" {

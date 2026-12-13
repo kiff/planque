@@ -336,7 +336,16 @@ loading, or whose covers moved while it was taken
 in the hosted browser, and only when `tools` names it) reads the page's one
 schema.org `Product` and answers its typed facts: name, picture, price and
 currency, a struck-through `was` price, seller, delivery days and returns,
-never the page's prose. Each read is kept for an hour under a `read_id`
+never the page's prose. A page that states its product only as a
+`ProductGroup` (Shopify's shape) is read as the variant the page's address
+names, else its only variant: a variant's `url`, else its `@id`, each only when it's more
+than a fragment, is the page's address (scheme, host, path and query, the
+fragment dropped, the host's case, a default port, a trailing `/` and
+percent-escapes aside), or carries a query the page's address carries key
+for key (a campaign's extra keys aside). Its own price, offers and GTINs;
+its name, picture, brand and returns, else the group's. Several variants
+with none named, or more than one named, answer `no_product` with the
+count, never the first; only the first 50 variants are read. Each read is kept for an hour under a `read_id`
 with the account, connection, taf, run, call, final address and time. The
 switch is read at each call: once it's off, a connection that took the tool
 reads nothing (`product_off`, before any browser opens, nothing kept).
