@@ -1,0 +1,139 @@
+package connector
+
+import (
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/kiff/planque/deploy/guides"
+)
+
+// kiffRuleMirrors are KIFF's rows above read that sit on a planque guide's
+// read and hold nothing: each is above read because it mirrors KIFF's own name
+// rule, not because a review found it hands out access. So planque keeps the
+// guide's read for them. A new row of this shape fails
+// TestKIFFRowsAboveReadOnAGuideReadAreNamed until someone reads the vendor's
+// reference and either names it here or gives it hands_out.
+var kiffRuleMirrors = map[string]string{
+	"GOOGLESHEETS_BATCH_GET":              "write: KIFF's name rule finds no read verb in it",
+	"GOOGLESHEETS_VALUES_GET":             "write: KIFF's name rule finds no read verb in it",
+	"OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT": "write: KIFF's name rule finds no read verb in it",
+	"QUICKBOOKS_QUERY_PAYMENTS":           "money: KIFF's name rule finds a money word in it",
+}
+
+func kiffAboveRead(class string) bool { return class != "" && class != "read" }
+
+// Every KIFF row that hands out access holds the tool here, even when it
+// reads: planque never answers it without asking.
+func TestEveryKIFFHandsOutRowIsHeld(t *testing.T) {
+	held := 0
+	for toolkit, rows := range kiffRows() {
+		for name, r := range rows {
+			if r.HandsOut == "" {
+				continue
+			}
+			held++
+			if (Tool{Toolkit: toolkit, Slug: name, ReadOnly: true}).Reads() {
+				t.Errorf("%s/%s: KIFF's row hands out %s, and planque answers it as a read", toolkit, name, r.HandsOut)
+			}
+		}
+	}
+	if held < 60 {
+		t.Fatalf("only %d KIFF hands_out rows: is the pin read?", held)
+	}
+}
+
+// A KIFF row above read on a planque guide's read is either a hold
+// (hands_out) or named in kiffRuleMirrors with its reason; nothing else.
+func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
+	entries, err := os.ReadDir("../../deploy/guides")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, e := range entries {
+		app, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || strings.HasPrefix(app, "_") {
+			continue
+		}
+		rows := kiffRows()[app]
+		for _, slug := range guides.Reads(app) {
+			for name, r := range rows {
+				if strings.EqualFold(name, slug) && kiffAboveRead(r.Class) && r.HandsOut == "" {
+					found = append(found, name)
+				}
+			}
+		}
+	}
+	slices.Sort(found)
+	named := slices.Sorted(maps.Keys(kiffRuleMirrors))
+	if !slices.Equal(found, named) {
+		t.Errorf("KIFF rows above read on a guide read, without hands_out:\n got   %v\n named %v", found, named)
+	}
+	for name, why := range kiffRuleMirrors {
+		if why == "" {
+			t.Errorf("%s: named without a reason", name)
+		}
+	}
+}
+
+// planque's own entries are only the ones KIFF's rows don't hold yet: one
+// KIFF holds is held twice, and the pin's move should take it out.
+func TestPlanqueOnlyHoldsAreNamed(t *testing.T) {
+	for toolkit, slugs := range reviewedHeld {
+		if toolkit != strings.ToLower(toolkit) {
+			t.Errorf("%s: toolkits are lower case", toolkit)
+		}
+		for _, slug := range slugs {
+			if kiffHandsOut(toolkit, slug) {
+				t.Errorf("%s/%s: KIFF's pinned row holds it; take it out of reviewedHeld", toolkit, slug)
+			}
+			if (Tool{Toolkit: toolkit, Slug: slug, ReadOnly: true}).Reads() {
+				t.Errorf("%s/%s: held, and answered as a read", toolkit, slug)
+			}
+		}
+	}
+}
+
+// The pin names the KIFF commit it copies, so a reader can check the bytes.
+func TestTheKIFFPinNamesItsCommit(t *testing.T) {
+	raw, err := kiffClassFiles.ReadFile("kiffclasses/SOURCE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(string(raw))
+	if len(f) < 4 || f[0] != "kiff/cloud" || len(f[len(f)-1]) != 40 {
+		t.Errorf("SOURCE should be `kiff/cloud <path> at <40-character sha>`, got %q", raw)
+	}
+}
+
+// A draft row only raises, as in KIFF, where a draft that hands out access
+// asks every call: its hands_out holds the tool here too, alone or beside a
+// reviewed row, in either order, and never takes a reviewed row's away.
+func TestADraftThatHandsOutAccessHolds(t *testing.T) {
+	table := `{"app": "acme-files", "tools": [
+		{"name": "ACME_DRAFT_ONLY", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_REVIEWED_THEN_DRAFT", "class": "read"},
+		{"name": "ACME_REVIEWED_THEN_DRAFT", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_DRAFT_THEN_REVIEWED", "class": "irreversible", "hands_out": "credential", "draft": true},
+		{"name": "ACME_DRAFT_THEN_REVIEWED", "class": "read"},
+		{"name": "ACME_REVIEWED_HOLDS", "class": "irreversible", "hands_out": "link"},
+		{"name": "ACME_REVIEWED_HOLDS", "class": "read", "draft": true},
+		{"name": "ACME_DRAFT_READ", "class": "read", "draft": true}
+	]}`
+	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/acme-files.json": {Data: []byte(table)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"ACME_DRAFT_ONLY": "link", "ACME_REVIEWED_THEN_DRAFT": "link", "ACME_DRAFT_THEN_REVIEWED": "credential",
+		"ACME_REVIEWED_HOLDS": "link", "ACME_DRAFT_READ": "",
+	} {
+		if got := rows["acme_files"][name].HandsOut; got != want {
+			t.Errorf("%s: hands_out %q, want %q", name, got, want)
+		}
+	}
+}

@@ -439,24 +439,22 @@ schema at all says nothing. An expiry is
 read by its name's end, so `download_expires_at` is one. A reviewed
 guide row that marks the tool a write decides too (`guides.Writes`): that's
 how Dropbox's temporary link, HubSpot's signed URL and QuickBooks' attachable
-reads are held, whatever their schema says. A tool the app's generated guide
-doesn't list yet is held by a reviewed entry in `internal/connector/access.go`
-(`reviewedHeld`) until the guide is generated with it: GitHub's six Copilot usage
-reports answer signed download links that neither their schema nor their name
-shows. The same entries hold reads that answer a credential under a name and a
-schema that say none of it: Google Analytics' measurement protocol secrets
-(googlesuper's list and Analytics' own app's; `secretValue` lets its holder send
-hits into the property) and Supabase's API keys and PostgREST settings (with
-`reveal`, the secret keys; the project's `jwt_secret`, which signs a token for
-any role), Supabase's auth config (the SMTP password, the sign-in providers'
-client secrets and the hooks' secrets), Sentry's client keys (each DSN, its
-secret part included) and repository tokens, Cal.com's Stripe connect URL (an
-OAuth link that connects its holder's Stripe account as the team's),
-Wrike's attachment URL (opens the file with no sign-in) and its three attachment lists (asked with `withUrls`, each answers the same link, valid 24 hours; planque can't see the arguments, so it holds all three), Asana's attachment reads (`download_url`, a signed link valid two minutes), monday.com's assets (`public_url`, an hour), Airtable's attachment info (download URLs that open without Airtable access), Figma's image fills (signed image links, up to 14 days), Google Slides' page thumbnails (a 30-minute link anyone holding it opens as the account that asked), Agent Mail's file and attachment reads (signed download links), Shopify's bulk operation reads (a week-long link to the whole export), Discord Bot's
-webhook reads (each webhook's token lets its holder post as it) and invite
-lists (each code adds whoever uses it to the server), and Zoom's Get a Meeting
-and Get a Webinar (each answers `start_url`, the host's start link signed with
-the host's zak token, with which anyone starts the meeting as its host). Words in a description never
+reads are held, whatever their schema says. A tool that KIFF's reviewed class table
+says hands out access (a row with `hands_out`: a credential, or a link that
+opens with no sign-in) is held too, whatever its guide says: planque keeps a
+copy of KIFF's tables (`internal/connector/kiffclasses`, at the KIFF commit its
+`SOURCE` names) and reads the same rows, so one review holds a tool on both
+layers (GitHub's Copilot usage reports and contents reads, Supabase's API keys,
+Sentry's client keys, Zoom's start links, Stripe's invoice and charge links,
+Slack's file downloads and the rest). A row above read for any other reason
+mirrors KIFF's own name rule, not a review, so it doesn't hold a guide's read;
+the four such rows on a guide read are named in a test, each with its reason,
+and a fifth fails it. A tool KIFF's rows don't hold yet is held by a reviewed
+entry in `internal/connector/access.go` (`reviewedHeld`), with its reason:
+today Wrike's three attachment lists, which answer a 24-hour link that opens
+the file with no sign-in when asked with `withUrls`; KIFF holds them by that
+argument, which planque can't see. An entry KIFF's rows come to hold fails a
+test until it's taken out. Words in a description never
 decide. A name only raises, as a backstop: one that ends in such a link or
 credential (`GET_TEMPORARY_LINK`, `GET_SIGNED_URL_FOR_UPLOAD`), or in a copy
 reference (Dropbox's `GET_COPY_REFERENCE`: another user of the same app saves
