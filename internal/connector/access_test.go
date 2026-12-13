@@ -353,3 +353,25 @@ func TestTheNameRuleLetsOnlyTheseReviewedReadsThrough(t *testing.T) {
 		t.Fatalf("reviewed reads named for an export or a webhook: %q, want %q", through, want)
 	}
 }
+
+// A link that carries its own credential hands out access by its shape alone,
+// for any app: Zoom's start_url, or a link whose name also names a token, a
+// zak, a secret or a password. A plain join link or page link doesn't.
+func TestALinkThatCarriesItsOwnCredentialHandsOutAccess(t *testing.T) {
+	schema := func(prop string) json.RawMessage {
+		return json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"id":{"type":"integer"},"` + prop + `":{"type":"string"}}}}}`)
+	}
+	for _, prop := range []string{"start_url", "startUrl", "zak_url", "login_token_link", "secret_link", "password_reset_url"} {
+		if !AccessByResponse(schema(prop)) {
+			t.Errorf("%s: not access", prop)
+		}
+		if !HandsOutAccess("acme", "ACME_GET_EVENT", schema(prop)) {
+			t.Errorf("%s: ACME_GET_EVENT sent as a read", prop)
+		}
+	}
+	for _, prop := range []string{"join_url", "html_url", "web_link", "registration_url", "token_type", "passwordless"} {
+		if AccessByResponse(schema(prop)) {
+			t.Errorf("%s: read as access", prop)
+		}
+	}
+}
