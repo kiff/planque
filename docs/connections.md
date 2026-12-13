@@ -383,6 +383,28 @@ before anything is sent. Both tools also read a product's GTIN (8, 12, 13
 or 14 digits with a valid check digit, all stated ones agreeing), maker's
 reference and brand.
 
+With `catalog: true`, `browse_product_data` reads the product from the
+shop's own public catalog instead (contract 11; an older worker answers
+`browser_down` before anything is sent, and no other tool takes
+`catalog`). The page is read as above; its own answer then says which
+platform serves it, and only a path is taken from it, never a list of
+shops: a page that answers `powered-by: Shopify` on a `/products/<handle>`
+path (with an optional locale and collection) has its catalog at
+`/products/<handle>.json` on the page's own origin, the handle one path
+segment. Its GET is under the page's checks and the same per-host pause,
+sends `Accept: application/json`, follows a redirect only on the page's
+origin (one to another host answers `no_catalog`, and nothing is sent
+there), takes only `application/json`, and reads at most 256 KiB before
+parsing. The product is the variant the page's address names
+(`?variant=`), or its only one; several with none named, or a named one
+the catalog doesn't have, give no product, never the first. Its name,
+brand (the vendor), price and struck-through compare-at price are the
+catalog's, its barcode a GTIN only under the check above, and its currency
+the one the page's own structured data or price meta states (none or
+several: no price). It's kept with `way: "catalog"`. A refusal names the
+shop: `no_catalog`, `catalog_status` with the status, `catalog_not_json`,
+`catalog_too_big`, or the page's own codes.
+
 `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a

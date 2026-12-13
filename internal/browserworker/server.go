@@ -182,7 +182,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.ProductDataContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.ProductCatalogContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -266,6 +266,8 @@ type startBody struct {
 	GPC bool `json:"gpc,omitempty"`
 	// Plain asks for a session that runs no browser (plain.go).
 	Plain bool `json:"plain,omitempty"`
+	// Catalog asks the plain session for the shop's public catalog (catalog.go).
+	Catalog bool `json:"catalog,omitempty"`
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -282,7 +284,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.claimed()
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends, GPC: in.GPC, Plain: in.Plain})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends, GPC: in.GPC, Plain: in.Plain, Catalog: in.Catalog})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")

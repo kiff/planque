@@ -506,6 +506,12 @@ type Start struct {
 	// else. It takes no state, page host, submit, hold or GPC, and sends no
 	// cookie or credential: only the sites and the pace.
 	Plain bool
+	// Catalog asks a plain session to read the product from the shop's own
+	// public catalog (ProductCatalogContract): the page's own answer names
+	// its platform, and its product's catalog answer is read on the page's
+	// own origin, under the same checks and pace as the page. Only with
+	// Plain.
+	Catalog bool
 }
 
 // SubmitRow is one send a reviewed row allows: its method, its origin

@@ -23,21 +23,33 @@ import (
 // none is kept after it. A site that refused the hosted browser isn't read
 // this way either: a plain GET never goes round a site's bot check.
 
-// wayPlainGet marks a product read kept by browse_product_data.
-const wayPlainGet = "plain_get"
+// wayPlainGet marks a product read kept by browse_product_data; wayCatalog
+// one it read from the shop's own public catalog (catalog: true, the
+// worker's catalog.go).
+const (
+	wayPlainGet = "plain_get"
+	wayCatalog  = "catalog"
+)
 
 // productData reads raw's product by the worker's plain session and keeps
 // it, or answers why not, naming the shop's host.
-func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw string, sites []string) (string, any) {
+func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw string, sites []string, catalog bool) (string, any) {
 	host := shopHost(raw)
 	if s.Browser == nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
 	}
 	// Only a worker that takes a plain session: an older one would refuse
 	// the start, or worse, start a browser.
-	if state, n := s.workerState(ctx); state != workerCurrent || n < browser.ProductDataContract {
+	state, n := s.workerState(ctx)
+	if state != workerCurrent || n < browser.ProductDataContract {
 		s.log().InfoContext(ctx, "browse_product_data refused: the worker doesn't take a plain read", slog.String("grant", g.ID), slog.String("worker", state), slog.Int("worker_contract", n))
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "planque's worker can't read a page without a browser yet: read "+host+" with browse_product", false)
+	}
+	// A catalog read only of a worker that takes one: an older one would
+	// read the page's structured data and answer it as the catalog's.
+	if catalog && n < browser.ProductCatalogContract {
+		s.log().InfoContext(ctx, "browse_product_data refused: the worker doesn't read a catalog", slog.String("grant", g.ID), slog.Int("worker_contract", n))
+		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "planque's worker can't read a shop's catalog yet: read "+host+" with browse_product_data without catalog", false)
 	}
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, raw); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
@@ -50,7 +62,7 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, Sites: sites, Plain: true})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, Sites: sites, Plain: true, Catalog: catalog})
 	if err != nil {
 		return OpNotSent, s.startRefused(ctx, g, productData, err)
 	}
@@ -76,7 +88,11 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
-	return s.keepProduct(ctx, g, p, browser.Site(page.URL), page, wayPlainGet)
+	way := wayPlainGet
+	if catalog {
+		way = wayCatalog
+	}
+	return s.keepProduct(ctx, g, p, browser.Site(page.URL), page, way)
 }
 
 // plainRefusal is a plain read's refusal as answered: its code, the shop's
@@ -104,11 +120,19 @@ func plainRefusal(host string, e *browser.PlainReadError) map[string]any {
 		why = host + " isn't a public address"
 	case browser.CodePlainUnreachable:
 		why = host + " couldn't be reached in time"
+	case browser.CodeCatalogNone:
+		why = host + "'s page names no public catalog planque reads: read the page with browse_product_data without catalog, or with " + browseProduct
+	case browser.CodeCatalogStatus:
+		why = host + "'s catalog answered HTTP " + strconv.Itoa(e.Status) + ": read the page with browse_product_data without catalog"
+	case browser.CodeCatalogTooBig:
+		why = host + "'s catalog answer is larger than planque takes: read the page with browse_product_data without catalog"
+	case browser.CodeCatalogNotJSON:
+		why = host + "'s catalog didn't answer a product: read the page with browse_product_data without catalog"
 	}
 	r := browserRefusal(e.Code, why, false)
 	sc := r["structuredContent"].(map[string]any)
 	sc["site"] = host
-	if e.Code == browser.CodePlainStatus {
+	if e.Code == browser.CodePlainStatus || e.Code == browser.CodeCatalogStatus {
 		sc["status"] = e.Status
 	}
 	return r
