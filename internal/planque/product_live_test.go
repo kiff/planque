@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,10 @@ import (
 // planque's own check.
 func TestAProductReadOnTheRealWorkerAnswersOnlyTypedFacts(t *testing.T) {
 	if _, err := browserworker.ChromePath(""); err != nil {
+		// In CI it must run, so a green run is this test's pass, never a skip.
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("no Chromium in CI: ", err)
+		}
 		t.Skip(err)
 	}
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x35\x81\x84\x00\x00\x00\x00IEND\xaeB`\x82")
@@ -45,7 +50,9 @@ func TestAProductReadOnTheRealWorkerAnswersOnlyTypedFacts(t *testing.T) {
 	defer shop.Close()
 	local := &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
 		Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
-		Resolve: func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil }}}
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}}}
 	sum := sha256.Sum256([]byte("worker-key"))
 	api := httptest.NewServer((&browserworker.Server{Local: local, KeySHA256: hex.EncodeToString(sum[:]), Idle: time.Minute}).Handler())
 	defer api.Close()
