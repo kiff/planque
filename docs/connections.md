@@ -625,8 +625,9 @@ A fill, a select and a tick are writes wherever they go. A page's own
 script reads a field as it changes, with no submit, so "sends nothing"
 can't be shown for them. What the taf types or picks may be what it read
 elsewhere, and a control can save on change (a share setting's "Anyone with
-the link" is a select). Only a link, a scroll, `back` and a key that isn't
-Enter send nothing.
+the link" is a select). An arrow key is one too: on a list or group the
+page's own script drives, ArrowDown or ArrowUp picks as a select does. Only
+a link, a scroll, `back` and Escape send nothing.
 
 A site named with `acts: []` is named to read only. A site named with no
 `acts` is named for every kind. Anywhere else, the step is held as

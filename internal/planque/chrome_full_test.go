@@ -227,7 +227,11 @@ func TestAWriteOnASiteTheCardDoesntNameIsHeldWithItsHostAndKind(t *testing.T) {
 		// Nothing leaves: anywhere.
 		{page("https://news.example/"), browser.Step{Click: "l1"}, "", ""},
 		{page("https://news.example/"), browser.Step{Scroll: "down"}, "", ""},
-		{page("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "", ""},
+		{page("https://news.example/"), browser.Step{Press: "f2", Key: "Escape"}, "", ""},
+		// An arrow on a script-driven list makes a select's choice: a write.
+		{page("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "news.example", actSignIn},
+		{noPassword("https://news.example/"), browser.Step{Press: "f2", Key: "ArrowDown"}, "news.example", actSubmit},
+		{noPassword("https://news.example/"), browser.Step{Press: "c2", Key: "ArrowUp"}, "news.example", actSubmit},
 		// Any fill is a write: a page's script reads a field as it's typed
 		// into. On a page with a password field it signs in.
 		{page("https://news.example/"), browser.Step{Fill: "f2", Value: "lamps"}, "news.example", actSignIn},
