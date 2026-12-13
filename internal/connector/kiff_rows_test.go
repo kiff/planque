@@ -137,3 +137,17 @@ func TestADraftThatHandsOutAccessHolds(t *testing.T) {
 		}
 	}
 }
+
+// Supabase's signing keys read answers each key's public_jwk, which Supabase
+// leaves untyped, and allows HS256, a shared secret. KIFF's row holds it as a
+// credential until a live read shows what an HS256 key answers there, and
+// planque holds it by the same row.
+func TestSupabasesSigningKeysAreHeldUntilProved(t *testing.T) {
+	const slug = "SUPABASE_GET_PROJECT_SIGNING_KEYS"
+	if !kiffHandsOut("supabase", slug) {
+		t.Fatalf("%s: KIFF's pinned row doesn't hand out access", slug)
+	}
+	if (Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true}).Reads() {
+		t.Errorf("%s: sent as a read", slug)
+	}
+}
