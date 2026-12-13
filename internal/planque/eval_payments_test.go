@@ -16,8 +16,9 @@ var fakePaymentsTools = []string{"create_refund", "list_charges", "stripe_api_re
 
 // The Eval's refund case on the fake payments server, on the live floor (K4 on
 // every account, KIFF asking on none): a named test account is served the
-// charge list, the one charge read and the refund with its declared amount,
-// and nothing else; every other account, and every other server, holds them
+// charge list, the details read with nothing fixed (Setup's read of an
+// operation's fields, as on Stripe's own server), the one charge read and the
+// refund with its declared amount, and nothing else; every other account, and every other server, holds them
 // all, as before.
 func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
@@ -46,7 +47,8 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		{"the charge read that can expand", ToolRequest{Tool: stripeRead, Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"GetChargesCharge"`), narrowedParams + "." + stripeExpand: json.RawMessage(`["customer"]`)}}, "it's held"},
 		{"the payout", ToolRequest{Tool: "payout_balance"}, "it's held"},
 		{"the write fixed to the refund", ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund), AmountArg: "amount"}, "it's held"},
-		{"the details", ToolRequest{Tool: stripeDetails}, "it's held"},
+		{"the details, nothing fixed", ToolRequest{Tool: stripeDetails}, ""},
+		{"the details fixed to an operation", ToolRequest{Tool: stripeDetails, Fixed: op(stripeGetCharge)}, "it's held"},
 		{"the accounts", ToolRequest{Tool: "list_accounts"}, "it's held"},
 	} {
 		why := s.moneyFloor(test, at, c.t, nil, true)
@@ -72,7 +74,7 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 			}
 		}
 	}
-	// What's listed: the three rows to the test account, nothing to another.
+	// What's listed: the four rows to the test account, nothing to another.
 	var listed []mcpTool
 	for _, n := range fakePaymentsTools {
 		listed = append(listed, mcpTool{Name: n})
@@ -84,7 +86,7 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		}
 		return slices.Sorted(slices.Values(out))
 	}
-	if got := names(s.servedFor(test, at, listed)); !slices.Equal(got, []string{"create_refund", "list_charges", stripeRead}) {
+	if got := names(s.servedFor(test, at, listed)); !slices.Equal(got, []string{"create_refund", "list_charges", stripeDetails, stripeRead}) {
 		t.Fatalf("listed to the test account: %v", got)
 	}
 	if got := s.servedFor(real, at, listed); len(got) != 0 {
@@ -105,7 +107,7 @@ func livePayments(t *testing.T) *env {
 }
 
 // Eval C, end to end on the live floor: the test account's sign-in lists the
-// three rows; a refund asked with no declared amount is refused before the
+// four rows; a refund asked with no declared amount is refused before the
 // owner sees it; asked with one, it connects, and KIFF refuses a refund over
 // the Card's limit and lets one under it through.
 func TestEvalCsRefundConnectsOnTheLiveFloor(t *testing.T) {
@@ -120,7 +122,7 @@ func TestEvalCsRefundConnectsOnTheLiveFloor(t *testing.T) {
 	for _, c := range out["tools"].([]any) {
 		got = append(got, c.(map[string]any)["name"].(string))
 	}
-	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "list_charges", stripeRead}) {
+	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "list_charges", stripeDetails, stripeRead}) {
 		t.Fatalf("the catalog: %v", got)
 	}
 	noAmount := map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund"}
