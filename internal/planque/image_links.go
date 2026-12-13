@@ -40,10 +40,14 @@ func stripsImageLinks(toolkit, slug string) bool {
 }
 
 // downloadLink is a key that holds a OneDrive driveItem's download link:
-// @microsoft.graph.downloadUrl, the older @content.downloadUrl, or a flattened
-// content.downloadUrl. Microsoft Graph's driveItem reference says it downloads
-// the file's content with no sign-in, for about an hour.
-func downloadLink(key string) bool { return strings.Contains(strings.ToLower(key), "downloadurl") }
+// @microsoft.graph.downloadUrl, the older @content.downloadUrl, a flattened
+// content.downloadUrl, or the same renamed with _ or - (download_url).
+// Microsoft Graph's driveItem reference says it downloads the file's content
+// with no sign-in, for about an hour.
+func downloadLink(key string) bool {
+	k := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+	return strings.Contains(k, "downloadurl")
+}
 
 // stripsDownloadLinks says a tool's answer has its driveItems' download links
 // taken out: every OneDrive tool but those whose job is the link (a download,

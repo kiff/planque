@@ -10,18 +10,20 @@ import (
 
 // A OneDrive answer as Microsoft Graph gives a driveItem list: each file with
 // @microsoft.graph.downloadUrl (no sign-in, about an hour), one with the older
-// @content.downloadUrl, and one flattened as content.downloadUrl, beside the
+// @content.downloadUrl, one flattened as content.downloadUrl, and one renamed
+// with _ or - (download_url), beside the
 // file's own webUrl, which needs a sign-in and stays.
 const oneDriveAnswer = `{"data":{"value":[
 {"id":"1","name":"plan.docx","webUrl":"https://contoso-my.sharepoint.com/plan.docx","@microsoft.graph.downloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=AAA"},
 {"id":"2","name":"old.xlsx","@content.downloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=BBB"},
-{"id":"3","name":"flat.pdf","content.downloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=CCC","children":[{"id":"4","@Microsoft.Graph.DownloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=DDD"}]}]},
+{"id":"3","name":"flat.pdf","content.downloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=CCC","children":[{"id":"4","@Microsoft.Graph.DownloadUrl":"https://contoso-my.sharepoint.com/download.aspx?tempauth=DDD"}]},
+{"id":"5","name":"renamed.txt","download_url":"https://contoso-my.sharepoint.com/download.aspx?tempauth=EEE","content":{"download-url":"https://contoso-my.sharepoint.com/download.aspx?tempauth=FFF"}}]},
 "successful":true}`
 
 func noDownloadLink(t *testing.T, tool string, out json.RawMessage) {
 	t.Helper()
 	s := strings.ToLower(string(out))
-	for _, bad := range []string{"downloadurl", "tempauth"} {
+	for _, bad := range []string{"downloadurl", "download_url", "download-url", "tempauth"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("%s: a download link survives (%s): %s", tool, bad, out)
 		}
