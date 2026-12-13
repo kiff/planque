@@ -125,3 +125,49 @@ func heldByReview(toolkit string) []string {
 	slices.Sort(held)
 	return append(held, reviewedHeld[toolkit]...)
 }
+
+// KIFFHandsOut says KIFF's pinned row for the tool hands out access: a tool
+// whose job is the link (a download, a share), which planque holds, never
+// strips.
+func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug) }
+
+// KIFFLinkUnlessSelected lists the reads a pinned table names in
+// hands_out_unless: those KIFF holds unless the call's own select leaves the
+// link out (OneDrive's driveItem reads). Sorted; none for a toolkit without
+// such a table.
+func KIFFLinkUnlessSelected(toolkit string) []string {
+	return kiffUnless()[strings.ToLower(toolkit)]
+}
+
+var kiffUnless = sync.OnceValue(func() map[string][]string {
+	out := map[string][]string{}
+	entries, err := fs.ReadDir(kiffClassFiles, "kiffclasses")
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		raw, err := fs.ReadFile(kiffClassFiles, "kiffclasses/"+e.Name())
+		if err != nil {
+			continue
+		}
+		var t struct {
+			App    string `json:"app"`
+			Unless []struct {
+				Tools []string `json:"tools"`
+			} `json:"hands_out_unless"`
+		}
+		if json.Unmarshal(raw, &t) != nil {
+			continue
+		}
+		for _, u := range t.Unless {
+			out[kiffToolkit(t.App)] = append(out[kiffToolkit(t.App)], u.Tools...)
+		}
+	}
+	for k := range out {
+		slices.Sort(out[k])
+	}
+	return out
+})
