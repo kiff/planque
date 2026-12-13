@@ -145,6 +145,21 @@ var reviewedHeld = map[string][]string{
 		"WRIKE_GET_FOLDERS_ATTACHMENTS",
 		"WRIKE_LIST_ATTACHMENTS",
 	},
+	// Zoho's single-document reads answer the document itself when asked with
+	// accept pdf ("json/ pdf/ html") or print ("Print the exported pdf"): a
+	// file the connection service hands out as a presigned link that opens
+	// with no sign-in, as the bulk prints KIFF already holds. KIFF can hold
+	// them only by those arguments, which planque can't see, so planque holds
+	// them.
+	"zoho_books": {
+		"ZOHO_BOOKS_GET_INVOICE",
+		"ZOHO_BOOKS_GET_SALES_ORDER",
+		"ZOHO_BOOKS_GET_CREDIT_NOTE",
+	},
+	"zoho_invoice": {
+		"ZOHO_INVOICE_GET_INVOICE",
+		"ZOHO_INVOICE_GET_CREDIT_NOTE",
+	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't

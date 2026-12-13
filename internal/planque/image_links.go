@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
@@ -57,20 +58,71 @@ func stripsDownloadLinks(toolkit, slug string) bool {
 	return strings.EqualFold(toolkit, "one_drive") && !connector.KIFFHandsOut(toolkit, slug)
 }
 
-// linkKey is what a tool's answer has taken out, by key, or nil for an answer
-// passed on as it came.
-func linkKey(toolkit, slug string) func(string) bool {
+// hostedFileLink is a link Notion or Airtable answers that opens a file with
+// no sign-in, by what it is rather than by the key it's under (a page's own
+// properties and a record's fields are named by the person):
+//   - Notion: a Notion-hosted file object, the url beside its expiry_time
+//     ("Each time you fetch a Notion-hosted file, it includes a temporary
+//     public url valid for 1 hour", Notion's file object reference). It goes
+//     whole; an external file (a link the person pasted) has no expiry_time
+//     and stays.
+//   - Airtable: an attachment's url or a thumbnail's, on Airtable's user
+//     content host ("Each attachment includes a URL that expires 2 hours after
+//     being returned from the API", Airtable's field model).
+func hostedFileLink(toolkit string) func(string, any) bool {
+	switch strings.ToLower(toolkit) {
+	case "notion":
+		return func(_ string, v any) bool {
+			m, ok := v.(map[string]any)
+			if !ok {
+				return false
+			}
+			_, hasURL := m["url"]
+			_, hasExpiry := m["expiry_time"]
+			return hasURL && hasExpiry
+		}
+	case "airtable":
+		return func(_ string, v any) bool {
+			s, ok := v.(string)
+			if !ok {
+				return false
+			}
+			u, err := url.Parse(strings.TrimSpace(s))
+			if err != nil || u.Host == "" {
+				return false
+			}
+			h := strings.ToLower(u.Hostname())
+			return h == "airtableusercontent.com" || strings.HasSuffix(h, ".airtableusercontent.com")
+		}
+	}
+	return nil
+}
+
+// stripsHostedFileLinks says a tool's answer has its hosted files' links
+// taken out: every Notion and Airtable tool but those whose job is the link
+// (Airtable's attachment info), which KIFF's pinned rows mark as handing it
+// out, and which are held instead.
+func stripsHostedFileLinks(toolkit, slug string) bool {
+	return hostedFileLink(toolkit) != nil && !connector.KIFFHandsOut(toolkit, slug)
+}
+
+// linkKey is what a tool's answer has taken out, by key and value, or nil for
+// an answer passed on as it came.
+func linkKey(toolkit, slug string) func(string, any) bool {
 	switch {
 	case stripsImageLinks(toolkit, slug):
-		return func(k string) bool { return imageLinkKeys[strings.ToLower(k)] }
+		return func(k string, _ any) bool { return imageLinkKeys[strings.ToLower(k)] }
 	case stripsDownloadLinks(toolkit, slug):
-		return downloadLink
+		return func(k string, _ any) bool { return downloadLink(k) }
+	case stripsHostedFileLinks(toolkit, slug):
+		return hostedFileLink(toolkit)
 	}
 	return nil
 }
 
 // withoutLinks is a tool's answer with every link it hands out taken out (a
-// Docs or Slides picture's, a OneDrive file's download), at any depth: in
+// Docs or Slides picture's, a OneDrive file's download, a Notion or Airtable
+// hosted file's), at any depth: in
 // objects, in arrays, and in a string that itself holds JSON (a provider may
 // answer the vendor's body as text). Another tool's answer is returned as it
 // came. ok is false when the answer can't be read as JSON: it then isn't
@@ -91,11 +143,11 @@ func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, 
 	return out, true
 }
 
-func stripLinks(v any, drop func(string) bool) any {
+func stripLinks(v any, drop func(string, any) bool) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			if drop(k) {
+			if drop(k, e) {
 				delete(x, k)
 				continue
 			}
@@ -103,10 +155,15 @@ func stripLinks(v any, drop func(string) bool) any {
 		}
 		return x
 	case []any:
-		for i, e := range x {
-			x[i] = stripLinks(e, drop)
+		out := x[:0]
+		for _, e := range x {
+			// A link that is itself an item (a list of file links) goes too.
+			if drop("", e) {
+				continue
+			}
+			out = append(out, stripLinks(e, drop))
 		}
-		return x
+		return out
 	case string:
 		// A body answered as text: read it as JSON, and write it back without the links.
 		t := strings.TrimSpace(x)
