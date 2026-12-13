@@ -127,9 +127,11 @@ func grantAllowed(g *Grant, raw string) (code, why string) {
 // field signs in; a file field uploads; a click on a control, Enter (pressed,
 // or a line break typed key by key into a field that isn't a textarea:
 // keyedLine), or a fill into a field holding the person's own details
-// submits. A link's
-// click goes where the page itself points (a link the page shows), and
-// ticks, selects, scrolls, back and other fills send nothing yet.
+// submits, as does any other fill, select or tick: a page's script reads a
+// field as it changes, so none of them can be shown to send nothing (on a
+// page with a password field they sign in). A link's click goes where the
+// page itself points (a link the page shows), and scrolls and back send
+// nothing.
 func stepAct(page browser.Page, st browser.Step) string {
 	field := func(ref string) *browser.Field {
 		for i := range page.Fields {
@@ -163,7 +165,16 @@ func stepAct(page browser.Page, st browser.Step) string {
 		case f.Personal:
 			return actSubmit
 		}
-		return ""
+		// Any other fill is a write too: a page's own script reads a field
+		// as it's typed into, with no submit, so "sends nothing" can't be
+		// shown for typing, and what the taf types may be what it read
+		// elsewhere. On a page with a password field it signs in.
+		return submits()
+	case st.Select != "", st.Tick != "":
+		// The option picked or the box ticked is itself what the taf knows,
+		// and the page reads it on change; a control can also save on change
+		// with no submit (a share setting's "Anyone with the link").
+		return submits()
 	case st.Press != "":
 		if st.Key == "Enter" {
 			return submits()
