@@ -505,7 +505,11 @@ func TestCatalogSaysHowEachAppIsSetUpAndWhenARegionWasNotRead(t *testing.T) {
 		}
 	})
 	first, err := c.Catalog(context.Background(), "", "")
-	if err != nil || len(first.Items) != 1 || first.Items[0].Slug != "desk" || first.Items[0].Setup != connector.SetupReady || first.Partial {
+	// The opening list: the app set up, and the managed one set up on the
+	// owner's pick; not the key-only one, the one with no sign-in, or the one
+	// that needs an operator's own credentials.
+	if err != nil || len(first.Items) != 2 || first.Items[0].Slug != "desk" || first.Items[0].Setup != connector.SetupReady ||
+		first.Items[1].Slug != "mail" || first.Items[1].Setup != connector.SetupOnDemand || !first.Items[1].Managed || first.Partial {
 		t.Fatalf("first page: %+v err=%v", first, err)
 	}
 	all, err := c.Catalog(context.Background(), "app", "")
@@ -800,5 +804,32 @@ func TestAnAccountTheProviderNoLongerHasEndsItsSignIn(t *testing.T) {
 		if _, err := cl.Execute(context.Background(), connector.Identity{User: "owner_one", Toolkit: "desk"}, "account_one", approvedTool(t), json.RawMessage(`{"ticket":"t","text":"x"}`), nil); errors.Is(err, connector.ErrAccount) != c.account {
 			t.Fatalf("%d %s: Execute's ErrAccount %v, want %v", c.status, c.body, errors.Is(err, connector.ErrAccount), c.account)
 		}
+	}
+}
+
+// Connect apps opens on every app the provider manages, set up or not: an
+// app nobody has connected yet (Teams) is on the opening list, to be set up on
+// the owner's pick, and a key-only app with no key isn't, found by a search.
+func TestTheOpeningListHasEveryManagedApp(t *testing.T) {
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/api/v3.1/auth_configs":
+			return response(200, `{"items":[]}`), nil
+		case "/api/v3.1/toolkits":
+			return response(200, `{"items":[`+
+				`{"slug":"microsoft_teams","name":"Microsoft Teams","composio_managed_auth_schemes":["OAUTH2"],"auth_schemes":["OAUTH2"]},`+
+				`{"slug":"shippo","name":"Shippo","auth_schemes":["API_KEY"]}]}`), nil
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+			return nil, nil
+		}
+	})
+	first, err := c.Catalog(context.Background(), "", "")
+	if err != nil || len(first.Items) != 1 || first.Items[0].Slug != "microsoft_teams" || first.Items[0].Setup != connector.SetupOnDemand || !first.Items[0].Managed {
+		t.Fatalf("opening list: %+v err=%v", first, err)
+	}
+	found, err := c.Catalog(context.Background(), "shippo", "")
+	if err != nil || len(found.Items) != 2 {
+		t.Fatalf("a search finds the key-only app too: %+v err=%v", found, err)
 	}
 }

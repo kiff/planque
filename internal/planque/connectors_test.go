@@ -461,9 +461,12 @@ func TestConnectorCatalogAndApprovalBoundary(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	path := "/v1/accounts/" + tenant + "/catalog"
 	// One read walks the provider's pages until it has enough apps that can
-	// be connected, or reaches the end, beside planque's own Stripe and Qonto.
+	// be connected, or reaches the end, beside planque's own Stripe and Qonto:
+	// the two set up, and the 13 the provider manages, set up on the owner's
+	// pick (unset_demo, ondemand_1–12); not own_demo, which needs our own
+	// developer credentials first.
 	st, out := e.do("GET", path, nil, nil, "k_setup")
-	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 4 {
+	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 17 {
 		t.Fatalf("catalog: %d %v", st, out)
 	}
 	st, out = e.do("GET", path+"?provider=composio&cursor=next", nil, nil, "k_setup")
@@ -1092,8 +1095,10 @@ func TestConnectorAnyAppIsSetUpOnTheOwnersPick(t *testing.T) {
 		return m
 	}
 	short := states("")
-	if short["connector:composio:desk_demo"] != "available" || short["connector:composio:unset_demo"] != "" || short["connector:composio:own_demo"] != "" {
-		t.Fatalf("the short list: %v", short)
+	// Connect apps opens on every app the provider manages, set up or not; one
+	// that needs our own developer credentials is found by a search.
+	if short["connector:composio:desk_demo"] != "available" || short["connector:composio:unset_demo"] != "available" || short["connector:composio:own_demo"] != "" {
+		t.Fatalf("the opening list: %v", short)
 	}
 	found := states("&q=demo")
 	if found["connector:composio:desk_demo"] != "available" || found["connector:composio:unset_demo"] != "available" || found["connector:composio:own_demo"] != "needs_setup" {

@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// The generator reads every app the provider can sign someone in to, and
-// each one's tools: its guide part names each tool's access, inputs and
+// The generator reads every app Connect apps opens on (set up, or managed and
+// set up on the owner's pick), and each one's tools: its guide part names each tool's access, inputs and
 // returns, and the app list puts the first apps first, in batches.
 func TestEveryConnectableAppGetsItsGeneratedGuide(t *testing.T) {
 	e, f := newConnectorFixture(t)
@@ -19,14 +19,19 @@ func TestEveryConnectableAppGetsItsGeneratedGuide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var desk *GuideApp
+	var desk, unset *GuideApp
 	for i := range apps {
-		if apps[i].Slug == "desk_demo" {
+		switch apps[i].Slug {
+		case "desk_demo":
 			desk = &apps[i]
+		case "unset_demo":
+			unset = &apps[i]
+		case "own_demo":
+			t.Fatalf("an app that needs our own developer credentials got a guide: %s", apps[i].Slug)
 		}
-		if apps[i].Slug == "unset_demo" || apps[i].Slug == "own_demo" {
-			t.Fatalf("an app that can't be signed in to now got a guide: %s", apps[i].Slug)
-		}
+	}
+	if unset == nil {
+		t.Fatalf("a managed app not set up yet got no guide: %+v", apps)
 	}
 	if desk == nil || len(desk.Tools) != 2 {
 		t.Fatalf("the desk app: %+v", apps)
