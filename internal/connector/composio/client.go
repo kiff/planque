@@ -273,6 +273,15 @@ func (a wireApp) setUp(app *connector.App, config authConfig, ok bool) {
 	}
 }
 
+// opensOn is whether an app is on the list Connect apps opens on, with no
+// search: its sign-in is set up, or the provider manages the sign-in and sets
+// it up on the owner's pick. An app that signs in by a key the owner hasn't
+// given, one with no sign-in, and one that needs an operator's own developer
+// credentials are found by a search, each saying how it is set up.
+func opensOn(app connector.App) bool {
+	return app.Setup == connector.SetupReady || app.Setup == connector.SetupOnDemand && app.Managed
+}
+
 // catalogPages bounds the upstream pages one catalog read walks, at
 // catalogLimit apps each (the provider's maximum): the whole catalog is
 // usually one page. A read that stops at the bound with pages left says so
@@ -298,9 +307,10 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			return cached, nil
 		}
 	}
-	// With no search, only the apps with a sign-in set up: the short list
-	// Connect apps opens on. A search finds every app, each saying how it
-	// can be set up (kiff/planque#87).
+	// With no search, the list Connect apps opens on: every app with a
+	// sign-in set up, and every app the provider signs people in to with its
+	// own credentials, set up on the owner's pick (opensOn). A search finds
+	// every app, each saying how it can be set up (kiff/planque#87).
 	every := search != ""
 	result := connector.Page[connector.App]{Items: []connector.App{}}
 	for range catalogPages {
@@ -334,7 +344,7 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			}
 			config, ok := setUp[strings.ToLower(app.Slug)]
 			a.setUp(&app, config, ok)
-			if !every && app.Setup != connector.SetupReady {
+			if !every && !opensOn(app) {
 				continue
 			}
 			result.Items = append(result.Items, app)
