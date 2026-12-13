@@ -353,7 +353,7 @@ func (p *plainSession) page(u *url.URL, res *http.Response) (browser.Page, error
 	if err != nil {
 		return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainNotHTML}
 	}
-	return browser.Page{URL: u.String(), Product: readProductHTML(doc)}, nil
+	return browser.Page{URL: u.String(), Product: readProductHTML(doc, u)}, nil
 }
 
 // A plain session runs no browser: it opens pages, and does nothing else.

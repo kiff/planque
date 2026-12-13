@@ -3,7 +3,9 @@ package browserworker
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,8 +22,9 @@ import (
 // script adds isn't there (the plain GET runs none). Nil when the page
 // states none. Its one difference is the one page.js can't see either: a
 // template's contents, which the DOM keeps out of the document, are skipped
-// here too.
-func readProductHTML(doc *html.Node) *browser.ProductRead {
+// here too. page is the page's own address (after its redirects), which names
+// a product group's variant.
+func readProductHTML(doc *html.Node, page *url.URL) *browser.ProductRead {
 	els := elements(doc)
 	var ld []map[string]any
 	for _, el := range els {
@@ -53,6 +56,15 @@ func readProductHTML(doc *html.Node) *browser.ProductRead {
 	}
 	for _, o := range ld {
 		walk(o, 0)
+	}
+	if len(found) == 0 {
+		v, variants := groupVariant(ld, page)
+		if variants > 0 {
+			return &browser.ProductRead{Source: "json-ld", Count: 1, Variants: variants, Offers: []browser.OfferRead{}, Returns: []browser.ReturnsRead{}}
+		}
+		if v != nil {
+			found = append(found, v)
+		}
 	}
 	if len(found) > 0 {
 		p := found[0]
@@ -119,6 +131,187 @@ func readProductHTML(doc *html.Node) *browser.ProductRead {
 	}
 	r.MPN, r.Brand = mdValue(firstEl(own(p, "mpn"))), sellerOf(firstEl(own(p, "brand")))
 	return r
+}
+
+// groupVariant is page.js's read of a product stated in its variants (a
+// schema.org ProductGroup with hasVariant, as Shopify states one), when the
+// page states no Product. Of the one group's first 50 variants, it's the one
+// whose address is the page's own (variantNamed), else the only variant.
+// That variant's own offers, GTINs and reference; its name, picture, brand
+// and returns, else the group's. Several variants with none named, or more
+// than one named, are never picked from: variants is their count, and
+// nothing is read.
+func groupVariant(ld []map[string]any, page *url.URL) (v map[string]any, variants int) {
+	var groups []map[string]any
+	var walk func(o any, depth int)
+	walk = func(o any, depth int) {
+		if !truthy(o) || depth > 3 {
+			return
+		}
+		switch x := o.(type) {
+		case []any:
+			for _, y := range x {
+				walk(y, depth+1)
+			}
+		case map[string]any:
+			if isType(x, "ProductGroup") {
+				groups = append(groups, x)
+				return
+			}
+			if truthy(x["mainEntity"]) {
+				walk(x["mainEntity"], depth+1)
+			}
+		}
+	}
+	for _, o := range ld {
+		walk(o, 0)
+	}
+	if len(groups) != 1 {
+		return nil, 0
+	}
+	g := groups[0]
+	var vs []map[string]any
+	for _, x := range jsList(g["hasVariant"]) {
+		if m, ok := x.(map[string]any); ok && isType(m, "Product") {
+			vs = append(vs, m)
+		}
+		if len(vs) == 50 {
+			break
+		}
+	}
+	i, several := variantNamed(vs, page)
+	switch {
+	case several:
+		return nil, len(vs)
+	case i >= 0:
+		v = vs[i]
+	case len(vs) == 1:
+		v = vs[0]
+	case len(vs) > 1:
+		return nil, len(vs)
+	default:
+		return nil, 0
+	}
+	out := make(map[string]any, len(v)+4)
+	for k, x := range v {
+		out[k] = x
+	}
+	for _, k := range []string{"name", "image", "brand", "hasMerchantReturnPolicy"} {
+		if x, ok := v[k]; !ok || x == nil || x == "" {
+			out[k] = g[k]
+		}
+	}
+	return out, 0
+}
+
+// variantNamed is which of vs the page's address names, -1 for none, and
+// several when more than one is. A variant's address is its url, else its
+// @id, each unless it's only a fragment (every fragment is the page itself). The
+// page's address names a variant whose address is the same (variantAddress);
+// failing that, one whose address carries a query, the same but for the
+// page's own extra query keys (a page opened with a campaign's keys still
+// names its variant). A variant with no query is named only exactly.
+func variantNamed(vs []map[string]any, page *url.URL) (i int, several bool) {
+	here, ok := variantAddressOf(page, page)
+	if !ok {
+		return -1, false
+	}
+	addrs := make([]variantAddress, len(vs))
+	has := make([]bool, len(vs))
+	for k, x := range vs {
+		u := jsStr(x["url"])
+		if strings.HasPrefix(u, "#") {
+			u = ""
+		}
+		if u == "" {
+			if id := jsStr(x["@id"]); !strings.HasPrefix(id, "#") {
+				u = id
+			}
+		}
+		if u == "" {
+			continue
+		}
+		p, err := url.Parse(u)
+		if err != nil {
+			continue
+		}
+		addrs[k], has[k] = variantAddressOf(page, p)
+	}
+	for _, exact := range []bool{true, false} {
+		i = -1
+		for k := range vs {
+			if !has[k] || !addrs[k].names(here, exact) {
+				continue
+			}
+			if i >= 0 {
+				return -1, true
+			}
+			i = k
+		}
+		if i >= 0 {
+			return i, false
+		}
+	}
+	return -1, false
+}
+
+// variantAddress is an address as a variant and the page are compared:
+// scheme and host in lower case with no default port, the path decoded
+// with no trailing "/", and the query's decoded keys and values, sorted.
+type variantAddress struct {
+	origin, path string
+	query        [][2]string
+}
+
+// variantAddressOf is u, resolved against page, as compared; false when it
+// has no host.
+func variantAddressOf(page, u *url.URL) (variantAddress, bool) {
+	r := page.ResolveReference(u)
+	if r.Host == "" {
+		return variantAddress{}, false
+	}
+	scheme, host := strings.ToLower(r.Scheme), strings.ToLower(r.Host)
+	if p := r.Port(); (scheme == "https" && p == "443") || (scheme == "http" && p == "80") {
+		host = strings.TrimSuffix(host, ":"+p)
+	}
+	a := variantAddress{origin: scheme + "://" + host, path: strings.TrimSuffix(r.Path, "/")}
+	q, err := url.ParseQuery(r.RawQuery)
+	if err != nil {
+		return variantAddress{}, false
+	}
+	for k, vs := range q {
+		for _, v := range vs {
+			a.query = append(a.query, [2]string{k, v})
+		}
+	}
+	slices.SortFunc(a.query, func(x, y [2]string) int {
+		if c := strings.Compare(x[0], y[0]); c != 0 {
+			return c
+		}
+		return strings.Compare(x[1], y[1])
+	})
+	return a, true
+}
+
+// names is whether a, a variant's address, is the page's address here:
+// exactly, or (not exact) with a query of its own that the page's carries
+// key for key, the page's other keys aside.
+func (a variantAddress) names(here variantAddress, exact bool) bool {
+	if a.origin != here.origin || a.path != here.path {
+		return false
+	}
+	if exact {
+		return slices.Equal(a.query, here.query)
+	}
+	if len(a.query) == 0 {
+		return false
+	}
+	for _, kv := range a.query {
+		if !slices.Contains(here.query, kv) {
+			return false
+		}
+	}
+	return true
 }
 
 // gtinProps are schema.org's GTIN properties, in page.js's order.
