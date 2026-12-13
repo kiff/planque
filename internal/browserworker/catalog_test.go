@@ -162,7 +162,7 @@ func TestACatalogReadIsHeldToThePagesOriginAndItsCaps(t *testing.T) {
 	sh.mu.Lock()
 	sh.robots = "User-agent: *\nDisallow: /products/closed.json\n"
 	sh.mu.Unlock()
-	for _, h := range []string{"off", "moved", "gone", "html", "big", "closed"} {
+	for _, h := range []string{"off", "moved", "gone", "html", "typed", "big", "closed"} {
 		sh.shopify("/products/"+h, shopifyPage)
 	}
 	sh.handle("/products/off.json", func(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +173,8 @@ func TestACatalogReadIsHeldToThePagesOriginAndItsCaps(t *testing.T) {
 	})
 	sh.json("/products/notebook.json", shopifyCatalog)
 	sh.html("/products/html.json", "<html></html>")
+	// Shopify's JSON exactly, but said to be a page: only application/json is read.
+	sh.html("/products/typed.json", shopifyCatalog)
 	sh.json("/products/big.json", `{"product":{"title":"`+strings.Repeat("x", browser.MaxCatalog)+`"}}`)
 	sh.json("/products/closed.json", shopifyCatalog)
 	l, _ := plainLocal(t, sh, "shop.test", "elsewhere.test")
@@ -181,6 +183,7 @@ func TestACatalogReadIsHeldToThePagesOriginAndItsCaps(t *testing.T) {
 		{"/products/off", browser.CodeCatalogNone},
 		{"/products/gone", browser.CodeCatalogStatus},
 		{"/products/html", browser.CodeCatalogNotJSON},
+		{"/products/typed", browser.CodeCatalogNotJSON},
 		{"/products/big", browser.CodeCatalogTooBig},
 		{"/products/closed", browser.CodePlainRobots},
 	} {
