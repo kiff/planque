@@ -225,6 +225,38 @@ func TestAPlainReadChecksTheAddressAtEachConnection(t *testing.T) {
 	}
 }
 
+// Check 2, at the socket: the real dialer's Control refuses a private
+// address even when the dial gets one, so a name that answers differently
+// between the check and the connection never reaches it. A listener on
+// loopback stands in: this worker isn't one that takes loopback.
+func TestThePlainDialersControlRefusesAPrivateAddress(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan struct{}, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			accepted <- struct{}{}
+			c.Close()
+		}
+	}()
+	p := &plainSession{owner: &Local{}}
+	c, err := p.dialAddr(context.Background(), "tcp", ln.Addr().String())
+	if c != nil {
+		c.Close()
+	}
+	if plainCode(err) != browser.CodeAddressPrivate {
+		t.Fatalf("the dial to %s: %v, want %s", ln.Addr(), err, browser.CodeAddressPrivate)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("a connection reached the private address")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 // Check 2, the name's own addresses: one private address among public ones
 // refuses the name whole, and an address literal is never read.
 func TestAPlainReadRefusesAPrivateName(t *testing.T) {
