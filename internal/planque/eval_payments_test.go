@@ -205,3 +205,31 @@ func (e *env) connectedRefundsOn(id string) string {
 	}
 	return id
 }
+
+// The describing read's row is judged by evalAppRow itself, not only by the
+// floor beside it: served with nothing fixed, to a named test account on the
+// fake payments server, and with anything fixed it has no row, so a fixed
+// details read is never taken as this row's read.
+func TestTheDescribingReadsRowIsUnfixedOnly(t *testing.T) {
+	v := evalAppsAt(t, "https://fakevendor.example")
+	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{"ten_test": true}}
+	for _, c := range []struct {
+		name     string
+		tenant   string
+		server   string
+		fixed    map[string]json.RawMessage
+		reviewed bool
+	}{
+		{"nothing fixed", "ten_test", v.MCPURL(), nil, true},
+		{"an empty fixed set", "ten_test", v.MCPURL(), map[string]json.RawMessage{}, true},
+		{"fixed to an operation", "ten_test", v.MCPURL(), map[string]json.RawMessage{"stripe_api_operation_id": json.RawMessage(`"` + stripeGetCharge + `"`)}, false},
+		{"any key fixed", "ten_test", v.MCPURL(), map[string]json.RawMessage{"limit": json.RawMessage(`1`)}, false},
+		{"another account", "ten_other", v.MCPURL(), nil, false},
+		{"another app's server", "ten_test", v.BillingURL(), nil, false},
+	} {
+		reviewed, money := s.evalAppRow(evalAppKeys, c.tenant, c.server, ToolRequest{Tool: stripeDetails, Fixed: c.fixed})
+		if reviewed != c.reviewed || money {
+			t.Fatalf("%s: reviewed %v, money %v", c.name, reviewed, money)
+		}
+	}
+}
