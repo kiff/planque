@@ -1178,6 +1178,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
 	}
 	site := browser.Site(page.URL)
+	s.logFormMarks(ctx, g, tool.Tool, page)
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
