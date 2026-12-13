@@ -12,7 +12,7 @@ import (
 func noLinkSurvives(t *testing.T, toolkit, answer, keep string, bad []string, slugs ...string) {
 	t.Helper()
 	for _, slug := range slugs {
-		out, ok := withoutImageLinks(toolkit, slug, json.RawMessage(answer))
+		out, ok := withoutLinks(toolkit, slug, json.RawMessage(answer))
 		if !ok {
 			t.Errorf("%s: a JSON answer withheld", slug)
 			continue
