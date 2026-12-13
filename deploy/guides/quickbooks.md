@@ -1,6 +1,6 @@
 # QuickBooks
 
-Checked: 2026-11-13 · Sources: the connection service's QuickBooks tool
+Checked: 2026-12-13 · Sources: the connection service's QuickBooks tool
 definitions as planque reads them (the generated part beside this file),
 and QuickBooks Online's API documentation (limits and throttles,
 authorization, error codes).
@@ -33,14 +33,14 @@ each answer carries are not checked here.
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
 | `QUICKBOOKS_GET_COMPANY_INFO` | Reads the company's name, address and settings | read | the company record |
-| `QUICKBOOKS_QUERY_INVOICES` | Finds invoices by customer, date range or status | read | up to 1,000 invoices a query; ids not checked here |
+| `QUICKBOOKS_QUERY_INVOICES` | Finds invoices by customer, date range or status; its free query can read Attachable, whose link opens a file with no sign-in: it asks first | write | up to 1,000 invoices a query; ids not checked here |
 | `QUICKBOOKS_READ_INVOICE` | Reads one invoice: lines, total, balance due, due date | read | not checked here |
 | `QUICKBOOKS_GET_INVOICE_PDF` | Gets an invoice as a PDF | read | the file |
 | `QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT` | Shows what each customer owes, by how late | read | a report |
-| `QUICKBOOKS_QUERY_CUSTOMERS` | Finds customers by name or other fields | read | not checked here |
+| `QUICKBOOKS_QUERY_CUSTOMERS` | Finds customers by name or other fields; its free query can read Attachable's file links: it asks first | write | not checked here |
 | `QUICKBOOKS_READ_CUSTOMER` | Reads one customer, with contact details and balance | read | not checked here |
 | `QUICKBOOKS_QUERY_PAYMENTS` | Finds payments received | read | not checked here |
-| `QUICKBOOKS_QUERY_ITEMS` | Finds the products and services invoices use | read | not checked here |
+| `QUICKBOOKS_QUERY_ITEMS` | Finds the products and services invoices use; its free query can read Attachable's file links: it asks first | write | not checked here |
 | `QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT` | Income and expenses over a period | read | a report |
 | `QUICKBOOKS_CREATE_CUSTOMER` | Adds a customer | write | not checked here |
 | `QUICKBOOKS_CREATE_INVOICE` | Makes an invoice for a customer from item lines | write, the books | not checked here |
