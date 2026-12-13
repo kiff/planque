@@ -403,8 +403,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		}
 		// A product read only while it's on (PLANQUE_PRODUCT): asked for by
 		// name before that, it's refused, never dropped from what the owner signs.
-		if !s.Product && slices.ContainsFunc(tools, func(t ToolRequest) bool { return t.Tool == browseProduct }) {
-			writeErr(w, http.StatusBadRequest, browseProduct+" isn't offered yet")
+		if i := slices.IndexFunc(tools, func(t ToolRequest) bool { return t.Tool == browseProduct || t.Tool == productData }); !s.Product && i >= 0 {
+			writeErr(w, http.StatusBadRequest, tools[i].Tool+" isn't offered yet")
 			return
 		}
 		// Pictures of the acts in the owner's Chrome: only while planque

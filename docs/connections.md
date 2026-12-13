@@ -351,7 +351,30 @@ page only names, a frame's image, an address or another port. A page on
 a blocked site (`browser.AnySiteRefused`) tells nothing, and a blocked
 site among the image hosts is dropped. It's best effort: when KIFF
 doesn't take it, the read answers all the same and shows no picture.
-The answer never carries the hosts. `sites` are the only hosts (and subdomains) the browser
+The answer never carries the hosts.
+
+`browse_product_data` (the same switch, the hosted side only, and only when
+`tools` names it) reads the same facts without a browser: the hosted worker
+sends one https GET for the page alone, as the agent, and parses its HTML
+for the one `Product`, as `browse_product` does in the browser. It answers
+the same typed facts and `read_id`, kept the same way with `way:
+"plain_get"`. The request goes straight out, with no proxy, no cookie,
+no sign-in and no other credential, only to port 443; every address the
+name resolves to must be public, and the address actually dialled is
+checked again. Each redirect is a new request under the same checks, at
+most 5. robots.txt is read through the same client, an error refuses, and
+the pause between one host's pages is the browser's, kept across both
+tools. A page over 2 MiB once decoded, headers over 64 KiB, or a page that
+isn't HTML gives nothing. A refusal names the shop and why
+(`robots_refused`, `crawl_delay_closed`, `too_many_redirects`,
+`page_status` with the status, `page_too_big`, `page_not_html`,
+`page_unreachable`), never anything of the page. It needs a worker that
+reports contract 10 or later; an older one answers `browser_down`
+before anything is sent. Both tools also read a product's GTIN (8, 12, 13
+or 14 digits with a valid check digit, all stated ones agreeing), maker's
+reference and brand.
+
+`sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
 registry's suffix (`co.uk`): the Public Suffix List
