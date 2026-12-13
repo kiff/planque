@@ -97,6 +97,9 @@ func TestAPictureLinkGoesHoweverTheAnswerComes(t *testing.T) {
 	stripped(t, "GoogleSuper", "googlesuper_get_presentation",
 		`{"data":{"slides":[{"pageElements":[{"image":{"content_url":"https://lh7-rt.googleusercontent.com/slidesz/AE_6","ContentURL":"x"}}]}]}}`)
 	stripped(t, "googledocs", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", `[{"imageProperties":{"content_uri":"https://lh7-rt.googleusercontent.com/docsz/AD_7"}}]`)
+	// A body answered as text that is a JSON array, not an object.
+	arrayAsText, _ := json.Marshal(map[string]any{"data": map[string]any{"response_data": `[{"imageProperties":{"contentUri":"https://lh7-rt.googleusercontent.com/docsz/AD_9"}}]`}})
+	stripped(t, "googledocs", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", string(arrayAsText))
 }
 
 // An answer that isn't JSON isn't passed on: a link in it couldn't be taken
