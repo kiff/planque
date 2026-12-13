@@ -720,6 +720,70 @@
       if (o.mainEntity) walk(o.mainEntity, depth + 1);
     };
     ld.forEach(o => walk(o, 0));
+    // No Product, but one ProductGroup (a shop stating a product in its
+    // variants, as Shopify does): of its first 50 variants, the one whose
+    // address is the page's own, else its only variant (productread.go's
+    // groupVariant and variantNamed, rule for rule). A variant's address is
+    // its url, else its @id unless that's only a fragment. The page names a
+    // variant whose address is the same; failing that, one whose address has
+    // a query that the page's carries key for key, the page's other keys
+    // aside. Several variants with none named, or more than one named, are
+    // never picked from: variants is their count, and nothing else is read.
+    // The variant's own offers, GTINs and reference; its name, picture,
+    // brand and returns, else the group's.
+    let variants = 0;
+    if (!found.length) {
+      const groups = [];
+      const walkGroup = (o, depth) => {
+        if (!o || typeof o !== 'object' || depth > 3) return;
+        if (Array.isArray(o)) { o.forEach(x => walkGroup(x, depth + 1)); return; }
+        if (isType(o, 'ProductGroup')) { groups.push(o); return; }
+        if (o.mainEntity) walkGroup(o.mainEntity, depth + 1);
+      };
+      ld.forEach(o => walkGroup(o, 0));
+      if (groups.length === 1) {
+        const g = groups[0];
+        const vs = [];
+        for (const x of list(g.hasVariant)) {
+          if (x && typeof x === 'object' && !Array.isArray(x) && isType(x, 'Product')) vs.push(x);
+          if (vs.length === 50) break;
+        }
+        const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+        const addrOf = u => {
+          let x;
+          try { x = new URL(u, location.href); } catch (e) { return null; }
+          if (!x.host || /%(?![0-9A-Fa-f]{2})/.test(x.pathname + x.search)) return null;
+          let path;
+          try { path = decodeURIComponent(x.pathname); } catch (e) { return null; }
+          const query = [...x.searchParams].sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));
+          return {origin: x.protocol + '//' + x.host.toLowerCase(), path: path.replace(/\/$/, ''), query};
+        };
+        const here = addrOf(location.href);
+        const addrs = vs.map(x => {
+          let u = str(x.url);
+          if (u === '') { const id = str(x['@id']); if (!id.startsWith('#')) u = id; }
+          return u === '' ? null : addrOf(u);
+        });
+        const has = (q, kv) => q.some(p => p[0] === kv[0] && p[1] === kv[1]);
+        const names = (a, exact) => !!a && !!here && a.origin === here.origin && a.path === here.path && (exact
+          ? a.query.length === here.query.length && a.query.every((kv, i) => kv[0] === here.query[i][0] && kv[1] === here.query[i][1])
+          : a.query.length > 0 && a.query.every(kv => has(here.query, kv)));
+        let pick = -1, several = false;
+        for (const exact of [true, false]) {
+          const hits = addrs.map((a, i) => names(a, exact) ? i : -1).filter(i => i >= 0);
+          if (hits.length > 1) { several = true; break; }
+          if (hits.length === 1) { pick = hits[0]; break; }
+        }
+        const v = several ? null : (pick >= 0 ? vs[pick] : (vs.length === 1 ? vs[0] : null));
+        if (v) {
+          const or = k => v[k] != null && v[k] !== '' ? v[k] : g[k];
+          found.push(Object.assign({}, v, {name: or('name'), image: or('image'), brand: or('brand'), hasMerchantReturnPolicy: or('hasMerchantReturnPolicy')}));
+        } else if (vs.length > 1) {
+          variants = vs.length;
+        }
+      }
+    }
+    if (variants) return {source: 'json-ld', count: 1, variants, name: '', image: '', offers: [], returns: [], gtin: [], mpn: '', brand: ''};
     const range = q => q && typeof q === 'object' ? {min: str(q.minValue), max: str(q.maxValue), unit: str(q.unitCode)} : null;
     const shippingOf = s => {
       if (!s || typeof s !== 'object') return null;
