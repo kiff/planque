@@ -1,6 +1,6 @@
 # Agent Mail
 
-Checked: 2026-11-14 · Sources: the connection service's Agent Mail tool
+Checked: 2026-12-13 · Sources: the connection service's Agent Mail tool
 definitions as planque reads them (93 tools), and Agent Mail's API
 documentation (errors, rate limits, drafts, threads, labels).
 Failure table checked against planque's answers on 2026-11-16.
@@ -29,7 +29,7 @@ or sends. Returns are what a taf keeps to use next time.
 | `AGENT_MAIL_GET_THREAD` | Reads the messages in one conversation, a page at a time | read | message ids, the thread id, a page token |
 | `AGENT_MAIL_LIST_MESSAGES` | Lists messages in an inbox, filtered by label or date | read | message ids, thread ids, a page token |
 | `AGENT_MAIL_GET_MESSAGE` | Reads one message | read | the message, its thread id, its labels |
-| `AGENT_MAIL_GET_MESSAGE_ATTACHMENT` | Gets one attachment of a message | read | a download link for the file, which expires |
+| `AGENT_MAIL_GET_MESSAGE_ATTACHMENT` | Gets one attachment as a link anyone can open, no sign-in: it asks first | write | a download link for the file, which expires |
 | `AGENT_MAIL_LIST_DRAFTS` / `AGENT_MAIL_GET_DRAFT` | Lists or reads drafts | read | draft ids |
 | `AGENT_MAIL_CREATE_DRAFT` | Writes a draft, new or as a reply; sends nothing | write | the draft id |
 | `AGENT_MAIL_UPDATE_DRAFT` | Changes a draft's content or labels | write | the draft id |
