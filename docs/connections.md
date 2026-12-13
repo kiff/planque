@@ -613,13 +613,21 @@ widen it.
 **What a step may send.** A step that sends something runs only on a site
 the Card names for that kind of write. The kind is told from the page's
 markup, as the extension's guard tells it, never from its words:
-- **sign in:** a password field, a sealed fill, or a submit on a page with
-  one;
+- **sign in:** a password field, a sealed fill, or a submit, fill, select
+  or tick on a page with one;
 - **upload:** a file field;
-- **submit:** a click on a control, Enter, or a fill into a personal field.
+- **submit:** a click on a control, Enter, or any fill, select or tick.
   Enter is pressed, or a line break typed key by key into a field that
   isn't a textarea, where the page takes it as Enter. In a textarea, a line
   break is text.
+
+A fill, a select and a tick are writes wherever they go. A page's own
+script reads a field as it changes, with no submit, so "sends nothing"
+can't be shown for them. What the taf types or picks may be what it read
+elsewhere, and a control can save on change (a share setting's "Anyone with
+the link" is a select). An arrow key is one too: on a list or group the
+page's own script drives, ArrowDown or ArrowUp picks as a select does. Only
+a link, a scroll, `back` and Escape send nothing.
 
 A site named with `acts: []` is named to read only. A site named with no
 `acts` is named for every kind. Anywhere else, the step is held as
