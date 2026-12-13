@@ -173,8 +173,10 @@ func TestTheCredentialReadsAreHeldByTheirReviewedEntries(t *testing.T) {
 	if AccessByResponse(secrets) {
 		t.Error("the secrets list's schema alone raises it: its entry would be needless")
 	}
+	// Supabase's signing keys read is held by KIFF's reviewed row (hands_out
+	// credential), until a live read shows an HS256 key's public_jwk is null:
+	// TestSupabasesSigningKeysAreHeldUntilProved.
 	for _, r := range []struct{ toolkit, slug string }{
-		{"supabase", "SUPABASE_GET_PROJECT_SIGNING_KEYS"},
 		{"supabase", "SUPABASE_GET_PROJECT_LEGACY_API_KEYS"},
 		{"googlesuper", "GOOGLESUPER_LIST_PROPERTIES"},
 		{"github", "GITHUB_GET_A_REPOSITORY_SECRET"},
