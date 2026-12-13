@@ -199,6 +199,9 @@ func (l *Local) Start(ctx context.Context, start browser.Start) (browser.Session
 	if err := l.seedPace(ctx, start.Pace); err != nil {
 		return nil, err
 	}
+	if start.Plain {
+		return l.startPlain(start)
+	}
 	return l.start(ctx, start, false)
 }
 

@@ -94,7 +94,11 @@ type Browser struct {
 	// StartedGPC: whether each session was started sending Global Privacy
 	// Control (browser.Start.GPC), in order.
 	StartedGPC []bool
-	Kept       map[string]time.Time
+	// StartedPlain: whether each session was a plain read (browser.Start.Plain),
+	// and PlainErrors what a plain read of a URL answers instead of its page.
+	StartedPlain []bool
+	PlainErrors  map[string]*browser.PlainReadError
+	Kept         map[string]time.Time
 	// Clock, when set, is the fake worker's clock, for a hold's window.
 	Clock func() time.Time
 	// LaxHolds: the fake worker releases a hold whatever digest it's given,
@@ -346,8 +350,9 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	}
 	// The fake takes pictures and trees, holds a step's sends as the fence
 	// does (HoldSends), keeps one paused for the person (Holds), and takes
-	// Global Privacy Control (GPC): today's worker.
-	return browser.GPCContract, nil
+	// Global Privacy Control (GPC), and reads a page without a browser
+	// (Start.Plain): today's worker.
+	return browser.ProductDataContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -366,6 +371,10 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
 	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
 	b.StartedGPC = append(b.StartedGPC, start.GPC)
+	b.StartedPlain = append(b.StartedPlain, start.Plain)
+	if start.Plain {
+		s.plain = true
+	}
 	b.lastStarted = b.seq
 	if start.Downloads {
 		b.StartedWithDownloads++
@@ -389,7 +398,10 @@ func (b *Browser) Resume(_ context.Context, id string) (browser.Session, error) 
 }
 
 type browserSession struct {
-	b             *Browser
+	b *Browser
+	// plain: a session with no browser, as the worker's plain read: its Open
+	// answers the page's address and product only.
+	plain         bool
 	id            string
 	grant         string
 	sites         []string
@@ -413,9 +425,20 @@ func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error)
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
 	}
+	if s.plain {
+		if e := s.b.PlainErrors[u]; e != nil {
+			return browser.Page{}, e
+		}
+	}
 	p, ok := s.b.page(u)
 	if !ok {
+		if s.plain {
+			return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainStatus, Status: 404}
+		}
 		return browser.Page{URL: u, Title: "Not found", Text: "404"}, nil
+	}
+	if s.plain {
+		p = browser.Page{URL: p.URL, Product: p.Product}
 	}
 	s.page, s.opened = p, true
 	return p, nil

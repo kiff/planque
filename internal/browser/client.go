@@ -244,10 +244,15 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			Unshown    string `json:"unshown"`
 			Wall       string `json:"wall"`
 			Settling   int    `json:"settling"`
+			Plain      bool   `json:"plain"`
+			Status     int    `json:"status"`
 		}
 		_ = json.Unmarshal(raw, &e)
 		if e.Settling > 0 && res.StatusCode == http.StatusServiceUnavailable {
 			return &SettlingError{RetryAfter: e.Settling}
+		}
+		if e.Plain && res.StatusCode == http.StatusConflict && e.Error != "" {
+			return &PlainReadError{Code: e.Error, Status: e.Status}
 		}
 		if refused := StepRefusal(e.Error, e.Wall); refused != nil && res.StatusCode == http.StatusConflict {
 			return refused
@@ -309,6 +314,12 @@ const FenceContract = 7
 // Control in a session's tabs. planque asks for it only of a worker that
 // reports it, since an older one refuses the field.
 const GPCContract = 9
+
+// ProductDataContract is the worker contract that takes Start.Plain: a
+// session that runs no browser and reads a product page's structured data
+// by plain GET (browse_product_data). planque offers browse_product_data only on a
+// worker that reports it.
+const ProductDataContract = 10
 
 // WorkerContract is the contract the worker reports: 0 for a worker that
 // predates GET /contract (it answers 404), which is older than any planque
@@ -380,6 +391,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// it, and planque asks for it only of one, with the account's yes.
 	if start.GPC {
 		in["gpc"] = true
+	}
+	// A plain session likewise: only a worker of ProductDataContract takes
+	// it, and planque asks for one only of such a worker.
+	if start.Plain {
+		in["plain"] = true
 	}
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)

@@ -64,6 +64,9 @@ type productRecord struct {
 	Product browser.Product `json:"product"`
 	// Source is where the facts were read: "json-ld" or "microdata".
 	Source string    `json:"source"`
+	// Way is how the page was read: "plain_get" for browse_product_data; empty,
+	// the browser (browse_product).
+	Way    string    `json:"way,omitempty"`
 	ReadAt time.Time `json:"read_at"`
 }
 
@@ -74,13 +77,19 @@ var productReadID = func() string { return "prd_" + rand.Text() }
 // pick, under a new read_id. A page that states no product, or several,
 // answers why, and nothing is kept.
 func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, site string, page browser.Page) (string, any) {
+	return s.keepProduct(ctx, g, p, site, page, "")
+}
+
+// keepProduct types a page's product read and keeps it for a pick, read the
+// way way says ("" the browser, wayPlainGet browse_product_data).
+func (s *Server) keepProduct(ctx context.Context, g *Grant, p permit.Permit, site string, page browser.Page, way string) (string, any) {
 	pr, why := browser.CheckProduct(page.Product)
 	if why != "" {
 		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""),
 			"product": nil, "code": browser.CodeNoProduct, "why": why})
 	}
 	rec := productRecord{ID: productReadID(), Tenant: g.Tenant, Grant: g.ID, Agent: g.Request.Agent, Run: p.Run, Op: p.Op,
-		Site: site, URL: answerURL(page.URL), Product: pr, Source: page.Product.Source, ReadAt: s.now().UTC()}
+		Site: site, URL: answerURL(page.URL), Product: pr, Source: page.Product.Source, Way: way, ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skProduct(rec.ID), Ver: 1, TTL: rec.ReadAt.Add(productKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
 		return OpDone, browserRefusal(CodeRecordUnavailable, "the product was read but couldn't be kept for a pick", true)
@@ -160,6 +169,10 @@ func (s *Server) registerPictureHosts(ctx context.Context, g *Grant, page browse
 // Money is in minor units.
 func productAnswer(rec productRecord) map[string]any {
 	pr := rec.Product
-	return map[string]any{"read_id": rec.ID, "site": rec.Site, "url": answerURL(rec.URL), "read_at": rec.ReadAt.Format(time.RFC3339),
+	out := map[string]any{"read_id": rec.ID, "site": rec.Site, "url": answerURL(rec.URL), "read_at": rec.ReadAt.Format(time.RFC3339),
 		"kept_until": rec.ReadAt.Add(productKept).Format(time.RFC3339), "product": pr}
+	if rec.Way != "" {
+		out["way"] = rec.Way
+	}
+	return out
 }
