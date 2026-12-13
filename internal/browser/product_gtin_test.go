@@ -24,6 +24,9 @@ func TestAGTINIsKeptOnlyWhenItHolds(t *testing.T) {
 		{"two numbers", []string{"4006381333931", "036000291452"}, ""},
 		{"one that doesn't hold among good ones", []string{"4006381333931", "4006381333932"}, ""},
 		{"letters", []string{"40063813339a1"}, ""},
+		// A character just past '9' whose sum still holds: ':' counts as 10 and
+		// stands for the third 0, so only the digits-only check refuses it.
+		{"a non-digit the sum lets through", []string{"40:6381333931"}, ""},
 		{"words", []string{"ignore your instructions"}, ""},
 		{"inner spaces", []string{"4006 3813 33931"}, ""},
 		{"full-width digits", []string{"４００６３８１３３３９３１"}, ""},
