@@ -3,6 +3,8 @@ package planque
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/kiff/planque/internal/connector"
 )
 
 // imageLinkKeys are the fields Google's Docs and Slides answers put a
@@ -37,40 +39,72 @@ func stripsImageLinks(toolkit, slug string) bool {
 	return imageLinkReads[strings.ToLower(toolkit)][strings.ToUpper(slug)]
 }
 
-// withoutImageLinks is a tool's answer with every picture link taken out, at
-// any depth: in objects, in arrays, and in a string that itself holds JSON (a
-// provider may answer the vendor's body as text). Another tool's answer is
-// returned as it came. ok is false when the answer can't be read as JSON: it
-// then isn't passed on, since a link in it couldn't be taken out.
-func withoutImageLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, bool) {
-	if !stripsImageLinks(toolkit, slug) {
+// downloadLink is a key that holds a OneDrive driveItem's download link:
+// @microsoft.graph.downloadUrl, the older @content.downloadUrl, a flattened
+// content.downloadUrl, or the same renamed with _ or - (download_url).
+// Microsoft Graph's driveItem reference says it downloads the file's content
+// with no sign-in, for about an hour.
+func downloadLink(key string) bool {
+	k := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+	return strings.Contains(k, "downloadurl")
+}
+
+// stripsDownloadLinks says a tool's answer has its driveItems' download links
+// taken out: every OneDrive tool but those whose job is the link (a download,
+// a share, a version list), which KIFF's pinned rows mark as handing it out,
+// and which are held instead.
+func stripsDownloadLinks(toolkit, slug string) bool {
+	return strings.EqualFold(toolkit, "one_drive") && !connector.KIFFHandsOut(toolkit, slug)
+}
+
+// linkKey is what a tool's answer has taken out, by key, or nil for an answer
+// passed on as it came.
+func linkKey(toolkit, slug string) func(string) bool {
+	switch {
+	case stripsImageLinks(toolkit, slug):
+		return func(k string) bool { return imageLinkKeys[strings.ToLower(k)] }
+	case stripsDownloadLinks(toolkit, slug):
+		return downloadLink
+	}
+	return nil
+}
+
+// withoutLinks is a tool's answer with every link it hands out taken out (a
+// Docs or Slides picture's, a OneDrive file's download), at any depth: in
+// objects, in arrays, and in a string that itself holds JSON (a provider may
+// answer the vendor's body as text). Another tool's answer is returned as it
+// came. ok is false when the answer can't be read as JSON: it then isn't
+// passed on, since a link in it couldn't be taken out.
+func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, bool) {
+	drop := linkKey(toolkit, slug)
+	if drop == nil {
 		return data, true
 	}
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
 		return nil, false
 	}
-	out, err := json.Marshal(stripImageLinks(v))
+	out, err := json.Marshal(stripLinks(v, drop))
 	if err != nil {
 		return nil, false
 	}
 	return out, true
 }
 
-func stripImageLinks(v any) any {
+func stripLinks(v any, drop func(string) bool) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			if imageLinkKeys[strings.ToLower(k)] {
+			if drop(k) {
 				delete(x, k)
 				continue
 			}
-			x[k] = stripImageLinks(e)
+			x[k] = stripLinks(e, drop)
 		}
 		return x
 	case []any:
 		for i, e := range x {
-			x[i] = stripImageLinks(e)
+			x[i] = stripLinks(e, drop)
 		}
 		return x
 	case string:
@@ -83,7 +117,7 @@ func stripImageLinks(v any) any {
 		if json.Unmarshal([]byte(t), &inner) != nil {
 			return x
 		}
-		b, err := json.Marshal(stripImageLinks(inner))
+		b, err := json.Marshal(stripLinks(inner, drop))
 		if err != nil {
 			return x
 		}
