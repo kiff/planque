@@ -222,7 +222,7 @@ func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 		evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 		evalMailKey:     {"listMessages": {}, "createDraft": {}},
 		evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-		evalPaymentsKey: {"list_charges": {}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalPaymentsKey: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
 	}
 	for k, app := range want {
 		if !maps.Equal(evalAppKeys[k], app) {
