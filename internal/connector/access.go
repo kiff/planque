@@ -134,7 +134,18 @@ func reviewedWrite(toolkit, slug string) bool {
 // hands_out holds it and the pin moves: TestPlanqueOnlyHoldsAreNamed fails on
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
-var reviewedHeld = map[string][]string{}
+var reviewedHeld = map[string][]string{
+	// Wrike's attachment lists answer each attachment's public URL, which
+	// opens the file with no sign-in, when asked with withUrls ("The link for
+	// attachment from Wrike is valid for 24 hours from when you make the
+	// request", Wrike's reference). KIFF holds them only by that argument
+	// (hands_out_when), which planque can't see, so planque holds them.
+	"wrike": {
+		"WRIKE_GET_TASKS_ATTACHMENTS",
+		"WRIKE_GET_FOLDERS_ATTACHMENTS",
+		"WRIKE_LIST_ATTACHMENTS",
+	},
+}
 
 // UnreadOutput stands for a response schema the provider sent that couldn't
 // be kept (too big, or not JSON). It isn't a JSON object, so AccessByResponse
