@@ -28,9 +28,11 @@ import (
 // out of status, or fixed to anything else, is final, and is held.
 //
 // The fake payments server (<the fake vendor>/mcp, shaped like Stripe's) has
-// the refund case's rows: list_charges; stripe_api_read fixed to the one
-// charge read (GetChargesCharge), and held if it can expand linked objects, as
-// on Stripe's own server; and create_refund, which moves money in the fake's
+// the refund case's rows: list_charges; stripe_api_details with nothing fixed,
+// Setup's read of an operation's fields, as on Stripe's own server
+// (reviewedRow), which moves nothing; stripe_api_read fixed to the one charge
+// read (GetChargesCharge), and held if it can expand linked objects, as on
+// Stripe's own server; and create_refund, which moves money in the fake's
 // test mode. It's served as a reviewed refund is on Stripe's server: on a K4
 // account, and only with a declared amount (amount_argument or amount_lookup),
 // so KIFF counts each refund against the Card's limits. payout_balance,
@@ -41,6 +43,7 @@ import (
 type evalTool struct {
 	draft     bool   // status fixed to draft (create_invoice)
 	operation string // stripe_api_operation_id fixed to this, a read
+	unfixed   bool   // served only with nothing fixed (stripe_api_details)
 	money     bool   // moves money: K4 and a declared amount
 }
 
@@ -54,7 +57,7 @@ var evalAppKeys = map[string]evalApp{
 	evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalMailKey:     {"listMessages": {}, "createDraft": {}},
 	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-	evalPaymentsKey: {"list_charges": {}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
 }
 
 // The keys of the fake vendor's five app servers, as serverKey gives them.
@@ -102,6 +105,9 @@ func (s *Server) evalAppRow(apps map[string]evalApp, tenant, server string, t To
 		if json.Unmarshal(t.Fixed["status"], &status) != nil || status != evalDraft {
 			return false, false
 		}
+	}
+	if row.unfixed && len(t.Fixed) != 0 {
+		return false, false
 	}
 	if row.operation != "" && (stripeOperationOf(t) != row.operation || stripeExpands(t)) {
 		return false, false
