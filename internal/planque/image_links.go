@@ -113,23 +113,65 @@ func stripsHostedFileLinks(toolkit, slug string) bool {
 	return hostedFileLink(toolkit) != nil && !connector.KIFFHandsOut(toolkit, slug)
 }
 
+// thumbnailLinkKeys are the fields a Drive File resource puts its thumbnail's
+// link in: thumbnailLink, or thumbnail_link as a connection provider may
+// answer it. Drive's reference calls it "A short-lived link to the file's
+// thumbnail", and for a private file it opens with no sign-in while it lasts:
+// a picture of the file's first page, handed to whoever holds the link.
+var thumbnailLinkKeys = map[string]bool{"thumbnaillink": true, "thumbnail_link": true}
+
+// driveFileApps answer Drive's File resource: Google Drive, and Google Super's
+// Drive tools. thumbnailLink comes back from any of their tools whose fields
+// ask for it, or for *: a file's metadata, a list or a search of files, a
+// list of changes (changes[].file), a copy, a create or a trash.
+var driveFileApps = map[string]bool{"googledrive": true, "googlesuper": true}
+
+// stripsThumbnailLinks says a tool's answer has its files' thumbnail links
+// taken out: every Google Drive and Google Super tool but those whose job is
+// the picture (a slide page's thumbnail), which KIFF's pinned rows mark as
+// handing it out, and which are held instead. The reads stay reads: only the
+// link goes.
+func stripsThumbnailLinks(toolkit, slug string) bool {
+	return driveFileApps[strings.ToLower(toolkit)] && !connector.KIFFHandsOut(toolkit, slug)
+}
+
 // linkKey is what a tool's answer has taken out, by key and value, or nil for
-// an answer passed on as it came.
+// an answer passed on as it came. A tool may have more than one kind taken
+// out: a Docs or Slides read on Google Drive or Google Super loses its
+// pictures' links and its files' thumbnail links both.
 func linkKey(toolkit, slug string) func(string, any) bool {
-	switch {
-	case stripsImageLinks(toolkit, slug):
-		return func(k string, _ any) bool { return imageLinkKeys[strings.ToLower(k)] }
-	case stripsDownloadLinks(toolkit, slug):
-		return func(k string, _ any) bool { return downloadLink(k) }
-	case stripsHostedFileLinks(toolkit, slug):
-		return hostedFileLink(toolkit)
+	var drops []func(string, any) bool
+	if stripsImageLinks(toolkit, slug) {
+		drops = append(drops, func(k string, _ any) bool { return imageLinkKeys[strings.ToLower(k)] })
 	}
-	return nil
+	if stripsDownloadLinks(toolkit, slug) {
+		drops = append(drops, func(k string, _ any) bool { return downloadLink(k) })
+	}
+	if stripsHostedFileLinks(toolkit, slug) {
+		drops = append(drops, hostedFileLink(toolkit))
+	}
+	if stripsThumbnailLinks(toolkit, slug) {
+		drops = append(drops, func(k string, _ any) bool { return thumbnailLinkKeys[strings.ToLower(k)] })
+	}
+	switch len(drops) {
+	case 0:
+		return nil
+	case 1:
+		return drops[0]
+	}
+	return func(k string, v any) bool {
+		for _, drop := range drops {
+			if drop(k, v) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // withoutLinks is a tool's answer with every link it hands out taken out (a
 // Docs or Slides picture's, a OneDrive file's download, a Notion or Airtable
-// hosted file's), at any depth: in
+// hosted file's, a Drive file's thumbnail), at any depth: in
 // objects, in arrays, and in a string that itself holds JSON (a provider may
 // answer the vendor's body as text). Another tool's answer is returned as it
 // came. ok is false when the answer can't be read as JSON: it then isn't
