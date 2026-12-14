@@ -642,7 +642,10 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 			Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"PostRefunds"`)}}},
 		// Another read-only tool named as Setup's read (setup_reads takes any
 		// the catalog lists): not the field read the refund's request keeps.
-		"another tool as Setup's read": {{Tool: stripeRead, Title: "Stripe reads", Name: "stripe_api_read_squ0", ReadOnly: true, SetupReads: true}},
+		"another tool as Setup's read":      {{Tool: stripeRead, Title: "Stripe reads", Name: "stripe_api_read_squ0", ReadOnly: true, SetupReads: true}},
+		"Setup's field read, not read-only": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", SetupReads: true}},
+		"Setup's field read with an argument": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true,
+			Arguments: map[string]Argument{"operation": {Path: "operation", Type: "string"}}}},
 		"Setup's field read and another": {
 			{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true},
 			{Tool: stripeRead, Title: "Look up a charge", Name: "stripe_api_read_squ0", ReadOnly: true,
@@ -675,6 +678,35 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 				t.Fatalf("the grant changed: %s %+v", after.Status, after.Request.Tools)
 			}
 		})
+	}
+}
+
+// A connected sign-in that holds only Setup's field read but already has a
+// profile: the refund's profile isn't its first, so it isn't let past the
+// check that an addition leaves the approved profile as it is. Refused, and
+// nothing is added.
+func TestARefundOnASetupReadWithAProfileIsRefused(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.StripeRefunds = true
+	path, g := stripeSignedInWithItsDescriber(t, e)
+	held := g.Request.Tools[0].Name
+	g.Request.Profile = json.RawMessage(`{"v":"kiff.profile.v1","vendor":"Stripe","transport":"mcp","pin":{"kind":"none"},"source":"drafted","operations":[{"tool":"` + held + `","title":"Stripe fields","kind":"read"}]}`)
+	if _, err := profile.Parse(g.Request.Profile); err != nil {
+		t.Fatalf("the held profile: %v", err)
+	}
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 {
+		t.Fatalf("the refund on a grant with a profile: %d %v", st, out)
+	}
+	after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != StatusConnected || len(after.Request.Tools) != 1 || after.Connected != nil {
+		t.Fatalf("the grant changed: %s %+v", after.Status, after.Request.Tools)
 	}
 }
 
