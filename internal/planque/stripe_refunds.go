@@ -199,6 +199,32 @@ func stripeRefundsGrant(g *Grant) bool {
 	return g.Request.Connector == nil && g.Request.Kind != KindBrowser && sameServer(g.Request.Server, stripeServer)
 }
 
+// stripeRefundsFresh says whether a refund may be asked on g: a sign-in
+// with no tools yet (listed, or pending with none), or a connected sign-in
+// whose only tool is the field read planque gave it as Setup's read
+// (serverDescribers, connected by connectSetupReads), which a live sign-in
+// always has. Then details is that read, which the refund's request keeps.
+// A connected grant with no tool, any other tool held, or an addition
+// waiting is not fresh: the refund goes on a new connection.
+func stripeRefundsFresh(g *Grant) (details *ToolRequest, fresh bool) {
+	if g.Connected != nil {
+		// An addition waits on a connected grant (pending, what it had kept).
+		return nil, false
+	}
+	held := g.Request.Tools
+	if g.Status != StatusConnected {
+		return nil, len(held) == 0
+	}
+	if len(held) != 1 {
+		return nil, false
+	}
+	t := held[0]
+	if t.Tool != stripeDetails || !t.SetupReads || !t.ReadOnly || len(t.Fixed) > 0 || len(t.Arguments) > 0 {
+		return nil, false
+	}
+	return &t, true
+}
+
 // stripeOperationOf is the operation t pins on one of Stripe's broad tools.
 func stripeOperationOf(t ToolRequest) string {
 	var op string

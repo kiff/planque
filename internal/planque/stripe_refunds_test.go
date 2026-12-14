@@ -514,11 +514,94 @@ func TestRefundsOfferedToTheListedAccountsOnly(t *testing.T) {
 	}
 }
 
-// A refund asked on a direct Stripe connection that already holds a tool,
-// here Setup's field read asked first as for any narrowed write, is the
-// agent's to ask again on a new sign-in: the 409 says so in its code, so the
-// agent reads the code and never the words. Nothing is added to the grant.
-func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
+// stripeSignedInWithItsDescriber is stripeDirectGrant connected as a live
+// sign-in leaves it: planque named Stripe's describer as Setup's read with
+// the sign-in (serverDescribers), and connectSetupReads connected it, with
+// the tools setupReadTools builds, so the grant is connected and holds that
+// one read. (connect itself lists Stripe's tools again, which a test can't.)
+func stripeSignedInWithItsDescriber(t *testing.T, e *env) (string, *Grant) {
+	t.Helper()
+	path := stripeDirectGrant(t, e, stripeTestAccount)
+	g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Request.SetupReads = e.s.serverDescribers(stripeServer)
+	if !slices.Equal(g.Request.SetupReads, []string{stripeDetails}) {
+		t.Fatalf("Stripe's describer: %v", g.Request.SetupReads)
+	}
+	tools, why := setupReadTools(g)
+	if why != "" {
+		t.Fatal(why)
+	}
+	g.Request.Tools, g.Status = tools, StatusConnected
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if g.Status != StatusConnected || len(g.Request.Tools) != 1 || g.Request.Tools[0].Tool != stripeDetails || !g.Request.Tools[0].SetupReads {
+		t.Fatalf("the sign-in: %s %+v", g.Status, g.Request.Tools)
+	}
+	return path, g
+}
+
+// A live sign-in always connects Stripe's describer as Setup's read, so a
+// refund asked next is taken: the refund's request keeps that read, under
+// its name, once, and asks the other four, with planque's profile naming the
+// read the grant holds. It was refused before, and the agent's ask on a new
+// connection met the same read, so it looped.
+func TestARefundAfterALiveSignInKeepsSetupsRead(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.StripeRefunds = true
+	path, signedIn := stripeSignedInWithItsDescriber(t, e)
+	held := signedIn.Request.Tools[0]
+	st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
+	if st != 200 || out["status"] != StatusPending {
+		t.Fatalf("the refund after the sign-in: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := append(slices.Clone(g.Connected), g.Request.Tools...)
+	if len(g.Connected) > 0 {
+		all = slices.Clone(g.Request.Tools)
+	}
+	details := 0
+	names := map[string]ToolRequest{}
+	for _, tr := range all {
+		names[tr.Name] = tr
+		if tr.Tool == stripeDetails {
+			details++
+		}
+	}
+	if details != 1 || len(names) != 5 || names[held.Name].Tool != stripeDetails {
+		t.Fatalf("the grant's tools, one field read under its held name %s: %+v", held.Name, all)
+	}
+	p, err := profile.Parse(g.Request.Profile)
+	if err != nil || p.CatalogEntry != StripeRefundsEntry || len(p.Operations) != 5 || p.Operations[0].Tool != held.Name || p.Operations[4].Case == nil {
+		t.Fatalf("the grant's profile: %v %+v", err, p)
+	}
+	for _, op := range p.Operations {
+		if _, ok := names[op.Tool]; !ok {
+			t.Fatalf("the profile names %s, which the grant doesn't hold: %v", op.Tool, names)
+		}
+	}
+	c := p.Operations[4].Case
+	for _, n := range []string{c.AccountRead.Tool, c.ChargeRead.Tool, c.RefundsRead.Tool, p.Operations[4].Tool} {
+		if tr := names[n]; string(tr.Fixed[stripeContext]) != `"`+stripeTestAccount+`"` {
+			t.Fatalf("%s isn't on the account: %+v", n, tr)
+		}
+	}
+	// Asked again once it holds them: a new connection, by its code.
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || out["code"] != CodeStripeRefundsOwnConnection {
+		t.Fatalf("asked again: %d %v", st, out)
+	}
+}
+
+// Setup's field read held under another name than planque would give it
+// now: the refund's profile names the read the grant holds, not a new one.
+func TestARefundsProfileNamesTheFieldReadTheGrantHolds(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	e.s.StripeRefunds = true
@@ -532,16 +615,143 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 	if err := e.s.saveGrant(context.Background(), g); err != nil {
 		t.Fatal(err)
 	}
-	st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
-	// The code's own spelling is what the agent matches, so it's pinned here as written.
-	if st != 409 || out["code"] != "stripe_refunds_own_connection" || !strings.Contains(out["error"].(string), "a new Stripe connection") {
-		t.Fatalf("the refund on a connection with tools: %d %v", st, out)
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 200 {
+		t.Fatalf("the refund: %d %v", st, out)
+	}
+	if g, err = e.s.loadGrant(context.Background(), tenant, "grt_stripe1"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := profile.Parse(g.Request.Profile)
+	if err != nil || len(p.Operations) != 5 || p.Operations[0].Tool != "stripe_api_details_squ0" {
+		t.Fatalf("the profile's field read: %v %+v", err, p)
+	}
+}
+
+// The refund's request puts the field read first: a refund on a sign-in
+// that holds Setup's field read replaces that one tool with the held one, and
+// a request in another order is refused before anything is replaced.
+func TestARefundsRequestStartsWithItsFieldRead(t *testing.T) {
+	tools := stripeRefundTools(stripeTestAccount, false, "grt_abcd", "", "")
+	if len(tools) != 5 || tools[0].Tool != stripeDetails || !tools[0].SetupReads {
+		t.Fatalf("the request's first tool: %+v", tools)
+	}
+	for _, tr := range tools[1:] {
+		if tr.Tool == stripeDetails {
+			t.Fatalf("a second field read: %+v", tools)
+		}
+	}
+}
+
+// A refund asked on a direct Stripe connection that holds anything but
+// Setup's field read, or none at all once connected, is the agent's to ask
+// again on a new sign-in: the 409 says so in its code, so the agent reads the
+// code and never the words. Nothing is added to the grant.
+func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
+	for name, held := range map[string][]ToolRequest{
+		// Connected with its tool list empty: not a fresh sign-in either.
+		"connected with no tool": {},
+		"a narrowed read": {{Tool: stripeRead, Title: "Look up a charge", Name: "stripe_api_read_squ0", ReadOnly: true,
+			Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"GetChargesCharge"`)}}},
+		"the field read, not as Setup's": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true}},
+		"Setup's field read, narrowed": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true,
+			Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"PostRefunds"`)}}},
+		// Another read-only tool named as Setup's read (setup_reads takes any
+		// the catalog lists): not the field read the refund's request keeps.
+		"another tool as Setup's read":      {{Tool: stripeRead, Title: "Stripe reads", Name: "stripe_api_read_squ0", ReadOnly: true, SetupReads: true}},
+		"Setup's field read, not read-only": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", SetupReads: true}},
+		"Setup's field read with an argument": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true,
+			Arguments: map[string]Argument{"operation": {Path: "operation", Type: "string"}}}},
+		"Setup's field read and another": {
+			{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true},
+			{Tool: stripeRead, Title: "Look up a charge", Name: "stripe_api_read_squ0", ReadOnly: true,
+				Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"GetChargesCharge"`)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newInProcessEnv(t)
+			e.enrol()
+			e.s.StripeRefunds = true
+			path := stripeDirectGrant(t, e, stripeTestAccount)
+			g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.Status = StatusConnected
+			g.Request.Tools = held
+			if err := e.s.saveGrant(context.Background(), g); err != nil {
+				t.Fatal(err)
+			}
+			st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
+			// The code's own spelling is what the agent matches, so it's pinned here as written.
+			if st != 409 || out["code"] != "stripe_refunds_own_connection" || !strings.Contains(out["error"].(string), "a new Stripe connection") {
+				t.Fatalf("the refund: %d %v", st, out)
+			}
+			after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Status != StatusConnected || len(after.Request.Tools) != len(held) {
+				t.Fatalf("the grant changed: %s %+v", after.Status, after.Request.Tools)
+			}
+		})
+	}
+}
+
+// A connected sign-in that holds only Setup's field read but already has a
+// profile: the refund's profile isn't its first, so it isn't let past the
+// check that an addition leaves the approved profile as it is. Refused, and
+// nothing is added.
+func TestARefundOnASetupReadWithAProfileIsRefused(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.StripeRefunds = true
+	path, g := stripeSignedInWithItsDescriber(t, e)
+	held := g.Request.Tools[0].Name
+	g.Request.Profile = json.RawMessage(`{"v":"kiff.profile.v1","vendor":"Stripe","transport":"mcp","pin":{"kind":"none"},"source":"drafted","operations":[{"tool":"` + held + `","title":"Stripe fields","kind":"read"}]}`)
+	if _, err := profile.Parse(g.Request.Profile); err != nil {
+		t.Fatalf("the held profile: %v", err)
+	}
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 {
+		t.Fatalf("the refund on a grant with a profile: %d %v", st, out)
 	}
 	after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Status != StatusConnected || len(after.Request.Tools) != 1 || after.Request.Tools[0].Name != "stripe_api_details_squ0" {
+	if after.Status != StatusConnected || len(after.Request.Tools) != 1 || after.Connected != nil {
 		t.Fatalf("the grant changed: %s %+v", after.Status, after.Request.Tools)
+	}
+}
+
+// While an addition waits on a connected sign-in that held only Setup's
+// field read (the refund's own, here), a refund isn't added to it either.
+func TestARefundWhileAnAdditionWaitsSaysSoInItsCode(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.StripeRefunds = true
+	path, _ := stripeSignedInWithItsDescriber(t, e)
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 200 {
+		t.Fatalf("the first refund: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Status != StatusPending || len(g.Connected) != 1 {
+		t.Fatalf("the addition waiting: %s, kept %+v", g.Status, g.Connected)
+	}
+	// Whatever its own list holds while the addition waits, none included,
+	// it isn't fresh.
+	for _, tools := range [][]ToolRequest{nil, {}, slices.Clone(g.Connected)} {
+		w := *g
+		w.Request.Tools = tools
+		if _, fresh := stripeRefundsFresh(&w); fresh {
+			t.Fatalf("an addition waiting, holding %+v, was taken as fresh", tools)
+		}
+	}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 {
+		t.Fatalf("a refund while the addition waits: %d %v", st, out)
 	}
 }
