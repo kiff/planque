@@ -126,7 +126,7 @@ func reviewedWrite(toolkit, slug string) bool {
 	same := func(w string) bool { return strings.EqualFold(w, slug) }
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
 		kiffHandsOut(toolkit, slug) ||
-		slices.ContainsFunc(reviewedHeld[strings.ToLower(toolkit)], same)
+		slices.ContainsFunc(reviewedHeld[kiffToolkit(toolkit)], same)
 }
 
 // reviewedHeld are tools a person checked against the vendor's reference and
@@ -136,15 +136,6 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
-	// GitHub's signed-in gist list answers every gist of the account, secret
-	// ones included, each with its html_url and its files' raw_url. GitHub's
-	// docs on secret gists: "If you send the URL of a secret gist to a friend,
-	// they'll be able to see it": the links open it with no sign-in. KIFF's
-	// pinned rows hold the gist reads that name one gist, not the list yet, so
-	// planque holds it.
-	"github": {
-		"GITHUB_LIST_GISTS_FOR_THE_AUTHENTICATED_USER",
-	},
 	// Wrike's attachment lists answer each attachment's public URL, which
 	// opens the file with no sign-in, when asked with withUrls ("The link for
 	// attachment from Wrike is valid for 24 hours from when you make the

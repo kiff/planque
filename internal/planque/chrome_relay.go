@@ -478,8 +478,15 @@ func (s *Server) relayClose(ctx context.Context, connID string, code int, reason
 // chromeStep is one signed step, as the extension checks it.
 type chromeStep struct {
 	// Shots is planque's own (chromeSession.shots), never sent or signed:
-	// whether this step's act may be pictured (allowChromeShot).
-	Shots    bool     `json:"-"`
+	// whether the grant was approved with pictures. Picture, below, is what
+	// the step itself says.
+	Shots bool `json:"-"`
+	// Picture is signed with the step as "shots": true only on an act that
+	// chromeShotWanted lets planque keep a picture of, and only then does a
+	// build that checks it take one. A step without it is never pictured,
+	// so the extension fails closed; a build that doesn't read it ignores
+	// it, the signature covering it either way.
+	Picture  bool     `json:"shots,omitempty"`
 	ID       string   `json:"id"`
 	Nonce    string   `json:"nonce"`
 	Exp      int64    `json:"exp"` // ms since the epoch, at most 30 s ahead
@@ -567,6 +574,7 @@ func (s *Server) sendChromeStep(ctx context.Context, tenant string, step chromeS
 		live.Conn = conn
 	}
 	pictured := s.chromeShotWanted(ctx, tenant, step)
+	step.Picture = pictured
 	step.Nonce = oauth.Random(16)
 	step.Exp = s.now().Add(chromeStepTTL).UnixMilli()
 	sig, err := stepkey.SignBody(ctx, s.ChromeSigner, labelStep, step)

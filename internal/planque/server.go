@@ -657,6 +657,11 @@ const (
 	// would work, so the person is told, and the app is connected another
 	// way or not at all.
 	CodeNoKeyScheme = "no_key_scheme"
+	// CodeStripeRefundsOwnConnection: a Stripe refund asked on a direct
+	// Stripe connection that already holds tools, or added to one. Refunds go
+	// on a new Stripe sign-in whose first tools call asks the refund alone;
+	// planque brings the field read, the case reads and the profile.
+	CodeStripeRefundsOwnConnection = "stripe_refunds_own_connection"
 )
 
 // writeCoded is writeErr with planque's own code for the refusal.
