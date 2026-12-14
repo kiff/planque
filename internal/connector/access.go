@@ -126,7 +126,7 @@ func reviewedWrite(toolkit, slug string) bool {
 	same := func(w string) bool { return strings.EqualFold(w, slug) }
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
 		kiffHandsOut(toolkit, slug) ||
-		slices.ContainsFunc(reviewedHeld[strings.ToLower(toolkit)], same)
+		slices.ContainsFunc(reviewedHeld[kiffToolkit(toolkit)], same)
 }
 
 // reviewedHeld are tools a person checked against the vendor's reference and
@@ -141,9 +141,63 @@ var reviewedHeld = map[string][]string{
 	// docs on secret gists: "If you send the URL of a secret gist to a friend,
 	// they'll be able to see it": the links open it with no sign-in. KIFF's
 	// pinned rows hold the gist reads that name one gist, not the list yet, so
-	// planque holds it.
+	// planque holds it. GitHub's raw repository content answers the file,
+	// staged as the reads below are: the twin of GITHUB_GET_REPOSITORY_CONTENT,
+	// which KIFF's rows hold.
 	"github": {
 		"GITHUB_LIST_GISTS_FOR_THE_AUTHENTICATED_USER",
+		"GITHUB_GET_RAW_REPOSITORY_CONTENT",
+	},
+	// Reads whose answer is a file: the connection service stages every file a
+	// tool returns and answers a presigned link to it that opens with no
+	// sign-in, as for the downloads KIFF's rows already hold (OneDrive's,
+	// Zendesk's attachment, sevDesk's rendered invoice). Gmail's and Google
+	// Super's attachment reads return it "as a downloadable file"; the others
+	// download the file's bytes; Teams' and Outlook's photos and Zoho Books'
+	// document and receipt are the twins of held photo and attachment reads.
+	// KIFF's pinned rows don't hold them yet, so planque holds them.
+	"gmail": {
+		"GMAIL_GET_ATTACHMENT",
+	},
+	"googlesuper": {
+		"GOOGLESUPER_GET_ATTACHMENT",
+		"GOOGLESUPER_GET_MEDIA_ITEM_DOWNLOAD",
+	},
+	"googlephotos": {
+		"GOOGLEPHOTOS_GET_MEDIA_ITEM_DOWNLOAD",
+	},
+	"zendesk": {
+		"ZENDESK_DOWNLOAD_CUSTOM_OBJECT_RECORD_ATTACHMENT",
+	},
+	"microsoft_teams": {
+		"MICROSOFT_TEAMS_DOWNLOAD_DRIVE_ITEM",
+		"MICROSOFT_TEAMS_DOWNLOAD_SHARED_DRIVE_ITEM",
+		"MICROSOFT_TEAMS_DOWNLOAD_CHANNEL_MESSAGE_HOSTED_CONTENT",
+		"MICROSOFT_TEAMS_DOWNLOAD_CHAT_MESSAGE_HOSTED_CONTENT",
+		"MICROSOFT_TEAMS_GET_MEETING_RECORDING_CONTENT",
+		"MICROSOFT_TEAMS_GET_MY_PROFILE_PHOTO",
+	},
+	"outlook": {
+		"OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT",
+		"OUTLOOK_DOWNLOAD_GROUP_POST_ATTACHMENT",
+		"OUTLOOK_DOWNLOAD_PROFILE_PHOTO",
+		"OUTLOOK_GET_ME_CONTACT_PHOTO",
+	},
+	"stripe": {
+		"STRIPE_DOWNLOAD_FILE_CONTENTS",
+		"STRIPE_DOWNLOAD_QUOTE_PDF",
+	},
+	"sevdesk": {
+		"SEVDESK_DOWNLOAD_INVOICE_PDF",
+	},
+	"salesforce": {
+		"SALESFORCE_GET_FILE_CONTENT",
+	},
+	// Cal.com's Stripe Connect info answers "a Stripe Connect authorization
+	// URL", as its held twin CAL_GET_STRIPE_CONNECT_URL does: whoever
+	// completes it connects their own Stripe as the user's.
+	"cal": {
+		"CAL_GET_STRIPE_CONNECT_INFO",
 	},
 	// Wrike's attachment lists answer each attachment's public URL, which
 	// opens the file with no sign-in, when asked with withUrls ("The link for
@@ -154,6 +208,8 @@ var reviewedHeld = map[string][]string{
 		"WRIKE_GET_TASKS_ATTACHMENTS",
 		"WRIKE_GET_FOLDERS_ATTACHMENTS",
 		"WRIKE_LIST_ATTACHMENTS",
+		// The attachment's download: a staged file, as the reads above.
+		"WRIKE_GET_ATTACHMENTS_DOWNLOAD",
 	},
 	// Zoho's single-document reads answer the document itself when asked with
 	// accept pdf ("json/ pdf/ html") or print ("Print the exported pdf"): a
@@ -165,6 +221,11 @@ var reviewedHeld = map[string][]string{
 		"ZOHO_BOOKS_GET_INVOICE",
 		"ZOHO_BOOKS_GET_SALES_ORDER",
 		"ZOHO_BOOKS_GET_CREDIT_NOTE",
+		// "Download an accounting document directly" and "Download the
+		// receipt attached to an expense": staged files, the twins of the
+		// bill and sales order attachment reads KIFF's rows hold.
+		"ZOHO_BOOKS_GET_DOCUMENT",
+		"ZOHO_BOOKS_GET_EXPENSE_RECEIPT",
 	},
 	"zoho_invoice": {
 		"ZOHO_INVOICE_GET_INVOICE",
