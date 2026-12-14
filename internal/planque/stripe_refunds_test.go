@@ -291,7 +291,7 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 		t.Fatalf("the grant's tools: %+v", g.Request.Tools)
 	}
 	// Once it has tools, refunds aren't added to it.
-	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 409 {
+	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 409 || out["code"] != CodeStripeRefundsOwnConnection {
 		t.Fatalf("asked again: %d %v", st, out)
 	}
 
@@ -511,5 +511,37 @@ func TestRefundsOfferedToTheListedAccountsOnly(t *testing.T) {
 	}
 	if st, out := ask(false); st != 200 || out["status"] != StatusPending {
 		t.Fatalf("listed, test mode: %d %v", st, out)
+	}
+}
+
+// A refund asked on a direct Stripe connection that already holds a tool,
+// here Setup's field read asked first as for any narrowed write, is the
+// agent's to ask again on a new sign-in: the 409 says so in its code, so the
+// agent reads the code and never the words. Nothing is added to the grant.
+func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.StripeRefunds = true
+	path := stripeDirectGrant(t, e, stripeTestAccount)
+	g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Status = StatusConnected
+	g.Request.Tools = []ToolRequest{{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true}}
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
+	// The code's own spelling is what the agent matches, so it's pinned here as written.
+	if st != 409 || out["code"] != "stripe_refunds_own_connection" || !strings.Contains(out["error"].(string), "a new Stripe connection") {
+		t.Fatalf("the refund on a connection with tools: %d %v", st, out)
+	}
+	after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != StatusConnected || len(after.Request.Tools) != 1 || after.Request.Tools[0].Name != "stripe_api_details_squ0" {
+		t.Fatalf("the grant changed: %s %+v", after.Status, after.Request.Tools)
 	}
 }
