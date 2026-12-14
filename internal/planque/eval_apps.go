@@ -129,3 +129,29 @@ func (s *Server) evalAppListed(apps map[string]evalApp, tenant, server, name str
 	_, ok = app[name]
 	return ok
 }
+
+// EvalPaymentsApp is the app KIFF's reviewed class table names the Eval's fake
+// payments server by (kiff/cloud's gateway classes): the same reviewed rows
+// Stripe's own server has, on the fake that is shaped like it. Only
+// evalPayments gives it, and appSlug never takes it from anything else.
+const EvalPaymentsApp = "kiff-eval-payments"
+
+// evalPaymentsServer is the key of the fake payments server's address
+// (serverKey of <the fake vendor>/mcp): fixed in code, as evalAppKeys are.
+var evalPaymentsServer = evalPaymentsKey
+
+// evalPayments says g is a sign-in to the Eval's fake payments server for one
+// of the named test accounts (PLANQUE_MANAGED_TEST_TENANTS): an MCP grant, with
+// no provider, catalog entry, API or browser, whose server is the fake's own
+// /mcp exactly. Any other account, server or path, or a grant of another
+// kind, never is; with no test accounts set, no grant is.
+func (s *Server) evalPayments(g *Grant) bool {
+	if g == nil || g.Tenant == "" || !s.ManagedTestTenants[g.Tenant] {
+		return false
+	}
+	q := g.Request
+	if requestFamily(q) != familyMCP || q.Connector != nil || q.CatalogEntry != "" || q.API != nil || q.Browser != nil {
+		return false
+	}
+	return serverKey(q.Server) == evalPaymentsServer
+}
