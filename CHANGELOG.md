@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Chrome 0.2.44 is listed.** Its build line, `6ffa544d… 0.2.44 screenshots look full`, is the one its packing prints at the tafs commit that set 0.2.44: the same marks as 0.2.43. A Chrome on 0.2.44 pairs and connects as 0.2.43 does, and it sends a picture only where planque's signed step says so.
 - **The Eval's fake payments server has an app name, `kiff-eval-payments`, for KIFF's class table.** A sign-in to the fake's own `/mcp` from one of the named test accounts (`PLANQUE_MANAGED_TEST_TENANTS`) is named so, as the Eval's fake desk is named `kiff-eval-desk`, so KIFF classes its tools from a reviewed table instead of from their names. Any other account, host, path or kind of grant gets no such name, the fake's host never gets Stripe's, and a toolkit or vendor that spells the name is no app. Real accounts are unchanged.
 - **planque's copy of KIFF's class tables moves to cloud e0965eb.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **A Stripe refund asked on a connection that already holds tools is refused with a code, `stripe_refunds_own_connection`.** The 409 and its words are unchanged: refunds go on a new direct Stripe sign-in whose first tools call asks the refund alone, and planque brings the field read, the case reads and the profile. The agent now reads the code, not the words.
