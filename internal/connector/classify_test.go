@@ -166,6 +166,18 @@ func TestReadsNeedsAReadsName(t *testing.T) {
 		{"microsoft_teams", "MICROSOFT_TEAMS_CHATS_GET_ALL_CHATS", true, true},
 		{"googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", true, true},
 		{"monday", "MONDAY_BOARDS", true, true},
+		// A first word neither list names, with no read verb in the name: the
+		// mark alone doesn't make it a read, unless a reviewed guide does
+		// (MONDAY_BOARDS above). Each of these acts.
+		{"gmail", "GMAIL_FORWARD_MESSAGE", true, false},
+		{"stripe", "STRIPE_CANCEL_SUBSCRIPTION", true, false},
+		{"salesforce", "SALESFORCE_RESET_SELF_SERVICE_USER_PASSWORD", true, false},
+		{"whatsapp", "WHATSAPP_REQUEST_VERIFICATION_CODE", true, false},
+		{"github", "GITHUB_PULL_REQUEST_STACKS_UNSTACK", true, false},
+		{"acme", "ACME_WIDGETS", true, false},
+		// With a read verb in it and no write verb, it stays a read.
+		{"googlesheets", "GOOGLESHEETS_VALUES_GET", true, true},
+		{"acme", "ACME_WIDGETS_LIST", true, true},
 		// A read verb first stays a read, whatever nouns follow it.
 		{"googlesheets", "GOOGLESHEETS_BATCH_GET", true, true},
 		{"airtable", "AIRTABLE_GET_RECORD", true, true},

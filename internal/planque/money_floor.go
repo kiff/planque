@@ -74,6 +74,23 @@ var stripeReviewed = map[string]map[string]bool{
 	stripeWrite: {stripeRefund: true},
 }
 
+// stripeLinkReads are the reviewed Stripe reads whose answer hands out a
+// link anyone can open with no sign-in, as KIFF's reviewed twin of each says
+// (hands_out: link, asked on each call): an invoice's hosted_invoice_url and
+// invoice_pdf, a charge's receipt_url. Each is served only on a K4 account,
+// where KIFF decides each call; elsewhere no layer would ask before the link
+// goes out, so it's held (linkRow). It only ever holds more than the row.
+var stripeLinkReads = map[string]bool{stripeListInvoices: true, stripeGetCharge: true}
+
+// linkRow says why a reviewed Stripe read that hands out a link isn't
+// served for tenant, or "".
+func (s *Server) linkRow(tenant string, t ToolRequest) string {
+	if t.Tool != stripeRead || !stripeLinkReads[stripeOperationOf(t)] || s.K4For(tenant) {
+		return ""
+	}
+	return t.Tool + " fixed to " + stripeOperationOf(t) + " answers a link anyone can open with no sign-in (an invoice's hosted page and PDF, a charge's receipt), and on this account nothing asks before it goes out: it's held"
+}
+
 // reviewedRow says planque has a reviewed row for t on server, other than
 // Qonto's list (reviewedHost), and whether it moves money. A row is matched on
 // the tool and the operation it's fixed to: the same tool fixed to another
@@ -411,6 +428,9 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		}
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
+		if why := s.linkRow(tenant, t); why != "" {
+			return why
+		}
 		return s.moneyRow(tenant, t, money)
 	}
 	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {

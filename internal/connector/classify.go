@@ -57,10 +57,14 @@ func words(s string) map[string]bool {
 // a read.
 //
 // A name that starts with a read verb is a read, as Classify has it, unless a
-// write verb is joined on after it ("or", "and", "then"). One that starts with a
-// noun (NOTION_PAGE_CREATE, SLACK_CHAT_POST_MESSAGE, HUBSPOT_CONTACTS_MERGE) is a
-// write when any word in it is a write verb, and with no verb at all it follows
-// the mark. A noun that is also a write verb after a read verb (GET_RECORD,
+// write verb is joined on after it ("or", "and", "then"). One that starts with
+// any other word (NOTION_PAGE_CREATE, SLACK_CHAT_POST_MESSAGE, GMAIL_FORWARD_MESSAGE,
+// STRIPE_CANCEL_SUBSCRIPTION) is a read only when planque's reading agrees:
+// none of its words is a write verb, and its app's reviewed guide marks it
+// read or one of its words is a read verb (GOOGLESHEETS_VALUES_GET). Otherwise
+// the mark alone never makes it a read: an act neither list names (cancel,
+// forward, reset, request) asks as a write.
+// A noun that is also a write verb after a read verb (GET_RECORD,
 // RETRIEVE_POST_COMMENTS) never turns a read into a write.
 func (t Tool) Reads() bool {
 	if !t.ReadOnly || Classify(t) != ClassRead {
@@ -95,7 +99,21 @@ func (t Tool) Reads() bool {
 			return false
 		}
 	}
-	return true
+	// Then it's a read only where planque agrees: its app's reviewed guide
+	// marks it read (a person checked it against the vendor's reference:
+	// MONDAY_BOARDS, GOOGLE_MAPS_GEOCODE_LOCATION), or a read verb is in it
+	// (VALUES_GET). A first word neither list names may be an act
+	// (FORWARD_MESSAGE, CANCEL_ORDER, RESET_PASSWORD), and the provider's mark
+	// alone doesn't say it isn't.
+	if reviewedRead(t.Toolkit, t.Slug) {
+		return true
+	}
+	for _, w := range tokens {
+		if readVerbs[w] {
+			return true
+		}
+	}
+	return false
 }
 
 // nameTokens is t's slug without the toolkit's own prefix, lower case, split

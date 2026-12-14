@@ -177,7 +177,7 @@ func TestTheSignInIsNamedAtConfirmAndNotBefore(t *testing.T) {
 	whoAmI["desk_demo"] = struct {
 		Tools  []string
 		Fields []string
-	}{[]string{"DESK_DEMO_WHOAMI"}, []string{"login"}}
+	}{[]string{"DESK_DEMO_GET_ME"}, []string{"login"}}
 	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
 	e, f := newConnectorFixture(t)
 	f.noName, f.who = true, true

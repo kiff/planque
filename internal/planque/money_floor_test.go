@@ -41,6 +41,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		broad      = "picks the operation it calls"
 		noAmount   = "moves money with no declared amount"
 		expands    = "lets Stripe expand linked objects"
+		link       = "answers a link anyone can open"
 	)
 	withExpand := func(t ToolRequest, fixed map[string]json.RawMessage, args map[string]Argument) ToolRequest {
 		t.Fixed = maps.Clone(t.Fixed)
@@ -99,14 +100,14 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"Stripe's read's name, elsewhere, its operation open by its last part", vendor, ToolRequest{Tool: stripeRead}, stripeOpSchema, broad, broad, broad, broad},
 		{"Stripe's read's name, elsewhere, its operation fixed", vendor, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, stripeOpSchema, unreviewed, unreviewed, "", unreviewed},
 		// Stripe's own server: the refund connection's reviewed rows.
-		{"a reviewed read of a charge", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, nil, "", "", "", ""},
+		{"a reviewed read of a charge", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}, nil, link, "", "", link},
 		{"the reviewed describing read", stripeServer, ToolRequest{Tool: stripeDetails}, nil, "", "", "", ""},
 		{"the reviewed refund", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund), AmountArg: "amount"}, nil, money, "", "", money},
 		// KIFF's mark never lifts the amount a reviewed money row needs: without it, the Card couldn't count the call.
 		{"the reviewed refund, no amount", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}, nil, money, noAmount, noAmount, money},
 		{"the refund's tool fixed to a payout", stripeServer, ToolRequest{Tool: stripeWrite, Fixed: op("PostPayouts"), AmountArg: "amount"}, nil, unreviewed, unreviewed, "", unreviewed},
 		// A taf's own reviewed reads: the invoices and the payouts, nothing else.
-		{"a reviewed read of the invoices", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeListInvoices)}, nil, "", "", "", ""},
+		{"a reviewed read of the invoices", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeListInvoices)}, nil, link, "", "", link},
 		{"a reviewed read of the payouts", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, nil, "", "", "", ""},
 		{"the reads' tool fixed to the payment intents", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetPaymentIntents")}, nil, unreviewed, unreviewed, "", unreviewed},
 		{"the reads' tool fixed to the customers", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("GetCustomers")}, nil, unreviewed, unreviewed, "", unreviewed},
@@ -121,7 +122,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		{"the payouts read, expand an argument", stripeServer, withExpand(ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, nil, map[string]Argument{"expand": {Path: narrowedParams + ".expand", Type: "array"}}), nil, expands, expands, expands, expands},
 		{"the payouts read, expand fixed", stripeServer, withExpand(ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, fix(narrowedParams+".expand", `["data.destination"]`), nil), nil, expands, expands, expands, expands},
 		{"the payouts read, its fields taken as one object", stripeServer, withExpand(ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, nil, map[string]Argument{"params": {Path: narrowedParams, Type: "object"}}), nil, expands, expands, expands, expands},
-		{"the invoices read with its own arguments", stripeServer, withExpand(invoices, nil, map[string]Argument{"status": {Path: narrowedParams + ".status", Type: "string"}, "customer": {Path: narrowedParams + ".customer", Type: "string"}, "limit": {Path: narrowedParams + ".limit", Type: "integer"}, "starting_after": {Path: narrowedParams + ".starting_after", Type: "string"}}), nil, "", "", "", ""},
+		{"the invoices read with its own arguments", stripeServer, withExpand(invoices, nil, map[string]Argument{"status": {Path: narrowedParams + ".status", Type: "string"}, "customer": {Path: narrowedParams + ".customer", Type: "string"}, "limit": {Path: narrowedParams + ".limit", Type: "integer"}, "starting_after": {Path: narrowedParams + ".starting_after", Type: "string"}}), nil, link, "", "", link},
 		{"the payouts read with its own arguments", stripeServer, withExpand(ToolRequest{Tool: stripeRead, Fixed: op(stripeListPayouts)}, nil, map[string]Argument{"status": {Path: narrowedParams + ".status", Type: "string"}, "limit": {Path: narrowedParams + ".limit", Type: "integer"}, "starting_after": {Path: narrowedParams + ".starting_after", Type: "string"}}), nil, "", "", "", ""},
 		// A write's operation fixed into the read has no row: a POST or DELETE is never a read.
 		{"the reads' tool fixed to creating an invoice", stripeServer, ToolRequest{Tool: stripeRead, Fixed: op("PostInvoices")}, nil, unreviewed, unreviewed, "", unreviewed},
