@@ -188,6 +188,9 @@ func init() {
 		Disconnected:        "Odpojené",
 		ChromeSitesF:        "%[1]s smie používať tieto weby, vo vašom vlastnom Chrome „%[3]s“, vo vlastnej skupine kariet, ktorú môžete vidieť, pozastaviť alebo zastaviť: %[2]s. Žiadny iný web a nikdy vaše ostatné karty.\n\n%[1]s smie:\n",
 		ChromeTailF:         "\nPracuje s prihláseniami, ktoré v tom Chrome už sú, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok sa posiela len s povolením KIFF pre práve to volanie. Odpojenie alebo zrušenie spárovania toho Chrome ho okamžite zastaví.",
+		ChromeLook:          "Aby mohla na stránke pracovať, môže AI vidieť jej snímok obrazovky, so skrytými poľami hesla, karty a kódu, a nikdy na webe banky, platieb ani inom citlivom webe. KIFF tento snímok neuchováva.",
+		ChromeNoLook:        "AI nevidí žiadny snímok obrazovky stránky.",
+		ChromeRecord:        "Ak ten, kto tento Chrome spároval, zapol obrázky krokov, urobí tesne pred každým krokom, ktorý niečo robí, jeden snímok obrazovky so skrytými poľami hesla, karty a kódu, a nikdy na webe banky, platieb ani inom citlivom webe. KIFF ho uchováva 30 dní pod tým krokom v Aktivite tafu, pre túto osobu a správcov účtu. Nikdy nezachytáva ničie vlastné prehliadanie.",
 		HostedShots:         "Pri každom kroku, ktorý niečo robí, urobí jeden obrázok stránky tak, ako ju krok zanechal, so zakrytými poľami hesla a rámcami iných webov, a žiadny zo stránky, ktorá prijíma platbu alebo zobrazuje pole pre kód či tajomstvo ako číslo karty alebo kľúč, ani z finančného webu, webu pre dospelých, pirátskeho webu či správcu hesiel. KIFF ho uchováva 30 dní pod tým krokom v Aktivite tafu; nikdy nejde k AI. Administrátor alebo editor môže v aplikácii aj sledovať, ako taf pracuje; toto zobrazenie nič neuchováva.",
 	}
 	connections["sk"] = Connections{

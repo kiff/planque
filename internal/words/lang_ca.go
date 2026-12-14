@@ -188,6 +188,9 @@ func init() {
 		Disconnected:        "Desconnectat",
 		ChromeSitesF:        "%[1]s pot fer servir aquests llocs, al teu propi Chrome «%[3]s», en un grup de pestanyes seu que pots veure, posar en pausa o aturar: %[2]s. Cap altre lloc i mai les teves altres pestanyes.\n\n%[1]s pot:\n",
 		ChromeTailF:         "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. %s Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
+		ChromeLook:          "Per treballar en una pàgina, la IA en pot veure una captura de pantalla, amb els camps de contrasenya, targeta i codi ocults, i mai en un lloc de banc, de pagaments o un altre lloc sensible. KIFF no guarda aquesta captura.",
+		ChromeNoLook:        "La IA no veu cap captura de pantalla de la pàgina.",
+		ChromeRecord:        "Si la persona que va vincular aquell Chrome va activar les imatges dels passos, fa una captura de pantalla just abans de cada pas que actua, amb els camps de contrasenya, targeta i codi ocults, i mai en un lloc de banc, de pagaments o un altre lloc sensible. KIFF la guarda 30 dies sota aquell pas a l'Activitat del taf, per a aquella persona i per als administradors del compte. Mai no captura la navegació pròpia de ningú.",
 		HostedShots:         "Per a cada pas que actua, fa una imatge de la pàgina tal com el pas l'ha deixada, amb els camps de contrasenya i els marcs d'altres llocs tapats, i cap d'una pàgina que accepta un pagament o mostra un camp de codi o un secret com un número de targeta o una clau, ni d'un lloc de finances, per a adults o de pirateria, ni d'un gestor de contrasenyes. KIFF la guarda 30 dies sota aquell pas a l'Activitat del taf; mai no va a la IA. Un admin o un editor també pot veure el taf treballar a l'app; aquesta vista no guarda res.",
 	}
 	connections["ca"] = Connections{

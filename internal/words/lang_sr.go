@@ -188,6 +188,9 @@ func init() {
 		Disconnected:        "Prekinuta veza",
 		ChromeSitesF:        "%[1]s sme da koristi ove sajtove, u vašem sopstvenom Chrome-u „%[3]s“, u sopstvenoj grupi kartica koju možete da vidite, pauzirate ili zaustavite: %[2]s. Nijedan drugi sajt i nikada vaše druge kartice.\n\n%[1]s sme da:\n",
 		ChromeTailF:         "\nRadi sa prijavama koje u tom Chrome-u već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki korak se šalje samo uz dozvolu KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chrome-a zaustavlja ga odmah.",
+		ChromeLook:          "Da bi radila na stranici, veštačka inteligencija može da vidi njen snimak ekrana, sa skrivenim poljima za lozinku, karticu i kod, i nikada na sajtu banke, plaćanja ili drugom osetljivom sajtu. KIFF taj snimak ne čuva.",
+		ChromeNoLook:        "Veštačka inteligencija ne vidi nijedan snimak ekrana stranice.",
+		ChromeRecord:        "Ako je osoba koja je uparila taj Chrome uključila slike koraka, neposredno pre svakog koraka koji deluje napravi jedan snimak ekrana, sa skrivenim poljima za lozinku, karticu i kod, i nikada na sajtu banke, plaćanja ili drugom osetljivom sajtu. KIFF ga čuva 30 dana pod tim korakom u Aktivnosti tafa, za tu osobu i administratore naloga. Nikada ne snima ničije sopstveno pregledanje.",
 		HostedShots:         "Za svaki korak koji deluje, napravi jednu sliku stranice onakvu kakvu ju je korak ostavio, sa pokrivenim poljima za lozinku i okvirima drugih sajtova, i nijednu sa stranice koja prima plaćanje ili prikazuje polje za kod ili tajnu poput broja kartice ili ključa, ni sa finansijskog sajta, sajta za odrasle ili piratskog sajta, ni sa menadžera lozinki. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa; nikada ne ide veštačkoj inteligenciji. Administrator ili urednik može i da gleda kako taf radi u aplikaciji; taj prikaz ništa ne čuva.",
 	}
 	connections["sr"] = Connections{

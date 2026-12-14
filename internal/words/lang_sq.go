@@ -188,6 +188,9 @@ func init() {
 		Disconnected:        "E shkëputur",
 		ChromeSitesF:        "%[1]s mund t'i përdorë këto faqe, në Chrome-in tuaj “%[3]s”, në një grup skedash të veten që mund ta shihni, ta pezulloni ose ta ndaloni: %[2]s. Asnjë faqe tjetër dhe kurrë skedat tuaja të tjera.\n\n%[1]s mund të:\n",
 		ChromeTailF:         "\nPunon me hyrjet që ekzistojnë tashmë në atë Chrome dhe nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. %s Çdo hap dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Ndërprerja e lidhjes ose zhdoganimi i çiftimit të atij Chrome-i e ndalon menjëherë.",
+		ChromeLook:          "Për të punuar në një faqe, IA mund të shohë një pamje ekrani të saj, me fushat e fjalëkalimit, kartës dhe kodit të fshehura, dhe asnjëherë në një sajt banke, pagesash ose sajt tjetër të ndjeshëm. KIFF nuk e ruan atë pamje.",
+		ChromeNoLook:        "IA nuk sheh asnjë pamje ekrani të faqes.",
+		ChromeRecord:        "Nëse personi që e çiftoi atë Chrome aktivizoi imazhet e hapave, merr një pamje ekrani pak para çdo hapi që vepron, me fushat e fjalëkalimit, kartës dhe kodit të fshehura, dhe asnjëherë në një sajt banke, pagesash ose sajt tjetër të ndjeshëm. KIFF e ruan për 30 ditë nën atë hap në Aktivitetin e tafit, për atë person dhe për administratorët e llogarisë. Nuk fotografon kurrë shfletimin vetjak të askujt.",
 		HostedShots:         "Për çdo hap që vepron, merr një imazh të faqes ashtu siç e la hapi, me fushat e fjalëkalimit dhe kornizat e sajteve të tjera të mbuluara, dhe asnjë imazh të një faqeje që pranon një pagesë ose shfaq një fushë kodi ose një sekret si një numër karte ose një çelës, as të një sajti financash, për të rritur ose piraterie, as të një menaxheri fjalëkalimesh. KIFF e ruan për 30 ditë nën atë hap në Aktivitetin e tafit; nuk shkon kurrë te IA. Një administrator ose redaktor mund të shohë gjithashtu tafin duke punuar në aplikacion; ajo pamje nuk ruan asgjë.",
 	}
 	connections["sq"] = Connections{
