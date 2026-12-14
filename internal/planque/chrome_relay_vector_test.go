@@ -25,8 +25,8 @@ const (
 	relayVectorPath = "testdata/chrome-relay.json"
 	// relayVectorSHA256 is the vendored file's hash, from kiff/tafs at
 	// relayVectorCommit: a copy edited here, not taken again from there, fails.
-	relayVectorSHA256 = "c5f5a85efd558836b8df51b119b49ea0f8ff6bcb1a5a6f086a4ea8cb1b5aeaf7"
-	relayVectorCommit = "d5cc34b8fcc02e8f3ad2a152f2ff109c26164f74"
+	relayVectorSHA256 = "e1c5c3e7b6329c35702f87d3a5d097fd7549da555db34ced7928313f5acc9116"
+	relayVectorCommit = "bfa1117874c900046a3ad1cb50b702ea8b4506d1"
 )
 
 type relayVectorEntry struct {
