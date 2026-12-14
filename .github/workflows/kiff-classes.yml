@@ -1,0 +1,43 @@
+name: kiff-classes
+# planque's copy of KIFF's class tables (internal/connector/kiffclasses) follows KIFF's own
+# (gateway/internal/gateway/classes/*.json on kiff/cloud's main, a public repository, read with no
+# token): every 30 minutes, and by hand, one pull request from repin/kiff-classes copies them byte for
+# byte (tools/kiff-repin.sh). It never merges, approves or deploys: the pull request is read and merged
+# as any other. ci.yml's kiff-pin job turns red when a change waits over 24 hours.
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: kiff-classes
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  repin:
+    if: github.repository == 'kiff/planque'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Its own token only, for this repository: push the one branch, open or update its pull request,
+    # and start ci.yml on it (a push or pull request made with this token starts no run).
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          # The token isn't kept in .git/config: tools/kiff-repin.sh gives it to its pushes alone.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: KIFF's tables on cloud's main
+        run: bash tools/kiff-cloud-tables.sh "$RUNNER_TEMP/cloud"
+      - name: The re-pin's pull request
+        run: bash tools/kiff-repin.sh
+        env:
+          CLOUD: ${{ runner.temp }}/cloud
+          GH_TOKEN: ${{ github.token }}
