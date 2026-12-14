@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **GitHub's signed-in gist list asks first.** List gists for the authenticated user answers every gist of the account, secret ones included, each with links that open it with no sign-in, as Get a gist does. KIFF's pinned rows don't hold the list yet, so on an account without KIFF's mark planque now holds it, and on a marked one it leaves it to KIFF.
 - **planque's copy of KIFF's class tables moves to cloud 7f16444.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 24 tools now ask first (discordbot, dropbox, github, googledocs, googledrive, googlesuper, hubspot, pipedrive, salesforce, whatsapp).
 - **planque's copy of KIFF's class tables moves to cloud 1d8c361.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 15 tools now ask first (ashby, dropbox, excel, googlesuper, one-drive, whatsapp).
 - **planque's copy of KIFF's class tables moves to cloud cce28f7.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 6 tools now ask first (zoom).
