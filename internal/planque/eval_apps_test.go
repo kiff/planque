@@ -25,7 +25,9 @@ func evalAppsAt(t *testing.T, base string) *fakes.Vendor {
 		serverKey(v.BillingURL()): was[evalBillingKey],
 		serverKey(v.MCPURL()):     was[evalPaymentsKey],
 	}
-	t.Cleanup(func() { evalAppKeys = was })
+	wasPayments := evalPaymentsServer
+	evalPaymentsServer = serverKey(v.MCPURL())
+	t.Cleanup(func() { evalAppKeys, evalPaymentsServer = was, wasPayments })
 	return v
 }
 
