@@ -126,7 +126,7 @@ func reviewedWrite(toolkit, slug string) bool {
 	same := func(w string) bool { return strings.EqualFold(w, slug) }
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
 		kiffHandsOut(toolkit, slug) ||
-		slices.ContainsFunc(reviewedHeld[strings.ToLower(toolkit)], same)
+		slices.ContainsFunc(reviewedHeld[kiffToolkit(toolkit)], same)
 }
 
 // reviewedHeld are tools a person checked against the vendor's reference and
