@@ -310,3 +310,19 @@ func TestZendeskRequestEndUserVerificationMarkedReadOnlyIsntSentAsARead(t *testi
 func TestZendeskRequestUserVerificationMarkedReadOnlyIsntSentAsARead(t *testing.T) {
 	markedReadActs(t, "zendesk", "ZENDESK_REQUEST_USER_VERIFICATION")
 }
+
+func TestOutlookCancelCalendarEventMarkedReadOnlyIsntSentAsARead(t *testing.T) {
+	markedReadActs(t, "outlook", "OUTLOOK_CANCEL_CALENDAR_EVENT")
+}
+
+func TestOutlookCancelCalendarGroupCalendarEventMarkedReadOnlyIsntSentAsARead(t *testing.T) {
+	markedReadActs(t, "outlook", "OUTLOOK_CANCEL_CALENDAR_GROUP_CALENDAR_EVENT")
+}
+
+func TestOutlookCancelEventMarkedReadOnlyIsntSentAsARead(t *testing.T) {
+	markedReadActs(t, "outlook", "OUTLOOK_CANCEL_EVENT")
+}
+
+func TestOutlookForwardUserCalendarEventMarkedReadOnlyIsntSentAsARead(t *testing.T) {
+	markedReadActs(t, "outlook", "OUTLOOK_FORWARD_USER_CALENDAR_EVENT")
+}
