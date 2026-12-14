@@ -185,7 +185,21 @@ func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, 
 	if err := json.Unmarshal(data, &v); err != nil {
 		return nil, false
 	}
-	out, err := json.Marshal(stripLinks(v, drop))
+	// An answer with nothing to take out is passed on as it came, byte for
+	// byte: every Google Drive answer is read for a thumbnail link, and most
+	// have none.
+	dropped := false
+	v = stripLinks(v, func(k string, e any) bool {
+		if drop(k, e) {
+			dropped = true
+			return true
+		}
+		return false
+	})
+	if !dropped {
+		return data, true
+	}
+	out, err := json.Marshal(v)
 	if err != nil {
 		return nil, false
 	}

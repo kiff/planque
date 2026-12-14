@@ -84,6 +84,18 @@ func TestAGoogleSuperDriveReadAnswersNoThumbnailLink(t *testing.T) {
 	withoutThumbnails(t, "GoogleSuper", "googlesuper_list_changes", driveChangesAnswer)
 }
 
+// A Drive answer with no thumbnail link in it, as most are, is passed on as it
+// came, byte for byte: read for the link, not written again.
+func TestADriveAnswerWithNoThumbnailLinkPassesAsItCame(t *testing.T) {
+	plain := `{"data": {"files": [{"id": "f5", "name": "Notes.txt", "webViewLink": "https://drive.google.com/file/d/f5/view"}]}, "successful": true}`
+	for _, tool := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"googlesuper", "GOOGLESUPER_FIND_FILE"}} {
+		out, ok := withoutLinks(tool[0], tool[1], json.RawMessage(plain))
+		if !ok || string(out) != plain {
+			t.Fatalf("%s: changed or withheld: %s", tool[1], out)
+		}
+	}
+}
+
 // A Docs or Slides read on Google Drive or Google Super loses both: its
 // pictures' contentUrl and its files' thumbnail links. One strip doesn't take
 // the other's place.
