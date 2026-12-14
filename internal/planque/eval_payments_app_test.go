@@ -10,8 +10,8 @@ import (
 // classes it as Stripe's own server is, only for a sign-in to its own /mcp from
 // one of the named test accounts, as planque's route makes it. The same grant
 // from another account, to another host or another path on the fake's host, or
-// of another kind, doesn't get it; the fake's host never gets Stripe's app;
-// a toolkit or vendor that spells the name is no app; with no test accounts
+// of another kind, doesn't get it; the fake's host never gets Stripe's app,
+// and a test account's sign-in to Stripe's real server keeps it; a toolkit or vendor that spells the name is no app; with no test accounts
 // set, no grant is it.
 // Category: authority
 // Attack: a customer's grant points at a host that looks like the Eval's payments server, or names its toolkit kiff-eval-payments, so its tools take the fake's reviewed classes
@@ -83,6 +83,12 @@ func TestOnlyTheEvalsOwnPaymentsServerIsTheEvalPaymentsApp(t *testing.T) {
 	})
 	if got := e.s.appSlug(stripeTools); strings.EqualFold(got, stripeVendor) || got == "stripe" {
 		t.Errorf("the fake's host with Stripe's tool set: app %q", got)
+	}
+	// A test account's own sign-in to Stripe's real server stays Stripe's: the
+	// name is the fake's alone, never every test account's.
+	real := changed(func(q *Request) { q.Server = stripeServer })
+	if got := e.s.appSlug(real); got != "stripe" {
+		t.Errorf("a test account's real Stripe sign-in: app %q, want stripe", got)
 	}
 	// A toolkit that spells the name, from the test account too.
 	for _, tk := range []string{EvalPaymentsApp, strings.ToUpper(EvalPaymentsApp), "kiff_eval_payments"} {
