@@ -173,13 +173,18 @@ The one global lease becomes **one lease per site**, in planque's store.
 
 **What an account may start:**
 - **Credits are held, not only checked.** When planque takes a session's leases (section 1), never earlier while it waits in line (section 3), it asks tafs cloud to hold that session's longest hold against the account: the bound section 1 already sets by kind (a taf's call at most 5 minutes, a sign-in view or a send handed to the person 10 minutes). At the close, the hold settles to what the session used. Sessions that start together each take their own hold, so together they can never start more than the account's credits pay for. How tafs cloud keeps a hold is its own design.
-- If the hold is refused, the session is refused with nothing sent, its leases are freed at once, and the run says why in the same words as a credit refusal anywhere else. It never says "busy", because nothing was waiting.
+- If the hold is refused, the session is refused with nothing sent, its leases are freed at once, and the run says why in the same words as a credit refusal anywhere else. It never says "busy", because nothing was waiting. **A hold tafs cloud doesn't answer** (an error or a timeout) is refused the same way: no answer is never taken as credit.
+- **Credits are checked when a session joins the line.** Before a session takes a place in line (section 3), planque asks tafs cloud whether the account's credits cover that session's longest hold. This is a check, not a hold: nothing is kept against the account while it waits.
+  - A session that fails the check, or gets no answer, is refused with nothing sent, in the same credit-refusal words, and never joins the line.
+  - **Only checked sessions count toward the waiting count** that sets the desired count (the pool, below). An account with no credits, or a taf starting sessions in a loop, can't grow the pool on planque's cost or push other accounts back in line.
+  - A check isn't a hold, so several sessions of one account can each pass against the same credits. The hold at the lease still bounds what they start, and the per-account ceiling (open question 2) bounds how many can wait at once.
+  - **The test:** an account with no credits and N sessions asking leaves the desired count unchanged, and none of them is in line.
 - **A sign-in's health check** (a 1-minute lease, at most once a day for each connection and site, `internal/planque/health.go`) is planque's own cost, like the spare. It takes no hold and is never refused for credits, so an account with none still hears that a saved sign-in is about to stop working.
 - A session that started is never stopped for credits mid-page. What happens to the taf's next step when credits run out is tafs cloud's half (the account's card limit).
 - **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held, which is also what its hold covered.
 
 **The pool (section 2, amended):**
-- **planque still sets the desired count itself, through the setter**, as running + waiting + spare. With no per-account cap, the waiting count is what grows, and the pool follows it.
+- **planque still sets the desired count itself, through the setter**, as running + waiting + spare, where waiting counts only sessions that passed the credit check. With no low per-account cap, the waiting count is what grows, and the pool follows it.
 - **The ceiling stays outside planque**, as in section 2: the setter clamps to `BROWSER_MAX_TASKS`, the running-count alarm and the budget alert stay. It's set from the hard limits in section 5, not as a cap on people:
   - the Fargate vCPU quota (512 vCPU today, so fewer than 512 tasks, since planque's own tasks share it);
   - the private IPs in the worker subnets (about 500 with two /24s);
@@ -201,6 +206,6 @@ The one global lease becomes **one lease per site**, in planque's store.
    - **a high ceiling on sessions at once for each account** (not a rate, and not today's 1 to 3), set well above real use, so a loop stops early and a real account never meets it;
    - **a lower per-account cap** like today's, which this section removes.
 
-   This draft takes the first until the owner rules.
+   This draft takes the second, the high ceiling, as its default, and the owner can rule it down to none.
 
 **What doesn't change:** isolation (section 4), the per-site spacing and leases (section 1), and the rule that nothing is sent while waiting.
