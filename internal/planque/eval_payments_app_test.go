@@ -60,6 +60,7 @@ func TestOnlyTheEvalsOwnPaymentsServerIsTheEvalPaymentsApp(t *testing.T) {
 		"a catalog entry": changed(func(q *Request) { q.CatalogEntry = "some-entry" }),
 		"a provider's":    changed(func(q *Request) { q.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "stripe"} }),
 		"an API":          changed(func(q *Request) { q.API = &APIRequest{URL: mcp, Base: mcp} }),
+		"a browser":       changed(func(q *Request) { q.Browser = &BrowserRequest{Sites: []string{"127.0.0.1"}} }),
 	} {
 		if got := e.s.appSlug(c); got == EvalPaymentsApp {
 			t.Errorf("%s: app %q", name, got)
