@@ -280,3 +280,47 @@ func TestSetupReadsAskedAgainFollowTheGrantAsItIsNow(t *testing.T) {
 		})
 	}
 }
+
+// Attack: a Setup read stored without its read-only mark is asked for again, or put on the re-issued Card; the Card is
+// re-issued for another reader than the grant's own
+// Refused: a read that isn't read-only is never asked for or carried; the Card goes to the grant's proposer when it has one
+func TestSetupReadsAskedAgainTakeOnlyReadOnlyReadsForTheGrantsReader(t *testing.T) {
+	grants := "/v1/accounts/" + tenant + "/grants/"
+	e := newEnv(t)
+	id, reads := e.reaskGrant()
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// stripe_api_details as stored with its Setup mark but not read-only; a proposer, as for a grant an account key asked.
+	var unmarked string
+	for i := range g.Tools {
+		if g.Tools[i].Tool == "stripe_api_details" {
+			g.Tools[i].ReadOnly = false
+			unmarked = g.Tools[i].Name
+		}
+	}
+	g.Proposer = "agt_proposer"
+	if err := e.s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := e.do("POST", grants+id+"/setup-reads", map[string]any{"setup_reads": []string{"stripe_api_details"}}, nil, "k_setup"); st != 400 {
+		t.Errorf("a re-ask of a read not marked read-only: %d %v", st, out)
+	}
+	st, out := e.do("POST", grants+id+"/setup-reads", map[string]any{"setup_reads": []string{"get_charge"}}, nil, "k_setup")
+	if st != 202 {
+		t.Fatalf("re-ask: %d %v", st, out)
+	}
+	_, view := e.do("GET", grants+id, nil, nil, "k_setup")
+	a, _ := view["setup_reads_ask"].(map[string]any)
+	if a == nil || strings.Contains(mustJSONString(a["tools"]), unmarked) || len(a["tools"].([]any)) != len(reads)-1 {
+		t.Fatalf("the re-ask's tools: %v, want every read but %s", a, unmarked)
+	}
+	if st, out := e.do("POST", grants+id+"/approve", map[string]any{"digest": out["digest"]}, e.phone, ""); st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	got := e.kiff.SetupReads[len(e.kiff.SetupReads)-1]
+	if got.Agent != "agt_proposer" || slices.Contains(got.Tools, unmarked) {
+		t.Errorf("KIFF was asked for %s's Card with %v, want agt_proposer's without %s", got.Agent, got.Tools, unmarked)
+	}
+}
