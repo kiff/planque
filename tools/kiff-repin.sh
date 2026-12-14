@@ -36,6 +36,7 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch --quiet origin main
 mkdir -p "$work/base"
 git archive origin/main "$copy" | tar -x -C "$work/base"
+git show origin/main:CHANGELOG.md > "$work/base/CHANGELOG.md"
 base=$work/base/$copy
 
 open=$(gh api "repos/$repo/pulls?head=${repo%%/*}:$branch&state=open" --jq '.[0].number // empty')
@@ -62,7 +63,7 @@ else
   git checkout --quiet -B "$branch" origin/main
 fi
 
-state=$("$work/kiffrepin" copy -from "$from" -to "$copy" -base "$base" -commit "$commit" -changelog CHANGELOG.md)
+state=$("$work/kiffrepin" copy -from "$from" -to "$copy" -base "$base" -commit "$commit" -changelog CHANGELOG.md -base-changelog "$work/base/CHANGELOG.md")
 if [ "$state" = same ] && [ -z "$open" ]; then
   echo "planque's copy is KIFF's tables at cloud $short"
   exit 0

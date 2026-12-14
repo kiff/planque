@@ -31,6 +31,7 @@ func main() {
 	base := fs.String("base", "", "main's kiffclasses directory, what the pull request is read against")
 	commit := fs.String("commit", "", "cloud's commit the tables are copied at")
 	changelog := fs.String("changelog", "", "CHANGELOG.md")
+	mergedLog := fs.String("base-changelog", "", "main's CHANGELOG.md, whose re-pin lines stay")
 	commits := fs.String("commits", "", "a file of KIFF's changes to the tables, one a line")
 	tests := fs.String("tests", "", "a file with what the connector tests said when they failed")
 	_ = fs.Parse(os.Args[2:])
@@ -69,7 +70,11 @@ func main() {
 		if err != nil {
 			fail(err.Error())
 		}
-		out, err := kiffrepin.WithChangelog(string(log), kiffrepin.Changelog(*commit, kiffrepin.Compare(was, src)))
+		merged, err := os.ReadFile(*mergedLog)
+		if err != nil {
+			fail("main's CHANGELOG.md: " + err.Error())
+		}
+		out, err := kiffrepin.WithChangelog(string(log), string(merged), kiffrepin.Changelog(*commit, kiffrepin.Compare(was, src)))
 		if err != nil {
 			fail("CHANGELOG.md: " + err.Error())
 		}
