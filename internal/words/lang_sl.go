@@ -188,8 +188,6 @@ func init() {
 		Disconnected:        "Povezava prekinjena",
 		ChromeSitesF:        "%[1]s sme uporabljati ta spletna mesta, v vašem lastnem Chromu »%[3]s«, v lastni skupini zavihkov, ki jo lahko vidite, začasno ustavite ali ustavite: %[2]s. Nobeno drugo mesto in nikoli vaši drugi zavihki.\n\n%[1]s sme:\n",
 		ChromeTailF:         "\nDela s prijavami, ki že obstajajo v tem Chromu, in nikoli ne vidi gesla, številke kartice, kode ali piškotka. %s Vsak korak se pošlje samo z dovoljenjem KIFF za natanko ta klic. Prekinitev povezave ali razdružitev tega Chroma ga takoj ustavi.",
-		ChromeNoShots:       "Ne naredi posnetkov zaslona.",
-		ChromeShots:         "Za vsak korak, ki kaj naredi, tik pred njim naredi en posnetek zaslona strani, s skritimi polji za geslo, kartico in kodo, in nikoli na spletnem mestu banke, plačil ali drugem občutljivem mestu. KIFF ga hrani 30 dni pod tem korakom v Dejavnosti tafa. Da bi delala na strani, lahko UI vidi tudi njen posnetek zaslona, z enakimi skritimi polji in nikoli na teh mestih.",
 		HostedShots:         "Za vsak korak, ki kaj naredi, naredi eno sliko strani, kakršno je pustil korak, s pokritimi polji za geslo in okvirji drugih mest, in nobene strani, ki sprejema plačilo ali prikazuje polje za kodo ali skrivnost, kot je številka kartice ali ključ, niti finančne strani, strani za odrasle, piratske strani ali upravitelja gesel. KIFF jo hrani 30 dni pod tem korakom v Dejavnosti tafa; nikoli ne gre k UI. Skrbnik ali urednik lahko v aplikaciji tudi gleda, kako taf dela; ta pogled ne hrani ničesar.",
 	}
 	connections["sl"] = Connections{

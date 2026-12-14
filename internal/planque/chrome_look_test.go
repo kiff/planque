@@ -461,7 +461,7 @@ func TestALookInTheOwnersChromeGoesOnlyWithThePicturesSentence(t *testing.T) {
 	b.Screenshots, b.Look = false, false
 	c.s.ChromeBuilds[releasedManifest] = b
 	g := c.grantWith(t, "agt_taf", []string{"shop.example"}, map[string]any{"look": true}, browseOpen, browseLook)
-	if hasTool(g, browseLook) || g.Request.Browser.Look || !strings.Contains(g.Text, en.ChromeNoShots) {
+	if hasTool(g, browseLook) || g.Request.Browser.Look || !strings.Contains(g.Text, en.ChromeNoLook) {
 		t.Fatalf("no pictures: tools %v look %v text %q", toolsOf(g), g.Request.Browser.Look, g.Text)
 	}
 	st, out := c.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"kind": KindBrowser, "agent": "agt_taf", "agent_name": "Shop runs",
@@ -472,7 +472,7 @@ func TestALookInTheOwnersChromeGoesOnlyWithThePicturesSentence(t *testing.T) {
 	b.Screenshots, b.Look = true, true
 	c.s.ChromeBuilds[releasedManifest] = b
 	g = c.grantWith(t, "agt_taf", []string{"shop3.example"}, map[string]any{"look": true}, browseOpen, browseLook)
-	if !hasTool(g, browseLook) || !g.Request.Browser.Look || !strings.Contains(g.Text, en.ChromeShots) {
+	if !hasTool(g, browseLook) || !g.Request.Browser.Look || !strings.Contains(g.Text, en.ChromeLook) {
 		t.Fatalf("with pictures: tools %v look %v text %q", toolsOf(g), g.Request.Browser.Look, g.Text)
 	}
 }

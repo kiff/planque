@@ -236,7 +236,7 @@ func TestAHostedGrantIsWordedWithItsOwnPicturesSentence(t *testing.T) {
 	if !signedShots(g) {
 		t.Fatal("a hosted grant approved with its pictures sentence isn't pictured")
 	}
-	g.Approval.Text = "the card's words, then " + en.ChromeShots
+	g.Approval.Text = "the card's words, then " + en.ChromeRecord
 	if signedShots(g) {
 		t.Fatal("a hosted grant approved with Chrome's sentence is pictured")
 	}

@@ -95,10 +95,16 @@ type Approval struct {
 	BrowserTail  string
 	// The owner's own Chrome, through the tafs extension.
 	ChromeSitesF string // the taf, opening a sentence, then the sites, then the Chrome's name
-	ChromeTailF  string // ChromeNoShots or ChromeShots, by what the grant asked (BrowserRequest.Shots)
-	// The pictures sentence: none, or one per step that acts (chrome_screenshot.go).
-	ChromeNoShots string
-	ChromeShots   string
+	ChromeTailF  string // the look sentence, then ChromeRecord
+	// The look sentence: ChromeLook when the grant was worded with the
+	// account's AI consent covering pictures (BrowserRequest.Shots), else
+	// ChromeNoLook (chrome_look.go).
+	ChromeLook   string
+	ChromeNoLook string
+	// ChromeRecord is always in a Chrome grant's words: the kept picture of
+	// each step that acts, taken only in a Chrome whose pairing person turned
+	// on step pictures (chrome_screenshot.go).
+	ChromeRecord string
 	// HostedShots is the hosted browser's pictures sentence, after
 	// BrowserTail, only on a grant worded with pictures (hosted_shots.go).
 	HostedShots string

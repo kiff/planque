@@ -267,7 +267,7 @@ func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
 	// A refused read (tafs answers 401) words the grant with no screenshots.
 	c.pics.answering(func(w http.ResponseWriter, r *http.Request) bool { w.WriteHeader(http.StatusUnauthorized); return true })
 	g := c.grantOn(t, "agt_taf", []string{"shop.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) || strings.Contains(g.Text, en.ChromeShots) || signedShots(g) {
+	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoLook) || strings.Contains(g.Text, en.ChromeLook) || signedLook(g) {
 		t.Fatalf("a refused read: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 	// So does a no.
@@ -275,7 +275,7 @@ func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
 	g = c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) {
+	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoLook) {
 		t.Fatalf("no yes: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 
@@ -283,7 +283,7 @@ func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
 	c.pics.yes.Store(true)
 	c.pics.later(picturesFresh)
 	g = c.grantOn(t, "agt_taf", []string{"shop3.example"}, browseOpen, browseAct)
-	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeShots) {
+	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeLook) {
 		t.Fatalf("the yes: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 	send := func(id string) bool {

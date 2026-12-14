@@ -33,6 +33,8 @@ type browserEnv struct {
 	// run is the kiff/agents run call's permits name, as KIFF signs it from
 	// the caller's KIFF-Run header; "" for none.
 	run string
+	// stepPictures is what StepPictures says for every Chrome.
+	stepPictures bool
 }
 
 func newBrowserEnv(t *testing.T) *browserEnv {
@@ -59,6 +61,10 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	// (pictures_test.go tests no, a failed read and a withdrawn yes).
 	be.pics = newFakePictures(t, true)
 	e.s.Pictures = be.pics.client()
+	// Each paired Chrome's step pictures are on, as tafs cloud will say it
+	// (step_pictures_test.go tests off).
+	be.stepPictures = true
+	e.s.StepPictures = &StepPictures{read: func(context.Context, string, string) bool { return be.stepPictures }}
 	// These tests pay; paying off is tested on its own (browser_pay_off_test.go).
 	e.s.BrowserPay = true
 	e.s.BrowserPaySites = []string{"shop.example"}

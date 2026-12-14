@@ -407,13 +407,15 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, tools[i].Tool+" isn't offered yet")
 			return
 		}
-		// Pictures of the acts in the owner's Chrome: only while planque
-		// keeps them, the Chrome's extension build takes them, and the
+		// The AI's look at pages in the owner's Chrome: only while planque
+		// takes pictures, the Chrome's extension build takes them, and the
 		// account's AI consent covers pictures (read from tafs, never from
-		// the ask), and the owner's words say so
-		// (BrowserRequest.Shots). Without the yes the grant is worded with
-		// no screenshots.
+		// the ask), and the owner's words say so (BrowserRequest.Shots,
+		// ChromeLook). Without the yes the grant is worded with ChromeNoLook.
 		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.chromeTakesShots(r.Context(), tenant, b.Chrome) && s.Pictures.Yes(r.Context(), tenant)
+		// Every grant in the owner's Chrome is worded with the record
+		// sentence, so it's marked as such, in what the owner signs.
+		b.Record = b.Driver == DriverExtension
 		// The hosted browser's, the same way: while planque keeps them, its
 		// worker takes covered pictures, and the account's AI consent covers
 		// pictures (hosted_shots.go).
