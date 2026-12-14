@@ -168,7 +168,7 @@ The one global lease becomes **one lease per site**, in planque's store.
 **The hosted browser has no cap, grows with demand, and is paid in credits.** This section amends sections 1, 2, 5, 6 and 7. The credits themselves (the rate, how a session's minutes are counted against an account, and what happens when they run out mid-run) are tafs cloud's own design. This section is the pool's.
 
 **What goes:**
-- **The per-account cap** `PLANQUE_BROWSER_SESSIONS` (1 to 3, section 1). An account runs as many sessions at once as its credits cover.
+- **The per-account cap** `PLANQUE_BROWSER_SESSIONS` (1 to 3, section 1). An account runs as many sessions at once as its credits cover, up to the per-account ceiling (open question 2).
 - **The maximum as a limit on people** (sections 2, 6 and 7). A ceiling stays, but only as the safety net for what AWS and the bill can hold. It's no longer the number of people served at once.
 
 **What an account may start:**
