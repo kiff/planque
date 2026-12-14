@@ -135,6 +135,15 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
+	// Ashby's generated report is the synchronous report in two steps: a
+	// completed poll answers the same reportData, a short-lived presigned
+	// download URL (the tool's own description) under resultStyle url, and
+	// past the inline cap under the default style. Anyone holding it reads
+	// the report's rows with no sign-in. KIFF's pinned rows hold the
+	// synchronous read and not this one yet, so planque holds it.
+	"ashby": {
+		"ASHBY_GENERATE_REPORT",
+	},
 	// Wrike's attachment lists answer each attachment's public URL, which
 	// opens the file with no sign-in, when asked with withUrls ("The link for
 	// attachment from Wrike is valid for 24 hours from when you make the
