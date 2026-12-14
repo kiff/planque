@@ -172,10 +172,11 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **The maximum as a limit on people** (sections 2, 6 and 7). A ceiling stays, but only as the safety net for what AWS and the bill can hold. It's no longer the number of people served at once.
 
 **What an account may start:**
-- Before planque takes a session's leases (section 1), it asks tafs cloud whether the account's credits cover that session's longest hold: the bound section 1 already sets by kind (a taf's call at most 5 minutes, a sign-in view or a send handed to the person 10 minutes, a health check 1 minute).
-- If they don't, the session is refused with nothing sent, and the run says why in the same words as a credit refusal anywhere else. It never says "busy", because nothing was waiting.
+- **Credits are held, not only checked.** When planque takes a session's leases (section 1), never earlier while it waits in line (section 3), it asks tafs cloud to hold that session's longest hold against the account: the bound section 1 already sets by kind (a taf's call at most 5 minutes, a sign-in view or a send handed to the person 10 minutes). At the close, the hold settles to what the session used. Sessions that start together each take their own hold, so together they can never start more than the account's credits pay for. How tafs cloud keeps a hold is its own design.
+- If the hold is refused, the session is refused with nothing sent, its leases are freed at once, and the run says why in the same words as a credit refusal anywhere else. It never says "busy", because nothing was waiting.
+- **A sign-in's health check** (a 1-minute lease, at most once a day for each connection and site, `internal/planque/health.go`) is planque's own cost, like the spare. It takes no hold and is never refused for credits, so an account with none still hears that a saved sign-in is about to stop working.
 - A session that started is never stopped for credits mid-page. What happens to the taf's next step when credits run out is tafs cloud's half (the account's card limit).
-- **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held.
+- **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held, which is also what its hold covered.
 
 **The pool (section 2, amended):**
 - **planque still sets the desired count itself, through the setter**, as running + waiting + spare. With no per-account cap, the waiting count is what grows, and the pool follows it.
@@ -195,6 +196,11 @@ The one global lease becomes **one lease per site**, in planque's store.
 
 **Open questions for the owner:**
 1. Does each raise of the ceiling still need the owner's yes, as section 6 has it, now that the sessions are paid in credits? This draft keeps the yes until the owner rules.
-2. Is there still a per-account limit against a runaway taf, for example one that starts sessions in a loop until the account's credits are gone? This draft has none, since there's no cap. tafs cloud's card limit is then the only stop.
+2. What stops a runaway taf, for example one that starts sessions in a loop until the account's credits are gone? The holds bound it by the credits, but only after it has spent them. The choices:
+   - **no per-account limit:** the credits, then the card limit, are the only stops;
+   - **a high ceiling on sessions at once for each account** (not a rate, and not today's 1 to 3), set well above real use, so a loop stops early and a real account never meets it;
+   - **a lower per-account cap** like today's, which this section removes.
+
+   This draft takes the first until the owner rules.
 
 **What doesn't change:** isolation (section 4), the per-site spacing and leases (section 1), and the rule that nothing is sent while waiting.
