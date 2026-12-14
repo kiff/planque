@@ -627,6 +627,21 @@ func TestARefundsProfileNamesTheFieldReadTheGrantHolds(t *testing.T) {
 	}
 }
 
+// The refund's request puts the field read first: a refund on a sign-in
+// that holds Setup's field read replaces that one tool with the held one, and
+// a request in another order is refused before anything is replaced.
+func TestARefundsRequestStartsWithItsFieldRead(t *testing.T) {
+	tools := stripeRefundTools(stripeTestAccount, false, "grt_abcd", "", "")
+	if len(tools) != 5 || tools[0].Tool != stripeDetails || !tools[0].SetupReads {
+		t.Fatalf("the request's first tool: %+v", tools)
+	}
+	for _, tr := range tools[1:] {
+		if tr.Tool == stripeDetails {
+			t.Fatalf("a second field read: %+v", tools)
+		}
+	}
+}
+
 // A refund asked on a direct Stripe connection that holds anything but
 // Setup's field read, or none at all once connected, is the agent's to ask
 // again on a new sign-in: the 409 says so in its code, so the agent reads the
