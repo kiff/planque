@@ -178,10 +178,12 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **Credits are checked when a session joins the line.** Before a session takes a place in line (section 3), planque asks tafs cloud whether the account's credits cover that session's longest hold **plus the longest holds of the account's sessions already waiting or running**. This is a check, not a hold: nothing is kept against the account while it waits. Because it counts what the account already has in line and running, the sessions an account adds to the line are bounded by its credits, not by how often it asks.
   - A session that fails the check, or gets no answer, is refused with nothing sent, in the same credit-refusal words, and never joins the line.
   - **Only checked sessions count toward the waiting count** that sets the desired count (the pool, below). An account with no credits, or a taf starting sessions in a loop, can't grow the pool on planque's cost or push other accounts back in line.
+  - **One step:** the check and the place in line are taken under one lock for the account (or one conditional write), so N asks at the same moment can't each pass against the same line.
+  - **Each hold counted once:** a running session's hold is already held against the account (above). If the credits tafs cloud answers with already net out those holds, the check doesn't add them again.
   - The hold at the lease still bounds what an account's sessions start, if its credits change while they wait.
   - **The tests:**
     - an account with no credits and N sessions asking leaves the desired count unchanged, and none of them is in line;
-    - an account whose credits cover one session, with N sessions asking, adds exactly one to the waiting count. The other N−1 are refused in the credit words, and none of them is in line.
+    - an account whose credits cover one session, with N sessions asking at once, adds exactly one to the waiting count. The other N−1 are refused in the credit words, and none of them is in line.
 - **A sign-in's health check** (a 1-minute lease, at most once a day for each connection and site, `internal/planque/health.go`) is planque's own cost, like the spare. It takes no hold and is never refused for credits, so an account with none still hears that a saved sign-in is about to stop working.
 - A session that started is never stopped for credits mid-page. What happens to the taf's next step when credits run out is tafs cloud's half (the account's card limit).
 - **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held, which is also what its hold covered. **A hold that's never settled** (planque stops mid-session, so no close comes) settles to its full hold at its bound, the lease's end: never to zero, and never kept open past it.
@@ -193,8 +195,9 @@ The one global lease becomes **one lease per site**, in planque's store.
   - the private IPs in the worker subnets (about 500 with two /24s);
   - the month's approved cost.
 - **At the ceiling, sessions wait in line** (section 3), with the same words and the same 10-minute longest wait, and **the line takes accounts in turn:** one session from each account that has one waiting, then round again. It doesn't take sessions in arrival order across accounts.
-  - An account with many sessions waiting gets one place a turn. Each account's own sessions stay in their arrival order.
-  - So **one account can't fill the line:** at the ceiling, another account's session waits at most until the next task frees, the shortest remaining lease (5 or 10 minutes at most), never behind a whole account's queue.
+  - **One place a turn for each waiting account:** an account with many sessions waiting gets one place a turn, like an account with one. Each account's own sessions stay in their arrival order.
+  - **Whose turn:** turns are keyed by the session's own account, the tenant planque reads from the session's grant, as the credits are (above), never an account named by the taf or the call.
+  - So **one account can't fill the line:** at the ceiling, with K accounts waiting, an account's next session waits for at most K tasks to free, one for each account ahead of it in the turn, never behind a whole account's queue. Each task frees by its lease's end (5 or 10 minutes at most).
   - A place said in line ("3rd in line") is the place in that turn order.
   - The running tasks aren't capped per account, by the owner's ruling. On an idle pool, one account may take every free task, and the bound for the next account is the shortest lease.
 - **The spare grows with use:** spare = max(1, a tenth of the sessions running), so a busy hour has warm tasks for its next starts. It's set again from measured start times (section 7, step 5).
