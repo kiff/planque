@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud e96ff7d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (dropbox).
 - **planque's copy of KIFF's class tables moves to cloud e0965eb.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **A Stripe refund asked on a connection that already holds tools is refused with a code, `stripe_refunds_own_connection`.** The 409 and its words are unchanged: refunds go on a new direct Stripe sign-in whose first tools call asks the refund alone, and planque brings the field read, the case reads and the profile. The agent now reads the code, not the words.
 - **A step sent to the owner's Chrome says, signed, whether its act is pictured.** The step carries `"shots": true`, inside planque's signature, only on an act planque records an allowance for: screenshots are on here, the grant was approved with pictures, and the account's AI consent covers them now. An extension build that checks it takes a picture only then, so no picture nobody said yes to leaves the browser. A step without it is signed exactly as before, and a build that doesn't read it ignores it.
