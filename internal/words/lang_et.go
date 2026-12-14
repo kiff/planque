@@ -186,6 +186,9 @@ func init() {
 		Disconnected:        "Lahti ühendatud",
 		ChromeSitesF:        "%[1]s tohib kasutada neid lehti, sinu enda Chrome'is „%[3]s“, oma vahekaardirühmas, mida saad näha, pausile panna või peatada: %[2]s. Ühtegi teist lehte ega kunagi sinu teisi vahekaarte.\n\n%[1]s tohib:\n",
 		ChromeTailF:         "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. %s Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
+		ChromeLook:          "Lehel töötamiseks võib tehisintellekt näha selle ekraanipilti, parooli-, kaardi- ja koodiväljad peidetud, ning mitte kunagi panga-, makse- ega muul tundlikul saidil. KIFF seda ekraanipilti ei hoia.",
+		ChromeNoLook:        "Tehisintellekt ei näe lehest ühtegi ekraanipilti.",
+		ChromeRecord:        "Kui selle Chrome'i sidunud inimene lülitas sammude pildid sisse, teeb see vahetult enne iga tegutsevat sammu ühe ekraanipildi, parooli-, kaardi- ja koodiväljad peidetud, ning mitte kunagi panga-, makse- ega muul tundlikul saidil. KIFF hoiab seda 30 päeva selle sammu all tafi tegevuses, selle inimese ja konto administraatorite jaoks. See ei pildista kunagi kellegi enda sirvimist.",
 		HostedShots:         "Iga tegutseva sammu kohta teeb see lehest ühe pildi sellisena, nagu samm selle jättis, paroolväljad ja teiste saitide raamid kaetud, ning mitte ühtegi lehest, mis võtab vastu makse või näitab koodivälja või saladust, näiteks kaardinumbrit või võtit, ega finants-, täiskasvanute või piraatluse saidist ega paroolihaldurist. KIFF hoiab seda 30 päeva selle sammu all tafi tegevuses; see ei lähe kunagi tehisintellektile. Administraator või toimetaja saab ka rakenduses vaadata, kuidas taf töötab; see vaade ei hoia midagi.",
 	}
 	connections["et"] = Connections{

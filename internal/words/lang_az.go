@@ -186,6 +186,9 @@ func init() {
 		Disconnected:        "Əlaqə kəsilib",
 		ChromeSitesF:        "%[1]s bu saytlardan öz Chrome-unuzda “%[3]s”, sizin görə, fasilə verə və ya dayandıra biləcəyiniz öz tab qrupunda istifadə edə bilər: %[2]s. Başqa sayt yoxdur və digər tablarınıza heç vaxt toxunmur.\n\n%[1]s bunları edə bilər:\n",
 		ChromeTailF:         "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. %s Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
+		ChromeLook:          "Səhifədə işləmək üçün süni intellekt onun ekran görüntüsünü görə bilər; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt. KIFF həmin ekran görüntüsünü saxlamır.",
+		ChromeNoLook:        "Süni intellekt səhifənin heç bir ekran görüntüsünü görmür.",
+		ChromeRecord:        "Həmin Chrome-u cütləşdirən şəxs addım şəkillərini aktiv edibsə, hərəkət edən hər addımdan dərhal əvvəl bir ekran görüntüsü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır, həmin şəxs və hesabın administratorları üçün. O, heç vaxt heç kimin öz brauzer fəaliyyətini çəkmir.",
 		HostedShots:         "Hərəkət edən hər addım üçün səhifənin, addımın onu buraxdığı vəziyyətdə, bir şəklini çəkir; parol sahələri və başqa saytların çərçivələri örtülür. Ödəniş qəbul edən, kod sahəsi və ya kart nömrəsi, açar kimi bir sirr göstərən səhifənin, həmçinin maliyyə, böyüklər üçün və ya piratçılıq saytının, ya da parol menecerinin şəklini heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır; o heç vaxt süni intellektə getmir. Admin və ya redaktor da tətbiqdə tafın işləməsinə baxa bilər; bu baxış heç nə saxlamır.",
 	}
 	connections["az"] = Connections{
