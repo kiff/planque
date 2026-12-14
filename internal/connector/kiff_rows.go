@@ -36,6 +36,9 @@ type kiffTable struct {
 
 // kiffToolkit is the toolkit planque names a KIFF table's app by: KIFF keeps
 // a toolkit's underscores as hyphens (google_analytics as google-analytics).
+// A review's lookup (kiffHandsOut, reviewedWrite, heldByReview,
+// KIFFLinkUnlessSelected) reads a toolkit through it too, so microsoft-teams
+// finds microsoft_teams's holds.
 func kiffToolkit(app string) string {
 	return strings.ReplaceAll(strings.ToLower(app), "-", "_")
 }
@@ -103,7 +106,7 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 // above read for any other reason mirrors KIFF's own name rule
 // (kiffRuleMirrors), not a review of what the tool answers.
 func kiffHandsOut(toolkit, slug string) bool {
-	for name, r := range kiffRows()[strings.ToLower(toolkit)] {
+	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
 		if strings.EqualFold(name, slug) {
 			return r.HandsOut != ""
 		}
@@ -115,7 +118,7 @@ func kiffHandsOut(toolkit, slug string) bool {
 // answer: KIFF's pinned rows that hand out access, then planque's own entries
 // (reviewedHeld).
 func heldByReview(toolkit string) []string {
-	toolkit = strings.ToLower(toolkit)
+	toolkit = kiffToolkit(toolkit)
 	var held []string
 	for name, r := range kiffRows()[toolkit] {
 		if r.HandsOut != "" {
@@ -136,7 +139,7 @@ func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug
 // link out (OneDrive's driveItem reads). Sorted; none for a toolkit without
 // such a table.
 func KIFFLinkUnlessSelected(toolkit string) []string {
-	return kiffUnless()[strings.ToLower(toolkit)]
+	return kiffUnless()[kiffToolkit(toolkit)]
 }
 
 var kiffUnless = sync.OnceValue(func() map[string][]string {
