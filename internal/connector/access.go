@@ -136,42 +136,6 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
-	// Pipedrive's product images answer each image's public_url, a public
-	// link with "a limited lifetime of 7 days" (Pipedrive's reference) that
-	// opens the product image with no sign-in. KIFF's pinned rows hold the
-	// file download and not this read yet, so planque holds it.
-	"pipedrive": {
-		"PIPEDRIVE_GET_PRODUCT_IMAGES",
-	},
-	// WhatsApp's Flow assets answer each asset's download_url, in Meta's Flows
-	// reference a CDN link to the Flow's flow.json that opens with no token
-	// while it lasts. KIFF's pinned rows hold the Flow's preview link and the
-	// media download and not this read yet, so planque holds it.
-	"whatsapp": {
-		"WHATSAPP_GET_FLOW_ASSETS",
-	},
-	// Deprecated tools are still served, so a Card can still name them. Each
-	// of these answers what its twin answers, and KIFF's pinned rows hold the
-	// twin and not this one yet, so planque holds it. Google Drive's and
-	// Google Super's deprecated "Export or download a file" and long-running
-	// download answer a staged file behind a presigned link that opens with no
-	// sign-in, as their download twins do; Google Super's deprecated page
-	// thumbnail returns "a thumbnail image URL", Slides' contentUrl, which
-	// anyone holding it opens as the requester. Salesforce's file rendition
-	// answers "a binary rendition of a Salesforce file, such as a PDF or
-	// thumbnail", a staged file as its attachment download does.
-	"googledrive": {
-		"GOOGLEDRIVE_PARSE_FILE",
-		"GOOGLEDRIVE_DOWNLOAD_FILE2",
-	},
-	"googlesuper": {
-		"GOOGLESUPER_PARSE_FILE",
-		"GOOGLESUPER_DOWNLOAD_FILE2",
-		"GOOGLESUPER_PRESENTATIONS_PAGES_GET_THUMBNAIL",
-	},
-	"salesforce": {
-		"SALESFORCE_DOWNLOAD_FILE_RENDITION",
-	},
 	// Wrike's attachment lists answer each attachment's public URL, which
 	// opens the file with no sign-in, when asked with withUrls ("The link for
 	// attachment from Wrike is valid for 24 hours from when you make the
