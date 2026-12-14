@@ -18,10 +18,9 @@ import (
 // TestKIFFRowsAboveReadOnAGuideReadAreNamed until someone reads the vendor's
 // reference and either names it here or gives it hands_out.
 var kiffRuleMirrors = map[string]string{
-	"GOOGLESHEETS_BATCH_GET":              "write: KIFF's name rule finds no read verb in it",
-	"GOOGLESHEETS_VALUES_GET":             "write: KIFF's name rule finds no read verb in it",
-	"OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT": "write: KIFF's name rule finds no read verb in it",
-	"QUICKBOOKS_QUERY_PAYMENTS":           "money: KIFF's name rule finds a money word in it",
+	"GOOGLESHEETS_BATCH_GET":    "write: KIFF's name rule finds no read verb in it",
+	"GOOGLESHEETS_VALUES_GET":   "write: KIFF's name rule finds no read verb in it",
+	"QUICKBOOKS_QUERY_PAYMENTS": "money: KIFF's name rule finds a money word in it",
 }
 
 func kiffAboveRead(class string) bool { return class != "" && class != "read" }

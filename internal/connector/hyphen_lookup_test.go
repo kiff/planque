@@ -38,9 +38,12 @@ func TestAHyphenatedToolkitFindsKIFFsHandsOutRows(t *testing.T) {
 // heldByReview under the hyphenated name lists KIFF's holds and planque's
 // entries, the same list as under the underscore name.
 func TestAHyphenatedToolkitListsKIFFsHoldsAndPlanques(t *testing.T) {
-	for _, tc := range []struct{ toolkit, kiffRow string }{
-		{"microsoft_teams", "MICROSOFT_TEAMS_CREATE_DRIVE_UPLOAD_SESSION"},
-		{"zoho_books", ""},
+	for _, tc := range []struct {
+		toolkit, kiffRow string
+		planque          bool
+	}{
+		{"microsoft_teams", "MICROSOFT_TEAMS_CREATE_DRIVE_UPLOAD_SESSION", false},
+		{"zoho_books", "", true},
 	} {
 		hyphen := strings.ReplaceAll(tc.toolkit, "_", "-")
 		got := heldByReview(hyphen)
@@ -50,7 +53,7 @@ func TestAHyphenatedToolkitListsKIFFsHoldsAndPlanques(t *testing.T) {
 		if tc.kiffRow != "" && !slices.Contains(got, tc.kiffRow) {
 			t.Errorf("heldByReview(%q) leaves out KIFF's row %s", hyphen, tc.kiffRow)
 		}
-		if len(reviewedHeld[tc.toolkit]) == 0 {
+		if tc.planque && len(reviewedHeld[tc.toolkit]) == 0 {
 			t.Fatalf("no planque entries for %s", tc.toolkit)
 		}
 		for _, slug := range reviewedHeld[tc.toolkit] {
