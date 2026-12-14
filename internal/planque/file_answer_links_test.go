@@ -37,3 +37,11 @@ func TestADropboxSharedLinkFileIsHeldOrAnswersNoLinkWithoutKIFFsMark(t *testing.
 func TestAGoogleDocsPDFExportIsHeldOrAnswersNoLinkWithoutKIFFsMark(t *testing.T) {
 	heldOrAnswersNoLink(t, "googledocs", "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF", stagedFile, "x-amz-signature")
 }
+
+// Drive's export of a Google Workspace file answers the exported file. Like
+// the Docs export above it is a reviewed read (TestAReadNamedForAnExportOrAWebhookIsHeld),
+// so the export name rule doesn't hold it; Google Super's exports, with no
+// reviewed read, are held.
+func TestADriveWorkspaceExportIsHeldOrAnswersNoLinkWithoutKIFFsMark(t *testing.T) {
+	heldOrAnswersNoLink(t, "googledrive", "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE", stagedFile, "x-amz-signature")
+}
