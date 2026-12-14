@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **A Stripe refund is taken right after a live sign-in.** A live sign-in to Stripe's own server always connects Stripe's field read, `stripe_api_details`, as Setup's read. The refund's check counted it as a tool already held, so every refund answered 409 `stripe_refunds_own_connection`, and asking again on a new connection met the same read. Now that read alone, as Setup connected it, doesn't count: the refund is added to the connection, keeping the read it holds under its name, once, beside the three case reads, with planque's reviewed profile, and the owner approves the addition. A connection that holds any other tool, a connected one that holds none, or one with an addition waiting still answers 409 with the code.
 - **Chrome 0.2.44 is listed.** Its build line, `6ffa544d… 0.2.44 screenshots look full`, is the one its packing prints at the tafs commit that set 0.2.44: the same marks as 0.2.43. A Chrome on 0.2.44 pairs and connects as 0.2.43 does, and it sends a picture only where planque's signed step says so.
 - **planque's copy of KIFF's class tables moves to cloud e96ff7d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (dropbox).
 - **planque's copy of KIFF's class tables moves to cloud e0965eb.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
