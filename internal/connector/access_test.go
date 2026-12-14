@@ -153,7 +153,9 @@ func TestTheCredentialReadsAreHeldByTheirReviewedEntries(t *testing.T) {
 			t.Fatalf("%s: no reviewed entries", toolkit)
 		}
 		for _, slug := range heldByReview(toolkit) {
-			if accessByName(toolkit, slug) {
+			// planque's own entries only: KIFF's pinned rows are copied byte for
+			// byte, and may hold a tool planque's name rule holds too.
+			if slices.Contains(reviewedHeld[toolkit], slug) && accessByName(toolkit, slug) {
 				t.Errorf("%s: raised by its name, the entry would be needless", slug)
 			}
 			for _, o := range outs {
@@ -318,10 +320,16 @@ func TestAReadNamedForAnExportOrAWebhookIsHeld(t *testing.T) {
 			t.Errorf("%s: no longer a read", slug)
 		}
 	}
-	// A person checked these against the vendor's reference and marked them read.
+	// The guides mark these read, and each answers the exported file, which the
+	// connection service stages behind a presigned link that opens with no
+	// sign-in (KIFF's staged-file rule): the guide's mark doesn't lower the
+	// hold.
 	for _, tl := range [][2]string{{"googledocs", "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF"}, {"googledrive", "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE"}} {
-		if !reviewedRead(tl[0], tl[1]) || !(Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
-			t.Errorf("%s: the guide's read doesn't stand", tl[1])
+		if !slices.ContainsFunc(guides.Reads(tl[0]), func(r string) bool { return r == tl[1] }) {
+			t.Fatalf("%s: the guide no longer marks it read, so this proves nothing", tl[1])
+		}
+		if (Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
+			t.Errorf("%s: the guide's read mark lets the exported file through as a read", tl[1])
 		}
 	}
 }
