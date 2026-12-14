@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 612a4a2.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 7 tools now ask first (cal, github, supabase).
 - **planque's copy of KIFF's class tables moves to cloud 7f16444.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 24 tools now ask first (discordbot, dropbox, github, googledocs, googledrive, googlesuper, hubspot, pipedrive, salesforce, whatsapp).
 - **planque's copy of KIFF's class tables moves to cloud 1d8c361.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 15 tools now ask first (ashby, dropbox, excel, googlesuper, one-drive, whatsapp).
 - **planque's copy of KIFF's class tables moves to cloud cce28f7.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 6 tools now ask first (zoom).
