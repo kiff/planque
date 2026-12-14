@@ -98,7 +98,10 @@ run || { fail "moved: the run failed"; cat "$t/out"; }
 now=$(git -C "$t/origin.git" rev-parse "refs/heads/$branch")
 git -C "$t/origin.git" merge-base --is-ancestor "$fix" "$now" || fail "moved: the person's fix rewritten"
 git -C "$t/origin.git" show "$now:$copy/other-app.json" >/dev/null 2>&1 || fail "moved: the new table not copied"
-[ "$(git -C "$t/origin.git" show "$now:CHANGELOG.md" | grep -c "planque's copy of KIFF's class tables moves")" = 1 ] || fail "moved: two CHANGELOG lines"
+# Its own line replaced, and a merged re-pin's line on main kept.
+repins() { git -C "$t/origin.git" show "$1:CHANGELOG.md" | grep "planque's copy of KIFF's class tables moves" || true; }
+[ "$(repins "$now" | wc -l)" = "$(($(repins main | wc -l) + 1))" ] || fail "moved: not one CHANGELOG line of its own"
+[ -z "$(comm -13 <(repins "$now" | sort) <(repins main | sort))" ] || fail "moved: a merged re-pin's CHANGELOG line dropped"
 grep -q "X PATCH repos/o/planque/pulls/7" "$t/gh.log" || fail "moved: the pull request not updated"
 
 # 5. Closed unmerged for this very commit: not opened again.

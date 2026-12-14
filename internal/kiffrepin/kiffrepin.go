@@ -248,7 +248,7 @@ func Copy(dir string, tables map[string][]byte, commit string) error {
 }
 
 // ChangelogPrefix starts the CHANGELOG line a re-pin writes, so a later
-// re-pin on the same pull request replaces it.
+// re-pin on the same pull request replaces it (WithChangelog).
 const ChangelogPrefix = "- **planque's copy of KIFF's class tables moves to cloud "
 
 // Changelog is the CHANGELOG line for a copy at commit.
@@ -268,8 +268,10 @@ func Changelog(commit string, c Change) string {
 }
 
 // WithChangelog puts line first under the changelog's "## Unreleased"
-// heading, in place of an earlier re-pin's line there.
-func WithChangelog(log, line string) (string, error) {
+// heading, in place of an earlier line of this pull request's: a re-pin line
+// main's changelog (merged) doesn't have. A line main has is a re-pin that
+// merged and isn't in a release yet, and it stays.
+func WithChangelog(log, merged, line string) (string, error) {
 	const head = "## Unreleased\n\n"
 	i := strings.Index(log, head)
 	if i < 0 {
@@ -280,9 +282,14 @@ func WithChangelog(log, line string) (string, error) {
 	if j := strings.Index(log[start:], "\n## "); j >= 0 {
 		end = start + j
 	}
+	onMain := map[string]bool{}
+	for _, l := range strings.Split(merged, "\n") {
+		onMain[l] = true
+	}
 	var kept []string
 	for _, l := range strings.SplitAfter(log[start:end], "\n") {
-		if !strings.HasPrefix(l, ChangelogPrefix) && l != "" {
+		ours := strings.HasPrefix(l, ChangelogPrefix) && !onMain[strings.TrimSuffix(l, "\n")]
+		if !ours && l != "" {
 			kept = append(kept, l)
 		}
 	}

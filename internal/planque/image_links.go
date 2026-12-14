@@ -40,7 +40,7 @@ func stripsImageLinks(toolkit, slug string) bool {
 	return imageLinkReads[strings.ToLower(toolkit)][strings.ToUpper(slug)]
 }
 
-// downloadLink is a key that holds a OneDrive driveItem's download link:
+// downloadLink is a key that holds a Graph driveItem's download link:
 // @microsoft.graph.downloadUrl, the older @content.downloadUrl, a flattened
 // content.downloadUrl, or the same renamed with _ or - (download_url).
 // Microsoft Graph's driveItem reference says it downloads the file's content
@@ -51,12 +51,19 @@ func downloadLink(key string) bool {
 }
 
 // stripsDownloadLinks says a tool's answer has its driveItems' download links
-// taken out: every OneDrive tool but those whose job is the link (a download,
-// a share, a version list), which KIFF's pinned rows mark as handing it out,
-// and which are held instead.
+// taken out: every tool of an app that serves Microsoft Graph's driveItem
+// (graphDriveApps) but those whose job is the link (a download, a share, a
+// version list), which KIFF's pinned rows mark as handing it out, and which
+// are held instead.
 func stripsDownloadLinks(toolkit, slug string) bool {
-	return strings.EqualFold(toolkit, "one_drive") && !connector.KIFFHandsOut(toolkit, slug)
+	return graphDriveApps[strings.ToLower(toolkit)] && !connector.KIFFHandsOut(toolkit, slug)
 }
+
+// graphDriveApps serve Microsoft Graph's driveItem reads under their own
+// names: OneDrive, and Teams, Excel and Outlook (a channel's or a group's
+// files, a workbook's, an attachment's). Each driveItem carries the same
+// @microsoft.graph.downloadUrl, so each answer has it taken out.
+var graphDriveApps = map[string]bool{"one_drive": true, "microsoft_teams": true, "excel": true, "outlook": true}
 
 // hostedFileLink is a link Notion or Airtable answers that opens a file with
 // no sign-in, by what it is rather than by the key it's under (a page's own
