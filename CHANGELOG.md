@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud bf3c6a1.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (github).
 - **planque's copy of KIFF's class tables moves to cloud 30921c9.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 3 tools now ask first (discordbot, supabase).
 - **planque's copy of KIFF's class tables moves to cloud d0d153b.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 8 tools now ask first (cal, calendly, dropbox, excel, salesforce, supabase, whatsapp).
 - **A tool whose name starts with an act planque doesn't know isn't sent as a read on the provider's mark alone.** A name like `GMAIL_FORWARD_MESSAGE`, `STRIPE_CANCEL_SUBSCRIPTION`, `SALESFORCE_RESET_SELF_SERVICE_USER_PASSWORD` or `WHATSAPP_REQUEST_VERIFICATION_CODE` starts with a word that is neither a read verb nor a write verb planque knows. With the provider's read-only mark, planque used to send it as a read, with nothing asking first. Now such a name is a read only where planque agrees: its app's reviewed guide marks it read, or a read verb is in the name (`GOOGLESHEETS_VALUES_GET`), with no write verb. Otherwise it's a write, and it asks. This only ever holds more.
