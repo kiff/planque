@@ -386,6 +386,9 @@ type Grant struct {
 	Entry    string        `json:"entry,omitempty"`
 	Approval *Approval     `json:"approval,omitempty"`
 	Tools    []GrantedTool `json:"tools,omitempty"`
+	// SetupReadsAsk is Setup's reads asked again on the connected grant,
+	// waiting for the owner's approve (setup_reads_ask.go); nil otherwise.
+	SetupReadsAsk *SetupReadsAsk `json:"setup_reads_ask,omitempty"`
 	// SignedIn: the owner's sign-in was confirmed on the phone and its
 	// token is held, so approving new tools needs no second sign-in.
 	SignedIn bool `json:"signed_in,omitempty"`
