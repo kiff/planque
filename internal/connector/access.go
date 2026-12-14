@@ -148,6 +148,25 @@ var reviewedHeld = map[string][]string{
 	// link with "a limited lifetime of 7 days" (Pipedrive's reference) that
 	// opens the product image with no sign-in. KIFF's pinned rows hold the
 	// file download and not this read yet, so planque holds it.
+	// GitHub's secret scanning alert reads answer each leaked secret's
+	// literal unless the call hides it; Cal.com's token refreshes answer a
+	// managed user's new access and refresh tokens; Supabase's OAuth token
+	// endpoint answers an access and a refresh token. Whoever holds what they
+	// return acts with no sign-in until it's revoked. KIFF's pinned rows don't
+	// hold them yet, so planque holds them. Cal.com's provider access token is
+	// held by its name.
+	"github": {
+		"GITHUB_LIST_SECRET_SCANNING_ALERTS_FOR_A_REPOSITORY",
+		"GITHUB_SECRET_SCANNING_GET_ALERT",
+		"GITHUB_SECRET_SCANNING_LIST_ALERTS_FOR_ORG",
+	},
+	"cal": {
+		"CAL_REFRESH_OAUTH_TOKEN_FOR_CLIENT_ID",
+		"CAL_FORCE_REFRESH_USER_OAUTH_CLIENT",
+	},
+	"supabase": {
+		"SUPABASE_EXCHANGE_OAUTH_TOKEN",
+	},
 	"pipedrive": {
 		"PIPEDRIVE_GET_PRODUCT_IMAGES",
 	},
