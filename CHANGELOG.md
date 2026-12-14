@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Chrome 0.2.44 is listed.** Its build line, `6ffa544d… 0.2.44 screenshots look full`, is the one its packing prints at the tafs commit that set 0.2.44: the same marks as 0.2.43. A Chrome on 0.2.44 pairs and connects as 0.2.43 does, and it sends a picture only where planque's signed step says so.
 - **planque's copy of KIFF's class tables moves to cloud e96ff7d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (dropbox).
 - **planque's copy of KIFF's class tables moves to cloud e0965eb.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **A Stripe refund asked on a connection that already holds tools is refused with a code, `stripe_refunds_own_connection`.** The 409 and its words are unchanged: refunds go on a new direct Stripe sign-in whose first tools call asks the refund alone, and planque brings the field read, the case reads and the profile. The agent now reads the code, not the words.
