@@ -35,8 +35,8 @@ func noDownloadLink(t *testing.T, tool string, out json.RawMessage) {
 // download link goes, at any depth, and the files and their webUrl stay.
 func TestEachOneDriveItemReadAnswersNoDownloadLink(t *testing.T) {
 	reads := connector.KIFFLinkUnlessSelected("one_drive")
-	if len(reads) != 19 {
-		t.Fatalf("%d OneDrive reads in the pinned table, want 19: %v", len(reads), reads)
+	if len(reads) != 16 {
+		t.Fatalf("%d OneDrive reads in the pinned table, want 16: %v", len(reads), reads)
 	}
 	for _, slug := range reads {
 		t.Run(slug, func(t *testing.T) {
@@ -71,7 +71,10 @@ func TestAnyOtherOneDriveReadAnswersNoDownloadLink(t *testing.T) {
 // KIFF's pinned rows mark as handing it out, is held instead: its answer, if
 // the owner lets it run, is passed on whole. No other app's answer is touched.
 func TestAOneDriveToolHeldForItsLinkAndOtherAppsPassAsTheyCame(t *testing.T) {
-	for _, slug := range []string{"ONE_DRIVE_DOWNLOAD_FILE", "ONE_DRIVE_CREATE_LINK", "ONE_DRIVE_GET_ITEM_VERSIONS"} {
+	for _, slug := range []string{"ONE_DRIVE_DOWNLOAD_FILE", "ONE_DRIVE_CREATE_LINK", "ONE_DRIVE_GET_ITEM_VERSIONS",
+		// Held on every call since cloud 1d8c361: a followed item, a share
+		// and a found file answer the link whatever the select says.
+		"ONE_DRIVE_GET_FOLLOWED_ITEM", "ONE_DRIVE_GET_SHARE", "ONE_DRIVE_ONEDRIVE_FIND_FILE"} {
 		if !connector.KIFFHandsOut("one_drive", slug) {
 			t.Fatalf("%s: not marked as handing out its link in the pinned table", slug)
 		}
@@ -80,7 +83,7 @@ func TestAOneDriveToolHeldForItsLinkAndOtherAppsPassAsTheyCame(t *testing.T) {
 			t.Fatalf("%s: changed or withheld: %s", slug, out)
 		}
 	}
-	for _, other := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"dropbox", "DROPBOX_LIST_FOLDER"}} {
+	for _, other := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"dropbox", "DROPBOX_LIST_FOLDER"}, {"gmail", "GMAIL_GET_ATTACHMENT"}} {
 		out, ok := withoutLinks(other[0], other[1], json.RawMessage(oneDriveAnswer))
 		if !ok || string(out) != oneDriveAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)
