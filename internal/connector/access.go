@@ -77,7 +77,9 @@ var accessName = regexp.MustCompile(`(^|_)((temp|temporary|signed|presigned|expi
 // where a vendor keeps the secret its deliveries are signed with, as
 // Cal.com's does). Read by name, it holds a call with no schema too; it
 // also holds such reads that answer neither, which only asks once more. A
-// read the app's reviewed guide marks read stays one (reviewedRead).
+// guide's read mark doesn't lower it: an export answers the exported file,
+// which the connection service stages behind a presigned link that opens
+// with no sign-in, whatever the vendor's reference says it reads.
 var containerName = regexp.MustCompile(`(^|_)(exports?|webhooks?)(_|$)`)
 
 // readThrough is the part of a name that says what the read goes by, not
@@ -104,14 +106,7 @@ func accessByName(toolkit, slug string) bool {
 			name = name[:i[0]]
 		}
 	}
-	return accessName.MatchString(name) || containerName.MatchString(name) && !reviewedRead(toolkit, slug)
-}
-
-// reviewedRead: the app's reviewed guide marks the tool a read. A person
-// checked what it answers against the vendor's reference, so a name that
-// only says what kind of thing it reads (containerName) doesn't outweigh it.
-func reviewedRead(toolkit, slug string) bool {
-	return slices.ContainsFunc(guides.Reads(strings.ToLower(toolkit)), func(r string) bool { return strings.EqualFold(r, slug) })
+	return accessName.MatchString(name) || containerName.MatchString(name)
 }
 
 // forWhat is what a name says its result is for: GET_SIGNED_URL_FOR_UPLOAD.
@@ -135,6 +130,19 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
+	// Dropbox's file read, its two thumbnails, its preview and the file behind
+	// a shared link are content-download routes in Dropbox's API spec: each
+	// answers a file, which the connection service stages behind a presigned
+	// link that opens with no sign-in, even for a link kept to the team or
+	// behind a password. KIFF's pinned rows hold the zip download and not
+	// these yet, so planque holds them.
+	"dropbox": {
+		"DROPBOX_READ_FILE",
+		"DROPBOX_GET_THUMBNAIL",
+		"DROPBOX_GET_THUMBNAIL_V2",
+		"DROPBOX_GET_FILE_PREVIEW",
+		"DROPBOX_GET_SHARED_LINK_FILE",
+	},
 	// Ashby's generated report is the synchronous report in two steps: a
 	// completed poll answers the same reportData, a short-lived presigned
 	// download URL (the tool's own description) under resultStyle url, and

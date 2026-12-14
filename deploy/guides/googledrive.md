@@ -49,7 +49,7 @@ access; for files the owner already has, the sign-in needs the whole Drive.
 | `GOOGLEDRIVE_FIND_FOLDER` | Finds folders by name | read | folder ids |
 | `GOOGLEDRIVE_GET_FILE_METADATA` | Reads a file's name, type, folder, link | read | its link |
 | `GOOGLEDRIVE_DOWNLOAD_FILE` | Downloads a file's content. **For a Google Doc, Sheet or Slides file the result is a temporary storage link, not its text, and a taf has no tool to open that link** (a phone test on 21 Nov 2026) | read | |
-| `GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE` | Exports a Google Doc, Sheet or Slides file as PDF or text. Whether the text itself comes back, or a link like the download's, hasn't been checked on a phone yet | read | |
+| `GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE` | Exports a Google Doc, Sheet or Slides file as PDF or text. The file comes back as a temporary storage link, like the download's, so it asks every time | read | |
 | `GOOGLEDRIVE_CREATE_FOLDER` | Creates a folder | write | **the folder's id** |
 | `GOOGLEDRIVE_UPLOAD_FILE` | Uploads a file into a folder | write | **the file's id** |
 | `GOOGLEDRIVE_CREATE_FILE_FROM_TEXT` | Creates a file from text | write | the file's id |

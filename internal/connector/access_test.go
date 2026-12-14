@@ -318,24 +318,29 @@ func TestAReadNamedForAnExportOrAWebhookIsHeld(t *testing.T) {
 			t.Errorf("%s: no longer a read", slug)
 		}
 	}
-	// A person checked these against the vendor's reference and marked them read.
+	// The guides mark these read, and each answers the exported file, which the
+	// connection service stages behind a presigned link that opens with no
+	// sign-in (KIFF's staged-file rule): the guide's mark doesn't lower the
+	// hold.
 	for _, tl := range [][2]string{{"googledocs", "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF"}, {"googledrive", "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE"}} {
-		if !reviewedRead(tl[0], tl[1]) || !(Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
-			t.Errorf("%s: the guide's read doesn't stand", tl[1])
+		if !slices.ContainsFunc(guides.Reads(tl[0]), func(r string) bool { return r == tl[1] }) {
+			t.Fatalf("%s: the guide no longer marks it read, so this proves nothing", tl[1])
+		}
+		if (Tool{Toolkit: tl[0], Slug: tl[1], ReadOnly: true}).Reads() {
+			t.Errorf("%s: the guide's read mark lets the exported file through as a read", tl[1])
 		}
 	}
 }
 
-// TestTheNameRuleLetsOnlyTheseReviewedReadsThrough pins which reviewed reads
-// keep a read against the export and webhook name rule. A guide line that
-// marks such a tool a read lowers a hold, so a new one fails here until it is
-// read the way a hold is read, and added by name.
-func TestTheNameRuleLetsOnlyTheseReviewedReadsThrough(t *testing.T) {
+// TestNoGuideReadGetsPastTheNameRule: a guide line that marks a tool named
+// for an export or a webhook read doesn't lower the name rule's hold, in any
+// guide: every such read is still held.
+func TestNoGuideReadGetsPastTheNameRule(t *testing.T) {
 	entries, err := os.ReadDir("../../deploy/guides")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var through []string
+	seen := 0
 	for _, e := range entries {
 		toolkit, ok := strings.CutSuffix(e.Name(), ".md")
 		if !ok || strings.HasPrefix(toolkit, "_") || toolkit == "README" {
@@ -343,16 +348,15 @@ func TestTheNameRuleLetsOnlyTheseReviewedReadsThrough(t *testing.T) {
 		}
 		for _, slug := range guides.Reads(toolkit) {
 			if containerName.MatchString(strings.ToLower(slug)) {
-				through = append(through, toolkit+" "+slug)
+				seen++
+				if (Tool{Toolkit: toolkit, Slug: slug, ReadOnly: true}).Reads() {
+					t.Errorf("%s %s: a guide read named for an export or a webhook goes as a read", toolkit, slug)
+				}
 			}
 		}
 	}
-	want := []string{
-		"googledocs GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF",
-		"googledrive GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE",
-	}
-	if !slices.Equal(through, want) {
-		t.Fatalf("reviewed reads named for an export or a webhook: %q, want %q", through, want)
+	if seen == 0 {
+		t.Fatal("no guide read is named for an export or a webhook, so this proves nothing")
 	}
 }
 
