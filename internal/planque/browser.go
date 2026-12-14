@@ -74,11 +74,19 @@ type BrowserRequest struct {
 	// covers pictures, and signed by the owner with the rest of the grant.
 	// Without it browse_look is neither offered nor run.
 	Look bool `json:"look,omitempty"`
-	// Shots is whether the owner's Chrome keeps a picture of each step that
-	// acts under this grant (chrome_screenshot.go). planque sets it, from
-	// ChromeScreenshots, when it's asked; an ask can't. The owner's words
-	// say which it is, and only a grant approved with it is ever pictured.
+	// Shots is, in the owner's Chrome, whether the AI may see a picture of
+	// a page (ChromeLook), and in the hosted browser whether each step that
+	// acts is pictured (HostedShots). planque sets it when it's asked, from
+	// its switches, the build and the account's AI consent; an ask can't.
+	// The owner's words say which it is.
 	Shots bool `json:"shots,omitempty"`
+	// Record marks a grant in the owner's Chrome worded with the look and
+	// the record apart (ChromeLook or ChromeNoLook, then ChromeRecord).
+	// planque sets it on every such grant; an ask can't. A grant without it
+	// was approved under the words before, and has neither a look nor a
+	// kept picture until its owner approves it again (signedLook,
+	// signedRecord).
+	Record bool `json:"record,omitempty"`
 	// Acts are, for a grant in the owner's Chrome, the kinds of write each
 	// site is named for (sign_in, submit, upload) once the owner approves it
 	// with the full scope (chrome_full.go): a site left out is named for
@@ -326,6 +334,9 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, f
 	if b.Shots {
 		return nil, nil, nil, "browser.shots is planque's to set, never an ask's"
 	}
+	if b.Record {
+		return nil, nil, nil, "browser.record is planque's to set, never an ask's"
+	}
 	switch b.Driver {
 	case "":
 		b.PageHosts = pageHostsOf(sites)
@@ -544,13 +555,15 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		fmt.Fprintf(&out, "• %s: %s\n", browserTitle(w, t, catalog...), how)
 	}
 	if b.Driver == DriverExtension {
-		// The pictures sentence is the one this grant is approved with: an
-		// owner told "no screenshots" is never pictured (BrowserRequest.Shots).
-		shots := w.ChromeNoShots
+		// The look sentence is the one this grant is worded with: an owner
+		// told the AI sees no screenshot is never shown one (signedLook).
+		// The record sentence is always there: whether a step is pictured is
+		// the Chrome's own step pictures, set after the grant (signedRecord).
+		look := w.ChromeNoLook
 		if b.Shots {
-			shots = w.ChromeShots
+			look = w.ChromeLook
 		}
-		fmt.Fprintf(&out, w.ChromeTailF, shots)
+		fmt.Fprintf(&out, w.ChromeTailF, look+" "+w.ChromeRecord)
 	} else {
 		if len(b.PageHosts) > 0 {
 			fmt.Fprintf(&out, w.PageHostsF, strings.Join(b.PageHosts, ", "))

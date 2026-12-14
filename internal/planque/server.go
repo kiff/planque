@@ -141,6 +141,11 @@ type Server struct {
 	// is pictured, and before each browse_look. Nil, or without its URL or
 	// key, it says no: no picture of any kind is taken.
 	Pictures *Pictures
+	// StepPictures is whether a paired Chrome keeps a picture of each step
+	// that acts: its pairing person's choice and no admin's off, read
+	// before each Chrome step that acts is pictured (step_pictures.go). Nil,
+	// it says no: no Chrome step is pictured.
+	StepPictures *StepPictures
 	// GPC is whether an account's hosted browser sends Global Privacy
 	// Control, read from tafs cloud (gpc.go, PLANQUE_GPC_URL and the picture
 	// read's key) before each hosted session starts. Nil, or without its URL

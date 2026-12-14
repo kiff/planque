@@ -186,8 +186,6 @@ func init() {
 		Disconnected:        "Szétkapcsolva",
 		ChromeSitesF:        "%[1]s ezeket az oldalakat használhatja, a saját Chrome-odban („%[3]s”), egy saját lapcsoportban, amelyet láthatsz, szüneteltethetsz vagy leállíthatsz: %[2]s. Más oldalt nem, és soha a többi lapodat.\n\n%[1]s megteheti:\n",
 		ChromeTailF:         "\nA Chrome-ban már meglévő bejelentkezésekkel dolgozik, és soha nem lát jelszót, kártyaszámot, kódot vagy sütit. %s Minden lépés csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. A kapcsolat megszakítása vagy a Chrome párosításának megszüntetése azonnal leállítja.",
-		ChromeNoShots:       "Nem készít képernyőképet.",
-		ChromeShots:         "Minden cselekvő lépés előtt közvetlenül egy képernyőképet készít az oldalról, elrejtett jelszó-, kártya- és kódmezőkkel, és soha nem bank-, fizetési vagy más érzékeny oldalon. A KIFF 30 napig őrzi annál a lépésnél a taf Tevékenységében. Hogy dolgozni tudjon egy oldalon, az MI is láthat róla képernyőképet, ugyanazokkal az elrejtett mezőkkel, és soha nem ezeken az oldalakon.",
 		HostedShots:         "Minden cselekvő lépésről egy képet készít az oldalról úgy, ahogy a lépés hagyta, letakart jelszómezőkkel és más webhelyek kereteivel, és egyet sem olyan oldalról, amely fizetést fogad, kódmezőt vagy titkot, például kártyaszámot vagy kulcsot mutat, sem pénzügyi, felnőtt- vagy kalózwebhelyről, sem jelszókezelőről. A KIFF 30 napig őrzi annál a lépésnél a taf Tevékenységében; soha nem jut el az MI-hez. Egy adminisztrátor vagy szerkesztő az alkalmazásban is nézheti, ahogy a taf dolgozik; ez a nézet semmit sem őriz meg.",
 	}
 	connections["hu"] = Connections{

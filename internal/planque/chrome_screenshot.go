@@ -100,13 +100,13 @@ func chromeShotBinding(tenant, step string) map[string]string {
 }
 
 // chromeShotWanted is whether step, an act planque is about to send, may
-// have an image: screenshots are on, its grant was approved with the
-// pictures sentence (one approved while the words said "no screenshots" is
-// never pictured), and the account's AI consent still covers pictures, so a
-// yes withdrawn after approval stops the next picture. It's asked before the
-// step's expiry is set, so a slow read of the yes never shortens the step.
+// have an image: screenshots are on, its grant was approved with
+// ChromeRecord (signedRecord), and the Chrome's step pictures are on now
+// (StepPictures: its pairing person's choice, and no admin's off), so a
+// choice turned off after approval stops the next picture. It's asked
+// before the step's expiry is set, so a slow read never shortens the step.
 func (s *Server) chromeShotWanted(ctx context.Context, tenant string, step chromeStep) bool {
-	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.Pictures.Yes(ctx, tenant)
+	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.StepPictures.On(ctx, tenant, step.ChromeID)
 }
 
 // allowChromeShot records that step, an act planque is sending, may have an
@@ -121,30 +121,58 @@ func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chrome
 		chromeShotAllowed{Tenant: tenant, Grant: step.Grant, Run: step.Run}, store.Cond{NotExists: true})
 }
 
-// signedShots is whether g's owner approved pictures: its request says
-// so (BrowserRequest.Shots, which only planque sets, and which both digests
-// cover, so the phone signed it), it has an approval, and when that approval
-// carries the words it was shown (digest_v 2), they hold ChromeShots. A grant
-// approved while the words said "no screenshots" is never pictured: it stays
-// that way until the owner approves a new connection that says so.
-//
-// The hosted browser's pictures need those signed words: an approval under
-// digest v1 signed the request alone, never the pictures sentence, so a
-// hosted grant approved that way is never pictured, whatever its request
-// asked. The owner's Chrome still takes a v1 approval of a request that asks.
-func signedShots(g *Grant) bool {
-	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil {
+// signedWords is whether g, a browser grant, was approved with the
+// sentence sentence picks in the words it was shown (digest_v 2). An
+// approval with no text (digest v1) signed the request alone, never a
+// pictures sentence, so it holds none.
+func signedWords(g *Grant, sentence func(words.Approval) string) bool {
+	if g == nil || g.Request.Browser == nil || g.Approval == nil || g.Approval.Text == "" {
 		return false
 	}
-	if g.Approval.Text == "" {
-		return g.Request.Browser.Driver == DriverExtension
+	s := sentence(words.Approve(g.Approval.Lang))
+	return s != "" && strings.Contains(g.Approval.Text, s)
+}
+
+// signedShots is whether g, a hosted browser grant, is pictured: its request
+// says so (BrowserRequest.Shots, which only planque sets, and which both
+// digests cover, so the phone signed it) and its owner approved the words
+// with HostedShots. A grant approved while the words said nothing of
+// pictures is never pictured: it stays that way until the owner approves a
+// new connection that says so.
+func signedShots(g *Grant) bool {
+	return g != nil && g.Request.Browser != nil && g.Request.Browser.Driver != DriverExtension && g.Request.Browser.Shots &&
+		signedWords(g, func(w words.Approval) string { return w.HostedShots })
+}
+
+// signedChrome is whether g, a grant in the owner's Chrome, was approved in
+// the words with the look and the record apart (BrowserRequest.Record, in
+// the request the owner signed), and, when its approval carries the words
+// it was shown (digest_v 2), they hold sentence.
+func signedChrome(g *Grant, sentence func(words.Approval) string) bool {
+	if g == nil || g.Request.Browser == nil || g.Request.Browser.Driver != DriverExtension || !g.Request.Browser.Record || g.Approval == nil {
+		return false
 	}
-	w := words.Approve(g.Approval.Lang)
-	shots := w.ChromeShots
-	if g.Request.Browser.Driver != DriverExtension {
-		shots = w.HostedShots
-	}
-	return shots != "" && strings.Contains(g.Approval.Text, shots)
+	return g.Approval.Text == "" || signedWords(g, sentence)
+}
+
+// signedLook is whether the AI may see a picture of the page in g, a grant
+// in the owner's Chrome: it was worded while the account's AI consent
+// covered pictures (BrowserRequest.Shots) and approved with ChromeLook.
+//
+// A grant approved under the words before the look and the record were
+// split (one sentence for both) has neither a look nor a kept picture until
+// its owner approves it again in the new words.
+func signedLook(g *Grant) bool {
+	return g != nil && g.Request.Browser != nil && g.Request.Browser.Shots &&
+		signedChrome(g, func(w words.Approval) string { return w.ChromeLook })
+}
+
+// signedRecord is whether g, a grant in the owner's Chrome, was approved
+// with ChromeRecord, the kept picture of each step that acts. Even then a
+// step is pictured only in a Chrome whose pairing person turned step
+// pictures on (StepPictures, read at each step).
+func signedRecord(g *Grant) bool {
+	return signedChrome(g, func(w words.Approval) string { return w.ChromeRecord })
 }
 
 // webpSize is a WebP image's width and height in pixels, read from its

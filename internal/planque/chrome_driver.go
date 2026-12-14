@@ -265,7 +265,7 @@ func (s *Server) startChrome(ctx context.Context, g *Grant, op, taf, agentRun st
 	// What the Chrome can do is its running build's: one updated since it was
 	// paired reads pages as a tree without pairing again.
 	version, _ := c.runs()
-	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedShots(g),
+	return &chromeSession{s: s, tenant: g.Tenant, chrome: b.Chrome, version: version, grant: g.ID, run: op, taf: taf, sites: b.Sites, agentRun: agentRun, agent: g.Request.Agent, shots: signedRecord(g),
 		signed: sitesSignedOf(g, carried), deadline: time.Now().Add(chromeCallBudget)}, "", ""
 }
 

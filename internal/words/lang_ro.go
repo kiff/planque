@@ -186,8 +186,6 @@ func init() {
 		Disconnected:        "Deconectat",
 		ChromeSitesF:        "%[1]s poate folosi aceste site-uri, în propriul dvs. Chrome „%[3]s”, într-un grup de file al său pe care îl puteți vedea, întrerupe sau opri: %[2]s. Niciun alt site și niciodată celelalte file ale dvs.\n\n%[1]s poate:\n",
 		ChromeTailF:         "\nLucrează cu conectările deja existente în acel Chrome și nu vede niciodată o parolă, un număr de card, un cod sau un cookie. %s Fiecare pas este trimis doar cu autorizarea KIFF pentru exact acel apel. Deconectarea sau disocierea acelui Chrome îl oprește pe loc.",
-		ChromeNoShots:       "Nu face capturi de ecran.",
-		ChromeShots:         "Pentru fiecare pas care acționează, face chiar înainte o captură de ecran a paginii, cu câmpurile de parolă, card și cod ascunse, și niciodată pe un site de bancă, de plăți sau pe alt site sensibil. KIFF o păstrează 30 de zile sub acel pas în Activitatea tafului. Pentru a lucra pe o pagină, IA poate vedea și o captură de ecran a ei, cu aceleași câmpuri ascunse și niciodată pe acele site-uri.",
 		HostedShots:         "Pentru fiecare pas care acționează, face o imagine a paginii așa cum a lăsat-o pasul, cu câmpurile de parolă și cadrele altor site-uri acoperite, și niciuna a unei pagini care primește o plată sau arată un câmp de cod ori un secret precum un număr de card sau o cheie, nici a unui site de finanțe, pentru adulți sau de piraterie, nici a unui manager de parole. KIFF o păstrează 30 de zile sub acel pas în Activitatea tafului; nu ajunge niciodată la IA. Un administrator sau un editor poate și să urmărească în aplicație cum lucrează taful; acea vizualizare nu păstrează nimic.",
 	}
 	connections["ro"] = Connections{

@@ -52,7 +52,7 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 	// The released build that takes pictures: said, signed and listed.
 	c.r.connect(t, "c1")
 	g := c.grantOn(t, "agt_taf", []string{"shop.example"}, browseOpen, browseAct)
-	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeShots) || !listed() {
+	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeLook) || !listed() {
 		t.Fatalf("a build with pictures: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 
@@ -72,12 +72,12 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 		t.Fatalf("the build it runs isn't kept: %+v %v", ch2.Running, err)
 	}
 	g = c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) || strings.Contains(g.Text, en.ChromeShots) || listed() {
+	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoLook) || strings.Contains(g.Text, en.ChromeLook) || listed() {
 		t.Fatalf("a build without pictures: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 
-	// Planque's switch off, or no picture yes, still says no for a build
-	// that takes them.
+	// Planque's switch off, or the Chrome's step pictures off, still says
+	// no for a build that takes them.
 	ch2.Running = nil
 	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch2, store.Cond{}); err != nil {
 		t.Fatal(err)
@@ -94,10 +94,9 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 		t.Error("with planque's switch off, the list says pictures")
 	}
 	c.s.ChromeScreenshots = true
-	c.pics.yes.Store(false)
-	c.pics.later(picturesFresh)
+	c.stepPictures = false
 	if listed() {
-		t.Error("with no picture yes, the list says pictures")
+		t.Error("with the Chrome's step pictures off, the list says pictures")
 	}
 }
 

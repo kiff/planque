@@ -30,6 +30,8 @@ type browserEnv struct {
 	// signWords approves with digest_v 2 (the card's English words signed
 	// with the request) in place of digest v1 (the request alone).
 	signWords bool
+	// stepPictures is what StepPictures says for every Chrome.
+	stepPictures bool
 }
 
 func newBrowserEnv(t *testing.T) *browserEnv {
@@ -56,6 +58,10 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	// (pictures_test.go tests no, a failed read and a withdrawn yes).
 	be.pics = newFakePictures(t, true)
 	e.s.Pictures = be.pics.client()
+	// Each paired Chrome's step pictures are on, as tafs cloud will say it
+	// (step_pictures_test.go tests off).
+	be.stepPictures = true
+	e.s.StepPictures = &StepPictures{read: func(context.Context, string, string) bool { return be.stepPictures }}
 	// These tests pay; paying off is tested on its own (browser_pay_off_test.go).
 	e.s.BrowserPay = true
 	e.s.BrowserPaySites = []string{"shop.example"}

@@ -29,7 +29,7 @@ import (
 // at all where tafs' vectors/page-look.json says to stop.
 //
 //   - planque asks for one only on a grant the owner approved with the
-//     pictures sentence (signedShots) and browser.look, while PLANQUE_LOOK
+//     look sentence (signedLook) and browser.look, while PLANQUE_LOOK
 //     and PLANQUE_CHROME_SCREENSHOTS are on, the account's AI consent covers
 //     pictures, and the build the Chrome runs answers a look (its builds
 //     line marks "look"); never on a sensitive site, whatever build answers.
@@ -150,7 +150,7 @@ func (s *Server) chromeLookRefusal(ctx context.Context, g *Grant) (string, strin
 	switch {
 	case !s.Look || !s.ChromeScreenshots:
 		return CodeLookOff, "pictures of pages aren't offered now: read the page with browse_read"
-	case b == nil || !b.Look || !signedShots(g):
+	case b == nil || !b.Look || !signedLook(g):
 		return CodeLookNotConsented, "this connection wasn't approved with pictures of pages: read the page with browse_read"
 	case !s.Pictures.Yes(ctx, g.Tenant):
 		// Read from tafs at each look: a yes withdrawn after approval stops
