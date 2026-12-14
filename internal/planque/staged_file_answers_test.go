@@ -90,3 +90,14 @@ func TestAWrikeAttachmentDownloadIsHeldWithoutKIFFsMark(t *testing.T) {
 func TestASalesforceFileContentReadIsHeldWithoutKIFFsMark(t *testing.T) {
 	stagedFileHeldWithoutKIFFsMark(t, "salesforce", "SALESFORCE_GET_FILE_CONTENT")
 }
+
+// Batch 66: the twins of GITHUB_GET_REPOSITORY_CONTENT and
+// OUTLOOK_DOWNLOAD_PROFILE_PHOTO that answer the same staged file.
+
+func TestAGitHubRawRepositoryContentReadIsHeldWithoutKIFFsMark(t *testing.T) {
+	stagedFileHeldWithoutKIFFsMark(t, "github", "GITHUB_GET_RAW_REPOSITORY_CONTENT")
+}
+
+func TestAOutlookContactPhotoDownloadIsHeldWithoutKIFFsMark(t *testing.T) {
+	stagedFileHeldWithoutKIFFsMark(t, "outlook", "OUTLOOK_GET_ME_CONTACT_PHOTO")
+}
