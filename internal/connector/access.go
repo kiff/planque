@@ -120,7 +120,8 @@ var forWhat = regexp.MustCompile(`_(for|to)_[a-z0-9_]+$`)
 // reviewedWrite: the app's reviewed guide marks the tool a write. A person
 // checked it against the vendor's reference (Dropbox's temporary link is a
 // read by the provider's mark, and its answer is only a link and the file's
-// details, with the four hours in the words alone).
+// details, with the four hours in the words alone). So do KIFF's pinned rows
+// that hand out access.
 func reviewedWrite(toolkit, slug string) bool {
 	same := func(w string) bool { return strings.EqualFold(w, slug) }
 	return slices.ContainsFunc(guides.Writes(strings.ToLower(toolkit)), same) ||
@@ -135,15 +136,6 @@ func reviewedWrite(toolkit, slug string) bool {
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
 var reviewedHeld = map[string][]string{
-	// Ashby's generated report is the synchronous report in two steps: a
-	// completed poll answers the same reportData, a short-lived presigned
-	// download URL (the tool's own description) under resultStyle url, and
-	// past the inline cap under the default style. Anyone holding it reads
-	// the report's rows with no sign-in. KIFF's pinned rows hold the
-	// synchronous read and not this one yet, so planque holds it.
-	"ashby": {
-		"ASHBY_GENERATE_REPORT",
-	},
 	// Pipedrive's product images answer each image's public_url, a public
 	// link with "a limited lifetime of 7 days" (Pipedrive's reference) that
 	// opens the product image with no sign-in. KIFF's pinned rows hold the

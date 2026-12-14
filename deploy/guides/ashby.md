@@ -35,6 +35,7 @@ sends. Returns are what a taf keeps to use next time.
 | `ASHBY_LIST_CANDIDATE_NOTES` | Reads the notes on a candidate | read | note ids |
 | `ASHBY_LIST_APPLICATION_FEEDBACK` | Reads interviewers' feedback on an application | read | feedback ids |
 | `ASHBY_LIST_INTERVIEW_SCHEDULES` | Lists scheduled interviews | read | schedule ids |
+| `ASHBY_GET_REFERRAL_FORM` | Reads the default referral form, and creates it when there is none (Ashby's `referralForm.info`) | write | the form's fields |
 | `ASHBY_CREATE_CANDIDATE_NOTE` | Adds a note to a candidate | write | the note id |
 | `ASHBY_CREATE_CANDIDATE` | Adds a candidate | write | the candidate id |
 | `ASHBY_CREATE_APPLICATION` | Puts a candidate forward for a job | write | the application id |
