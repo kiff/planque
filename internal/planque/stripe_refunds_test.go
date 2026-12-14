@@ -640,6 +640,9 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 		"the field read, not as Setup's": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true}},
 		"Setup's field read, narrowed": {{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true,
 			Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"PostRefunds"`)}}},
+		// Another read-only tool named as Setup's read (setup_reads takes any
+		// the catalog lists): not the field read the refund's request keeps.
+		"another tool as Setup's read": {{Tool: stripeRead, Title: "Stripe reads", Name: "stripe_api_read_squ0", ReadOnly: true, SetupReads: true}},
 		"Setup's field read and another": {
 			{Tool: stripeDetails, Title: "Stripe fields", Name: "stripe_api_details_squ0", ReadOnly: true, SetupReads: true},
 			{Tool: stripeRead, Title: "Look up a charge", Name: "stripe_api_read_squ0", ReadOnly: true,
