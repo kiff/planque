@@ -36,8 +36,9 @@ type kiffTable struct {
 
 // kiffToolkit is the toolkit planque names a KIFF table's app by: KIFF keeps
 // a toolkit's underscores as hyphens (google_analytics as google-analytics).
-// A review's lookup (kiffHandsOut, reviewedWrite, heldByReview) reads a
-// toolkit through it too, so microsoft-teams finds microsoft_teams's holds.
+// A review's lookup (kiffHandsOut, reviewedWrite, heldByReview,
+// KIFFLinkUnlessSelected) reads a toolkit through it too, so microsoft-teams
+// finds microsoft_teams's holds.
 func kiffToolkit(app string) string {
 	return strings.ReplaceAll(strings.ToLower(app), "-", "_")
 }
@@ -138,7 +139,7 @@ func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug
 // link out (OneDrive's driveItem reads). Sorted; none for a toolkit without
 // such a table.
 func KIFFLinkUnlessSelected(toolkit string) []string {
-	return kiffUnless()[strings.ToLower(toolkit)]
+	return kiffUnless()[kiffToolkit(toolkit)]
 }
 
 var kiffUnless = sync.OnceValue(func() map[string][]string {
