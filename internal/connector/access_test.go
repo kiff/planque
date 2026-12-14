@@ -153,7 +153,9 @@ func TestTheCredentialReadsAreHeldByTheirReviewedEntries(t *testing.T) {
 			t.Fatalf("%s: no reviewed entries", toolkit)
 		}
 		for _, slug := range heldByReview(toolkit) {
-			if accessByName(toolkit, slug) {
+			// planque's own entries only: KIFF's pinned rows are copied byte for
+			// byte, and may hold a tool planque's name rule holds too.
+			if slices.Contains(reviewedHeld[toolkit], slug) && accessByName(toolkit, slug) {
 				t.Errorf("%s: raised by its name, the entry would be needless", slug)
 			}
 			for _, o := range outs {
