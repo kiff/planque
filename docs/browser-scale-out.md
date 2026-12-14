@@ -1,6 +1,6 @@
 # The hosted browser, scaled out
 
-A design. Section 1 is built (`internal/planque/browser_pace.go`); sections 2 and 3 are still to come. Before it, the hosted browser serves **one session at a time, across every account**: one worker task runs (`BROWSER_TASKS=1`), each task serves one session in its life, and a second caller is told to wait (`browser_busy` with `retry_after`). This is how it serves many people at once on the same worker, with every guarantee as it is: the view-act block, the form hold, KIFF's receipts, one session per task, a fresh profile each time.
+A design. Section 1 is built (`internal/planque/browser_pace.go`); sections 2 and 3 are still to come. Section 8 amends sections 1, 2, 5, 6 and 7: the hosted browser has no cap, grows with demand, and is paid in credits. Before it, the hosted browser serves **one session at a time, across every account**: one worker task runs (`BROWSER_TASKS=1`), each task serves one session in its life, and a second caller is told to wait (`browser_busy` with `retry_after`). This is how it serves many people at once on the same worker, with every guarantee as it is: the view-act block, the form hold, KIFF's receipts, one session per task, a fresh profile each time.
 
 ## Why it was one at a time
 
@@ -44,7 +44,7 @@ The one global lease becomes **one lease per site**, in planque's store.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
 - **Turns on a busy site:** a session that finds a site held waits in the line of section 3, in arrival order, so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
 - **Once spacing comes from the store, a fresh task no longer needs to wait a minute before its first session** (`NotBefore`): it's handed the spacing it needs. The wait stays until every running planque has this section, and goes in its own change after.
-- The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`).
+- The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`). Section 8 replaces it with the account's credits.
 
 ## 2. Tasks from a minimum to a maximum, set by planque
 
@@ -162,3 +162,39 @@ The one global lease becomes **one lease per site**, in planque's store.
 4. KIFF's "Hosted browser" panel, with the raise rule (section 6).
 5. Measure from the live worker before raising the maximum: start time, bytes per session, median session length.
 6. Each raise of the maximum (by the rule in section 6) comes with its monthly cost and is approved before it's set. The hosted browser stays offered to test accounts until it's opened further.
+
+## 8. Elastic, paid in credits
+
+**The hosted browser has no cap, grows with demand, and is paid in credits.** This section amends sections 1, 2, 5, 6 and 7. The credits themselves (the rate, how a session's minutes are counted against an account, and what happens when they run out mid-run) are tafs cloud's own design. This section is the pool's.
+
+**What goes:**
+- **The per-account cap** `PLANQUE_BROWSER_SESSIONS` (1 to 3, section 1). An account runs as many sessions at once as its credits cover.
+- **The maximum as a limit on people** (sections 2, 6 and 7). A ceiling stays, but only as the safety net for what AWS and the bill can hold. It's no longer the number of people served at once.
+
+**What an account may start:**
+- Before planque takes a session's leases (section 1), it asks tafs cloud whether the account's credits cover that session's longest hold: the bound section 1 already sets by kind (a taf's call at most 5 minutes, a sign-in view or a send handed to the person 10 minutes, a health check 1 minute).
+- If they don't, the session is refused with nothing sent, and the run says why in the same words as a credit refusal anywhere else. It never says "busy", because nothing was waiting.
+- A session that started is never stopped for credits mid-page. What happens to the taf's next step when credits run out is tafs cloud's half (the account's card limit).
+- **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held.
+
+**The pool (section 2, amended):**
+- **planque still sets the desired count itself, through the setter**, as running + waiting + spare. With no per-account cap, the waiting count is what grows, and the pool follows it.
+- **The ceiling stays outside planque**, as in section 2: the setter clamps to `BROWSER_MAX_TASKS`, the running-count alarm and the budget alert stay. It's set from the hard limits in section 5, not as a cap on people:
+  - the Fargate vCPU quota (512 vCPU today, so fewer than 512 tasks, since planque's own tasks share it);
+  - the private IPs in the worker subnets (about 500 with two /24s);
+  - the month's approved cost.
+- **At the ceiling, sessions wait in line** (section 3) in arrival order, across all accounts, with the same words and the same 10-minute longest wait. One account with many credits can't jump the line: its sessions take their places like everyone's.
+- **The spare grows with use:** spare = max(1, a tenth of the sessions running), so a busy hour has warm tasks for its next starts. It's set again from measured start times (section 7, step 5).
+
+**Cost (section 5, amended):** each row of section 5's table keeps its AWS cost and also says its credits, at tafs cloud's rate per task-minute. A pool that follows demand bills the task-hours used. The credits for those hours come from the accounts that used them, so a full pool is a paid one. The spare and the idle minimum are planque's own cost, about $29 a month for each spare task held all month.
+
+**Raising the ceiling (sections 6 and 7, amended):**
+- The raise rule of section 6 stays as the signal: sessions waited more than 2 minutes, or the service sat at the ceiling.
+- **Up to the AWS limits** above, a raise is suggested to the owner with its monthly AWS cost and the credits that would pay it.
+- **Past them,** the raise also needs the quota raise, the larger subnets and the second NAT of section 5, each checked first.
+
+**Open questions for the owner:**
+1. Does each raise of the ceiling still need the owner's yes, as section 6 has it, now that the sessions are paid in credits? This draft keeps the yes until the owner rules.
+2. Is there still a per-account limit against a runaway taf, for example one that starts sessions in a loop until the account's credits are gone? This draft has none, since there's no cap. tafs cloud's card limit is then the only stop.
+
+**What doesn't change:** isolation (section 4), the per-site spacing and leases (section 1), and the rule that nothing is sent while waiting.
