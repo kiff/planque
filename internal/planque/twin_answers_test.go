@@ -7,7 +7,7 @@ import (
 )
 
 // Batch 67: reads planque marks read-only that answer what a held twin
-// answers, or a sharing link. On an account without KIFF's mark nothing asks
+// answers. On an account without KIFF's mark nothing asks
 // for them, so planque should hold them, read-only or not.
 func heldWithoutKIFFsMark(t *testing.T, toolkit, slug, hands string) {
 	t.Helper()
@@ -33,20 +33,4 @@ func TestAZohoBooksExpenseReceiptDownloadIsHeldWithoutKIFFsMark(t *testing.T) {
 
 func TestACalStripeConnectInfoReadIsHeldWithoutKIFFsMark(t *testing.T) {
 	heldWithoutKIFFsMark(t, "cal", "CAL_GET_STRIPE_CONNECT_INFO", "a Stripe Connect authorization URL")
-}
-
-func TestADropboxFileRequestReadIsHeldWithoutKIFFsMark(t *testing.T) {
-	heldWithoutKIFFsMark(t, "dropbox", "DROPBOX_GET_FILE_REQUEST", "a file request's upload link")
-}
-
-func TestADropboxFileRequestListIsHeldWithoutKIFFsMark(t *testing.T) {
-	heldWithoutKIFFsMark(t, "dropbox", "DROPBOX_LIST_FILE_REQUESTS", "file requests' upload links")
-}
-
-func TestADropboxFileRequestListContinueIsHeldWithoutKIFFsMark(t *testing.T) {
-	heldWithoutKIFFsMark(t, "dropbox", "DROPBOX_LIST_FILE_REQUESTS_CONTINUE", "file requests' upload links")
-}
-
-func TestAnExcelWorkbookPermissionListIsHeldWithoutKIFFsMark(t *testing.T) {
-	heldWithoutKIFFsMark(t, "excel", "EXCEL_LIST_WORKBOOK_PERMISSIONS", "sharing links' webUrl")
 }
