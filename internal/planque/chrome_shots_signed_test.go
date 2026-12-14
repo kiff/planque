@@ -63,16 +63,15 @@ func TestAStepSaysSignedWhetherItsActIsPictured(t *testing.T) {
 			t.Errorf("%s (%s, grant shots %v): shots %v, allowed %v", tc.id, tc.op, tc.shots, step["shots"], allowed)
 		}
 	}
-	// The yes withdrawn: the next act goes without shots, and isn't pictured.
-	c.pics.yes.Store(false)
-	c.pics.later(picturesFresh)
+	// The Chrome's step pictures turned off: the next act goes without
+	// shots, and isn't pictured.
+	c.stepPictures = false
 	step, allowed = send("stp_5", "act", true)
 	if _, ok := step["shots"]; ok || allowed {
-		t.Fatalf("an act after the yes was withdrawn: shots %v, allowed %v", step["shots"], allowed)
+		t.Fatalf("an act after the Chrome's step pictures were turned off: shots %v, allowed %v", step["shots"], allowed)
 	}
 	// Screenshots off on this planque: the same.
-	c.pics.yes.Store(true)
-	c.pics.later(picturesFresh)
+	c.stepPictures = true
 	c.s.ChromeScreenshots = false
 	step, allowed = send("stp_6", "act", true)
 	if _, ok := step["shots"]; ok || allowed {

@@ -114,3 +114,44 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 		t.Error("the session of a grant approved under the words before")
 	}
 }
+
+// The record follows only the person's own opt-in: a Chrome whose pairing
+// person turned step pictures on, in an account whose AI consent doesn't
+// cover pictures, keeps a picture of each step that acts, and the AI is
+// given no look: the grant says ChromeNoLook, carries no browse_look, and a
+// look asked for is refused.
+func TestAChromesStepPicturesAreKeptWithoutTheAccountsAIConsentAndNoLookIsGiven(t *testing.T) {
+	c := newChromeRig(t)
+	c.r.connect(t, "c1")
+	ctx := context.Background()
+	en := words.Approve("en")
+	c.s.ChromeScreenshots, c.s.Look = true, true
+	b := c.s.ChromeBuilds[releasedManifest]
+	b.Screenshots, b.Look = true, true
+	c.s.ChromeBuilds[releasedManifest] = b
+	c.pics.yes.Store(false)
+	c.pics.later(picturesFresh)
+	c.stepPictures = true
+
+	g := c.grantWith(t, "agt_taf", []string{"shop.example"}, map[string]any{"look": true}, browseOpen, browseAct, browseLook)
+	if g.Request.Browser.Shots || g.Request.Browser.Look || hasTool(g, browseLook) || !strings.Contains(g.Text, en.ChromeNoLook) ||
+		strings.Contains(g.Text, en.ChromeLook) || !strings.Contains(g.Text, en.ChromeRecord) {
+		t.Fatalf("no AI consent: shots %v, look %v, tools %v, text %q", g.Request.Browser.Shots, g.Request.Browser.Look, toolsOf(g), g.Text)
+	}
+	if signedLook(g) || !signedRecord(g) {
+		t.Fatalf("no AI consent: look %v, record %v", signedLook(g), signedRecord(g))
+	}
+	if code, _ := c.s.chromeLookRefusal(ctx, g); code != CodeLookNotConsented {
+		t.Errorf("a look without the AI consent: %q", code)
+	}
+	sess, _, _ := c.s.startChrome(ctx, g, "op_rec", "taf", "")
+	if sess == nil || !sess.shots {
+		t.Fatal("the session of a grant approved with the record, without AI consent")
+	}
+	if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: sess.shots, ID: "stp_rec", ChromeID: c.r.chrome, Run: "run_rec", Grant: g.ID, Sites: []string{"shop.example"}, Op: "act"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := getDoc(ctx, c.s.KV, pkChromeShotAllowed(c.r.chrome, "stp_rec"), "-", &chromeShotAllowed{}); err != nil {
+		t.Errorf("a step in a Chrome with step pictures on, without AI consent, isn't pictured: %v", err)
+	}
+}

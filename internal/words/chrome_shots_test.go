@@ -31,7 +31,7 @@ func TestEveryLanguageSaysWhetherTheChromeKeepsPictures(t *testing.T) {
 		}
 	}
 	en := approvals["en"]
-	if got := fmt.Sprintf(en.ChromeTailF, en.ChromeNoLook+" "+en.ChromeRecord); got != "\nIt works with the sign-ins already in that Chrome, and never sees a password, a card number, a code or a cookie. The AI sees no screenshot of the page. If the person who paired that Chrome turned on step pictures, it also takes one screenshot just before each step that acts, hidden and skipped the same way. KIFF keeps it for 30 days under that step in the taf's Activity, for that person and the account's managers. It never pictures anyone's own browsing. Each step is sent only with KIFF's permit for that exact call. Disconnecting, or unpairing that Chrome, stops it at once." {
+	if got := fmt.Sprintf(en.ChromeTailF, en.ChromeNoLook+" "+en.ChromeRecord); got != "\nIt works with the sign-ins already in that Chrome, and never sees a password, a card number, a code or a cookie. The AI sees no screenshot of the page. If the person who paired that Chrome turned on step pictures, it takes one screenshot just before each step that acts, with password, card and code fields hidden and none on a bank, payment or other sensitive site. KIFF keeps it for 30 days under that step in the taf's Activity, for that person and the account's managers. It never pictures anyone's own browsing. Each step is sent only with KIFF's permit for that exact call. Disconnecting, or unpairing that Chrome, stops it at once." {
 		t.Errorf("the English tail with no look changed: %q", got)
 	}
 }

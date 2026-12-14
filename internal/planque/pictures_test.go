@@ -249,7 +249,7 @@ func TestThePictureAnswerReadsOneWayOnly(t *testing.T) {
 // screenshots (a refused read too), a yes withdrawn after approval stops
 // the next Chrome step's picture once the minute is out, and browse_look
 // is refused, before any browser opens.
-func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
+func TestAWithdrawnOrUnreadPictureYesStopsEveryLookButNotTheRecord(t *testing.T) {
 	ctx := context.Background()
 	c := newChromeRig(t)
 	c.r.connect(t, "c1")
@@ -297,18 +297,25 @@ func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
 	if !send("stp_1") {
 		t.Fatal("a step under the yes isn't pictured")
 	}
-	// Withdrawn: the grant still says yes, but once the minute is out the
-	// next step isn't pictured, nor any after it, and its act still goes.
+	// The AI-consent yes withdrawn: it's the look's, so the record goes
+	// on, as the person who paired the Chrome chose.
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
-	if send("stp_2") || send("stp_3") {
-		t.Fatal("a step after the yes was withdrawn is pictured")
+	if !send("stp_2") {
+		t.Fatal("a step after the AI-consent yes was withdrawn isn't pictured, though the Chrome's step pictures are on")
 	}
-	// Given again, the next step is.
+	// The Chrome's step pictures turned off: the next step isn't pictured,
+	// nor any after it, and its act still goes.
+	c.stepPictures = false
+	if send("stp_3") || send("stp_3b") {
+		t.Fatal("a step after the Chrome's step pictures were turned off is pictured")
+	}
+	// Turned on again, the next step is.
+	c.stepPictures = true
 	c.pics.yes.Store(true)
 	c.pics.later(picturesFresh)
 	if !send("stp_4") {
-		t.Fatal("a step after the yes was given again isn't pictured")
+		t.Fatal("a step after the step pictures were turned on again isn't pictured")
 	}
 
 	// browse_look in the hosted browser: withdrawn, refused before any
