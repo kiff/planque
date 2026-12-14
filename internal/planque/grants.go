@@ -1104,21 +1104,10 @@ func setupReadNames(names []string) string {
 // tools (the two steps of a server). The owner approved them with the
 // sign-in, so no second approval is asked.
 func (s *Server) connectSetupReads(ctx context.Context, g *Grant, access string) error {
-	var tools []ToolRequest
-	for _, name := range g.Request.SetupReads {
-		i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == name })
-		why := ""
-		switch {
-		case i < 0:
-			why = serverOf(g) + " lists no tool named " + name
-		case !g.Catalog[i].ReadOnly:
-			why = notReadOnly(g, name)
-		}
-		if why != "" {
-			g.event(s.now(), "Setup's reads asked with the sign-in weren't connected: "+why+"; ask for them with the taf's tools")
-			return s.saveGrant(ctx, g)
-		}
-		tools = append(tools, ToolRequest{Tool: name, Name: toolKey(name, g.ID), Title: cmp.Or(g.Catalog[i].Title, name), ReadOnly: true, SetupReads: true})
+	tools, why := setupReadTools(g)
+	if why != "" {
+		g.event(s.now(), "Setup's reads asked with the sign-in weren't connected: "+why+"; ask for them with the taf's tools")
+		return s.saveGrant(ctx, g)
 	}
 	if err := s.freeNames(ctx, g.Tenant, g.ID, nil, tools); err != nil {
 		return err
@@ -1128,6 +1117,23 @@ func (s *Server) connectSetupReads(ctx context.Context, g *Grant, access string)
 	g.Request.Tools = tools
 	g.event(s.now(), "Setup's reads, approved with the sign-in, are connected now: "+strings.Join(g.Request.SetupReads, ", "))
 	return s.connect(ctx, g, access)
+}
+
+// setupReadTools are the tools connectSetupReads connects for the setup
+// reads g's first request named, read from its catalog, or why none is.
+func setupReadTools(g *Grant) ([]ToolRequest, string) {
+	var tools []ToolRequest
+	for _, name := range g.Request.SetupReads {
+		i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == name })
+		switch {
+		case i < 0:
+			return nil, serverOf(g) + " lists no tool named " + name
+		case !g.Catalog[i].ReadOnly:
+			return nil, notReadOnly(g, name)
+		}
+		tools = append(tools, ToolRequest{Tool: name, Name: toolKey(name, g.ID), Title: cmp.Or(g.Catalog[i].Title, name), ReadOnly: true, SetupReads: true})
+	}
+	return tools, ""
 }
 
 // apiKeyText is what the owner reads for an API-key grant: the key they give
@@ -1977,14 +1983,35 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// whole request, its case reads and its reviewed profile: a refund's
 	// money rules are never a model's draft (stripe_refunds.go).
 	reviewed := false
+	// The refund's request on a sign-in that holds only Setup's field read
+	// (stripeRefundsFresh): planque's reviewed profile is its first.
+	refundOnSetupRead := false
 	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
-		if adding || len(g.Request.Tools) > 0 {
+		details, fresh := stripeRefundsFresh(g)
+		if !fresh {
 			writeCoded(w, http.StatusConflict, CodeStripeRefundsOwnConnection, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
 			return
 		}
 		if req.Tools, req.Profile, err = stripeRefundsAsk(req.Tools, req.Profile, g.Account, g.AccountLive, g.ID, vendorName(g)); err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if details != nil {
+			// The sign-in connected Setup's field read already: the refund's
+			// request keeps that one, under its name, and asks the other four.
+			// It replaces the request's own field read, which stripeRefundTools
+			// puts first, and never anything else.
+			if len(req.Tools) == 0 || req.Tools[0].Tool != stripeDetails {
+				s.fail(w, r, errors.New("the refund's request doesn't start with its field read"))
+				return
+			}
+			req.Tools[0] = *details
+			if req.Profile, err = stripeRefundsProfile(req.Tools, vendorName(g)); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			req.Tools = req.Tools[1:]
+			refundOnSetupRead = len(activeProfile(g)) == 0
 		}
 		reviewed = true
 	}
@@ -2138,7 +2165,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if adding && !unchangedProfile(activeProfile(g), req.Profile) {
+	if adding && !refundOnSetupRead && !unchangedProfile(activeProfile(g), req.Profile) {
 		writeErr(w, http.StatusConflict, "adding tools cannot change or remove the existing profile")
 		return
 	}
