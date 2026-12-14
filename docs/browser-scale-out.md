@@ -42,7 +42,7 @@ The one global lease becomes **one lease per site**, in planque's store.
   - So no session holds any site past 10 minutes, and a call's session (most of them) about a minute. A session that ends sooner frees its sites at once.
   - A browser connection lists at most 20 sites, so that's the most one session can hold.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
-- **Turns on a busy site:** a session that finds a site held waits in the line of section 3, in arrival order, so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
+- **Turns on a busy site:** a session that finds a site held waits in the line of section 3, which takes accounts in turn for each site (section 8), so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
 - **Once spacing comes from the store, a fresh task no longer needs to wait a minute before its first session** (`NotBefore`): it's handed the spacing it needs. The wait stays until every running planque has this section, and goes in its own change after.
 - The account's own cap is unchanged: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`). Section 8 replaces it with the account's credits.
 
@@ -73,7 +73,7 @@ The one global lease becomes **one lease per site**, in planque's store.
 
 ## 3. Waiting: a place in line, and words
 
-- **When no task is free, or a site's lease is taken, a session waits in a queue** in planque's store, in arrival order. It isn't refused at once.
+- **When no task is free, or a site's lease is taken, a session waits in a queue** in planque's store, taking accounts in turn (section 8): for a free task, and for each site's lease. It isn't refused at once.
 - **Inside KIFF's forward timeout,** the call waits for a task, building on the existing "settling" wait. A task that's starting is a wait, never "down".
 - **Past that,** the call is refused as `browser_busy` with nothing sent. It carries:
   - `retry_after`, from its place and the median session length;
@@ -198,6 +198,7 @@ The one global lease becomes **one lease per site**, in planque's store.
   - **One place a turn for each waiting account:** an account with many sessions waiting gets one place a turn, like an account with one. Each account's own sessions stay in their arrival order.
   - **Whose turn:** turns are keyed by the session's own account, the tenant planque reads from the session's grant, as the credits are (above), never an account named by the taf or the call.
   - So **one account can't fill the line:** at the ceiling, with K accounts waiting, an account's next session waits for at most K tasks to free, one for each account ahead of it in the turn, never behind a whole account's queue. Each task frees by its lease's end (5 or 10 minutes at most).
+  - **A site's lease too:** the turns apply to every wait in section 3's line, not only at the ceiling. A session waiting for a site's lease takes its turn on that site: one session from each account waiting for that site, then round again. So an account with 20 sessions queued for one site can't hold another account's session behind 20 leases, even when the pool has free tasks: with K accounts waiting for that site, it waits for at most K of that site's leases to free.
   - A place said in line ("3rd in line") is the place in that turn order.
   - The running tasks aren't capped per account, by the owner's ruling. On an idle pool, one account may take every free task, and the bound for the next account is the shortest lease.
 - **The spare grows with use:** spare = max(1, a tenth of the sessions running), so a busy hour has warm tasks for its next starts. It's set again from measured start times (section 7, step 5).
