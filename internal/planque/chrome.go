@@ -1003,8 +1003,10 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		return
 	}
 	// Whether a grant in each Chrome would keep pictures of its acts:
-	// planque's switch, the Chrome's build, and the Chrome's step pictures
-	// (its pairing person's choice and no admin's off).
+	// planque's switch, the Chrome's build, the Chrome's step pictures (its
+	// pairing person's choice and no admin's off), and the account's
+	// picture yes (read from tafs once, and only when it counts).
+	pictures, picturesRead := false, false
 	out := []map[string]any{}
 	for _, it := range items {
 		var c Chrome
@@ -1012,6 +1014,10 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 			continue
 		}
 		shots := s.ChromeScreenshots && s.buildTakesShots(c) && s.StepPictures.On(r.Context(), sr.tenant, c.ID)
+		if shots && !picturesRead {
+			pictures, picturesRead = s.Pictures.Yes(r.Context(), sr.tenant), true
+		}
+		shots = shots && pictures
 		row := map[string]any{"chrome_id": c.ID, "name": c.Name, "browser": c.Browser, "os": c.OS, "version": c.Version, "paired_at": c.PairedAt,
 			"shots": shots}
 		if c.ProfileID != "" {
