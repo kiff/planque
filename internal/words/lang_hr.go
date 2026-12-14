@@ -186,6 +186,9 @@ func init() {
 		Disconnected:        "Prekinuta veza",
 		ChromeSitesF:        "%[1]s smije koristiti ove stranice, u vašem vlastitom Chromeu „%[3]s“, u vlastitoj grupi kartica koju možete vidjeti, pauzirati ili zaustaviti: %[2]s. Nijedna druga stranica i nikada vaše druge kartice.\n\n%[1]s smije:\n",
 		ChromeTailF:         "\nRadi s prijavama koje u tom Chromeu već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki se korak šalje samo s dozvolom KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chromea zaustavlja ga odmah.",
+		ChromeLook:          "Kako bi radila na stranici, umjetna inteligencija može vidjeti njezinu snimku zaslona, sa skrivenim poljima za zaporku, karticu i kod, i nikada na stranici banke, plaćanja ili drugoj osjetljivoj stranici. KIFF tu snimku ne čuva.",
+		ChromeNoLook:        "Umjetna inteligencija ne vidi nijednu snimku zaslona stranice.",
+		ChromeRecord:        "Ako je osoba koja je uparila taj Chrome uključila slike koraka, neposredno prije svakog koraka koji djeluje snimi jednu snimku zaslona, sa skrivenim poljima za zaporku, karticu i kod, i nikada na stranici banke, plaćanja ili drugoj osjetljivoj stranici. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa, za tu osobu i administratore računa. Nikada ne snima ničije vlastito pregledavanje.",
 		HostedShots:         "Za svaki korak koji djeluje, snimi jednu sliku stranice onakvu kakvom ju je korak ostavio, s pokrivenim poljima za zaporku i okvirima drugih stranica, i nijednu stranice koja prima plaćanje ili prikazuje polje za kod ili tajnu poput broja kartice ili ključa, ni financijske ili piratske stranice, stranice za odrasle ili upravitelja lozinki. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa; nikada ne ide umjetnoj inteligenciji. Administrator ili urednik također može gledati kako taf radi u aplikaciji; taj prikaz ništa ne čuva.",
 	}
 	connections["hr"] = Connections{

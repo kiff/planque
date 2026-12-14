@@ -186,6 +186,9 @@ func init() {
 		Disconnected:        "Đã ngắt kết nối",
 		ChromeSitesF:        "%[1]s có thể dùng các trang này, trong Chrome của chính bạn “%[3]s”, trong một nhóm tab riêng mà bạn có thể xem, tạm dừng hoặc dừng: %[2]s. Không có trang nào khác, và không bao giờ là các tab khác của bạn.\n\n%[1]s có thể:\n",
 		ChromeTailF:         "\nNó làm việc với các đăng nhập đã có sẵn trong Chrome đó, và không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. %s Mỗi bước chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Ngắt kết nối, hoặc hủy ghép đôi Chrome đó, sẽ dừng nó ngay.",
+		ChromeLook:          "Để làm việc trên một trang, AI có thể xem ảnh chụp màn hình của trang đó, với các ô mật khẩu, thẻ và mã được ẩn, và không bao giờ trên trang ngân hàng, thanh toán hay trang nhạy cảm khác. KIFF không lưu ảnh chụp đó.",
+		ChromeNoLook:        "AI không xem ảnh chụp màn hình nào của trang.",
+		ChromeRecord:        "Nếu người đã ghép nối Chrome đó bật hình ảnh các bước, ngay trước mỗi bước hành động nó chụp một ảnh màn hình, với các ô mật khẩu, thẻ và mã được ẩn, và không bao giờ trên trang ngân hàng, thanh toán hay trang nhạy cảm khác. KIFF lưu ảnh đó 30 ngày dưới bước đó trong Hoạt động của taf, cho người đó và các quản trị viên của tài khoản. Nó không bao giờ chụp việc duyệt web riêng của bất kỳ ai.",
 		HostedShots:         "Với mỗi bước hành động, nó chụp một hình của trang đúng như bước đó để lại, với các ô mật khẩu và khung của trang web khác được che, và không chụp trang nào nhận thanh toán hoặc hiển thị ô mã hay một bí mật như số thẻ hoặc khóa, cũng không chụp trang tài chính, người lớn hoặc vi phạm bản quyền, hay trình quản lý mật khẩu. KIFF lưu hình đó 30 ngày dưới bước đó trong Hoạt động của taf; hình không bao giờ được gửi tới AI. Quản trị viên hoặc người chỉnh sửa cũng có thể xem taf làm việc trong ứng dụng; chế độ xem đó không lưu gì.",
 	}
 	connections["vi"] = Connections{

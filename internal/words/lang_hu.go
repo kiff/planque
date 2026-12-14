@@ -186,6 +186,9 @@ func init() {
 		Disconnected:        "Szétkapcsolva",
 		ChromeSitesF:        "%[1]s ezeket az oldalakat használhatja, a saját Chrome-odban („%[3]s”), egy saját lapcsoportban, amelyet láthatsz, szüneteltethetsz vagy leállíthatsz: %[2]s. Más oldalt nem, és soha a többi lapodat.\n\n%[1]s megteheti:\n",
 		ChromeTailF:         "\nA Chrome-ban már meglévő bejelentkezésekkel dolgozik, és soha nem lát jelszót, kártyaszámot, kódot vagy sütit. %s Minden lépés csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. A kapcsolat megszakítása vagy a Chrome párosításának megszüntetése azonnal leállítja.",
+		ChromeLook:          "Hogy dolgozni tudjon egy oldalon, az MI láthat róla képernyőképet, elrejtett jelszó-, kártya- és kódmezőkkel, és soha nem bank-, fizetési vagy más érzékeny oldalon. A KIFF ezt a képernyőképet nem őrzi meg.",
+		ChromeNoLook:        "Az MI nem lát képernyőképet az oldalról.",
+		ChromeRecord:        "Ha az a személy, aki azt a Chrome-ot párosította, bekapcsolta a lépésképeket, közvetlenül minden cselekvő lépés előtt egy képernyőképet készít, elrejtett jelszó-, kártya- és kódmezőkkel, és soha nem bank-, fizetési vagy más érzékeny oldalon. A KIFF 30 napig őrzi annál a lépésnél a taf Tevékenységében, annak a személynek és a fiók adminisztrátorainak. Soha senkinek a saját böngészéséről nem készít képet.",
 		HostedShots:         "Minden cselekvő lépésről egy képet készít az oldalról úgy, ahogy a lépés hagyta, letakart jelszómezőkkel és más webhelyek kereteivel, és egyet sem olyan oldalról, amely fizetést fogad, kódmezőt vagy titkot, például kártyaszámot vagy kulcsot mutat, sem pénzügyi, felnőtt- vagy kalózwebhelyről, sem jelszókezelőről. A KIFF 30 napig őrzi annál a lépésnél a taf Tevékenységében; soha nem jut el az MI-hez. Egy adminisztrátor vagy szerkesztő az alkalmazásban is nézheti, ahogy a taf dolgozik; ez a nézet semmit sem őriz meg.",
 	}
 	connections["hu"] = Connections{
