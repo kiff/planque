@@ -1476,6 +1476,9 @@ type grantView struct {
 	// GrantedScopes are the scope names the vendor granted the sign-in,
 	// when its token answer named them (names only, never the token).
 	GrantedScopes []string `json:"granted_scopes,omitempty"`
+	// SetupReadsAsk is Setup's reads asked again, while it waits for the
+	// owner: KIFF's names of the reads, and the digest their approve names.
+	SetupReadsAsk *setupReadsAskView `json:"setup_reads_ask,omitempty"`
 	// BrowserRefused are the sites that refused the hosted browser: tafs
 	// cloud offers no move to the owner's Chrome for them.
 	BrowserRefused []RefusedSite `json:"browser_refused,omitempty"`
@@ -1557,6 +1560,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		Custody: CustodyPlanque, OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
 	if g.registering() {
 		v.Status = StatusConnecting
+	}
+	if a := s.pendingSetupReadsAsk(g); a != nil {
+		v.SetupReadsAsk = &setupReadsAskView{Tools: a.Tools, Digest: a.Digest}
 	}
 	// Disconnected, with tools KIFF kept: the owner's list shows it as ending.
 	if g.Status == StatusDisconnected && len(g.KIFFKept) > 0 {
@@ -2513,6 +2519,12 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		// (chrome_full.go): ChromeSitesSig is then the phone's v2 signature.
 		// Only here and in a site change's approval, never in an ask.
 		ChromeScope string `json:"chrome_scope,omitempty"`
+		// Kinds and KindsSaid are the person's "it only reads", by KIFF's
+		// tool name, with the digest of the lines read for them by Card:
+		// only on the approve of Setup's reads asked again, for KIFF to
+		// judge (setup_reads_ask.go).
+		Kinds     map[string]string `json:"kinds,omitempty"`
+		KindsSaid map[string]string `json:"kinds_said,omitempty"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2530,6 +2542,18 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
 	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
 		writeQontoUnavailable(w)
+		return
+	}
+	if a := g.SetupReadsAsk; a != nil && req.Digest != "" && req.Digest == a.Digest {
+		if req.Profile != nil || req.ChromeSitesSig != "" || req.ChromeScope != "" || fresh {
+			writeErr(w, http.StatusBadRequest, "the approve of Setup's reads asked again is {digest, kinds?, kinds_said?}")
+			return
+		}
+		s.approveSetupReadsAsk(w, r, sr, g, req.Kinds, req.KindsSaid)
+		return
+	}
+	if req.Kinds != nil || req.KindsSaid != nil {
+		writeErr(w, http.StatusBadRequest, "kinds go only on the approve of Setup's reads asked again on a connected grant: a first request's reads aren't at KIFF yet, so there's nothing to say they only read")
 		return
 	}
 	lang, text, ok := g.signed(req.Digest)
