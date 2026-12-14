@@ -101,13 +101,14 @@ func chromeShotBinding(tenant, step string) map[string]string {
 
 // chromeShotWanted is whether step, an act planque is about to send, may
 // have an image: screenshots are on, its grant was approved with
-// ChromeRecord (signedRecord), the Chrome's step pictures are on now
-// (StepPictures: its pairing person's choice, and no admin's off), and the
-// account's AI consent still covers pictures, so a choice turned off or a
-// yes withdrawn after approval stops the next picture. It's asked before
-// the step's expiry is set, so a slow read never shortens the step.
+// ChromeRecord (signedRecord), and the Chrome's step pictures are on now
+// (StepPictures: its pairing person's choice, and no admin's off), so a
+// choice turned off after approval stops the next picture. The account's
+// AI consent isn't asked: it's the look's (signedLook), and the record
+// follows the person's own opt-in only. It's asked before the step's
+// expiry is set, so a slow read never shortens the step.
 func (s *Server) chromeShotWanted(ctx context.Context, tenant string, step chromeStep) bool {
-	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.StepPictures.On(ctx, tenant, step.ChromeID) && s.Pictures.Yes(ctx, tenant)
+	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.StepPictures.On(ctx, tenant, step.ChromeID)
 }
 
 // allowChromeShot records that step, an act planque is sending, may have an
