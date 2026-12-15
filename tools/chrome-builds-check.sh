@@ -5,12 +5,18 @@
 # names no such commit, packs differently twice or prints another line is refused, so only a build that was
 # reviewed and merged in tafs can pair.
 #
+# "full" is the one mark the packing doesn't settle alone: the full scope's fence is whole only from the commit on
+# tafs's main that set it (FENCE, kiff/tafs 13a2aeb), so a build packed from a commit without it is never "full",
+# whatever its packing prints (0.2.42 and 0.2.43 print it). Its line must leave "full" off, and one that keeps it is
+# refused, as one that leaves it off a build with the fence is.
+#
 # BASE is the ref the change is read against (origin/main for a pull request). TAFS is a clone of kiff/tafs with
 # its main's history; when it's unset and a line was added, the public repository is cloned for it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base=${BASE:?BASE: the ref the change is read against}
 list=deploy/chrome-builds.txt
+fence=${FENCE:-13a2aeb205734bbdf89e5e42868b0572ceae9ede}
 
 added=$(git diff "$base" HEAD -- "$list" | sed -n 's/^+\([^+].*\)$/\1/p' | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' || true)
 if [[ -z "$added" ]]; then
@@ -24,6 +30,10 @@ tafs=${TAFS:-}
 if [[ -z "$tafs" ]]; then
 	tafs="$work/tafs"
 	git clone --quiet --filter=blob:none --single-branch --branch main https://github.com/kiff/tafs "$tafs"
+fi
+if ! git -C "$tafs" merge-base --is-ancestor "$fence" main 2>/dev/null; then
+	echo "::error::$list: the fence commit $fence isn't on tafs's main, so no build can be read as full"
+	exit 1
 fi
 
 # The commit on tafs's main that set <version> in chrome/manifest.json: the first, oldest first, whose manifest says it.
@@ -62,9 +72,16 @@ while read -r line; do
 	fi
 	got=$(sed -n 's/^builds line[[:space:]]*\(.*\) (planque.*$/\1/p' "$work/one-$version.log")
 	read -ra g <<<"$got"
-	if [[ "${g[*]}" != "$want" ]]; then
-		echo "::error::$list: \"$want\" isn't the build tafs $commit packs, which is \"${g[*]}\""; fail=1; continue
+	unfenced=""
+	if ! git -C "$tafs" merge-base --is-ancestor "$fence" "$commit"; then
+		keep=()
+		for m in "${g[@]}"; do [[ "$m" == full ]] || keep+=("$m"); done
+		g=("${keep[@]}")
+		unfenced=", never full: it packs from before the fence, ${fence:0:7}"
 	fi
-	echo "ok   $want (tafs $commit, packed twice, the same bytes: $(sha256sum "$work/one-$version"/*.zip | cut -c1-16)…)"
+	if [[ "${g[*]}" != "$want" ]]; then
+		echo "::error::$list: \"$want\" isn't the build tafs $commit packs, which is \"${g[*]}\"$unfenced"; fail=1; continue
+	fi
+	echo "ok   $want (tafs $commit, packed twice, the same bytes: $(sha256sum "$work/one-$version"/*.zip | cut -c1-16)…$unfenced)"
 done <<<"$added"
 exit "$fail"
