@@ -146,6 +146,12 @@ func (s *Server) eraseFinished(w http.ResponseWriter, r *http.Request, sr signed
 	var drop []Grant
 	skipped := 0
 	for _, it := range items {
+		// Checked up to the cap and one more, which says more: true. Each
+		// check is reads of its own, so checking every finished grant first
+		// kept a large account's call past its client's time.
+		if len(drop) > finishedPerCall {
+			break
+		}
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil || g.ID == "" || skGrant(g.ID) != it.SK || g.live() {
 			continue
