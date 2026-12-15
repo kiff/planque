@@ -2588,6 +2588,14 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		writeErr(w, http.StatusConflict, "the signed digest is not this grant's: nothing was granted")
 		return
 	}
+	// Tools added to a connected grant widen what it reaches. Once the view
+	// carries digest_v 2 (DigestV2), every app signs the words it showed, so a
+	// signature over the request alone (v1, no words) proves nobody read them:
+	// it adds nothing.
+	if text == "" && s.DigestV2 && g.Connected != nil && g.Status == StatusPending {
+		writeErr(w, http.StatusConflict, "tools added to a connection are signed over the words shown with them (digest_v 2), not over the request alone: nothing was added")
+		return
+	}
 	sr.approval.Lang, sr.approval.Text = lang, text
 	keepLang(r, g)
 	if err := profileApproval(g.Request.Profile, req.Profile); err != nil {
