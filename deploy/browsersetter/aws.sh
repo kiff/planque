@@ -22,7 +22,7 @@
 #   - the read-back (cmd/browsersetter check-roles): the setter's, planque's and the worker's role policies, refused
 #     on any ECS action beyond these. It runs in plan and after up.
 #
-# It doesn't set PLANQUE_BROWSER_SETTER: that's planque's configuration (deploy/aws.sh up), on the PM's go, after
+# It doesn't set PLANQUE_BROWSER_SETTER: that's planque's configuration (deploy/aws.sh up), once it's approved, after
 # this is up and read back. Until then planque asks nothing and the worker keeps its deployed count.
 #
 # Environment: AWS_REGION (default eu-west-1), PLANQUE_NAME (default planque), PLANQUE_TABLE (default the name),
