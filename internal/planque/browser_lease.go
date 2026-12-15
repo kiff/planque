@@ -103,6 +103,12 @@ type browserLease struct {
 	// with a pool setter (browser_pool.go).
 	Run      string `json:",omitempty"`
 	RunUntil int64  `json:",omitempty"`
+	// LineGrant is the grant the session's place in the line was kept for,
+	// with the sites it leased and its lease's end: a start no task took puts
+	// it back in the line (browser_line.go).
+	LineGrant string   `json:",omitempty"`
+	LineSites []string `json:",omitempty"`
+	LineUntil int64    `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
@@ -112,6 +118,16 @@ func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 // at KIFF before anything starts: a hold KIFF refuses or doesn't answer
 // frees the slot at once and answers a *creditsRefusal.
 func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
+	if s.BrowserHolds {
+		if grant := lineGrantOf(ctx); grant != "" {
+			// A taf's call takes its turn in the line (browser_line.go).
+			l, left, err := s.takeInLine(ctx, tenant, grant, sites, until)
+			if l != nil {
+				l.Tenant = tenant
+			}
+			return l, left, err
+		}
+	}
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if err != nil || !s.BrowserHolds {
 		if err == nil {

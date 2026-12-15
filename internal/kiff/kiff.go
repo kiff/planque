@@ -559,6 +559,25 @@ func (c *Client) HoldBrowser(ctx context.Context, connectorKey, session string, 
 	return h, err
 }
 
+// CheckBrowserHolds asks KIFF whether the account's credits cover bounds
+// (this session's, then each of its sessions already waiting), net of what
+// its open holds keep, before a session joins the line. Nothing is held. A
+// 402 browser_credits is a *CreditsRefused with KIFF's why.
+func (c *Client) CheckBrowserHolds(ctx context.Context, connectorKey string, bounds []int64) error {
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds/check", connectorKey, map[string]any{"bounds": bounds}, &out)
+	var a *Answered
+	if errors.As(err, &a) && a.Status == http.StatusPaymentRequired && a.Code == "browser_credits" {
+		return &CreditsRefused{Why: a.Why}
+	}
+	if err == nil && !out.OK {
+		return errors.New("KIFF's browser check came back without ok")
+	}
+	return err
+}
+
 // SettleBrowserHold settles a hold at the seconds its session ran, from
 // lease to close, with the hold's own key. KIFF settles a hold once: a
 // second settle answers the first one's count.

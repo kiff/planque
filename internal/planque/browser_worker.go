@@ -130,6 +130,13 @@ const workerBusyWait = browserworker.MaxCrawlDelay
 // a taf waits out, and never as the browser being down. Anything else is
 // browserDown's.
 func (s *Server) startRefused(ctx context.Context, g *Grant, tool string, err error) map[string]any {
+	if w := (*lineWait)(nil); errors.As(err, &w) {
+		s.log().InfoContext(ctx, "browser waiting in line", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("place", w.Place))
+		return lineRefusal(w)
+	}
+	if cr := (*creditsRefusal)(nil); errors.As(err, &cr) {
+		return creditsRefusalResult(cr)
+	}
 	var settling *browser.SettlingError
 	if errors.As(err, &settling) {
 		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", settling.RetryAfter))

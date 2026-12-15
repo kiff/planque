@@ -110,12 +110,15 @@ func (s *Server) poolDone(ctx context.Context, l *browserLease) {
 	s.askPool(ctx)
 }
 
-// askPool asks the setter for running + spare tasks (no session waits in
-// planque's store yet: section 3's line comes next). A rise is asked at
+// askPool asks the setter for running + waiting + spare tasks, waiting being
+// the line's checked places (browser_line.go). A rise is asked at
 // once; a fall at most every poolLowerEvery, and never while a running
 // session's task isn't protected, a session still starting included, since
 // lowering the count could then stop it.
 func (s *Server) askPool(ctx context.Context) {
+	if s.BrowserSetter == nil {
+		return
+	}
 	now := s.now()
 	items, err := s.KV.Query(ctx, browserpool.PK, browserpool.SK(""))
 	if err != nil {
@@ -135,7 +138,7 @@ func (s *Server) askPool(ctx context.Context) {
 			unprotected++
 		}
 	}
-	want := browserpool.Desired(running, 0)
+	want := browserpool.Desired(running, s.lineWaiting(ctx, now))
 	last, found, err := s.KV.Get(ctx, browserpool.PK, poolSetSK)
 	if err != nil {
 		return

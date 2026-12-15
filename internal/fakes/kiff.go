@@ -85,6 +85,8 @@ type KIFF struct {
 	BrowserCredits   map[string]int64
 	BrowserHolds     []*BrowserHold
 	BrowserHoldsDown bool
+	// BrowserChecks are the bounds each check asked for, in order.
+	BrowserChecks [][]int64
 
 	// RefuseConnect: tool name → the words KIFF refuses its connection with
 	// (a 400), for a refusal planque's own checks don't foresee.
@@ -433,6 +435,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/me/setup-reads", k.setupReads)
 	mux.HandleFunc("POST /v1/me/connections/signed-out", k.signedOut)
 	mux.HandleFunc("POST /v1/commerce/picture-hosts", k.pictureHosts)
+	mux.HandleFunc("POST /v1/browser/holds/check", k.checkBrowserHolds)
 	mux.HandleFunc("POST /v1/browser/holds", k.holdBrowser)
 	mux.HandleFunc("POST /v1/browser/holds/{id}/settle", k.settleBrowserHold)
 	mux.HandleFunc("GET /v1/agents/{id}/halt", k.haltHTTP)
@@ -1211,6 +1214,63 @@ type BrowserHold struct {
 	// Asked is the seconds the first settle asked for, before KIFF\'s own
 	// cap at the bound.
 	Asked int64
+}
+
+// checkBrowserHolds answers as KIFF's POST /v1/browser/holds/check: only a
+// connector key, for its own account; {bounds}, 1 to 1000 of them, each 1 to
+// 600 s; 200 {ok: true} when the credits left after open holds cover them
+// all, else 402 browser_credits with why; nothing is held. BrowserChecks
+// counts them.
+func (k *KIFF) checkBrowserHolds(w http.ResponseWriter, r *http.Request) {
+	me, ok := k.who(r)
+	if !ok || !me.APIKey || me.AgentID != "" || !slices.Contains(me.Roles, "connector") {
+		writeJSON(w, 403, map[string]string{"error": "connector_key_required"})
+		return
+	}
+	var req struct {
+		Bounds []int64 `json:"bounds"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || len(req.Bounds) == 0 || len(req.Bounds) > 1000 {
+		writeJSON(w, 400, map[string]string{"error": "invalid_bounds"})
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.BrowserChecks = append(k.BrowserChecks, append([]int64(nil), req.Bounds...))
+	if k.BrowserHoldsDown {
+		writeJSON(w, 503, map[string]string{"error": "browser_hold_unavailable"})
+		return
+	}
+	credits, plan := k.BrowserCredits[me.TenantID]
+	if !plan {
+		writeJSON(w, 402, map[string]any{"ok": false, "error": "browser_credits", "why": "no_plan"})
+		return
+	}
+	for _, h := range k.BrowserHolds {
+		if h.Tenant != me.TenantID {
+			continue
+		}
+		if h.Settled {
+			credits -= browserCredits(h.Seconds)
+		} else {
+			credits -= h.Held
+		}
+	}
+	var need int64
+	for _, b := range req.Bounds {
+		if b < 1 || b > 600 {
+			writeJSON(w, 400, map[string]string{"error": "browser_bound"})
+			return
+		}
+		need += browserCredits(b)
+	}
+	if credits < need {
+		writeJSON(w, 402, map[string]any{"ok": false, "error": "browser_credits", "why": "credits_used_up"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 // browserCredits is KIFF's 1 credit per browser minute, a session's
