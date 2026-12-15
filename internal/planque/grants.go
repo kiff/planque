@@ -1986,7 +1986,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// The refund's request on a sign-in that holds only Setup's field read
 	// (stripeRefundsFresh): planque's reviewed profile is its first.
 	refundOnSetupRead := false
-	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
+	if stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
 		details, fresh := stripeRefundsFresh(g)
 		if !fresh {
 			writeCoded(w, http.StatusConflict, CodeStripeRefundsOwnConnection, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")

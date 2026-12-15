@@ -633,18 +633,15 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ChromePoster: chromePoster,
 		HandNotes:    handNotes,
 		// The wake's VAPID contact: planque's own public address. Its key is planque's own (chrome_vapid.go).
-		VAPIDSubject:  base,
-		DoorSink:      doorSink,
-		EventSink:     eventSink,
-		KIFFEventSink: kiffEventSink,
-		// The reviewed Stripe refunds profile, off unless turned on.
-		StripeRefunds:        os.Getenv("PLANQUE_STRIPE_REFUNDS") == "on",
-		StripeRefundsTenants: refundTenants(os.Getenv("PLANQUE_STRIPE_REFUNDS")),
-		Connectors:           connectors,
-		GatedConnectors:      gated,
-		BaseURL:              base,
-		AppReturn:            appReturn,
-		SignInReader:         signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
+		VAPIDSubject:    base,
+		DoorSink:        doorSink,
+		EventSink:       eventSink,
+		KIFFEventSink:   kiffEventSink,
+		Connectors:      connectors,
+		GatedConnectors: gated,
+		BaseURL:         base,
+		AppReturn:       appReturn,
+		SignInReader:    signInReader(os.Getenv("PLANQUE_SIGNIN_READER_SHA256")),
 		// tafs cloud's key for the kept product reads: only from the
 		// bundle's part tafs_products, read again each minute, so a new key
 		// is taken without a restart. No bundle, no part: the route answers 503.
@@ -751,8 +748,9 @@ func tenantsOrAll(v string) map[string]bool {
 	return refundTenants(v)
 }
 
-// refundTenants reads PLANQUE_STRIPE_REFUNDS=tenants:<id>[,<id>]: the
-// accounts offered the Stripe refunds profile. Anything else lists none.
+// refundTenants reads a setting's tenants:<id>[,<id>] (PLANQUE_BROWSER_DOWNLOADS
+// and the settings tenantsOrAll reads): the accounts it lists. Anything else
+// lists none. (Named for the Stripe refunds setting it first read, now gone.)
 func refundTenants(v string) map[string]bool {
 	list, ok := strings.CutPrefix(strings.TrimSpace(v), "tenants:")
 	if !ok {
