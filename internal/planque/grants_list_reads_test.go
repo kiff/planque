@@ -81,3 +81,45 @@ func TestDeletingFinishedGrantsChecksOnlyUpToTheCap(t *testing.T) {
 		t.Fatalf("the first call read %d items one by one at 10 finished grants and %d at 40: it checked past its cap", few, many)
 	}
 }
+
+// Grants that still hold a secret never count toward the cap: an account
+// whose first finished grants in key order still hold a token has its call
+// read past them, delete up to the cap, and say more: true while there's
+// more, so the next call isn't stopped at the same place.
+// Plant: the break counting skipped grants too (len(drop)+skipped > finishedPerCall).
+func TestDeletingFinishedGrantsDoesntCountHeldOnesTowardTheCap(t *testing.T) {
+	old := finishedPerCall
+	finishedPerCall = 4
+	t.Cleanup(func() { finishedPerCall = old })
+	e := newEnv(t)
+	e.connect()
+	ctx := context.Background()
+	for i := range 5 {
+		id := fmt.Sprintf("grt_aheld_%d", i) // before grt_done_ in key order
+		g := &Grant{ID: id, Tenant: tenant, Status: StatusDisconnected, SignedIn: true,
+			Request: Request{Tenant: tenant, CatalogEntry: "gmail-key@1"}}
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skToken(id), Ver: 1, Doc: []byte("{}")}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 6 {
+		g := &Grant{ID: fmt.Sprintf("grt_done_%d", i), Tenant: tenant, Status: StatusDisconnected, SignedIn: true,
+			Request: Request{Tenant: tenant, CatalogEntry: "gmail-key@1"}}
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acct := "/v1/accounts/" + tenant + "/finished-grants"
+	for i, want := range []struct {
+		grants, skipped float64
+		more            bool
+	}{{4, 5, true}, {2, 5, false}} {
+		st, out := e.do("DELETE", fmt.Sprintf("%s?call=%d", acct, i+1), nil, e.phone, "")
+		if st != 200 || out["grants"] != want.grants || out["skipped"] != want.skipped || out["more"] != want.more {
+			t.Fatalf("call %d: %d %v, want %v grants, %v skipped, more=%v", i+1, st, out, want.grants, want.skipped, want.more)
+		}
+	}
+}

@@ -134,8 +134,11 @@ var finishedPerCall = 200
 // live row and due-index row. It never touches a live grant, the enrolment, or
 // a finished grant that still holds a token or a provider access not confirmed
 // disabled: that one is skipped and counted, so a record never goes while a
-// secret of it remains. A grant's own record goes last, so a call cut short is
-// finished by the next one. One account event says who signed and the counts.
+// secret of it remains. A call reads only up to its cap and one more, so its
+// skipped count is of the grants it read; the last call's (more: false) read
+// them all and is the account's. A grant's own record goes last, so a call cut
+// short is finished by the next one. One account event says who signed and
+// the counts.
 func (s *Server) eraseFinished(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	ctx := r.Context()
 	items, err := s.KV.Query(ctx, tenantPK(sr.tenant), "GRANT#")
