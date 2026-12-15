@@ -590,13 +590,84 @@ func TestAFullGrantRunsOnlyOnABuildMarkedFull(t *testing.T) {
 	refused("a build the list doesn't have")
 }
 
-// The shipped builds list marks `full` only on a build that checks the full
-// scope's own signed label: 0.2.42 is the first, and 0.2.41 and older check
-// only the site list. A full mark on an older line would send that build
-// steps it refuses. The 0.2.42 line is the package's build name for kiff/tafs
-// c7d0d95 (chrome/store/package.py).
-// Plant: 0.2.41's line marked full; 0.2.42's mark dropped.
-func TestTheShippedBuildsListMarksFullOnlyFrom0242(t *testing.T) {
+// The shipped builds list marks `full` only on a build released with the full
+// scope's fence whole: kiff/tafs 13a2aeb (a page that sends a while after a
+// click is stopped), first in 0.2.44. 0.2.42 and 0.2.43 check the full scope's
+// signed label but pack from before the fence, so they're listed without the
+// mark, and 0.2.41 and older check only the site list. A full mark on an
+// older line would send that build steps it can't fence.
+// Plant: 0.2.43's line marked full; 0.2.44's mark dropped.
+func TestTheShippedBuildsListMarksFullOnlyFromTheFence(t *testing.T) {
+	shipped := shippedChromeBuilds(t)
+	const first = "0.2.44"
+	for hash, b := range shipped {
+		if b.Full && !versionAtLeast(b.Version, first) {
+			t.Fatalf("%s (%s) is marked full, before %s", hash, b.Version, first)
+		}
+	}
+	for hash, version := range map[string]string{
+		"fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b": "0.2.42",
+		"4ab058444c85021563d81a0bb427b75007082462b45377f45cb9a2d3c40f1eaf": "0.2.43",
+	} {
+		if b, ok := shipped[hash]; !ok || b.Version != version || b.Full || !b.Screenshots || !b.Look {
+			t.Fatalf("%s's line, listed without full: %+v %v", version, b, ok)
+		}
+	}
+	b, ok := shipped["6ffa544dcb2f964fa55f2d6704fe26586dfcc591a56c92ae2b7f91142e9873ac"]
+	if !ok || b.Version != first || !b.Full || !b.Screenshots || !b.Look {
+		t.Fatalf("0.2.44's line: %+v %v", b, ok)
+	}
+}
+
+// A Chrome running 0.2.43 as the shipped list has it gets no full-scope step,
+// whatever planque's setting: the call answers chrome_build_no_full and nothing
+// reaches the Chrome. The same Chrome on 0.2.44 runs it. (A grant with a site
+// list runs on any listed build: TestAFullGrantRunsOnlyOnABuildMarkedFull.)
+// Plant: 0.2.43's line marked full.
+func TestAFullGrantOnTheShippedPreFenceBuildIsRefused(t *testing.T) {
+	shipped := shippedChromeBuilds(t)
+	pre := shipped["4ab058444c85021563d81a0bb427b75007082462b45377f45cb9a2d3c40f1eaf"]
+	fenced := shipped["6ffa544dcb2f964fa55f2d6704fe26586dfcc591a56c92ae2b7f91142e9873ac"]
+	if pre.Version != "0.2.43" || fenced.Version != "0.2.44" {
+		t.Fatalf("the shipped lines: %+v %+v", pre, fenced)
+	}
+	c := newChromeRig(t)
+	full := c.fullGrant(t, []string{"shop.example"}, nil)
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		u, _ := step["url"].(string)
+		return true, shopPage("rd_"+step["id"].(string), map[string]any{"url": u}), ""
+	}
+	c.online(t)
+	runs := func(b ChromeBuild) {
+		t.Helper()
+		c.s.ChromeBuilds[releasedManifest] = b
+		ctx := context.Background()
+		var ch Chrome
+		it, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch.Running = &ChromeRunning{Version: b.Version, ManifestHash: releasedManifest}
+		if err := putDoc(ctx, c.s.KV, store.Item{PK: it.PK, SK: it.SK}, ch, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs(pre)
+	before := len(c.sent())
+	if _, sc := c.call(full, browseOpen, map[string]any{"url": "https://news1.example/"}); code(sc) != CodeChromeBuildNoFull {
+		t.Fatalf("a full grant on 0.2.43: %q, want %s", code(sc), CodeChromeBuildNoFull)
+	}
+	if len(c.sent()) != before {
+		t.Fatal("a full-scope step reached a 0.2.43 Chrome")
+	}
+	runs(fenced)
+	if _, sc := c.call(full, browseOpen, map[string]any{"url": "https://news2.example/"}); code(sc) != "" {
+		t.Fatalf("a full grant on 0.2.44: %q", code(sc))
+	}
+}
+
+func shippedChromeBuilds(t *testing.T) map[string]ChromeBuild {
+	t.Helper()
 	f, err := os.Open("../../deploy/chrome-builds.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -606,14 +677,5 @@ func TestTheShippedBuildsListMarksFullOnlyFrom0242(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const first = "0.2.42"
-	for hash, b := range shipped {
-		if b.Full && !versionAtLeast(b.Version, first) {
-			t.Fatalf("%s (%s) is marked full, before %s", hash, b.Version, first)
-		}
-	}
-	b, ok := shipped["fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b"]
-	if !ok || b.Version != first || !b.Full || !b.Screenshots || !b.Look {
-		t.Fatalf("0.2.42's line: %+v %v", b, ok)
-	}
+	return shipped
 }
