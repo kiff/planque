@@ -375,7 +375,9 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 		}
 	}
 	result.Partial = result.Next != ""
-	if first {
+	// An empty first page is never kept, here or for every instance: the
+	// next open reads the catalog again rather than show no apps for an hour.
+	if first && len(result.Items) > 0 {
 		at := c.now()
 		c.mu.Lock()
 		c.firstPage, c.firstKey, c.firstAt = result, key, at
@@ -470,7 +472,7 @@ func (c *Client) keptFirstPage(ctx context.Context, key string, now time.Time) (
 		return miss()
 	}
 	var kept keptPage
-	if err := json.NewDecoder(io.LimitReader(zr, maxResponse)).Decode(&kept); err != nil || kept.Key != key || kept.Items == nil {
+	if err := json.NewDecoder(io.LimitReader(zr, maxResponse)).Decode(&kept); err != nil || kept.Key != key || len(kept.Items) == 0 {
 		return miss()
 	}
 	at := time.Unix(kept.At, 0)

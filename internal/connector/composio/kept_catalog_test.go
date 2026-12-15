@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"sync/atomic"
@@ -193,4 +194,125 @@ func gzipped(t *testing.T, s string) []byte {
 
 func deskKey() string {
 	return signInsKey(map[string]authConfig{"desk": {ID: "ac_desk", Scheme: "API_KEY"}})
+}
+
+// The kept page's hour is an hour, whatever firstKept says: a page kept at T
+// is answered at T+59 min and read again at T+61 min, from this instance's
+// memory and from the table. One stamped more than a minute ahead of now is
+// a miss.
+func TestTheKeptPageLastsAnHour(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		start := time.Unix(1800000000, 0)
+		now := start
+		kv := &store.Memory{Now: func() time.Time { return now }}
+		p := newKeptProvider()
+		firstPage(t, p.client(kv, &now))
+		at := func(d time.Duration) *Client {
+			now = start.Add(d)
+			if shared {
+				return p.client(kv, &now) // another instance: only the table
+			}
+			return nil
+		}
+		c := p.client(kv, &now)
+		if !shared {
+			firstPage(t, c) // this instance's memory holds it
+		}
+		for _, step := range []struct {
+			d     time.Duration
+			reads int32
+		}{{59 * time.Minute, 1}, {61 * time.Minute, 2}} {
+			other := at(step.d)
+			if other == nil {
+				other = c
+			}
+			firstPage(t, other)
+			if got := p.catalog.Load(); got != step.reads {
+				t.Fatalf("shared=%v at T+%v: %d catalog reads, want %d", shared, step.d, got, step.reads)
+			}
+		}
+	}
+	key := deskKey()
+	now := time.Unix(1800000000, 0)
+	kv := &failingKV{}
+	for _, d := range []time.Duration{2 * time.Minute, time.Hour} {
+		kv.doc = gzipped(t, fmt.Sprintf(`{"key":%q,"at":%d,"items":[{"slug":"desk","name":"Support desk"}]}`, key, now.Add(d).Unix()))
+		if _, _, ok := (&Client{Pages: kv}).keptFirstPage(context.Background(), key, now); ok {
+			t.Fatalf("a page stamped %v ahead was answered", d)
+		}
+	}
+	kv.doc = gzipped(t, fmt.Sprintf(`{"key":%q,"at":%d,"items":[{"slug":"desk","name":"Support desk"}]}`, key, now.Add(30*time.Second).Unix()))
+	if _, _, ok := (&Client{Pages: kv}).keptFirstPage(context.Background(), key, now); !ok {
+		t.Fatal("a page stamped within the minute's clock skew was refused")
+	}
+}
+
+// The key holds each sign-in's scheme and whether it's the provider's own,
+// not only its id: either changing under the same id reads the catalog again.
+func TestASchemeOrManagedChangeUnderTheSameIdReadsTheCatalogAgain(t *testing.T) {
+	for _, change := range []string{`"auth_scheme":"OAUTH2"`, `"is_composio_managed":true`} {
+		now := time.Unix(1800000000, 0)
+		kv := &store.Memory{Now: func() time.Time { return now }}
+		var extra atomic.Value
+		extra.Store(`"auth_scheme":"API_KEY"`)
+		reads := 0
+		client := func() *Client {
+			c := testClient(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/api/v3.1/auth_configs" {
+					return response(200, `{"items":[{"id":"ac_desk",`+extra.Load().(string)+`,"status":"ENABLED","toolkit":{"slug":"desk"}}]}`), nil
+				}
+				reads++
+				return response(200, `{"items":[{"slug":"desk","name":"Support desk"}]}`), nil
+			})
+			c.Pages, c.Now = kv, func() time.Time { return now }
+			return c
+		}
+		if _, err := client().Catalog(context.Background(), "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if change == `"is_composio_managed":true` {
+			extra.Store(`"auth_scheme":"API_KEY",` + change)
+		} else {
+			extra.Store(change)
+		}
+		now = now.Add(configuredFor + time.Minute)
+		page, err := client().Catalog(context.Background(), "", "")
+		if err != nil || reads != 2 || len(page.Items) != 1 {
+			t.Fatalf("%s under the same id: %+v %v, %d catalog reads", change, page, err, reads)
+		}
+	}
+}
+
+// An empty first page, from the provider or with every app skipped, isn't
+// kept: the next open reads the catalog again, on this instance and another,
+// and an empty page in the table is a miss.
+func TestAnEmptyFirstPageIsNeverKept(t *testing.T) {
+	for _, body := range []string{`{"items":[]}`, `{"items":[{"slug":"Not a slug!","name":"x"}]}`} {
+		now := time.Unix(1800000000, 0)
+		kv := &store.Memory{Now: func() time.Time { return now }}
+		reads := 0
+		c := testClient(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/api/v3.1/auth_configs" {
+				return response(200, `{"items":[]}`), nil
+			}
+			reads++
+			return response(200, body), nil
+		})
+		c.Pages, c.Now = kv, func() time.Time { return now }
+		for range 2 {
+			if page, err := c.Catalog(context.Background(), "", ""); err != nil || len(page.Items) != 0 {
+				t.Fatalf("%s: %+v %v", body, page, err)
+			}
+		}
+		if reads != 2 {
+			t.Fatalf("%s: an empty page was kept: %d catalog reads", body, reads)
+		}
+		if items, _ := kv.Query(context.Background(), pkCatalog, ""); len(items) != 0 {
+			t.Fatalf("%s: an empty page went to the table", body)
+		}
+	}
+	kv := &failingKV{doc: gzipped(t, `{"key":"`+deskKey()+`","at":1800000000,"items":[]}`)}
+	if _, _, ok := (&Client{Pages: kv}).keptFirstPage(context.Background(), deskKey(), time.Unix(1800000000, 0)); ok {
+		t.Fatal("an empty kept page was answered")
+	}
 }
