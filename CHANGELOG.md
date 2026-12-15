@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Chrome 0.2.45 is listed.** Its build line, `c17d92ae… 0.2.45 screenshots look full`, is the one its packing prints at the tafs commit that set 0.2.45, with the same marks as 0.2.44. It packs from after the late-send fence (13a2aeb), so `full` stays on. A Chrome on 0.2.45 pairs and connects as 0.2.44 does, and the full scope still runs only where planque allows it.
 - **The deploy's check of the browser worker reads a restarting worker again.** A worker ends after its one session and a fresh one starts about 55 s later, so a read in that gap said "unreachable" and failed a good deploy. `tools/worker-contract.sh` now reads again, up to 8 times, 20 s apart, while it's unreachable. A worker older than planque still fails at once.
 - **planque's copy of KIFF's class tables moves to cloud abad729.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 4 tools now ask first (github, jira, salesforce).
 - **OneDrive's get-by-sharing-URL asks first.** Asked with `prefer_redeem`, it gives the caller's account durable access to the shared item, and that argument isn't visible at approval, so planque now holds `ONE_DRIVE_GET_DRIVE_ITEM_BY_SHARING_URL` by name, under either spelling of the toolkit. It's never answered as a read.
