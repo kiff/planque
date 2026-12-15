@@ -511,6 +511,24 @@ the worker refuses as busy (its 503, "every session is in use") is the same
 sign-in view answers 409 `browser_busy` and gives its lease back. It's never
 `browser_unavailable`, which stays for a worker that can't start at all.
 
+**Credits.** With `PLANQUE_BROWSER_HOLDS` on, a session is paid in the
+account's credits, 1 per browser minute (KIFF's `docs/browser-holds.md`).
+Once planque has the account's browser for a taf's call, a sign-in view or a
+hand-over, and before anything starts, it holds the session's whole bound at
+KIFF: the lease's own length, at most 600 seconds, against the session's own
+account, with that account's connector key. A hold KIFF refuses, or doesn't
+answer, gives the account's browser back at once and starts nothing: the call
+is refused `browser_credits`, sent false, with KIFF's `why` (`no_plan`,
+`credits_used_up`, `limit_reached`, or `unavailable` when KIFF didn't answer),
+and the sign-in view answers 402 with the same code and its words. It's never
+said as a wait. When the session ends, each hold settles once, at the whole
+seconds the session ran from its lease; one the worker never started settles
+at nothing, and one whose settle fails is settled by KIFF to its bound. A held
+send handed to the person keeps its session past the call's lease: that
+window is a second hold, from where the call's ends, and with no hold for it
+there's no hand-over. A sign-in's health check holds nothing (planque's own
+cost), nor does the owner's own Chrome. Off (the default), nothing is held.
+
 The hosted worker serves one session in a task's life: when a session ends,
 its task ends and a fresh one starts, which takes about a minute, and then
 waits out the longest spacing between pages on a site (60 seconds) before it

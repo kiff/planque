@@ -99,20 +99,25 @@ type Lines struct {
 
 	// Opening the sign-in view from the phone: the line it opens with, and
 	// why it didn't open. A busy line takes the seconds to wait.
-	ViewOpened      string
-	BusyTafF        string // seconds until the taf's call ends
-	BusyFreshF      string // seconds until a fresh session is ready
-	URLNotListed    string
-	URLBad          string
-	URLPrivate      string
-	URLRefused      string
-	NoSuchGrant     string
-	NotABrowser     string
-	NotConnectedNow string
-	SitesUnsafe     string
-	BrowserOff      string
-	BrowserPaused   string
-	ViewUnsupported string
+	ViewOpened string
+	BusyTafF   string // seconds until the taf's call ends
+	BusyFreshF string // seconds until a fresh session is ready
+	// NoBrowserCredits: KIFF held no credits for the browser session (no
+	// plan, credits used up, the spend limit reached); BrowserCreditsUnread:
+	// KIFF couldn't be asked. Neither is a wait.
+	NoBrowserCredits     string
+	BrowserCreditsUnread string
+	URLNotListed         string
+	URLBad               string
+	URLPrivate           string
+	URLRefused           string
+	NoSuchGrant          string
+	NotABrowser          string
+	NotConnectedNow      string
+	SitesUnsafe          string
+	BrowserOff           string
+	BrowserPaused        string
+	ViewUnsupported      string
 
 	// The owner's own view on a page that takes a payment (owner_pays.go):
 	// why nothing typed was sent, what Done kept (nothing), and why the view
@@ -132,6 +137,15 @@ type Lines struct {
 
 func (l Lines) BusyTaf(secs int) string   { return fmt.Sprintf(l.BusyTafF, secs) }
 func (l Lines) BusyFresh(secs int) string { return fmt.Sprintf(l.BusyFreshF, secs) }
+
+// NoCredits is the browser's credit refusal said for why, KIFF's code:
+// unavailable when KIFF couldn't be asked.
+func (l Lines) NoCredits(why string) string {
+	if why == "unavailable" {
+		return l.BrowserCreditsUnread
+	}
+	return l.NoBrowserCredits
+}
 
 func (l Lines) SendTitle(to string) string     { return fmt.Sprintf(l.SendTitleF, to) }
 func (l Lines) SentTitle(to string) string     { return fmt.Sprintf(l.SentTitleF, to) }

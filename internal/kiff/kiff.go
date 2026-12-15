@@ -412,6 +412,7 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 		var e struct {
 			Error  string `json:"error"`
 			Reason string `json:"reason"`
+			Why    string `json:"why"`
 		}
 		_ = json.Unmarshal(b, &e)
 		msg := strings.TrimSpace(e.Error)
@@ -423,7 +424,7 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 		if why := strings.TrimSpace(e.Reason); why != "" && len(why) <= 64 && !strings.ContainsAny(why, " \n\t") {
 			msg += " (" + why + ")"
 		}
-		return resp.StatusCode, &Answered{Status: resp.StatusCode, Msg: msg}
+		return resp.StatusCode, &Answered{Status: resp.StatusCode, Msg: msg, Code: strings.TrimSpace(e.Error), Why: strings.TrimSpace(e.Why)}
 	}
 	if out != nil {
 		if err := json.Unmarshal(b, out); err != nil {
@@ -490,6 +491,11 @@ func (c *Client) DeletionStateOf(ctx context.Context, tenant, step string) (Dele
 type Answered struct {
 	Status int
 	Msg    string
+	// Code is KIFF's error code as sent, and Why its short reason when it
+	// sends one (a browser hold's credits: no_plan, credits_used_up,
+	// limit_reached).
+	Code string
+	Why  string
 }
 
 func (e *Answered) Error() string { return fmt.Sprintf("KIFF answered %d: %s", e.Status, e.Msg) }
@@ -515,4 +521,48 @@ func (c *Client) Switches(ctx context.Context, key string) (map[string]bool, err
 		return nil, fmt.Errorf("KIFF answered %d about its switches", status)
 	}
 	return out.Switches, nil
+}
+
+// BrowserHold is a hosted browser session's hold on its account's credits
+// (KIFF's POST /v1/browser/holds): its id, the key that alone settles it
+// (answered once), and what KIFF held.
+type BrowserHold struct {
+	ID           string `json:"id"`
+	Key          string `json:"key"`
+	BoundSeconds int64  `json:"bound_seconds"`
+	HeldCredits  int64  `json:"held_credits"`
+}
+
+// CreditsRefused is KIFF refusing a browser hold for the account's credits
+// (402 browser_credits), with its reason: no_plan, credits_used_up or
+// limit_reached.
+type CreditsRefused struct{ Why string }
+
+func (e *CreditsRefused) Error() string {
+	return "the account's credits don't cover this browser session (" + e.Why + ")"
+}
+
+// HoldBrowser holds a hosted browser session's whole bound against the
+// account's credits, with the account's connector key, before the session
+// starts. A refusal for credits is a *CreditsRefused; any other error is
+// KIFF not answering, which the caller takes as no hold.
+func (c *Client) HoldBrowser(ctx context.Context, connectorKey, session string, boundSeconds int64) (BrowserHold, error) {
+	var h BrowserHold
+	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds", connectorKey, map[string]any{"session": session, "bound_seconds": boundSeconds}, &h)
+	var a *Answered
+	if errors.As(err, &a) && a.Status == http.StatusPaymentRequired && a.Code == "browser_credits" {
+		return BrowserHold{}, &CreditsRefused{Why: a.Why}
+	}
+	if err == nil && (h.ID == "" || h.Key == "") {
+		return BrowserHold{}, errors.New("KIFF's browser hold came back without its id or key")
+	}
+	return h, err
+}
+
+// SettleBrowserHold settles a hold at the seconds its session ran, from
+// lease to close, with the hold's own key. KIFF settles a hold once: a
+// second settle answers the first one's count.
+func (c *Client) SettleBrowserHold(ctx context.Context, h BrowserHold, seconds int64) error {
+	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds/"+url.PathEscape(h.ID)+"/settle", h.Key, map[string]any{"seconds": seconds}, nil)
+	return err
 }

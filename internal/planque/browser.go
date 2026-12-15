@@ -1149,10 +1149,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// for the worker counts the lease's wait too (browser_settle.go).
 	ctx = withCallBegan(ctx, time.Now())
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
-	if errors.Is(err, errBrowserBusy) {
-		return OpNotSent, busyRefusal(left)
-	} else if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
+	if err != nil {
+		return OpNotSent, leaseRefusal(err, left)
 	}
 	// A held send handed to the person keeps the session, and the lease,
 	// past the call (send_hand.go): neither is ended here then.
@@ -1771,10 +1769,8 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// for the worker counts the lease's wait too (browser_settle.go).
 	ctx = withCallBegan(ctx, time.Now())
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
-	if errors.Is(err, errBrowserBusy) {
-		return OpNotSent, busyRefusal(left)
-	} else if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
+	if err != nil {
+		return OpNotSent, leaseRefusal(err, left)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})

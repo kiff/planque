@@ -174,6 +174,11 @@ func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until ti
 	if l == nil {
 		return errors.New("no lease")
 	}
+	// The window past what the call's hold pays for is held first: KIFF
+	// refusing it keeps nothing longer (browser_holds.go).
+	if err := s.holdHandWindow(ctx, l, until); err != nil {
+		return err
+	}
 	if err := s.holdLeaseAt(ctx, l.PK, l.SK, &l.Ver, until); err != nil {
 		return err
 	}

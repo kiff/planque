@@ -375,7 +375,12 @@ func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach
 // the warm browser is on.
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
 	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
-	return s.startWhenReady(ctx, w, start)
+	sess, err := s.startWhenReady(ctx, w, start)
+	if err == nil && l != nil {
+		// From here the session runs on its credits (browser_holds.go).
+		l.Started = true
+	}
+	return sess, err
 }
 
 // closeHosted closes a hosted session under l: with the warm browser on,

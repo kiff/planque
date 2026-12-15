@@ -54,6 +54,13 @@
 //	                   owner picks the files an app that reaches only picked
 //	                   files may use. Unset, such an app's sign-in is refused
 //	                   and its token revoked
+//	PLANQUE_BROWSER_HOLDS on makes each hosted browser session hold its
+//	                   credits at KIFF before it starts and settle them at its
+//	                   close (KIFF's /v1/browser/holds, with the account's
+//	                   connector key); a hold refused or unanswered starts
+//	                   nothing. Unset, none is asked. Set only once the KIFF
+//	                   it calls serves the holds: on before, every session is
+//	                   refused
 //	PLANQUE_PICKED_FILES on turns picked files on: a new Google Sheets grant
 //	                   asks for drive.file, with the pick after its sign-in
 //	                   (and needs the two picker settings above); unset, a new
@@ -587,6 +594,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BrowserPay:   strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_PAY")) == "on",
 		KIFFSwitches: strings.TrimSpace(os.Getenv("PLANQUE_KIFF_SWITCHES")) == "on",
 		PickedFiles:  strings.TrimSpace(os.Getenv("PLANQUE_PICKED_FILES")) == "on",
+		BrowserHolds: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_HOLDS")) == "on",
 		Picker: planque.PickerConfig{APIKey: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PICKER_KEY")),
 			AppID: strings.TrimSpace(os.Getenv("PLANQUE_GOOGLE_PROJECT_NUMBER"))},
 		// The only shops it pays at: test merchants until a real one is listed.

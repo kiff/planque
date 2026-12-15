@@ -251,7 +251,12 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	// The view is the account's browser session while it's open, as a taf's
 	// call is: one at a time, so it waits for none and none waits for it.
 	lease, left, err := s.takeBrowserLease(r.Context(), g.Tenant, sites, s.now().Add(signInViewTTL))
-	if errors.Is(err, errBrowserBusy) {
+	if cr := (*creditsRefusal)(nil); errors.As(err, &cr) {
+		// KIFF held no credits for the view: it never starts, and the phone
+		// says why, never as a wait.
+		writeJSON(w, http.StatusPaymentRequired, map[string]any{"error": cr.Error(), "code": browser.CodeBrowserCredits, "why": cr.why, "words": l.NoCredits(cr.why)})
+		return
+	} else if errors.Is(err, errBrowserBusy) {
 		secs := max(int(left.Round(time.Second)/time.Second), 1)
 		busy := words.For("en").BusyTaf(secs)
 		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyTaf(secs), "retry_after": secs})
