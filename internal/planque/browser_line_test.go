@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -282,5 +283,157 @@ func TestAnAccountsChecksTakeTurns(t *testing.T) {
 	}
 	if places, _ := e.s.lineRead(context.Background(), now); len(places) != 0 {
 		t.Fatalf("places: %+v", places)
+	}
+}
+
+// placeSpy runs before each place is written, with the store as it is then.
+type placeSpy struct {
+	store.KV
+	before func(store.Item)
+}
+
+func (p *placeSpy) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if it.PK == pkLine && it.SK != skLineLock(tenant) && p.before != nil {
+		p.before(it)
+	}
+	return p.KV.Put(ctx, it, c)
+}
+
+// The account's lock holds until its new place is written: another of its
+// sessions asking between the first one's check and its write waits with no
+// place and no check of its own, so the two never both pass against the
+// same credits.
+func TestAnAccountsLockHoldsUntilItsPlaceIsWritten(t *testing.T) {
+	e := lineEnv(t, 100)
+	g1, g2 := e.connect(), e.connect()
+	lineSiteHeld(t, e)
+	ctx := context.Background()
+	until := e.s.now().Add(5 * time.Minute)
+	var second error
+	spy := &placeSpy{KV: e.s.KV}
+	spy.before = func(it store.Item) {
+		if it.SK != skLinePlace(g1.ID) || second != nil {
+			return
+		}
+		lock, found, err := spy.KV.Get(ctx, pkLine, skLineLock(tenant))
+		if err != nil || !found || lock.Lease <= e.s.now().UnixMilli() {
+			t.Errorf("the lock was free before the place was written: %+v %v %v", lock, found, err)
+		}
+		second = e.s.lineJoin(ctx, tenant, g2.ID, []string{"shop.example"}, until, false, 0, nil)
+	}
+	e.s.KV = spy
+	if w := (*lineWait)(nil); !errors.As(e.s.lineJoin(ctx, tenant, g1.ID, []string{"shop.example"}, until, false, 0, nil), &w) || w.Place != 1 {
+		t.Fatal("the first session has no place")
+	}
+	if w := (*lineWait)(nil); !errors.As(second, &w) {
+		t.Fatalf("the second session between the check and the write: %v", second)
+	}
+	if n := len(e.kiff.BrowserChecks); n != 1 {
+		t.Fatalf("KIFF checked %d times, the second under the first's lock", n)
+	}
+	if places, _ := e.s.lineRead(ctx, e.s.now()); len(places) != 1 || places[0].Grant != g1.ID {
+		t.Fatalf("places: %+v", places)
+	}
+	// Once written, the lock is free for the second's own check.
+	if err := e.s.lineJoin(ctx, tenant, g2.ID, []string{"shop.example"}, until, false, 0, nil); errors.As(err, new(*creditsRefusal)) {
+		t.Fatalf("the second's own check: %v", err)
+	}
+	if n := len(e.kiff.BrowserChecks); n != 2 || len(e.kiff.BrowserChecks[1]) != 2 {
+		t.Fatalf("the second's check counts the first's place: %v", e.kiff.BrowserChecks)
+	}
+}
+
+// A place whose credits are refused at its turn leaves the line: its taf is
+// told browser_credits and won't come back for it, so it never blocks its
+// site or counts as waiting.
+func TestAPlaceRefusedAtItsTurnLeavesTheLine(t *testing.T) {
+	e := lineEnv(t, 100)
+	g := e.connect()
+	held := lineSiteHeld(t, e)
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); sc["place"] != float64(1) {
+		t.Fatalf("its place: %v", sc)
+	}
+	e.kiff.BrowserCredits[tenant] = 0
+	e.s.dropBrowserLease(context.Background(), held)
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserCredits {
+		t.Fatalf("its turn: %v", sc)
+	}
+	if places, _ := e.s.lineRead(context.Background(), e.s.now()); len(places) != 0 {
+		t.Fatalf("still in line: %+v", places)
+	}
+	if n := e.s.lineWaiting(context.Background(), e.s.now()); n != 0 {
+		t.Fatalf("the pool counts %d waiting", n)
+	}
+}
+
+// A session no task took comes back with the place it had and no second
+// check: its own hold is still open then, and a fresh check would count it
+// twice. With credits for one session's bound, it waits for a task rather
+// than being refused for credits.
+func TestASessionNoTaskTookKeepsItsPlaceWithNoSecondCheck(t *testing.T) {
+	// 5 credits: one 300 s bound, as a worker-busy start asks for.
+	e := lineEnv(t, 5)
+	defer func(w time.Duration) { browserSettleWait = w }(browserSettleWait)
+	browserSettleWait = 0
+	e.b.Busy = true
+	g := e.connect()
+	_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+	if code(sc) != browser.CodeBrowserBusy || sc["place"] != float64(1) {
+		t.Fatalf("refusal: %v", sc)
+	}
+	if n := len(e.kiff.BrowserChecks); n != 0 {
+		t.Fatalf("checked %d times while its own hold was open: %v", n, e.kiff.BrowserChecks)
+	}
+	places, _ := e.s.lineRead(context.Background(), e.s.now())
+	if len(places) != 1 || !places[0].Task || places[0].Bound == 0 || places[0].Joined == 0 {
+		t.Fatalf("places: %+v", places)
+	}
+	joined := places[0].Joined
+	// Its next try keeps the place, still with no check.
+	if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserBusy {
+		t.Fatalf("its next try: %v", sc)
+	}
+	if places, _ := e.s.lineRead(context.Background(), e.s.now()); len(places) != 1 || places[0].Joined != joined {
+		t.Fatalf("its place moved: %+v (joined %d)", places, joined)
+	}
+	if n := len(e.kiff.BrowserChecks); n != 0 {
+		t.Fatalf("checked %d times", n)
+	}
+}
+
+// A connector key that can't be opened is no credit: refused, no place, and
+// the account's lock is free again for its next ask.
+func TestALineCheckWithNoConnectorKeyIsRefusedAndFreesTheLock(t *testing.T) {
+	e := lineEnv(t, 100)
+	ctx := context.Background()
+	for range 2 {
+		release, _, err := e.s.lineCheck(ctx, "t_no_enrolment", nil, 60)
+		if cr := (*creditsRefusal)(nil); !errors.As(err, &cr) || release != nil {
+			t.Fatalf("check: %v", err)
+		}
+	}
+	if n := len(e.kiff.BrowserChecks); n != 0 {
+		t.Fatalf("KIFF was asked %d times with no key", n)
+	}
+}
+
+// retry_after is at least lineRetryLeast for each place ahead in turn, and
+// never past lineRetryMost.
+func TestARetryIsBounded(t *testing.T) {
+	for _, c := range []struct {
+		place int
+		left  time.Duration
+		want  time.Duration
+	}{
+		{1, 0, lineRetryLeast},
+		{2, 0, lineRetryLeast},
+		{3, 0, 2 * lineRetryLeast},
+		{1, 45 * time.Second, 45 * time.Second},
+		{1, time.Hour, lineRetryMost},
+		{50, 0, lineRetryMost},
+	} {
+		if got := lineRetry(c.place, c.left); got != c.want {
+			t.Errorf("lineRetry(%d, %v) = %v, want %v", c.place, c.left, got, c.want)
+		}
 	}
 }

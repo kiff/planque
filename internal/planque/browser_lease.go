@@ -105,10 +105,13 @@ type browserLease struct {
 	RunUntil int64  `json:",omitempty"`
 	// LineGrant is the grant the session's place in the line was kept for,
 	// with the sites it leased and its lease's end: a start no task took puts
-	// it back in the line (browser_line.go).
-	LineGrant string   `json:",omitempty"`
-	LineSites []string `json:",omitempty"`
-	LineUntil int64    `json:",omitempty"`
+	// it back in the line (browser_line.go), with the place it had: when it
+	// joined and the bound its credits were checked for.
+	LineGrant  string   `json:",omitempty"`
+	LineSites  []string `json:",omitempty"`
+	LineUntil  int64    `json:",omitempty"`
+	LineJoined int64    `json:",omitempty"`
+	LineBound  int64    `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }

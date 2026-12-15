@@ -61,6 +61,9 @@ type linePlace struct {
 	// check counted for it.
 	Bound  int64 `json:"bound"`
 	Joined int64 `json:"joined"`
+	// ver is the stored place's version: a place is rewritten only as it
+	// was read, so a place that left meanwhile stays out.
+	ver int64
 }
 
 // lineWait is a session refused busy, in the line: its place (1 for first)
@@ -154,6 +157,7 @@ func (s *Server) lineRead(ctx context.Context, now time.Time) ([]linePlace, erro
 		if it.Lease <= now.UnixMilli() || json.Unmarshal(it.Doc, &p) != nil || p.Grant == "" {
 			continue
 		}
+		p.ver = it.Ver
 		out = append(out, p)
 	}
 	return out, nil
@@ -168,26 +172,57 @@ func lineRetry(place int, left time.Duration) time.Duration {
 // lineJoin keeps grant's place in the line and answers it as a *lineWait. A
 // grant with a place keeps it; one with none takes one only once KIFF's
 // check says the account's credits cover it with the account's places
-// already waiting, under the account's lock: a refusal, or no answer, is a
-// *creditsRefusal, and it never joins.
-func (s *Server) lineJoin(ctx context.Context, tenant, grant string, domains []string, until time.Time, task bool, left time.Duration) error {
+// already waiting, under the account's lock, which is freed only once the
+// place is written: a refusal, or no answer, is a *creditsRefusal, and it
+// never joins. kept is a place the grant had before its lease (lineNoTask):
+// it comes back as it was, with no second check, since its own hold covered
+// it a moment ago.
+func (s *Server) lineJoin(ctx context.Context, tenant, grant string, domains []string, until time.Time, task bool, left time.Duration, kept *linePlace) error {
 	now := s.now()
 	places, err := s.lineRead(ctx, now)
 	if err != nil {
 		return err
 	}
-	var mine *linePlace
-	for i := range places {
-		if places[i].Grant == grant {
-			mine = &places[i]
+	var other error
+	find := func() *linePlace {
+		for i := range places {
+			if places[i].Grant == grant {
+				if places[i].Tenant != tenant {
+					// A grant is one account's: a place naming another is
+					// never this session's, and is never written over.
+					other = errors.New("browser line: the grant's place names another account")
+					return nil
+				}
+				return &places[i]
+			}
 		}
+		return nil
 	}
-	joined := mine == nil
-	if joined {
-		if err := s.lineCheck(ctx, tenant, places, holdBound(now, until)); err != nil {
+	mine := find()
+	if other != nil {
+		return other
+	}
+	joined := false
+	if mine == nil && kept != nil {
+		k := *kept
+		k.Grant, k.Tenant, k.ver = grant, tenant, 0
+		mine, joined = &k, true
+	} else if mine == nil {
+		release, fresh, err := s.lineCheck(ctx, tenant, places, holdBound(now, until))
+		if err != nil {
 			return err
 		}
-		mine = &linePlace{Grant: grant, Tenant: tenant, Bound: holdBound(now, until), Joined: now.UnixMilli()}
+		// The account's lock holds until this place is written.
+		defer release()
+		places = fresh
+		if mine = find(); other != nil {
+			return other
+		} else if mine == nil {
+			mine = &linePlace{Grant: grant, Tenant: tenant, Bound: holdBound(now, until), Joined: now.UnixMilli()}
+			joined = true
+		}
+	}
+	if joined {
 		places = append(places, *mine)
 	}
 	mine.Sites, mine.Task = domains, task
@@ -198,7 +233,19 @@ func (s *Server) lineJoin(ctx context.Context, tenant, grant string, domains []s
 		return err
 	}
 	keep := now.Add(2 * wait.Retry)
-	if err := s.KV.Put(ctx, store.Item{PK: pkLine, SK: skLinePlace(grant), Doc: doc, Lease: keep.UnixMilli(), TTL: keep.Add(time.Hour).Unix()}, store.Cond{}); err != nil {
+	item := store.Item{PK: pkLine, SK: skLinePlace(grant), Doc: doc, Lease: keep.UnixMilli(), TTL: keep.Add(time.Hour).Unix()}
+	// A new place only where none is live; a kept one only as it was read.
+	cond := store.Cond{LeaseFreeAt: now.UnixMilli()}
+	item.Ver = now.UnixNano()
+	if !joined {
+		ver := mine.ver
+		cond, item.Ver = store.Cond{Ver: &ver}, ver+1
+	}
+	if err := s.KV.Put(ctx, item, cond); errors.Is(err, store.ErrCondition) {
+		// It left (its lease taken) or was written at the same moment: it
+		// waits as it is, and its next call reads it again.
+		return wait
+	} else if err != nil {
 		return err
 	}
 	if joined {
@@ -210,12 +257,14 @@ func (s *Server) lineJoin(ctx context.Context, tenant, grant string, domains []s
 
 // lineCheck asks KIFF whether tenant's credits cover a session of bound
 // seconds with its places already waiting, under the account's lock, so
-// asks at the same moment can't each pass against the same credits.
-func (s *Server) lineCheck(ctx context.Context, tenant string, places []linePlace, bound int64) error {
+// asks at the same moment can't each pass against the same credits. On
+// success it answers the line read under the lock and the lock's release,
+// which its caller runs once the place is written.
+func (s *Server) lineCheck(ctx context.Context, tenant string, places []linePlace, bound int64) (func(), []linePlace, error) {
 	now := s.now()
 	lock, found, err := s.KV.Get(ctx, pkLine, skLineLock(tenant))
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	next := store.Item{PK: pkLine, SK: skLineLock(tenant), Doc: []byte("{}"), Ver: lock.Ver + 1,
 		Lease: now.Add(lineLockFor).UnixMilli(), TTL: now.Add(time.Hour).Unix()}
@@ -226,20 +275,34 @@ func (s *Server) lineCheck(ctx context.Context, tenant string, places []linePlac
 	if err := s.KV.Put(ctx, next, cond); errors.Is(err, store.ErrCondition) {
 		// Another of the account's sessions is being checked: this one waits
 		// its turn to be counted, with no place yet.
-		return &lineWait{Place: len(places) + 1, Retry: lineRetryLeast}
+		return nil, nil, &lineWait{Place: len(places) + 1, Retry: lineRetryLeast}
 	} else if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer func() {
+	release := func() {
 		ver := next.Ver
 		_ = s.KV.Put(context.WithoutCancel(ctx), store.Item{PK: pkLine, SK: skLineLock(tenant), Doc: []byte("{}"), Ver: ver + 1,
 			TTL: now.Add(time.Hour).Unix()}, store.Cond{Ver: &ver})
-	}()
+	}
 	// Read again under the lock: a place another call of the account wrote
 	// just before counts too.
-	if fresh, err := s.lineRead(ctx, now); err == nil {
-		places = fresh
+	fresh, err := s.lineRead(ctx, now)
+	if err != nil {
+		// A line it can't read under the lock is no check.
+		release()
+		return nil, nil, err
 	}
+	places = fresh
+	if err := s.checkLine(ctx, tenant, places, bound); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return release, places, nil
+}
+
+// checkLine is KIFF's check of tenant's places with one more of bound
+// seconds: a refusal, or no answer, is a *creditsRefusal.
+func (s *Server) checkLine(ctx context.Context, tenant string, places []linePlace, bound int64) error {
 	bounds := []int64{bound}
 	for _, p := range places {
 		if p.Tenant == tenant {
@@ -303,23 +366,33 @@ func (s *Server) takeInLine(ctx context.Context, tenant, grant string, sites []s
 		running = 0
 	}
 	if ok, _ := lineTurn(lineOrder(places), grant, domains, browserpool.Spare(running)); !ok {
-		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, lineRetryLeast)
+		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, lineRetryLeast, nil)
 	}
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if errors.Is(err, errBrowserBusy) {
-		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, left)
+		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, left, nil)
 	}
 	if err != nil {
 		return nil, left, err
 	}
 	if err := s.holdCredits(ctx, l, tenant, s.now(), until, ""); err != nil {
+		// Refused for credits at its turn: its taf is told so and won't come
+		// back for its place, so the place leaves too.
 		s.dropBrowserLease(context.WithoutCancel(ctx), l)
+		s.lineLeave(context.WithoutCancel(ctx), grant)
 		return nil, 0, err
+	}
+	// The place it had, kept with its lease: a start no task takes puts it
+	// back as it was (lineNoTask).
+	kept := linePlace{Joined: now.UnixMilli(), Bound: holdBound(now, until)}
+	if i := slices.IndexFunc(places, func(p linePlace) bool { return p.Grant == grant }); i >= 0 {
+		kept.Joined, kept.Bound = places[i].Joined, places[i].Bound
 	}
 	// Its place becomes its record in the pool, once its credits are held.
 	s.lineLeave(ctx, grant)
 	s.poolRun(ctx, l, until)
 	l.LineGrant, l.LineSites, l.LineUntil = grant, domains, until.UnixMilli()
+	l.LineJoined, l.LineBound = kept.Joined, kept.Bound
 	return l, 0, nil
 }
 
@@ -329,7 +402,14 @@ func (s *Server) lineNoTask(ctx context.Context, l *browserLease, retry time.Dur
 	if !s.BrowserHolds || l == nil || l.LineGrant == "" {
 		return nil
 	}
-	err := s.lineJoin(ctx, l.Tenant, l.LineGrant, l.LineSites, time.UnixMilli(l.LineUntil), true, retry)
+	// Back with the place it had, not as a newcomer: its own hold is still
+	// open here, and a fresh check would count it twice.
+	kept := &linePlace{Joined: l.LineJoined, Bound: l.LineBound}
+	if kept.Joined == 0 {
+		now := s.now()
+		kept = &linePlace{Joined: now.UnixMilli(), Bound: holdBound(now, time.UnixMilli(l.LineUntil))}
+	}
+	err := s.lineJoin(ctx, l.Tenant, l.LineGrant, l.LineSites, time.UnixMilli(l.LineUntil), true, retry, kept)
 	if w := (*lineWait)(nil); errors.As(err, &w) {
 		w.Reason = reason
 	}
