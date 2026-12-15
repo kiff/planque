@@ -1,12 +1,16 @@
 name: kiff-classes
 # planque's copy of KIFF's class tables (internal/connector/kiffclasses) follows KIFF's own
 # (gateway/internal/gateway/classes/*.json on kiff/cloud's main, a public repository, read with no
-# token): every 30 minutes, and by hand, one pull request from repin/kiff-classes copies them byte for
+# token): every 15 minutes, and by hand, one pull request from repin/kiff-classes copies them byte for
 # byte (tools/kiff-repin.sh). It never merges, approves or deploys: the pull request is read and merged
 # as any other. ci.yml's kiff-pin job turns red when a change waits over 24 hours.
+# Two schedules, because GitHub can drop a scheduled run when it's busy: on 15 Dec none of 09:11,
+# 09:41 or 10:11 UTC ran, and the re-pin was started by hand. A run with nothing new opens nothing,
+# and runs never overlap (concurrency below).
 on:
   schedule:
     - cron: '11,41 * * * *'
+    - cron: '26,56 * * * *'
   workflow_dispatch:
 concurrency:
   group: kiff-classes
