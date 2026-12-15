@@ -13,7 +13,8 @@ start=$(git -C "$wt" rev-parse HEAD)
 fail=0
 g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 
-# The tafs: 0.9.1 with marks "look", then 0.9.2 with "look full", then a packer that packs differently each time.
+# The tafs: 0.9.1 with marks "look", 0.9.2 with "look full", then the fence, then 0.9.3 with "look full", then a
+# packer that packs differently each time.
 tafs="$tmp/tafs"
 mkdir -p "$tafs/chrome/store"
 git -C "$tafs" init --quiet --initial-branch=main
@@ -37,8 +38,12 @@ commit_version() { # <version> <marks>
 }
 commit_version 0.9.1 look
 commit_version 0.9.2 "look full"
+echo "the full scope's fence" >"$tafs/FENCE" && git -C "$tafs" add -A && g -C "$tafs" commit --quiet -m fence
+fence=$(git -C "$tafs" rev-parse HEAD)
+commit_version 0.9.3 "look full"
 h1=$(printf '{"version": "0.9.1"}\n' | sha256sum | cut -d' ' -f1)
 h2=$(printf '{"version": "0.9.2"}\n' | sha256sum | cut -d' ' -f1)
+h3=$(printf '{"version": "0.9.3"}\n' | sha256sum | cut -d' ' -f1)
 
 # want <0|1> <name> <line or "-" for a comment>: adds the line on top of the start and runs the check.
 want() {
@@ -46,7 +51,7 @@ want() {
 	if [[ "$3" == - ]]; then echo "# a comment only" >>"$wt/deploy/chrome-builds.txt"; else echo "$3" >>"$wt/deploy/chrome-builds.txt"; fi
 	g -C "$wt" commit --quiet --no-verify -am "case: $2"
 	local got=0
-	(cd "$wt" && BASE="$start" TAFS="$tafs" bash tools/chrome-builds-check.sh >"$tmp/out" 2>&1) || got=1
+	(cd "$wt" && BASE="$start" TAFS="$tafs" FENCE="${use_fence:-$fence}" bash tools/chrome-builds-check.sh >"$tmp/out" 2>&1) || got=1
 	# A refusal is the check's own, never a script that didn't run.
 	if [[ "$got" == 1 ]] && ! grep -q "^::error::deploy/chrome-builds.txt: " "$tmp/out"; then got="1, with no refusal of its own"; fi
 	if [[ "$got" != "$1" ]]; then echo "FAIL $2: exit $got, want $1"; sed 's/^/     /' "$tmp/out"; fail=1; else echo "ok   $2"; fi
@@ -54,12 +59,15 @@ want() {
 
 want 0 "a comment only: nothing to check"                      -
 want 0 "the build tafs packs for 0.9.1, with its mark"          "$h1 0.9.1 look"
-want 0 "the newer build, at the commit that set 0.9.2"          "$h2 0.9.2 look full"
-want 1 "another hash for 0.9.2"                                 "${h1} 0.9.2 look full"
+want 0 "a build from after the fence, with full"                "$h3 0.9.3 look full"
+want 0 "a build from before the fence, full left off"           "$h2 0.9.2 look"
+want 1 "a build from before the fence kept full"                "$h2 0.9.2 look full"
+want 1 "another hash for 0.9.3"                                 "${h1} 0.9.3 look full"
 want 1 "a mark the build doesn't carry (full on 0.9.1)"         "$h1 0.9.1 look full"
-want 1 "a mark left off (0.9.2 without full)"                   "$h2 0.9.2 look"
-want 1 "a version no commit on tafs's main sets"                "$h2 0.9.3 look full"
+want 1 "a mark left off (0.9.3 without full)"                   "$h3 0.9.3 look"
+want 1 "a version no commit on tafs's main sets"                "$h2 0.9.9 look full"
 want 1 "a line with no version"                                 "$h2"
+use_fence=$(printf '%040d' 0) want 1 "a fence commit tafs's main doesn't have" "$h1 0.9.1 look"
 
 # A packer that doesn't give the same bytes twice: the line it prints is right, and it's still refused.
 touch "$tafs/chrome/store/NOISE"; printf '{"version": "0.9.4"}\n' >"$tafs/chrome/manifest.json"

@@ -9,9 +9,12 @@
 # worded with the pictures sentence, so "look" goes with "screenshots".
 # "full" marks a build that runs a connection with no site list (the full
 # scope) with its fence whole; a Chrome on a build without it runs none of
-# that connection's steps (chrome_build_no_full). Each
-# mark at most once, in either order. The extension's release prints the
-# line, marks included, from the zip.
+# that connection's steps (chrome_build_no_full). The fence is whole only
+# from kiff/tafs 13a2aeb (a page that sends a while after a click is
+# stopped), first released in 0.2.44: a build packed from a commit without it
+# is never "full", even where its packing prints the mark, so its line leaves
+# "full" off (0.2.42 and 0.2.43). Each mark at most once, in either order.
+# The extension's release prints the line, marks included, from the zip.
 # Only a build listed here pairs and connects (PLANQUE_CHROME_BUILDS_FILE).
 # A line is added by the extension's release, in a planque PR with two
 # reviews, and only for a build anyone can make again: CI packs the tafs
@@ -63,6 +66,6 @@ e3b99e10c5e20cdba3265f6a44215f949238536f49a214cfe55c423d0651ceb5 0.2.33
 9d1d40b3d2854014a8d13786fd9b659995a031a269fd65085d0c65f9f971d629 0.2.39 screenshots look
 fb1a71359d80860ae32c3cb3cefa25c8cf6f4175dfd2cbb3d32792628d7ee634 0.2.40 screenshots look
 d0307da92dbd4afc01365f60de2d76995b3b02766bf1c67a82e8b664114752d3 0.2.41 screenshots look
-fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b 0.2.42 screenshots look full
-4ab058444c85021563d81a0bb427b75007082462b45377f45cb9a2d3c40f1eaf 0.2.43 screenshots look full
+fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b 0.2.42 screenshots look
+4ab058444c85021563d81a0bb427b75007082462b45377f45cb9a2d3c40f1eaf 0.2.43 screenshots look
 6ffa544dcb2f964fa55f2d6704fe26586dfcc591a56c92ae2b7f91142e9873ac 0.2.44 screenshots look full
