@@ -75,14 +75,40 @@ type browserLease struct {
 	// Sites is the session's sites' leases, held with the account's while
 	// the warm browser is on (browser_pace.go).
 	Sites *siteLeases `json:",omitempty"`
+	// Holds are the session's credits held at KIFF (browser_holds.go): the
+	// lease's own, then a hand-over's from where it ends. Each settles once,
+	// when the lease is dropped.
+	Holds []leaseHold `json:",omitempty"`
+	// Tenant is the account whose credits Holds are.
+	Tenant string `json:",omitempty"`
+	// Started: the worker started the session, so its holds settle at the
+	// seconds it ran; one that never started settles at nothing.
+	Started bool `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 
-// takeBrowserLease holds one of tenant's sessions until until, with the
-// leases of the sites it lists (sites) while the warm browser is on, or
-// answers errBrowserBusy with how long until the first one frees.
+// takeBrowserLease holds one of tenant's sessions until until, as
+// takeBrowserSlot does, and, with browser holds on, the session's credits
+// at KIFF before anything starts: a hold KIFF refuses or doesn't answer
+// frees the slot at once and answers a *creditsRefusal.
 func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
+	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
+	if err != nil || !s.BrowserHolds {
+		return l, left, err
+	}
+	if err := s.holdCredits(ctx, l, tenant, s.now(), until, ""); err != nil {
+		s.dropBrowserLease(context.WithoutCancel(ctx), l)
+		return nil, 0, err
+	}
+	return l, 0, nil
+}
+
+// takeBrowserSlot holds one of tenant's sessions until until, with the
+// leases of the sites it lists (sites) while the warm browser is on, or
+// answers errBrowserBusy with how long until the first one frees. It holds
+// no credits: a sign-in's health check is planque's own cost.
+func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	now := s.now()
 	pk := tenantPK(tenant)
 	soonest := time.Duration(-1)
@@ -133,6 +159,7 @@ func (s *Server) dropBrowserLease(ctx context.Context, l *browserLease) {
 	if l == nil {
 		return
 	}
+	s.settleHolds(ctx, l)
 	s.dropSiteLeases(ctx, l.Sites)
 	ver := l.Ver
 	_ = s.KV.Put(ctx, store.Item{PK: l.PK, SK: l.SK, Doc: []byte("{}"), Ver: l.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver})

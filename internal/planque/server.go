@@ -306,6 +306,11 @@ type Server struct {
 	// the picker's settings nor an app with the pick are needed yet. A grant
 	// keeps what it was approved with, whichever way the switch turns after.
 	PickedFiles bool
+	// BrowserHolds makes the hosted browser hold each session's credits at
+	// KIFF before it starts, and settle them at its close
+	// (PLANQUE_BROWSER_HOLDS on, browser_holds.go). Off (the default), none
+	// is asked: turned on once the KIFF it calls serves its browser holds.
+	BrowserHolds bool
 	// KIFFSwitches makes planque follow KIFF's operator switches
 	// (PLANQUE_KIFF_SWITCHES on, switches.go): the hosted browser runs only
 	// while KIFF's hosted_browser switch reads on. Off (the default), they

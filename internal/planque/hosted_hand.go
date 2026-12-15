@@ -55,10 +55,8 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	// The hand-over holds the account's browser while it waits for the
 	// person, as the sign-in view does.
 	lease, left, err := s.takeBrowserLease(ctx, g.Tenant, sites, s.now().Add(signInViewTTL))
-	if errors.Is(err, errBrowserBusy) {
-		return OpNotSent, busyRefusal(left)
-	} else if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read this account's browser sessions", false)
+	if err != nil {
+		return OpNotSent, leaseRefusal(err, left)
 	}
 	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites, GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {

@@ -188,7 +188,7 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 	case !ok:
 		rec.RetryAt = now.Add(healthBackoff)
 	default:
-		lease, _, err := s.takeBrowserLease(ctx, g.Tenant, []string{site}, now.Add(healthLease))
+		lease, _, err := s.takeBrowserSlot(ctx, g.Tenant, []string{site}, now.Add(healthLease))
 		if err != nil {
 			// The account's sessions are busy, or unreadable: nothing kept, so
 			// the next ask runs it.
