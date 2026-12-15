@@ -130,8 +130,8 @@ func reviewedWrite(toolkit, slug string) bool {
 }
 
 // reviewedHeld are tools a person checked against the vendor's reference and
-// found hand out access, that KIFF's pinned rows (kiffHandsOut) don't hold
-// yet. Each says why it's planque's own, and goes once a KIFF row with
+// found hand out access, or let the caller in, that KIFF's pinned rows
+// (kiffHandsOut) don't hold yet. Each says why it's planque's own, and goes once a KIFF row with
 // hands_out holds it and the pin moves: TestPlanqueOnlyHoldsAreNamed fails on
 // an entry KIFF's rows already hold. Like a guide's write, an entry only
 // raises.
@@ -156,6 +156,16 @@ var reviewedHeld = map[string][]string{
 		"ZOHO_BOOKS_GET_INVOICE",
 		"ZOHO_BOOKS_GET_SALES_ORDER",
 		"ZOHO_BOOKS_GET_CREDIT_NOTE",
+	},
+	// OneDrive's get-by-sharing-URL, asked with prefer_redeem, is Microsoft
+	// Graph's Prefer: redeemSharingLink, which gives the caller's account
+	// durable access to the shared item, as if they had opened the sharing
+	// link. It changes who can open the file. KIFF's row is irreversible and
+	// lets_in, not hands_out, since nothing is handed to anyone, so
+	// kiffHandsOut never holds it and this entry stays. The redeem is in an
+	// argument planque can't see at approval, so planque holds the tool.
+	"one_drive": {
+		"ONE_DRIVE_GET_DRIVE_ITEM_BY_SHARING_URL",
 	},
 	"zoho_invoice": {
 		"ZOHO_INVOICE_GET_INVOICE",
