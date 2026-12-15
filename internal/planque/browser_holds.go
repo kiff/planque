@@ -211,6 +211,9 @@ func leaseRefusal(err error, left time.Duration) map[string]any {
 	if cr := (*creditsRefusal)(nil); errors.As(err, &cr) {
 		return creditsRefusalResult(cr)
 	}
+	if w := (*lineWait)(nil); errors.As(err, &w) {
+		return lineRefusal(w)
+	}
 	if errors.Is(err, errBrowserBusy) {
 		return busyRefusal(left)
 	}

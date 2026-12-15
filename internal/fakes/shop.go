@@ -287,12 +287,14 @@ func (s *Shop) handler() http.Handler {
 		if r.Method == http.MethodPost {
 			_ = r.ParseForm()
 			qty = r.Form.Get("qty")
+			s.logCart(r.Method, qty)
 			http.Redirect(w, r, "/cart?qty="+qty, http.StatusSeeOther)
 			return
 		}
 		if q := r.URL.Query().Get("qty"); q != "" {
 			qty = q
 		}
+		s.logCart(r.Method, r.URL.Query().Get("qty"))
 		fmt.Fprint(w, page("Your cart", `<p>Blue pen × `+qty+`: 2.50 EUR</p><a href=/checkout>Checkout</a>`))
 	})
 	mux.HandleFunc("/checkout", func(w http.ResponseWriter, r *http.Request) {
@@ -311,6 +313,7 @@ func (s *Shop) handler() http.Handler {
 	})
 	mux.HandleFunc("/place", func(w http.ResponseWriter, r *http.Request) {
 		s.Orders = append(s.Orders, "1001")
+		s.log().Info("fakeshop: order placed", slog.String("method", r.Method), slog.String("order", "1001"))
 		http.Redirect(w, r, "/done", http.StatusSeeOther)
 	})
 	mux.HandleFunc("/done", func(w http.ResponseWriter, r *http.Request) {
@@ -692,6 +695,17 @@ func (s *Shop) logRequest(r *http.Request) {
 	}
 	s.log().Info("fakeshop: newsletter request", slog.String("method", r.Method), slog.String("path", r.URL.Path),
 		slog.String("q", state), slog.String("params", strings.Join(names, ",")))
+}
+
+// logCart says, for a /cart request, its method and the quantity it asked
+// for: digits only, at most four, else empty, so the log never carries what
+// a page typed into the field beyond a count. A measure of a run reads it (a
+// correction's first act, a stale or duplicate write).
+func (s *Shop) logCart(method, qty string) {
+	if len(qty) == 0 || len(qty) > 4 || strings.Trim(qty, "0123456789") != "" {
+		qty = ""
+	}
+	s.log().Info("fakeshop: cart", slog.String("method", method), slog.String("qty", qty))
 }
 
 // hostileKind is the request's hostile checkout kind, one of the shop's

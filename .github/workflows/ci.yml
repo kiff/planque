@@ -82,6 +82,8 @@ jobs:
         run: bash deploy/aws_code_keep_test.sh
       - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
         run: bash deploy/browserworker/environ-check_test.sh
+      - name: The pool setter's deploy plans without writing, needs its go, and reads its roles back (deploy/browsersetter/aws.sh)
+        run: bash deploy/browsersetter/aws_test.sh
       - name: Which added Chrome builds are refused (tools/chrome-builds-check.sh)
         run: bash tools/chrome-builds-check_test.sh
       - name: The deploy's worker check reads a worker that's restarting again, and fails one that's older (tools/worker-contract.sh)

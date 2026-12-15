@@ -556,8 +556,15 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
   local DEPLOY="maximumPercent=100,minimumHealthyPercent=0"
   if [[ "$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].status' 2>/dev/null || true)" == ACTIVE ]]; then
     have "ECS service worker"
+    # Once the pool's setter is up (deploy/browsersetter), it alone sets the count: a roll keeps the count the
+    # service has, never BROWSER_TASKS, so a deploy never undoes what the setter set.
+    local count=$TASKS
+    if aws lambda get-function --function-name "$NAME-browser-setter" --query Configuration.FunctionName >/dev/null 2>&1; then
+      count=$(aws ecs describe-services --cluster "$W" --services worker --query 'services[0].desiredCount')
+      say "  the pool's setter sets the count: the roll keeps $count task(s)"
+    fi
     if step "roll the service onto the new task"; then
-      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$TASKS" --network-configuration "$net" \
+      aws ecs update-service --cluster "$W" --service worker --task-definition "$td" --desired-count "$count" --network-configuration "$net" \
         --deployment-configuration "$DEPLOY" --availability-zone-rebalancing DISABLED --query service.status >/dev/null
     fi
   elif step "create the ECS service worker: $TASKS task(s), private subnets, no public IP, named worker.$NS"; then

@@ -194,6 +194,8 @@ func (s *Server) runHealth(ctx context.Context, g *Grant, site string, page Heal
 			// the next ask runs it.
 			return healthRecord{Verdict: browser.HealthUnknown, CheckedAt: now}
 		}
+		// planque's own cost, but a task all the same: it's in the pool.
+		s.poolRun(ctx, lease, now.Add(healthLease))
 		sentAt := time.Now()
 		res, err := checker.Health(ctx, browser.HealthCheck{Grant: g.ID, State: state, Site: site, URL: page.URL, Shows: page.Shows, Pace: s.startPace(ctx, lease, paceReach{Sites: []string{site}})})
 		if err == nil && lease.Sites != nil {
