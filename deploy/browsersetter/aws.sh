@@ -198,5 +198,5 @@ grant
 backstop
 readback
 if [[ "$MODE" == up ]]; then
-  say "Up. planque asks it once PLANQUE_BROWSER_SETTER=$SETTER is set (deploy/aws.sh up), on the PM's go: after this read-back."
+  say "Up. planque asks it once PLANQUE_BROWSER_SETTER=$SETTER is set (deploy/aws.sh up), once it's approved, after this read-back."
 fi
