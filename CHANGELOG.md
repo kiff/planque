@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 5dd993c.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (github).
 - **The deployed test shop serves the pen's page and the cart, and its home page links to the pen.** `/item/pen` (one pen at a time, into the cart) and `/cart` were the tests' shop's only, so a live run could never reach the cart, and its cart log (planque#862) never wrote a line. The home page keeps "Buy two blue pens" (to the pay checkout) and adds "Blue pen, one at a time". The cart now writes the quantity as text, never as markup. The plain checkout and its order stay off the deployed shop, so no order is placed there.
 - **Chrome 0.2.46 is listed.** Its build line, `df626ee6… 0.2.46 screenshots look full`, is the one its packing prints at the tafs commit that set 0.2.46, with the same marks as 0.2.45. It packs from after the late-send fence (13a2aeb), so `full` stays on. A Chrome on 0.2.46 pairs and connects as 0.2.45 does, and the full scope still runs only where planque allows it.
 - **planque's copy of KIFF's class tables moves to cloud b905b8c.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 6 tools now ask first (one-drive, stripe, zoom).
