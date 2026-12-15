@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var pool = Pool{Region: "eu-west-1", Account: "111122223333", Cluster: "planque-browser", Service: "worker", Table: "planque"}
+var pool = Pool{Region: "eu-west-1", Account: "111122223333", Cluster: "planque-browser", Service: "worker", Table: "planque", Function: "planque-browser-setter"}
 
 // The setter's role exactly as deploy/browsersetter/aws.sh writes it.
 const setterRole = `{"Version":"2012-10-17","Statement":[
@@ -62,6 +62,11 @@ func TestPlanquesRoleHoldsNoECSActionOnTheWorker(t *testing.T) {
 		`{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
 		`{"Statement":[{"Effect":"Allow","Action":"ec*","Resource":"*"}]}`,
 		`{"Statement":[{"Effect":"Allow","NotAction":"iam:*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"?cs:UpdateTaskProtection","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*s:UpdateService","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*:UpdateService","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"ec?:*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"EC?:RunTask","Resource":"*"}]}`,
 	} {
 		if err := CheckPlanqueRole([]byte(ok), []byte(bad)); err == nil {
 			t.Errorf("passed: %s", bad)
@@ -78,6 +83,10 @@ func TestTheWorkersRoleHoldsNoECSAction(t *testing.T) {
 		`{"Statement":[{"Effect":"Allow","Action":"ecs:UpdateTaskProtection","Resource":"*"}]}`,
 		`{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
 		`{"Statement":[{"Effect":"Allow","NotAction":"s3:*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"?cs:UpdateTaskProtection","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*s:UpdateTaskProtection","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*:UpdateTaskProtection","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"ec?:*","Resource":"*"}]}`,
 	} {
 		if err := CheckWorkerRole([]byte(bad)); err == nil {
 			t.Errorf("passed: %s", bad)

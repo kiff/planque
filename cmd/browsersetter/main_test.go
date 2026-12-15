@@ -44,7 +44,7 @@ func TestCheckRolesNeedsTheSettersRoleAndRefusesWiderGrants(t *testing.T) {
 		"wide":    []byte(`{"Statement":[{"Effect":"Allow","Action":"ecs:*","Resource":"*"}]}`),
 	}
 	read := func(f string) ([]byte, error) { return files[f], nil }
-	base := []string{"r", "1", "c", "s", "t"}
+	base := []string{"r", "1", "c", "s", "t", "f"}
 	if err := checkRoles(append(base, "setter=setter", "planque=planque"), read); err != nil {
 		t.Fatal(err)
 	}

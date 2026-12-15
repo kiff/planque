@@ -71,16 +71,16 @@ func fromEnv(get func(string) string) (*browsersetter.Setter, error) {
 	}, nil
 }
 
-// checkRoles reads "region account cluster service table", then policy files, each tagged setter=, planque= or
+// checkRoles reads "region account cluster service table function", then policy files, each tagged setter=, planque= or
 // worker=, and checks each role's policies (internal/browsersetter's CheckSetterRole and the rest). The setter's role
 // must have at least one policy: a setter with none read back is refused, never passed.
 func checkRoles(args []string, read func(string) ([]byte, error)) error {
-	if len(args) < 5 {
-		return fmt.Errorf("usage: check-roles <region> <account> <cluster> <service> <table> setter=<file>… [planque=<file>…] [worker=<file>…]")
+	if len(args) < 6 {
+		return fmt.Errorf("usage: check-roles <region> <account> <cluster> <service> <table> <setter function> setter=<file>… [planque=<file>…] [worker=<file>…]")
 	}
-	pool := browsersetter.Pool{Region: args[0], Account: args[1], Cluster: args[2], Service: args[3], Table: args[4]}
+	pool := browsersetter.Pool{Region: args[0], Account: args[1], Cluster: args[2], Service: args[3], Table: args[4], Function: args[5]}
 	docs := map[string][][]byte{}
-	for _, a := range args[5:] {
+	for _, a := range args[6:] {
 		role, file, ok := strings.Cut(a, "=")
 		if !ok || (role != "setter" && role != "planque" && role != "worker") {
 			return fmt.Errorf("%q isn't setter=, planque= or worker= a file", a)

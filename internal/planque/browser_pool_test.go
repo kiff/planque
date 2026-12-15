@@ -10,6 +10,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/browserpool"
+	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -69,7 +70,9 @@ func (s atTask) ID() string { return s.addr + "/sess1" }
 
 func poolServer(set *fakeSetter) (*Server, *time.Time) {
 	now := time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC)
-	s := &Server{KV: &store.Memory{}, BrowserSetter: set, BrowserHolds: true}
+	// Holds off: a lease is in the pool as soon as it's taken (with holds
+	// on, only once its credits are held: TestARefusedHoldNeverRaisesThePool).
+	s := &Server{KV: &store.Memory{}, BrowserSetter: set}
 	s.Now = func() time.Time { return now }
 	return s, &now
 }
@@ -109,11 +112,11 @@ func TestThePoolFollowsTheSessionsRunning(t *testing.T) {
 	set := &fakeSetter{}
 	s, now := poolServer(set)
 	until := now.Add(5 * time.Minute)
-	a, _, err := s.takeBrowserSlot(ctx, "t_a", nil, until)
+	a, _, err := s.takeBrowserLease(ctx, "t_a", nil, until)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _, err := s.takeBrowserSlot(ctx, "t_b", nil, until)
+	b, _, err := s.takeBrowserLease(ctx, "t_b", nil, until)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,14 +142,14 @@ func TestALapsedSessionLeavesTheCount(t *testing.T) {
 	ctx := context.Background()
 	set := &fakeSetter{}
 	s, now := poolServer(set)
-	if _, _, err := s.takeBrowserSlot(ctx, "t_a", nil, now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(2 * time.Minute)
 	if n, _ := browserpool.Running(ctx, s.KV, *now); n != 0 {
 		t.Fatalf("%d running after its lease", n)
 	}
-	if _, _, err := s.takeBrowserSlot(ctx, "t_b", nil, now.Add(time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", nil, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if got := set.counts(); !equalInts(got, []int{2}) {
@@ -160,7 +163,7 @@ func TestAStartedSessionsTaskIsProtected(t *testing.T) {
 	ctx := context.Background()
 	set := &fakeSetter{}
 	s, now := poolServer(set)
-	l, _, err := s.takeBrowserSlot(ctx, "t_a", nil, now.Add(5*time.Minute))
+	l, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(5*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +184,8 @@ func TestAnUnprotectedTaskKeepsTheCount(t *testing.T) {
 	set := &fakeSetter{failProtect: true}
 	s, now := poolServer(set)
 	until := now.Add(5 * time.Minute)
-	a, _, _ := s.takeBrowserSlot(ctx, "t_a", nil, until)
-	b, _, _ := s.takeBrowserSlot(ctx, "t_b", nil, until)
+	a, _, _ := s.takeBrowserLease(ctx, "t_a", nil, until)
+	b, _, _ := s.takeBrowserLease(ctx, "t_b", nil, until)
 	s.poolStarted(ctx, a, atTask{addr: "10.42.1.5:8787"})
 	*now = now.Add(poolLowerEvery + time.Second)
 	s.dropBrowserLease(ctx, b)
@@ -202,13 +205,13 @@ func TestAFailingSetterNeverFailsASession(t *testing.T) {
 	ctx := context.Background()
 	set := &fakeSetter{failAll: true}
 	s, now := poolServer(set)
-	l, _, err := s.takeBrowserSlot(ctx, "t_a", nil, now.Add(5*time.Minute))
+	l, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(5*time.Minute))
 	if err != nil || l == nil {
 		t.Fatalf("the session: %v", err)
 	}
 	s.poolStarted(ctx, l, atTask{addr: "10.42.1.5:8787"})
 	set.failAll = false
-	if _, _, err := s.takeBrowserSlot(ctx, "t_b", nil, now.Add(5*time.Minute)); err != nil {
+	if _, _, err := s.takeBrowserLease(ctx, "t_b", nil, now.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if got := set.counts(); !equalInts(got, []int{2, 3}) {
@@ -274,7 +277,7 @@ func TestEveryHostedStartProtectsItsTask(t *testing.T) {
 	ctx := context.Background()
 	set := &fakeSetter{}
 	s, now := poolServer(set)
-	l, _, err := s.takeBrowserSlot(ctx, "t_a", nil, now.Add(5*time.Minute))
+	l, _, err := s.takeBrowserLease(ctx, "t_a", nil, now.Add(5*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,5 +286,41 @@ func TestEveryHostedStartProtectsItsTask(t *testing.T) {
 	}
 	if got := set.protects(); len(got) != 1 || got[0] != l.Run {
 		t.Fatalf("protected %v, want [%s]", got, l.Run)
+	}
+}
+
+// A session whose credits KIFF won't hold never raises the pool: its record
+// and the setter's ask come only after the hold, so an account with no
+// credits can't push paid tasks up with calls that never start.
+func TestARefusedHoldNeverRaisesThePool(t *testing.T) {
+	e := holdsEnv(t, 0)
+	set := &fakeSetter{}
+	e.s.BrowserSetter, e.s.BrowserWarm = set, true
+	g := e.connect()
+	for range 3 {
+		if _, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserCredits {
+			t.Fatalf("an open with no credits: %v", sc)
+		}
+	}
+	if got := set.counts(); len(got) != 0 {
+		t.Fatalf("the setter was asked %v for sessions that never held credits", got)
+	}
+	if n, _ := browserpool.Running(context.Background(), e.s.KV, e.s.now()); n != 0 {
+		t.Fatalf("%d pool records for refused sessions", n)
+	}
+}
+
+// A session whose credits KIFF held is in the pool: the setter is asked for
+// it and the spare as soon as it has its lease.
+func TestAHeldSessionIsInThePool(t *testing.T) {
+	e := holdsEnv(t, 100)
+	set := &fakeSetter{}
+	e.s.BrowserSetter, e.s.BrowserWarm = set, true
+	g := e.connect()
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("an open with credits: %s %v", out, sc)
+	}
+	if got := set.counts(); len(got) == 0 || got[0] != 2 {
+		t.Fatalf("asked %v, want 2 first (the session and the spare)", got)
 	}
 }

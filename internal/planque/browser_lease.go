@@ -111,12 +111,18 @@ func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if err != nil || !s.BrowserHolds {
+		if err == nil {
+			s.poolRun(ctx, l, until)
+		}
 		return l, left, err
 	}
 	if err := s.holdCredits(ctx, l, tenant, s.now(), until, ""); err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), l)
 		return nil, 0, err
 	}
+	// Only a session with its credits held is in the pool: one KIFF refused
+	// never raises the task count.
+	s.poolRun(ctx, l, until)
 	return l, 0, nil
 }
 
@@ -180,7 +186,6 @@ func (s *Server) leased(ctx context.Context, l *browserLease, sites []string, un
 		}
 		l.Sites = sl
 	}
-	s.poolRun(ctx, l, until)
 	return l, 0, nil
 }
 

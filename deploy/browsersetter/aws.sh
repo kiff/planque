@@ -163,7 +163,7 @@ backstop() {
 # readback checks the three roles: the setter's (once it exists), planque's and the worker's task role (it has none
 # today). Any ECS action beyond the setter's grants refuses the deploy.
 readback() {
-  local args=("$REGION" "$ACCOUNT" "$W" "$SERVICE" "$TABLE") n=0 r p
+  local args=("$REGION" "$ACCOUNT" "$W" "$SERVICE" "$TABLE" "$SETTER") n=0 r p
   for r in "$ROLE" "$LAMBDA_ROLE"; do
     local tag=setter; [[ "$r" == "$LAMBDA_ROLE" ]] && tag=planque
     aws iam get-role --role-name "$r" --query Role.RoleName >/dev/null 2>&1 || continue

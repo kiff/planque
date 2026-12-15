@@ -16,6 +16,12 @@ import (
 // Pool names the resources the setter's grants are bound to.
 type Pool struct {
 	Region, Account, Cluster, Service, Table string
+	// Function is the setter's own function name: its logs are its log group's only.
+	Function string
+}
+
+func (p Pool) logsARN() string {
+	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:/aws/lambda/%s:*", p.Region, p.Account, p.Function)
 }
 
 func (p Pool) clusterARN() string {
@@ -79,19 +85,48 @@ func statements(doc []byte) ([]statement, error) {
 	return list, nil
 }
 
-// touchesECS reports whether an allowed action could be an ECS one: ecs:…, a wildcard over all services, or any
-// NotAction (which allows everything it doesn't name).
+// touchesECS reports whether an allowed action could be an ECS one: any action whose service part, read as IAM
+// reads it (* any run of characters, ? one), can be "ecs" (ecs:…, ?cs:…, *s:…, *:…, ec?:…, *), or any NotAction
+// (which allows everything it doesn't name).
 func touchesECS(s statement) bool {
 	if s.NotAction != nil {
 		return true
 	}
 	for _, a := range strs(s.Action) {
-		a = strings.ToLower(a)
-		if a == "*" || strings.HasPrefix(a, "ecs:") || strings.HasPrefix(a, "e*") || strings.HasPrefix(a, "ec*") {
+		if isECS(a) {
 			return true
 		}
 	}
 	return false
+}
+
+// isECS reports whether action a can name an ECS action.
+func isECS(a string) bool {
+	service, _, ok := strings.Cut(strings.ToLower(a), ":")
+	if !ok {
+		// "*" alone is every action; anything else with no service names none.
+		return strings.Contains(service, "*")
+	}
+	return globMatch(service, "ecs")
+}
+
+// globMatch is IAM's wildcard match of pattern against s: * any run of characters, ? exactly one.
+func globMatch(pattern, s string) bool {
+	if pattern == "" {
+		return s == ""
+	}
+	switch pattern[0] {
+	case '*':
+		for i := 0; i <= len(s); i++ {
+			if globMatch(pattern[1:], s[i:]) {
+				return true
+			}
+		}
+		return false
+	case '?':
+		return s != "" && globMatch(pattern[1:], s[1:])
+	}
+	return s != "" && pattern[0] == s[0] && globMatch(pattern[1:], s[1:])
 }
 
 // CheckSetterRole refuses the setter's role policies unless every allowed action is one of its grants, each bound
@@ -121,9 +156,9 @@ func CheckSetterRole(p Pool, docs ...[]byte) error {
 			}
 			return nil
 		},
-		"logs:createloggroup":  func(statement) error { return nil },
-		"logs:createlogstream": func(statement) error { return nil },
-		"logs:putlogevents":    func(statement) error { return nil },
+		"logs:createloggroup":  func(s statement) error { return only(s, p.logsARN()) },
+		"logs:createlogstream": func(s statement) error { return only(s, p.logsARN()) },
+		"logs:putlogevents":    func(s statement) error { return only(s, p.logsARN()) },
 	}
 	for _, doc := range docs {
 		list, err := statements(doc)
@@ -172,10 +207,12 @@ func CheckPlanqueRole(docs ...[]byte) error {
 				continue
 			}
 			for _, a := range strs(s.Action) {
-				if strings.EqualFold(a, "ecs:RunTask") {
+				// The pay task's RunTask, named exactly; anything else that can
+				// be an ECS action, a wildcard included, is refused.
+				if a == "ecs:RunTask" {
 					continue
 				}
-				if strings.HasPrefix(strings.ToLower(a), "ecs:") || a == "*" || strings.Contains(a, "*") {
+				if isECS(a) {
 					return fmt.Errorf("planque's role allows %s: it may only invoke the setter", a)
 				}
 			}
