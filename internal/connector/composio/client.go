@@ -5,6 +5,7 @@ package composio
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/kiff/planque/deploy/guides"
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/store"
 )
 
 const API = "https://backend.composio.dev/api/v3.1"
@@ -35,13 +37,19 @@ type Client struct {
 	Secret Secret
 	// Now is the clock for the sign-in cache; nil is time.Now.
 	Now func() time.Time
+	// Pages, when set, keeps the unsearched first catalog page for every
+	// instance, under the sign-ins it was filtered with: an open of Connect
+	// apps reads one item instead of walking the provider's catalog. nil
+	// keeps it in this instance only.
+	Pages store.KV
 
 	mu         sync.Mutex
 	configured map[string]authConfig // enabled sign-in selected for each toolkit
 	scoped     map[string]authConfig // the scoped sign-ins planque made (Scope), by name
 	readAt     time.Time
-	firstPage  connector.Page[connector.App] // the unsearched first page, for readAt's sign-ins
-	firstAt    time.Time
+	firstPage  connector.Page[connector.App] // the unsearched first page, for firstKey's sign-ins
+	firstKey   string                        // the sign-ins firstPage was filtered with (signInsKey)
+	firstAt    time.Time                     // when firstPage was read from the provider
 }
 
 // configuredFor is how long the project's auth configs are trusted before
@@ -297,14 +305,26 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 		return connector.Page[connector.App]{}, err
 	}
 	// The first page with no search is what every Connect apps opens on:
-	// kept as long as the sign-ins it was filtered with.
+	// kept for firstKept under the sign-ins it was filtered with, here and,
+	// with Pages, for every instance. A sign-in set up or removed changes the
+	// key, so it shows at once; an app the provider newly lists shows within
+	// firstKept.
 	first := search == "" && cursor == ""
+	key := ""
 	if first {
+		key = signInsKey(setUp)
+		now := c.now()
 		c.mu.Lock()
-		cached, ok := c.firstPage, !c.firstAt.IsZero() && c.firstAt.Equal(c.readAt)
+		cached, ok := c.firstPage, c.firstKey == key && !c.firstAt.IsZero() && fresh(c.firstAt, now)
 		c.mu.Unlock()
 		if ok {
 			return cached, nil
+		}
+		if kept, at, ok := c.keptFirstPage(ctx, key, now); ok {
+			c.mu.Lock()
+			c.firstPage, c.firstKey, c.firstAt = kept, key, at
+			c.mu.Unlock()
+			return kept, nil
 		}
 	}
 	// With no search, the list Connect apps opens on: every app with a
@@ -355,12 +375,135 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 		}
 	}
 	result.Partial = result.Next != ""
-	if first {
+	// An empty first page is never kept, here or for every instance: the
+	// next open reads the catalog again rather than show no apps for an hour.
+	if first && len(result.Items) > 0 {
+		at := c.now()
 		c.mu.Lock()
-		c.firstPage, c.firstAt = result, c.readAt
+		c.firstPage, c.firstKey, c.firstAt = result, key, at
 		c.mu.Unlock()
+		c.keepFirstPage(ctx, key, result, at)
 	}
 	return result, nil
+}
+
+// firstKept is how long the unsearched first catalog page is answered from
+// what was read before: the sign-ins it's filtered with are still read every
+// configuredFor, and a change to them is a new key, so only an app the
+// provider newly lists waits for it.
+const firstKept = time.Hour
+
+// firstKeptMax bounds the kept page's stored size (gzip), under the store's
+// item limit: a larger page is kept in this instance only.
+const firstKeptMax = 300 << 10
+
+// pkCatalog is the store's partition for the provider's kept catalog pages:
+// the project's, never an account's, since the page depends only on the
+// project's sign-ins.
+const pkCatalog = "composio-catalog"
+
+func (c *Client) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// fresh says whether a page read at at may still be answered at now: under
+// firstKept old, and not read in the future.
+func fresh(at, now time.Time) bool {
+	return !at.After(now.Add(time.Minute)) && now.Sub(at) < firstKept
+}
+
+// signInsKey is what the first page was filtered with: each toolkit's chosen
+// sign-in (its id, scheme and whether it's the provider's own), in order.
+func signInsKey(setUp map[string]authConfig) string {
+	slugs := make([]string, 0, len(setUp))
+	for slug := range setUp {
+		slugs = append(slugs, slug)
+	}
+	slices.Sort(slugs)
+	h := sha256.New()
+	for _, slug := range slugs {
+		a := setUp[slug]
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%t\n", slug, a.ID, a.Scheme, a.Managed)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// keptApp is an App as kept: with the sign-in fields the page's JSON leaves
+// out, so a kept page is the page that was read.
+type keptApp struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	AuthConfig  string `json:"auth_config,omitempty"`
+	AuthScheme  string `json:"auth_scheme,omitempty"`
+	Setup       string `json:"setup,omitempty"`
+	Managed     bool   `json:"managed,omitempty"`
+}
+
+type keptPage struct {
+	Key     string    `json:"key"`
+	At      int64     `json:"at"`
+	Items   []keptApp `json:"items"`
+	Next    string    `json:"next,omitempty"`
+	Skipped int       `json:"skipped,omitempty"`
+	Partial bool      `json:"partial,omitempty"`
+}
+
+// keptFirstPage reads the first page an instance kept for key. Anything
+// short of a whole, fresh page for this key, a read error included, is a
+// miss, and the provider is read as before.
+func (c *Client) keptFirstPage(ctx context.Context, key string, now time.Time) (connector.Page[connector.App], time.Time, bool) {
+	miss := func() (connector.Page[connector.App], time.Time, bool) {
+		return connector.Page[connector.App]{}, time.Time{}, false
+	}
+	if c.Pages == nil {
+		return miss()
+	}
+	it, ok, err := c.Pages.Get(ctx, pkCatalog, "first#"+key)
+	if err != nil || !ok {
+		return miss()
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(it.Doc))
+	if err != nil {
+		return miss()
+	}
+	var kept keptPage
+	if err := json.NewDecoder(io.LimitReader(zr, maxResponse)).Decode(&kept); err != nil || kept.Key != key || len(kept.Items) == 0 {
+		return miss()
+	}
+	at := time.Unix(kept.At, 0)
+	if !fresh(at, now) {
+		return miss()
+	}
+	page := connector.Page[connector.App]{Items: make([]connector.App, 0, len(kept.Items)), Next: kept.Next, Skipped: kept.Skipped, Partial: kept.Partial}
+	for _, a := range kept.Items {
+		page.Items = append(page.Items, connector.App{Slug: a.Slug, Name: a.Name, Description: a.Description, Icon: a.Icon,
+			AuthConfig: a.AuthConfig, AuthScheme: a.AuthScheme, Setup: a.Setup, Managed: a.Managed})
+	}
+	return page, at, true
+}
+
+// keepFirstPage keeps the page read for key for every instance. A failed or
+// too large write leaves it in this instance only.
+func (c *Client) keepFirstPage(ctx context.Context, key string, page connector.Page[connector.App], at time.Time) {
+	if c.Pages == nil {
+		return
+	}
+	kept := keptPage{Key: key, At: at.Unix(), Items: make([]keptApp, 0, len(page.Items)), Next: page.Next, Skipped: page.Skipped, Partial: page.Partial}
+	for _, a := range page.Items {
+		kept.Items = append(kept.Items, keptApp{Slug: a.Slug, Name: a.Name, Description: a.Description, Icon: a.Icon,
+			AuthConfig: a.AuthConfig, AuthScheme: a.AuthScheme, Setup: a.Setup, Managed: a.Managed})
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if json.NewEncoder(zw).Encode(kept) != nil || zw.Close() != nil || buf.Len() > firstKeptMax {
+		return
+	}
+	_ = c.Pages.Put(ctx, store.Item{PK: pkCatalog, SK: "first#" + key, Doc: buf.Bytes(), TTL: at.Add(2 * firstKept).Unix()}, store.Cond{})
 }
 func (c *Client) App(ctx context.Context, id string) (connector.App, error) {
 	if !identifier.MatchString(id) {
