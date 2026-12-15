@@ -149,7 +149,7 @@ func (f *failingKV) Put(context.Context, store.Item, store.Cond) error { return 
 // answered, never an empty one.
 func TestATableThatFailsFallsBackToTheLiveCatalog(t *testing.T) {
 	for name, kv := range map[string]*failingKV{"error": {}, "not gzip": {doc: []byte("{}")}, "empty gzip": {doc: gzipped(t, "")},
-		"other key": {doc: gzipped(t, `{"key":"other","at":1800000000,"items":[]}`)}, "no items": {doc: gzipped(t, `{"key":"`+deskKey()+`","at":1800000000}`)},
+		"other key": {doc: gzipped(t, `{"key":"other","at":1800000000,"items":[{"slug":"old","name":"Old"}]}`)}, "no items": {doc: gzipped(t, `{"key":"`+deskKey()+`","at":1800000000}`)},
 		"read in the future": {doc: gzipped(t, `{"key":"`+deskKey()+`","at":1800007200,"items":[{"slug":"old","name":"Old"}]}`)}} {
 		now := time.Unix(1800000000, 0)
 		p := newKeptProvider()
