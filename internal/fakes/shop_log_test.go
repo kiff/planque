@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -117,5 +118,51 @@ func TestTheShopLogsEachCartWriteAndEachPlacedOrder(t *testing.T) {
 		if strings.Contains(bare, never) {
 			t.Errorf("the log holds %q", never)
 		}
+	}
+}
+
+// The deployed shop serves the pen's page and the cart, and logs each cart
+// write there as the tests' shop does; it never serves the plain checkout or
+// its order, so no order is placed on it.
+func TestTheDeployedShopServesThePenAndLogsTheCart(t *testing.T) {
+	s, h := NewShopHandler()
+	var l shopLog
+	s.Log = slog.New(slog.NewTextHandler(&l, nil))
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, p := range []string{"/item/pen", "/cart"} {
+		res, err := http.Get(srv.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d", p, res.StatusCode)
+		}
+	}
+	res, err := noRedirect.PostForm(srv.URL+"/cart", url.Values{"qty": {"2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /cart: %d", res.StatusCode)
+	}
+	if !strings.Contains(l.String(), `msg="fakeshop: cart" method=POST qty=2`) {
+		t.Fatalf("no cart line for the POST:\n%s", l.String())
+	}
+	for _, p := range []string{"/checkout", "/place"} {
+		res, err := http.Get(srv.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s on the deployed shop: %d, want 404", p, res.StatusCode)
+		}
+	}
+	if strings.Contains(l.String(), "order placed") {
+		t.Fatalf("an order on the deployed shop:\n%s", l.String())
 	}
 }
