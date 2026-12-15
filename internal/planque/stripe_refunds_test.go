@@ -248,13 +248,8 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 		return e.do("POST", path+"/tools", body, nil, "k_setup")
 	}
 
-	// Off: a narrowed write as any other, which names its arguments and
-	// needs its describing tool approved first: this one is refused.
-	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 400 || out["status"] != nil {
-		t.Fatalf("off: %d %v", st, out)
-	}
-
-	e.s.StripeRefunds = true
+	// Every account's refund takes planque's reviewed request: there's no
+	// installation switch left to answer it as a narrowed write.
 	if st, out := ask(map[string]any{"tools": append(refundAsk(false), ToolRequest{Tool: stripeRead})}); st != 400 || !strings.Contains(out["error"].(string), "asks one tool") {
 		t.Fatalf("another tool: %d %v", st, out)
 	}
@@ -298,7 +293,6 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	// A connection whose sign-in didn't name the account: sign in again.
 	e2 := newInProcessEnv(t)
 	e2.enrol()
-	e2.s.StripeRefunds = true
 	path2 := stripeDirectGrant(t, e2, "")
 	if st, out := e2.do("POST", path2+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || !strings.Contains(out["error"].(string), "sign in to Stripe again") {
 		t.Fatalf("no account: %d %v", st, out)
@@ -491,26 +485,20 @@ func TestASignInWithNoAccountKeepsTheOneItsAccountsToolLists(t *testing.T) {
 	}
 }
 
-// An installation can offer refunds to some accounts only: an account it
-// doesn't list is answered as if refunds were off, one it lists gets
-// planque's reviewed request, and live mode stays refused for it.
-func TestRefundsOfferedToTheListedAccountsOnly(t *testing.T) {
+// Every account is offered the reviewed refund: an account no setting names
+// gets planque's request in test mode, and live mode stays refused.
+func TestEveryAccountIsOfferedTheReviewedRefund(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	path := stripeDirectGrant(t, e, stripeTestAccount)
 	ask := func(live bool) (int, map[string]any) {
 		return e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(live)}, nil, "k_setup")
 	}
-	e.s.StripeRefundsTenants = map[string]bool{"tnt_other": true}
-	if st, out := ask(false); st != 400 || out["status"] != nil {
-		t.Fatalf("not listed, answered as off: %d %v", st, out)
-	}
-	e.s.StripeRefundsTenants[tenant] = true
 	if st, out := ask(true); st != 409 || !strings.Contains(out["error"].(string), "test mode only") {
-		t.Fatalf("listed, live: %d %v", st, out)
+		t.Fatalf("live: %d %v", st, out)
 	}
 	if st, out := ask(false); st != 200 || out["status"] != StatusPending {
-		t.Fatalf("listed, test mode: %d %v", st, out)
+		t.Fatalf("test mode: %d %v", st, out)
 	}
 }
 
@@ -552,7 +540,6 @@ func stripeSignedInWithItsDescriber(t *testing.T, e *env) (string, *Grant) {
 func TestARefundAfterALiveSignInKeepsSetupsRead(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
-	e.s.StripeRefunds = true
 	path, signedIn := stripeSignedInWithItsDescriber(t, e)
 	held := signedIn.Request.Tools[0]
 	st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
@@ -604,7 +591,6 @@ func TestARefundAfterALiveSignInKeepsSetupsRead(t *testing.T) {
 func TestARefundsProfileNamesTheFieldReadTheGrantHolds(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
-	e.s.StripeRefunds = true
 	path := stripeDirectGrant(t, e, stripeTestAccount)
 	g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
 	if err != nil {
@@ -669,7 +655,6 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newInProcessEnv(t)
 			e.enrol()
-			e.s.StripeRefunds = true
 			path := stripeDirectGrant(t, e, stripeTestAccount)
 			g, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
 			if err != nil {
@@ -703,7 +688,6 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 func TestARefundOnASetupReadWithAProfileIsRefused(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
-	e.s.StripeRefunds = true
 	path, g := stripeSignedInWithItsDescriber(t, e)
 	held := g.Request.Tools[0].Name
 	g.Request.Profile = json.RawMessage(`{"v":"kiff.profile.v1","vendor":"Stripe","transport":"mcp","pin":{"kind":"none"},"source":"drafted","operations":[{"tool":"` + held + `","title":"Stripe fields","kind":"read"}]}`)
@@ -730,7 +714,6 @@ func TestARefundOnASetupReadWithAProfileIsRefused(t *testing.T) {
 func TestARefundWhileAnAdditionWaitsSaysSoInItsCode(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
-	e.s.StripeRefunds = true
 	path, _ := stripeSignedInWithItsDescriber(t, e)
 	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 200 {
 		t.Fatalf("the first refund: %d %v", st, out)
