@@ -69,7 +69,9 @@ type atTask struct {
 func (s atTask) ID() string { return s.addr + "/sess1" }
 
 func poolServer(set *fakeSetter) (*Server, *time.Time) {
-	now := time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC)
+	// The real clock: the store expires records by it (TTL), so a fixed date
+	// would make every record vanish once it's an hour past.
+	now := time.Now().Truncate(time.Second)
 	// Holds off: a lease is in the pool as soon as it's taken (with holds
 	// on, only once its credits are held: TestARefusedHoldNeverRaisesThePool).
 	s := &Server{KV: &store.Memory{}, BrowserSetter: set}
@@ -225,7 +227,7 @@ func TestAFailingSetterNeverFailsASession(t *testing.T) {
 func TestHoldsOnHaveNoPerAccountCap(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
-	on := &Server{KV: &store.Memory{}, BrowserHolds: true, BrowserSessions: 1}
+	on := &Server{KV: &store.Memory{}, BrowserHolds: true, BrowserSessions: 1, BrowserSetter: &fakeSetter{}}
 	for n := range 12 {
 		if _, _, err := on.takeBrowserSlot(ctx, "t_a", nil, now.Add(time.Minute)); err != nil {
 			t.Fatalf("holds on: session %d: %v", n+1, err)
@@ -240,13 +242,22 @@ func TestHoldsOnHaveNoPerAccountCap(t *testing.T) {
 	if _, _, err := off.takeBrowserSlot(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
 		t.Fatalf("holds off: a third session: %v", err)
 	}
+	// Holds on with no setter keep the cap: a fixed pool can't grow, so one
+	// account could otherwise take every task.
+	fixed := &Server{KV: &store.Memory{}, BrowserHolds: true, BrowserSessions: 1}
+	if _, _, err := fixed.takeBrowserSlot(ctx, "t_a", nil, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := fixed.takeBrowserSlot(ctx, "t_a", nil, now.Add(time.Minute)); !errors.Is(err, errBrowserBusy) {
+		t.Fatalf("holds on, no setter: a second session: %v", err)
+	}
 }
 
 // A session with no per-account cap still frees its record at its close,
 // and its sites' leases are still one session at a time on a site.
 func TestUncappedSessionsStillTakeTurnsOnASite(t *testing.T) {
 	ctx := context.Background()
-	s := &Server{KV: &store.Memory{}, BrowserHolds: true, BrowserWarm: true}
+	s := &Server{KV: &store.Memory{}, BrowserHolds: true, BrowserWarm: true, BrowserSetter: &fakeSetter{}}
 	until := time.Now().Add(time.Minute)
 	a, _, err := s.takeBrowserSlot(ctx, "t_a", []string{"shop.example"}, until)
 	if err != nil {
@@ -322,5 +333,23 @@ func TestAHeldSessionIsInThePool(t *testing.T) {
 	}
 	if got := set.counts(); len(got) == 0 || got[0] != 2 {
 		t.Fatalf("asked %v, want 2 first (the session and the spare)", got)
+	}
+}
+
+// A session still starting (its record has no task yet) counts as
+// unprotected: the count isn't lowered while it may be starting on a task
+// scale-in could stop.
+func TestAStartingSessionKeepsTheCount(t *testing.T) {
+	ctx := context.Background()
+	set := &fakeSetter{}
+	s, now := poolServer(set)
+	until := now.Add(5 * time.Minute)
+	starting, _, _ := s.takeBrowserLease(ctx, "t_a", nil, until)
+	done, _, _ := s.takeBrowserLease(ctx, "t_b", nil, until)
+	_ = starting
+	*now = now.Add(poolLowerEvery + time.Second)
+	s.dropBrowserLease(ctx, done)
+	if got := set.counts(); !equalInts(got, []int{2, 3}) {
+		t.Fatalf("lowered while a session was starting: %v", got)
 	}
 }

@@ -18,6 +18,15 @@ type Pool struct {
 	Region, Account, Cluster, Service, Table string
 	// Function is the setter's own function name: its logs are its log group's only.
 	Function string
+	// Pay is the pay task's name, its definition family and cluster (deploy/pay): planque's one ECS grant.
+	Pay string
+}
+
+func (p Pool) payTaskDefsARN() string {
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:*", p.Region, p.Account, p.Pay)
+}
+func (p Pool) payClusterARN() string {
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:cluster/%s", p.Region, p.Account, p.Pay)
 }
 
 func (p Pool) logsARN() string {
@@ -194,9 +203,11 @@ func only(s statement, r string) error {
 	return nil
 }
 
-// CheckPlanqueRole refuses planque's role policies if any allows an ECS action other than the pay task's RunTask:
-// planque never calls ECS on the worker, it may only invoke the setter.
-func CheckPlanqueRole(docs ...[]byte) error {
+// CheckPlanqueRole refuses planque's role policies if any allows an ECS action other than the pay task's RunTask,
+// and that only on the pay task's own definition family in the pay cluster: planque never calls ECS on the worker,
+// it may only invoke the setter, and a RunTask wider than the pay task's could start the worker's task outside its
+// service, where neither the clamp nor the alarm sees it.
+func CheckPlanqueRole(p Pool, docs ...[]byte) error {
 	for _, doc := range docs {
 		list, err := statements(doc)
 		if err != nil {
@@ -210,6 +221,12 @@ func CheckPlanqueRole(docs ...[]byte) error {
 				// The pay task's RunTask, named exactly; anything else that can
 				// be an ECS action, a wildcard included, is refused.
 				if a == "ecs:RunTask" {
+					if err := only(s, p.payTaskDefsARN()); err != nil {
+						return fmt.Errorf("planque's ecs:RunTask: %w", err)
+					}
+					if c := strs(s.Condition["ArnEquals"]["ecs:cluster"]); len(c) != 1 || c[0] != p.payClusterARN() {
+						return fmt.Errorf("planque's ecs:RunTask isn't bound to the pay cluster (ArnEquals ecs:cluster)")
+					}
 					continue
 				}
 				if isECS(a) {

@@ -14,7 +14,7 @@ import (
 // An account's hosted browser runs Server.BrowserSessions sessions at a
 // time (one unless set, at most maxBrowserSessions): a taf's call, a pay, or
 // the owner's live sign-in view. With browser holds on (Server.BrowserHolds)
-// there's no per-account cap: each session holds its own credits at KIFF
+// and a pool setter (Server.BrowserSetter) there's no per-account cap: each session holds its own credits at KIFF
 // first, so an account runs as many at once as its credits pay for, and the
 // pool grows with them (browser_pool.go; docs/browser-scale-out.md §8). Two sessions of one grant at once are
 // safe: each seals its sign-ins only over the version it opened with
@@ -39,9 +39,12 @@ const maxBrowserSessions = 3
 
 // browserSessions is how many sessions one account's hosted browser runs
 // at once: BrowserSessions, 1 when unset, at most maxBrowserSessions; 0,
-// for no per-account cap, with browser holds on.
+// for no per-account cap, with browser holds on and a pool setter: credits
+// bound each account, and the pool grows with them. Holds with no setter
+// keep the cap, since a fixed pool can't grow and one account could take
+// every task.
 func (s *Server) browserSessions() int {
-	if s.BrowserHolds {
+	if s.BrowserHolds && s.BrowserSetter != nil {
 		return 0
 	}
 	return min(max(s.BrowserSessions, 1), maxBrowserSessions)

@@ -151,7 +151,13 @@ backstop() {
       --principal events.amazonaws.com --source-arn "arn:aws:events:$REGION:$ACCOUNT:rule/$ALARM" --source-account "$ACCOUNT" >/dev/null
   fi
   if step "budget $SETTER: ECS's cost this month past \$${BROWSER_BUDGET_USD:-?}, to the alert topic"; then
-    if ! aws budgets describe-budget --account-id "$ACCOUNT" --budget-name "$SETTER" >/dev/null 2>&1; then
+    local had; had=$(aws budgets describe-budget --account-id "$ACCOUNT" --budget-name "$SETTER" --query 'Budget.BudgetLimit.Amount' 2>/dev/null || true)
+    if [[ -n "$had" && "$had" != None && "${had%.*}" != "$BROWSER_BUDGET_USD" ]]; then
+      # A new approved amount replaces the old one, never kept silently.
+      aws budgets update-budget --account-id "$ACCOUNT" --new-budget \
+        "{\"BudgetName\":\"$SETTER\",\"BudgetLimit\":{\"Amount\":\"$BROWSER_BUDGET_USD\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\",\"CostFilters\":{\"Service\":[\"Amazon Elastic Container Service\"]}}"
+    fi
+    if [[ -z "$had" || "$had" == None ]]; then
       aws budgets create-budget --account-id "$ACCOUNT" --budget \
         "{\"BudgetName\":\"$SETTER\",\"BudgetLimit\":{\"Amount\":\"$BROWSER_BUDGET_USD\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\",\"CostFilters\":{\"Service\":[\"Amazon Elastic Container Service\"]}}" \
         --notifications-with-subscribers \
@@ -163,7 +169,7 @@ backstop() {
 # readback checks the three roles: the setter's (once it exists), planque's and the worker's task role (it has none
 # today). Any ECS action beyond the setter's grants refuses the deploy.
 readback() {
-  local args=("$REGION" "$ACCOUNT" "$W" "$SERVICE" "$TABLE" "$SETTER") n=0 r p
+  local args=("$REGION" "$ACCOUNT" "$W" "$SERVICE" "$TABLE" "$SETTER" "$NAME-pay") n=0 r p
   for r in "$ROLE" "$LAMBDA_ROLE"; do
     local tag=setter; [[ "$r" == "$LAMBDA_ROLE" ]] && tag=planque
     aws iam get-role --role-name "$r" --query Role.RoleName >/dev/null 2>&1 || continue

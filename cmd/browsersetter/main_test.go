@@ -24,7 +24,7 @@ func TestTheSetterNeedsItsSettings(t *testing.T) {
 			t.Errorf("%s=%q: taken", k, v)
 		}
 	}
-	for _, pair := range [][2]string{{"11", "10"}, {"-1", "3"}, {"1", "1.5"}} {
+	for _, pair := range [][2]string{{"11", "10"}, {"-1", "3"}, {"1", "1.5"}, {"1", "11"}} {
 		bad := map[string]string{}
 		for gk, gv := range good {
 			bad[gk] = gv
@@ -44,7 +44,7 @@ func TestCheckRolesNeedsTheSettersRoleAndRefusesWiderGrants(t *testing.T) {
 		"wide":    []byte(`{"Statement":[{"Effect":"Allow","Action":"ecs:*","Resource":"*"}]}`),
 	}
 	read := func(f string) ([]byte, error) { return files[f], nil }
-	base := []string{"r", "1", "c", "s", "t", "f"}
+	base := []string{"r", "1", "c", "s", "t", "f", "p"}
 	if err := checkRoles(append(base, "setter=setter", "planque=planque"), read); err != nil {
 		t.Fatal(err)
 	}

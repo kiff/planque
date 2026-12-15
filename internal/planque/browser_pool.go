@@ -113,8 +113,8 @@ func (s *Server) poolDone(ctx context.Context, l *browserLease) {
 // askPool asks the setter for running + spare tasks (no session waits in
 // planque's store yet: section 3's line comes next). A rise is asked at
 // once; a fall at most every poolLowerEvery, and never while a running
-// session's task isn't protected, since lowering the count could then stop
-// it.
+// session's task isn't protected, a session still starting included, since
+// lowering the count could then stop it.
 func (s *Server) askPool(ctx context.Context) {
 	now := s.now()
 	items, err := s.KV.Query(ctx, browserpool.PK, browserpool.SK(""))
@@ -129,7 +129,9 @@ func (s *Server) askPool(ctx context.Context) {
 		}
 		running++
 		var d poolRunDoc
-		if json.Unmarshal(it.Doc, &d) != nil || (d.Addr != "" && !d.Protected) {
+		// A session not yet started has no task protected either: it may be
+		// starting on a task scale-in could stop.
+		if json.Unmarshal(it.Doc, &d) != nil || !d.Protected {
 			unprotected++
 		}
 	}

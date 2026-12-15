@@ -57,8 +57,8 @@ func fromEnv(get func(string) string) (*browsersetter.Setter, error) {
 	}
 	lo, err1 := strconv.Atoi(get("BROWSER_MIN_TASKS"))
 	hi, err2 := strconv.Atoi(get("BROWSER_MAX_TASKS"))
-	if err1 != nil || err2 != nil || lo < 0 || hi < 1 || lo > hi {
-		return nil, fmt.Errorf("BROWSER_MIN_TASKS and BROWSER_MAX_TASKS are %q and %q: whole numbers, 0 <= min <= max, max >= 1",
+	if err1 != nil || err2 != nil || lo < 0 || hi < 1 || lo > hi || hi > browsersetter.MaxMost {
+		return nil, fmt.Errorf("BROWSER_MIN_TASKS and BROWSER_MAX_TASKS are %q and %q: whole numbers, 0 <= min <= max, 1 <= max <= 10",
 			get("BROWSER_MIN_TASKS"), get("BROWSER_MAX_TASKS"))
 	}
 	creds := awsapi.FromEnv
@@ -71,16 +71,16 @@ func fromEnv(get func(string) string) (*browsersetter.Setter, error) {
 	}, nil
 }
 
-// checkRoles reads "region account cluster service table function", then policy files, each tagged setter=, planque= or
+// checkRoles reads "region account cluster service table function pay", then policy files, each tagged setter=, planque= or
 // worker=, and checks each role's policies (internal/browsersetter's CheckSetterRole and the rest). The setter's role
 // must have at least one policy: a setter with none read back is refused, never passed.
 func checkRoles(args []string, read func(string) ([]byte, error)) error {
-	if len(args) < 6 {
-		return fmt.Errorf("usage: check-roles <region> <account> <cluster> <service> <table> <setter function> setter=<file>… [planque=<file>…] [worker=<file>…]")
+	if len(args) < 7 {
+		return fmt.Errorf("usage: check-roles <region> <account> <cluster> <service> <table> <setter function> <pay task> setter=<file>… [planque=<file>…] [worker=<file>…]")
 	}
-	pool := browsersetter.Pool{Region: args[0], Account: args[1], Cluster: args[2], Service: args[3], Table: args[4], Function: args[5]}
+	pool := browsersetter.Pool{Region: args[0], Account: args[1], Cluster: args[2], Service: args[3], Table: args[4], Function: args[5], Pay: args[6]}
 	docs := map[string][][]byte{}
-	for _, a := range args[6:] {
+	for _, a := range args[7:] {
 		role, file, ok := strings.Cut(a, "=")
 		if !ok || (role != "setter" && role != "planque" && role != "worker") {
 			return fmt.Errorf("%q isn't setter=, planque= or worker= a file", a)
@@ -97,7 +97,7 @@ func checkRoles(args []string, read func(string) ([]byte, error)) error {
 	if err := browsersetter.CheckSetterRole(pool, docs["setter"]...); err != nil {
 		return err
 	}
-	if err := browsersetter.CheckPlanqueRole(docs["planque"]...); err != nil {
+	if err := browsersetter.CheckPlanqueRole(pool, docs["planque"]...); err != nil {
 		return err
 	}
 	return browsersetter.CheckWorkerRole(docs["worker"]...)

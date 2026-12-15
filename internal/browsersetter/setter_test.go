@@ -75,7 +75,8 @@ func keys(m map[string]any) []string {
 	return k
 }
 
-var now = time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC)
+// now is the real clock's: the store expires records by it (TTL).
+var now = time.Now().Truncate(time.Second)
 
 const (
 	arnA = "arn:aws:ecs:eu-west-1:111122223333:task/planque-browser/aaaa"

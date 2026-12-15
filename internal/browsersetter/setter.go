@@ -31,6 +31,10 @@ import (
 	"github.com/kiff/planque/internal/store"
 )
 
+// MaxMost is the highest maximum the setter takes, as the deploy's MAX_MOST:
+// each raise is the owner's, with its cost, and an edit to both, reviewed.
+const MaxMost = 10
+
 // LongestProtect is the longest a task is protected for: one session's
 // longest life.
 const LongestProtect = 10 * time.Minute
