@@ -259,6 +259,13 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 		writeErr(w, http.StatusConflict, "the signed digest is not this site change's: nothing changed")
 		return
 	}
+	// A site change widens what a connected grant reaches, so it's signed over
+	// the words the phone showed (sitesOffer's digest_v 2), never over the
+	// request alone: a signature with no words (v1) proves nobody read them.
+	if text == "" {
+		writeErr(w, http.StatusConflict, "a site change is signed over the words shown with it (digest_v 2), not over the request alone: nothing changed")
+		return
+	}
 	b := g.Request.Browser
 	if b.Driver == DriverExtension || req.ChromeSitesSig != "" {
 		if msg := s.chromeApprovable(r.Context(), c, req.ChromeSitesSig); msg != "" {
