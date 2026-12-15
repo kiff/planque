@@ -171,20 +171,6 @@ var reviewedHeld = map[string][]string{
 		"ZOHO_INVOICE_GET_INVOICE",
 		"ZOHO_INVOICE_GET_CREDIT_NOTE",
 	},
-	// Zoom's recordings list answers each meeting's recording_play_passcode,
-	// "The cloud recording's passcode to be used in the URL ... can be
-	// directly spliced in play_url or share_url with ?pwd= to access and
-	// play" (Zoom's GET /users/{userId}/recordings reference), the same
-	// access KIFF's row for one meeting's recordings holds. A whiteboard's
-	// read answers its preview_link, "valid for 2 hours", "maximum number of
-	// downloads is 99 times" (Zoom's whiteboard reference), with its
-	// share_link: limited by time and count, not by who opens it. KIFF's
-	// rows for both are asked of its table's lane, so planque holds them
-	// until they're pinned.
-	"zoom": {
-		"ZOOM_LIST_ALL_RECORDINGS",
-		"ZOOM_GET_WHITEBOARD",
-	},
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't
