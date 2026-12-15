@@ -10,6 +10,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/browserpool"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -52,7 +53,7 @@ func (s *Server) poolRun(ctx context.Context, l *browserLease, until time.Time) 
 	run := rand.Text()
 	it := store.Item{PK: browserpool.PK, SK: browserpool.SK(run), Doc: []byte("{}"), Ver: 1, Lease: until.UnixMilli(), TTL: until.Add(time.Hour).Unix()}
 	if err := s.KV.Put(ctx, it, store.Cond{NotExists: true}); err != nil {
-		slog.Warn("browser pool: a session's record wasn't kept", slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: a session's record wasn't kept", logerr.Attr("error", err))
 		return
 	}
 	l.Run, l.RunUntil = run, until.UnixMilli()
@@ -75,14 +76,14 @@ func (s *Server) poolStarted(ctx context.Context, l *browserLease, sess browser.
 	doc, _ := json.Marshal(browserpool.Run{Addr: addr})
 	if err := s.KV.Put(ctx, store.Item{PK: browserpool.PK, SK: browserpool.SK(l.Run), Doc: doc, Ver: 2,
 		Lease: l.RunUntil, TTL: time.UnixMilli(l.RunUntil).Add(time.Hour).Unix()}, store.Cond{Ver: ptr(int64(1))}); err != nil {
-		slog.Warn("browser pool: a session's task wasn't kept", slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: a session's task wasn't kept", logerr.Attr("error", err))
 		return
 	}
 	payload, _ := json.Marshal(browserpool.Ask{Protect: l.Run})
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), poolAskTimeout)
 	defer cancel()
 	if _, err := s.BrowserSetter.Invoke(ctx, payload); err != nil {
-		slog.Warn("browser pool: the session's task wasn't protected", slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: the session's task wasn't protected", logerr.Attr("error", err))
 		return
 	}
 	doc, _ = json.Marshal(poolRunDoc{Run: browserpool.Run{Addr: addr}, Protected: true})
@@ -103,7 +104,7 @@ func (s *Server) poolDone(ctx context.Context, l *browserLease) {
 		return
 	}
 	if _, _, err := s.KV.Delete(ctx, browserpool.PK, browserpool.SK(l.Run)); err != nil {
-		slog.Warn("browser pool: a session's record wasn't taken out", slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: a session's record wasn't taken out", logerr.Attr("error", err))
 	}
 	l.Run = ""
 	s.askPool(ctx)
@@ -118,7 +119,7 @@ func (s *Server) askPool(ctx context.Context) {
 	now := s.now()
 	items, err := s.KV.Query(ctx, browserpool.PK, browserpool.SK(""))
 	if err != nil {
-		slog.Warn("browser pool: the pool wasn't read", slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: the pool wasn't read", logerr.Attr("error", err))
 		return
 	}
 	running, unprotected := 0, 0
@@ -151,7 +152,7 @@ func (s *Server) askPool(ctx context.Context) {
 	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), poolAskTimeout)
 	defer cancel()
 	if _, err := s.BrowserSetter.Invoke(actx, payload); err != nil {
-		slog.Warn("browser pool: the setter wasn't asked", slog.Int("count", want), slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "browser pool: the setter wasn't asked", slog.Int("count", want), logerr.Attr("error", err))
 		return
 	}
 	doc, _ := json.Marshal(poolSet{Count: want, At: now.UnixMilli()})
