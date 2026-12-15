@@ -42,9 +42,11 @@ func skAccountLookup(account string) string { return "LOOKUP#" + account }
 // of "this account is gone or isn't active" (connector.ErrAccount, as at a
 // call) signs the connections on it out. An answer that fails, times out or
 // isn't about the account leaves every grant as it was. Best effort, never
-// an error for the read.
+// an error for the read. It reads only the grants that still count
+// (liveGrants): a lookup is only for a connected one, and an account's
+// finished grants are read once, by the list itself.
 func (s *Server) lookUpAccounts(ctx context.Context, tenant string) {
-	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
+	items, err := s.liveGrants(ctx, tenant)
 	if err != nil {
 		return
 	}
