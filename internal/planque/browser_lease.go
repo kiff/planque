@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"strconv"
 	"time"
@@ -12,7 +13,10 @@ import (
 
 // An account's hosted browser runs Server.BrowserSessions sessions at a
 // time (one unless set, at most maxBrowserSessions): a taf's call, a pay, or
-// the owner's live sign-in view. Two sessions of one grant at once are
+// the owner's live sign-in view. With browser holds on (Server.BrowserHolds)
+// and a pool setter (Server.BrowserSetter) there's no per-account cap: each session holds its own credits at KIFF
+// first, so an account runs as many at once as its credits pay for, and the
+// pool grows with them (browser_pool.go; docs/browser-scale-out.md §8). Two sessions of one grant at once are
 // safe: each seals its sign-ins only over the version it opened with
 // (keepBrowserState), so an older copy never overwrites a refreshed one. The worker's own cap is shared by every account, so without
 // this one account's calls could hold every session. Each session takes a
@@ -34,10 +38,21 @@ import (
 const maxBrowserSessions = 3
 
 // browserSessions is how many sessions one account's hosted browser runs
-// at once: BrowserSessions, 1 when unset, at most maxBrowserSessions.
+// at once: BrowserSessions, 1 when unset, at most maxBrowserSessions; 0,
+// for no per-account cap, with browser holds on and a pool setter: credits
+// bound each account, and the pool grows with them. Holds with no setter
+// keep the cap, since a fixed pool can't grow and one account could take
+// every task.
 func (s *Server) browserSessions() int {
+	if s.BrowserHolds && s.BrowserSetter != nil {
+		return 0
+	}
 	return min(max(s.BrowserSessions, 1), maxBrowserSessions)
 }
+
+// skBrowserRun is the lease of one session with no per-account cap: its own
+// record, so sessions never contend for a slot.
+func skBrowserRun() string { return "BROWSERLEASE#R" + rand.Text() }
 
 // kiffForwardTimeout is how long KIFF's gateway waits for a tool's answer
 // (kiff/cloud's ForwardTimeout); browserCallRoom, what an approved call
@@ -84,6 +99,10 @@ type browserLease struct {
 	// Started: the worker started the session, so its holds settle at the
 	// seconds it ran; one that never started settles at nothing.
 	Started bool `json:",omitempty"`
+	// Run is the session's record in the pool, until RunUntil (unix ms),
+	// with a pool setter (browser_pool.go).
+	Run      string `json:",omitempty"`
+	RunUntil int64  `json:",omitempty"`
 }
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
@@ -95,12 +114,18 @@ func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if err != nil || !s.BrowserHolds {
+		if err == nil {
+			s.poolRun(ctx, l, until)
+		}
 		return l, left, err
 	}
 	if err := s.holdCredits(ctx, l, tenant, s.now(), until, ""); err != nil {
 		s.dropBrowserLease(context.WithoutCancel(ctx), l)
 		return nil, 0, err
 	}
+	// Only a session with its credits held is in the pool: one KIFF refused
+	// never raises the task count.
+	s.poolRun(ctx, l, until)
 	return l, 0, nil
 }
 
@@ -111,6 +136,14 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	now := s.now()
 	pk := tenantPK(tenant)
+	if s.browserSessions() == 0 {
+		sk := skBrowserRun()
+		next := store.Item{PK: pk, SK: sk, Doc: []byte("{}"), Ver: 1, Lease: until.UnixMilli(), TTL: until.Add(time.Hour).Unix()}
+		if err := s.KV.Put(ctx, next, store.Cond{NotExists: true}); err != nil {
+			return nil, 0, err
+		}
+		return s.leased(ctx, &browserLease{PK: pk, SK: sk, Ver: next.Ver}, sites, until)
+	}
 	soonest := time.Duration(-1)
 	for n := range s.browserSessions() {
 		sk := skBrowserLease(n)
@@ -138,20 +171,25 @@ func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []str
 		} else if err != nil {
 			return nil, 0, err
 		}
-		l := &browserLease{PK: pk, SK: sk, Ver: next.Ver}
-		if s.BrowserWarm {
-			// One hosted session at a time on a site, across accounts, as
-			// the warm browser keeps a site's spacing (browser_pace.go).
-			sl, left, err := s.takeSiteLeases(ctx, sites, until)
-			if err != nil {
-				s.dropBrowserLease(context.WithoutCancel(ctx), l)
-				return nil, left, err
-			}
-			l.Sites = sl
-		}
-		return l, 0, nil
+		return s.leased(ctx, &browserLease{PK: pk, SK: sk, Ver: next.Ver}, sites, until)
 	}
 	return nil, max(soonest, time.Second), errBrowserBusy
+}
+
+// leased completes a session's lease l, just taken: its sites' leases while
+// the warm browser is on, then its record in the pool.
+func (s *Server) leased(ctx context.Context, l *browserLease, sites []string, until time.Time) (*browserLease, time.Duration, error) {
+	if s.BrowserWarm {
+		// One hosted session at a time on a site, across accounts, as
+		// the warm browser keeps a site's spacing (browser_pace.go).
+		sl, left, err := s.takeSiteLeases(ctx, sites, until)
+		if err != nil {
+			s.dropBrowserLease(context.WithoutCancel(ctx), l)
+			return nil, left, err
+		}
+		l.Sites = sl
+	}
+	return l, 0, nil
 }
 
 // dropBrowserLease frees l, unless it lapsed and another session took it.
@@ -161,6 +199,7 @@ func (s *Server) dropBrowserLease(ctx context.Context, l *browserLease) {
 	}
 	s.settleHolds(ctx, l)
 	s.dropSiteLeases(ctx, l.Sites)
+	s.poolDone(ctx, l)
 	ver := l.Ver
 	_ = s.KV.Put(ctx, store.Item{PK: l.PK, SK: l.SK, Doc: []byte("{}"), Ver: l.Ver + 1, TTL: s.now().Add(time.Hour).Unix()}, store.Cond{Ver: &ver})
 }

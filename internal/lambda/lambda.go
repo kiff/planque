@@ -169,6 +169,45 @@ func Start(h http.Handler, ws WebSocket) error {
 	}
 }
 
+// StartRaw serves a function that's only ever invoked directly, with h
+// taking each invocation's payload and giving its answer: no function URL
+// and no HTTP routes, so only a caller AWS lets invoke it reaches it.
+func StartRaw(h func(ctx context.Context, payload []byte) ([]byte, error)) error {
+	base := "http://" + os.Getenv("AWS_LAMBDA_RUNTIME_API") + "/2018-06-01/runtime/invocation/"
+	hc := &http.Client{}
+	for {
+		resp, err := hc.Get(base + "next")
+		if err != nil {
+			return err
+		}
+		id := resp.Header.Get("Lambda-Runtime-Aws-Request-Id")
+		deadline, _ := strconv.ParseInt(resp.Header.Get("Lambda-Runtime-Deadline-Ms"), 10, 64)
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithDeadline(context.Background(), time.UnixMilli(deadline))
+		out, err := invokeRaw(ctx, h, raw)
+		cancel()
+		if err != nil {
+			b, _ := json.Marshal(map[string]string{"errorMessage": err.Error(), "errorType": "SetterError"})
+			post(hc, base+id+"/error", b)
+			continue
+		}
+		post(hc, base+id+"/response", out)
+	}
+}
+
+func invokeRaw(ctx context.Context, h func(context.Context, []byte) ([]byte, error), raw []byte) (b []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return h(ctx, raw)
+}
+
 func invoke(ctx context.Context, h http.Handler, ws WebSocket, raw []byte) (b []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {

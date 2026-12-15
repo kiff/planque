@@ -223,6 +223,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	}
 	region := cmp.Or(os.Getenv("AWS_REGION"), "eu-west-1")
 	creds := awsapi.FromEnv
+	browserSetter, err := browserSetterFrom(os.Getenv("PLANQUE_BROWSER_SETTER"), os.Getenv("PLANQUE_BROWSER_WARM"), region, creds)
+	if err != nil {
+		return nil, err
+	}
 	var kv store.KV = &store.Memory{}
 	if t := os.Getenv("PLANQUE_TABLE"); t != "" {
 		kv = &store.Dynamo{Table: t, API: &awsapi.Client{Service: "dynamodb", Region: region,
@@ -601,6 +605,9 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BrowserPaySites: paySites,
 		// Sessions per account in the hosted browser: 1 to 3, 1 unset.
 		BrowserSessions: browserSessions,
+		// The pool's setter, which alone sets the worker's task count:
+		// unset, the count stays what the deploy gave it.
+		BrowserSetter: browserSetter,
 		// One hosted session at a time across accounts, a site's spacing
 		// handed from each to the next: what lets the browser worker run a
 		// second task, kept warm (deploy/browserworker/aws.sh, BROWSER_TASKS).
@@ -669,6 +676,26 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	logger.Info("planque picked files", slog.Bool("picked_files", srv.PickedFiles),
 		slog.Bool("picker_set", srv.Picker.APIKey != "" && srv.Picker.AppID != ""))
 	return srv, nil
+}
+
+// browserSetterFrom reads PLANQUE_BROWSER_SETTER, the pool setter's
+// function name (cmd/browsersetter): unset, there's none. A setter needs the
+// warm browser (PLANQUE_BROWSER_WARM=on), since only it keeps a site's
+// spacing across the worker's tasks.
+func browserSetterFrom(fn, warm, region string, creds func() (awsapi.Credentials, error)) (planque.Invoker, error) {
+	fn = strings.TrimSpace(fn)
+	if fn == "" {
+		return nil, nil
+	}
+	if strings.TrimSpace(warm) != "on" {
+		return nil, errors.New("PLANQUE_BROWSER_SETTER needs PLANQUE_BROWSER_WARM=on: more than one worker task keeps a site's spacing only through planque's warm browser")
+	}
+	for _, c := range fn {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return nil, fmt.Errorf("PLANQUE_BROWSER_SETTER is %q: a function's name, letters, digits, - and _", fn)
+		}
+	}
+	return &awsapi.Invoker{Function: fn, Region: region, Creds: creds}, nil
 }
 
 // browserSessionsFrom reads PLANQUE_BROWSER_SESSIONS: unset is 1, and 1 to

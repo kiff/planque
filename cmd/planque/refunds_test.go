@@ -50,3 +50,22 @@ func TestBrowserSessionsAreOneToThree(t *testing.T) {
 		}
 	}
 }
+
+// A pool setter is a function's name, and only with the warm browser on:
+// more than one worker task keeps a site's spacing only through it.
+func TestTheBrowserSetterNeedsTheWarmBrowser(t *testing.T) {
+	if v, err := browserSetterFrom("", "", "eu-west-1", nil); v != nil || err != nil {
+		t.Fatalf("unset: %v, %v", v, err)
+	}
+	if _, err := browserSetterFrom("planque-browser-setter", "", "eu-west-1", nil); err == nil {
+		t.Fatal("taken without the warm browser")
+	}
+	if v, err := browserSetterFrom("planque-browser-setter", "on", "eu-west-1", nil); v == nil || err != nil {
+		t.Fatalf("with the warm browser: %v, %v", v, err)
+	}
+	for _, bad := range []string{"a/b", "arn:aws:lambda:x", "fn name", "fn?x"} {
+		if _, err := browserSetterFrom(bad, "on", "eu-west-1", nil); err == nil {
+			t.Errorf("%q: taken", bad)
+		}
+	}
+}
