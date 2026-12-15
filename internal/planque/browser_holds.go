@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -94,7 +95,12 @@ func (s *Server) holdCredits(ctx context.Context, l *browserLease, tenant string
 	}
 	session := "bs_" + rand.Text()
 	if len(l.Holds) > 0 {
+		// KIFF holds a session once: a later window is its own session, the
+		// first hand-over's ":hand", the next ":hand2", and so on.
 		session = l.Holds[0].Session + suffix
+		if n := len(l.Holds); n > 1 {
+			session += strconv.Itoa(n)
+		}
 	}
 	// KIFF counts a hold from when it's made, and sweeps one left open to its
 	// whole bound once that end passes: the bound runs from now, so KIFF's

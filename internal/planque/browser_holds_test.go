@@ -360,3 +360,42 @@ func TestAHandOverInsideTheCallsWindowTakesNoSecondHold(t *testing.T) {
 	}
 	e.s.dropBrowserLease(ctx, l)
 }
+
+// Two hand-overs, with the clock moving: each window starts where the one
+// before it ends (its Until), never at From plus a bound that runs from
+// when the hold was made, which would leave the time between unpaid.
+func TestASecondHandOverStartsWhereTheFirstEnds(t *testing.T) {
+	e := holdsEnv(t, 100)
+	e.connect()
+	ctx := context.Background()
+	t0 := time.Now()
+	e.s.Now = func() time.Time { return t0 }
+	l, _, err := e.s.takeBrowserLease(ctx, tenant, []string{"shop.example"}, t0.Add(10*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Now = func() time.Time { return t0.Add(5 * time.Minute) }
+	if err := e.s.holdHandWindow(ctx, l, t0.Add(15*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Now = func() time.Time { return t0.Add(800 * time.Second) }
+	if err := e.s.holdHandWindow(ctx, l, t0.Add(1300*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Holds) != 3 {
+		t.Fatalf("holds: %+v", l.Holds)
+	}
+	for i := 1; i < 3; i++ {
+		if !l.Holds[i].From.Equal(l.Holds[i-1].Until) {
+			t.Fatalf("hold %d starts at %v, not where hold %d ends (%v): %+v", i, l.Holds[i].From, i-1, l.Holds[i-1].Until, l.Holds)
+		}
+	}
+	// KIFF holds a session once: each window is its own session.
+	if l.Holds[1].Session != l.Holds[0].Session+":hand" || l.Holds[2].Session != l.Holds[0].Session+":hand2" {
+		t.Fatalf("the windows' sessions: %q %q %q", l.Holds[0].Session, l.Holds[1].Session, l.Holds[2].Session)
+	}
+	if want := t0.Add(15 * time.Minute).UTC(); !l.Holds[2].From.Equal(want) {
+		t.Fatalf("the third window starts at %v, want %v", l.Holds[2].From, want)
+	}
+	e.s.dropBrowserLease(ctx, l)
+}
