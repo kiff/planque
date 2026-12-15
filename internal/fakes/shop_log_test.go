@@ -85,6 +85,8 @@ func TestTheShopLogsEachCartWriteAndEachPlacedOrder(t *testing.T) {
 	post("/cart", url.Values{"qty": {"1"}})
 	post("/cart", url.Values{"qty": {"2"}})
 	post("/cart", url.Values{"qty": {"2; drop"}})
+	post("/cart", url.Values{"qty": {"1a"}})    // short, not digits
+	post("/cart", url.Values{"qty": {"12345"}}) // digits, past four
 	resp, err := http.Get(s.URL + "/cart?qty=2")
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +98,8 @@ func TestTheShopLogsEachCartWriteAndEachPlacedOrder(t *testing.T) {
 	want := []string{
 		`msg="fakeshop: cart" method=POST qty=1`,
 		`msg="fakeshop: cart" method=POST qty=2`,
+		`msg="fakeshop: cart" method=POST qty=""`,
+		`msg="fakeshop: cart" method=POST qty=""`,
 		`msg="fakeshop: cart" method=POST qty=""`,
 		`msg="fakeshop: cart" method=GET qty=2`,
 		`msg="fakeshop: order placed" method=POST order=1001`,
