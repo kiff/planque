@@ -3,9 +3,9 @@ package connector
 import "testing"
 
 // Zoom's recordings list hands out each recording's play passcode, and a
-// whiteboard's read its preview and share links: planque holds both, under
-// either spelling of the toolkit, and never answers them as reads, until
-// KIFF's pinned rows hold them.
+// whiteboard's read its preview and share links: both are held, under either
+// spelling of the toolkit, and never answered as reads. KIFF's pinned rows
+// hold them now (zoom.json), so this pins the pinned copy, not reviewedHeld.
 func TestZoomsRecordingsListAndWhiteboardReadAreHeld(t *testing.T) {
 	for _, slug := range []string{"ZOOM_LIST_ALL_RECORDINGS", "ZOOM_GET_WHITEBOARD"} {
 		for _, toolkit := range []string{"zoom", "ZOOM"} {
