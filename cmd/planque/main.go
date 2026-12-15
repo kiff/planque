@@ -150,6 +150,7 @@ import (
 	"github.com/kiff/planque/internal/appcredentials"
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/door"
 	"github.com/kiff/planque/internal/egress"
 	"github.com/kiff/planque/internal/issuing"
@@ -322,6 +323,11 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	}, bundle != nil, vendors)
 	if err != nil {
 		return nil, err
+	}
+	// Every instance answers Connect apps' first catalog page from the one
+	// kept in the table, while it's fresh (composio.Client.Pages).
+	if c, ok := connectors["composio"].(*composio.Client); ok {
+		c.Pages = kv
 	}
 	var doorSink door.Sink
 	doorURL, doorSecret := strings.TrimSpace(os.Getenv("PLANQUE_DOOR_URL")), strings.TrimSpace(os.Getenv("PLANQUE_DOOR_SECRET"))
