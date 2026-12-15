@@ -1208,6 +1208,9 @@ type BrowserHold struct {
 	Made             time.Time
 	Settled          bool
 	Seconds, Settles int64
+	// Asked is the seconds the first settle asked for, before KIFF\'s own
+	// cap at the bound.
+	Asked int64
 }
 
 // browserCredits is KIFF's 1 credit per browser minute, a session's
@@ -1297,7 +1300,7 @@ func (k *KIFF) settleBrowserHold(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Settles++
 		if !h.Settled {
-			h.Settled, h.Seconds = true, min(*req.Seconds, h.Bound)
+			h.Settled, h.Seconds, h.Asked = true, min(*req.Seconds, h.Bound), *req.Seconds
 		}
 		writeJSON(w, 200, map[string]any{"id": h.ID, "seconds": h.Seconds, "credits": browserCredits(h.Seconds), "settled": true})
 		return

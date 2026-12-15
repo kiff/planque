@@ -53,6 +53,9 @@ type leaseHold struct {
 	Sealed  []byte    `json:"sealed"`
 	From    time.Time `json:"from"`
 	Bound   int64     `json:"bound"`
+	// Until is where the window this hold pays for ends: the next window,
+	// a hand-over's, starts there.
+	Until time.Time `json:"until"`
 	// key is the hold's key while the lease is in this request's hands.
 	key string
 }
@@ -98,7 +101,13 @@ func (s *Server) holdCredits(ctx context.Context, l *browserLease, tenant string
 	// end is never before until, even for a window that starts later (a
 	// hand-over's, from where the call's hold ends). From is what the count
 	// runs from.
-	bound := holdBound(s.now(), until)
+	made := s.now()
+	bound := holdBound(made, until)
+	// What it pays for ends at until, or sooner when KIFF's most cuts it.
+	end := until
+	if most := made.Add(time.Duration(bound) * time.Second); most.Before(end) {
+		end = most
+	}
 	h, err := s.KIFF.HoldBrowser(ctx, key, session, bound)
 	if cr := (*kiff.CreditsRefused)(nil); errors.As(err, &cr) {
 		return &creditsRefusal{why: cr.Why}
@@ -113,7 +122,7 @@ func (s *Server) holdCredits(ctx context.Context, l *browserLease, tenant string
 		s.settleOne(context.WithoutCancel(ctx), leaseHold{ID: h.ID, key: h.Key}, tenant, 0)
 		return &creditsRefusal{why: holdUnavailable}
 	}
-	l.Holds = append(l.Holds, leaseHold{ID: h.ID, Sealed: sealed, From: from.UTC(), Bound: h.BoundSeconds, key: h.Key, Session: session})
+	l.Holds = append(l.Holds, leaseHold{ID: h.ID, Sealed: sealed, From: from.UTC(), Bound: h.BoundSeconds, key: h.Key, Session: session, Until: end.UTC()})
 	if l.Tenant == "" {
 		l.Tenant = tenant
 	}
@@ -168,8 +177,9 @@ func (s *Server) holdHandWindow(ctx context.Context, l *browserLease, until time
 	if !s.BrowserHolds || len(l.Holds) == 0 {
 		return nil
 	}
-	last := l.Holds[len(l.Holds)-1]
-	paid := last.From.Add(time.Duration(last.Bound) * time.Second)
+	// The windows already held end where the last one does (its Until, not
+	// From plus its bound: a hand-over's bound runs from when it was made).
+	paid := l.Holds[len(l.Holds)-1].Until
 	if !until.After(paid) {
 		return nil
 	}

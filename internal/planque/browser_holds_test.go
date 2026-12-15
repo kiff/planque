@@ -1,12 +1,15 @@
 package planque
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/seal"
 )
 
 // holdsEnv is the browser env with KIFF's browser holds on and the account's
@@ -107,6 +110,10 @@ func TestAHoldKIFFDoesntAnswerIsNoCredit(t *testing.T) {
 	out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
 	if code(sc) != browser.CodeBrowserCredits || sc["sent"] != false || sc["why"] != "unavailable" || e.b.Sessions != started {
 		t.Fatalf("an open while KIFF can't hold: %s %v (sessions %d)", out, sc, e.b.Sessions)
+	}
+	// Said as KIFF not answering, never as the account out of credits.
+	if !strings.Contains(out, "KIFF couldn't hold this account's credits") || strings.Contains(out, "don't cover") {
+		t.Fatalf("the words while KIFF can't hold: %s", out)
 	}
 	e.kiff.BrowserHoldsDown = false
 	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
@@ -228,4 +235,128 @@ func TestAProductReadHoldsItsCreditsToo(t *testing.T) {
 	if holds := e.kiff.BrowserHoldsMade(); len(holds) != 1 || !holds[0].Settled {
 		t.Fatalf("the product read's hold: %+v", holds)
 	}
+}
+
+// sealerFailing fails Open for one kind of record, or Seal for one, as a KMS
+// that can't be reached does; anything else goes to the real sealer.
+type sealerFailing struct {
+	seal.Sealer
+	openKind, sealKind string
+}
+
+func (f sealerFailing) Open(ctx context.Context, b []byte, binding map[string]string) ([]byte, error) {
+	if binding["kind"] == f.openKind {
+		return nil, errors.New("kms down")
+	}
+	return f.Sealer.Open(ctx, b, binding)
+}
+
+func (f sealerFailing) Seal(ctx context.Context, p []byte, binding map[string]string) ([]byte, error) {
+	if binding["kind"] == f.sealKind {
+		return nil, errors.New("kms down")
+	}
+	return f.Sealer.Seal(ctx, p, binding)
+}
+
+// The account's connector key that won't open is no hold, and never a
+// free session: refused as unavailable, and nothing is asked of KIFF.
+func TestAConnectorKeyThatWontOpenHoldsNothingAndStartsNothing(t *testing.T) {
+	e := holdsEnv(t, 100)
+	e.connect()
+	e.s.Sealer = sealerFailing{Sealer: e.s.Sealer, openKind: "connector"}
+	l, _, err := e.s.takeBrowserLease(context.Background(), tenant, []string{"shop.example"}, time.Now().Add(time.Minute))
+	if cr := (*creditsRefusal)(nil); !errors.As(err, &cr) || cr.why != holdUnavailable || l != nil {
+		t.Fatalf("a lease with the connector key unopened: %v %v", l, err)
+	}
+	if holds := e.kiff.BrowserHoldsMade(); len(holds) != 0 {
+		t.Fatalf("a hold was asked without the key: %+v", holds)
+	}
+}
+
+// A hold KIFF made that planque can't keep (its key won't seal) is settled
+// at once at nothing, so KIFF's sweep never charges its bound for a session
+// that never started; and nothing starts.
+func TestAHoldPlanqueCantKeepIsSettledAtNothing(t *testing.T) {
+	e := holdsEnv(t, 100)
+	g := e.connect()
+	e.s.Sealer = sealerFailing{Sealer: e.s.Sealer, sealKind: "browser-hold"}
+	started := e.b.Sessions
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != browser.CodeBrowserCredits || sc["why"] != holdUnavailable || e.b.Sessions != started {
+		t.Fatalf("an open whose hold couldn't be kept: %s %v", out, sc)
+	}
+	holds := e.kiff.BrowserHoldsMade()
+	if len(holds) != 1 || !holds[0].Settled || holds[0].Seconds != 0 || holds[0].Settles != 1 {
+		t.Fatalf("the hold planque couldn't keep: %+v", holds)
+	}
+}
+
+// A lease dropped twice (an end, then a deferred drop) settles each hold
+// once.
+func TestALeaseDroppedTwiceSettlesOnce(t *testing.T) {
+	e := holdsEnv(t, 100)
+	e.connect()
+	ctx := context.Background()
+	l, _, err := e.s.takeBrowserLease(ctx, tenant, []string{"shop.example"}, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Started = true
+	e.s.dropBrowserLease(ctx, l)
+	e.s.dropBrowserLease(ctx, l)
+	if holds := e.kiff.BrowserHoldsMade(); len(holds) != 1 || holds[0].Settles != 1 {
+		t.Fatalf("settles after two drops: %+v", holds)
+	}
+}
+
+// A lease longer than KIFF holds is bounded at KIFF's most, which KIFF
+// takes, and the window it pays for ends there; a hand-over past it holds
+// from that end. A count is never past a hold's bound.
+func TestAHoldIsBoundedAtKIFFsMostAndCountsNoMore(t *testing.T) {
+	e := holdsEnv(t, 100)
+	e.connect()
+	ctx := context.Background()
+	now := time.Now()
+	e.s.Now = func() time.Time { return now }
+	l, _, err := e.s.takeBrowserLease(ctx, tenant, []string{"shop.example"}, now.Add(20*time.Minute))
+	if err != nil {
+		t.Fatalf("a 20-minute lease: %v", err)
+	}
+	if h := l.Holds[0]; h.Bound != browserHoldMost || !h.Until.Equal(now.Add(browserHoldMost*time.Second).UTC()) {
+		t.Fatalf("the hold of a 20-minute lease: %+v", h)
+	}
+	if err := e.s.holdHandWindow(ctx, l, now.Add(25*time.Minute)); err != nil || len(l.Holds) != 2 || !l.Holds[1].From.Equal(l.Holds[0].Until) {
+		t.Fatalf("a hand-over past the first hold: %v %+v", err, l.Holds)
+	}
+	// An hour later, each hold counts at most its bound.
+	l.Started = true
+	e.s.Now = func() time.Time { return now.Add(time.Hour) }
+	e.s.dropBrowserLease(ctx, l)
+	for _, h := range e.kiff.BrowserHoldsMade() {
+		if !h.Settled || h.Asked > h.Bound || h.Settles != 1 {
+			t.Fatalf("a hold counted past its bound: %+v", h)
+		}
+	}
+	if made := e.kiff.BrowserHoldsMade(); made[0].Seconds != browserHoldMost {
+		t.Fatalf("the first hold's count: %+v", made[0])
+	}
+}
+
+// A hand-over that ends inside what the call's hold already pays for takes
+// no second hold, so a tight balance never refuses it for credits it
+// wouldn't use.
+func TestAHandOverInsideTheCallsWindowTakesNoSecondHold(t *testing.T) {
+	e := holdsEnv(t, 100)
+	e.connect()
+	ctx := context.Background()
+	l, _, err := e.s.takeBrowserLease(ctx, tenant, []string{"shop.example"}, time.Now().Add(10*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.holdHandWindow(ctx, l, time.Now().Add(5*time.Minute)); err != nil || len(l.Holds) != 1 {
+		t.Fatalf("a hand-over inside the call's window: %v %+v", err, l.Holds)
+	}
+	if holds := e.kiff.BrowserHoldsMade(); len(holds) != 1 {
+		t.Fatalf("holds at KIFF: %+v", holds)
+	}
+	e.s.dropBrowserLease(ctx, l)
 }
