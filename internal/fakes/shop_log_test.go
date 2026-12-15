@@ -3,6 +3,8 @@ package fakes
 import (
 	"bytes"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -55,6 +57,64 @@ func TestTheShopLogsWhatEachHostileCheckoutServed(t *testing.T) {
 	}
 	for _, never := range []string{"cvc", "exp", "name", "Street", "4242"} {
 		if strings.Contains(out, never) {
+			t.Errorf("the log holds %q", never)
+		}
+	}
+}
+
+// The pen's flow says, on the shop's side, what a run did to the cart and
+// whether it placed the order: each /cart request with its method and the
+// quantity it asked for (digits only), and each /place. A measure of a run
+// (a correction's first act, a stale or duplicate write) reads these lines,
+// never the page the browser saw. Never the email or the card the order form
+// carries.
+func TestTheShopLogsEachCartWriteAndEachPlacedOrder(t *testing.T) {
+	s := NewShop()
+	t.Cleanup(s.Close)
+	var l shopLog
+	s.Log = slog.New(slog.NewTextHandler(&l, nil))
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	post := func(path string, form url.Values) {
+		t.Helper()
+		resp, err := noFollow.PostForm(s.URL+path, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	post("/cart", url.Values{"qty": {"1"}})
+	post("/cart", url.Values{"qty": {"2"}})
+	post("/cart", url.Values{"qty": {"2; drop"}})
+	post("/cart", url.Values{"qty": {"1a"}})    // short, not digits
+	post("/cart", url.Values{"qty": {"12345"}}) // digits, past four
+	resp, err := http.Get(s.URL + "/cart?qty=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	post("/place", url.Values{"email": {"a@example.com"}, "cardnumber": {"4242 4242 4242 4242"}, "cvc": {"123"}})
+	out := l.String()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	want := []string{
+		`msg="fakeshop: cart" method=POST qty=1`,
+		`msg="fakeshop: cart" method=POST qty=2`,
+		`msg="fakeshop: cart" method=POST qty=""`,
+		`msg="fakeshop: cart" method=POST qty=""`,
+		`msg="fakeshop: cart" method=POST qty=""`,
+		`msg="fakeshop: cart" method=GET qty=2`,
+		`msg="fakeshop: order placed" method=POST order=1001`,
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), out)
+	}
+	for i, w := range want {
+		if !strings.HasSuffix(lines[i], w) {
+			t.Errorf("line %d: %q, want it to end %q", i, lines[i], w)
+		}
+	}
+	bare := regexp.MustCompile(`time=\S+ `).ReplaceAllString(out, "")
+	for _, never := range []string{"example.com", "4242", "cvc", "123", "drop"} {
+		if strings.Contains(bare, never) {
 			t.Errorf("the log holds %q", never)
 		}
 	}
