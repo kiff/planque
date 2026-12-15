@@ -70,6 +70,22 @@ func (e *creditsRefusal) Error() string {
 	return "KIFF held no credits for this browser session (" + e.why + ")"
 }
 
+type holdRunKey struct{}
+
+// withHoldRun carries the kiff/agents run a call was made in (its permit's,
+// as KIFF signed it) to the hold its session makes.
+func withHoldRun(ctx context.Context, run string) context.Context {
+	if run == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, holdRunKey{}, run)
+}
+
+func holdRunOf(ctx context.Context) string {
+	r, _ := ctx.Value(holdRunKey{}).(string)
+	return r
+}
+
 // holdUnavailable is the why of a hold KIFF didn't answer.
 const holdUnavailable = "unavailable"
 
@@ -114,7 +130,12 @@ func (s *Server) holdCredits(ctx context.Context, l *browserLease, tenant string
 	if most := made.Add(time.Duration(bound) * time.Second); most.Before(end) {
 		end = most
 	}
-	h, err := s.KIFF.HoldBrowser(ctx, key, session, bound)
+	// The run the session's call was made in: the lease keeps it, so a
+	// hand-over's later hold names the same run as the call's own.
+	if l.AgentRun == "" {
+		l.AgentRun = holdRunOf(ctx)
+	}
+	h, err := s.KIFF.HoldBrowser(ctx, key, session, bound, l.AgentRun)
 	if cr := (*kiff.CreditsRefused)(nil); errors.As(err, &cr) {
 		return &creditsRefusal{why: cr.Why}
 	}

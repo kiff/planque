@@ -544,11 +544,19 @@ func (e *CreditsRefused) Error() string {
 
 // HoldBrowser holds a hosted browser session's whole bound against the
 // account's credits, with the account's connector key, before the session
-// starts. A refusal for credits is a *CreditsRefused; any other error is
-// KIFF not answering, which the caller takes as no hold.
-func (c *Client) HoldBrowser(ctx context.Context, connectorKey, session string, boundSeconds int64) (BrowserHold, error) {
+// starts. run is the kiff/agents run the session's call was made in, as KIFF
+// signed it on the call's permit, or "" for a session in no run: KIFF counts
+// a run's browser seconds together and rounds them once, with its AI credits
+// (the owner's rate: rounded up once per run). A refusal for credits is a
+// *CreditsRefused; any other error is KIFF not answering, which the caller
+// takes as no hold.
+func (c *Client) HoldBrowser(ctx context.Context, connectorKey, session string, boundSeconds int64, run string) (BrowserHold, error) {
 	var h BrowserHold
-	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds", connectorKey, map[string]any{"session": session, "bound_seconds": boundSeconds}, &h)
+	body := map[string]any{"session": session, "bound_seconds": boundSeconds}
+	if run != "" {
+		body["run"] = run
+	}
+	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds", connectorKey, body, &h)
 	var a *Answered
 	if errors.As(err, &a) && a.Status == http.StatusPaymentRequired && a.Code == "browser_credits" {
 		return BrowserHold{}, &CreditsRefused{Why: a.Why}
