@@ -116,15 +116,18 @@ func stripsHostedFileLinks(toolkit, slug string) bool {
 // thumbnailLinkKeys are the fields a Drive File resource puts its thumbnail's
 // link in: thumbnailLink, or thumbnail_link as a connection provider may
 // answer it. Drive's reference calls it "A short-lived link to the file's
-// thumbnail", and for a private file it opens with no sign-in while it lasts:
-// a picture of the file's first page, handed to whoever holds the link.
+// thumbnail", lasting hours: a picture of the file's first page. It says a
+// file not shared publicly needs a credentialed request to open it; a shared
+// file's opens for whoever holds the link. It's taken out either way.
 var thumbnailLinkKeys = map[string]bool{"thumbnaillink": true, "thumbnail_link": true}
 
-// driveFileApps answer Drive's File resource: Google Drive, and Google Super's
-// Drive tools. thumbnailLink comes back from any of their tools whose fields
-// ask for it, or for *: a file's metadata, a list or a search of files, a
-// list of changes (changes[].file), a copy, a create or a trash.
-var driveFileApps = map[string]bool{"googledrive": true, "googlesuper": true}
+// driveFileApps answer Drive's File resource: Google Drive, Google Super's
+// Drive tools, and Google Sheets' and Google Docs' own (a file's metadata, a
+// search of spreadsheets or documents, the changes list, a copy, a create, an
+// upload). thumbnailLink comes back from any of their tools whose fields ask
+// for it, or for *: a file's metadata, a list or a search of files, a list of
+// changes (changes[].file), a copy, a create or a trash.
+var driveFileApps = map[string]bool{"googledrive": true, "googlesuper": true, "googlesheets": true, "googledocs": true}
 
 // stripsThumbnailLinks says a tool's answer has its files' thumbnail links
 // taken out: every Google Drive and Google Super tool but those whose job is

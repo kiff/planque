@@ -132,3 +132,24 @@ func TestAHeldThumbnailToolAndOtherAppsPassAsTheyCame(t *testing.T) {
 		}
 	}
 }
+
+// Google Sheets and Google Docs serve Drive's File resource through their own
+// Drive tools: a file's metadata with any fields asked (thumbnailLink, or *),
+// a search of spreadsheets or documents, the changes list, a copy. Their
+// thumbnail links go as Drive's and Google Super's do; the files stay.
+func TestASheetsOrDocsDriveReadAnswersNoThumbnailLink(t *testing.T) {
+	for _, tool := range [][2]string{
+		{"googlesheets", "GOOGLESHEETS_GET_DRIVE_FILE_METADATA"},
+		{"googlesheets", "GOOGLESHEETS_SEARCH_SPREADSHEETS"},
+		{"googledocs", "GOOGLEDOCS_GET_DOCS_DRIVE_FILE_METADATA"},
+		{"googledocs", "GOOGLEDOCS_SEARCH_DOCUMENTS"},
+		{"googledocs", "GOOGLEDOCS_COPY_DOCUMENT"},
+	} {
+		out := withoutThumbnails(t, tool[0], tool[1], driveFilesAnswer)
+		if !strings.Contains(out, `"name":"Contract.pdf"`) || !strings.Contains(out, "https://drive.google.com/file/d/f1/view") {
+			t.Fatalf("%s: the file or its webViewLink went too: %s", tool[1], out)
+		}
+	}
+	withoutThumbnails(t, "googlesheets", "GOOGLESHEETS_LIST_DRIVE_CHANGES", driveChangesAnswer)
+	withoutThumbnails(t, "GoogleDocs", "googledocs_get_docs_drive_file_metadata", driveMetadataAsText)
+}
