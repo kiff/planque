@@ -376,6 +376,17 @@ func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
 	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
 	sess, err := s.startWhenReady(ctx, w, start)
+	if err != nil && l != nil && (browser.NotReady(err) || errors.Is(err, browser.ErrWorkerBusy)) {
+		// No task took it: back in the line, waiting for a task, with its
+		// place (browser_line.go). Its lease is dropped by its caller.
+		retry, reason := lineRetryLeast, lineReasonWaiting
+		if se := (*browser.SettlingError)(nil); errors.As(err, &se) {
+			retry, reason = max(retry, time.Duration(se.RetryAfter)*time.Second), browser.ReasonSettling
+		}
+		if lerr := s.lineNoTask(ctx, l, retry, reason); lerr != nil {
+			return nil, lerr
+		}
+	}
 	if err == nil && l != nil {
 		// From here the session runs on its credits (browser_holds.go).
 		l.Started = true

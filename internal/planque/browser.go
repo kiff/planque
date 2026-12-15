@@ -1148,6 +1148,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// The call's own clock, for KIFF's forward timeout: a start that waits
 	// for the worker counts the lease's wait too (browser_settle.go).
 	ctx = withCallBegan(ctx, time.Now())
+	// A taf's call keeps its place in the line by its grant (browser_line.go).
+	ctx = withLineGrant(ctx, g.ID)
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
 	if err != nil {
 		return OpNotSent, leaseRefusal(err, left)
@@ -1768,6 +1770,8 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// The call's own clock, for KIFF's forward timeout: a start that waits
 	// for the worker counts the lease's wait too (browser_settle.go).
 	ctx = withCallBegan(ctx, time.Now())
+	// A taf's call keeps its place in the line by its grant (browser_line.go).
+	ctx = withLineGrant(ctx, g.ID)
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
 	if err != nil {
 		return OpNotSent, leaseRefusal(err, left)
