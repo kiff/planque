@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 1a195b0.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 40 tools now ask first (asana, cal, calendly, confluence, dropbox, figma, github, monday, notion, sentry, slack, supabase, wrike).
 - **A widening is signed over the words shown with it.** A site change, and tools added to a connected grant once views carry `digest_v` 2, are no longer approved by a signature over the request alone (the v1 digest, which carries no words): that answers 409 and changes nothing. A first approval still takes either digest.
 - **planque's copy of KIFF's class tables moves to cloud 352b419.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **planque's copy of KIFF's class tables moves to cloud d5c8278.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (whatsapp).
