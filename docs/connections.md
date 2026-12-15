@@ -612,7 +612,11 @@ hash it reports) is marked `full` on the builds list
 (`deploy/chrome-builds.txt`, `PLANQUE_CHROME_BUILDS_FILE`). On any other build,
 an older one that checks only the site list included, its calls are
 refused (`chrome_build_no_full`) and nothing is sent; it runs once that
-Chrome updates.
+Chrome updates. A build is marked `full` only from Chrome 0.2.44, the first
+released with the late-send fence (kiff/tafs 13a2aeb): 0.2.42 and 0.2.43
+check the full scope's label but not the fence, so they're listed without
+it, and `tools/chrome-builds-check.sh` refuses `full` on any line whose build
+packs from a tafs commit before the fence.
 
 Only the owner's signed approval sets the scope (`chrome_scope: "full"`).
 The phone signs it under `tafs-chrome/sites/v2`, over `{chrome_id, grant,
