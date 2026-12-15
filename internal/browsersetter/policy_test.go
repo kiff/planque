@@ -36,6 +36,12 @@ func TestTheSettersRoleRefusesAnyOtherGrant(t *testing.T) {
 		"passing a role":          {`"ecs:UpdateService"`, `["ecs:UpdateService","iam:PassRole"]`},
 		"a NotAction":             {`"Action":"ecs:UpdateService"`, `"NotAction":"iam:*"`},
 		"every action":            {`"ecs:UpdateService"`, `"*"`},
+		// The logs grants only on the setter's own log group: PutLogEvents on
+		// any other writes into that function's logs.
+		"logs on any resource":         {`"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/lambda/planque-browser-setter:*"`, `"*"`},
+		"logs on any log group":        {`log-group:/aws/lambda/planque-browser-setter:*"`, `log-group:*"`},
+		"another function's log group": {`/aws/lambda/planque-browser-setter:*"`, `/aws/lambda/planque:*"`},
+		"a log group's prefix":         {`/aws/lambda/planque-browser-setter:*"`, `/aws/lambda/planque-browser-setter*"`},
 	} {
 		doc := strings.Replace(setterRole, swap[0], swap[1], 1)
 		if doc == setterRole {
@@ -108,6 +114,31 @@ func TestAPolicyThatIsntOneIsRefused(t *testing.T) {
 	for _, bad := range []string{`not json`, `{"Statement":"x"}`} {
 		if CheckSetterRole(pool, []byte(bad)) == nil || CheckPlanqueRole(pool, []byte(bad)) == nil || CheckWorkerRole([]byte(bad)) == nil {
 			t.Errorf("passed: %s", bad)
+		}
+	}
+}
+
+// Each logs action, granted on its own beside the deployed role, only on the
+// setter's own log group: on any resource or another function's log group,
+// PutLogEvents (or creating a stream or group there) writes into logs that
+// aren't the setter's.
+func TestEachLogsActionOnlyOnTheSettersLogGroup(t *testing.T) {
+	for _, action := range []string{"logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"} {
+		for _, resource := range []string{
+			"*",
+			"arn:aws:logs:eu-west-1:111122223333:log-group:*",
+			"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/lambda/planque:*",
+			"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/lambda/planque-browser-setter*",
+		} {
+			extra := `,{"Effect":"Allow","Action":"` + action + `","Resource":"` + resource + `"}]}`
+			doc := strings.TrimSuffix(setterRole, "]}") + extra
+			if err := CheckSetterRole(pool, []byte(doc)); err == nil {
+				t.Errorf("%s on %s: passed", action, resource)
+			}
+		}
+		own := `,{"Effect":"Allow","Action":"` + action + `","Resource":"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/lambda/planque-browser-setter:*"}]}`
+		if err := CheckSetterRole(pool, []byte(strings.TrimSuffix(setterRole, "]}")+own)); err != nil {
+			t.Errorf("%s on the setter's own log group: %v", action, err)
 		}
 	}
 }

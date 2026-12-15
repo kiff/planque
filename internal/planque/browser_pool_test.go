@@ -353,3 +353,38 @@ func TestAStartingSessionKeepsTheCount(t *testing.T) {
 		t.Fatalf("lowered while a session was starting: %v", got)
 	}
 }
+
+// poolCountingChecker is a worker whose health check reads how many
+// sessions the pool counts while it runs.
+type poolCountingChecker struct {
+	browser.Worker
+	s       *Server
+	running int
+}
+
+func (c *poolCountingChecker) Health(ctx context.Context, _ browser.HealthCheck) (browser.HealthResult, error) {
+	n, err := browserpool.Running(ctx, c.s.KV, c.s.now())
+	if err != nil {
+		return browser.HealthResult{}, err
+	}
+	c.running = n
+	return browser.HealthResult{Verdict: browser.HealthSignedIn}, nil
+}
+
+// A health check runs on a worker task like any session, so it's in the
+// pool while it runs: the setter is asked for its task, and a lower count
+// never takes the task from under it.
+func TestAHealthChecksTaskIsInThePool(t *testing.T) {
+	ctx := context.Background()
+	set := &fakeSetter{}
+	s, _ := poolServer(set)
+	c := &poolCountingChecker{s: s}
+	s.Browser = c
+	s.runHealth(ctx, &Grant{ID: "g_a", Tenant: "t_a"}, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
+	if c.running != 1 {
+		t.Fatalf("the pool counted %d sessions while the check ran; want 1", c.running)
+	}
+	if got := set.counts(); len(got) == 0 || got[0] < 1 {
+		t.Fatalf("the setter was asked %v for the check's task", got)
+	}
+}
