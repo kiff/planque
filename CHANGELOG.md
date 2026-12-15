@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud ad52b15.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **planque's copy of KIFF's class tables moves to cloud 74cfc59.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (supabase).
 - **planque's copy of KIFF's class tables moves to cloud 874278d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 3 tools now ask first (salesforce).
 - **planque's copy of KIFF's class tables moves to cloud 6ca652d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
