@@ -159,8 +159,13 @@ type Server struct {
 	// runs nothing until it's on again.
 	ChromeFull bool
 	// BrowserSessions is how many sessions one account's hosted browser
-	// runs at once (PLANQUE_BROWSER_SESSIONS, 1 to 3; 1 when unset).
+	// runs at once (PLANQUE_BROWSER_SESSIONS, 1 to 3; 1 when unset), while
+	// browser holds are off: with them on there's no per-account cap.
 	BrowserSessions int
+	// BrowserSetter asks the pool's setter for the worker's task count, and
+	// to protect a session's task (browser_pool.go,
+	// PLANQUE_BROWSER_SETTER); nil, the pool keeps its deployed count.
+	BrowserSetter Invoker
 	// BrowserWarm (PLANQUE_BROWSER_WARM=on) runs one hosted session at a
 	// time across accounts and hands a site's spacing from each session to
 	// the next (browser_pace.go), so the worker may run a second task, kept

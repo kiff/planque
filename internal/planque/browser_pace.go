@@ -379,6 +379,8 @@ func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLe
 	if err == nil && l != nil {
 		// From here the session runs on its credits (browser_holds.go).
 		l.Started = true
+		// And its task is kept from scale-in (browser_pool.go).
+		s.poolStarted(ctx, l, sess)
 	}
 	return sess, err
 }
