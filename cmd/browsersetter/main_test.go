@@ -35,3 +35,22 @@ func TestTheSetterNeedsItsSettings(t *testing.T) {
 		}
 	}
 }
+
+// check-roles needs the setter's role read back, and refuses a wider grant on any of the three.
+func TestCheckRolesNeedsTheSettersRoleAndRefusesWiderGrants(t *testing.T) {
+	files := map[string][]byte{
+		"setter":  []byte(`{"Statement":[{"Effect":"Allow","Action":"ecs:UpdateService","Resource":"arn:aws:ecs:r:1:service/c/s"}]}`),
+		"planque": []byte(`{"Statement":[{"Effect":"Allow","Action":"lambda:InvokeFunction","Resource":"arn:aws:lambda:r:1:function:f"}]}`),
+		"wide":    []byte(`{"Statement":[{"Effect":"Allow","Action":"ecs:*","Resource":"*"}]}`),
+	}
+	read := func(f string) ([]byte, error) { return files[f], nil }
+	base := []string{"r", "1", "c", "s", "t"}
+	if err := checkRoles(append(base, "setter=setter", "planque=planque"), read); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{{"planque=planque"}, {"setter=wide"}, {"setter=setter", "planque=wide"}, {"setter=setter", "worker=wide"}, {"setter=setter", "other=planque"}} {
+		if err := checkRoles(append(append([]string{}, base...), bad...), read); err == nil {
+			t.Errorf("%v: passed", bad)
+		}
+	}
+}

@@ -1,0 +1,99 @@
+package browsersetter
+
+import (
+	"strings"
+	"testing"
+)
+
+var pool = Pool{Region: "eu-west-1", Account: "111122223333", Cluster: "planque-browser", Service: "worker", Table: "planque"}
+
+// The setter's role exactly as deploy/browsersetter/aws.sh writes it.
+const setterRole = `{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"ecs:UpdateService","Resource":"arn:aws:ecs:eu-west-1:111122223333:service/planque-browser/worker"},
+ {"Effect":"Allow","Action":["ecs:UpdateTaskProtection","ecs:DescribeTasks"],"Resource":"arn:aws:ecs:eu-west-1:111122223333:task/planque-browser/*"},
+ {"Effect":"Allow","Action":"ecs:ListTasks","Resource":"*","Condition":{"ArnEquals":{"ecs:cluster":"arn:aws:ecs:eu-west-1:111122223333:cluster/planque-browser"}}},
+ {"Effect":"Allow","Action":"dynamodb:GetItem","Resource":"arn:aws:dynamodb:eu-west-1:111122223333:table/planque","Condition":{"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":["BROWSERPOOL"]}}},
+ {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],"Resource":"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/lambda/planque-browser-setter:*"}]}`
+
+func TestTheSettersRoleAsDeployedPasses(t *testing.T) {
+	if err := CheckSetterRole(pool, []byte(setterRole)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Any grant wider than the setter's own is refused: another action, another service or cluster, a wildcard, the
+// whole table, or a NotAction.
+func TestTheSettersRoleRefusesAnyOtherGrant(t *testing.T) {
+	for name, swap := range map[string][2]string{
+		"another ECS action":      {`"ecs:UpdateService"`, `["ecs:UpdateService","ecs:RegisterTaskDefinition"]`},
+		"every ECS action":        {`"ecs:UpdateService"`, `"ecs:*"`},
+		"another service":         {`service/planque-browser/worker`, `service/planque-browser/*`},
+		"another cluster's tasks": {`task/planque-browser/*"},`, `task/*"},`},
+		"list in any cluster":     {`"ArnEquals":{"ecs:cluster":"arn:aws:ecs:eu-west-1:111122223333:cluster/planque-browser"}`, `"ArnLike":{"ecs:cluster":"*"}`},
+		"the whole table":         {`"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":["BROWSERPOOL"]}`, `"Null":{"x":"false"}`},
+		"another key":             {`["BROWSERPOOL"]`, `["BROWSERPOOL","TENANT#t_a"]`},
+		"a write to the table":    {`"dynamodb:GetItem"`, `["dynamodb:GetItem","dynamodb:PutItem"]`},
+		"passing a role":          {`"ecs:UpdateService"`, `["ecs:UpdateService","iam:PassRole"]`},
+		"a NotAction":             {`"Action":"ecs:UpdateService"`, `"NotAction":"iam:*"`},
+		"every action":            {`"ecs:UpdateService"`, `"*"`},
+	} {
+		doc := strings.Replace(setterRole, swap[0], swap[1], 1)
+		if doc == setterRole {
+			t.Fatalf("%s: the swap didn't apply", name)
+		}
+		if err := CheckSetterRole(pool, []byte(doc)); err == nil {
+			t.Errorf("%s: passed", name)
+		}
+	}
+}
+
+// planque's role may hold the pay task's RunTask and an invoke of the setter, and no other ECS action.
+func TestPlanquesRoleHoldsNoECSActionOnTheWorker(t *testing.T) {
+	ok := `{"Statement":[{"Effect":"Allow","Action":"ecs:RunTask","Resource":"arn:aws:ecs:eu-west-1:111122223333:task-definition/planque-pay:*"},
+	 {"Effect":"Allow","Action":"lambda:InvokeFunction","Resource":"arn:aws:lambda:eu-west-1:111122223333:function:planque-browser-setter"},
+	 {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":"arn:aws:dynamodb:eu-west-1:111122223333:table/planque"}]}`
+	if err := CheckPlanqueRole([]byte(ok)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"Statement":{"Effect":"Allow","Action":"ecs:UpdateService","Resource":"*"}}`,
+		`{"Statement":[{"Effect":"Allow","Action":["ecs:RunTask","ecs:UpdateTaskProtection"],"Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"ecs:*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"ec*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","NotAction":"iam:*","Resource":"*"}]}`,
+	} {
+		if err := CheckPlanqueRole([]byte(ok), []byte(bad)); err == nil {
+			t.Errorf("passed: %s", bad)
+		}
+	}
+}
+
+// The worker's task role, if it has one, holds no ECS action at all.
+func TestTheWorkersRoleHoldsNoECSAction(t *testing.T) {
+	if err := CheckWorkerRole([]byte(`{"Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:x"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"Statement":[{"Effect":"Allow","Action":"ecs:UpdateTaskProtection","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
+		`{"Statement":[{"Effect":"Allow","NotAction":"s3:*","Resource":"*"}]}`,
+	} {
+		if err := CheckWorkerRole([]byte(bad)); err == nil {
+			t.Errorf("passed: %s", bad)
+		}
+	}
+	// A Deny never counts as a grant.
+	if err := CheckWorkerRole([]byte(`{"Statement":[{"Effect":"Deny","Action":"ecs:*","Resource":"*"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A policy that can't be read is refused, never passed.
+func TestAPolicyThatIsntOneIsRefused(t *testing.T) {
+	for _, bad := range []string{`not json`, `{"Statement":"x"}`} {
+		if CheckSetterRole(pool, []byte(bad)) == nil || CheckPlanqueRole([]byte(bad)) == nil || CheckWorkerRole([]byte(bad)) == nil {
+			t.Errorf("passed: %s", bad)
+		}
+	}
+}

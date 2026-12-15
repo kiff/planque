@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/browsersetter"
@@ -23,6 +24,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "check-roles" {
+		// The deploy's read-back (deploy/browsersetter/aws.sh): exits 1, saying why, on any grant wider than the pool's.
+		if err := checkRoles(os.Args[2:], os.ReadFile); err != nil {
+			fmt.Fprintln(os.Stderr, "browsersetter check-roles:", err)
+			os.Exit(1)
+		}
+		fmt.Println("the setter's, planque's and the worker's roles hold no other ECS action")
+		return
+	}
 	s, err := fromEnv(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "browsersetter:", err)
@@ -59,4 +69,36 @@ func fromEnv(get func(string) string) (*browsersetter.Setter, error) {
 			Target: "DynamoDB_20120810", JSONType: "application/x-amz-json-1.0", Creds: creds}},
 		Cluster: cluster, Service: service, Min: lo, Max: hi,
 	}, nil
+}
+
+// checkRoles reads "region account cluster service table", then policy files, each tagged setter=, planque= or
+// worker=, and checks each role's policies (internal/browsersetter's CheckSetterRole and the rest). The setter's role
+// must have at least one policy: a setter with none read back is refused, never passed.
+func checkRoles(args []string, read func(string) ([]byte, error)) error {
+	if len(args) < 5 {
+		return fmt.Errorf("usage: check-roles <region> <account> <cluster> <service> <table> setter=<file>… [planque=<file>…] [worker=<file>…]")
+	}
+	pool := browsersetter.Pool{Region: args[0], Account: args[1], Cluster: args[2], Service: args[3], Table: args[4]}
+	docs := map[string][][]byte{}
+	for _, a := range args[5:] {
+		role, file, ok := strings.Cut(a, "=")
+		if !ok || (role != "setter" && role != "planque" && role != "worker") {
+			return fmt.Errorf("%q isn't setter=, planque= or worker= a file", a)
+		}
+		b, err := read(file)
+		if err != nil {
+			return err
+		}
+		docs[role] = append(docs[role], b)
+	}
+	if len(docs["setter"]) == 0 {
+		return fmt.Errorf("no policy of the setter's role was read back")
+	}
+	if err := browsersetter.CheckSetterRole(pool, docs["setter"]...); err != nil {
+		return err
+	}
+	if err := browsersetter.CheckPlanqueRole(docs["planque"]...); err != nil {
+		return err
+	}
+	return browsersetter.CheckWorkerRole(docs["worker"]...)
 }
