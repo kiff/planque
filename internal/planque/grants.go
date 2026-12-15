@@ -2001,11 +2001,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			// request keeps that one, under its name, and asks the other four.
 			// It replaces the request's own field read, which stripeRefundTools
 			// puts first, and never anything else.
-			if len(req.Tools) == 0 || req.Tools[0].Tool != stripeDetails {
-				s.fail(w, r, errors.New("the refund's request doesn't start with its field read"))
+			if req.Tools, err = refundKeepsSetupRead(req.Tools, *details); err != nil {
+				s.fail(w, r, err)
 				return
 			}
-			req.Tools[0] = *details
 			if req.Profile, err = stripeRefundsProfile(req.Tools, vendorName(g)); err != nil {
 				s.fail(w, r, err)
 				return

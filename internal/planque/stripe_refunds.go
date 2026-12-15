@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -277,6 +278,17 @@ func stripeRefundsAsk(tools []ToolRequest, callerProfile json.RawMessage, accoun
 	out := stripeRefundTools(account, live, grant, asked.Name, asked.Title)
 	raw, err := stripeRefundsProfile(out, vendor)
 	return out, raw, err
+}
+
+// refundKeepsSetupRead puts details, the field read a sign-in connected for
+// Setup, in place of the refund request's own, which stripeRefundTools puts
+// first, and never anything else: a request that doesn't start with its field
+// read is refused, so the refund or a case read is never the one replaced.
+func refundKeepsSetupRead(tools []ToolRequest, details ToolRequest) ([]ToolRequest, error) {
+	if len(tools) == 0 || tools[0].Tool != stripeDetails {
+		return nil, errors.New("the refund's request doesn't start with its field read")
+	}
+	return append([]ToolRequest{details}, tools[1:]...), nil
 }
 
 // stripeRefundTools are the five tools of a refund connection on account,
