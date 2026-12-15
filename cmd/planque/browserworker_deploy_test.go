@@ -284,7 +284,7 @@ func TestPlanquesFunctionNeverHoldsTheAgentsKey(t *testing.T) {
 	script := strings.Join([]string{
 		"set -euo pipefail",
 		`REGION=eu-west-1 W=planque-browser FN=planque LAMBDA_ROLE=planque-lambda NS=planque.internal PORT=8787 PRIV_A=a PRIV_B=b SG_P=sg KEY=browserkey`,
-		`AGENT_ORIGIN=https://agent.example AGENT_ARN=arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x`,
+		`AGENT_ORIGIN=https://agent.example AGENT_ARN=arn:aws:secretsmanager:eu-west-1:1:secret:planque/agent-keys-x TLS_PIN=abababababababababababababababababababababababababababababababab`,
 		`aws() ( command aws --region "$REGION" --output text "$@" )`,
 		`step() { return 0; }`, fn, "planque",
 	}, "\n")
@@ -527,5 +527,46 @@ func TestTheWorkersTaskCountIsCappedAndNeedsTheWarmBrowser(t *testing.T) {
 	}
 	if out, err := run("1", "off"); err != nil {
 		t.Errorf("one task with the warm browser off: %v %s", err, out)
+	}
+}
+
+// planque refuses an http browser worker at start, so the worker deploy never
+// gives it one: with no TLS pin (no worker key yet), planque() refuses and
+// changes nothing on planque's function.
+func TestPlanqueGetsNoHTTPWorkerAddress(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/browserworker/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := regexp.MustCompile(`(?ms)^planque\(\) \{.*?^\}`).FindString(string(raw))
+	if strings.Contains(fn, "http://") {
+		t.Fatal("planque() still writes an http:// worker address")
+	}
+	dir := t.TempDir()
+	fake := "#!/usr/bin/env bash\necho \"$*\" >> \"$AWS_LOG\"\ncase \"$*\" in\n" +
+		`  *get-function-configuration*) echo '{"Environment":{"Variables":{"PLANQUE_TABLE":"t"}}}' ;;` + "\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logf := filepath.Join(dir, "log")
+	script := strings.Join([]string{
+		"set -euo pipefail",
+		`REGION=eu-west-1 W=planque-browser FN=planque LAMBDA_ROLE=planque-lambda NS=planque.internal PORT=8787 PRIV_A=a PRIV_B=b SG_P=sg KEY=browserkey TLS_PIN=`,
+		`AGENT_ORIGIN="" AGENT_ARN=""`,
+		`aws() ( command aws --region "$REGION" --output text "$@" )`,
+		`step() { return 0; }`, fn, "planque",
+	}, "\n")
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AWS_LOG="+logf)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("planque() with no TLS pin succeeded:\n%s", out)
+	}
+	if !strings.Contains(string(out), "refuses an http worker") {
+		t.Errorf("the refusal should say why: %s", out)
+	}
+	b, _ := os.ReadFile(logf)
+	if strings.Contains(string(b), "update-function-configuration") || strings.Contains(string(b), "attach-role-policy") {
+		t.Errorf("planque() changed planque's function with no TLS pin:\n%s", b)
 	}
 }
