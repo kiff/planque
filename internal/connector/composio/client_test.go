@@ -440,8 +440,9 @@ func TestOnlyAppsWithAnEnabledSignInAreOffered(t *testing.T) {
 }
 
 // Connect apps opens on one upstream read of the whole catalog, kept with the
-// sign-ins it was filtered by: a second open reads nothing; a search, or new
-// sign-ins after the cache, read again.
+// sign-ins it was filtered by: a second open reads nothing; a search reads
+// again. The sign-ins are read again after the cache, and when they're the
+// same the page is still answered (kept_catalog_test.go has a changed one).
 func TestTheFirstPageIsOneReadAndKept(t *testing.T) {
 	toolkits, configs := 0, 0
 	now := time.Unix(1800000000, 0)
@@ -473,8 +474,8 @@ func TestTheFirstPageIsOneReadAndKept(t *testing.T) {
 		t.Fatalf("a search wasn't read: %v (%d)", err, toolkits)
 	}
 	now = now.Add(configuredFor + time.Second)
-	if _, err := c.Catalog(context.Background(), "", ""); err != nil || toolkits != 3 || configs != 2 {
-		t.Fatalf("after the sign-ins expired: %v (%d, %d)", err, toolkits, configs)
+	if _, err := c.Catalog(context.Background(), "", ""); err != nil || toolkits != 2 || configs != 2 {
+		t.Fatalf("after the sign-ins were read again, the same: %v (%d, %d)", err, toolkits, configs)
 	}
 }
 
