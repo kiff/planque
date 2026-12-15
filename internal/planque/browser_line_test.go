@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -435,5 +436,31 @@ func TestARetryIsBounded(t *testing.T) {
 		if got := lineRetry(c.place, c.left); got != c.want {
 			t.Errorf("lineRetry(%d, %v) = %v, want %v", c.place, c.left, got, c.want)
 		}
+	}
+}
+
+// A place another account holds for the same grant id is never this
+// session's: no wait, no check, and that place stays as it was.
+func TestAPlaceNamingAnotherAccountIsNeverWrittenOver(t *testing.T) {
+	e := lineEnv(t, 100)
+	ctx := context.Background()
+	now := e.s.now()
+	theirs := linePlace{Grant: "g_shared", Tenant: "t_other", Bound: 300, Joined: now.UnixMilli()}
+	doc, _ := json.Marshal(theirs)
+	keep := now.Add(time.Minute)
+	if err := e.s.KV.Put(ctx, store.Item{PK: pkLine, SK: skLinePlace("g_shared"), Doc: doc, Ver: 7,
+		Lease: keep.UnixMilli(), TTL: keep.Add(time.Hour).Unix()}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	err := e.s.lineJoin(ctx, tenant, "g_shared", []string{"shop.example"}, now.Add(5*time.Minute), false, 0, nil)
+	if err == nil || errors.As(err, new(*lineWait)) || errors.As(err, new(*creditsRefusal)) {
+		t.Fatalf("joined another account's place: %v", err)
+	}
+	if n := len(e.kiff.BrowserChecks); n != 0 {
+		t.Fatalf("KIFF was asked %d times", n)
+	}
+	places, _ := e.s.lineRead(ctx, e.s.now())
+	if len(places) != 1 || places[0].Tenant != "t_other" || places[0].ver != 7 || len(places[0].Sites) != 0 {
+		t.Fatalf("their place changed: %+v", places)
 	}
 }
