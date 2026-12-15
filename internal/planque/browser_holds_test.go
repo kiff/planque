@@ -166,10 +166,17 @@ func TestAHandOversWindowIsASecondHold(t *testing.T) {
 	e, g := sendEnv(t)
 	e.s.BrowserHolds = true
 	e.kiff.BrowserCredits = map[string]int64{tenant: 100}
+	asked := time.Now()
 	hand := e.handed(g)
 	holds := e.kiff.BrowserHoldsMade()
 	if len(holds) != 2 || holds[1].Session != holds[0].Session+":hand" || holds[0].Settled || holds[1].Settled {
 		t.Fatalf("the hand-over's holds: %+v", holds)
+	}
+	// KIFF counts a hold from when it's made and sweeps it to its bound at
+	// that end: the hand-over's hold must end no sooner than the hand-over
+	// does, though its count starts where the call's hold ends.
+	if end := holds[1].Made.Add(time.Duration(holds[1].Bound) * time.Second); end.Before(asked.Add(browser.HoldWindow - time.Second)) {
+		t.Fatalf("the hand-over's hold ends at KIFF at %v, before the hand-over's window (%v from %v): %+v", end, browser.HoldWindow, asked, holds[1])
 	}
 	u, v := e.sendView(g, hand)
 	if st, _, raw := e.view("POST", u+"/send", map[string]any{"digest": v["digest"]}); st != 200 || !strings.Contains(string(raw), `"sent":true`) {
@@ -179,6 +186,11 @@ func TestAHandOversWindowIsASecondHold(t *testing.T) {
 		if !h.Settled || h.Settles != 1 || h.Seconds > h.Bound {
 			t.Fatalf("a hold the hand-over's end didn't settle once: %+v", h)
 		}
+	}
+	// Sent at once, inside the call's own window: the hand-over's hold
+	// counts nothing.
+	if h := e.kiff.BrowserHoldsMade()[1]; h.Seconds != 0 {
+		t.Fatalf("a hand-over that ended inside the call's window was counted: %+v", h)
 	}
 
 	// Credits for the call but not for the hand-over's window: no hand-over.

@@ -1203,8 +1203,11 @@ func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
 type BrowserHold struct {
 	ID, Key, Tenant, Session string
 	Bound, Held              int64
-	Settled                  bool
-	Seconds, Settles         int64
+	// Made is when KIFF made it: KIFF counts a hold from then, and its end
+	// is Made plus Bound.
+	Made             time.Time
+	Settled          bool
+	Seconds, Settles int64
 }
 
 // browserCredits is KIFF's 1 credit per browser minute, a session's
@@ -1269,7 +1272,7 @@ func (k *KIFF) holdBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := len(k.BrowserHolds) + 1
-	h := &BrowserHold{ID: fmt.Sprintf("bh_%d", n), Key: fmt.Sprintf("kbh_%d_secret", n), Tenant: me.TenantID, Session: req.Session, Bound: req.Bound, Held: need}
+	h := &BrowserHold{ID: fmt.Sprintf("bh_%d", n), Key: fmt.Sprintf("kbh_%d_secret", n), Tenant: me.TenantID, Session: req.Session, Bound: req.Bound, Held: need, Made: time.Now()}
 	k.BrowserHolds = append(k.BrowserHolds, h)
 	writeJSON(w, 201, map[string]any{"id": h.ID, "key": h.Key, "bound_seconds": h.Bound, "held_credits": h.Held})
 }

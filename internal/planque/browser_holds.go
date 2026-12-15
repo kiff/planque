@@ -76,7 +76,8 @@ func holdBound(from, until time.Time) int64 {
 	return min(max(secs, 1), browserHoldMost)
 }
 
-// holdCredits holds l's session's credits at KIFF from from until until,
+// holdCredits holds l's session's credits at KIFF for its window from from
+// until until (its count runs from from; KIFF's bound, from now to until),
 // against tenant's own credits with its connector key. suffix names a hold
 // after the lease's own (":hand"). It answers a *creditsRefusal when KIFF
 // refuses or doesn't answer; then nothing is held.
@@ -92,7 +93,12 @@ func (s *Server) holdCredits(ctx context.Context, l *browserLease, tenant string
 	if len(l.Holds) > 0 {
 		session = l.Holds[0].Session + suffix
 	}
-	bound := holdBound(from, until)
+	// KIFF counts a hold from when it's made, and sweeps one left open to its
+	// whole bound once that end passes: the bound runs from now, so KIFF's
+	// end is never before until, even for a window that starts later (a
+	// hand-over's, from where the call's hold ends). From is what the count
+	// runs from.
+	bound := holdBound(s.now(), until)
 	h, err := s.KIFF.HoldBrowser(ctx, key, session, bound)
 	if cr := (*kiff.CreditsRefused)(nil); errors.As(err, &cr) {
 		return &creditsRefusal{why: cr.Why}
