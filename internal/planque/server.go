@@ -70,7 +70,9 @@ type Server struct {
 	BaseURL string
 	// DigestV2: a grant's view carries digest_v 2, a digest over its words
 	// in the app's language with the request (digestV2), once both apps
-	// check it. Approval takes either digest all the same.
+	// check it. A first approval takes either digest; tools added to a
+	// connected grant take only digest_v 2 then, and a site change always
+	// does (widening_v2_test.go).
 	DigestV2 bool
 	KV       store.KV
 	Sealer   seal.Sealer
