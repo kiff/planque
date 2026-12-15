@@ -174,6 +174,14 @@ The one global lease becomes **one lease per site**, in planque's store.
 5. Measure from the live worker before raising the maximum: start time, bytes per session, median session length.
 6. Each raise of the maximum (by the rule in section 6) comes with its monthly cost and is approved before it's set. The hosted browser stays offered to test accounts until it's opened further.
 
+**Turning it on for every account**, one step at a time, each read back before the next. While `PLANQUE_BROWSER_OFFER` is `test`, every step below reaches test accounts only:
+
+1. **The setter:** `deploy/browsersetter/aws.sh up` with `BROWSER_SETTER_APPLY=1`, the alert topic and the month's budget. Then `check-roles` passes, and a `{"count":1}` ask is answered.
+2. **planque names it:** `PLANQUE_BROWSER_SETTER` set to the setter's function. A test session's task is protected, and the pool's count follows the sessions running (`browsersetter` logs, Container Insights).
+3. **Holds:** `PLANQUE_BROWSER_HOLDS=on`. A test session holds its credits before it starts, settles once at its close, and with no credits it's refused `browser_credits` and nothing starts. With the setter named, the per-account cap is gone, and the line takes accounts in turn.
+4. **The Terms say what a browser minute costs:** KIFF's switch for that sentence is turned on and deployed. That comes before any account that isn't a test account can open a session.
+5. **The offer:** `PLANQUE_BROWSER_OFFER=on`. A customer account's first session is read back: held, run, settled, and its credits counted once.
+
 ## 8. Elastic, paid in credits
 
 **The hosted browser has no cap, grows with demand, and is paid in credits.** This section amends sections 1, 2, 3, 5, 6 and 7. The credits themselves (the rate, how a session's minutes are counted against an account, and what happens when they run out mid-run) are tafs cloud's own design. This section is the pool's.
