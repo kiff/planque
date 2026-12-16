@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Every planque request carries one trace id, logged as `trace_id`.** A W3C `traceparent` header names the parent's trace; a missing or malformed one starts a fresh trace, and the header itself is never logged. Every line planque logs with a request's context carries `trace_id`, and planque's calls to KIFF and to its browser worker send `traceparent` on the same trace with a span of their own. It is ids only: a random 32-hex id, never a name, an address or text.
 - **planque refuses a browser worker it would reach over plain http.** `PLANQUE_BROWSER_URL` must be `https`, with the worker's key pinned (`PLANQUE_BROWSER_PIN`); an `http://` worker stops planque at start with the reason, where before it only logged a warning. The worker has been reached by TLS since 9 Dec, so nothing live changes. The worker deploy (`deploy/browserworker/aws.sh`) always gives planque the https address, and refuses to give it any address while the worker has no TLS key yet.
 - **planque's copy of KIFF's class tables moves to cloud 1691d11.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **planque's copy of KIFF's class tables moves to cloud 5dd993c.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (github).

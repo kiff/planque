@@ -1,0 +1,80 @@
+package planque
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/trace"
+)
+
+// Every request carries one trace id: its parent's when the caller sent a
+// well-formed W3C traceparent, else a fresh one. The access line and every
+// line a handler logs with the request's context name it, and the handler
+// sees it on its context to send onward.
+func TestEveryRequestCarriesOneTraceID(t *testing.T) {
+	var logs bytes.Buffer
+	s := &Server{Logger: slog.New(trace.Handler{Next: slog.NewJSONHandler(&logs, nil)})}
+	var seen string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}", func(w http.ResponseWriter, r *http.Request) {
+		seen = trace.Of(r.Context())
+		s.log().InfoContext(r.Context(), "inside")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	h := s.accessLog(mux)
+	read := func(header string) (string, []map[string]any) {
+		logs.Reset()
+		seen = ""
+		r := httptest.NewRequest("GET", "/v1/accounts/t1/grants/g1", nil)
+		if header != "" {
+			r.Header.Set("traceparent", header)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		var lines []map[string]any
+		for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(l), &m); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, m)
+		}
+		return seen, lines
+	}
+
+	const parent = "4bf92f3577b34da6a3ce929d0e0e4736"
+	got, lines := read("00-" + parent + "-00f067aa0ba902b7-01")
+	if got != parent || len(lines) != 2 {
+		t.Fatalf("the handler saw %q; lines %v", got, lines)
+	}
+	for _, l := range lines {
+		if l["trace_id"] != parent {
+			t.Errorf("%v: not the parent's trace", l)
+		}
+	}
+	if lines[1]["msg"] != "request" || lines[1]["route"] != "GET /v1/accounts/{tenant}/grants/{id}" || lines[1]["grant"] != "g1" {
+		t.Errorf("the access line: %v", lines[1])
+	}
+
+	// No header, or one that isn't a traceparent: a fresh trace, never the caller's text.
+	hex32 := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	for _, bad := range []string{"", "00-ben@example.com-00f067aa0ba902b7-01", "00-" + parent + "-00f067aa0ba902b7"} {
+		got, lines := read(bad)
+		if !hex32.MatchString(got) || got == parent {
+			t.Errorf("%q: trace %q", bad, got)
+		}
+		for _, l := range lines {
+			if l["trace_id"] != got {
+				t.Errorf("%q: line %v not on the request's trace %q", bad, l, got)
+			}
+		}
+		if strings.Contains(logs.String(), "ben@example.com") {
+			t.Errorf("%q: the caller's header reached the log", bad)
+		}
+	}
+}

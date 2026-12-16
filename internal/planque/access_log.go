@@ -8,16 +8,27 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kiff/planque/internal/trace"
 )
 
 // accessLog writes one line per request once it's answered: the method, the
 // route pattern the mux matched (never the raw path or its query, so a
 // sign-in's code and state, a confirm code or a key in a URL never reach the
 // log), the status, how long it took, and the grant id where the route
-// names one. No body, header or query is read.
+// names one. No body or query is read, and of the headers only traceparent:
+// the request runs on its parent's trace id when that's a well-formed W3C
+// traceparent, else on a fresh one, so every line logged with its context
+// names the trace (trace.Handler) and planque's calls onward carry it. The
+// caller's header itself is never logged.
 func (s *Server) accessLog(next *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		id, ok := trace.Parent(r.Header.Get(trace.HeaderName))
+		if !ok {
+			id = trace.New()
+		}
+		r = r.WithContext(trace.With(r.Context(), id))
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		// The mux set r.Pattern, and the path values with it, on r itself.

@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kiff/planque/internal/trace"
 )
 
 // Client is planque's Worker over the browser worker's API (the worker
@@ -217,6 +219,10 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 		return err
 	}
 	req.Header.Set(KeyHeader, c.Key)
+	// The request's trace onward to planque's own worker: ids only.
+	if tp := trace.Header(ctx); tp != "" {
+		req.Header.Set(trace.HeaderName, tp)
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
