@@ -1064,7 +1064,7 @@ func TestBrowseActSaysWhenASearchGoesAhead(t *testing.T) {
 			desc = tl.Description
 		}
 	}
-	for _, want := range []string{"search", "submits: false", "100 characters", "the run's own request", "never by your arguments", "asks"} {
+	for _, want := range []string{"search", "submits: false", "100 characters", "the run's own request", "never by your arguments", "a value from the person's records asks every time", "any other step runs only as its Card allows, asking where the Card holds it"} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("browse_act's description doesn't say %q", want)
 		}
