@@ -584,6 +584,13 @@ type browserStateRecord struct {
 	// it, so a seal over it doesn't hide it from the owner's view
 	// (keepViewState), whose session may have opened before it.
 	WipedAt int64 `json:"wiped_at,omitempty"`
+	// Read is whose sign-ins Sealed holds, for the mark on each page read
+	// with them (read_session.go): readPerson once the person put one there
+	// (their sign-in view, a step handed to them), or a session that may have
+	// signed in (an act, a pay) sealed what it ended with, and carried on by
+	// every seal after it until a wipe; readNone when none of that happened.
+	// A record sealed before it was kept has none, and reads as the person's.
+	Read string `json:"read,omitempty"`
 }
 
 // lastWipe is the version of the latest wipe a record at version ver
@@ -600,23 +607,30 @@ func (r browserStateRecord) lastWipe(ver int64) int64 {
 // kept, with the record's version (0 for none): what a session started
 // from, so it seals only over that.
 func (s *Server) openBrowserState(ctx context.Context, g *Grant) ([]byte, int64, error) {
+	state, ver, _, err := s.openBrowserSession(ctx, g)
+	return state, ver, err
+}
+
+// openBrowserSession is openBrowserState with whose sign-ins the state
+// holds (readSession): what a session started from it reads pages with.
+func (s *Server) openBrowserSession(ctx context.Context, g *Grant) ([]byte, int64, string, error) {
 	// Sign-ins a payment page should have removed go first, or nothing opens.
 	if err := s.forgetPending(ctx, g); err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	var rec browserStateRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skBrowserState(g.ID), &rec)
 	if errors.Is(err, errNotFound) {
-		return nil, 0, nil
+		return nil, 0, readNone, nil
 	} else if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	if len(rec.Sealed) == 0 {
 		// Wiped (wipeBrowserState): no sign-in, at the wipe's version.
-		return nil, it.Ver, nil
+		return nil, it.Ver, readNone, nil
 	}
 	state, err := s.Sealer.Open(ctx, rec.Sealed, browserStateBinding(g))
-	return state, it.Ver, err
+	return state, it.Ver, rec.readSession(), err
 }
 
 // holdsBrowserState says whether the grant keeps a sealed sign-in: a wiped
@@ -689,6 +703,13 @@ func (s *Server) browserStateVersion(ctx context.Context, g *Grant) (int64, erro
 // the record it read: a change after that read (a wipe) fails the write,
 // which then keeps nothing.
 func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, from *int64) {
+	s.keepSessionState(ctx, g, state, from, false)
+}
+
+// keepSessionState is keepBrowserState for a session that read with the
+// person's sign-ins, or put one there (person): the record it seals says so
+// from then on. Without person it says what the record it replaces said.
+func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) {
 	if len(state) == 0 {
 		return
 	}
@@ -715,6 +736,10 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 	}
 	if gerr == nil {
 		rec.WipedAt = cur.lastWipe(got.Ver)
+	}
+	rec.Read = readNone
+	if person || (gerr == nil && cur.readSession() == readPerson) {
+		rec.Read = readPerson
 	}
 	if from != nil {
 		if *from == 0 {
@@ -765,7 +790,8 @@ func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from
 		case !errors.Is(gerr, errNotFound):
 			return false, gerr
 		}
-		rec := browserStateRecord{Sealed: sealed}
+		// The owner's own view: what it seals is theirs.
+		rec := browserStateRecord{Sealed: sealed, Read: readPerson}
 		if gerr == nil {
 			rec.WipedAt = cur.lastWipe(got.Ver)
 		}
@@ -980,6 +1006,12 @@ func saysSendsNothing(raw json.RawMessage) bool {
 // sites, a session on the worker with the grant's sign-ins, the tool's
 // work with planque's guard on every step, and the sign-ins sealed again.
 func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p permit.Permit, raw json.RawMessage) (state string, res any) {
+	// Which session the call reads pages with (read_session.go), from the
+	// driver and the sign-ins planque started it with, never the call's
+	// arguments: set once those are known, and said on the result. A call
+	// refused before then read no page, and says nothing.
+	read := ""
+	defer func() { res = withReadMark(res, read) }()
 	var a browserArgs
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -1040,6 +1072,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A hand-over's answer is planque's to give, from what it kept: no page,
 	// no Chrome step, so no URL to check.
 	if tool.Tool == browseHandResult {
+		// The page after the person's own step, in their session.
+		read = readPerson
 		return s.browseHandResult(ctx, g, a)
 	}
 	// KIFF's operators can pause the hosted browser without a deploy
@@ -1093,6 +1127,8 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		}
 	}
 	if chromeGrant(g) {
+		// The owner's own Chrome, signed in as they are.
+		read = readPerson
 		return s.callChrome(ctx, g, tool, p, a, view)
 	}
 	if a.Offset != 0 {
@@ -1106,7 +1142,15 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
 	if tool.Tool == productData {
+		// One GET with no cookie and no sign-in (product_plain.go).
+		read = readNone
 		return s.productData(ctx, g, p, a.URL, sites, a.Catalog)
+	}
+	// The rest read with the grant's sign-ins: a hand-over's and a pay's
+	// sessions are the person's (the step is theirs, the cart and order
+	// theirs), as is the checkout a pay's describe answers from.
+	if tool.Tool == browseHand || tool.Tool == browsePay {
+		read = readPerson
 	}
 	if tool.Tool == browseHand {
 		// A hand-over can move the page: a view act asks for a new read.
@@ -1162,12 +1206,19 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	)
 	if run != nil {
 		sess, lease, from, prev = run.sess, run.keep.Lease, run.keep.From, run.keep
+		read = run.keep.readSession()
 	} else {
 		var err error
-		stateBefore, from, err = s.openBrowserState(ctx, g)
+		stateBefore, from, read, err = s.openBrowserSession(ctx, g)
 		if err != nil {
+			read = ""
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 		}
+	}
+	// An act can sign the session in (a form the taf fills and submits): its
+	// pages, and its session's after it, are the person's from then on.
+	if tool.Tool == browseAct {
+		read = readPerson
 	}
 	// The call's own clock, for KIFF's forward timeout: a start that waits
 	// for the worker counts the lease's wait too (browser_settle.go).
@@ -1206,7 +1257,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			s.endWatch(ctx, g)
 			return
 		}
-		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence) {
+		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence, read) {
 			call.run = true
 			s.endWatch(ctx, g)
 			return
@@ -1215,7 +1266,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		if prev != nil {
 			sent = prev.Sent
 		}
-		s.endSessionSent(ctx, g, sess, from, lease, sent)
+		s.endSessionSent(ctx, g, sess, from, lease, sent, read)
 	}()
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
@@ -1312,15 +1363,17 @@ func checkoutName(g *Grant) string {
 	return browseCheckout
 }
 
-// endSession closes the session and seals the sign-ins it ended with,
-// over the state it started from (from), never over a newer one.
+// endSession closes a pay's session and seals the sign-ins it ended with,
+// over the state it started from (from), never over a newer one: as the
+// person's, since a pay places their order.
 func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease) {
-	s.endSessionSent(ctx, g, sess, from, lease, nil)
+	s.endSessionSent(ctx, g, sess, from, lease, nil, readPerson)
 }
 
 // endSessionSent is endSession with the hosts earlier calls sent the
-// session to (a run's kept session, browser_run.go).
-func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease, sent browser.Pace) {
+// session to (a run's kept session, browser_run.go), sealed as read says
+// the session read (keepSessionState).
+func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease, sent browser.Pace, read string) {
 	// The call's end: its watch goes with its session.
 	s.endWatch(ctx, g)
 	state, err := s.closeHosted(ctx, sess, lease, sent)
@@ -1328,7 +1381,7 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
-	s.keepBrowserState(ctx, g, state, &from)
+	s.keepSessionState(ctx, g, state, &from, read == readPerson)
 }
 
 // browseCheckout answers what the page shows as a checkout. A total is
