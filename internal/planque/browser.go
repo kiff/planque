@@ -587,9 +587,10 @@ type browserStateRecord struct {
 	// Read is whose sign-ins Sealed holds, for the mark on each page read
 	// with them (read_session.go): readPerson once the person put one there
 	// (their sign-in view, a step handed to them), or a session that may have
-	// signed in (an act, a pay) sealed what it ended with, and carried on by
-	// every seal after it until a wipe; readNone when none of that happened.
-	// A record sealed before it was kept has none, and reads as the person's.
+	// signed in (an act, a pay, an open of a sign-in link) sealed what it
+	// ended with, and carried on by every seal after it until a wipe; readNone
+	// when none of that happened. A record sealed before it was kept has
+	// none, and reads as the person's.
 	Read string `json:"read,omitempty"`
 }
 
@@ -1215,9 +1216,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 		}
 	}
-	// An act can sign the session in (a form the taf fills and submits): its
-	// pages, and its session's after it, are the person's from then on.
-	if tool.Tool == browseAct {
+	// An act can sign the session in (a form the taf fills and submits), and
+	// so can an open of a sign-in link from the person's mail: one the owner
+	// let through when KIFF held it (its permit names their approval), or one
+	// whose query carries a token (signInLink). Its pages, and its session's
+	// after it, are the person's from then on.
+	if tool.Tool == browseAct || (tool.Tool == browseOpen && (p.Approval != "" || signInLink(a.URL))) {
 		read = readPerson
 	}
 	// The call's own clock, for KIFF's forward timeout: a start that waits

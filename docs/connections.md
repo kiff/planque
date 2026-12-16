@@ -410,9 +410,14 @@ with, planque's own mark under the result's `_meta`:
 `{"dev.kiff/read": {"session": "person"}}`, or `"none"`. `person` is the
 owner's Chrome, a hand-over's or a pay's session, and a hosted session
 started from sign-ins the person kept there (their sign-in view, a step
-handed to them) or that a taf's act or pay may have signed in; `none` is a
-hosted session with none of those, and `browse_product_data`, which sends
-no cookie. It's per connection, not per site, and sign-ins sealed before
+handed to them) or that a taf's act or pay may have signed in. A hosted
+session in which an open may have followed a sign-in link from the person's
+mail is the person's from that open on, the open's own result and its seal
+included: an open the owner let through when KIFF held it (its permit names
+their approval), or one whose query carries a value shaped like a token (20
+or more letters, digits, `-` and `_`, once decoded, under any parameter).
+`none` is a hosted session with none of those, and `browse_product_data`,
+which sends no cookie. It's per connection, not per site, and sign-ins sealed before
 the mark read `person`. It comes from the driver and the sign-ins planque
 started the session with, never from the call. The agents runtime reads it
 for typed-value provenance: a value counts as the person's records only

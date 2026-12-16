@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
 // Which session a browser page was read with (read_session.go): planque's own
@@ -282,5 +284,98 @@ func TestACallCantSetItsOwnMark(t *testing.T) {
 	}
 	if mark, isErr := readMark(msg.Result); mark != readNone || isErr {
 		t.Fatalf("the relay's answer is marked %q (error %v): %s", mark, isErr, msg.Result)
+	}
+}
+
+// sealedMark is the mark on g's sealed sign-ins as kept, "" for none.
+func (e *browserEnv) sealedMark(g *Grant) string {
+	e.t.Helper()
+	var rec browserStateRecord
+	if _, err := getDoc(context.Background(), e.s.KV, tenantPK(tenant), skBrowserState(g.ID), &rec); err != nil {
+		e.t.Fatalf("the sealed sign-ins: %v", err)
+	}
+	return rec.Read
+}
+
+// Sign-ins sealed before the mark was kept (a record with no read) are read
+// with as the person's, and what the session seals after says so. Plant:
+// readSession taking a record with no read for "none".
+func TestSignInsSealedBeforeTheMarkReadAsThePersons(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	sealed, err := e.s.Sealer.Seal(ctx, []byte(`{"cookies":[{"name":"session","value":"signed-in"}]}`), browserStateBinding(g))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record as planque wrote it before the mark: sealed, and no read.
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skBrowserState(g.ID), Ver: 1}, struct {
+		Sealed []byte `json:"sealed"`
+	}{sealed}, store.Cond{NotExists: true}); err != nil {
+		t.Fatal(err)
+	}
+	it, _, _ := e.kv.Get(ctx, tenantPK(tenant), skBrowserState(g.ID))
+	if strings.Contains(string(it.Doc), `"read"`) {
+		t.Fatalf("the record names a read: %s", it.Doc)
+	}
+	if mark, _ := readMark(e.rawCall(g, browseOpen, map[string]any{"url": fakes.ShopItem})); mark != readPerson {
+		t.Fatalf("a read with sign-ins sealed before the mark: %q", mark)
+	}
+	if !strings.Contains(string(e.b.States[len(e.b.States)-1]), "signed-in") {
+		t.Fatalf("the read didn't start with the sealed sign-ins: %q", e.b.States)
+	}
+	if got := e.sealedMark(g); got != readPerson {
+		t.Fatalf("the seal after it: %q", got)
+	}
+}
+
+// An open of what may be a sign-in link from the person's mail signs the
+// session in as they are: a query value shaped like a token (20 or more
+// letters, digits, "-" and "_", decoded), or an open the owner let through
+// when KIFF held it. That open, the reads after it and its seal are
+// "person"; a search's words, a shorter value, or one with any other
+// character stay "none". Plants: the token's floor at 21 characters; the
+// open's mark not carried to its seal.
+func TestAnOpenOfASignInLinkIsThePersons(t *testing.T) {
+	const link = "https://shop.example/account/login"
+	for _, c := range []struct {
+		name, query string
+		approved    bool
+		want        string
+	}{
+		{"a 24-character token", "?token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", false, readPerson},
+		{"a 20-character token among other parameters", "?lang=fr&code=Ab3_x-Z9Ab3_x-Z9Ab3_", false, readPerson},
+		{"a token escaped in the query", "?t=Ab3%5Fx-Z9Ab3%5Fx-Z9Ab3_", false, readPerson},
+		{"an open the owner let through", "", true, readPerson},
+		{"a search", "?q=hp+305xl", false, readNone},
+		{"a 19-character value", "?token=Ab3_x-Z9Ab3_x-Z9Ab3", false, readNone},
+		{"a 20-character value with a dot", "?token=Ab3_x-Z9Ab._x-Z9Ab3_", false, readNone},
+		{"a 20-character value with a percent sign once decoded", "?token=Ab3_x-Z9Ab%25_x-Z9Ab3_", false, readNone},
+		{"a 20-character value with a space once decoded", "?q=Ab3_x-Z9Ab+_x-Z9Ab3_", false, readNone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			u := link + c.query
+			e.b.Pages = map[string]browser.Page{u: {URL: fakes.ShopItem, Title: "Your account", Text: "Signed in as Ana."}}
+			var res any
+			if c.approved {
+				op := "op_browse_open_" + randomSuffix()
+				raw := mustJSON(map[string]any{"url": u, IdempotencyArg: op})
+				res = e.s.call(context.Background(), g, browseOpen, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browseOpen,
+					Sub: g.Request.Agent, Op: op, Args: raw, Approval: "exc_" + op}))
+			} else {
+				res = e.rawCall(g, browseOpen, map[string]any{"url": u})
+			}
+			if mark, isErr := readMark(res); mark != c.want || isErr {
+				t.Fatalf("the open: %q, want %q: %s", mark, c.want, mustJSON(res))
+			}
+			if got := e.sealedMark(g); got != c.want {
+				t.Fatalf("its seal: %q, want %q", got, c.want)
+			}
+			if mark, _ := readMark(e.rawCall(g, browseRead, map[string]any{"url": fakes.ShopItem, "text": true})); mark != c.want {
+				t.Fatalf("the read after it: %q, want %q", mark, c.want)
+			}
+		})
 	}
 }

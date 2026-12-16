@@ -1,5 +1,10 @@
 package planque
 
+import (
+	"net/url"
+	"strings"
+)
+
 // Which session a browser page was read with. The agents runtime marks each
 // value a call sends to a site with where it came from, and a value counts
 // as the person's records only when it was read on a page that holds them:
@@ -13,11 +18,36 @@ package planque
 //
 // "person" for the owner's Chrome, a hand-over, a pay, and a hosted session
 // started from sign-ins the person put there or one a taf's act or pay may
-// have (an act can sign in); "none" for a hosted session with none of those,
-// and for browse_product_data, which sends no cookie. It's per connection,
+// have, or in which a call may have signed in: an act, or an open of what
+// may be a sign-in link (one the owner let through, or with a token in its
+// query); "none" for a hosted session with none of those, and for
+// browse_product_data, which sends no cookie. It's per connection,
 // not per site: a connection whose sign-ins the person kept on one of its
 // sites reads all of them as "person", the careful side. What planque can't
 // tell (a record sealed before the mark was kept) reads as "person" too.
+
+// tokenMin is the fewest characters a query value has to read as a token.
+const tokenMin = 20
+
+// signInLink says raw's query carries a value shaped like a sign-in token:
+// after decoding, tokenMin or more characters, each a letter, a digit, "-"
+// or "_", under any parameter. A search's words ("hp 305xl"), or a value
+// with any other character, isn't one.
+func signInLink(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	q, _ := url.ParseQuery(u.RawQuery)
+	for _, vs := range q {
+		for _, v := range vs {
+			if len(v) >= tokenMin && strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // metaRead is the key of the mark on a browser result's _meta.
 const metaRead = "dev.kiff/read"
