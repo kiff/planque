@@ -785,7 +785,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	case more:
 		writeCoded(w, http.StatusBadRequest, CodeCoachRequest, "reusing a managed app's sign-in takes agent, agent_name and tools: [] alone: pick its tools from the catalog once it's listed")
 		return
-	case from.Status != StatusConnected || !from.SignedIn || from.Connector == nil || from.Connector.Account == "":
+	case !from.holdsSignIn(s.now()):
 		writeErr(w, http.StatusConflict, "connection "+from.ID+" isn't connected now ("+from.Status+"), so its sign-in can't be reused: request the app again")
 		return
 	}

@@ -595,6 +595,19 @@ no total; a different cart is a new checkout. Each write keeps the page before a
 (its text) with the operation's record, and a screenshot after in the
 evidence store when one is configured; both go with the grant.
 
+A `browse_act` whose outcome is not known (a step failed after the steps
+before it ran, or the owner's Chrome couldn't send the page after it) says
+so in data, `outcome_unknown` with the `step`, `steps_run` and `site`, and
+marks each of its steps up to that one that can send: any click, Enter, and
+a fill the read marks as sending. In the same run, a later `browse_act` that
+would run a marked step on the same page is refused before anything runs
+(`outcome_unknown`): the taf reads the page, and asks the person if the read
+doesn't show whether it ran. The mark is the step as the person reads it
+(its kind, label and form) on the page's address without its query, never a
+ref, which a new read renumbers; another run isn't refused, and with no run
+the mark lapses after 24 hours. Other fills, selects and checks are never marked,
+so a form can still be fixed. A mark that can't be read refuses the step.
+
 A site's sign-in, when one is needed, is the owner's own, in a live view of
 the grant's browser that planque serves (a later step); the storage state
 after it is sealed like a token, opened only for the grant's own session,

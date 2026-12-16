@@ -1615,6 +1615,8 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		_ = s.saveGrant(ctx, g)
 	}
 	before, ran := page, 0
+	// The page each step ran on, for the marks an unknown ending leaves (act_unsure.go).
+	on := make([]string, 0, len(a.Steps))
 	for i, st := range a.Steps {
 		code, why := "", ""
 		if a.Read == "" && a.unshown {
@@ -1640,6 +1642,16 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		if code == "" {
 			code, why, holdHost, holdAct = fullStepRefusal(g, page, st)
 		}
+		// A step that can send, which a call in this run ended unknown on, on
+		// this page, doesn't run again: the taf reads the page, or asks the
+		// person (act_unsure.go).
+		if code == "" {
+			if marked, unread := s.actUnsure(ctx, g, p.Run, page.URL, st); unread {
+				code, why = CodeRecordUnavailable, "planque couldn't read whether this step ended without a known outcome before, so it doesn't run"
+			} else if marked {
+				code, why = browser.CodeOutcomeUnknown, "it is the step an earlier call on this page ended on without a known outcome, so it doesn't run again: read the page, and if the read doesn't show whether it ran, ask the person"
+			}
+		}
 		if code != "" {
 			state := OpNotSent
 			if ran > 0 {
@@ -1663,6 +1675,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			return state, res
 		}
 		stepAt := time.Now()
+		on = append(on, page.URL)
 		next, err := sess.Do(ctx, st)
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
 			// The hosted page's own check refused the step before anything was
@@ -1752,13 +1765,16 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				err = errors.New(cut(logerr.Text(err), 200))
 			}
 			s.log().WarnContext(ctx, "browser step failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
+			// What may have run is marked, so the same press on this page
+			// isn't run again in this run (act_unsure.go).
+			s.markActUnsure(ctx, g, p.Run, a.Steps, on, i)
 			if tooLarge {
 				// A Chrome before it said page_dropped answers an act that ran,
 				// and whose page fit no cut, this way: the step may have run.
-				return OpUnknown, toolResult(fmt.Sprintf("Step %d may have run in the owner's Chrome: the page after it was too large to send, so what it did isn't known. Don't repeat it: read the page again with %s before a new call, and if that read doesn't show whether it ran, ask the person.", i+1, s.openToolName(ctx, g)), true)
+				return OpUnknown, actUnknownData(toolResult(fmt.Sprintf("Step %d may have run in the owner's Chrome: the page after it was too large to send, so what it did isn't known. Don't repeat it: read the page again with %s before a new call, and if that read doesn't show whether it ran, ask the person.", i+1, s.openToolName(ctx, g)), true), i+1, ran, page.URL)
 			}
 			res := toolResult(fmt.Sprintf("Step %d failed in the browser (%s): the steps before it ran; what the page did with them isn't known. planque will not run them again; read the page before a new call.", i+1, why), true)
-			return OpUnknown, res
+			return OpUnknown, actUnknownData(res, i+1, ran, page.URL)
 		}
 		ran++
 		page = next
