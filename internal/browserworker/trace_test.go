@@ -32,9 +32,13 @@ func TestAWorkerRequestIsLoggedOnTheTraceItsCallerSent(t *testing.T) {
 		}
 		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
+	// raw is the log text the last lines() read, kept before the reset, so a
+	// check for what must never be logged reads every field of every line.
+	var raw string
 	lines := func() []map[string]any {
 		var out []map[string]any
-		for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		raw = buf.String()
+		for _, l := range strings.Split(strings.TrimSpace(raw), "\n") {
 			var m map[string]any
 			if json.Unmarshal([]byte(l), &m) == nil && m["msg"] == "request" {
 				out = append(out, m)
@@ -49,10 +53,16 @@ func TestAWorkerRequestIsLoggedOnTheTraceItsCallerSent(t *testing.T) {
 	if len(got) != 1 || got[0]["trace"] != tid || got[0]["parent"] != parent || got[0]["span"] == "" || got[0]["route"] != "GET /contract" || got[0]["status"] != float64(200) {
 		t.Fatalf("a request on planque's trace: %v", got)
 	}
-	serve("DELETE", "/sessions/s_secretpath", "00-"+tid+"-"+parent+"-01")
+	header := "00-" + tid + "-" + parent + "-01"
+	serve("DELETE", "/sessions/s_secretpath", header)
 	got = lines()
-	if len(got) != 1 || got[0]["route"] != "DELETE /sessions/{id}" || strings.Contains(buf.String()+got[0]["route"].(string), "s_secretpath") {
+	if len(got) != 1 || got[0]["route"] != "DELETE /sessions/{id}" {
 		t.Fatalf("the route pattern, not the path: %v", got)
+	}
+	// Neither the raw path nor the caller's header is anywhere in the line:
+	// planque's span shows only as parent, never inside the whole header.
+	if strings.Contains(raw, "s_secretpath") || strings.Contains(raw, header) || strings.Count(raw, parent) != 1 {
+		t.Fatalf("the raw path or the caller's header was logged: %s", raw)
 	}
 	for _, tp := range []string{"", "00-" + tid + "-0000000000000000-01", "garbage"} {
 		serve("GET", "/contract", tp)
