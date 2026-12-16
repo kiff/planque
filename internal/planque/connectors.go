@@ -512,7 +512,20 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			}
 		}
 		if held != nil {
-			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true)
+			// Setup's reads asked with it are kept on the new grant, each one
+			// the app lists as a read, and join the taf's tools when they're
+			// chosen (keptSetupReads): one the app doesn't list, or that
+			// isn't a read, is refused here, never dropped.
+			reads, msg, err := s.reuseSetupReads(r.Context(), tenant, providerID, toolkit, ask.SetupReads)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if msg != "" {
+				writeErr(w, http.StatusBadRequest, msg)
+				return
+			}
+			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
 			return
 		}
 	}
@@ -953,6 +966,63 @@ func (s *Server) connectorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.S
 
 // Tool discovery pages are separate records. A catalog with thousands of
 // actions never makes a grant exceed the store's per-item size limit.
+// reuseSetupReads are the Setup reads a request on a held sign-in asked
+// for, as the app lists them, or why one can't be: each must be one of the
+// app's tools and a read (16 Dec: a reuse dropped Coach's read of the
+// boards with no word, so KIFF had no Card for it).
+func (s *Server) reuseSetupReads(ctx context.Context, tenant, providerID, toolkit string, asked []string) ([]connector.Tool, string, error) {
+	var slugs []string
+	for _, t := range asked {
+		if t = strings.ToUpper(strings.TrimSpace(t)); !slices.Contains(slugs, t) {
+			slugs = append(slugs, t)
+		}
+	}
+	if len(slugs) == 0 {
+		return nil, "", nil
+	}
+	slices.Sort(slugs)
+	definitions, err := s.toolDefinitions(ctx, tenant, providerID, toolkit, slugs)
+	if err != nil {
+		return nil, "", err
+	}
+	reads := make([]connector.Tool, 0, len(slugs))
+	for _, slug := range slugs {
+		d, ok := definitions[slug]
+		switch {
+		case !ok:
+			return nil, "setup_reads names the app's own reads: it lists no tool named " + slug + ", so nothing was reused; ask for the reads its catalog lists", nil
+		case !d.Reads():
+			return nil, "setup_reads is only for a read: " + slug + " isn't one, so nothing was reused", nil
+		}
+		reads = append(reads, d)
+	}
+	return reads, "", nil
+}
+
+// keptSetupReads marks, among the taf's tools chosen on a reused sign-in,
+// the Setup reads asked with it (Request.SetupReads): the owner approves
+// them once, with the taf's tools, and that approval asks KIFF for Setup's
+// read Card (setupReads). A kept read left out of the tools is refused with
+// its name, never dropped: the request names it, with the rest, in its
+// profile.
+func keptSetupReads(toolkit string, tools []ToolRequest, slugs []string) *toolRefusal {
+	var missing []string
+	for _, slug := range slugs {
+		alias := connector.Tool{Toolkit: toolkit, Slug: slug}.Alias()
+		i := slices.IndexFunc(tools, func(t ToolRequest) bool { return connectorToolName(toolkit, t.Tool) == alias })
+		if i < 0 {
+			missing = append(missing, slug)
+			continue
+		}
+		tools[i].ReadOnly, tools[i].SetupReads = true, true
+	}
+	if len(missing) > 0 {
+		return &toolRefusal{Code: refSetupReadsLeftOut, Field: "tools", Want: "the Setup reads asked with the reused sign-in, among the taf's tools",
+			Msg: "this connection reused a sign-in with Setup's reads " + strings.Join(missing, ", ") + ": add them to the taf's tools, marked setup_reads, so the owner approves them with its Card"}
+	}
+	return nil
+}
+
 func connectorToolKey(g *Grant, alias string) string { return "CONNECTOR#" + g.ID + "#" + alias }
 func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	if !g.SignedIn || g.Status == StatusFailed || g.Status == StatusDisconnected {
@@ -1266,6 +1336,34 @@ func (s *Server) revokeConnector(ctx context.Context, g *Grant) error {
 	return triggerErr
 }
 
+// holdsSignIn says whether g holds a connector sign-in another taf may
+// reuse: the owner's sign-in, confirmed on the phone, on an account at the
+// provider, and g either connected or its tools still waiting for the
+// owner's approval within their day (16 Dec: the owner signed in for one taf,
+// went to the next before approving, and was asked to sign in again). The
+// next taf's tools still need their own approval; the provider is asked
+// that the account is active before it's reused.
+func (g *Grant) holdsSignIn(now time.Time) bool {
+	if !g.SignedIn || g.Connector == nil || g.Connector.Account == "" {
+		return false
+	}
+	switch g.Status {
+	case StatusConnected:
+		return true
+	case StatusListed, StatusPending:
+		return g.HeldUntil.IsZero() || now.Before(g.HeldUntil)
+	}
+	return false
+}
+
+// signInHasScopes says whether c's sign-in carries scopes, so its usual
+// access may be less than a tool needs: OAuth 2, or a scheme not kept.
+// Any other (OAuth 1, an API key, a basic sign-in) is the account's whole
+// access at the app.
+func signInHasScopes(c *ConnectorRequest) bool {
+	return c.AuthScheme == "" || c.AuthScheme == "OAUTH2"
+}
+
 // scopeWords is what the sign-in asks the vendor for, when the taf named its
 // tools (gap 5 of kiff/tafs#476): only what they need, or, when that couldn't
 // be narrowed, more, said with why. Nothing otherwise. The tools aren't named
@@ -1369,8 +1467,9 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 	return text
 }
 
-// heldSignIn is the account's connected grant to the provider's app whose
-// sign-in covers the tools asked, the latest asked if several, or nil. A
+// heldSignIn is the account's grant to the provider's app that holds a
+// sign-in (holdsSignIn) covering the tools asked, the latest asked if
+// several, or nil. A
 // sign-in narrowed to some tools covers only those: asked with none, a
 // narrowed one isn't reused, since what the taf needs isn't known. Its
 // scopes granted, when known, must let each tool asked run.
@@ -1413,8 +1512,7 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 			}
 		}
 		c := g.Request.Connector
-		if c == nil || c.Provider != providerID || c.Toolkit != toolkit || g.Status != StatusConnected || !g.SignedIn ||
-			g.Connector == nil || g.Connector.Account == "" {
+		if c == nil || c.Provider != providerID || c.Toolkit != toolkit || !g.holdsSignIn(s.now()) {
 			continue
 		}
 		// A sign-in marked never to be used is never reused, by any grant on
@@ -1437,7 +1535,10 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		// little access) isn't trusted for a tool that writes: a new sign-in is
 		// asked for up front, never "no second sign-in" and then a refusal
 		// (20 Nov, Google Calendar: a read sign-in reused to create an event).
-		untrusted := c.UsualAccess || g.Connector.ScopesRefused
+		// An app whose sign-in carries no scopes (Trello's OAuth 1, an API
+		// key) has one access, the account's: its usual access covers a write
+		// as a new sign-in would (16 Dec: a second Trello account for one person).
+		untrusted := c.UsualAccess && signInHasScopes(c) || g.Connector.ScopesRefused
 		// What the vendor granted, when known, must let each tool asked run:
 		// a sign-in granted less isn't reused for a tool it can't serve.
 		if len(asked) > 0 && (untrusted || len(g.Connector.Granted) > 0) {

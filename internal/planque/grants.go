@@ -776,7 +776,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 //
 // fromCatalog answers as a catalog request does ({grant, needs_key}): the
 // app was asked for by its entry, and the account already holds its sign-in.
-func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, asked, agent, agentName, askedIn string, more bool, from *Grant, fromCatalog bool) {
+func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, asked, agent, agentName, askedIn string, more bool, from *Grant, fromCatalog bool, setupReads ...connector.Tool) {
 	switch {
 	// A new connection on a held sign-in, by either route: only to an app
 	// the published list names (managed_apps.go).
@@ -785,7 +785,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	case more:
 		writeCoded(w, http.StatusBadRequest, CodeCoachRequest, "reusing a managed app's sign-in takes agent, agent_name and tools: [] alone: pick its tools from the catalog once it's listed")
 		return
-	case from.Status != StatusConnected || !from.SignedIn || from.Connector == nil || from.Connector.Account == "":
+	case !from.holdsSignIn(s.now()):
 		writeErr(w, http.StatusConflict, "connection "+from.ID+" isn't connected now ("+from.Status+"), so its sign-in can't be reused: request the app again")
 		return
 	}
@@ -821,6 +821,16 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 		writeJSON(w, http.StatusConflict, map[string]string{"code": "sign_in_refused",
 			"error": "connection " + from.ID + "'s sign-in no longer works at " + vendorName(from) + ", so it can't be reused (it reads signed out now): request the app again, and the owner signs in anew"})
 		return
+	}
+	// Setup's reads asked with the reuse (reuseSetupReads): kept by the
+	// app's names, with their definitions, so they join the taf's tools
+	// when those are chosen (keptSetupReads).
+	for _, d := range setupReads {
+		g.Request.SetupReads = append(g.Request.SetupReads, d.Slug)
+		if err := putDoc(r.Context(), s.KV, store.Item{PK: tenantPK(tenant), SK: connectorToolKey(g, d.Alias()), TTL: now.Add(holdTTL).Unix()}, d, store.Cond{}); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if g.Request.CatalogEntry == "" {
 		// Reusing a sign-in made before requests named their app.
@@ -2015,6 +2025,13 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		reviewed = true
 	}
 	if g.Request.Connector != nil {
+		// A reused sign-in's first tools take the Setup reads asked with it.
+		if g.Status == StatusListed && g.Request.Reuse != "" && len(g.Request.SetupReads) > 0 {
+			if r := keptSetupReads(g.Request.Connector.Toolkit, req.Tools, g.Request.SetupReads); r != nil {
+				writeRefusal(w, r)
+				return
+			}
+		}
 		// A tool asked by its provider's slug is the one the catalog lists.
 		for i := range req.Tools {
 			req.Tools[i].Tool = connectorToolName(g.Request.Connector.Toolkit, req.Tools[i].Tool)
