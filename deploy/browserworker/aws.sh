@@ -578,9 +578,12 @@ print(json.dumps({"family":fam,"requiresCompatibilities":["FARGATE"],"networkMod
 # --- planque -------------------------------------------------------------
 
 planque() {
-  # The worker's address for planque: https once it has a TLS key.
-  local url="http://worker.$NS:$PORT"; [[ -z "${TLS_PIN:-}" ]] || url="https://worker.$NS:$PORT"
+  # The worker's address for planque: https, with the worker's pin. planque
+  # refuses an http worker at start, so a worker with no TLS key yet gets no
+  # address at all (workertls makes the key on every apply).
+  local url="https://worker.$NS:$PORT"
   if ! step "planque's Lambda: may manage its network interfaces, joins the private subnets with group $W-planque, gets PLANQUE_BROWSER_URL=$url (with the worker's pin when https), and PLANQUE_BROWSER_KEY (other settings kept: with PLANQUE_BROWSER_OFFER unset, no account is offered the browser)"; then return 0; fi
+  if [[ -z "${TLS_PIN:-}" ]]; then echo "planque gets no worker address: the worker has no TLS key (pin), and planque refuses an http worker at start; run this again so workertls makes the key" >&2; return 1; fi
   aws iam attach-role-policy --role-name "$LAMBDA_ROLE" --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
   if [[ -n "$AGENT_ARN" ]]; then
     # planque reads the agent's key by reference, that one secret only.
