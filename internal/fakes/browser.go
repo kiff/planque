@@ -79,6 +79,9 @@ type Browser struct {
 	// check before anything is done (a consent wall, or not_visible), as
 	// the worker's step script refuses it.
 	Refuse map[string]*browser.StepRefusedError
+	// Fail: a step on one of these refs fails with this error after it
+	// started, as a step whose page broke mid-way does: what it did isn't known.
+	Fail map[string]error
 	// Holds: a step on one of these refs sends this request, and a session
 	// that holds sends (browser.Start.HoldSends) keeps it paused for the
 	// person, as the worker does (browser.HoldContract): one hold at a
@@ -475,6 +478,9 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	if refused := s.b.Refuse[ref]; refused != nil {
 		r := *refused
 		return browser.Page{}, &r
+	}
+	if err := s.b.Fail[ref]; err != nil {
+		return browser.Page{}, err
 	}
 	if req := s.b.Holds[ref]; req != nil {
 		e := &browser.HeldSendError{Method: req.Method, Origin: req.Origin}
