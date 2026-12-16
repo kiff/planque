@@ -1144,7 +1144,15 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A call in a run resumes the session its run kept (browser_run.go);
 	// any other session the grant kept ends first, its sign-ins sealed
 	// before this call opens them.
-	run := s.resumeRun(ctx, g, p)
+	// The fence this call's session starts with, the worker's own checks
+	// before anything loads: a run's session takes what its act would, since
+	// its next call may be one. A kept session is resumed only with the same
+	// fence (a site the owner took off since stops at once).
+	acts := tool.Tool == browseAct || s.keepsRun(p)
+	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
+	fence := runFence(start)
+	run := s.resumeRun(ctx, g, p, fence)
 	var (
 		stateBefore []byte
 		from        int64
@@ -1186,10 +1194,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	started := time.Now()
 	if sess == nil {
 		// A run's session takes what its act would: its next call may be one.
-		acts := tool.Tool == browseAct || s.keepsRun(p)
 		var err error
-		sess, err = s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
-			HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)})
+		start.State = stateBefore
+		sess, err = s.startHosted(ctx, s.Browser, lease, start)
 		if err != nil {
 			return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
 		}
@@ -1199,7 +1206,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			s.endWatch(ctx, g)
 			return
 		}
-		if s.keepRun(ctx, g, p, sess, lease, from, prev) {
+		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence) {
 			call.run = true
 			s.endWatch(ctx, g)
 			return

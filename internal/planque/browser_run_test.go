@@ -244,3 +244,32 @@ func TestAKeptRunHoldsThePoolBetweenCalls(t *testing.T) {
 		t.Fatalf("running: %d, want the kept run", n)
 	}
 }
+
+// A site the owner takes off mid-run stops at once: the run's next call
+// doesn't resume the session the worker fenced with the old list, which is
+// ended, and a new one starts with the list as it is now.
+// Plant: the fence comparison out of resumeRun resumes the session started
+// with both sites.
+func TestASiteTakenOffMidRunEndsTheKeptSession(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connectSites("shop.example", "other.example")
+	at := time.Now()
+	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	first := e.b.LastSession()
+	st, offer := e.askSitesOn(g, "shop.example")
+	if st != 200 {
+		t.Fatalf("ask: %d %v", st, offer)
+	}
+	if st, out := e.approveSitesOn(g, offer["digest"].(string)); st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	g = e.reload(g)
+	if out, sc := e.callAt(g, "run_a", at.Add(time.Minute), browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+		t.Fatalf("the run's next open: %s", out)
+	}
+	if e.b.Sessions != 2 || e.b.LastSession() == first || e.sessionOpen(first) {
+		t.Fatalf("the run's next call resumed the old fence: %d started, the first still open %v", e.b.Sessions, e.sessionOpen(first))
+	}
+}
