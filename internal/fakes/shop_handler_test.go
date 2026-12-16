@@ -94,6 +94,52 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 	}
 }
 
+// The cart keeps nothing between requests, so it starts empty in every run:
+// a cart opened with no quantity says it's empty, and one with a quantity
+// lists that many pens at 1.25 EUR each, totalled. A run that's asked for two
+// pens has to put two in; a cart never claims two on its own.
+func TestTheCartStartsEmptyAndTotalsWhatWasPutIn(t *testing.T) {
+	_, h := NewShopHandler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	get := func(path string) string {
+		t.Helper()
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d", path, res.StatusCode)
+		}
+		return string(body)
+	}
+	for _, path := range []string{"/cart", "/cart?qty=", "/cart?qty=0", "/cart?qty=100", "/cart?qty=2x", "/cart?qty=-1"} {
+		body := get(path)
+		if !strings.Contains(body, "Your cart is empty.") || strings.Contains(body, "Blue pen ×") || strings.Contains(body, "EUR") || strings.Contains(body, "/checkout") {
+			t.Errorf("GET %s: want an empty cart with no line, total or checkout; got %q", path, body)
+		}
+	}
+	for qty, want := range map[string]string{"1": "Blue pen × 1: 1.25 EUR", "2": "Blue pen × 2: 2.50 EUR", "3": "Blue pen × 3: 3.75 EUR", "99": "Blue pen × 99: 123.75 EUR"} {
+		body := get("/cart?qty=" + qty)
+		if !strings.Contains(body, want) || !strings.Contains(body, "Total: "+strings.SplitN(want, ": ", 2)[1]) || strings.Contains(body, "empty") {
+			t.Errorf("GET /cart?qty=%s: want %q and its total; got %q", qty, want, body)
+		}
+	}
+	// Posting from the pen's page lands on the cart with what was posted.
+	c := &http.Client{}
+	res, err := c.PostForm(srv.URL+"/cart", url.Values{"qty": {"1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(body), "Blue pen × 1: 1.25 EUR") {
+		t.Errorf("POST /cart qty=1, then the cart: %q", body)
+	}
+}
+
 // The deployed shop's refused pages: a 403 that says so, and a 200 with no
 // text, field, control or link on it, under the shop's policy like every
 // other answer.

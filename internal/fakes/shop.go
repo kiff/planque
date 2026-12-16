@@ -287,19 +287,23 @@ func (s *Shop) handler() http.Handler {
 <a href=/cart>Cart</a> <a href=/login>Sign in</a>`))
 	})
 	mux.HandleFunc("/cart", func(w http.ResponseWriter, r *http.Request) {
-		qty := "2"
 		if r.Method == http.MethodPost {
 			_ = r.ParseForm()
-			qty = r.Form.Get("qty")
+			qty := r.Form.Get("qty")
 			s.logCart(r.Method, qty)
 			http.Redirect(w, r, "/cart?qty="+qty, http.StatusSeeOther)
 			return
 		}
-		if q := r.URL.Query().Get("qty"); q != "" {
-			qty = q
-		}
 		s.logCart(r.Method, r.URL.Query().Get("qty"))
-		fmt.Fprint(w, page("Your cart", `<p>Blue pen × `+html.EscapeString(qty)+`: 2.50 EUR</p><a href=/checkout>Checkout</a>`))
+		// The cart keeps nothing between requests: what's in it is the quantity it was opened with, so it starts
+		// empty in every run, and a run asked for two pens has to put two in.
+		n, err := strconv.Atoi(r.URL.Query().Get("qty"))
+		if err != nil || n < 1 || n > 99 {
+			fmt.Fprint(w, page("Your cart", `<p>Your cart is empty.</p><a href=/item/pen>Blue pen</a>`))
+			return
+		}
+		total := fmt.Sprintf("%d.%02d EUR", n*125/100, n*125%100)
+		fmt.Fprint(w, page("Your cart", fmt.Sprintf(`<p>Blue pen × %d: %s</p><p>Total: %s</p><a href=/checkout>Checkout</a>`, n, total, total)))
 	})
 	mux.HandleFunc("/checkout", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Checkout", `<h1>Checkout</h1><table class=order>
