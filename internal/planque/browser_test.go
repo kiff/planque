@@ -30,6 +30,9 @@ type browserEnv struct {
 	// signWords approves with digest_v 2 (the card's English words signed
 	// with the request) in place of digest v1 (the request alone).
 	signWords bool
+	// run is the kiff/agents run call's permits name, as KIFF signs it from
+	// the caller's KIFF-Run header; "" for none.
+	run string
 }
 
 func newBrowserEnv(t *testing.T) *browserEnv {
@@ -122,7 +125,7 @@ func (e *browserEnv) call(g *Grant, tool string, args map[string]any) (string, m
 	op := "op_" + strings.ToLower(tool) + "_" + randomSuffix()
 	args[IdempotencyArg] = op
 	raw := mustJSON(args)
-	mint := fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool, Sub: g.Request.Agent, Op: op, Args: raw}
+	mint := fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool, Sub: g.Request.Agent, Op: op, Args: raw, Run: e.run}
 	if tool == browsePay {
 		// KIFF holds every pay for its owner, so its permit names the approval.
 		mint.Approval = "exc_" + op
