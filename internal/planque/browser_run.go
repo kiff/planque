@@ -73,8 +73,8 @@ type runKeep struct {
 	// its close seals only over that.
 	From int64 `json:"from"`
 	// Sent is each host planque's calls sent the session to, with the time
-	// before the first (browser.Paced.Sent), across the run's calls: a
-	// resumed handle knows only its own call's.
+	// before the latest call that loaded a page there (browser.Paced.Sent),
+	// across the run's calls: a resumed handle knows only its own call's.
 	Sent  browser.Pace `json:"sent,omitempty"`
 	Until time.Time    `json:"until"`
 }
@@ -121,7 +121,11 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit) *runS
 		s.endRun(ctx, g, k)
 		return nil
 	}
-	sess, err := s.Browser.(browser.Resumer).Resume(ctx, k.Session)
+	var sess browser.Session
+	err := errors.New("the worker resumes no session")
+	if r, ok := s.Browser.(browser.Resumer); ok {
+		sess, err = r.Resume(ctx, k.Session)
+	}
 	if err == nil {
 		// Kept again for the call, which also says the worker still has it.
 		if kp, ok := sess.(browser.Keeper); !ok {
@@ -153,7 +157,11 @@ func (s *Server) endRunOf(ctx context.Context, g *Grant) {
 func (s *Server) endRun(ctx context.Context, g *Grant, k *runKeep) {
 	ctx = context.WithoutCancel(ctx)
 	defer s.dropBrowserLease(ctx, k.Lease)
-	sess, err := s.Browser.(browser.Resumer).Resume(ctx, k.Session)
+	r, ok := s.Browser.(browser.Resumer)
+	if !ok {
+		return
+	}
+	sess, err := r.Resume(ctx, k.Session)
 	if err != nil {
 		s.log().InfoContext(ctx, "a run's kept browser session was already gone", slog.String("grant", g.ID), logerr.Err(err))
 		return
@@ -201,9 +209,9 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 	}
 	if paced, ok := sess.(browser.Paced); ok {
 		for host, ms := range paced.Sent() {
-			if at, seen := sent[host]; !seen || ms < at {
-				sent[host] = ms
-			}
+			// The latest call's time: the worker's pace must name the host
+			// no earlier than the last load planque sent it to.
+			sent[host] = max(sent[host], ms)
 		}
 	}
 	k := runKeep{Run: p.Run, Session: sess.ID(), Lease: lease, From: from, Sent: sent, Until: until.UTC()}
