@@ -21,3 +21,28 @@ func TestACanvaReadPassesOnNoThumbnailLink(t *testing.T) {
 		"CANVA_FETCH_DESIGN_METADATA_AND_ACCESS_INFORMATION", "CANVA_LIST_USER_DESIGNS", "CANVA_LIST_DESIGN_PAGES_WITH_PAGINATION",
 		"CANVA_RETRIEVE_ASSET_METADATA_BY_ID", "CANVA_LIST_FOLDER_ITEMS_BY_TYPE_WITH_SORTING", "CANVA_RETRIEVE_CANVA_ENTERPRISE_BRAND_TEMPLATE_METADATA")
 }
+
+// Any other Canva host goes only when its link carries a signature in its
+// query: a signed www.canva.com thumbnail is taken out, the same link
+// unsigned stays, and so do a signed link on a host that isn't Canva's and a
+// host that only ends in "canva.com". Plants: the signature loop out leaves
+// the signed Canva links in; the Canva host check out takes the others'.
+func TestACanvaLinkOffItsExportHostsGoesOnlyWhenSigned(t *testing.T) {
+	drop := hostedFileLink("canva")
+	for _, c := range []struct {
+		link string
+		gone bool
+	}{
+		{"https://www.canva.com/design/DAF/thumbnail.png?X-Amz-Signature=abc&X-Amz-Expires=900", true},
+		{"https://media.canva.com/x/y.png?Signature=abc", true},
+		{"https://canva.com/x.png?x-goog-signature=abc", true},
+		{"https://www.canva.com/design/DAF/thumbnail.png", false},
+		{"https://www.canva.com/api/design/x/edit?ui=1", false},
+		{"https://cdn.example.com/x.png?X-Amz-Signature=abc", false},
+		{"https://notcanva.com/x.png?X-Amz-Signature=abc", false},
+	} {
+		if got := drop("url", c.link); got != c.gone {
+			t.Errorf("%s: taken out %v, want %v", c.link, got, c.gone)
+		}
+	}
+}
