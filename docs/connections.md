@@ -583,7 +583,7 @@ would run a marked step on the same page is refused before anything runs
 doesn't show whether it ran. The mark is the step as the person reads it
 (its kind, label and form) on the page's address without its query, never a
 ref, which a new read renumbers; another run isn't refused, and with no run
-the mark lapses after 24 hours. Fills, selects and checks are never marked,
+the mark lapses after 24 hours. Other fills, selects and checks are never marked,
 so a form can still be fixed. A mark that can't be read refuses the step.
 
 A site's sign-in, when one is needed, is the owner's own, in a live view of
