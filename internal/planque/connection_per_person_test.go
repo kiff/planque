@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/profile"
 )
 
@@ -197,5 +199,84 @@ func setConnectorTools(t *testing.T, e *env, id string) {
 	p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{{Tool: "reply_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
 	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: alias, Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup"); st != 200 {
 		t.Fatalf("set tools: %d %v", st, out)
+	}
+}
+
+// 16 Dec, the desk account: a lead taf reused the Trello sign-in a card taf
+// made, and Coach's setup read of the boards (setup_reads on the request)
+// was dropped with no word: the reused grant carried no Setup read, so KIFF
+// had no Card for it and refused the read (no_mandate_issued). A reuse keeps
+// the Setup reads asked with it, each one the app lists as a read, and the
+// owner's approval of the new taf's tools issues them, with that one
+// fingerprint: nothing issues them before it.
+// Category: authority
+// Attack: none; Setup's reads on a reused sign-in dropped, so Coach can't read before it drafts
+// Refused: nothing before the owner's approval; a read the app doesn't list is refused with a word
+func TestAReusedSignInKeepsTheSetupReadsAskedWithIt(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.authScheme = "OAUTH1"
+	f.search, f.searchDescribed = true, true
+	ctx := context.Background()
+	first := listConnector(t, e, f)
+	entry := "/v1/accounts/" + tenant + "/catalog/connector:composio:desk_demo/grants"
+
+	// A read the app doesn't list is refused, never kept and never dropped.
+	st, out := e.do("POST", entry, map[string]any{"agent": "agt_leads", "agent_name": "Leads", "setup_reads": []string{"DESK_DEMO_NO_SUCH_READ"}}, nil, "k_setup")
+	if msg, _ := out["error"].(string); st != 400 || !strings.Contains(msg, "DESK_DEMO_NO_SUCH_READ") {
+		t.Fatalf("a setup read the app doesn't list: %d %v", st, out)
+	}
+
+	// So is one it lists that isn't a read.
+	st, out = e.do("POST", entry, map[string]any{"agent": "agt_leads", "agent_name": "Leads", "setup_reads": []string{"DESK_DEMO_REPLY"}}, nil, "k_setup")
+	if msg, _ := out["error"].(string); st != 400 || !strings.Contains(msg, "DESK_DEMO_REPLY") {
+		t.Fatalf("a setup read that writes: %d %v", st, out)
+	}
+
+	st, out = e.do("POST", entry, map[string]any{"agent": "agt_leads", "agent_name": "Leads", "setup_reads": []string{"desk_demo_search"}}, nil, "k_setup")
+	v, _ := out["grant"].(map[string]any)
+	if st != 201 || v["signed_in"] != true {
+		t.Fatalf("the reuse with a setup read: %d %v", st, out)
+	}
+	id := v["id"].(string)
+	g, _ := e.s.loadGrant(ctx, tenant, id)
+	if g.Request.Reuse != first || !slices.Equal(g.Request.SetupReads, []string{"DESK_DEMO_SEARCH"}) {
+		t.Fatalf("the reused grant: reuse %q, setup reads %v", g.Request.Reuse, g.Request.SetupReads)
+	}
+
+	// The new taf's tools: its write alone leaves the kept read out, refused with its name.
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	if st, catalog := e.do("GET", path+"/catalog", nil, nil, "k_setup"); st != 200 {
+		t.Fatalf("catalog: %d %v", st, catalog)
+	}
+	reply := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_REPLY"}.Alias()
+	search := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_SEARCH"}.Alias()
+	write := profile.Operation{Tool: "reply_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}
+	p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{write}}
+	st, out = e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: reply, Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup")
+	if msg, _ := out["error"].(string); st != 400 || out["code"] != refSetupReadsLeftOut || !strings.Contains(msg, "DESK_DEMO_SEARCH") {
+		t.Fatalf("the taf's tools without the kept read: %d %v", st, out)
+	}
+	// With it, as Coach names it: the owner approves both on one sheet.
+	p.Operations = append(p.Operations, profile.Operation{Tool: "search_tickets", Title: "Search tickets", Kind: "read", Shape: "single"})
+	tools := []ToolRequest{{Tool: reply, Title: "Reply ticket", Name: "reply_ticket"}, {Tool: search, Title: "Search tickets", Name: "search_tickets", ReadOnly: true}}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": tools, "profile": p}, nil, "k_setup"); st != 200 {
+		t.Fatalf("set tools: %d %v", st, out)
+	}
+	g, _ = e.s.loadGrant(ctx, tenant, id)
+	read := slices.IndexFunc(g.Request.Tools, func(t ToolRequest) bool { return t.SetupReads })
+	if len(g.Request.Tools) != 2 || read < 0 || !g.Request.Tools[read].ReadOnly || g.Request.Tools[read].Tool != search {
+		t.Fatalf("the tools the owner approves: %+v", g.Request.Tools)
+	}
+	if slices.ContainsFunc(e.kiff.SetupReads, func(r kiff.SetupReads) bool { return r.Grant == id }) {
+		t.Fatalf("Setup's read Card asked before the owner approved: %+v", e.kiff.SetupReads)
+	}
+	ph, _ := profile.Digest(g.Request.Profile)
+	st, out = e.do("POST", path+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": ProfileDigests{ProfileSHA256: ph, WordsSHA256: strings.Repeat("a", 64)}}, e.phone, "")
+	if st != 200 || out["status"] != StatusConnected {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	i := slices.IndexFunc(e.kiff.SetupReads, func(r kiff.SetupReads) bool { return r.Grant == id })
+	if i < 0 || !slices.Equal(e.kiff.SetupReads[i].Tools, []string{g.Request.Tools[read].Name}) || e.kiff.SetupReads[i].Approval.Signature == "" {
+		t.Fatalf("Setup's read Card for the reused grant: %+v", e.kiff.SetupReads)
 	}
 }
