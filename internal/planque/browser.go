@@ -1141,39 +1141,81 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, a.URL); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
-	stateBefore, from, err := s.openBrowserState(ctx, g)
-	if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
+	// A call in a run resumes the session its run kept (browser_run.go);
+	// any other session the grant kept ends first, its sign-ins sealed
+	// before this call opens them.
+	// The fence this call's session starts with, the worker's own checks
+	// before anything loads: a run's session takes what its act would, since
+	// its next call may be one. A kept session is resumed only with the same
+	// fence (a site the owner took off since stops at once).
+	acts := tool.Tool == browseAct || s.keepsRun(p)
+	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
+	fence := runFence(start)
+	run := s.resumeRun(ctx, g, p, fence)
+	var (
+		stateBefore []byte
+		from        int64
+		lease       *browserLease
+		sess        browser.Session
+		prev        *runKeep
+	)
+	if run != nil {
+		sess, lease, from, prev = run.sess, run.keep.Lease, run.keep.From, run.keep
+	} else {
+		var err error
+		stateBefore, from, err = s.openBrowserState(ctx, g)
+		if err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
+		}
 	}
 	// The call's own clock, for KIFF's forward timeout: a start that waits
 	// for the worker counts the lease's wait too (browser_settle.go).
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
-	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+	if lease == nil {
+		var left time.Duration
+		var err error
+		lease, left, err = s.leaseForCall(ctx, g.Tenant, sites, p)
+		if err != nil {
+			return OpNotSent, leaseRefusal(err, left)
+		}
 	}
 	// A held send handed to the person keeps the session, and the lease,
-	// past the call (send_hand.go): neither is ended here then.
+	// past the call (send_hand.go), as a run keeps them for its next call
+	// (browser_run.go): neither is ended here then.
 	call := &hostedCall{lease: lease}
 	defer func() {
-		if !call.kept {
+		if !call.kept && !call.run {
 			s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 		}
 	}()
 	started := time.Now()
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Downloads: tool.Tool == browseAct && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
-		HoldSends: tool.Tool == browseAct && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)})
-	if err != nil {
-		return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
+	if sess == nil {
+		// A run's session takes what its act would: its next call may be one.
+		var err error
+		start.State = stateBefore
+		sess, err = s.startHosted(ctx, s.Browser, lease, start)
+		if err != nil {
+			return OpNotSent, s.startRefused(ctx, g, tool.Tool, err)
+		}
 	}
 	defer func() {
 		if call.kept {
 			s.endWatch(ctx, g)
 			return
 		}
-		s.endSession(ctx, g, sess, from, lease)
+		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence) {
+			call.run = true
+			s.endWatch(ctx, g)
+			return
+		}
+		var sent browser.Pace
+		if prev != nil {
+			sent = prev.Sent
+		}
+		s.endSessionSent(ctx, g, sess, from, lease, sent)
 	}()
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
@@ -1273,9 +1315,15 @@ func checkoutName(g *Grant) string {
 // endSession closes the session and seals the sign-ins it ended with,
 // over the state it started from (from), never over a newer one.
 func (s *Server) endSession(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease) {
+	s.endSessionSent(ctx, g, sess, from, lease, nil)
+}
+
+// endSessionSent is endSession with the hosts earlier calls sent the
+// session to (a run's kept session, browser_run.go).
+func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Session, from int64, lease *browserLease, sent browser.Pace) {
 	// The call's end: its watch goes with its session.
 	s.endWatch(ctx, g)
-	state, err := s.closeHosted(ctx, sess, lease, nil)
+	state, err := s.closeHosted(ctx, sess, lease, sent)
 	if err != nil {
 		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
@@ -1557,6 +1605,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			}
 			return state, res
 		}
+		stepAt := time.Now()
 		next, err := sess.Do(ctx, st)
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
 			// The hosted page's own check refused the step before anything was
@@ -1610,6 +1659,14 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				state = OpDone
 			}
 			hand := ""
+			if held.Hold == "" && held.Unshown == "" {
+				s.heldFromSession(ctx, g, sess, held, stepAt)
+				if held.Hold == "" {
+					// Neither the answer nor the session named its hold: said,
+					// as every other way a held send isn't handed is.
+					s.log().WarnContext(ctx, "a held send wasn't handed over: the worker named no hold", slog.String("grant", g.ID))
+				}
+			}
 			if held.Hold != "" {
 				// Kept paused: handed to the person, or dropped when it can't be.
 				// No picture of a page whose send is paused: the hand-over's view
@@ -1763,6 +1820,9 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if g.Request.Browser != nil {
 		sites, currency = g.Request.Browser.Sites, g.Request.Browser.Currency
 	}
+	// A run's kept session ends first: the pay starts from the sign-ins,
+	// and the cart, it ended with (browser_run.go).
+	s.endRunOf(ctx, g)
 	stateBefore, from, err := s.openBrowserState(ctx, g)
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)

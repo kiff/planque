@@ -116,6 +116,9 @@ func (s *Server) sendsGPC(ctx context.Context, tenant string) bool {
 type hostedCall struct {
 	lease *browserLease
 	kept  bool
+	// run: the session, and the lease, are kept for the call's run
+	// (browser_run.go).
+	run bool
 }
 
 // handSend keeps a step's held send for the person: the session is kept as
@@ -126,6 +129,8 @@ type hostedCall struct {
 func (s *Server) handSend(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, held *browser.HeldSendError, page browser.Page) (string, bool) {
 	holder, ok := sess.(browser.Holder)
 	if call == nil || !ok || held.Hold == "" || held.Digest == "" {
+		// Said, as every other way it isn't handed is: what it lacked.
+		s.log().WarnContext(ctx, "a held send wasn't handed over: "+notHandable(call == nil, !ok, held), slog.String("grant", g.ID))
 		return "", false
 	}
 	drop := func(why string) (string, bool) {
@@ -157,6 +162,49 @@ func (s *Server) handSend(ctx context.Context, g *Grant, p permit.Permit, call *
 	g.event(now, "a send to "+origin+" was held and handed to the person ("+digestShort(held.Digest)+")")
 	_ = s.saveGrant(ctx, g)
 	return id, true
+}
+
+// notHandable is why a held send can't be handed at all, for the log.
+func notHandable(noCall, noHolder bool, held *browser.HeldSendError) string {
+	switch {
+	case noCall:
+		return "the call keeps no session for it"
+	case noHolder:
+		return "its session keeps no held send"
+	case held.Hold == "":
+		return "the worker named no hold"
+	}
+	return "the worker named no digest"
+}
+
+// heldClockSkew is how far the worker's clock may be behind planque's when
+// a hold's time is checked against a step's start.
+const heldClockSkew = 2 * time.Second
+
+// heldFromSession fills a step's held send that the worker answered without
+// its hold (its step ended as the hold was being decided, so the answer
+// went before the hold's id and digest were written into it) from the
+// session's open hold: only that hold, only when it's the same method to
+// the same origin, and only with both its id and its digest. What the
+// person is then shown and releases is the worker's own view of that hold,
+// as for any hand-over.
+func (s *Server) heldFromSession(ctx context.Context, g *Grant, sess browser.Session, held *browser.HeldSendError, since time.Time) {
+	h, ok := sess.(browser.Holder)
+	if !ok {
+		return
+	}
+	v, err := h.Held(ctx)
+	if err != nil || v.Hold == "" || v.Digest == "" || !strings.EqualFold(v.Method, held.Method) || v.Origin != held.Origin {
+		return
+	}
+	// Only a hold made during this step: a run's session outlives its call,
+	// so an older one is never taken for the step's (the worker's clock
+	// against planque's, within heldClockSkew).
+	if v.Held.Before(since.Add(-heldClockSkew)) {
+		return
+	}
+	held.Hold, held.Digest = v.Hold, v.Digest
+	s.log().InfoContext(ctx, "a held send's hold was read from its session: the step's answer didn't name it", slog.String("grant", g.ID))
 }
 
 // digestShort is the first 12 hex characters of a hold's digest: what the

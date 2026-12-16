@@ -173,6 +173,7 @@ import (
 	"github.com/kiff/planque/internal/secretstore"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/trace"
 	"github.com/kiff/planque/internal/webbotauth"
 	"github.com/kiff/planque/internal/wsapi"
 )
@@ -182,7 +183,8 @@ import (
 var appSecretPrefix = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]{1,200}/$`)
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// Every line logged with a request's context names its trace (internal/trace): ids only.
+	logger := slog.New(trace.Handler{Next: slog.NewJSONHandler(os.Stderr, nil)})
 	// fatal ends planque on an error it can't start or serve past, its text
 	// masked as every logged error is.
 	fatal := func(msg string, err error) {
@@ -399,20 +401,17 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	// The browser worker (kiff/planque#86): where it listens, on a private
 	// address, and the key it checks. Without both, no browser is offered.
 	var browserWorker browser.Worker
-	workerURL, workerKey := strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_URL")), strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_KEY"))
-	if workerURL != "" || workerKey != "" {
-		u, err := url.Parse(workerURL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || workerKey == "" {
-			return nil, errors.New("PLANQUE_BROWSER_URL and PLANQUE_BROWSER_KEY must name the browser worker and the key it checks")
+	workerRaw, workerKey := strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_URL")), strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_KEY"))
+	if workerRaw != "" || workerKey != "" {
+		u, err := workerURL(workerRaw, workerKey)
+		if err != nil {
+			return nil, err
 		}
 		hc, err := workerHTTP(u.Scheme, os.Getenv("PLANQUE_BROWSER_PIN"))
 		if err != nil {
 			return nil, err
 		}
-		if u.Scheme == "http" {
-			logger.Warn("the browser worker is reached over plain HTTP: typed text, pages and sign-ins cross the private network readable; set an https PLANQUE_BROWSER_URL and PLANQUE_BROWSER_PIN")
-		}
-		browserWorker = &browser.Client{URL: strings.TrimRight(workerURL, "/"), Key: workerKey, HTTP: hc}
+		browserWorker = &browser.Client{URL: strings.TrimRight(u.String(), "/"), Key: workerKey, HTTP: hc}
 	}
 	// The tafs Chrome extension's released builds: only these pair and
 	// connect, and with none the owner's own Chrome isn't offered.
@@ -914,11 +913,27 @@ func namedTenants(m map[string]bool) map[string]bool {
 	return out
 }
 
-// workerHTTP is planque's client to the browser worker. Over https, the
+// workerURL is the browser worker's address as planque starts with it: https
+// only, a host, no user, query or fragment, and its key. Plain http is
+// refused: the worker has been reached by TLS with its key pinned since
+// 9 Dec, and over http typed text, pages and sign-ins would cross the network
+// readable.
+func workerURL(raw, key string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || key == "" {
+		return nil, errors.New("PLANQUE_BROWSER_URL and PLANQUE_BROWSER_KEY must name the browser worker and the key it checks")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return nil, errors.New("PLANQUE_BROWSER_URL must be https: the browser worker is reached by TLS with its key pinned (PLANQUE_BROWSER_PIN), never over plain http")
+	}
+	u.Scheme = "https"
+	return u, nil
+}
+
+// workerHTTP is planque's client to the browser worker, over https only: the
 // worker's key must be pinned (PLANQUE_BROWSER_PIN: its SPKI SHA-256, hex,
 // two comma-separated through a key's rotation), and no other key is
-// reached. Over http, a pin is refused, since it would protect nothing; plain
-// http still starts while the worker rolls to TLS.
+// reached.
 func workerHTTP(scheme, pins string) (*http.Client, error) {
 	var list []string
 	for _, p := range strings.Split(pins, ",") {
@@ -926,11 +941,8 @@ func workerHTTP(scheme, pins string) (*http.Client, error) {
 			list = append(list, strings.ToLower(p))
 		}
 	}
-	if scheme == "http" {
-		if len(list) > 0 {
-			return nil, errors.New("PLANQUE_BROWSER_PIN is set but PLANQUE_BROWSER_URL is http: the pin would check nothing")
-		}
-		return &http.Client{Timeout: 90 * time.Second}, nil
+	if !strings.EqualFold(scheme, "https") {
+		return nil, errors.New("PLANQUE_BROWSER_URL must be https: the browser worker is reached by TLS with its key pinned, never over plain http")
 	}
 	if len(list) == 0 || len(list) > 2 {
 		return nil, errors.New("an https PLANQUE_BROWSER_URL needs PLANQUE_BROWSER_PIN: the worker's key's SPKI SHA-256, hex, one, or two through a rotation")
