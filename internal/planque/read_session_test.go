@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -386,6 +387,21 @@ func TestAnOpenOfASignInLinkIsThePersons(t *testing.T) {
 				t.Fatalf("the read after it: %q, want %q", mark, c.want)
 			}
 		})
+	}
+}
+
+// An address that doesn't parse can't be read for a token, so signInLink
+// counts it as a sign-in link (it fails closed). Through browse_open such an
+// address is refused before any page opens, so no session seals with it; this
+// pins the branch for any later caller. Plant: false when url.Parse fails.
+func TestAnAddressThatDoesntParseCountsAsASignInLink(t *testing.T) {
+	for _, raw := range []string{"https://shop.example/account/%zz", "https://shop.example/%", "://no-scheme"} {
+		if _, err := url.Parse(raw); err == nil {
+			t.Fatalf("%q parses: pick an address url.Parse refuses", raw)
+		}
+		if !signInLink(raw) {
+			t.Fatalf("%q: not read as a sign-in link", raw)
+		}
 	}
 }
 
