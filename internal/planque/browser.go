@@ -1217,11 +1217,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		}
 	}
 	// An act can sign the session in (a form the taf fills and submits), and
-	// so can an open of a sign-in link from the person's mail: one the owner
-	// let through when KIFF held it (its permit names their approval), or one
-	// whose query carries a token (signInLink). Its pages, and its session's
-	// after it, are the person's from then on.
-	if tool.Tool == browseAct || (tool.Tool == browseOpen && (p.Approval != "" || signInLink(a.URL))) {
+	// so can a sign-in link from the person's mail, opened by any hosted call
+	// that opens its URL (browse_read, browse_find and the rest open a.URL
+	// too): one whose address carries a token (signInLink), or an open the
+	// owner let through when KIFF held it (its permit names their approval).
+	// Its pages, and its session's after it, are the person's from then on.
+	if tool.Tool == browseAct || signInLink(a.URL) || (tool.Tool == browseOpen && p.Approval != "") {
 		read = readPerson
 	}
 	// The call's own clock, for KIFF's forward timeout: a start that waits

@@ -390,6 +390,36 @@ func TestAnOpenOfASignInLinkIsThePersons(t *testing.T) {
 	}
 }
 
+// A sign-in link signs the session in whichever hosted call opens it: every
+// one opens its URL (browser.go's sess.Open), so a browse_read of a token link
+// is the person's, its seal too, and the read after it; a plain browse_read
+// stays none. Plant: the link rule back on browse_open alone.
+func TestAHostedReadOfASignInLinkIsThePersons(t *testing.T) {
+	for _, c := range []struct {
+		name, at, want string
+	}{
+		{"a read of a token link", "/account/login?token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", readPerson},
+		{"a read of a plain page", "/recherche/hp-305xl/", readNone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			u := "https://shop.example" + c.at
+			e.b.Pages = map[string]browser.Page{u: {URL: fakes.ShopItem, Title: "Your account", Text: "Signed in as Ana."}}
+			res := e.rawCall(g, browseRead, map[string]any{"url": u, "text": true})
+			if mark, isErr := readMark(res); mark != c.want || isErr {
+				t.Fatalf("the read: %q, want %q: %s", mark, c.want, mustJSON(res))
+			}
+			if got := e.sealedMark(g); got != c.want {
+				t.Fatalf("its seal: %q, want %q", got, c.want)
+			}
+			if mark, _ := readMark(e.rawCall(g, browseRead, map[string]any{"url": fakes.ShopItem, "text": true})); mark != c.want {
+				t.Fatalf("the read after it: %q, want %q", mark, c.want)
+			}
+		})
+	}
+}
+
 // An address that doesn't parse can't be read for a token, so signInLink
 // counts it as a sign-in link (it fails closed). Through browse_open such an
 // address is refused before any page opens, so no session seals with it; this
