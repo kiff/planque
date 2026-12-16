@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,39 @@ func TestASignInPastItsDayForApprovalIsntReused(t *testing.T) {
 	st, out := e.do("POST", entry, map[string]any{"agent": "agt_second", "tools": []string{"DESK_DEMO_SEARCH"}}, nil, "k_setup")
 	if v, _ := out["grant"].(map[string]any); st != 201 || v["status"] != StatusPending || v["signed_in"] == true {
 		t.Fatalf("a lapsed sign-in reused: %d %v", st, out)
+	}
+}
+
+// A grant waiting for its tools is reused only for a sign-in the owner
+// confirmed on the phone (SignedIn): one signed in at the app but never
+// confirmed isn't the owner's yet, whether the next taf asks for the app or
+// names the grant to reuse.
+// Category: authority
+// Attack: a sign-in the owner never confirmed reused for another taf while its grant waits
+// Refused: not reused; the app's request asks for a new sign-in, and naming the grant is a 409
+func TestAnUnconfirmedSignInWaitingForItsToolsIsntReused(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.authScheme = "OAUTH1"
+	f.search, f.searchDescribed = true, true
+	ctx := context.Background()
+	id := listConnector(t, e, f)
+	setConnectorTools(t, e, id)
+	g, _ := e.s.loadGrant(ctx, tenant, id)
+	if g.Status != StatusPending || g.Connector == nil || g.Connector.Account == "" {
+		t.Fatalf("the first taf's grant: %s, %+v", g.Status, g.Connector)
+	}
+	g.SignedIn = false
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	entry := "/v1/accounts/" + tenant + "/catalog/connector:composio:desk_demo/grants"
+	st, out := e.do("POST", entry, map[string]any{"agent": "agt_second", "tools": []string{"DESK_DEMO_SEARCH"}}, nil, "k_setup")
+	if v, _ := out["grant"].(map[string]any); st != 201 || v["status"] != StatusPending || v["signed_in"] == true {
+		t.Fatalf("an unconfirmed sign-in reused: %d %v", st, out)
+	}
+	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": "agt_third", "tools": []any{}}, nil, "k_setup")
+	if msg, _ := out["error"].(string); st != 409 || !strings.Contains(msg, "isn't connected now") {
+		t.Fatalf("an unconfirmed sign-in reused by name: %d %v", st, out)
 	}
 }
 
