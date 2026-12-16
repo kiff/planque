@@ -156,19 +156,24 @@ func (f *sendFence) step(cut func()) func() *browser.HeldSendError {
 	f.mu.Unlock()
 	f.acting.Store(true)
 	return func() *browser.HeldSendError {
-		f.acting.Store(false)
-		// A hold being judged is part of the step's answer: wait for it.
-		f.mu.Lock()
-		d := f.deciding
-		f.mu.Unlock()
-		if d != nil {
-			select {
-			case <-d:
-			case <-time.After(holdDecideMost):
-			}
-		}
+		// The step ends under the fence's lock, as note starts under it: a send
+		// noted before this is the step's, and one after isn't (note sees the
+		// step over and answers nil, so it's failed, never kept unsaid).
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		f.acting.Store(false)
+		// A hold being judged is part of the step's answer: wait for its
+		// decision, so the answer names the hold it kept.
+		end := time.Now().Add(holdDecideMost)
+		for f.deciding != nil && time.Now().Before(end) {
+			d := f.deciding
+			f.mu.Unlock()
+			select {
+			case <-d:
+			case <-time.After(time.Until(end)):
+			}
+			f.mu.Lock()
+		}
 		h := f.held
 		if h != nil {
 			h.Passed = h.Passed || f.passed
@@ -217,11 +222,13 @@ func (f *sendFence) quiet(ctx context.Context, still, most time.Duration) {
 // site of a session that holds sends, and starts judging it for a hold
 // (deciding): the caller must end that with decided.
 func (f *sendFence) note(method, origin string, passed bool, holdable bool) *browser.HeldSendError {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// Read under the lock the step's end takes: a step that ended answers
+	// nothing more.
 	if !f.acting.Load() {
 		return nil
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	switch {
 	case passed:
 		f.passed = true
