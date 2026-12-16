@@ -512,7 +512,20 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			}
 		}
 		if held != nil {
-			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true)
+			// Setup's reads asked with it are kept on the new grant, each one
+			// the app lists as a read, and join the taf's tools when they're
+			// chosen (keptSetupReads): one the app doesn't list, or that
+			// isn't a read, is refused here, never dropped.
+			reads, msg, err := s.reuseSetupReads(r.Context(), tenant, providerID, toolkit, ask.SetupReads)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if msg != "" {
+				writeErr(w, http.StatusBadRequest, msg)
+				return
+			}
+			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
 			return
 		}
 	}
@@ -953,6 +966,63 @@ func (s *Server) connectorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.S
 
 // Tool discovery pages are separate records. A catalog with thousands of
 // actions never makes a grant exceed the store's per-item size limit.
+// reuseSetupReads are the Setup reads a request on a held sign-in asked
+// for, as the app lists them, or why one can't be: each must be one of the
+// app's tools and a read (16 Dec: a reuse dropped Coach's read of the
+// boards with no word, so KIFF had no Card for it).
+func (s *Server) reuseSetupReads(ctx context.Context, tenant, providerID, toolkit string, asked []string) ([]connector.Tool, string, error) {
+	var slugs []string
+	for _, t := range asked {
+		if t = strings.ToUpper(strings.TrimSpace(t)); !slices.Contains(slugs, t) {
+			slugs = append(slugs, t)
+		}
+	}
+	if len(slugs) == 0 {
+		return nil, "", nil
+	}
+	slices.Sort(slugs)
+	definitions, err := s.toolDefinitions(ctx, tenant, providerID, toolkit, slugs)
+	if err != nil {
+		return nil, "", err
+	}
+	reads := make([]connector.Tool, 0, len(slugs))
+	for _, slug := range slugs {
+		d, ok := definitions[slug]
+		switch {
+		case !ok:
+			return nil, "setup_reads names the app's own reads: it lists no tool named " + slug + ", so nothing was reused; ask for the reads its catalog lists", nil
+		case !d.Reads():
+			return nil, "setup_reads is only for a read: " + slug + " isn't one, so nothing was reused", nil
+		}
+		reads = append(reads, d)
+	}
+	return reads, "", nil
+}
+
+// keptSetupReads marks, among the taf's tools chosen on a reused sign-in,
+// the Setup reads asked with it (Request.SetupReads): the owner approves
+// them once, with the taf's tools, and that approval asks KIFF for Setup's
+// read Card (setupReads). A kept read left out of the tools is refused with
+// its name, never dropped: the request names it, with the rest, in its
+// profile.
+func keptSetupReads(toolkit string, tools []ToolRequest, slugs []string) *toolRefusal {
+	var missing []string
+	for _, slug := range slugs {
+		alias := connector.Tool{Toolkit: toolkit, Slug: slug}.Alias()
+		i := slices.IndexFunc(tools, func(t ToolRequest) bool { return connectorToolName(toolkit, t.Tool) == alias })
+		if i < 0 {
+			missing = append(missing, slug)
+			continue
+		}
+		tools[i].ReadOnly, tools[i].SetupReads = true, true
+	}
+	if len(missing) > 0 {
+		return &toolRefusal{Code: refSetupReadsLeftOut, Field: "tools", Want: "the Setup reads asked with the reused sign-in, among the taf's tools",
+			Msg: "this connection reused a sign-in with Setup's reads " + strings.Join(missing, ", ") + ": add them to the taf's tools, marked setup_reads, so the owner approves them with its Card"}
+	}
+	return nil
+}
+
 func connectorToolKey(g *Grant, alias string) string { return "CONNECTOR#" + g.ID + "#" + alias }
 func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	if !g.SignedIn || g.Status == StatusFailed || g.Status == StatusDisconnected {
