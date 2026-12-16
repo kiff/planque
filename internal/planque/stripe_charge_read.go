@@ -28,12 +28,19 @@ var stripeChargeFields = map[string]bool{
 }
 
 // stripeChargeCall says whether vendorArgs, the arguments sent with tool on
-// g, are the charge read on a direct Stripe connection. The operation is the
-// one sent, whether the grant pinned it or the taf chose it on a broad read,
-// in any case or form Stripe might take it as (a list holding it included).
-// isStripeServer, since this only ever passes on less.
+// g, are the charge read. The operation is the one sent, whether the grant
+// pinned it or the taf chose it on a broad read, in any case or form Stripe
+// might take it as (a list holding it included). It holds wherever KIFF
+// would see a Stripe read of that name: the app KIFF is sent is stripe
+// (appSlug), or the server is on Stripe's host, whatever its path. A grant
+// that isn't a direct connection can't have its answer cut, so the call
+// there is never sent (stripeChargeUncut). Holding more often only ever
+// passes on less.
 func (s *Server) stripeChargeCall(g *Grant, tool string, vendorArgs json.RawMessage) bool {
-	if tool != stripeRead || g.Request.Connector != nil || g.Request.API != nil || g.Request.Kind == KindBrowser || !s.isStripeServer(g.Request.Server) {
+	if tool != stripeRead {
+		return false
+	}
+	if !s.isStripeServer(g.Request.Server) && !rowMatches(stripeServer, g.Request.Server) && s.appSlug(g) != slugOf(stripeVendor) {
 		return false
 	}
 	var a map[string]json.RawMessage
@@ -43,9 +50,16 @@ func (s *Server) stripeChargeCall(g *Grant, tool string, vendorArgs json.RawMess
 	return strings.Contains(strings.ToLower(string(a[stripeOperation])), strings.ToLower(stripeGetCharge))
 }
 
+// stripeChargeUncut says whether g's answer to the charge read would go
+// back without the cut: a managed connector, an API key or the browser,
+// whose answers don't go through it. The read isn't sent there.
+func stripeChargeUncut(g *Grant) bool {
+	return g.Request.Connector != nil || g.Request.API != nil || g.Request.Kind == KindBrowser
+}
+
 // stripeChargeAnswer is Stripe's answer to the charge read, cut to
-// stripeChargeFields. Stripe's own error goes on as it came: it carries no
-// charge. An answer that isn't one charge planque can read, in its
+// stripeChargeFields. Stripe's own error goes on as its text alone: it
+// carries no charge. An answer that isn't one charge planque can read, in its
 // structured content or as the JSON text of its only text block, is
 // withheld. A read can't fail open into the whole answer.
 func stripeChargeAnswer(res json.RawMessage) any {
@@ -54,7 +68,7 @@ func stripeChargeAnswer(res json.RawMessage) any {
 		return stripeChargeUnread()
 	}
 	if e, _ := m["isError"].(bool); e {
-		return res
+		return stripeChargeError(m)
 	}
 	charge, _ := m["structuredContent"].(map[string]any)
 	if charge == nil {
@@ -83,6 +97,22 @@ func stripeChargeAnswer(res json.RawMessage) any {
 	}
 	text, _ := json.Marshal(kept)
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": string(text)}}, "structuredContent": kept, "isError": false}
+}
+
+// stripeChargeError is Stripe's own error to the charge read, as its text
+// blocks alone: an error carries no charge, and nothing else it holds (its
+// structured content, any other block) goes on.
+func stripeChargeError(m map[string]any) map[string]any {
+	blocks, _ := m["content"].([]any)
+	kept := []map[string]string{}
+	for _, b := range blocks {
+		b, _ := b.(map[string]any)
+		text, _ := b["text"].(string)
+		if t, _ := b["type"].(string); t == "text" {
+			kept = append(kept, map[string]string{"type": "text", "text": text})
+		}
+	}
+	return map[string]any{"content": kept, "isError": true}
 }
 
 // stripeChargeUnread is the answer when Stripe's isn't one charge planque can

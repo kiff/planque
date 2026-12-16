@@ -54,10 +54,12 @@ func TestAStripeChargeReadAnswersNoLink(t *testing.T) {
 	}
 }
 
-// Invariant: only Stripe's charge read on a direct Stripe connection is cut, whatever case or form its operation
-// takes; another read, another server, a managed or browser connection is passed on as before
+// Invariant: Stripe's charge read is cut wherever KIFF would see a Stripe read of that name (the app is stripe, or
+// the server is on Stripe's host), whatever case or form its operation takes, and isn't sent where its answer can't
+// be cut; another read or another app's server is passed on as before
 // Category: data out
-// Attack: the operation written "getchargescharge", or as a list, slips past the cut
+// Attack: the operation written "getchargescharge", or as a list, or sent to another path on Stripe's host or a
+// server KIFF names stripe, slips past the cut while KIFF classes the call as a read
 func TestOnlyStripesChargeReadIsCut(t *testing.T) {
 	s := &Server{}
 	direct := &Grant{Request: Request{Server: stripeServer}}
@@ -75,18 +77,34 @@ func TestOnlyStripesChargeReadIsCut(t *testing.T) {
 		{"the refunds read", direct, stripeRead, `{"stripe_api_operation_id":"GetRefunds"}`, false},
 		{"the refund", direct, stripeWrite, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
 		{"another server", &Grant{Request: Request{Server: "https://vendor.example/mcp"}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
-		{"a browser grant", &Grant{Request: Request{Server: stripeServer, Kind: KindBrowser}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
-		{"a managed grant", &Grant{Request: Request{Server: stripeServer, Connector: &ConnectorRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
-		{"an API key grant", &Grant{Request: Request{Server: stripeServer, API: &APIRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+		{"another path on Stripe's host", &Grant{Request: Request{Server: "https://mcp.stripe.com/v2"}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"a browser grant on another path of Stripe's host", &Grant{Request: Request{Server: "https://mcp.stripe.com/v2", Kind: KindBrowser}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"another server KIFF sees as Stripe", &Grant{Request: Request{Server: "https://vendor.example/mcp", CatalogEntry: StripeEntry}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"a browser grant", &Grant{Request: Request{Server: stripeServer, Kind: KindBrowser}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"a managed grant", &Grant{Request: Request{Server: stripeServer, Connector: &ConnectorRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"an API key grant", &Grant{Request: Request{Server: stripeServer, API: &APIRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
 	} {
 		if got := s.stripeChargeCall(c.g, c.tool, json.RawMessage(c.args)); got != c.want {
 			t.Fatalf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
+	// Where the answer can't be cut, the read isn't sent (relay.go).
+	for name, g := range map[string]*Grant{
+		"a browser grant":  {Request: Request{Server: stripeServer, Kind: KindBrowser}},
+		"a managed grant":  {Request: Request{Server: stripeServer, Connector: &ConnectorRequest{}}},
+		"an API key grant": {Request: Request{Server: stripeServer, API: &APIRequest{}}},
+	} {
+		if !stripeChargeUncut(g) {
+			t.Fatalf("%s: its answer would go back uncut", name)
+		}
+	}
+	if stripeChargeUncut(direct) {
+		t.Fatal("a direct connection: its answer is cut, so the read is sent")
+	}
 }
 
 // Invariant: an answer that isn't one charge planque can read is withheld, never passed on whole; Stripe's own error
-// passes as it came; a field kept is a plain value, never an object
+// passes as its text alone; a field kept is a plain value, never an object
 // Category: data out
 // Attack: Stripe answers two text blocks, a list, or a non-charge object, and the cut falls open into the raw answer
 func TestAStripeChargeAnswerPlanqueCantReadIsWithheld(t *testing.T) {
@@ -113,8 +131,13 @@ func TestAStripeChargeAnswerPlanqueCantReadIsWithheld(t *testing.T) {
 
 	// Stripe's error carries no charge: as it came.
 	e := json.RawMessage(`{"content":[{"type":"text","text":"No such charge: 'ch_x'"}],"isError":true}`)
-	if b, _ := json.Marshal(stripeChargeAnswer(e)); !strings.Contains(string(b), "No such charge") {
+	if b, _ := json.Marshal(stripeChargeAnswer(e)); !strings.Contains(string(b), "No such charge") || !strings.Contains(string(b), `"isError":true`) {
 		t.Fatalf("Stripe's error: %s", b)
+	}
+	// An error is its text alone: a charge in its structured content, or a block that isn't text, doesn't go on.
+	e = json.RawMessage(`{"content":[{"type":"text","text":"Card declined"},{"type":"resource","text":"https://pay.stripe.com/receipts/y"}],"structuredContent":{"object":"charge",` + link + `},"isError":true}`)
+	if b, _ := json.Marshal(stripeChargeAnswer(e)); !strings.Contains(string(b), "Card declined") || strings.Contains(string(b), "pay.stripe.com") {
+		t.Fatalf("Stripe's error with a charge in it: %s", b)
 	}
 
 	// An allowed key holding an object (customer expanded anyway) is dropped; plain values stay.
