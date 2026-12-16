@@ -116,6 +116,9 @@ func (s *Server) sendsGPC(ctx context.Context, tenant string) bool {
 type hostedCall struct {
 	lease *browserLease
 	kept  bool
+	// run: the session, and the lease, are kept for the call's run
+	// (browser_run.go).
+	run bool
 }
 
 // handSend keeps a step's held send for the person: the session is kept as
