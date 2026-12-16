@@ -103,6 +103,10 @@ type browserLease struct {
 	// with a pool setter (browser_pool.go).
 	Run      string `json:",omitempty"`
 	RunUntil int64  `json:",omitempty"`
+	// AgentRun is the kiff/agents run the session's call was made in, from
+	// its permit: each of its holds names it, so KIFF rounds the run's
+	// browser seconds once (browser_holds.go).
+	AgentRun string `json:",omitempty"`
 	// LineGrant is the grant the session's place in the line was kept for,
 	// with the sites it leased and its lease's end: a start no task took puts
 	// it back in the line (browser_line.go), with the place it had: when it
@@ -238,6 +242,7 @@ func (s *Server) callLeaseUntil(ctx context.Context) time.Time {
 // browserLeaseWait and never past the permit. It answers the wait left when
 // the browser stays busy.
 func (s *Server) leaseForCall(ctx context.Context, tenant string, sites []string, p permit.Permit) (*browserLease, time.Duration, error) {
+	ctx = withHoldRun(ctx, p.Run)
 	l, left, err := s.takeBrowserLease(ctx, tenant, sites, s.callLeaseUntil(ctx))
 	if !errors.Is(err, errBrowserBusy) || p.Approval == "" {
 		return l, left, err

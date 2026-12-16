@@ -32,11 +32,13 @@ import (
 
 	"github.com/kiff/planque/internal/browserworker"
 	"github.com/kiff/planque/internal/logerr"
+	"github.com/kiff/planque/internal/trace"
 	"github.com/kiff/planque/internal/webbotauth"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// Each line logged with a request's context names its trace (trace.Handler).
+	logger := slog.New(trace.Handler{Next: slog.NewJSONHandler(os.Stdout, nil)})
 	listen := os.Getenv("PLANQUE_WORKER_LISTEN")
 	if listen == "" {
 		listen = ":8787"

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/kiff/planque/internal/trace"
 	"io"
 	"net/http"
 	"net/url"
@@ -109,6 +110,10 @@ func readYes(ctx context.Context, base string, keyOf func(context.Context) (stri
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
+	// The request's trace onward to tafs cloud, ours: ids only.
+	if tp := trace.Header(ctx); tp != "" {
+		req.Header.Set(trace.HeaderName, tp)
+	}
 	if hc == nil {
 		hc = &http.Client{Timeout: 5 * time.Second}
 	}

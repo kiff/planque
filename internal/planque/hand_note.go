@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/kiff/planque/internal/trace"
 	"io"
 	"log/slog"
 	"net/http"
@@ -154,6 +155,10 @@ func (n *HandNotes) post(ctx context.Context, body []byte, sig string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Planque-Signature", sig)
+	// The request's trace onward to tafs cloud, ours: ids only.
+	if tp := trace.Header(ctx); tp != "" {
+		req.Header.Set(trace.HeaderName, tp)
+	}
 	res, err := c.Do(req)
 	if err != nil {
 		return err

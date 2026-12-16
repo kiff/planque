@@ -1205,7 +1205,10 @@ func (k *KIFF) switches(w http.ResponseWriter, r *http.Request) {
 // counts every settle asked, the first one's count kept).
 type BrowserHold struct {
 	ID, Key, Tenant, Session string
-	Bound, Held              int64
+	// Run is the kiff/agents run the session's call was made in, as planque
+	// names it from the call's permit; "" for a session in no run.
+	Run         string
+	Bound, Held int64
 	// Made is when KIFF made it: KIFF counts a hold from then, and its end
 	// is Made plus Bound.
 	Made             time.Time
@@ -1248,16 +1251,7 @@ func (k *KIFF) checkBrowserHolds(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 402, map[string]any{"ok": false, "error": "browser_credits", "why": "no_plan"})
 		return
 	}
-	for _, h := range k.BrowserHolds {
-		if h.Tenant != me.TenantID {
-			continue
-		}
-		if h.Settled {
-			credits -= browserCredits(h.Seconds)
-		} else {
-			credits -= h.Held
-		}
-	}
+	credits -= k.browserUsedLocked(me.TenantID)
 	var need int64
 	for _, b := range req.Bounds {
 		if b < 1 || b > 600 {
@@ -1292,12 +1286,15 @@ func (k *KIFF) holdBrowser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Session string `json:"session"`
 		Bound   int64  `json:"bound_seconds"`
+		Run     string `json:"run"`
+	}
+	idChars := func(c rune) bool {
+		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("_-:.", c))
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if dec.Decode(&req) != nil || req.Session == "" || len(req.Session) > 128 || strings.ContainsFunc(req.Session, func(c rune) bool {
-		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("_-:.", c))
-	}) {
+	if dec.Decode(&req) != nil || req.Session == "" || len(req.Session) > 128 || strings.ContainsFunc(req.Session, idChars) ||
+		len(req.Run) > 128 || strings.ContainsFunc(req.Run, idChars) {
 		writeJSON(w, 400, map[string]string{"error": "invalid_hold"})
 		return
 	}
@@ -1321,21 +1318,15 @@ func (k *KIFF) holdBrowser(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 409, map[string]string{"error": "browser_hold_taken"})
 			return
 		}
-		if h.Tenant == me.TenantID {
-			if h.Settled {
-				credits -= browserCredits(h.Seconds)
-			} else {
-				credits -= h.Held
-			}
-		}
 	}
+	credits -= k.browserUsedLocked(me.TenantID)
 	need := browserCredits(req.Bound)
 	if credits < need {
 		writeJSON(w, 402, map[string]string{"error": "browser_credits", "why": "credits_used_up"})
 		return
 	}
 	n := len(k.BrowserHolds) + 1
-	h := &BrowserHold{ID: fmt.Sprintf("bh_%d", n), Key: fmt.Sprintf("kbh_%d_secret", n), Tenant: me.TenantID, Session: req.Session, Bound: req.Bound, Held: need, Made: time.Now()}
+	h := &BrowserHold{ID: fmt.Sprintf("bh_%d", n), Key: fmt.Sprintf("kbh_%d_secret", n), Tenant: me.TenantID, Session: req.Session, Run: req.Run, Bound: req.Bound, Held: need, Made: time.Now()}
 	k.BrowserHolds = append(k.BrowserHolds, h)
 	writeJSON(w, 201, map[string]any{"id": h.ID, "key": h.Key, "bound_seconds": h.Bound, "held_credits": h.Held})
 }
@@ -1369,6 +1360,39 @@ func (k *KIFF) settleBrowserHold(w http.ResponseWriter, r *http.Request) {
 }
 
 // BrowserHoldsMade is a copy of the holds KIFF made so far.
+// browserUsedLocked is what tenant's browser holds take from its credits:
+// an open hold its whole held credits; settled holds their seconds at 1
+// credit a minute, a run's settled seconds together, rounded up once (the
+// owner's rate: once per run, with its AI credits), and a hold in no run on
+// its own. k.mu is held.
+func (k *KIFF) browserUsedLocked(tenant string) int64 {
+	var used int64
+	runs := map[string]int64{}
+	for _, h := range k.BrowserHolds {
+		switch {
+		case h.Tenant != tenant:
+		case !h.Settled:
+			used += h.Held
+		case h.Run == "":
+			used += browserCredits(h.Seconds)
+		default:
+			runs[h.Run] += h.Seconds
+		}
+	}
+	for _, secs := range runs {
+		used += browserCredits(secs)
+	}
+	return used
+}
+
+// BrowserCreditsUsed is what tenant's browser holds have taken from its
+// credits so far, as KIFF counts them (browserUsedLocked).
+func (k *KIFF) BrowserCreditsUsed(tenant string) int64 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.browserUsedLocked(tenant)
+}
+
 func (k *KIFF) BrowserHoldsMade() []BrowserHold {
 	k.mu.Lock()
 	defer k.mu.Unlock()
