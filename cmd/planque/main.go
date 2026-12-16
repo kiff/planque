@@ -173,6 +173,7 @@ import (
 	"github.com/kiff/planque/internal/secretstore"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/trace"
 	"github.com/kiff/planque/internal/webbotauth"
 	"github.com/kiff/planque/internal/wsapi"
 )
@@ -182,7 +183,8 @@ import (
 var appSecretPrefix = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]{1,200}/$`)
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// Every line logged with a request's context names its trace (internal/trace): ids only.
+	logger := slog.New(trace.Handler{Next: slog.NewJSONHandler(os.Stderr, nil)})
 	// fatal ends planque on an error it can't start or serve past, its text
 	// masked as every logged error is.
 	fatal := func(msg string, err error) {

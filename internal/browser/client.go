@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kiff/planque/internal/trace"
 )
 
 // Client is planque's Worker over the browser worker's API (the worker
@@ -39,6 +41,15 @@ func (c *Client) http() *http.Client {
 		return c.HTTP
 	}
 	return &http.Client{Timeout: 60 * time.Second}
+}
+
+// headers sets what every request to the worker carries: the shared key,
+// and the request's trace onward to planque's own worker (ids only).
+func (c *Client) headers(ctx context.Context, req *http.Request) {
+	req.Header.Set(KeyHeader, c.Key)
+	if tp := trace.Header(ctx); tp != "" {
+		req.Header.Set(trace.HeaderName, tp)
+	}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
@@ -216,7 +227,7 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 	if err != nil {
 		return err
 	}
-	req.Header.Set(KeyHeader, c.Key)
+	c.headers(ctx, req)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -346,7 +357,7 @@ func (c *Client) WorkerBuild(ctx context.Context) (int, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	req.Header.Set(KeyHeader, c.Key)
+	c.headers(ctx, req)
 	res, err := c.http().Do(req)
 	if err != nil {
 		return 0, "", fmt.Errorf("the browser worker couldn't be reached: %w", err)
