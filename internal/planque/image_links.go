@@ -65,7 +65,7 @@ func stripsDownloadLinks(toolkit, slug string) bool {
 // @microsoft.graph.downloadUrl, so each answer has it taken out.
 var graphDriveApps = map[string]bool{"one_drive": true, "microsoft_teams": true, "excel": true, "outlook": true}
 
-// hostedFileLink is a link Notion or Airtable answers that opens a file with
+// hostedFileLink is a link Notion, Airtable or Canva answers that opens a file with
 // no sign-in, by what it is rather than by the key it's under (a page's own
 // properties and a record's fields are named by the person):
 //   - Notion: a Notion-hosted file object, the url beside its expiry_time
@@ -76,6 +76,12 @@ var graphDriveApps = map[string]bool{"one_drive": true, "microsoft_teams": true,
 //   - Airtable: an attachment's url or a thumbnail's, on Airtable's user
 //     content host ("Each attachment includes a URL that expires 2 hours after
 //     being returned from the API", Airtable's field model).
+//   - Canva: a design's, a page's, an asset's or a brand template's
+//     thumbnail url ("expires after 15 minutes. This URL includes a query
+//     string that's required for retrieving the thumbnail", Canva's Connect
+//     reference), on its export hosts or any Canva host with a signature in
+//     its query. A design's edit_url and view_url stay: in Canva's words they
+//     are "only accessible to the user that made the API request".
 func hostedFileLink(toolkit string) func(string, any) bool {
 	switch strings.ToLower(toolkit) {
 	case "notion":
@@ -101,12 +107,38 @@ func hostedFileLink(toolkit string) func(string, any) bool {
 			h := strings.ToLower(u.Hostname())
 			return h == "airtableusercontent.com" || strings.HasSuffix(h, ".airtableusercontent.com")
 		}
+	case "canva":
+		return func(_ string, v any) bool {
+			s, ok := v.(string)
+			if !ok {
+				return false
+			}
+			u, err := url.Parse(strings.TrimSpace(s))
+			if err != nil || u.Host == "" {
+				return false
+			}
+			h := strings.ToLower(u.Hostname())
+			if h == "document-export.canva.com" || h == "export-download.canva.com" {
+				return true
+			}
+			// Any other link of Canva's that carries a signature in its query:
+			// the signature is what lets it open with no sign-in.
+			if h != "canva.com" && !strings.HasSuffix(h, ".canva.com") {
+				return false
+			}
+			for k := range u.Query() {
+				if strings.Contains(strings.ToLower(k), "signature") {
+					return true
+				}
+			}
+			return false
+		}
 	}
 	return nil
 }
 
 // stripsHostedFileLinks says a tool's answer has its hosted files' links
-// taken out: every Notion and Airtable tool but those whose job is the link
+// taken out: every Notion, Airtable and Canva tool but those whose job is the link
 // (Airtable's attachment info), which KIFF's pinned rows mark as handing it
 // out, and which are held instead.
 func stripsHostedFileLinks(toolkit, slug string) bool {
