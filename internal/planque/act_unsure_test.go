@@ -68,6 +68,38 @@ func TestAnUnknownActIsNotPressedAgainBlind(t *testing.T) {
 	}
 }
 
+// Invariant: when a later step of a call fails unknown, every step that could send before it in that call is marked
+// too: a "Save for later" pressed before a failed "Add to cart" isn't pressed again blind
+// Category: money and sends
+// Attack: only the failed step is marked, so the taf's retry of the earlier press sends it twice
+func TestAStepThatSentBeforeAnUnknownOneIsNotPressedAgain(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.run = "run_a"
+	g := e.connect()
+	// The item page with a press that stays on it ("Save for later"), before "Add to cart".
+	item := browser.Page{URL: fakes.ShopItem, Title: "Blue pen", Text: "Blue pen. 1.25 EUR each. In stock.",
+		Controls: []browser.Control{{Ref: "add", Label: "Add to cart", Submits: true}},
+		Links:    []browser.Link{{Ref: "save", Label: "Save for later", URL: fakes.ShopItem}}}
+	e.b.Pages = map[string]browser.Page{fakes.ShopItem: item}
+	e.b.Fail = map[string]error{"add": errors.New("the page stopped answering")}
+	steps := []map[string]any{{"click": "save", "label": "Save for later", "to": "shop.example"}, {"click": "add", "label": "Add to cart", "submits": true}}
+	act := func(st []map[string]any) (string, map[string]any) {
+		return e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": st})
+	}
+	out, sc := act(steps)
+	if code(sc) != browser.CodeOutcomeUnknown || sc["step"] != float64(2) || sc["steps_run"] != float64(1) {
+		t.Fatalf("a later step that failed: %s %v", out, sc)
+	}
+	// The earlier step, alone, on the same page, in the same run: refused before it runs.
+	e.b.Fail = nil
+	if out, sc = act(steps[:1]); code(sc) != browser.CodeOutcomeUnknown || sc["sent"] != false {
+		t.Fatalf("the earlier step again: %s %v", out, sc)
+	}
+	if n := stepsOn(e.b, "save"); n != 1 {
+		t.Fatalf("save ran %d times, want 1", n)
+	}
+}
+
 // Invariant: with no run (a direct call), the mark lapses after unknownKept, as a pay's unknown checkout does
 // Category: money and sends
 // Attack: a mark that never lapses keeps a page's button refused for good
