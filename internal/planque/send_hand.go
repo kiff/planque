@@ -177,6 +177,10 @@ func notHandable(noCall, noHolder bool, held *browser.HeldSendError) string {
 	return "the worker named no digest"
 }
 
+// heldClockSkew is how far the worker's clock may be behind planque's when
+// a hold's time is checked against a step's start.
+const heldClockSkew = 2 * time.Second
+
 // heldFromSession fills a step's held send that the worker answered without
 // its hold (its step ended as the hold was being decided, so the answer
 // went before the hold's id and digest were written into it) from the
@@ -184,13 +188,19 @@ func notHandable(noCall, noHolder bool, held *browser.HeldSendError) string {
 // the same origin, and only with both its id and its digest. What the
 // person is then shown and releases is the worker's own view of that hold,
 // as for any hand-over.
-func (s *Server) heldFromSession(ctx context.Context, g *Grant, sess browser.Session, held *browser.HeldSendError) {
+func (s *Server) heldFromSession(ctx context.Context, g *Grant, sess browser.Session, held *browser.HeldSendError, since time.Time) {
 	h, ok := sess.(browser.Holder)
 	if !ok {
 		return
 	}
 	v, err := h.Held(ctx)
 	if err != nil || v.Hold == "" || v.Digest == "" || !strings.EqualFold(v.Method, held.Method) || v.Origin != held.Origin {
+		return
+	}
+	// Only a hold made during this step: a run's session outlives its call,
+	// so an older one is never taken for the step's (the worker's clock
+	// against planque's, within heldClockSkew).
+	if v.Held.Before(since.Add(-heldClockSkew)) {
 		return
 	}
 	held.Hold, held.Digest = v.Hold, v.Digest

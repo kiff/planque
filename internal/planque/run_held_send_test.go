@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -61,5 +62,78 @@ func runHeldSend(t *testing.T, holds, setter, warm, unsaid bool) {
 	}
 	if code(sc) != browser.CodeHeldSend || sc["state"] != "handed" || !strings.HasPrefix(hand, "hh_") {
 		t.Fatalf("the run's held send wasn't handed: %s %v\nlogs:\n%s", out, sc, logs.String())
+	}
+}
+
+// A step's held send named no hold, and the session's open hold is another
+// method or another origin than the one the step names: nothing is handed,
+// and the step reads held, nothing sent.
+// Plant: the method and origin check out of heldFromSession hands it.
+func TestAnOpenHoldOfAnotherSendIsNeverHandedForTheStep(t *testing.T) {
+	for _, c := range []struct{ name, method, origin string }{
+		{"another method", "PUT", ""},
+		{"another origin", "", "https://elsewhere.example"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, g := sendEnv(t)
+			var logs bytes.Buffer
+			e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			e.b.HoldUnsaid, e.b.HoldUnsaidMethod, e.b.HoldUnsaidOrigin = true, c.method, c.origin
+			out, sc := e.actSend(g)
+			if code(sc) != browser.CodeHeldSend || sc["hand"] != nil || sc["state"] == "handed" || sc["sent"] != false {
+				t.Fatalf("a hold of another send was handed for the step: %s %v", out, sc)
+			}
+			if !strings.Contains(logs.String(), "a held send wasn't handed over: the worker named no hold") {
+				t.Fatalf("not handed, and not said why:\n%s", logs.String())
+			}
+		})
+	}
+}
+
+// heldStub is a session whose open hold is view: only Held is read.
+type heldStub struct {
+	browser.Session
+	view browser.HeldView
+}
+
+func (h heldStub) Held(context.Context) (browser.HeldView, error) { return h.view, nil }
+func (h heldStub) Release(context.Context, string, string) (browser.Page, error) {
+	return browser.Page{}, nil
+}
+func (h heldStub) Drop(context.Context, string) error { return nil }
+
+// An open hold older than the step (a run's session outlives its call), or
+// one the worker names without its id or its digest, is never taken for the
+// step's; one made during it, within the clocks' skew, is. Plants: the
+// hold's time not checked adopts the older one; the id or digest check out
+// adopts a hold without it.
+func TestOnlyAHoldMadeDuringTheStepIsTakenForIt(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := &Grant{ID: "grt_test"}
+	step := time.Now()
+	for _, c := range []struct {
+		name  string
+		held  time.Time
+		taken bool
+	}{
+		{"made during the step", step.Add(time.Second), true},
+		{"within the skew", step.Add(-heldClockSkew / 2), true},
+		{"older than the step", step.Add(-time.Minute), false},
+		{"no digest", step, false},
+		{"no hold id", step, false},
+	} {
+		held := &browser.HeldSendError{Method: "POST", Origin: "https://api.shop.example"}
+		view := browser.HeldView{Hold: "hs_1", Digest: "d1", Method: "POST", Origin: "https://api.shop.example", Held: c.held}
+		switch c.name {
+		case "no digest":
+			view.Digest = ""
+		case "no hold id":
+			view.Hold = ""
+		}
+		sess := heldStub{view: view}
+		e.s.heldFromSession(context.Background(), g, sess, held, step)
+		if got := held.Hold != "" || held.Digest != ""; got != c.taken {
+			t.Errorf("%s: taken %v, want %v", c.name, got, c.taken)
+		}
 	}
 }
