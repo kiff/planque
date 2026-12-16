@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud b076f05.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 12 tools now ask first (box).
 - **planque's copy of KIFF's class tables moves to cloud 6f52eb3.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (one-drive).
 - **The browser worker logs each request on the trace planque sent it.** One line per request: the method, the route pattern (never the path), the status and how long it took, with `trace`, `span` and planque's span as `parent`. So a step's worker line joins planque's. A missing or malformed `traceparent` starts a fresh trace, and the header itself is never logged. Health checks and the live view's frames log nothing.
 - **Not now on a hand-over takes a device key with no open window.** It only ends things: it clears a notice, fails a held send with nothing sent, or puts off a step. It's now signed as a sign-in's cancel is, so once computers need an open window to approve, a computer's Not now still works with no window. Opening a hand-over's view and Send it still need the window.
