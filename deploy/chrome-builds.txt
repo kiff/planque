@@ -71,3 +71,4 @@ fb00e17e05fa1fec0d36fa0b11e1cd905f66dd3fe175d481251291c2c9a3818b 0.2.42 screensh
 6ffa544dcb2f964fa55f2d6704fe26586dfcc591a56c92ae2b7f91142e9873ac 0.2.44 screenshots look full
 c17d92aef2fbcadde82baa3536f03a70da1a9a9e76af050a8152c7d136e9d6cc 0.2.45 screenshots look full
 df626ee6d8bacb73aa7220a2430e9464366b840227276f3cfc3e39f19ad365ba 0.2.46 screenshots look full
+933f336ce5c5e0d50b9a683e77fcbff2c951bb2dc6ae4e9627fed3d3ec8cc80d 0.2.47 screenshots look full

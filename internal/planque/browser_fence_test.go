@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -32,8 +33,10 @@ func TestAHeldSendStopsTheStepsAndSaysWhatWasHeld(t *testing.T) {
 	}
 	// A step that may have sent (a reviewed send went beside the held one,
 	// or it opened a socket) isn't one that sent nothing: its end isn't
-	// known.
-	for _, h := range []*browser.HeldSendError{{Method: "POST", Origin: "https://shop.example", Passed: true}, {Method: "WEBSOCKET", Origin: "wss://shop.example"}} {
+	// known. Each in a run of its own: in the same run, the step an unknown
+	// end marked isn't run again (act_unsure.go).
+	for i, h := range []*browser.HeldSendError{{Method: "POST", Origin: "https://shop.example", Passed: true}, {Method: "WEBSOCKET", Origin: "wss://shop.example"}} {
+		e.run = fmt.Sprintf("run_fence_%d", i)
 		e.b.HoldSends = map[string]*browser.HeldSendError{"add": h}
 		out, sc = e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": steps[1:]})
 		if code(sc) == browser.CodeHeldSend || !strings.Contains(out, "isn't known") || strings.Contains(out, "Nothing was sent") {

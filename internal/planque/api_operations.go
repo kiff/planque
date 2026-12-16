@@ -94,6 +94,12 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 		API apiAsk `json:"api"`
 		// Q is words from the job, to find a big API's few operations by.
 		Q string `json:"q"`
+		// Operations are the ids of the few operations Coach will pin
+		// (Stripe's stripe_api_operation_id, say): exactly those, with
+		// their arguments' inner fields, so Coach reads an operation's
+		// fields here instead of asking the owner for the vendor's own
+		// describing tool (b-tc-protect-the-job (1)(b)).
+		Operations *[]string `json:"operations"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "the body is {\"api\": {\"url\", \"auth\"}}")
@@ -102,6 +108,14 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	if len(req.Q) > 200 {
 		writeErr(w, http.StatusBadRequest, "q is a few words from the job, at most 200 characters")
 		return
+	}
+	// Checked before the day's read is counted: a request that names its
+	// operations wrongly reads nothing.
+	if req.Operations != nil {
+		if why := namedOperations(*req.Operations, req.Q); why != "" {
+			writeErr(w, http.StatusBadRequest, why)
+			return
+		}
 	}
 	a := req.API
 	a.URL = strings.TrimSpace(a.URL)
@@ -156,6 +170,27 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	if held := len(snap.Operations) - len(all); held > 0 {
 		answer["held"] = strconv.Itoa(held) + " operations planque holds on this server aren't listed: a request can't name them"
 	}
+	if req.Operations != nil {
+		// Exactly the named, in the order named, each with its arguments'
+		// inner fields; a name not listed (not in the description, or held
+		// on its server) comes back under missing.
+		byName := make(map[string]openapi.Operation, len(all))
+		for _, o := range all {
+			byName[o.Name] = o
+		}
+		ops, missing := []operation{}, []string{}
+		for _, name := range *req.Operations {
+			o, ok := byName[name]
+			if !ok {
+				missing = append(missing, name)
+				continue
+			}
+			ops = append(ops, operation{Name: o.Name, Title: label(o.Summary), ReadOnly: o.ReadOnly, Arguments: argumentsWithFields(o)})
+		}
+		answer["operations"], answer["missing"] = ops, missing
+		writeJSON(w, http.StatusOK, answer)
+		return
+	}
 	found := all
 	if q := strings.TrimSpace(req.Q); q != "" {
 		found = matching(all, q)
@@ -189,6 +224,128 @@ type argument struct {
 	Type     string `json:"type,omitempty"`
 	Required bool   `json:"required,omitempty"`
 	In       string `json:"in"`
+	// Fields are an object argument's inner fields (or its items', for an
+	// array of objects), only for operations asked for by name.
+	Fields []innerField `json:"fields,omitempty"`
+}
+
+// innerField is a field inside an argument, with its own inner fields to
+// fieldDepth levels below the argument.
+type innerField struct {
+	Name     string       `json:"name"`
+	Type     string       `json:"type,omitempty"`
+	Required bool         `json:"required,omitempty"`
+	Fields   []innerField `json:"fields,omitempty"`
+}
+
+// maxNamed is the most operations asked for by name at once; fieldDepth how
+// many levels of inner fields an argument shows.
+const (
+	maxNamed   = 20
+	fieldDepth = 3
+)
+
+// namedOperations says why names can't be asked for, or "": 1 to maxNamed
+// distinct tool names, and no words with them.
+func namedOperations(names []string, q string) string {
+	if strings.TrimSpace(q) != "" {
+		return "operations names the ones to read; q finds them by words: send one or the other"
+	}
+	if len(names) == 0 || len(names) > maxNamed {
+		return "operations names 1 to " + strconv.Itoa(maxNamed) + " operations, by the ids their tools take"
+	}
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		if !openapi.ToolName.MatchString(n) || seen[n] {
+			return "operations names distinct operation ids, letters, digits and _ only"
+		}
+		seen[n] = true
+	}
+	return ""
+}
+
+// argumentsWithFields are o's arguments, each object one with its inner fields.
+func argumentsWithFields(o openapi.Operation) []argument {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	_ = json.Unmarshal(o.InputSchema, &s)
+	args := arguments(o)
+	for i := range args {
+		args[i].Fields = innerFields(s.Properties[args[i].Name], 1)
+	}
+	return args
+}
+
+// schemaNode is as much of a JSON schema as inner fields are read from.
+type schemaNode struct {
+	Type       any                        `json:"type"`
+	Properties map[string]json.RawMessage `json:"properties"`
+	Required   []string                   `json:"required"`
+	Items      json.RawMessage            `json:"items"`
+	AnyOf      []json.RawMessage          `json:"anyOf"`
+	OneOf      []json.RawMessage          `json:"oneOf"`
+}
+
+// objectOf is the node whose properties are raw's fields: raw itself, its
+// items' for an array, or the first of anyOf or oneOf that has some (Stripe
+// writes a field that also takes "" as anyOf). ok is false with none.
+func objectOf(raw json.RawMessage, hops int) (schemaNode, bool) {
+	var n schemaNode
+	if hops > 4 || json.Unmarshal(raw, &n) != nil {
+		return schemaNode{}, false
+	}
+	if len(n.Properties) > 0 {
+		return n, true
+	}
+	if len(n.Items) > 0 {
+		if o, ok := objectOf(n.Items, hops+1); ok {
+			return o, true
+		}
+	}
+	for _, b := range append(slices.Clone(n.AnyOf), n.OneOf...) {
+		if o, ok := objectOf(b, hops+1); ok {
+			return o, true
+		}
+	}
+	return schemaNode{}, false
+}
+
+// innerFields are the fields inside raw, by name, at depth levels below the
+// argument; their own inner fields stop at fieldDepth.
+func innerFields(raw json.RawMessage, depth int) []innerField {
+	o, ok := objectOf(raw, 0)
+	if !ok {
+		return nil
+	}
+	out := make([]innerField, 0, len(o.Properties))
+	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
+		f := innerField{Name: name, Type: nodeType(o.Properties[name]), Required: slices.Contains(o.Required, name)}
+		if depth < fieldDepth {
+			f.Fields = innerFields(o.Properties[name], depth+1)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// nodeType is raw's JSON type, as argType reads one: "" with none.
+func nodeType(raw json.RawMessage) string {
+	var n schemaNode
+	if json.Unmarshal(raw, &n) != nil {
+		return ""
+	}
+	switch t := n.Type.(type) {
+	case string:
+		return t
+	case []any:
+		for _, x := range t {
+			if v, _ := x.(string); v != "" && v != "null" {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // arguments are o's tool's arguments, from the input schema the tool is

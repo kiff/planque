@@ -80,6 +80,9 @@ var stripeReviewed = map[string]map[string]bool{
 // invoice_pdf, a charge's receipt_url. Each is served only on a K4 account,
 // where KIFF decides each call; elsewhere no layer would ask before the link
 // goes out, so it's held (linkRow). It only ever holds more than the row.
+// The charge read's answer no longer carries its receipt_url (the cut,
+// stripe_charge_read.go); it stays held here all the same until lifting
+// that hold is decided on its own.
 var stripeLinkReads = map[string]bool{stripeListInvoices: true, stripeGetCharge: true}
 
 // linkRow says why a reviewed Stripe read that hands out a link isn't

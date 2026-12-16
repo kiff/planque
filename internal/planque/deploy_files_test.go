@@ -44,15 +44,14 @@ func TestCIAndAWSShipTheSameReviewedFiles(t *testing.T) {
 // group of their own, so nothing cancels main's checks or its deploy.
 func TestCICancelsOnlyAPullRequestsOlderHead(t *testing.T) {
 	// The text check runs on edits too: an edit keeps the head, so it cancels nothing and is never cancelled.
-	for f, pr := range map[string]string{
-		"../../.github/workflows/ci.yml":             "github.event_name == 'pull_request'",
-		"../../.github/workflows/public-text-pr.yml": "github.event_name == 'pull_request' && github.event.action != 'edited'",
-	} {
-		ciCancelsOnlyAnOlderHead(t, f, pr)
-	}
+	ciCancelsOnlyAnOlderHead(t, "../../.github/workflows/ci.yml", "github.event_name == 'pull_request'", "")
+	// A review's text runs are one group per pull request, the newest cancelling any still waiting: the run that goes
+	// ahead reads every review on the pull request, so no review's words go unchecked.
+	ciCancelsOnlyAnOlderHead(t, "../../.github/workflows/public-text-pr.yml",
+		"github.event_name == 'pull_request' && github.event.action != 'edited'", "github.event_name == 'pull_request_review'")
 }
 
-func ciCancelsOnlyAnOlderHead(t *testing.T, path, pr string) {
+func ciCancelsOnlyAnOlderHead(t *testing.T, path, pr, review string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -77,10 +76,14 @@ func ciCancelsOnlyAnOlderHead(t *testing.T, path, pr string) {
 			}
 		}
 	}
-	if cancel != "${{ "+pr+" }}" {
-		t.Fatalf("%s: cancel-in-progress must be for a pull request's head-moving runs only (%s), got %q", path, pr, cancel)
+	want, keys := "${{ "+pr+" }}", []string{pr + " && format(", "github.event.pull_request.number", "github.run_id"}
+	if review != "" {
+		want, keys = "${{ ("+pr+") || "+review+" }}", append(keys, review+" && format(")
 	}
-	for _, want := range []string{pr + " && format(", "github.event.pull_request.number", "github.run_id"} {
+	if cancel != want {
+		t.Fatalf("%s: cancel-in-progress must be for a pull request's head-moving runs (and a review's, where it has its group) only (%s), got %q", path, want, cancel)
+	}
+	for _, want := range keys {
 		if !strings.Contains(group, want) {
 			t.Fatalf("%s: the group must key a pull request's runs on its number and every other run on its own run id: %q has no %s", path, group, want)
 		}
