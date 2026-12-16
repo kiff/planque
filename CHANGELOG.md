@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Not now on a hand-over takes a device key with no open window.** It only ends things: it clears a notice, fails a held send with nothing sent, or puts off a step. It's now signed as a sign-in's cancel is, so once computers need an open window to approve, a computer's Not now still works with no window. Opening a hand-over's view and Send it still need the window.
 - The browser worker ends a step and notes its sends under one lock, and waits for a hold being decided, so a step whose send it keeps for the person always answers with that hold's id and digest. A step's held send now logs whether its answer named the hold. It needs a worker roll.
 - planque's calls to tafs cloud (the picture and GPC yes reads, and a hand-over's note) carry the request's `traceparent` too, so a trace continues into tafs cloud. Ids only.
 - A held send the browser worker kept, but whose step answer didn't name its hold, is still handed to the person: planque reads the session's open hold (the same method to the same origin) and hands that. A held send that can't be handed at all now logs why.

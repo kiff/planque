@@ -27,7 +27,6 @@ var routineRoutes = []string{
 	"POST /v1/accounts/{tenant}/grants/{id}/sign-in",
 	"POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view",
 	"POST /v1/accounts/{tenant}/grants/{id}/watch",
-	"POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline",
 	"POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send",
 	"DELETE /v1/accounts/{tenant}/finished-grants",
 	"POST /v1/accounts/{tenant}/grants/{id}/picking",

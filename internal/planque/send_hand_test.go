@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -426,6 +427,41 @@ func TestDontSendAndNotNowSendNothing(t *testing.T) {
 		}
 		if ev := e.events(g); !strings.Contains(ev, "the person didn't send the held request") {
 			t.Fatalf("%s: events: %s", how, ev)
+		}
+	}
+}
+
+// Not now only ends: once ComputerWindowRequired is on, a computer's device
+// key with no window still ends a held send, nothing sent, the same kind as
+// a sign-in's cancel; it can never open the send's view or send it.
+// Plant: Not now signed routine again (refused window_required).
+func TestAComputerKeyWithNoWindowEndsAHeldSendButNeverOpensOrSendsIt(t *testing.T) {
+	for _, platform := range []string{"macos", "windows", "linux", ""} {
+		e, g := sendEnv(t)
+		e.s.ComputerWindowRequired = true
+		computer := e.device("dev_" + cmp.Or(platform, "unnamed"))
+		d := e.kiff.Devices[computer.DeviceID]
+		d.Platform = platform
+		e.kiff.Devices[computer.DeviceID] = d
+		hand := e.handed(g)
+		as := func(what string, body map[string]any) (int, map[string]any) {
+			body["nonce"] = randomSuffix()
+			return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/hands/"+hand+"/"+what, body, computer, "")
+		}
+		if st, out := as("view", map[string]any{}); st != 403 || out["code"] != "window_required" {
+			t.Fatalf("%q opens a send's view with no window: %d %v", platform, st, out)
+		}
+		if st, out := as("send", map[string]any{"digest": "d"}); st != 403 || out["code"] != "window_required" || len(e.b.Arrived) != 0 {
+			t.Fatalf("%q sends with no window: %d %v, arrived %q", platform, st, out, e.b.Arrived)
+		}
+		if st, out := as("decline", map[string]any{}); st != 200 || out["ok"] != true {
+			t.Fatalf("%q's Not now with no window: %d %v", platform, st, out)
+		}
+		if e.b.Dropped != 1 || len(e.b.Arrived) != 0 {
+			t.Fatalf("%q's Not now: dropped %d, arrived %q", platform, e.b.Dropped, e.b.Arrived)
+		}
+		if got := e.result(g, hand); got["state"] != handDeclined {
+			t.Fatalf("%q's Not now: the taf's read: %v", platform, got)
 		}
 	}
 }
