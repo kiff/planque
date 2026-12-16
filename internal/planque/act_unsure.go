@@ -74,8 +74,9 @@ func skActUnsure(grant, run, page string, st browser.Step) string {
 }
 
 // markActUnsure keeps a mark on each step that can send among steps[:upTo+1],
-// each on the page it ran on (on[i]). Best effort, said in the log: the
-// answer already tells the taf not to repeat it.
+// each on the page it ran on (on[i]). A write that fails is tried once more;
+// past that it's best effort, said in the log: the answer already tells the
+// taf not to repeat it.
 func (s *Server) markActUnsure(ctx context.Context, g *Grant, run string, steps []browser.Step, on []string, upTo int) {
 	for i := 0; i <= upTo && i < len(steps) && i < len(on); i++ {
 		st := steps[i]
@@ -84,7 +85,11 @@ func (s *Server) markActUnsure(ctx context.Context, g *Grant, run string, steps 
 		}
 		it := store.Item{PK: tenantPK(g.Tenant), SK: skActUnsure(g.ID, run, on[i], st), Ver: 1, TTL: s.now().Add(unknownKept).Unix()}
 		m := actUnsureMark{Site: browser.Site(on[i]), Label: browser.MaskShown(st.Label, ""), Step: i + 1, At: s.now().UTC().Format("2006-01-02T15:04:05Z")}
-		if err := putDoc(ctx, s.KV, it, m, store.Cond{}); err != nil {
+		err := putDoc(ctx, s.KV, it, m, store.Cond{})
+		if err != nil {
+			err = putDoc(ctx, s.KV, it, m, store.Cond{})
+		}
+		if err != nil {
 			s.log().WarnContext(ctx, "a step whose outcome isn't known wasn't marked", slog.String("grant", g.ID), logerr.Err(err))
 		}
 	}

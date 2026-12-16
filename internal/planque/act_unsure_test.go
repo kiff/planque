@@ -176,3 +176,65 @@ func TestAChromeActThatMayHaveRunIsNotSentAgain(t *testing.T) {
 		t.Fatalf("the click was sent to the Chrome again: %d acts", n)
 	}
 }
+
+// Invariant: a step that can send, whose unknown mark can't be read, doesn't run: an unread mark is never read as none
+// Category: money and sends
+// Attack: a store that briefly fails lets a taf press Submit again on the page an earlier call ended unknown on
+func TestAnUnknownActsMarkThatCantBeReadRefusesTheStep(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.run = "run_a"
+	g := e.connect()
+	f := e.faulty()
+	f.set(func(_, sk string) bool { return strings.HasPrefix(sk, "ACTUNSURE#") }, nil)
+	act := func(st []map[string]any) (string, map[string]any) {
+		return e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": st})
+	}
+	press := map[string]any{"click": "add", "label": "Add to cart", "submits": true}
+	out, sc := act([]map[string]any{press})
+	if code(sc) != CodeRecordUnavailable || !strings.Contains(out, "doesn't run") {
+		t.Fatalf("a press whose mark can't be read: %s %v", out, sc)
+	}
+	if n := stepsOn(e.b, "add"); n != 0 {
+		t.Fatalf("add ran %d times with its mark unread, want 0", n)
+	}
+	// A fill that doesn't send reads no mark, so it still runs.
+	if _, sc = act([]map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}}); code(sc) != "" {
+		t.Fatalf("a fill while marks can't be read: %v", sc)
+	}
+	// Once the store answers, the press runs: nothing was marked.
+	f.set(nil, nil)
+	if _, sc = act([]map[string]any{press}); code(sc) != "" || stepsOn(e.b, "add") != 1 {
+		t.Fatalf("the press once the store answers: %v (add ran %d)", sc, stepsOn(e.b, "add"))
+	}
+}
+
+// Invariant: a mark whose first write fails is written on the second try, so one store blip doesn't leave a press unmarked
+// Category: money and sends
+// Attack: the store drops the mark's write once, and the taf presses Submit again blind
+func TestAnUnknownActsMarkIsWrittenOnASecondTry(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.run = "run_a"
+	g := e.connect()
+	f := e.faulty()
+	failed := 0
+	f.set(nil, func(it store.Item) bool {
+		if strings.HasPrefix(it.SK, "ACTUNSURE#") && failed == 0 {
+			failed++
+			return true
+		}
+		return false
+	})
+	e.b.Fail = map[string]error{"add": errors.New("the page stopped answering")}
+	press := []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}}
+	act := func() map[string]any {
+		_, sc := e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": press})
+		return sc
+	}
+	if sc := act(); code(sc) != browser.CodeOutcomeUnknown || failed != 1 {
+		t.Fatalf("the press that ended unknown: %v (writes failed: %d)", sc, failed)
+	}
+	e.b.Fail = nil
+	if sc := act(); code(sc) != browser.CodeOutcomeUnknown || stepsOn(e.b, "add") != 1 {
+		t.Fatalf("the press again after one failed write: %v (add ran %d)", sc, stepsOn(e.b, "add"))
+	}
+}
