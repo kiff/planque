@@ -30,8 +30,11 @@ type Vendor struct {
 	TokenTTL     time.Duration // access token lifetime (default 1h)
 	RefreshDelay time.Duration // widens refresh races in tests
 	CallDelay    time.Duration // a slow tools/call
-	AdvertiseIss bool          // authorization_response_iss_parameter_supported
-	Account      string        // named in the token response
+	// ChargeStructured answers a charge read in structuredContent too, as
+	// Stripe answers its accounts tool.
+	ChargeStructured bool
+	AdvertiseIss     bool   // authorization_response_iss_parameter_supported
+	Account          string // named in the token response
 	// Scope, when set, is the scope the token response names as granted.
 	Scope string
 	// UnnamedAccount leaves the account out of the token response, as
@@ -546,6 +549,19 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 		}
 		if id, _ := params["id"].(string); id == "" {
 			return vendorError(fmt.Sprintf("Missing required path parameters: id\n\nUse stripe_api_details with stripe_api_operation_id: %q to see all required and optional parameters.", op)), true
+		}
+		if op == "GetChargesCharge" {
+			// As Stripe answers a charge: with its receipt, a page anyone holding the link opens, and the payer's details.
+			charge := map[string]any{"id": params["id"], "object": "charge", "amount": 100000, "amount_captured": 100000, "amount_refunded": 0,
+				"currency": "eur", "livemode": false, "disputed": false, "status": "succeeded", "paid": true, "captured": true, "refunded": false,
+				"receipt_url":            "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF9mYWtl",
+				"billing_details":        map[string]any{"email": "customer@example.com", "name": "A Customer"},
+				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242"}},
+				"metadata":               map[string]any{"order": "https://shop.example/orders/1?key=secret"}}
+			if v.ChargeStructured {
+				return vendorStructured(charge), true
+			}
+			return charge, true
 		}
 		return map[string]any{"id": params["id"], "object": "charge", "amount": 100000, "amount_refunded": 0, "currency": "eur", "livemode": false}, true
 	case "stripe_api_details":

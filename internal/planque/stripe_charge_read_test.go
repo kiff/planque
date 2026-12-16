@@ -1,0 +1,160 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// Invariant: a direct Stripe connection's charge read answers the charge's allow-listed fields alone: no receipt_url,
+// no payer's details, no metadata, in its text, its structured content or the operation's record
+// Category: data out
+// Attack: a refund taf's lookup, which goes ahead with no ask, hands the charge's receipt page (opens with no sign-in)
+// to the model and its record
+func TestAStripeChargeReadAnswersNoLink(t *testing.T) {
+	for _, structured := range []bool{false, true} {
+		e := newEnv(t)
+		e.vendor.ChargeStructured = structured
+		e.enrol()
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+			"tools": []any{chargeRead("charge_lookup")}}, nil, "k_setup")
+		if st != 201 {
+			t.Fatalf("request: %d %v", st, out)
+		}
+		if st, out := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 {
+			t.Fatalf("confirm: %d %v", st, out)
+		}
+		e.kiff.Cards["k_taf"] = map[string]int64{"charge_lookup": 0}
+		res, err := e.kiff.Call(context.Background(), "k_taf", "charge_lookup", map[string]any{"charge": "ch_1"})
+		if err != nil || res.Decision != "allowed" {
+			t.Fatalf("structured %v: call: %+v %v", structured, res, err)
+		}
+		got := string(res.Result)
+		for _, leak := range []string{"receipt", "pay.stripe.com", "customer@example.com", "A Customer", "4242", "metadata", "secret", "billing_details"} {
+			if strings.Contains(got, leak) {
+				t.Fatalf("structured %v: the answer carries %q: %s", structured, leak, got)
+			}
+		}
+		for _, want := range []string{`"currency":"eur"`, `"amount_captured":100000`, `"disputed":false`, `"id":"ch_1"`} {
+			if !strings.Contains(strings.ReplaceAll(got, " ", ""), want) {
+				t.Fatalf("structured %v: the answer lacks %s, which KIFF's refund case reads: %s", structured, want, got)
+			}
+		}
+		// The record kept of the operation is the same cut answer.
+		items, err := e.kv.Query(context.Background(), tenantPK(tenant), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if strings.Contains(string(it.Doc), "pay.stripe.com") || strings.Contains(string(it.Doc), "customer@example.com") {
+				t.Fatalf("structured %v: a record keeps the charge's link or payer: %s", structured, it.SK)
+			}
+		}
+	}
+}
+
+// Invariant: only Stripe's charge read on a direct Stripe connection is cut, whatever case or form its operation
+// takes; another read, another server, a managed or browser connection is passed on as before
+// Category: data out
+// Attack: the operation written "getchargescharge", or as a list, slips past the cut
+func TestOnlyStripesChargeReadIsCut(t *testing.T) {
+	s := &Server{}
+	direct := &Grant{Request: Request{Server: stripeServer}}
+	for _, c := range []struct {
+		name string
+		g    *Grant
+		tool string
+		args string
+		want bool
+	}{
+		{"the charge read", direct, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, true},
+		{"its operation in lower case", direct, stripeRead, `{"stripe_api_operation_id":"getchargescharge"}`, true},
+		{"its operation in a list", direct, stripeRead, `{"stripe_api_operation_id":["GetChargesCharge"]}`, true},
+		{"arguments planque can't read", direct, stripeRead, `[]`, true},
+		{"the refunds read", direct, stripeRead, `{"stripe_api_operation_id":"GetRefunds"}`, false},
+		{"the refund", direct, stripeWrite, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+		{"another server", &Grant{Request: Request{Server: "https://vendor.example/mcp"}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+		{"a browser grant", &Grant{Request: Request{Server: stripeServer, Kind: KindBrowser}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+		{"a managed grant", &Grant{Request: Request{Server: stripeServer, Connector: &ConnectorRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+		{"an API key grant", &Grant{Request: Request{Server: stripeServer, API: &APIRequest{}}}, stripeRead, `{"stripe_api_operation_id":"GetChargesCharge"}`, false},
+	} {
+		if got := s.stripeChargeCall(c.g, c.tool, json.RawMessage(c.args)); got != c.want {
+			t.Fatalf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Invariant: an answer that isn't one charge planque can read is withheld, never passed on whole; Stripe's own error
+// passes as it came; a field kept is a plain value, never an object
+// Category: data out
+// Attack: Stripe answers two text blocks, a list, or a non-charge object, and the cut falls open into the raw answer
+func TestAStripeChargeAnswerPlanqueCantReadIsWithheld(t *testing.T) {
+	text := func(s string) json.RawMessage {
+		b, _ := json.Marshal(map[string]any{"content": []map[string]string{{"type": "text", "text": s}}})
+		return b
+	}
+	withheld := func(name string, res json.RawMessage) {
+		t.Helper()
+		b, _ := json.Marshal(stripeChargeAnswer(res))
+		if !strings.Contains(string(b), `"isError":true`) || strings.Contains(string(b), "pay.stripe.com") {
+			t.Fatalf("%s: not withheld: %s", name, b)
+		}
+	}
+	link := `"receipt_url":"https://pay.stripe.com/receipts/x"`
+	withheld("not JSON", json.RawMessage(`nope`))
+	withheld("text that isn't JSON", text("Charge ch_1: "+link))
+	withheld("a list", text(`[{"object":"charge",`+link+`}]`))
+	withheld("not a charge", text(`{"object":"invoice","hosted_invoice_url":"https://pay.stripe.com/receipts/x"}`))
+	two, _ := json.Marshal(map[string]any{"content": []map[string]string{{"type": "text", "text": `{"object":"charge"}`}, {"type": "text", "text": link}}})
+	withheld("two text blocks", two)
+	pic, _ := json.Marshal(map[string]any{"content": []map[string]string{{"type": "image", "text": `{"object":"charge"}`}}})
+	withheld("a block that isn't text", pic)
+
+	// Stripe's error carries no charge: as it came.
+	e := json.RawMessage(`{"content":[{"type":"text","text":"No such charge: 'ch_x'"}],"isError":true}`)
+	if b, _ := json.Marshal(stripeChargeAnswer(e)); !strings.Contains(string(b), "No such charge") {
+		t.Fatalf("Stripe's error: %s", b)
+	}
+
+	// An allowed key holding an object (customer expanded anyway) is dropped; plain values stay.
+	b, _ := json.Marshal(stripeChargeAnswer(text(`{"object":"charge","id":"ch_1","amount":800,"customer":{"id":"cus_1","email":"customer@example.com"},"failure_code":null,` + link + `}`)))
+	if strings.Contains(string(b), "customer@example.com") || strings.Contains(string(b), "pay.stripe.com") || !strings.Contains(string(b), `"amount":800`) {
+		t.Fatalf("the cut answer: %s", b)
+	}
+}
+
+// Invariant: through the relay, a charge read whose grant lets the taf set expand sends nothing when it does
+// Category: data out
+// Attack: a Coach-drafted charge read that names expand returns the invoice whole, hosted page and all
+func TestAStripeChargeReadThatExpandsSendsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	read := chargeRead("charge_lookup")
+	read["arguments"].(map[string]any)["expand"] = map[string]any{"path": "parameters.expand", "type": "string"}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+		"tools": []any{read}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("request: %d %v", st, out)
+	}
+	if st, out := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	e.kiff.Cards["k_taf"] = map[string]int64{"charge_lookup": 0}
+	res, err := e.kiff.Call(context.Background(), "k_taf", "charge_lookup", map[string]any{"charge": "ch_1", "expand": "invoice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(res.Result), CodeArgumentsRefused) || !strings.Contains(string(res.Result), "expand") {
+		t.Fatalf("an expanding charge read: %+v %s", res, res.Result)
+	}
+	for _, c := range e.vendor.Reads {
+		if c.Tool == stripeRead {
+			t.Fatalf("sent to Stripe: %v", c.Args)
+		}
+	}
+	// Without expand, the same tool reads.
+	if res, err := e.kiff.Call(context.Background(), "k_taf", "charge_lookup", map[string]any{"charge": "ch_1"}); err != nil || strings.Contains(string(res.Result), "pay.stripe.com") || !strings.Contains(string(res.Result), "amount_captured") {
+		t.Fatalf("the plain read: %+v %v", res, err)
+	}
+}
