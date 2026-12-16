@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud fd2bc19.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (zoom).
 - **The test shop's cart starts empty, and its total is what was put in.** It keeps nothing between requests, but an empty cart used to show two pens at 2.50 EUR, so a run asked to make it two pens could be met with nothing done, and the total never changed. Now a cart with no quantity says "Your cart is empty.", and one with a quantity lists that many pens at 1.25 EUR each, with their total (1 to 99; anything else is empty).
 - **planque refuses a browser worker it would reach over plain http.** `PLANQUE_BROWSER_URL` must be `https`, with the worker's key pinned (`PLANQUE_BROWSER_PIN`); an `http://` worker stops planque at start with the reason, where before it only logged a warning. The worker has been reached by TLS since 9 Dec, so nothing live changes. The worker deploy (`deploy/browserworker/aws.sh`) always gives planque the https address, and refuses to give it any address while the worker has no TLS key yet.
 - **planque's copy of KIFF's class tables moves to cloud 1691d11.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
