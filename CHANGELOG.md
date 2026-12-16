@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **An API's operations can be read by their ids, with their fields.** `POST /v1/accounts/{tenant}/api/operations` takes `operations`, 1 to 20 operation ids (never with `q`), and answers exactly those, in the order named, each argument with its inner `fields` (an object's, or its items' for an array, three levels deep). A name it doesn't list comes back under `missing`. It's the same read as before, from the vendor's public description, with no key, no call to the vendor's API, no grant and nothing kept, so Coach reads the fields of the operations it pins there (Stripe's `PostRefunds`, say) instead of asking the owner for the vendor's own describing tool.
 - **planque's copy of KIFF's class tables moves to cloud eba62fb.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 11 tools now ask first (box, dropbox).
 - **planque's copy of KIFF's class tables moves to cloud b076f05.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 12 tools now ask first (box).
 - **planque's copy of KIFF's class tables moves to cloud 6f52eb3.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (one-drive).
