@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kiff/planque/internal/trace"
 )
 
 // Client calls KIFF with the caller's own key.
@@ -395,6 +397,10 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "planque")
+	// The request's trace onward, a span of this call's own: ids only.
+	if tp := trace.Header(ctx); tp != "" {
+		req.Header.Set(trace.HeaderName, tp)
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
