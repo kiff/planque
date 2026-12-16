@@ -243,6 +243,9 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 			return
 		}
 	}
+	// A run's kept session ends first: the owner signs in over the
+	// sign-ins it ended with (browser_run.go).
+	s.endRunOf(r.Context(), g)
 	state, from, err := s.openBrowserState(r.Context(), g)
 	if err != nil {
 		s.fail(w, r, err)
