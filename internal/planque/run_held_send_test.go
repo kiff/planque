@@ -21,7 +21,7 @@ import (
 // "unsaid" cases unhanded, as try 6's act was.
 func TestARunsHeldSendOnItsKeptSessionIsHanded(t *testing.T) {
 	for _, c := range []struct {
-		name                         string
+		name                        string
 		holds, setter, warm, unsaid bool
 	}{
 		{"plain", false, false, false, false},
