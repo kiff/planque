@@ -87,7 +87,11 @@ type Browser struct {
 	// never kept; a session that doesn't hold sends fails each, as the
 	// fence does. Arrived are the released requests as the site saw them
 	// ("METHOD origin path body"); Dropped counts the holds failed.
-	Holds          map[string]*HeldRequest
+	Holds map[string]*HeldRequest
+	// HoldUnsaid keeps a held send paused, as Holds does, but answers the
+	// step without its hold's id and digest: a worker whose step answered
+	// before its hold was decided.
+	HoldUnsaid     bool
 	Arrived        []string
 	Dropped        int
 	StartedHolding []bool
@@ -481,7 +485,9 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 		default:
 			s.b.seq++
 			s.hold = &fakeHold{id: fmt.Sprintf("hs_%d", s.b.seq), digest: HeldDigest(req.Method, req.Origin, req.Path, req.Body), req: req, at: s.b.clock()}
-			e.Hold, e.Digest = s.hold.id, s.hold.digest
+			if !s.b.HoldUnsaid {
+				e.Hold, e.Digest = s.hold.id, s.hold.digest
+			}
 		}
 		return browser.Page{}, e
 	}

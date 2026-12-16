@@ -1658,6 +1658,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				state = OpDone
 			}
 			hand := ""
+			if held.Hold == "" && held.Unshown == "" {
+				s.heldFromSession(ctx, g, sess, held)
+			}
 			if held.Hold != "" {
 				// Kept paused: handed to the person, or dropped when it can't be.
 				// No picture of a page whose send is paused: the hand-over's view
