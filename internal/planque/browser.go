@@ -1605,6 +1605,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			}
 			return state, res
 		}
+		stepAt := time.Now()
 		next, err := sess.Do(ctx, st)
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
 			// The hosted page's own check refused the step before anything was
@@ -1658,6 +1659,14 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				state = OpDone
 			}
 			hand := ""
+			if held.Hold == "" && held.Unshown == "" {
+				s.heldFromSession(ctx, g, sess, held, stepAt)
+				if held.Hold == "" {
+					// Neither the answer nor the session named its hold: said,
+					// as every other way a held send isn't handed is.
+					s.log().WarnContext(ctx, "a held send wasn't handed over: the worker named no hold", slog.String("grant", g.ID))
+				}
+			}
 			if held.Hold != "" {
 				// Kept paused: handed to the person, or dropped when it can't be.
 				// No picture of a page whose send is paused: the hand-over's view
