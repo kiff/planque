@@ -181,3 +181,51 @@ func TestAStripeChargeReadThatExpandsSendsNothing(t *testing.T) {
 		t.Fatalf("the plain read: %+v %v", res, err)
 	}
 }
+
+// Invariant: through the relay, a charge read on a grant whose answer doesn't pass the cut (managed, API key,
+// browser) sends nothing and answers tool_not_served
+// Category: data out
+// Attack: KIFF names a managed or browser connection's read Stripe's charge read, and its whole answer, receipt link
+// included, goes back unasked
+func TestAChargeReadWhoseAnswerCantBeCutSendsNothing(t *testing.T) {
+	for name, uncut := range map[string]func(*Grant){
+		"a managed grant":  func(g *Grant) { g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "stripe"} },
+		"an API key grant": func(g *Grant) { g.Request.API = &APIRequest{URL: "https://api.stripe.com"} },
+		"a browser grant":  func(g *Grant) { g.Request.Kind = KindBrowser },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.enrol()
+			st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+				"tools": []any{chargeRead("charge_lookup")}}, nil, "k_setup")
+			if st != 201 {
+				t.Fatalf("request: %d %v", st, out)
+			}
+			if st, out := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 {
+				t.Fatalf("confirm: %d %v", st, out)
+			}
+			ctx := context.Background()
+			g, err := e.s.loadGrant(ctx, tenant, out["id"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			uncut(g)
+			if err := e.s.saveGrant(ctx, g); err != nil {
+				t.Fatal(err)
+			}
+			e.kiff.Cards["k_taf"] = map[string]int64{"charge_lookup": 0}
+			res, err := e.kiff.Call(ctx, "k_taf", "charge_lookup", map[string]any{"charge": "ch_1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(res.Result), CodeToolNotServed) || !strings.Contains(string(res.Result), "direct Stripe connection") {
+				t.Fatalf("the charge read: %+v %s", res, res.Result)
+			}
+			for _, c := range e.vendor.Reads {
+				if c.Tool == stripeRead {
+					t.Fatalf("sent to Stripe: %v", c.Args)
+				}
+			}
+		})
+	}
+}
