@@ -284,8 +284,9 @@ func (s *Shop) handler() http.Handler {
 	})
 	// The shop's terms of sale and legal notice, fixed text, so a purchase's
 	// seller details and withdrawal line are read from the shop's own pages:
-	// a 30-day return window, and a seller that says it's a test shop, with
-	// no company, address or contact. Nothing of the request is echoed.
+	// a 30-day return window, and a seller that says it's a test shop KIFF
+	// runs, not a real seller, with no shop address or customer contact.
+	// Nothing of the request is echoed.
 	mux.HandleFunc("/terms", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Terms of sale - Test Pens", `<h1>Terms of sale</h1>
 <p>Test Pens is a test shop for automated tests. It sells nothing real and takes test cards only.</p>
@@ -294,8 +295,8 @@ func (s *Shop) handler() http.Handler {
 	})
 	mux.HandleFunc("/legal", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Legal notice - Test Pens", `<h1>Legal notice</h1>
-<p>Test Pens is a test shop for automated tests, not a real seller.</p>
-<p>It is run by no company, has no address and no contact, and takes no real orders.</p>`))
+<p>Test Pens is a test shop that KIFF runs for its automated tests. It is not a real seller: it sells nothing real, takes test cards only and takes no real orders.</p>
+<p>It has no shop address or customer contact.</p>`))
 	})
 	mux.HandleFunc("/item/pen", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Blue pen", signed(r)+`<h1>Blue pen</h1><p>1.25 EUR each. In stock.</p>

@@ -11,7 +11,8 @@ import (
 // The deployed shop serves its terms of sale and its legal notice, so the
 // purchase view's seller details and withdrawal line can be drawn from a read
 // of its own pages: a 30-day return window, and a seller that says it is a
-// test shop with no company, address or contact. Both are fixed text: no
+// test shop KIFF runs, not a real seller, with no shop address or customer
+// contact. Both are fixed text: no
 // form, no link out, nothing of the request echoed, under the shop's policy.
 func TestShopHandlerServesItsTermsAndLegalNotice(t *testing.T) {
 	_, h := NewShopHandler()
@@ -19,7 +20,7 @@ func TestShopHandlerServesItsTermsAndLegalNotice(t *testing.T) {
 	defer srv.Close()
 	for path, wants := range map[string][]string{
 		"/terms": {"Terms of sale", "30 days", "test shop"},
-		"/legal": {"Legal notice", "test shop", "no company", "no address"},
+		"/legal": {"Legal notice", "test shop that KIFF runs", "not a real seller", "no shop address or customer contact"},
 	} {
 		res, err := http.Get(srv.URL + path + "?x=<b>echo</b>")
 		if err != nil {
