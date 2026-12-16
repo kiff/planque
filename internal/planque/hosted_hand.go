@@ -48,6 +48,9 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	if s.Browser == nil || !ok {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "this installation's browser can't hold a hand-over", false)
 	}
+	// A run's kept session ends first: the person's view starts from the
+	// sign-ins it ended with (browser_run.go).
+	s.endRunOf(ctx, g)
 	state, from, err := s.openBrowserState(ctx, g)
 	if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
