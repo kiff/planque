@@ -422,6 +422,9 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		if held.Hold != "" {
 			out["hold"], out["digest"] = held.Hold, held.Digest
 		}
+		// Whether the answer names a kept hold: a step that answered a send
+		// the session then kept, unnamed, is what this tells apart.
+		s.log().Info("a step's send was held", slog.String("method", held.Method), slog.String("origin", held.Origin), slog.Bool("kept", held.Hold != ""))
 		if held.Unshown != "" {
 			out["unshown"] = held.Unshown
 		}
