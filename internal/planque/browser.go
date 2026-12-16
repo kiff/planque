@@ -1143,8 +1143,13 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
 	if tool.Tool == productData {
-		// One GET with no cookie and no sign-in (product_plain.go).
+		// One GET with no cookie and no sign-in (product_plain.go). A sign-in
+		// link can still sign that one GET in, and its data be the person's
+		// (an order): its read is the person's then, as on any hosted call.
 		read = readNone
+		if signInLink(a.URL) {
+			read = readPerson
+		}
 		return s.productData(ctx, g, p, a.URL, sites, a.Catalog)
 	}
 	// The rest read with the grant's sign-ins: a hand-over's and a pay's

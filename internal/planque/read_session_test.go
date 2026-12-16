@@ -420,6 +420,29 @@ func TestAHostedReadOfASignInLinkIsThePersons(t *testing.T) {
 	}
 }
 
+// A product's plain GET carries no cookie, but a sign-in link can still sign
+// that one GET in, and its structured data (an order) be the person's: its
+// read is the person's, and a plain product page's stays none. Plant: the
+// product branch's mark set to none whatever the URL.
+func TestAProductReadOfASignInLinkIsThePersons(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product = true
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	token := productPage + "?token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9"
+	e.b.Pages = map[string]browser.Page{
+		productPage: {URL: productPage, Title: "TV", Product: productRead()},
+		token:       {URL: token, Title: "Your order", Product: productRead()},
+	}
+	for _, c := range []struct{ url, want string }{{token, readPerson}, {productPage, readNone}} {
+		if mark, isErr := readMark(e.rawCall(g, productData, map[string]any{"url": c.url})); mark != c.want || isErr {
+			t.Fatalf("%s: %q, want %q", c.url, mark, c.want)
+		}
+	}
+}
+
 // An address that doesn't parse can't be read for a token, so signInLink
 // counts it as a sign-in link (it fails closed). Through browse_open such an
 // address is refused before any page opens, so no session seals with it; this
