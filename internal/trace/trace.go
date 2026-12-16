@@ -5,8 +5,10 @@
 // A request's traceparent header names its parent's trace; one that isn't a
 // well-formed W3C traceparent starts a fresh trace instead, so a caller's text
 // never reaches the log. Every line logged with the request's context carries
-// trace_id (Handler), and each call onward sends a traceparent with a fresh
-// span of its own (Header).
+// trace, and span, this request's own id in the trace (Handler); each call
+// onward sends a traceparent naming the trace and that span as its parent
+// (Header). The fields are the ones every service logs: trace and span, ids
+// only.
 package trace
 
 import (
@@ -21,6 +23,9 @@ import (
 const HeaderName = "traceparent"
 
 type key struct{}
+
+// ids are a request's trace id and its own span id.
+type ids struct{ trace, span string }
 
 // Parent is the trace id a W3C traceparent names, and whether it's well formed:
 // version 2 hex (never ff), trace id 32 lower-case hex not all zeros, parent id
@@ -51,43 +56,50 @@ func New() string {
 	}
 }
 
-// With is ctx carrying the trace id; anything but a trace id is left out.
+// With is ctx carrying the trace id, with a fresh span id for this request;
+// anything but a trace id is left out.
 func With(ctx context.Context, id string) context.Context {
 	if !lowerHex(id, 32) || id == strings.Repeat("0", 32) {
 		return ctx
-	}
-	return context.WithValue(ctx, key{}, id)
-}
-
-// Of is the trace id ctx carries, or "".
-func Of(ctx context.Context) string {
-	id, _ := ctx.Value(key{}).(string)
-	return id
-}
-
-// Header is the traceparent for a call onward: this request's trace, a fresh
-// span id of this call's own, sampled. "" with no trace.
-func Header(ctx context.Context) string {
-	id := Of(ctx)
-	if id == "" {
-		return ""
 	}
 	span := randomHex(8)
 	for span == strings.Repeat("0", 16) {
 		span = randomHex(8)
 	}
-	return "00-" + id + "-" + span + "-01"
+	return context.WithValue(ctx, key{}, ids{trace: id, span: span})
 }
 
-// Handler puts the context's trace_id on every line logged with it.
+// Of is the trace id ctx carries, or "".
+func Of(ctx context.Context) string {
+	v, _ := ctx.Value(key{}).(ids)
+	return v.trace
+}
+
+// Span is this request's own span id, or "".
+func Span(ctx context.Context) string {
+	v, _ := ctx.Value(key{}).(ids)
+	return v.span
+}
+
+// Header is the traceparent for a call onward: this request's trace, with
+// this request's span as the call's parent, sampled. "" with no trace.
+func Header(ctx context.Context) string {
+	v, _ := ctx.Value(key{}).(ids)
+	if v.trace == "" {
+		return ""
+	}
+	return "00-" + v.trace + "-" + v.span + "-01"
+}
+
+// Handler puts the context's trace and span on every line logged with it.
 type Handler struct{ Next slog.Handler }
 
 func (h Handler) Enabled(ctx context.Context, l slog.Level) bool { return h.Next.Enabled(ctx, l) }
 
 func (h Handler) Handle(ctx context.Context, r slog.Record) error {
-	if id := Of(ctx); id != "" {
+	if v, _ := ctx.Value(key{}).(ids); v.trace != "" {
 		r = r.Clone()
-		r.AddAttrs(slog.String("trace_id", id))
+		r.AddAttrs(slog.String("trace", v.trace), slog.String("span", v.span))
 	}
 	return h.Next.Handle(ctx, r)
 }

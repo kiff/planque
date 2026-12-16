@@ -51,16 +51,21 @@ func TestNewIsARandomTraceID(t *testing.T) {
 	}
 }
 
-// The header sent onward names the request's trace and a fresh span of its
-// own, so the next service's lines join this one's; with no trace, none is sent.
+// The header sent onward names the request's trace, with this request's own
+// span as its parent, so the next service's lines join this one's and name
+// where they came from; with no trace, none is sent.
 func TestHeaderCarriesTheTraceOnward(t *testing.T) {
 	ctx := With(context.Background(), "4bf92f3577b34da6a3ce929d0e0e4736")
 	h := Header(ctx)
 	if id, ok := Parent(h); !ok || id != "4bf92f3577b34da6a3ce929d0e0e4736" {
 		t.Fatalf("Header = %q: not this trace", h)
 	}
-	if h == Header(ctx) {
-		t.Fatal("each call onward is its own span")
+	span := Span(ctx)
+	if len(span) != 16 || span == strings.Repeat("0", 16) || h != "00-4bf92f3577b34da6a3ce929d0e0e4736-"+span+"-01" {
+		t.Fatalf("Header = %q: not this request's span %q as the parent", h, span)
+	}
+	if Span(With(context.Background(), "4bf92f3577b34da6a3ce929d0e0e4736")) == span {
+		t.Fatal("each request is its own span")
 	}
 	if Header(context.Background()) != "" {
 		t.Fatal("no trace, no header")
@@ -70,7 +75,7 @@ func TestHeaderCarriesTheTraceOnward(t *testing.T) {
 	}
 }
 
-// Every line logged with the request's context carries its trace_id; a line
+// Every line logged with the request's context carries its trace; a line
 // with no trace carries none.
 func TestHandlerPutsTheTraceOnEveryLine(t *testing.T) {
 	var buf bytes.Buffer
@@ -88,9 +93,9 @@ func TestHandlerPutsTheTraceOnEveryLine(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[i]), &m); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := m["trace_id"].(string)
+		got, _ := m["trace"].(string)
 		if got != want {
-			t.Errorf("line %d trace_id = %q, want %q (%s)", i, got, want, lines[i])
+			t.Errorf("line %d trace = %q, want %q (%s)", i, got, want, lines[i])
 		}
 	}
 }

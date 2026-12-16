@@ -52,9 +52,14 @@ func TestEveryRequestCarriesOneTraceID(t *testing.T) {
 	if got != parent || len(lines) != 2 {
 		t.Fatalf("the handler saw %q; lines %v", got, lines)
 	}
+	// One span for the request, its own: never the caller's.
+	hex16 := regexp.MustCompile(`^[0-9a-f]{16}$`)
 	for _, l := range lines {
-		if l["trace_id"] != parent {
+		if l["trace"] != parent {
 			t.Errorf("%v: not the parent's trace", l)
+		}
+		if span, _ := l["span"].(string); !hex16.MatchString(span) || span == "00f067aa0ba902b7" || span != lines[0]["span"] {
+			t.Errorf("%v: not the request's own span", l)
 		}
 	}
 	if lines[1]["msg"] != "request" || lines[1]["route"] != "GET /v1/accounts/{tenant}/grants/{id}" || lines[1]["grant"] != "g1" {
@@ -69,7 +74,7 @@ func TestEveryRequestCarriesOneTraceID(t *testing.T) {
 			t.Errorf("%q: trace %q", bad, got)
 		}
 		for _, l := range lines {
-			if l["trace_id"] != got {
+			if l["trace"] != got {
 				t.Errorf("%q: line %v not on the request's trace %q", bad, l, got)
 			}
 		}
