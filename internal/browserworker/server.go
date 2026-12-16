@@ -202,7 +202,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/held/drop", s.keyed(s.dropHeld))
 	mux.HandleFunc("POST /sessions/{id}/keep", s.keyed(s.keep))
 	mux.HandleFunc("DELETE /sessions/{id}", s.keyed(s.close))
-	return mux
+	return s.traced(mux)
 }
 
 // keyed checks the shared key before anything is read.
