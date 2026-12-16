@@ -28,10 +28,12 @@ func TestEveryRequestCarriesOneTraceID(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	h := s.accessLog(mux)
+	grant := "grt_AbCd-EfGh_12IjKl"
+	path := "/v1/accounts/t1/grants/" + grant
 	read := func(header string) (string, []map[string]any) {
 		logs.Reset()
 		seen = ""
-		r := httptest.NewRequest("GET", "/v1/accounts/t1/grants/g1", nil)
+		r := httptest.NewRequest("GET", path, nil)
 		if header != "" {
 			r.Header.Set("traceparent", header)
 		}
@@ -62,13 +64,33 @@ func TestEveryRequestCarriesOneTraceID(t *testing.T) {
 			t.Errorf("%v: not the request's own span", l)
 		}
 	}
-	if lines[1]["msg"] != "request" || lines[1]["route"] != "GET /v1/accounts/{tenant}/grants/{id}" || lines[1]["grant"] != "g1" {
+	if lines[1]["msg"] != "request" || lines[1]["route"] != "GET /v1/accounts/{tenant}/grants/{id}" || lines[1]["grant"] != grant {
 		t.Errorf("the access line: %v", lines[1])
 	}
+	// The caller's span is the line's parent; every key is on the closed list
+	// (work design/what-may-be-logged.md §1).
+	allowed := map[string]bool{"time": true, "level": true, "msg": true, "trace": true, "span": true, "parent": true,
+		"method": true, "route": true, "status": true, "ms": true, "grant": true}
+	for _, l := range lines {
+		if l["parent"] != "00f067aa0ba902b7" {
+			t.Errorf("%v: not the caller's span as parent", l)
+		}
+		for k := range l {
+			if !allowed[k] {
+				t.Errorf("%v: %q isn't a field a line may carry", l, k)
+			}
+		}
+	}
+	// A path's id that isn't a grant id's shape is logged as bad, never as written.
+	path = "/v1/accounts/t1/grants/ben@example.com"
+	if _, lines := read(""); lines[len(lines)-1]["grant"] != "bad" || strings.Contains(logs.String(), "ben@example.com") {
+		t.Errorf("a path's own words reached the log: %s", logs.String())
+	}
+	path = "/v1/accounts/t1/grants/" + grant
 
 	// No header, or one that isn't a traceparent: a fresh trace, never the caller's text.
 	hex32 := regexp.MustCompile(`^[0-9a-f]{32}$`)
-	for _, bad := range []string{"", "00-ben@example.com-00f067aa0ba902b7-01", "00-" + parent + "-00f067aa0ba902b7"} {
+	for _, bad := range []string{"", "00-ben@example.com-00f067aa0ba902b7-01", "00-" + parent + "-00f067aa0ba902b7", "01-" + parent + "-00f067aa0ba902b7-01-ben"} {
 		got, lines := read(bad)
 		if !hex32.MatchString(got) || got == parent {
 			t.Errorf("%q: trace %q", bad, got)

@@ -24,11 +24,11 @@ import (
 func (s *Server) accessLog(next *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		id, ok := trace.Parent(r.Header.Get(trace.HeaderName))
+		ctx, ok := trace.WithParent(r.Context(), r.Header.Get(trace.HeaderName))
 		if !ok {
-			id = trace.New()
+			ctx = trace.With(r.Context(), trace.New())
 		}
-		r = r.WithContext(trace.With(r.Context(), id))
+		r = r.WithContext(ctx)
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		// The mux set r.Pattern, and the path values with it, on r itself.
@@ -39,10 +39,28 @@ func (s *Server) accessLog(next *http.ServeMux) http.Handler {
 		attrs := []any{slog.String("method", r.Method), slog.String("route", route), slog.Int("status", sw.code()),
 			slog.Int64("ms", time.Since(start).Milliseconds())}
 		if strings.Contains(route, "/grants/{id}") {
-			attrs = append(attrs, slog.String("grant", r.PathValue("id")))
+			attrs = append(attrs, slog.String("grant", grantField(r.PathValue("id"))))
 		}
 		s.log().InfoContext(r.Context(), "request", attrs...)
 	})
+}
+
+// grantField is a grant id from a path as a log line may carry it: the id
+// when it has a grant id's shape ("grt_" and 16 base64url characters, as
+// newGrant makes it), else "bad". The path is the caller's, so anything else
+// in it, an address or a word, never reaches the log (work
+// design/what-may-be-logged.md §1).
+func grantField(id string) string {
+	rest, ok := strings.CutPrefix(id, "grt_")
+	if !ok || len(rest) != 16 {
+		return "bad"
+	}
+	for _, c := range rest {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return "bad"
+		}
+	}
+	return id
 }
 
 // statusWriter keeps the status a handler wrote; the response itself passes

@@ -19,9 +19,13 @@ func TestParentIsReadOnlyFromAWellFormedTraceparent(t *testing.T) {
 	if id, ok := Parent(good); !ok || id != "4bf92f3577b34da6a3ce929d0e0e4736" {
 		t.Fatalf("Parent(%q) = %q, %v", good, id, ok)
 	}
-	// A later version's header is read by its first four fields, as the spec asks.
-	if id, ok := Parent("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-later"); !ok || id != "4bf92f3577b34da6a3ce929d0e0e4736" {
-		t.Fatalf("a later version: %q, %v", id, ok)
+	// Version 00 only (work design/what-may-be-logged.md §3): a later
+	// version's header starts a fresh trace, whatever its fields.
+	if id, ok := Parent("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-later"); ok {
+		t.Fatalf("a later version was taken: %q", id)
+	}
+	if got := ParentSpan(good); got != "00f067aa0ba902b7" {
+		t.Fatalf("ParentSpan(%q) = %q", good, got)
 	}
 	for _, bad := range []string{
 		"",

@@ -24,26 +24,41 @@ const HeaderName = "traceparent"
 
 type key struct{}
 
-// ids are a request's trace id and its own span id.
-type ids struct{ trace, span string }
+// ids are a request's trace id, its own span id, and its caller's span id
+// when the caller sent one.
+type ids struct{ trace, span, parent string }
 
-// Parent is the trace id a W3C traceparent names, and whether it's well formed:
-// version 2 hex (never ff), trace id 32 lower-case hex not all zeros, parent id
-// 16 lower-case hex not all zeros, flags 2 hex. Version 00 has exactly these
-// four fields; a later version may add more after them.
+// Parent is the trace id a W3C traceparent names, and whether it's taken:
+// version 00 only, with exactly its four fields, trace id 32 lower-case hex
+// not all zeros, parent id 16 lower-case hex not all zeros, flags 2 hex.
+// Anything else starts a fresh trace (work design/what-may-be-logged.md §3).
 func Parent(h string) (string, bool) {
+	id, _, ok := parse(h)
+	return id, ok
+}
+
+// ParentSpan is the caller's span a traceparent Parent takes names, or "".
+func ParentSpan(h string) string {
+	_, span, ok := parse(h)
+	if !ok {
+		return ""
+	}
+	return span
+}
+
+func parse(h string) (string, string, bool) {
 	parts := strings.Split(h, "-")
-	if len(parts) < 4 {
-		return "", false
+	if len(parts) != 4 {
+		return "", "", false
 	}
 	ver, id, parent, flags := parts[0], parts[1], parts[2], parts[3]
-	if !lowerHex(ver, 2) || ver == "ff" || (ver == "00" && len(parts) != 4) {
-		return "", false
+	if ver != "00" {
+		return "", "", false
 	}
 	if !lowerHex(id, 32) || id == strings.Repeat("0", 32) || !lowerHex(parent, 16) || parent == strings.Repeat("0", 16) || !lowerHex(flags, 2) {
-		return "", false
+		return "", "", false
 	}
-	return id, true
+	return id, parent, true
 }
 
 // New is a fresh random trace id.
@@ -69,6 +84,19 @@ func With(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, key{}, ids{trace: id, span: span})
 }
 
+// WithParent is With for a request whose traceparent was taken (Parent):
+// its trace, a fresh span of its own, and the caller's span as its parent.
+func WithParent(ctx context.Context, h string) (context.Context, bool) {
+	id, parent, ok := parse(h)
+	if !ok {
+		return ctx, false
+	}
+	ctx = With(ctx, id)
+	v := ctx.Value(key{}).(ids)
+	v.parent = parent
+	return context.WithValue(ctx, key{}, v), true
+}
+
 // Of is the trace id ctx carries, or "".
 func Of(ctx context.Context) string {
 	v, _ := ctx.Value(key{}).(ids)
@@ -91,7 +119,8 @@ func Header(ctx context.Context) string {
 	return "00-" + v.trace + "-" + v.span + "-01"
 }
 
-// Handler puts the context's trace and span on every line logged with it.
+// Handler puts the context's trace and span, and the caller's span as parent
+// when there was one, on every line logged with it.
 type Handler struct{ Next slog.Handler }
 
 func (h Handler) Enabled(ctx context.Context, l slog.Level) bool { return h.Next.Enabled(ctx, l) }
@@ -100,6 +129,9 @@ func (h Handler) Handle(ctx context.Context, r slog.Record) error {
 	if v, _ := ctx.Value(key{}).(ids); v.trace != "" {
 		r = r.Clone()
 		r.AddAttrs(slog.String("trace", v.trace), slog.String("span", v.span))
+		if v.parent != "" {
+			r.AddAttrs(slog.String("parent", v.parent))
+		}
 	}
 	return h.Next.Handle(ctx, r)
 }
