@@ -42,9 +42,11 @@ func (e *browserEnv) sessionOpen(id string) bool {
 // later, then the act: both on one session, the one the open started,
 // kept at the worker past the wait. The act never meets a fresh worker.
 // Plant: endSession at every call's end, as before (keepRun never called),
-// starts a second session for the act.
+// starts a second session for the act; poolKeep out of keepRun lets the
+// pool record lapse with the call's lease.
 func TestARunsCallsShareOneBrowserSession(t *testing.T) {
 	e, g := newHandEnv(t)
+	e.s.BrowserSetter = &fakeSetter{}
 	opened := time.Now()
 	if out, sc := e.callAt(g, "run_a", opened, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
 		t.Fatalf("the open: %s", out)
@@ -55,6 +57,11 @@ func TestARunsCallsShareOneBrowserSession(t *testing.T) {
 	}
 	if kept := e.b.Kept[first]; kept.Before(opened.Add(browserRunKeep)) {
 		t.Fatalf("the worker was asked to keep the session until %v, want %v", kept, opened.Add(browserRunKeep))
+	}
+	// Its pool record outlives the call's own lease (5 minutes with no
+	// deadline): the count can't fall under the session while it waits.
+	if n, _ := browserpool.Running(context.Background(), e.s.KV, opened.Add(5*time.Minute+30*time.Second)); n != 1 {
+		t.Fatalf("the run's pool record during the wait: %d running", n)
 	}
 	out, sc := e.callAt(g, "run_a", opened.Add(4*time.Minute), browseAct, e.addToCart())
 	if code(sc) != "" {
@@ -146,34 +153,53 @@ func TestARunsLostSessionStartsAfresh(t *testing.T) {
 	}
 }
 
-// With credits held, a kept run pays for its keep as a hand-over does: a
-// second hold for the window past the call's, and every hold settled once,
-// at the seconds the session ran, when the run's session ends.
-// Plant: holdBrowserLease left out of keepRun keeps the session past what
-// KIFF held.
-func TestAKeptRunHoldsItsWindowAndSettlesOnce(t *testing.T) {
+// A kept session's idle time is never charged: each call's seconds settle at
+// its end, from its lease, and the run's next call holds its own. The
+// person's 5-minute approval wait between two calls, and the keep after the
+// last one, settle at nothing, and no hold is open while the session waits.
+// The calls here take no time on the test's clock, so every second charged
+// would be idle time.
+// Plant: the call's hold left open over the keep (settleHolds out of keepRun,
+// the window held as a hand-over's) charges the wait.
+func TestAKeptRunsWaitIsNeverCharged(t *testing.T) {
 	e := holdsEnv(t, 100)
 	e.s.HostedHand = true
 	g := e.connect()
 	at := time.Now()
+	open := func() []fakes.BrowserHold {
+		var o []fakes.BrowserHold
+		for _, h := range e.kiff.BrowserHoldsMade() {
+			if !h.Settled {
+				o = append(o, h)
+			}
+		}
+		return o
+	}
 	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
 		t.Fatalf("the open: %s", out)
 	}
-	holds := e.kiff.BrowserHoldsMade()
-	if len(holds) < 2 {
-		t.Fatalf("the keep took no hold of its own: %+v", holds)
+	if o := open(); len(o) != 0 {
+		t.Fatalf("holds open over the wait: %+v", o)
 	}
-	for _, h := range holds {
-		if h.Settled {
-			t.Fatalf("a kept run's hold settled while it's kept: %+v", h)
-		}
+	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Minute), browseAct, e.addToCart()); code(sc) != "" {
+		t.Fatalf("the act after the wait: %s", out)
 	}
-	if out, sc := e.callAt(g, "run_b", at.Add(time.Minute), browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
+	if e.b.Sessions != 1 {
+		t.Fatalf("the act started its own session: %d", e.b.Sessions)
+	}
+	if n := len(e.kiff.BrowserHoldsMade()); n != 2 {
+		t.Fatalf("holds made for two calls: %d", n)
+	}
+	if o := open(); len(o) != 0 {
+		t.Fatalf("holds open over the keep after the last call: %+v", o)
+	}
+	// Another run ends run a's session past its whole keep.
+	if out, sc := e.callAt(g, "run_b", at.Add(5*time.Minute+browserRunKeep), browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
 		t.Fatalf("run b's open: %s", out)
 	}
-	for _, h := range e.kiff.BrowserHoldsMade()[:len(holds)] {
-		if !h.Settled || h.Settles != 1 || h.Asked > h.Bound {
-			t.Fatalf("run a's hold after its end: %+v", h)
+	for _, h := range e.kiff.BrowserHoldsMade()[:2] {
+		if !h.Settled || h.Settles != 1 || h.Seconds != 0 || h.Asked != 0 {
+			t.Fatalf("run a was charged for waiting: %+v", h)
 		}
 	}
 }

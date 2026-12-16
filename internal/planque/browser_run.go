@@ -28,27 +28,31 @@ import (
 //
 //   - the worker is asked to keep the session that long however idle
 //     (browser.Keeper), which also says it's still there;
-//   - the account's lease, its sites' leases and its credits at KIFF are
-//     held for that window, as a hand-over's are (holdBrowserLease): a
-//     session kept longer than KIFF held is never kept;
+//   - the account's lease and its sites' leases are held for that window
+//     (holdBrowserLease). Its credits aren't: the call's own hold settles at
+//     the call's end, at the seconds from its lease to then, and the run's
+//     next call holds its own. The person's wait between calls, and the keep
+//     after the last one, are never charged (the owner's browser-minute rate:
+//     the browser's own use, from each call's lease to its end, rounded once
+//     per run);
 //   - its pool record stays live for the window and its task is protected
 //     for it, so the count can't fall under it (poolKeep);
 //   - the grant's record names the run, the session, the lease, the
 //     sign-in version it started from and the hosts it was sent to.
 //
 // The run's next call takes that record and resumes the session at the task
-// that holds it: no new start, no new lease, no new hold. It keeps it again
-// at its end. Any other call of the grant (another run, a call in no run, a
+// that holds it: no new start and no new lease, only its own seconds' hold.
+// It keeps it again at its end. Any other call of the grant (another run, a call in no run, a
 // pay, a hand-over, the owner's sign-in view) ends the kept session first:
 // closed, its sign-ins sealed over the version it started from, its pace
-// handed on, its lease freed and its holds settled at the seconds it ran.
+// handed on and its lease freed; it holds no credits by then.
 // A session the worker no longer has is let go the same way, without a
 // close, and the call starts afresh, as every call did before.
 //
 // A run that makes no call for browserRunKeep lets its session go by
-// itself: the worker ends it once the keep is past and it's idle, the
-// leases and the pool record lapse, and KIFF's sweep settles the window's
-// hold at its bound (browser_holds.go). Its sign-ins aren't sealed then, so
+// itself: the worker ends it once the keep is past and it's idle, and the
+// leases and the pool record lapse. Nothing is charged for it: no hold was
+// open. Its sign-ins aren't sealed then, so
 // a site's refreshed session cookie from that run is lost: the grant's next
 // session starts from the version before it, as after a lost close.
 //
@@ -139,6 +143,15 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit) *runS
 		s.dropBrowserLease(context.WithoutCancel(ctx), k.Lease)
 		return nil
 	}
+	// The call's own seconds are held, as a fresh call's are: the kept
+	// session held none while it waited. KIFF refusing them ends the run's
+	// session, and the call's own lease is refused for credits, as any is.
+	if s.BrowserHolds {
+		if err := s.holdCredits(ctx, k.Lease, g.Tenant, s.now(), s.callLeaseUntil(ctx), ""); err != nil {
+			s.endRun(ctx, g, k)
+			return nil
+		}
+	}
 	return &runSession{sess: sess, keep: k}
 }
 
@@ -196,6 +209,9 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 	if err := kp.Keep(ctx, until); err != nil {
 		return false
 	}
+	// The call's seconds settle at its end: the wait that follows is never
+	// charged, so no hold stays open over it (see above).
+	s.settleHolds(ctx, lease)
 	if err := s.holdBrowserLease(ctx, lease, until); err != nil {
 		s.log().InfoContext(ctx, "a run's browser session wasn't kept: its window couldn't be held", slog.String("grant", g.ID), logerr.Err(err))
 		return false
