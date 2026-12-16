@@ -330,33 +330,42 @@ func TestSignInsSealedBeforeTheMarkReadAsThePersons(t *testing.T) {
 }
 
 // An open of what may be a sign-in link from the person's mail signs the
-// session in as they are: a query value shaped like a token (20 or more
-// letters, digits, "-" and "_", decoded), or an open the owner let through
-// when KIFF held it. That open, the reads after it and its seal are
-// "person"; a search's words, a shorter value, or one with any other
-// character stay "none". Plants: the token's floor at 21 characters; the
-// open's mark not carried to its seal.
+// session in as they are: a value in its query, its fragment or a path
+// segment of 20 or more characters with no whitespace once decoded (a plain
+// token, a JWT, base64), or an open the owner let through when KIFF held it.
+// That open, the reads after it and its seal are "person"; a search's words,
+// a shorter value or a short path stay "none". A 20-character value with a
+// "." or a "%" read "none" while only letters, digits, "-" and "_" counted:
+// it reads "person" now. Plants: the floor at 21 characters; the fragment
+// not read; path segments not read; the open's mark not carried to its seal.
 func TestAnOpenOfASignInLinkIsThePersons(t *testing.T) {
-	const link = "https://shop.example/account/login"
+	const login = "/account/login"
 	for _, c := range []struct {
-		name, query string
-		approved    bool
-		want        string
+		name, at string
+		approved bool
+		want     string
 	}{
-		{"a 24-character token", "?token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", false, readPerson},
-		{"a 20-character token among other parameters", "?lang=fr&code=Ab3_x-Z9Ab3_x-Z9Ab3_", false, readPerson},
-		{"a token escaped in the query", "?t=Ab3%5Fx-Z9Ab3%5Fx-Z9Ab3_", false, readPerson},
-		{"an open the owner let through", "", true, readPerson},
-		{"a search", "?q=hp+305xl", false, readNone},
-		{"a 19-character value", "?token=Ab3_x-Z9Ab3_x-Z9Ab3", false, readNone},
-		{"a 20-character value with a dot", "?token=Ab3_x-Z9Ab._x-Z9Ab3_", false, readNone},
-		{"a 20-character value with a percent sign once decoded", "?token=Ab3_x-Z9Ab%25_x-Z9Ab3_", false, readNone},
-		{"a 20-character value with a space once decoded", "?q=Ab3_x-Z9Ab+_x-Z9Ab3_", false, readNone},
+		{"a 24-character token", login + "?token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", false, readPerson},
+		{"a 20-character token among other parameters", login + "?lang=fr&code=Ab3_x-Z9Ab3_x-Z9Ab3_", false, readPerson},
+		{"a token escaped in the query", login + "?t=Ab3%5Fx-Z9Ab3%5Fx-Z9Ab3_", false, readPerson},
+		{"a JWT", login + "?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcDEF123xyz", false, readPerson},
+		{"a token in the path", "/magic/Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9Ab3", false, readPerson},
+		{"a token in the fragment", login + "#token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", false, readPerson},
+		{"an access token in the fragment", login + "#access_token=Ab3_x-Z9Ab3_x-Z9Ab3_x-Z9", false, readPerson},
+		{"base64 with its padding", login + "?code=QUJDREVGR0hJSktMTU5PUFFSU1RVVg%3D%3D", false, readPerson},
+		{"base64 with + and /", login + "?t=AbC%2BdeF%2FghIjKlMnOpQrStUv", false, readPerson},
+		{"a 20-character value with a dot", login + "?token=Ab3_x-Z9Ab._x-Z9Ab3_", false, readPerson},
+		{"a 20-character value with a percent sign once decoded", login + "?token=Ab3_x-Z9Ab%25_x-Z9Ab3_", false, readPerson},
+		{"an open the owner let through", login, true, readPerson},
+		{"a search", login + "?q=hp+305xl", false, readNone},
+		{"a 19-character value", login + "?token=Ab3_x-Z9Ab3_x-Z9Ab3", false, readNone},
+		{"a 20-character value with a space once decoded", login + "?q=Ab3_x-Z9Ab+_x-Z9Ab3_", false, readNone},
+		{"a short path", "/recherche/hp-305xl/", false, readNone},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newBrowserEnv(t)
 			g := e.connect()
-			u := link + c.query
+			u := "https://shop.example" + c.at
 			e.b.Pages = map[string]browser.Page{u: {URL: fakes.ShopItem, Title: "Your account", Text: "Signed in as Ana."}}
 			var res any
 			if c.approved {
@@ -377,5 +386,33 @@ func TestAnOpenOfASignInLinkIsThePersons(t *testing.T) {
 				t.Fatalf("the read after it: %q, want %q", mark, c.want)
 			}
 		})
+	}
+}
+
+// Sign-ins that are the person's stay theirs when a session that read with
+// none seals over them (keepSessionState): the seal takes the mark of the
+// record it replaces. A call's session can't do it by itself, since it seals
+// only over the version it started from, whose mark it read with; a sign-in
+// check's reseal does (TestASignInChecksResealStaysThePersons). Plant: the
+// carry dropped (only the sealing session's own mark kept).
+func TestThePersonsSignInsStayTheirsUnderASealThatReadNone(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.ownerSignsIn(g)
+	if got := e.sealedMark(g); got != readPerson {
+		t.Fatalf("the view's seal: %q", got)
+	}
+	ctx := context.Background()
+	from, _ := e.s.browserStateVersion(ctx, g)
+	// A session that read with none ends, sealing over the version it read.
+	e.s.keepSessionState(ctx, g, []byte(`{"cookies":[{"name":"session","value":"signed-in"},{"name":"consent","value":"yes"}]}`), &from, false)
+	if now, _ := e.s.browserStateVersion(ctx, g); now == from {
+		t.Fatal("nothing was sealed: the test proves nothing about a seal")
+	}
+	if got := e.sealedMark(g); got != readPerson {
+		t.Fatalf("the seal over the person's sign-ins: %q", got)
+	}
+	if mark, _ := readMark(e.rawCall(g, browseOpen, map[string]any{"url": fakes.ShopItem})); mark != readPerson {
+		t.Fatalf("the read after it: %q", mark)
 	}
 }

@@ -414,8 +414,11 @@ handed to them) or that a taf's act or pay may have signed in. A hosted
 session in which an open may have followed a sign-in link from the person's
 mail is the person's from that open on, the open's own result and its seal
 included: an open the owner let through when KIFF held it (its permit names
-their approval), or one whose query carries a value shaped like a token (20
-or more letters, digits, `-` and `_`, once decoded, under any parameter).
+their approval), or one that may carry a token: a value in its query, its
+fragment (read as a query, and whole) or any path segment of 20 or more
+characters with no whitespace once decoded, whatever its other characters
+(a JWT, base64). It leans wide: a long product slug reads as one too, which
+only costs an ask, while a search's words never do.
 `none` is a hosted session with none of those, and `browse_product_data`,
 which sends no cookie. It's per connection, not per site, and sign-ins sealed before
 the mark read `person`. It comes from the driver and the sign-ins planque

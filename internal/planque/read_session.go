@@ -3,6 +3,8 @@ package planque
 import (
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Which session a browser page was read with. The agents runtime marks each
@@ -20,28 +22,53 @@ import (
 // started from sign-ins the person put there or one a taf's act or pay may
 // have, or in which a call may have signed in: an act, or an open of what
 // may be a sign-in link (one the owner let through, or with a token in its
-// query); "none" for a hosted session with none of those, and for
+// query, fragment or path); "none" for a hosted session with none of those, and for
 // browse_product_data, which sends no cookie. It's per connection,
 // not per site: a connection whose sign-ins the person kept on one of its
 // sites reads all of them as "person", the careful side. What planque can't
 // tell (a record sealed before the mark was kept) reads as "person" too.
 
-// tokenMin is the fewest characters a query value has to read as a token.
+// tokenMin is the fewest characters a value has to read as a token.
 const tokenMin = 20
 
-// signInLink says raw's query carries a value shaped like a sign-in token:
-// after decoding, tokenMin or more characters, each a letter, a digit, "-"
-// or "_", under any parameter. A search's words ("hp 305xl"), or a value
-// with any other character, isn't one.
+// signInLink says raw may be a sign-in link: a token in its query, its
+// fragment (read as a query, and whole) or any path segment, which is any of
+// those values of tokenMin or more characters with no whitespace once
+// decoded, whatever its other characters (a JWT's dots, base64's "+", "/"
+// and "="). It leans wide: a long product slug reads as one too, which only
+// costs an ask, while a token missed would leave a signed-in session's pages
+// read as a site's public words. A search's words ("hp 305xl") aren't one,
+// and an address that doesn't parse is.
 func signInLink(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return false
+		return true
 	}
-	q, _ := url.ParseQuery(u.RawQuery)
-	for _, vs := range q {
-		for _, v := range vs {
-			if len(v) >= tokenMin && strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == "" {
+	token := func(v string, unescape func(string) (string, error)) bool {
+		// A value that doesn't decode is read as it's written.
+		if d, err := unescape(v); err == nil {
+			v = d
+		}
+		return utf8.RuneCountInString(v) >= tokenMin && strings.IndexFunc(v, unicode.IsSpace) < 0
+	}
+	// The path's segments and the whole fragment, as a path decodes them
+	// ("+" stays itself).
+	frag := u.EscapedFragment()
+	for _, v := range append(strings.Split(u.EscapedPath(), "/"), frag) {
+		if token(v, url.PathUnescape) {
+			return true
+		}
+	}
+	// The query's values and the fragment's read as a query, as a query
+	// decodes them ("+" a space).
+	for _, part := range []string{u.RawQuery, frag} {
+		for _, pair := range strings.FieldsFunc(part, func(r rune) bool { return r == '&' || r == ';' }) {
+			// A part with no "=" is read whole.
+			k, v, ok := strings.Cut(pair, "=")
+			if !ok {
+				v = k
+			}
+			if token(v, url.QueryUnescape) {
 				return true
 			}
 		}
