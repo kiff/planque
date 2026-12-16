@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The test shop's cart starts empty, and its total is what was put in.** It keeps nothing between requests, but an empty cart used to show two pens at 2.50 EUR, so a run asked to make it two pens could be met with nothing done, and the total never changed. Now a cart with no quantity says "Your cart is empty.", and one with a quantity lists that many pens at 1.25 EUR each, with their total (1 to 99; anything else is empty).
 - **planque's copy of KIFF's class tables moves to cloud 1691d11.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **planque's copy of KIFF's class tables moves to cloud 5dd993c.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 1 tool now asks first (github).
 - **The deployed test shop serves the pen's page and the cart, and its home page links to the pen.** `/item/pen` (one pen at a time, into the cart) and `/cart` were the tests' shop's only, so a live run could never reach the cart, and its cart log (planque#862) never wrote a line. The home page keeps "Buy two blue pens" (to the pay checkout) and adds "Blue pen, one at a time". The cart now writes the quantity as text, never as markup. The plain checkout and its order stay off the deployed shop, so no order is placed there.
