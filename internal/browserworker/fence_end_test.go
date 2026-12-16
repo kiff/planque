@@ -54,3 +54,28 @@ func TestAStepNeverAnswersASendItKeepsUnnamed(t *testing.T) {
 		}
 	}
 }
+
+// The interleaving the lock order closes, forced: a holdable send's note
+// starts while the step is still acting, the step's end takes the fence's
+// lock and stores that the step is over, and only then does the note get
+// the lock. The note must see the step over and judge nothing for a hold.
+// Plant: note reading acting before it takes the lock (the old order)
+// takes the send for a hold after the step already answered.
+func TestASendNotedAsTheStepEndsIsNeverTakenForAHold(t *testing.T) {
+	var f sendFence
+	f.init(nil, []string{"shop.example"}, nil, true)
+	_ = f.step(func() {})
+	f.mu.Lock()
+	got := make(chan bool, 1)
+	go func() {
+		_, h := f.check("POST", "https://shop.example/cart", true, nil, true)
+		got <- h != nil
+	}()
+	// The note is under way and waits for the lock the step's end holds.
+	time.Sleep(50 * time.Millisecond)
+	f.acting.Store(false)
+	f.mu.Unlock()
+	if <-got {
+		t.Fatal("a send noted as the step ended was taken for a hold the step's answer can't name")
+	}
+}
