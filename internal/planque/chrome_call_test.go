@@ -2,9 +2,11 @@ package planque
 
 import (
 	"context"
+
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kiff/planque/internal/store"
 	"maps"
 	"regexp"
 	"slices"
@@ -49,6 +51,9 @@ func newChromeRig(t *testing.T) *chromeRig {
 	be.s.ChromeBuilds = map[string]ChromeBuild{releasedManifest: {ManifestSHA256: releasedManifest, Version: "1.0.0", Screenshots: true}}
 	be.s.ChromeOffer = ChromeOffer{All: true}
 	r := newRelayRigOn(t, be.env)
+	// Its pairer keeps pictures in it (chrome_pictures.go), as the account's
+	// picture yes did before the choice was per Chrome: a test turns it off.
+	keepRigPictures(t, be.env, r.chrome, true)
 	c := &chromeRig{browserEnv: be, r: r, stop: make(chan struct{})}
 	c.chromeVersion(t, rigChromeVersion)
 	old := chromeWaitFor
@@ -184,7 +189,15 @@ func (c *chromeRig) grantWith(t *testing.T, agent string, sites []string, more m
 	}
 	hash, _ := profile.Digest(g.Request.Profile)
 	approved := ProfileDigests{ProfileSHA256: hash, WordsSHA256: strings.Repeat("a", 64)}
-	st, out = c.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": approved, "chrome_sites_sig": testSitesSig}, c.phone, "")
+	// With DigestV2 on, the phone signs the words it showed (English here), as a v2 approval does: the receipt then
+	// carries them, which the kept pictures need (signedKept). Off, a v1 signature over the request alone.
+	sum := g.Digest
+	if c.s.DigestV2 {
+		if sum, err = g.digestIn("en"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, out = c.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": sum, "kiff_profile": approved, "chrome_sites_sig": testSitesSig}, c.phone, "")
 	if st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("approve: %d %v", st, out)
 	}
@@ -1471,5 +1484,26 @@ func TestAFormThePageWontTakeIsToldInPlanquesWords(t *testing.T) {
 	out, _ := textOf(res)
 	if !strings.Contains(out, chromeWhy["form_invalid"]) || strings.Contains(out, "refused the step") || strings.Contains(out, "own detail") {
 		t.Fatalf("form_invalid: %s", out)
+	}
+}
+
+// keepRigPictures sets a paired Chrome's pairer and their kept-pictures choice
+// in the store, as a pairing and its PUT …/pictures would.
+func keepRigPictures(t *testing.T, e *env, chrome string, keep bool) {
+	t.Helper()
+	ctx := context.Background()
+	var c Chrome
+	it, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skChrome(chrome), &c)
+	if err != nil {
+		t.Fatalf("the rig's Chrome %s: %v", chrome, err)
+	}
+	// The rig writes its Chrome straight to the store: its pairer is the
+	// rig's phone, as a confirm by that phone would have kept.
+	if c.PairedBy == "" {
+		c.PairedBy = "owner"
+	}
+	c.KeepPictures = keep
+	if err := putDoc(ctx, e.s.KV, it, c, store.Cond{}); err != nil {
+		t.Fatal(err)
 	}
 }

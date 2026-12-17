@@ -41,3 +41,37 @@ func TestEveryLanguageSaysTheHostedBrowserKeepsPictures(t *testing.T) {
 		}
 	}
 }
+
+// The kept record and the look are two sentences in every language
+// (the owner's split, 14 Dec): the kept one names 30 days, KIFF and whose
+// choice it is on top of ChromeShots' kept sentences, and the look one is
+// ChromeShots' own last sentence, so the look's words don't change.
+func TestEveryLanguageSplitsTheKeptPicturesFromTheLook(t *testing.T) {
+	for lang, a := range approvals {
+		if a.ChromeKept == "" || a.ChromeLook == "" {
+			t.Errorf("%s: no kept or no look sentence", lang)
+			continue
+		}
+		if !strings.HasSuffix(a.ChromeShots, a.ChromeLook) {
+			t.Errorf("%s: the look sentence isn't ChromeShots' own: %q", lang, a.ChromeLook)
+			continue
+		}
+		kept := strings.TrimSpace(strings.TrimSuffix(a.ChromeShots, a.ChromeLook))
+		if !strings.HasPrefix(a.ChromeKept, kept) || len(a.ChromeKept) <= len(kept)+20 {
+			t.Errorf("%s: the kept sentence isn't ChromeShots' kept sentences and whose choice it is: %q", lang, a.ChromeKept)
+		}
+		if !strings.Contains(a.ChromeKept, "30") || !strings.Contains(a.ChromeKept, "KIFF") || !strings.Contains(a.ChromeKept, "Chrome") {
+			t.Errorf("%s: the kept sentence names no 30 days, KIFF or that Chrome: %q", lang, a.ChromeKept)
+		}
+		if strings.Contains(a.ChromeLook, "30") || strings.Contains(a.ChromeKept, a.ChromeShots) {
+			t.Errorf("%s: the look holds the kept record, or the kept sentence still holds the old words whole", lang)
+		}
+		if out := fmt.Sprintf(a.ChromeTailF, a.ChromeKept+" "+a.ChromeLook); strings.Contains(out, "%!") {
+			t.Errorf("%s: %q", lang, out)
+		}
+	}
+	en := approvals["en"]
+	if en.ChromeKept != "For each step that acts, it takes one screenshot of the page just before, with password, card and code fields hidden, and none on a bank, payment or other sensitive site. KIFF keeps it for 30 days under that step in the taf's Activity. These screenshots are taken and kept only while the person who paired that Chrome chooses to keep them and no admin has turned them off. Turning them off deletes the ones kept." {
+		t.Errorf("the English kept sentence changed: %q", en.ChromeKept)
+	}
+}

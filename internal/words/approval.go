@@ -99,6 +99,16 @@ type Approval struct {
 	// The pictures sentence: none, or one per step that acts (chrome_screenshot.go).
 	ChromeNoShots string
 	ChromeShots   string
+	// The same sentence split, as the owner's split of 14 Dec needs: the
+	// kept record, a choice of the person who paired that Chrome that any
+	// admin can turn off, apart from the look the AI may have. ChromeKept is
+	// ChromeShots' kept sentences and the sentence that says whose choice it
+	// is; ChromeLook is ChromeShots' look sentence, word for word, and comes
+	// after ChromeKept, whose fields and sites it names as "the same". An
+	// approval under ChromeShots holds neither ChromeKept nor this pairing, so
+	// a grant approved with it is asked again before a picture is kept.
+	ChromeKept string
+	ChromeLook string
 	// HostedShots is the hosted browser's pictures sentence, after
 	// BrowserTail, only on a grant worded with pictures (hosted_shots.go).
 	HostedShots string

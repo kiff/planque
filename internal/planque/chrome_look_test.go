@@ -472,7 +472,7 @@ func TestALookInTheOwnersChromeGoesOnlyWithThePicturesSentence(t *testing.T) {
 	b.Screenshots, b.Look = true, true
 	c.s.ChromeBuilds[releasedManifest] = b
 	g = c.grantWith(t, "agt_taf", []string{"shop3.example"}, map[string]any{"look": true}, browseOpen, browseLook)
-	if !hasTool(g, browseLook) || !g.Request.Browser.Look || !strings.Contains(g.Text, en.ChromeShots) {
+	if !hasTool(g, browseLook) || !g.Request.Browser.Look || !strings.Contains(g.Text, chromeShotsWords(en)) {
 		t.Fatalf("with pictures: tools %v look %v text %q", toolsOf(g), g.Request.Browser.Look, g.Text)
 	}
 }
