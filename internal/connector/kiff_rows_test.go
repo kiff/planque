@@ -18,9 +18,29 @@ import (
 // TestKIFFRowsAboveReadOnAGuideReadAreNamed until someone reads the vendor's
 // reference and either names it here or gives it hands_out.
 var kiffRuleMirrors = map[string]string{
-	"GOOGLESHEETS_BATCH_GET":    "write: KIFF's name rule finds no read verb in it",
-	"GOOGLESHEETS_VALUES_GET":   "write: KIFF's name rule finds no read verb in it",
 	"QUICKBOOKS_QUERY_PAYMENTS": "money: KIFF's name rule finds a money word in it",
+}
+
+// kiffHeldReads are KIFF's reviewed held rows (does: held, no hands_out) that
+// sit on a planque guide's read. Each name has no verb KIFF's rules know, so
+// KIFF would hold it as unknown and ask every call; a review read the vendor's
+// reference, found it hands out nothing, and held it so a Card's count answers
+// it. Nothing to hold here, so planque keeps the guide's read for them too.
+var kiffHeldReads = map[string]string{
+	"DYNAMICS365_WHO_AM_I":                   "held: the signed-in account's own identity, no token or file (cloud#755)",
+	"GOOGLECALENDAR_FREE_BUSY_QUERY":         "held: busy intervals, no event titles, no URL field (cloud#756)",
+	"GOOGLESHEETS_BATCH_GET":                 "held: cells only, by Sheets' values.batchGet (cloud#757)",
+	"GOOGLESHEETS_VALUES_GET":                "held: cells only, by Sheets' values.get (cloud#757)",
+	"GOOGLESUPER_VALUES_GET":                 "held: cells only, by Sheets' values.get (cloud#757)",
+	"GOOGLE_MAPS_AUTOCOMPLETE":               "held: public place data, no key or link (cloud#757)",
+	"GOOGLE_MAPS_COMPUTE_ROUTE_MATRIX":       "held: public route data, no key or link (cloud#757)",
+	"GOOGLE_MAPS_GEOCODE_ADDRESS_WITH_QUERY": "held: public place data, no key or link (cloud#757)",
+	"GOOGLE_MAPS_GEOCODE_LOCATION":           "held: public place data, no key or link (cloud#757)",
+	"GOOGLE_MAPS_NEARBY_SEARCH":              "held: public place data, no key or link (cloud#757)",
+	"GOOGLE_MAPS_TEXT_SEARCH":                "held: public place data, no key or link (cloud#757)",
+	"MONDAY_BOARDS":                          "held: boards' name, state, kind, owners and workspace, no link (cloud#756)",
+	"MONDAY_COLUMNS":                         "held: boards' column metadata, no link (cloud#756)",
+	"MONDAY_ITEMS_PAGE":                      "held: items' column values, file columns behind the account's sign-in (cloud#756)",
 }
 
 func kiffAboveRead(class string) bool { return class != "" && class != "read" }
@@ -68,13 +88,15 @@ func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
 		}
 	}
 	slices.Sort(found)
-	named := slices.Sorted(maps.Keys(kiffRuleMirrors))
+	named := slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(kiffRuleMirrors)), slices.Collect(maps.Keys(kiffHeldReads))...)))
 	if !slices.Equal(found, named) {
 		t.Errorf("KIFF rows above read on a guide read, without hands_out:\n got   %v\n named %v", found, named)
 	}
-	for name, why := range kiffRuleMirrors {
-		if why == "" {
-			t.Errorf("%s: named without a reason", name)
+	for _, m := range []map[string]string{kiffRuleMirrors, kiffHeldReads} {
+		for name, why := range m {
+			if why == "" {
+				t.Errorf("%s: named without a reason", name)
+			}
 		}
 	}
 }

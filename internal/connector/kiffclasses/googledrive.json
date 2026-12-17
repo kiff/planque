@@ -2,7 +2,8 @@
  "app": "googledrive",
  "what": "Google Drive (googledrive): the reviewed rows for the tools whose class their names and their read-only marks get wrong. A tool not listed here is classed by the rules, as before.",
  "rule": [
-  "A read that answers a link anyone holding it can use is never a plain read: it's irreversible and asks its owner on every call (hands_out)."
+  "A read that answers a link anyone holding it can use is never a plain read: it's irreversible and asks its owner on every call (hands_out).",
+  "A read of who can see or get in (members, guests, roles, access rules, access requests), of who was invited, or of a person's address book or a directory of people is held on every app: each has its own held row. The people a business's own record is about (a CRM's contacts, a booking's attendees, a deal's participants and followers) stay reads."
  ],
  "tools": [
   {
@@ -100,6 +101,20 @@
    "kind": "irreversible",
    "does": "lets_in",
    "why": "Changes a file's permission (Drive v2 permissions.patch): raises a role, or makes someone the file's owner with transferOwnership."
+  },
+  {
+   "name": "GOOGLEDRIVE_LIST_ACCESS_PROPOSALS",
+   "class": "irreversible",
+   "kind": "irreversible",
+   "why": "Held: answers the requests people have made for access to a file: who asked, and with what role. A read of who can see or get in is an access read, held on every app.",
+   "does": "held"
+  },
+  {
+   "name": "GOOGLEDRIVE_BATCH_GET_SPREADSHEET_VALUES",
+   "class": "irreversible",
+   "kind": "irreversible",
+   "does": "held",
+   "why": "Held: the connection service describes it as \"Read multiple explicit ranges from one Google Spreadsheet in one request.\" Google's Sheets API call is spreadsheets.values.batchGet, a GET: it reads several ranges' values; nothing in the spreadsheet changes. A cell holds the person's own content, a link typed in a cell included; the call carries no token, no key and no link Google makes that opens without the account's sign-in. Its name has no verb a rule knows, so without this row it is held as unknown and asked on every call; held by review, a Card's count answers it, and it never goes as a plain read."
   }
  ]
 }
