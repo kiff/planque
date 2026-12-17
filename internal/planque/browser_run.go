@@ -87,6 +87,19 @@ type runKeep struct {
 	// Fence is the digest of the session's start fence (runFence): a call
 	// whose own differs doesn't resume it.
 	Fence string `json:"fence"`
+	// Read is whose sign-ins the session reads with (read_session.go), as
+	// its calls so far left it: the run's next call reads with the same.
+	Read string `json:"read,omitempty"`
+}
+
+// readSession is whose sign-ins k's session reads with: readNone only when
+// its calls said so, so a session kept before the mark reads as the
+// person's.
+func (k *runKeep) readSession() string {
+	if k.Read == readNone {
+		return readNone
+	}
+	return readPerson
 }
 
 // runFence is the digest of what the worker fences a session with from its
@@ -207,12 +220,12 @@ func (s *Server) endRun(ctx context.Context, g *Grant, k *runKeep) {
 		s.log().WarnContext(ctx, "a run's kept browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
-	s.keepBrowserState(ctx, g, state, &k.From)
+	s.keepSessionState(ctx, g, state, &k.From, k.readSession() == readPerson)
 }
 
 // keepRun keeps the call's session for its run past the call (see above),
 // answering whether it did. One it didn't keep is the caller's to end.
-func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, lease *browserLease, from int64, prev *runKeep, fence string) bool {
+func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, lease *browserLease, from int64, prev *runKeep, fence, read string) bool {
 	if !s.keepsRun(p) || lease == nil {
 		return false
 	}
@@ -253,7 +266,7 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 			sent[host] = max(sent[host], ms)
 		}
 	}
-	k := runKeep{Run: p.Run, Session: sess.ID(), Lease: lease, From: from, Sent: sent, Until: until.UTC(), Fence: fence}
+	k := runKeep{Run: p.Run, Session: sess.ID(), Lease: lease, From: from, Sent: sent, Until: until.UTC(), Fence: fence, Read: read}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skRunKeep(g.ID), Ver: 1, TTL: until.Add(time.Hour).Unix()}, k, store.Cond{NotExists: true}); err != nil {
 		// Another call of the grant kept its own meanwhile: this one ends.
 		s.log().InfoContext(ctx, "a run's browser session wasn't kept: the grant keeps another", slog.String("grant", g.ID), logerr.Err(err))

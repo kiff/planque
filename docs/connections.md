@@ -405,6 +405,28 @@ several: no price). It's kept with `way: "catalog"`. A refusal names the
 shop: `no_catalog`, `catalog_status` with the status, `catalog_not_json`,
 `catalog_too_big`, or the page's own codes.
 
+Every browser result that read a page says which session it was read
+with, planque's own mark under the result's `_meta`:
+`{"dev.kiff/read": {"session": "person"}}`, or `"none"`. `person` is the
+owner's Chrome, a hand-over's or a pay's session, and a hosted session
+started from sign-ins the person kept there (their sign-in view, a step
+handed to them) or that a taf's act or pay may have signed in. A hosted
+session in which an open may have followed a sign-in link from the person's
+mail is the person's from that open on, the open's own result and its seal
+included: an open the owner let through when KIFF held it (its permit names
+their approval), or one that may carry a token: a value in its query, its
+fragment (read as a query, and whole) or any path segment of 20 or more
+characters with no whitespace once decoded, whatever its other characters
+(a JWT, base64). It leans wide: a long product slug reads as one too, which
+only costs an ask, while a search's words never do.
+`none` is a hosted session with none of those, and `browse_product_data`,
+which sends no cookie. It's per connection, not per site, and sign-ins sealed before
+the mark read `person`. It comes from the driver and the sign-ins planque
+started the session with, never from the call. The agents runtime reads it
+for typed-value provenance: a value counts as the person's records only
+when it was read on a page with their session. A call refused before it
+read any page carries none.
+
 `sites` are the only hosts (and subdomains) the browser
 opens. They're required, at least one, and none may be a shared domain
 where anyone has a site (`github.io`, `vercel.app`, `myshopify.com`) or a
