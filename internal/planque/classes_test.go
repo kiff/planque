@@ -1,0 +1,115 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
+)
+
+// A tool is read-only only where KIFF classes it a read: the provider's tag
+// is a hint KIFF reads, never planque's mark. A tool KIFF classes a write,
+// whatever its tag, isn't one; nor is any tool when KIFF doesn't answer.
+func TestPlanqueMarksReadOnlyOnlyWhatKIFFClassesARead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.kiff.Classes = map[string]kiff.ToolClass{
+		"GMAIL_LIST_MESSAGES": {Class: "read", Floor: "read"},
+		"GMAIL_GET_RAW":       {Class: "irreversible", Floor: "irreversible"},
+		// A conditioned read is a read at approval: KIFF raises the call that
+		// sends the argument that hands out a link.
+		"WRIKE_LIST_ATTACHMENTS": {Class: "read", Conditioned: true, Floor: "read"},
+		// A read KIFF classes only by "unknown is closed" is no read.
+		"MONDAY_BOARDS": {Class: "read", Unknown: true, Floor: "irreversible"},
+	}
+	tools := []connector.Tool{
+		{Slug: "GMAIL_LIST_MESSAGES", Toolkit: "gmail", ReadOnly: true},
+		{Slug: "GMAIL_GET_RAW", Toolkit: "gmail", ReadOnly: true},
+		{Slug: "WRIKE_LIST_ATTACHMENTS", Toolkit: "wrike", ReadOnly: true},
+		{Slug: "MONDAY_BOARDS", Toolkit: "monday", ReadOnly: true},
+		// Tagged read-only, a read verb first, but its query takes SQL: KIFF's
+		// own rule (MayChange's, moved to KIFF) says it isn't a read.
+		{Slug: "query_rows", Toolkit: "db", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"sql":{"type":"string"}}}`)},
+		// Not tagged: never a read, whatever its name.
+		{Slug: "list_items", Toolkit: "db"},
+	}
+	e.s.markReads(ctx, tenant, tools)
+	want := []bool{true, false, true, false, false, false}
+	for i, tl := range tools {
+		if tl.ReadOnly != want[i] {
+			t.Errorf("%s: read-only %v, want %v", tl.Slug, tl.ReadOnly, want[i])
+		}
+	}
+	// What KIFF was told is the provider's tag, never planque's mark.
+	asked := classifyOf(connector.Tool{Slug: "x", ReadOnly: true})
+	if !asked.ReadOnlyHint {
+		t.Error("the provider's tag isn't sent as the hint")
+	}
+
+	// KIFF not answering: nothing is a read.
+	e.s.classes = classCache{}
+	e.kiff.ClassifyDown = true
+	down := []connector.Tool{{Slug: "GMAIL_LIST_MESSAGES", Toolkit: "gmail", ReadOnly: true}}
+	e.s.markReads(ctx, tenant, down)
+	if down[0].ReadOnly {
+		t.Error("a read with KIFF down")
+	}
+}
+
+// KIFF's classes are kept for an hour under the same class tables: the same
+// tool isn't asked twice, and an answer under other tables drops what was
+// kept, so a reviewed table's change is read again.
+func TestKIFFsClassesAreKeptUnderTheSameTables(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	read := kiff.ClassifyTool{VendorTool: "GMAIL_LIST_MESSAGES", Name: "GMAIL_LIST_MESSAGES", App: "gmail", ReadOnlyHint: true}
+	other := kiff.ClassifyTool{VendorTool: "GMAIL_LIST_LABELS", Name: "GMAIL_LIST_LABELS", App: "gmail", ReadOnlyHint: true}
+	if !e.s.readOf(ctx, tenant, read) || e.kiff.Classified != 1 {
+		t.Fatalf("first read: asked %d", e.kiff.Classified)
+	}
+	if !e.s.readOf(ctx, tenant, read) || e.kiff.Classified != 1 {
+		t.Fatalf("kept: asked %d", e.kiff.Classified)
+	}
+	// Another tool's facts are another tool to class.
+	changed := read
+	changed.Description = "Lists messages, including mutations"
+	if e.s.readOf(ctx, tenant, changed) || e.kiff.Classified != 2 {
+		t.Fatalf("changed facts: asked %d", e.kiff.Classified)
+	}
+	// New tables: the next answer drops what was kept under the old ones.
+	e.kiff.ClassesVersion = "v2"
+	e.s.readOf(ctx, tenant, other)
+	if _, kept := e.s.classes.entries[classKey(read)]; kept || e.s.classes.version != "v2" {
+		t.Fatalf("kept across tables: version %q", e.s.classes.version)
+	}
+}
+
+// A vendor server's tool asked for as read-only connects only where KIFF
+// classes it a read: the vendor's mark alone, or a read verb, isn't enough.
+func TestAVendorServersReadOnlyToolNeedsKIFFsRead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	listed := []mcpTool{
+		{Name: "list_clients", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "graphql_query", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "send_invoice", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+	}
+	g := &Grant{Tenant: tenant, Request: Request{Server: "https://mcp.vendor.example/mcp"}, Audience: "https://relay.example/g1"}
+	reads := e.s.mcpReads(ctx, g, listed)
+	if !reads["list_clients"] || reads["graphql_query"] || reads["send_invoice"] {
+		t.Fatalf("reads: %v", reads)
+	}
+	if _, why := granted(g, ToolRequest{Tool: "list_clients", Name: "list_clients", ReadOnly: true}, listed, reads); why != "" {
+		t.Errorf("a read KIFF classes one: %s", why)
+	}
+	for _, name := range []string{"graphql_query", "send_invoice"} {
+		if _, why := granted(g, ToolRequest{Tool: name, Name: name, ReadOnly: true}, listed, reads); why == "" {
+			t.Errorf("%s granted as a read", name)
+		}
+	}
+}

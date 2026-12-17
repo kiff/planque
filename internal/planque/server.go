@@ -81,9 +81,12 @@ type Server struct {
 	KV       store.KV
 	Sealer   seal.Sealer
 	KIFF     *kiff.Client
-	Permits  *permit.Verifier
-	OAuth    *oauth.Client
-	MCP      *mcp.Client
+	// classes are KIFF's classes of the tools planque shows, as last read
+	// (classes.go).
+	classes classCache
+	Permits *permit.Verifier
+	OAuth   *oauth.Client
+	MCP     *mcp.Client
 	// REST reaches an API-key grant's vendor (kiff/planque#64).
 	REST *rest.Client
 	// PayRole is planque-pay's task role ARN: the only caller the pay task's

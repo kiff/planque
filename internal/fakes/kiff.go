@@ -67,6 +67,16 @@ type KIFF struct {
 	DeletionStatesDown bool
 	AfterDeletionRead  func(tenant string)
 
+	// Classes are the classes POST /v1/classify answers, by the tool's name;
+	// a tool not here is classed by classOf, KIFF's rule as it stands, which
+	// KIFF's own tests hold. ClassesVersion is the tables' digest it answers
+	// ("v1" when unset); ClassifyDown makes it answer 503; Classified counts
+	// the tools asked, so a test sees the cache spare a call.
+	Classes        map[string]kiff.ToolClass
+	ClassesVersion string
+	ClassifyDown   bool
+	Classified     int
+
 	// SetupReads are the read Cards asked for (kiff/tafs#138), in order;
 	// SetupReadsRefused makes KIFF refuse them.
 	SetupReads        []kiff.SetupReads
@@ -404,11 +414,12 @@ func connectorAllowed(r *http.Request) bool {
 }
 
 // kiffAPI says whether r is for KIFF's API, whose middleware checks a
-// connector key's route, and not for the gateway (/v1/connections, which
-// checks its caller itself), the permit keys, or the fake's test-only routes.
+// connector key's route, and not for the gateway (/v1/connections and
+// /v1/classify, which check their caller themselves), the permit keys, or the
+// fake's test-only routes.
 func kiffAPI(r *http.Request) bool {
 	p := r.URL.Path
-	return !(p == "/v1/connections" || strings.HasPrefix(p, "/v1/connections/") ||
+	return !(p == "/v1/connections" || strings.HasPrefix(p, "/v1/connections/") || p == "/v1/classify" ||
 		strings.HasPrefix(p, "/.well-known/") || strings.HasPrefix(p, "/fake/"))
 }
 
@@ -444,6 +455,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/agents/{id}/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/switches", k.switches)
+	mux.HandleFunc("POST /v1/classify", k.classify)
 	mux.HandleFunc("POST /v1/connections", k.connect)
 	mux.HandleFunc("GET /v1/connections", k.list)
 	mux.HandleFunc("DELETE /v1/connections/{name}", k.remove)
@@ -1408,4 +1420,73 @@ func (k *KIFF) BrowserHoldsMade() []BrowserHold {
 		out = append(out, *h)
 	}
 	return out
+}
+
+// classify answers POST /v1/classify: each tool's class, in the order asked.
+func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
+	if _, ok := k.who(r); !ok {
+		http.Error(w, "unknown key", http.StatusUnauthorized)
+		return
+	}
+	var tools []kiff.ClassifyTool
+	if json.NewDecoder(r.Body).Decode(&tools) != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	k.mu.Lock()
+	down, version := k.ClassifyDown, k.ClassesVersion
+	k.Classified += len(tools)
+	out := make([]kiff.ToolClass, len(tools))
+	for i, t := range tools {
+		if c, ok := k.Classes[t.Name]; ok {
+			out[i] = c
+		} else {
+			out[i] = classOf(t)
+		}
+	}
+	k.mu.Unlock()
+	if down {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if version == "" {
+		version = "v1"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tools": out, "classes_version": version})
+}
+
+// classOf is KIFF's rule in short, for the tests that don't name a class: a
+// read needs the vendor's read-only hint, a read verb first, no destructive
+// hint and no money, and a name or argument that can carry a mutation
+// (MayChange's rule, which KIFF runs) is never one. Anything else is a write
+// no rule places: unknown, so closed.
+func classOf(t kiff.ClassifyTool) kiff.ToolClass {
+	// The app's own prefix comes off first (GMAIL_LIST_MESSAGES is a list).
+	name := strings.TrimPrefix(strings.ToLower(t.Name), strings.ToLower(t.App)+"_")
+	first, _, _ := strings.Cut(strings.NewReplacer("-", "_", " ", "_").Replace(name), "_")
+	read := map[string]bool{"get": true, "list": true, "search": true, "read": true, "show": true, "fetch": true, "find": true, "retrieve": true}[first]
+	mutation := strings.Contains(name, "graphql") || strings.Contains(strings.ToLower(t.Description), "mutation") ||
+		bytes.Contains(t.InputSchema, []byte(`"sql"`)) || bytes.Contains(t.InputSchema, []byte(`"mutation"`))
+	if t.ReadOnlyHint && read && !t.DestructiveHint && !t.Money && !mutation {
+		return kiff.ToolClass{Class: "read", Floor: "read"}
+	}
+	// A tool its vendor marks read-only that no rule knows (no verb a rule
+	// places) is irreversible by "unknown is closed", but the person may say
+	// it only reads at setup: its floor is read.
+	if t.ReadOnlyHint && !t.DestructiveHint && !t.Money && !mutation && !acts(name) {
+		return kiff.ToolClass{Class: "irreversible", Unknown: true, Floor: "read"}
+	}
+	return kiff.ToolClass{Class: "irreversible", Unknown: true, Floor: "irreversible"}
+}
+
+// acts is whether a name carries a verb KIFF's rules place as a write or
+// worse, in short: such a tool's floor is its class, never a read.
+func acts(name string) bool {
+	for _, w := range strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' || r == ' ' }) {
+		switch w {
+		case "create", "update", "delete", "send", "add", "remove", "set", "post", "put", "patch", "cancel", "void", "refund", "pay", "charge", "write", "share", "invite", "archive", "move", "approve", "sign", "finalize", "forward", "reset", "request", "execute", "run":
+			return true
+		}
+	}
+	return false
 }

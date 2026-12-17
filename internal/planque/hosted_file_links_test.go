@@ -103,13 +103,3 @@ func TestAHostedFileLinkIsTakenOutOnlyInNotionAndAirtable(t *testing.T) {
 		}
 	}
 }
-
-// Zoho's single-document reads answer the document as a PDF file when asked
-// with accept pdf or print ("Print the exported pdf"), which the connection
-// service hands out as a presigned link. KIFF can hold only those calls, by
-// their arguments, which planque can't see, so without KIFF's mark planque
-// holds the tools (as Wrike's attachment lists).
-func TestAZohoDocumentReadGoesOnlyWhereKIFFAsks(t *testing.T) {
-	heldOnlyWhereKIFFAsks(t, "zoho_books", "ZOHO_BOOKS_GET_INVOICE", "ZOHO_BOOKS_GET_SALES_ORDER", "ZOHO_BOOKS_GET_CREDIT_NOTE")
-	heldOnlyWhereKIFFAsks(t, "zoho_invoice", "ZOHO_INVOICE_GET_INVOICE", "ZOHO_INVOICE_GET_CREDIT_NOTE")
-}
