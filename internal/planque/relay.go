@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/logerr"
@@ -150,7 +151,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		rpcResult(w, req.ID, map[string]any{})
 	case "tools/list":
-		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(g)})
+		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(r.Context(), g)})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -205,13 +206,20 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayTools lists the granted tools with planque's operation argument,
-// which KIFF fills and binds into the permit.
-func (s *Server) relayTools(g *Grant) []mcp.Tool {
+// which KIFF fills and binds into the permit, and, for a connector's tool,
+// what a call returns (outputSchema): the provider's own description at the
+// grant's pinned version (relayOutputs), so KIFF reads what an answer carries
+// (a link, a file) without a reconnect.
+func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
+	var listed []GrantedTool
 	for _, t := range g.inKIFF() {
-		if !s.servedTool(g, t) {
-			continue // never served on Qonto's sign-in, or held by the money floor, so never listed (qonto_tools.go, money_floor.go)
+		if s.servedTool(g, t) {
+			listed = append(listed, t) // never served on Qonto's sign-in, or held by the money floor, so never listed (qonto_tools.go, money_floor.go)
 		}
+	}
+	outputs := s.relayOutputs(ctx, g, listed)
+	for _, t := range listed {
 		var schema map[string]any
 		if json.Unmarshal(t.InputSchema, &schema) != nil || schema == nil {
 			schema = map[string]any{"type": "object"}
@@ -238,7 +246,7 @@ func (s *Server) relayTools(g *Grant) []mcp.Tool {
 		req, _ := schema["required"].([]any)
 		schema["required"] = append(req, IdempotencyArg)
 		b, _ := json.Marshal(schema)
-		out = append(out, mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b})
+		out = append(out, mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b, OutputSchema: outputs[t.Name]})
 	}
 	return out
 }
@@ -598,4 +606,79 @@ func (g *Grant) transportIs(sum []byte) bool {
 		}
 	}
 	return false
+}
+
+// What a relay list reads of a connector tool's output description
+// (relayOutput): each read waits at most relayOutputWait, at most
+// relayOutputReads at a time, so a cold list on the largest grant waits about
+// (tools / relayOutputReads) × relayOutputWait at worst. A description read
+// is kept relayOutputKept, so a provider that changes one at a pinned version
+// is listed within that time (a call's own check doesn't read it: a grant
+// never keeps it, so it can't be bound). A failed read is kept
+// relayOutputMissKept, so a provider that's down isn't asked again by every
+// list.
+const (
+	relayOutputWait     = 5 * time.Second
+	relayOutputReads    = 8
+	relayOutputKept     = time.Hour
+	relayOutputMissKept = time.Minute
+)
+
+// relayOutputEntry is one kept read: the description (nil after a failed
+// read) and when it's read again.
+type relayOutputEntry struct {
+	output json.RawMessage
+	until  time.Time
+}
+
+// relayOutputs reads the output description of every connector tool in tools
+// that isn't kept, at most relayOutputReads at a time, and answers each by
+// the tool's name: a schema, the provider's "unread" (connector.UnreadOutput)
+// when the description it sent couldn't be read, or nil. Nil is a tool that
+// isn't a connector's, or one whose provider couldn't be reached or has no
+// description at the grant's version: it's listed without one, as before.
+func (s *Server) relayOutputs(ctx context.Context, g *Grant, tools []GrantedTool) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, relayOutputReads)
+	for _, t := range tools {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			if o := s.relayOutput(ctx, g, t); o != nil {
+				mu.Lock()
+				out[t.Name] = o
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// relayOutput is one tool's, kept by provider, slug and pinned version.
+func (s *Server) relayOutput(ctx context.Context, g *Grant, t GrantedTool) json.RawMessage {
+	if t.Connector == nil || t.Connector.Slug == "" || t.Connector.Version == "" || g.Request.Connector == nil {
+		return nil
+	}
+	key := g.Request.Connector.Provider + "|" + t.Connector.Slug + "@" + t.Connector.Version
+	now := s.now()
+	if kept, ok := s.relayOutputKept.Load(key); ok && now.Before(kept.(relayOutputEntry).until) {
+		return kept.(relayOutputEntry).output
+	}
+	p, err := s.provider(g)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, relayOutputWait)
+	defer cancel()
+	read, err := p.Tool(ctx, t.Connector.Slug, t.Connector.Version)
+	if err != nil || len(read.Output) == 0 {
+		s.relayOutputKept.Store(key, relayOutputEntry{until: now.Add(relayOutputMissKept)})
+		return nil
+	}
+	s.relayOutputKept.Store(key, relayOutputEntry{output: read.Output, until: now.Add(relayOutputKept)})
+	return read.Output
 }

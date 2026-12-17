@@ -298,7 +298,7 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	case path == "/tools/execute/DESK_DEMO_GET_ME" && f.who:
 		f.whoCalls++
 		body = `{"data":{"response":{"login":"carolina-test"}},"successful":true}`
-	case path == "/tools" || path == "/tools/DESK_DEMO_REPLY":
+	case path == "/tools" || strings.HasPrefix(path, "/tools/") && !strings.HasPrefix(path, "/tools/execute/"):
 		schema := `{"type":"object","properties":{"ticket":{"type":"string"},"text":{"type":"string"}},"required":["ticket","text"],"additionalProperties":false}`
 		if f.changed {
 			schema = `{"type":"object","properties":{"other":{"type":"number"}}}`
@@ -306,30 +306,43 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		replyScopes, _ := json.Marshal(f.replyScopes)
 		tool := `{"slug":"DESK_DEMO_REPLY","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Reply to a ticket","scopes":` + string(replyScopes) + `,"input_parameters":` + schema +
 			`,"output_parameters":{"type":"object","properties":{"data":{"type":"object","properties":{"ticket_id":{"type":"string"},"url":{"type":"string"},"status":{"type":"string"}}},"error":{"type":"string"},"successful":{"type":"boolean"}}}}`
+		items := tool
+		if f.search {
+			searchScopes, _ := json.Marshal(f.searchScopes)
+			searchQ := ""
+			if f.searchDescribed {
+				searchQ = `,"description":"Words to search the tickets for"`
+			}
+			items += `,{"slug":"DESK_DEMO_SEARCH","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Search tickets","tags":["readOnlyHint"],"scopes":` + string(searchScopes) +
+				`,"input_parameters":{"type":"object","properties":{"q":{"type":"string"` + searchQ + `}},"additionalProperties":false}}`
+		}
+		if f.who {
+			items += "," + whoTool
+		}
+		if f.taggedWrite {
+			items += `,{"slug":"DESK_DEMO_UPDATE_TICKET","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Update a ticket","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{"ticket":{"type":"string"}},"additionalProperties":false}}`
+		}
 		if path == "/tools" {
-			items := tool
-			if f.search {
-				searchScopes, _ := json.Marshal(f.searchScopes)
-				searchQ := ""
-				if f.searchDescribed {
-					searchQ = `,"description":"Words to search the tickets for"`
-				}
-				items += `,{"slug":"DESK_DEMO_SEARCH","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Search tickets","tags":["readOnlyHint"],"scopes":` + string(searchScopes) +
-					`,"input_parameters":{"type":"object","properties":{"q":{"type":"string"` + searchQ + `}},"additionalProperties":false}}`
-			}
-			if f.who {
-				items += "," + whoTool
-			}
-			if f.taggedWrite {
-				items += `,{"slug":"DESK_DEMO_UPDATE_TICKET","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Update a ticket","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{"ticket":{"type":"string"}},"additionalProperties":false}}`
-			}
 			body = `{"items":[` + items + `]}`
 		} else {
+			// One tool's definition, at its pinned version, as the provider
+			// answers it: the call's own read, and the relay list's.
 			if r.URL.Query().Get("version") != "20261101_00" {
 				f.t.Error("version was not pinned")
 			}
-			body = tool
-			if f.toolBody != "" {
+			var all []json.RawMessage
+			_ = json.Unmarshal([]byte("["+items+"]"), &all)
+			slug := strings.TrimPrefix(path, "/tools/")
+			for _, one := range all {
+				var t struct{ Slug string }
+				if json.Unmarshal(one, &t) == nil && t.Slug == slug {
+					body = string(one)
+				}
+			}
+			if body == "" {
+				f.t.Fatalf("unexpected provider request %s %s", r.Method, r.URL)
+			}
+			if slug == "DESK_DEMO_REPLY" && f.toolBody != "" {
 				body = f.toolBody
 			}
 		}

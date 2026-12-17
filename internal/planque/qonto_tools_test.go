@@ -170,7 +170,7 @@ func TestACallToAQontoToolPlanqueDoesntServeIsNotSent(t *testing.T) {
 		t.Fatalf("the vendor ran %d calls", n)
 	}
 	var listed []string
-	for _, tool := range (&Server{}).relayTools(g) {
+	for _, tool := range (&Server{}).relayTools(context.Background(), g) {
 		listed = append(listed, tool.Name)
 	}
 	if !slices.Equal(listed, []string{"clients"}) {
