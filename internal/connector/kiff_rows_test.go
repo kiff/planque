@@ -186,10 +186,12 @@ func TestSupabasesSigningKeysAreHeldUntilProved(t *testing.T) {
 // hands_out fails a Go test too.
 func TestReadsThatHandOutAccessAreHeldByTheirPinnedRow(t *testing.T) {
 	for _, c := range []struct{ toolkit, slug, handsOut string }{
+		{"clickup", "CLICKUP_GET_TASK", "link"},
 		{"github", "GITHUB_CHECK_TOKEN", "credential"},
 		{"intercom", "INTERCOM_GET_TICKET", "link"},
 		{"salesforce", "SALESFORCE_RUN_SOQL_QUERY", "credential"},
 		{"supabase", "SUPABASE_RUN_READ_ONLY_QUERY", "credential"},
+		{"typeform", "TYPEFORM_GET_WEBHOOK", "credential"},
 	} {
 		if got := kiffRows()[c.toolkit][c.slug].HandsOut; got != c.handsOut {
 			t.Errorf("%s/%s: KIFF's pinned row hands out %q, want %q", c.toolkit, c.slug, got, c.handsOut)
