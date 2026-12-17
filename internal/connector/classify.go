@@ -49,7 +49,6 @@ func words(s string) map[string]bool {
 	return m
 }
 
-
 // nameTokens is t's slug without the toolkit's own prefix, lower case, split
 // at underscores, dashes and spaces.
 func nameTokens(t Tool) []string {
