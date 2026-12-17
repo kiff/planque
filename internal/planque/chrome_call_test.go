@@ -189,7 +189,15 @@ func (c *chromeRig) grantWith(t *testing.T, agent string, sites []string, more m
 	}
 	hash, _ := profile.Digest(g.Request.Profile)
 	approved := ProfileDigests{ProfileSHA256: hash, WordsSHA256: strings.Repeat("a", 64)}
-	st, out = c.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": approved, "chrome_sites_sig": testSitesSig}, c.phone, "")
+	// With DigestV2 on, the phone signs the words it showed (English here), as a v2 approval does: the receipt then
+	// carries them, which the kept pictures need (signedKept). Off, a v1 signature over the request alone.
+	sum := g.Digest
+	if c.s.DigestV2 {
+		if sum, err = g.digestIn("en"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, out = c.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]any{"digest": sum, "kiff_profile": approved, "chrome_sites_sig": testSitesSig}, c.phone, "")
 	if st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("approve: %d %v", st, out)
 	}

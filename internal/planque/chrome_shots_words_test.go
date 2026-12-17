@@ -31,8 +31,10 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 		t.Fatalf("with pictures off: shots %v, text %q", old.Request.Browser.Shots, old.Text)
 	}
 
-	// On: planque says it, in the request and in every language's words.
+	// On: planque says it, in the request and in every language's words. The
+	// phone signs the words it showed (digest v2), so the receipt holds them.
 	c.s.ChromeScreenshots = true
+	c.s.DigestV2 = true
 	g := c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
 	if !g.Request.Browser.Shots || !strings.Contains(g.Text, chromeShotsWords(en)) || strings.Contains(g.Text, en.ChromeNoShots) {
 		t.Fatalf("with pictures on: shots %v, text %q", g.Request.Browser.Shots, g.Text)
@@ -106,6 +108,7 @@ func TestThePicturesKeptGoOnlyWithTheWordsThatSayWhoStopsThem(t *testing.T) {
 	c := newChromeRig(t)
 	c.r.connect(t, "c1")
 	c.s.ChromeScreenshots = true
+	c.s.DigestV2 = true // the receipt holds the words the phone showed
 	g := c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
 	if !signedKept(g) || !signedShots(g) {
 		t.Fatalf("approved with the new words: kept %v, look %v", signedKept(g), signedShots(g))
