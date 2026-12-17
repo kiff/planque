@@ -109,6 +109,10 @@ type Approval struct {
 	// a grant approved with it is asked again before a picture is kept.
 	ChromeKept string
 	ChromeLook string
+	// ChromeNoLook follows ChromeKept on a grant worded without the account's AI
+	// consent covering pictures: the record is kept by the pairer's choice alone,
+	// and the AI sees no screenshot (d-2026-12-14-pm-record-optin).
+	ChromeNoLook string
 	// HostedShots is the hosted browser's pictures sentence, after
 	// BrowserTail, only on a grant worded with pictures (hosted_shots.go).
 	HostedShots string
