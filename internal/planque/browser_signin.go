@@ -592,7 +592,8 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rec.Hand != "" {
-		s.keepBrowserState(r.Context(), g, state, &rec.From)
+		// The person's own step: what it seals is theirs (read_session.go).
+		s.keepSessionState(r.Context(), g, state, &rec.From, true)
 		_ = s.answerHandAt(r.Context(), pkHostedHand(g.ID, rec.Hand), handDone, nil)
 		g.event(s.now(), "the person did the step handed to them at "+rec.Site+" on the phone; what the site kept is sealed for the taf's calls")
 		_ = s.saveGrant(r.Context(), g)
