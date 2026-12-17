@@ -1055,8 +1055,11 @@ func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Gra
 	}
 	unusables := []unusable{}
 	granted := grantedScopes(g)
-	// Read-only only where KIFF classes it a read (markReads), as listed and as kept.
-	s.markReads(r.Context(), g.Tenant, page.Items)
+	// Read-only only where KIFF classes it a read (markReads), as listed and as kept; none listed without its answer.
+	if !s.markReads(r.Context(), g.Tenant, page.Items) {
+		s.fail(w, r, errNoKIFFClasses)
+		return
+	}
 	for _, t := range page.Items {
 		if t.Validate() != nil || t.Toolkit != g.Request.Connector.Toolkit {
 			s.fail(w, r, connector.ErrDefinition)
@@ -1625,9 +1628,11 @@ func (s *Server) toolDefinitions(ctx context.Context, tenant, providerID, toolki
 	if err != nil {
 		return nil, err
 	}
-	// Read-only only where KIFF classes it a read (markReads).
+	// Read-only only where KIFF classes it a read (markReads); none served without its answer.
 	defs := slices.Collect(maps.Values(out))
-	s.markReads(ctx, tenant, defs)
+	if !s.markReads(ctx, tenant, defs) {
+		return nil, errNoKIFFClasses
+	}
 	for _, d := range defs {
 		out[d.Slug] = d
 	}
