@@ -100,6 +100,8 @@ type KIFF struct {
 	OnConnect func(name string)
 	// ConnectDown makes KIFF answer each connect 503, as KIFF in trouble.
 	ConnectDown bool
+	// MeDown makes GET /v1/me answer 503 whatever the key, as KIFF in trouble.
+	MeDown bool
 	// SwitchesOff names KIFF's operator switches read as off (the rest are
 	// on), SwitchesDown makes GET /v1/switches answer 503, and SwitchReads
 	// counts its reads.
@@ -463,6 +465,10 @@ func (k *KIFF) who(r *http.Request) (kiff.Me, bool) {
 }
 
 func (k *KIFF) me(w http.ResponseWriter, r *http.Request) {
+	if k.MeDown {
+		writeJSON(w, 503, map[string]string{"error": "unavailable"})
+		return
+	}
 	me, ok := k.who(r)
 	if !ok {
 		writeJSON(w, 401, map[string]string{"error": "unauthorized"})

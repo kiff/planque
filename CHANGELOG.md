@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **Enrolling while KIFF can't be reached no longer reads as a refused key.** `POST /v1/accounts/{tenant}/enrolment` answered `400` "KIFF did not accept the connector key" whenever planque couldn't ask KIFF about the key, a timeout included, and an app drops a key it is told was refused. Now only KIFF's own refusal answers `400`; KIFF out of reach answers `502`, nothing is stored, and the app keeps the key for its next try.
 - **planque's copy of KIFF's class tables moves to cloud d4da609.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (github).
 - **planque's copy of KIFF's class tables moves to cloud 8e60a51.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 4 tools now ask first (supabase).
 - **planque's copy of KIFF's class tables moves to cloud b8609ea.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 7 tools now ask first (intercom, salesforce).

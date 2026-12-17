@@ -1048,9 +1048,16 @@ func (s *Server) enrol(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The connector key first: KIFF is asked with it whether the device signed.
+	// Only KIFF's own refusal says the key is no good: an app drops a key
+	// planque answers 400 for. KIFF out of reach says nothing about the key,
+	// so it answers 502 and the app keeps the key for the next try.
 	me, err := s.KIFF.Me(r.Context(), connector)
-	if err != nil {
+	if errors.Is(err, kiff.ErrUnauthorized) {
 		writeErr(w, http.StatusBadRequest, "KIFF did not accept the connector key")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "KIFF could not be asked about the connector key; nothing changed, enrol again")
 		return
 	}
 	if p := me.ConnectorProblem(tenant); p != "" {
