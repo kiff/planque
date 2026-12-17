@@ -778,7 +778,7 @@ func TestBrowserDownIsRefusedNotSent(t *testing.T) {
 func TestBrowserToolsAreListedAtTheRelay(t *testing.T) {
 	e := newBrowserEnv(t)
 	g := e.connect()
-	tools := (&Server{}).relayTools(g)
+	tools := (&Server{}).relayTools(context.Background(), g)
 	if len(tools) != 7 {
 		t.Fatalf("listed: %d", len(tools))
 	}

@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"testing"
 
 	"github.com/kiff/cloud/contract"
@@ -19,7 +20,7 @@ func TestKIFFsRuleTakesTheOperationTheRelayLists(t *testing.T) {
 	for _, op := range []string{stripeListInvoices, "GetPayouts"} {
 		tool := stripeReadPinned(op)
 		tool.InputSchema = tool.schemaOver(nil)
-		listed := (&Server{K4All: true}).relayTools(&Grant{Tools: []GrantedTool{tool}, Request: Request{Server: stripeServer}})
+		listed := (&Server{K4All: true}).relayTools(context.Background(), &Grant{Tools: []GrantedTool{tool}, Request: Request{Server: stripeServer}})
 		if len(listed) != 1 {
 			t.Fatalf("%s: %d tools listed", op, len(listed))
 		}

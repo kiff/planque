@@ -51,6 +51,9 @@ const IdempotencyArg = "planque_op"
 
 // Server is planque.
 type Server struct {
+	// relayOutputKept keeps a connector tool's outputSchema by provider,
+	// slug and pinned version, for a while (relayOutput).
+	relayOutputKept sync.Map
 	// LiveIndex: the reads that want an account's live grants only (the
 	// catalog, a held sign-in) read the table's live index, which DynamoDB
 	// keeps with each grant record in the same write (store.Item.Live),
