@@ -10,21 +10,16 @@ import (
 // MCP server, a custom connector and an API-key grant. A managed app's tools
 // are held earlier, in connector.Tool.Validate; on these routes the server
 // lists what it likes, and a tool's name says nothing planque can rely on
-// (anyone can rename a tool), so the floor is default-deny:
+// (anyone can rename a tool), so what it serves rests on KIFF's ask:
 //
-//   - A tool is served only where planque has a reviewed row for it: Qonto's
+//   - A tool with a reviewed row is served as its row says: Qonto's
 //     qontoServed on Qonto's host, and on Stripe's own server the refund
 //     connection's reviewed tools (stripeReviewed), each matched on its tool
-//     and the operation it's fixed to. A reviewed row that moves money is
-//     served only on an account KIFF keeps on K4 (PLANQUE_K4), and only with
-//     a declared amount (amount_argument or amount_lookup), so KIFF counts it
-//     against the Card's limits.
-//   - Every other tool, reads included, is held: never listed, asked for or
-//     sent. That's a bridge that fails closed, until KIFF asks on every call
-//     of a tool without a reviewed row (its default-deny): on an account KIFF
-//     marks so (PLANQUE_KIFF_DEFAULT_DENY) and keeps on K4, such a tool is
-//     served with no declared amount, and KIFF asks on each call. Off K4, or
-//     with no mark planque can read, it stays held.
+//     and the operation it's fixed to. One that moves money is served only
+//     with a declared amount (amount_argument or amount_lookup), so KIFF counts
+//     it against the Card's limits.
+//   - Every other tool is served too, with no declared amount, and KIFF asks
+//     on each of its calls (its default-deny, on every account).
 //   - A broad tool, whose input picks the operation, path or method it calls,
 //     is held unless a fixed argument narrows it, on every account.
 //   - A bank's own approval is never served, on any route (bankApproval).
@@ -61,8 +56,8 @@ var stripeReviewed = map[string]map[string]bool{
 //
 // It checks Stripe's real server, never stripeAt, on purpose: a reviewed row
 // is a reviewed row of that host alone, and a test's fake Stripe earns none.
-// broadOpen takes isStripeServer because it only ever holds more. listedHeld
-// does the same as this. Don't make one match the other.
+// broadOpen takes isStripeServer because it only ever holds more. Don't make
+// one match the other.
 func reviewedRow(server string, t ToolRequest) (reviewed, money bool) {
 	if !sameServer(server, stripeServer) {
 		return false, false
@@ -381,7 +376,7 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 }
 
 // moneyRow says why a reviewed row isn't served for tenant, or "": one that
-// moves money is served only on K4, with a declared amount, so KIFF counts it
+// moves money is served only with a declared amount, so KIFF counts it
 // against the Card's limits.
 func (s *Server) moneyRow(tenant string, t ToolRequest, money bool) string {
 	if !money {

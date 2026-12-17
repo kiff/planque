@@ -94,8 +94,7 @@ func (s *Server) servedFor(tenant, server string, listed []mcpTool) []mcpTool {
 	if s.servesAll(tenant, server) {
 		return slices.DeleteFunc(slices.Clone(listed), func(t mcpTool) bool { return bankApproval(server, t.Name) })
 	}
-	// A bank's approval anywhere, and a tool the money floor holds whatever
-	// it's fixed to (money_floor.go), are never listed.
+	// A bank's approval is never listed, anywhere.
 	// A copy: the caller's list stays as the server sent it.
 	return slices.DeleteFunc(slices.Clone(servedOnly(server, listed)), func(t mcpTool) bool {
 		return bankApproval(server, t.Name)
@@ -105,7 +104,7 @@ func (s *Server) servedFor(tenant, server string, listed []mcpTool) []mcpTool {
 // servedRule names the rule tenant's tools on server are filtered by: the
 // whole live list ("live") where servesAll; on Qonto's MCP host, the tools in
 // qontoServed, as a short digest; on any other server, the money floor's
-// version, and whether the account is on K4. A grant's stored catalog keeps it (Grant.CatalogRule), so a
+// version, as the string it had while K4 and KIFF's mark were switches. A grant's stored catalog keeps it (Grant.CatalogRule), so a
 // change to what's served reaches grants listed before it.
 func (s *Server) servedRule(tenant, server string) string {
 	if s.servesAll(tenant, server) {
@@ -115,8 +114,8 @@ func (s *Server) servedRule(tenant, server string) string {
 		return "live:" + hex.EncodeToString(sum[:6])
 	}
 	if !onHost(server, qontoHost) {
-		// The money floor (money_floor.go), and whether the account is on K4:
-		// a catalog listed under another is listed again.
+		// The money floor (money_floor.go), under the string it had with K4 and
+		// KIFF's mark on, so no catalog listed under it is listed again.
 		return moneyFloorRule + ":k4:asks"
 	}
 	sum := sha256.Sum256([]byte(strings.Join(qontoServed, ",")))

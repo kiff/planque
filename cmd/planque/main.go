@@ -75,20 +75,6 @@
 //	                   tenants): no other account connects it, and no call is
 //	                   sent on a Qonto connection it has. Set only on the
 //	                   owner's yes
-//	PLANQUE_K4         the accounts KIFF keeps on K4: on (every account, once
-//	                   KIFF's K4 is on for all of them), or tenants:<id>[,<id>]
-//	                   (KIFF_K4_TENANTS' ids); unset, none. Only there is a tool
-//	                   that moves money served on a vendor's own server, a
-//	                   custom connector or an API key, and only with a
-//	                   declared amount (money_floor.go)
-//	PLANQUE_KIFF_DEFAULT_DENY the accounts where KIFF asks on every call of a
-//	                   tool without a reviewed row: on, or tenants:<id>[,<id>],
-//	                   set from KIFF's own setting, and only once KIFF's ask
-//	                   on every such call is live for that account. On those
-//	                   of them on K4, a
-//	                   tool on a vendor's own server, a custom connector or
-//	                   an API key is served without a reviewed row. Unset, or
-//	                   a value planque can't read: none (money_floor.go)
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at

@@ -93,8 +93,8 @@ func serverKey(server string) string {
 // evalAppRow says t has a reviewed row on server among apps, for tenant, and
 // whether it moves money: a named test account, on one of the apps' own
 // servers, a tool that app has a row for, fixed as its row says. A row that
-// moves money is served as a reviewed one is (moneyFloor): on K4, with a
-// declared amount.
+// moves money is served as a reviewed one is (moneyFloor): with a declared
+// amount.
 func (s *Server) evalAppRow(apps map[string]evalApp, tenant, server string, t ToolRequest) (reviewed, money bool) {
 	if !s.evalAppListed(apps, tenant, server, t.Tool) {
 		return false, false

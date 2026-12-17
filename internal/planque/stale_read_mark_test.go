@@ -14,8 +14,7 @@ import (
 // A managed tool's read-only mark is kept on the grant as it stood when the
 // person approved it. Once planque's own rule stops calling that tool a read
 // (a reviewed hold added later, or a word rule tightened), a call to it is
-// unproved (managedUnproved reads the rule afresh) and goes only where the
-// account asks the Card. So what planque tells the gateway must follow the
+// unproved, and KIFF asks the Card for it. So what planque tells the gateway must follow the
 // rule as it stands too: the gateway asks only for what isn't read-only, and
 // a mark kept from before would let the call through unasked.
 func TestAReadMarkKeptFromBeforeAHoldIsNotSentAsReadOnly(t *testing.T) {
