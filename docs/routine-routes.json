@@ -1,0 +1,27 @@
+{
+  "about": "Every planque route that is routine (kiff/tafs#494): a device key signing it alone, with no approval window, is refused once the window is required. Apps check their own routine calls against this list. internal/planque/routine_routes_test.go fails when it and the server's routes differ.",
+  "routes": [
+    "DELETE /v1/accounts/{tenant}",
+    "DELETE /v1/accounts/{tenant}/finished-grants",
+    "POST /v1/accounts/{tenant}/chromes/pairings",
+    "POST /v1/accounts/{tenant}/chromes/pairings/{lookup}/claim",
+    "POST /v1/accounts/{tenant}/chromes/pairings/{pairing}/confirm",
+    "POST /v1/accounts/{tenant}/enrolment",
+    "POST /v1/accounts/{tenant}/grants/{id}/approve",
+    "POST /v1/accounts/{tenant}/grants/{id}/confirm",
+    "POST /v1/accounts/{tenant}/grants/{id}/connect-fresh",
+    "POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send",
+    "POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view",
+    "POST /v1/accounts/{tenant}/grants/{id}/key",
+    "POST /v1/accounts/{tenant}/grants/{id}/picked",
+    "POST /v1/accounts/{tenant}/grants/{id}/picking",
+    "POST /v1/accounts/{tenant}/grants/{id}/sign-in",
+    "POST /v1/accounts/{tenant}/grants/{id}/sites",
+    "POST /v1/accounts/{tenant}/grants/{id}/sites/approve",
+    "POST /v1/accounts/{tenant}/grants/{id}/triggers",
+    "POST /v1/accounts/{tenant}/grants/{id}/watch",
+    "PUT /v1/accounts/{tenant}/chromes/pictures",
+    "PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures",
+    "PUT /v1/accounts/{tenant}/grants/{id}/chrome"
+  ]
+}

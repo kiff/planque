@@ -7,35 +7,15 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 )
 
-// routineRoutes are the routes that approve, confirm, widen or erase (the
-// account's own erase too, routine behind its check for anything kept): each is
-// routine (kiff/tafs#494), so a device key signing one alone is refused once
-// the window is required, a phone's with WindowRequired and a computer's with
-// ComputerWindowRequired. A route moved to the device key alone, a safe one,
-// fails here.
-var routineRoutes = []string{
-	"POST /v1/accounts/{tenant}/chromes/pairings",
-	"POST /v1/accounts/{tenant}/chromes/pairings/{pairing}/confirm",
-	"POST /v1/accounts/{tenant}/chromes/pairings/{lookup}/claim",
-	"PUT /v1/accounts/{tenant}/grants/{id}/chrome",
-	"POST /v1/accounts/{tenant}/grants/{id}/sites",
-	"POST /v1/accounts/{tenant}/grants/{id}/sites/approve",
-	"POST /v1/accounts/{tenant}/grants/{id}/approve",
-	"POST /v1/accounts/{tenant}/grants/{id}/key",
-	"POST /v1/accounts/{tenant}/grants/{id}/connect-fresh",
-	"POST /v1/accounts/{tenant}/grants/{id}/confirm",
-	"POST /v1/accounts/{tenant}/grants/{id}/sign-in",
-	"POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view",
-	"POST /v1/accounts/{tenant}/grants/{id}/watch",
-	"POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send",
-	"DELETE /v1/accounts/{tenant}/finished-grants",
-	"POST /v1/accounts/{tenant}/grants/{id}/picking",
-	"POST /v1/accounts/{tenant}/grants/{id}/picked",
-	"POST /v1/accounts/{tenant}/grants/{id}/triggers",
-	"DELETE /v1/accounts/{tenant}",
-}
-
+// Every route in docs/routine-routes.json approves, confirms, widens or erases
+// (the account's own erase too, routine behind its check for anything kept):
+// each is routine (kiff/tafs#494), so a device key signing one alone is
+// refused once the window is required, a phone's with WindowRequired and a
+// computer's with ComputerWindowRequired. A route moved to the device key
+// alone, a safe one, fails here; TestRoutineRoutesArePublished keeps the list
+// the code's.
 func TestEveryRoutineRouteRefusesADeviceKeyWithNoWindowOnceRequired(t *testing.T) {
+	routineRoutes := publishedRoutineRoutes(t)
 	e := newEnv(t)
 	phone := e.device("dev_phone")
 	if st, _ := e.enrolAs(phone); st != 201 {
@@ -53,6 +33,11 @@ func TestEveryRoutineRouteRefusesADeviceKeyWithNoWindowOnceRequired(t *testing.T
 	d = e.kiff.Devices["dev_phone"]
 	d.Platform = "ios"
 	e.kiff.Devices["dev_phone"] = d
+	for _, id := range []string{"dev_phone", "dev_mac", "dev_pc"} {
+		d := e.kiff.Devices[id]
+		d.Capabilities = append(d.Capabilities, "account.settings") // an admin's, for the pictures' off
+		e.kiff.Devices[id] = d
+	}
 	path := func(route string) (string, string) {
 		method, p, _ := strings.Cut(route, " ")
 		p = strings.NewReplacer("{tenant}", tenant, "{id}", id, "{pairing}", "pair_1", "{lookup}", "look_1", "{hand}", "hand_1").Replace(p)
