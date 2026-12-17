@@ -359,6 +359,12 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		reader := bundle.Or("kiff_event_secret", own(kiffSecret, "secret"))
 		kiffEventSink = &door.HTTP{URL: kiffURL, Secret: reader, Client: egress.Client(10 * time.Second)}
 	}
+	// KIFF's classing (POST /v1/classify) is signed with the same secret as
+	// its events; with none, no tool is classed a read.
+	var kiffEventSecret func(context.Context) (string, error)
+	if kiffSecret != "" || bundle != nil {
+		kiffEventSecret = bundle.Or("kiff_event_secret", own(kiffSecret, "secret"))
+	}
 	// The picture yes (pictures.go): tafs cloud's one read-only route, and
 	// its own key, kept apart from every key that writes. Without both, no
 	// account has the yes, so no picture of any kind is taken.
@@ -622,7 +628,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProductsKeys: productsKeys(bundle),
 		KV:           kv,
 		Sealer:       sealer,
-		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc},
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: kiffEventSecret},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},

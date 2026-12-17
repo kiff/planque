@@ -127,7 +127,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 	}
 	var tools []GrantedTool
 	for _, t := range g.Request.Tools {
-		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
+		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			note(why)
 			return ""
@@ -251,7 +251,7 @@ func (s *Server) declareAddition(ctx context.Context, g *Grant) {
 	}
 	var added []GrantedTool
 	for _, t := range g.Request.Tools[len(g.Connected):] {
-		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
+		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			note(why)
 			return
@@ -412,7 +412,7 @@ func (s *Server) declareFirst(ctx context.Context, g *Grant) {
 	}
 	var tools []GrantedTool
 	for _, t := range g.Request.Tools {
-		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
+		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			note(why)
 			return

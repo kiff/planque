@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,12 +74,11 @@ func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.Classi
 	if len(ask) == 0 {
 		return out
 	}
-	key, err := s.connectorKey(ctx, tenant)
-	if err != nil || s.KIFF == nil {
-		s.log().WarnContext(ctx, "tools classed as writes: no connector key to ask KIFF's classes with", slog.Int("tools", len(ask)))
+	if s.KIFF == nil {
+		s.log().WarnContext(ctx, "tools classed as writes: no KIFF to ask its classes of", slog.Int("tools", len(ask)))
 		return out
 	}
-	got, err := s.KIFF.Classify(ctx, key, ask)
+	got, err := s.KIFF.Classify(ctx, ask)
 	if err != nil {
 		s.log().WarnContext(ctx, "tools classed as writes: KIFF's classes didn't answer", slog.Int("tools", len(ask)), logerr.Err(err))
 		return out
@@ -125,7 +125,7 @@ func (s *Server) markReads(ctx context.Context, tenant string, tools []connector
 // MarkReadsWith marks tools as markReads does, asking k's classing with key,
 // for planque's offline commands (the guides): an error when KIFF doesn't
 // answer, so nothing is marked on planque's own rule.
-func MarkReadsWith(ctx context.Context, k *kiff.Client, key string, tools []connector.Tool) error {
+func MarkReadsWith(ctx context.Context, k *kiff.Client, tools []connector.Tool) error {
 	if len(tools) == 0 {
 		return nil
 	}
@@ -133,7 +133,7 @@ func MarkReadsWith(ctx context.Context, k *kiff.Client, key string, tools []conn
 	for i, t := range tools {
 		in[i] = classifyOf(t)
 	}
-	got, err := k.Classify(ctx, key, in)
+	got, err := k.Classify(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -143,22 +143,55 @@ func MarkReadsWith(ctx context.Context, k *kiff.Client, key string, tools []conn
 	return nil
 }
 
-// mcpReads says which of g's server's listed tools KIFF classes a read, by
-// name: the vendor's own read-only and destructive hints go with each tool's
-// words and schemas, under the app g declares at connect (appSlug).
+// mcpClassify is what KIFF's classing reads of one of g's server's listed
+// tools: the vendor's own read-only and destructive hints, its words and
+// schemas, under the app g declares at connect (appSlug).
+func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
+	var hints struct {
+		ReadOnly bool `json:"readOnlyHint"`
+	}
+	_ = json.Unmarshal(t.Annotations, &hints)
+	return kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
+		OutputSchema: t.OutputSchema, ReadOnlyHint: hints.ReadOnly, DestructiveHint: destructiveHint(t)}
+}
+
+// mcpReads says which of g's server's listed tools KIFF lets be signed as a
+// read, by name, as listed: a request is classed again as asked
+// (requestRead).
 func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
 	in := make([]kiff.ClassifyTool, len(listed))
 	for i, t := range listed {
-		var hints struct {
-			ReadOnly bool `json:"readOnlyHint"`
-		}
-		_ = json.Unmarshal(t.Annotations, &hints)
-		in[i] = kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
-			OutputSchema: t.OutputSchema, ReadOnlyHint: hints.ReadOnly, DestructiveHint: destructiveHint(t)}
+		in[i] = s.mcpClassify(g, t)
 	}
 	out := map[string]bool{}
 	for i, read := range s.readsOf(ctx, g.Tenant, in) {
 		out[listed[i].Name] = read
 	}
 	return out
+}
+
+// requestRead says whether KIFF lets t, as asked on g's server, be signed as
+// a read: with the operation it pins and any amount it declares, which KIFF
+// reads too. A tool the server doesn't list isn't one.
+func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) bool {
+	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
+	if i < 0 {
+		return false
+	}
+	c := s.mcpClassify(g, listed[i])
+	c.Money = t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
+	c.Operation = pinnedOperation(t)
+	return s.readOf(ctx, g.Tenant, c)
+}
+
+// pinnedOperation is the operation t pins on a broad tool, as KIFF reads it
+// from the connection's fixed arguments; "" when it pins none.
+func pinnedOperation(t ToolRequest) string {
+	for _, k := range []string{stripeOperation, "operation", "operation_id"} {
+		var op string
+		if json.Unmarshal(t.Fixed[k], &op) == nil && op != "" {
+			return op
+		}
+	}
+	return ""
 }

@@ -74,8 +74,13 @@ type KIFF struct {
 	// the tools asked, so a test sees the cache spare a call.
 	Classes        map[string]kiff.ToolClass
 	ClassesVersion string
+	// EventSecret signs a classing, as planque's KIFF events are signed: a
+	// request it doesn't sign gets 401.
+	EventSecret string
 	ClassifyDown   bool
 	Classified     int
+	// Asked are the tools classed, in order.
+	Asked []kiff.ClassifyTool
 
 	// SetupReads are the read Cards asked for (kiff/tafs#138), in order;
 	// SetupReadsRefused makes KIFF refuse them.
@@ -1424,18 +1429,22 @@ func (k *KIFF) BrowserHoldsMade() []BrowserHold {
 
 // classify answers POST /v1/classify: each tool's class, in the order asked.
 func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
-	if _, ok := k.who(r); !ok {
-		http.Error(w, "unknown key", http.StatusUnauthorized)
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	id, ts := r.Header.Get("Planque-Request-Id"), r.Header.Get("Planque-Request-Timestamp")
+	if k.EventSecret == "" || id == "" || ts == "" || r.Header.Get("Authorization") != "" ||
+		r.Header.Get("Planque-Request-Signature") != kiff.SignClassify(k.EventSecret, id, ts, raw) {
+		http.Error(w, "unsigned", http.StatusUnauthorized)
 		return
 	}
 	var tools []kiff.ClassifyTool
-	if json.NewDecoder(r.Body).Decode(&tools) != nil {
+	if json.Unmarshal(raw, &tools) != nil {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
 	k.mu.Lock()
 	down, version := k.ClassifyDown, k.ClassesVersion
 	k.Classified += len(tools)
+	k.Asked = append(k.Asked, tools...)
 	out := make([]kiff.ToolClass, len(tools))
 	for i, t := range tools {
 		if c, ok := k.Classes[t.Name]; ok {
