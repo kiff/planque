@@ -124,12 +124,16 @@ func TestARelayListWithoutTheProviderListsTheToolAsBefore(t *testing.T) {
 	if got := listedOutput(t, s, g, "get_charge_ab12"); got != nil || p.reads != 1 {
 		t.Fatalf("within a minute of a failed read: %s after %d reads, want none and no new read", got, p.reads)
 	}
-	at = at.Add(relayOutputMissKept + time.Second)
+	at = at.Add(59 * time.Second)
+	if got := listedOutput(t, s, g, "get_charge_ab12"); got != nil || p.reads != 1 {
+		t.Fatalf("59 s after a failed read: %s after %d reads, want none and no new read (the Blast says a minute)", got, p.reads)
+	}
+	at = at.Add(2 * time.Second)
 	if got := listedOutput(t, s, g, "get_charge_ab12"); string(got) != `{"type":"object"}` {
 		t.Fatalf("after the provider came back: %s, want its description", got)
 	}
-	if p.deadline <= 0 || p.deadline > relayOutputWait {
-		t.Errorf("a read was given %v, want at most %v", p.deadline, relayOutputWait)
+	if p.deadline < 4*time.Second || p.deadline > 5*time.Second {
+		t.Errorf("a read was given %v, want 5 s (the Blast's figure)", p.deadline)
 	}
 
 	plain := outputGrant(GrantedTool{ToolRequest: ToolRequest{Name: "list_items", Tool: "list_items"}})
@@ -164,7 +168,11 @@ func TestAKeptOutputIsReadAgainAndKeptPerProvider(t *testing.T) {
 	if got := listedOutput(t, s, ga, "get_ab12"); string(got) != `{"title":"a"}` {
 		t.Fatalf("within the hour: %s, want the kept one", got)
 	}
-	at = at.Add(relayOutputKept + time.Second)
+	at = at.Add(59 * time.Minute)
+	if got := listedOutput(t, s, ga, "get_ab12"); string(got) != `{"title":"a"}` {
+		t.Fatalf("59 min on: %s, want the kept one (the Blast says an hour)", got)
+	}
+	at = at.Add(2 * time.Minute)
 	if got := listedOutput(t, s, ga, "get_ab12"); string(got) != `{"title":"a, changed"}` {
 		t.Fatalf("after the hour: %s, want the provider's current description", got)
 	}
@@ -228,7 +236,7 @@ func TestAColdListReadsEightAtATime(t *testing.T) {
 	}
 	s := &Server{Connectors: map[string]connector.Provider{"composio": p}}
 	s.relayTools(context.Background(), outputGrant(tools...))
-	if p.most != relayOutputReads {
-		t.Fatalf("%d reads ran at once, want %d", p.most, relayOutputReads)
+	if p.most != 8 {
+		t.Fatalf("%d reads ran at once, want 8 (the Blast's figure)", p.most)
 	}
 }
