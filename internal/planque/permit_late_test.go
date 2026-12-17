@@ -130,10 +130,12 @@ func TestAHandOverWhosePermitExpiresDuringTheStartIsNotHanded(t *testing.T) {
 type lateSealer struct {
 	seal.Sealer
 	armed, late *atomic.Bool
+	// after, when set, must hold too: a token opened before it isn't slow.
+	after *atomic.Bool
 }
 
 func (s lateSealer) Open(ctx context.Context, sealed []byte, binding map[string]string) ([]byte, error) {
-	if s.armed.Load() && binding["kind"] == "token" {
+	if s.armed.Load() && binding["kind"] == "token" && (s.after == nil || s.after.Load()) {
 		s.late.Store(true)
 	}
 	return s.Sealer.Open(ctx, sealed, binding)
@@ -222,5 +224,42 @@ func TestASealedFillWhosePermitExpiresWhileItStartsFillsNothing(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if ops := c.ops()[before:]; slices.Contains(ops, "act") {
 		t.Fatalf("the Chrome filled: %v", ops)
+	}
+}
+
+// claimKV notes when a call's operation is claimed: past planque's first
+// check of the permit, and before its token is opened to send.
+type claimKV struct {
+	store.KV
+	prefix  string
+	claimed *atomic.Bool
+}
+
+func (k claimKV) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, k.prefix) {
+		k.claimed.Store(true)
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+func TestAServedCallWhosePermitExpiresWhileItsTokenIsOpenedIsNotSent(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	armed, claimed := new(atomic.Bool), new(atomic.Bool)
+	// A served grant's token is also read before the first check (its
+	// tools' definitions): only an opening after the claim is slow.
+	e.s.KV = claimKV{KV: e.s.KV, prefix: skOp(g.ID, ""), claimed: claimed}
+	e.s.Sealer = lateSealer{Sealer: e.s.Sealer, armed: armed, late: lateClock(e.s), after: claimed}
+	armed.Store(true)
+	res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := resultText(t, res.Result)
+	if !isErr || !strings.Contains(text, lateWords) {
+		t.Fatalf("a served call with the permit expired while its token opened: %s", text)
+	}
+	if n := e.vendor.CallCount(); n != 0 {
+		t.Fatalf("the vendor was called %d times", n)
 	}
 }
