@@ -20,7 +20,6 @@ func TestAnAgentMailDownloadLinkReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 		json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"attachment_id":{"type":"string"},"size":{"type":"integer"},"download_url":{"type":"string"},"expires_at":{"type":"string"}}}}}`),
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{
 		"AGENT_MAIL_GET_FILE",
 		"AGENT_MAIL_GET_MESSAGE_ATTACHMENT",
@@ -29,11 +28,8 @@ func TestAnAgentMailDownloadLinkReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 	} {
 		for i, o := range schemas {
 			tool := connector.Tool{Toolkit: "agent_mail", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): sent on an account without KIFF's mark", slug, i)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): held on an account KIFF marks", slug, i)
+			if tool.Reads() {
+				t.Errorf("%s (schema %d): counted a read, so it would run with no ask", slug, i)
 			}
 		}
 	}

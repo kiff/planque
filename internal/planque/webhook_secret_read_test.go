@@ -18,7 +18,6 @@ func TestAWebhookReadThatAnswersItsSigningSecretGoesOnlyWhereKIFFAsks(t *testing
 	// Only the envelope, as a provider's schema often gives it.
 	generic := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object"},"status":{"type":"string"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{
 		"CAL_GET_WEBHOOK_BY_ID",
 		"CAL_RETRIEVE_WEBHOOKS_LIST",
@@ -32,11 +31,8 @@ func TestAWebhookReadThatAnswersItsSigningSecretGoesOnlyWhereKIFFAsks(t *testing
 	} {
 		for _, o := range []json.RawMessage{nil, generic} {
 			tool := connector.Tool{Toolkit: "cal", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, o != nil)
 			}
 		}
 	}

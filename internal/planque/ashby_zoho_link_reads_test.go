@@ -37,7 +37,7 @@ func TestTheDocsAndSlidesReadsStayReadsWithTheirLinksTakenOut(t *testing.T) {
 	for toolkit, slugs := range imageLinkReads {
 		for slug := range slugs {
 			tool := connector.Tool{Toolkit: toolkit, Slug: slug, ReadOnly: true}
-			if (&Server{}).managedUnproved(ten, &tool) {
+			if !tool.Reads() {
 				t.Errorf("%s %s: held on an account without KIFF's mark, though its links are taken out", toolkit, slug)
 			}
 			if !stripsImageLinks(toolkit, slug) {

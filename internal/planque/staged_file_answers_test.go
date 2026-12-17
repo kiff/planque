@@ -13,7 +13,7 @@ func stagedFileHeldWithoutKIFFsMark(t *testing.T, toolkit, slug string) {
 	t.Helper()
 	for _, ro := range []bool{false, true} {
 		tool := connector.Tool{Toolkit: toolkit, Slug: slug, ReadOnly: ro}
-		if !(&Server{}).managedUnproved("ten_floor", &tool) {
+		if tool.Reads() {
 			t.Errorf("%s (read-only %v): sent with no hold on an account without KIFF's mark, and it answers a staged file's link", slug, ro)
 		}
 	}

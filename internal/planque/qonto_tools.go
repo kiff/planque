@@ -98,7 +98,7 @@ func (s *Server) servedFor(tenant, server string, listed []mcpTool) []mcpTool {
 	// it's fixed to (money_floor.go), are never listed.
 	// A copy: the caller's list stays as the server sent it.
 	return slices.DeleteFunc(slices.Clone(servedOnly(server, listed)), func(t mcpTool) bool {
-		return bankApproval(server, t.Name) || s.listedHeld(tenant, server, t.Name)
+		return bankApproval(server, t.Name)
 	})
 }
 
@@ -117,14 +117,7 @@ func (s *Server) servedRule(tenant, server string) string {
 	if !onHost(server, qontoHost) {
 		// The money floor (money_floor.go), and whether the account is on K4:
 		// a catalog listed under another is listed again.
-		rule := moneyFloorRule
-		if s.K4For(tenant) {
-			rule += ":k4"
-			if s.KIFFDefaultDenyFor(tenant) {
-				rule += ":asks"
-			}
-		}
-		return rule
+		return moneyFloorRule + ":k4:asks"
 	}
 	sum := sha256.Sum256([]byte(strings.Join(qontoServed, ",")))
 	return "qonto:" + hex.EncodeToString(sum[:6])

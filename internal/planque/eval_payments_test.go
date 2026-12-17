@@ -23,7 +23,7 @@ var fakePaymentsTools = []string{"create_refund", "list_charges", "stripe_api_re
 func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
 	const test, real = "ten_test", "ten_real"
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{test: true}}
+	s := &Server{ManagedTestTenants: map[string]bool{test: true}}
 	at := v.MCPURL()
 	op := func(o string) map[string]json.RawMessage {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + o + `"`)}
@@ -212,7 +212,7 @@ func (e *env) connectedRefundsOn(id string) string {
 // details read is never taken as this row's read.
 func TestTheDescribingReadsRowIsUnfixedOnly(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{"ten_test": true}}
+	s := &Server{ManagedTestTenants: map[string]bool{"ten_test": true}}
 	for _, c := range []struct {
 		name     string
 		tenant   string

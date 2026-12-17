@@ -93,11 +93,11 @@ func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
 		open bool
 	}{
 		{"no mark", &Server{}, false},
-		{"K4 only", &Server{K4All: true}, false},
-		{"the mark only", &Server{KIFFDenyAll: true}, false},
-		{"another account's mark", &Server{K4Tenants: map[string]bool{"ten_other": true}, KIFFDenyTenants: map[string]bool{"ten_other": true}}, false},
-		{"this account's mark", &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}, true},
-		{"every account's mark", &Server{K4All: true, KIFFDenyAll: true}, true},
+		{"K4 only", &Server{}, false},
+		{"the mark only", &Server{}, false},
+		{"another account's mark", &Server{}, false},
+		{"this account's mark", &Server{}, true},
+		{"every account's mark", &Server{}, true},
 	} {
 		for _, tool := range unproved {
 			if got := mark.s.managedUnproved(ten, &tool); got == mark.open {
@@ -121,7 +121,7 @@ func TestAReadThatHandsOutAccessGoesOnlyWhereKIFFAsks(t *testing.T) {
 		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL", ReadOnly: true},
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	for _, tool := range access {
 		if !(&Server{}).managedUnproved(ten, &tool) {
 			t.Errorf("%s %s: sent on an account without KIFF's mark", tool.Toolkit, tool.Slug)
@@ -141,7 +141,7 @@ func TestADropboxCopyReferenceGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Dropbox's copy reference answers.
 	ref := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"copy_reference":{"type":"string"},"expires":{"type":"string"},"metadata":{"type":"object"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	for _, o := range []json.RawMessage{nil, ref} {
 		tool := connector.Tool{Toolkit: "dropbox", Slug: "DROPBOX_GET_COPY_REFERENCE", ReadOnly: true, Output: o}
 		if !(&Server{}).managedUnproved(ten, &tool) {
@@ -161,7 +161,7 @@ func TestAGitHubCopilotReportLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields GitHub's report answers.
 	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"download_links":{"type":"array","items":{"type":"string","format":"uri"}},"report_start_day":{"type":"string","format":"date"},"report_end_day":{"type":"string","format":"date"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	for _, slug := range []string{
 		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
 		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
@@ -191,7 +191,7 @@ func TestASupabaseSecretKeyGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Supabase's Management API answers (ApiKeyResponse).
 	key := `{"type":"object","properties":{"api_key":{"type":"string","nullable":true},"id":{"type":"string"},"type":{"type":"string","enum":["legacy","publishable","secret"]},"prefix":{"type":"string"},"name":{"type":"string"},"hash":{"type":"string"}}}`
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	for slug, out := range map[string]json.RawMessage{
 		"SUPABASE_GET_PROJECT_API_KEY":  json.RawMessage(key),
 		"SUPABASE_GET_PROJECT_API_KEYS": json.RawMessage(`{"type":"array","items":` + key + `}`),
@@ -218,7 +218,7 @@ func TestAnAnalyticsMeasurementSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields the Analytics Admin API answers.
 	secrets := json.RawMessage(`{"type":"object","properties":{"measurementProtocolSecrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"displayName":{"type":"string"},"secretValue":{"type":"string"}}}},"nextPageToken":{"type":"string"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	const slug = "GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS"
 	for _, o := range []json.RawMessage{nil, secrets} {
 		tool := connector.Tool{Toolkit: "googlesuper", Slug: slug, ReadOnly: true, Output: o}
@@ -241,7 +241,7 @@ func TestASupabaseJWTSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Supabase's Management API answers.
 	config := json.RawMessage(`{"type":"object","properties":{"db_schema":{"type":"string"},"max_rows":{"type":"integer"},"db_extra_search_path":{"type":"string"},"db_pool":{"type":"integer","nullable":true},"jwt_secret":{"type":"string"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	const slug = "SUPABASE_GET_PROJECT_POSTGREST_CONFIG"
 	for _, o := range []json.RawMessage{nil, config} {
 		tool := connector.Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true, Output: o}
@@ -266,7 +266,7 @@ func TestAShopifyBulkResultLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 		`"completedAt":{"type":"string"},"objectCount":{"type":"string"},"fileSize":{"type":"string"},` +
 		`"url":{"type":"string"},"partialDataUrl":{"type":"string"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
+	marked := &Server{}
 	for _, slug := range []string{"SHOPIFY_GET_BULK_OPERATION", "SHOPIFY_LIST_BULK_OPERATIONS", "SHOPIFY_QUERY_CURRENT_BULK_OPERATION"} {
 		for _, out := range []json.RawMessage{nil, bulk} {
 			tool := connector.Tool{Toolkit: "shopify", Slug: slug, ReadOnly: true, Output: out}

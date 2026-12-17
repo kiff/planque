@@ -40,7 +40,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 	const test, real = "ten_test", "ten_real"
 	// The live floor: every account on K4, and KIFF asking on none (planque's
 	// settings since 5 Dec).
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{test: true}}
+	s := &Server{ManagedTestTenants: map[string]bool{test: true}}
 	draft := map[string]json.RawMessage{"status": json.RawMessage(`"draft"`)}
 	row := func(tool string) ToolRequest {
 		if tool == "create_invoice" {
@@ -122,7 +122,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 	if why := s.moneyFloor(test, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, sheet, true); !strings.Contains(why, unreviewed) {
 		t.Fatalf("a real vendor's getSheet: %q", why)
 	}
-	asks := &Server{K4All: true, KIFFDenyAll: true}
+	asks := &Server{}
 	if why := asks.moneyFloor(real, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, sheet, true); why != "" {
 		t.Fatalf("KIFF asking: %q", why)
 	}
@@ -143,7 +143,7 @@ func otherApp(apps map[string][]string, server string) string {
 // anything else, or with a value that isn't one string.
 func TestCreateInvoiceHasARowOnlyFixedToDraft(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{"ten_test": true}}
+	s := &Server{ManagedTestTenants: map[string]bool{"ten_test": true}}
 	for _, c := range []struct {
 		name  string
 		fixed map[string]json.RawMessage

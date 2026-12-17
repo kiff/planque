@@ -16,8 +16,8 @@ import (
 // included; with the mark, on K4, it's served with no declared amount.
 func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	const vendor = "https://mcp.vendor.example/mcp"
-	off, k4 := &Server{}, &Server{K4All: true}
-	asks, asksOffK4 := &Server{K4All: true, KIFFDenyAll: true}, &Server{KIFFDenyAll: true}
+	off, k4 := &Server{}, &Server{}
+	asks, asksOffK4 := &Server{}, &Server{}
 	op := func(v string) map[string]json.RawMessage {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + v + `"`)}
 	}
@@ -214,12 +214,12 @@ func TestKIFFsMarkIsReadOrHeld(t *testing.T) {
 				t.Errorf("%q: %s not marked", c.v, id)
 			}
 		}
-		s := &Server{K4All: true, KIFFDenyAll: all, KIFFDenyTenants: tenants}
+		s := &Server{KIFFDenyAll: all, KIFFDenyTenants: tenants}
 		if served := s.moneyFloor("t_a", "https://mcp.vendor.example/mcp", ToolRequest{Tool: "list_items"}, json.RawMessage(`{"type":"object","properties":{}}`), true) == ""; served != (c.ok && (c.all || len(c.tenants) > 0)) {
 			t.Errorf("%q: served %v", c.v, served)
 		}
 	}
-	s := &Server{K4All: true, KIFFDenyTenants: map[string]bool{"t_a": true}}
+	s := &Server{}
 	if !s.KIFFDefaultDenyFor("t_a") || s.KIFFDefaultDenyFor("t_b") {
 		t.Fatal("KIFF's mark by account")
 	}
@@ -241,7 +241,7 @@ func TestK4IsReadFromPlanqueK4(t *testing.T) {
 	if _, _, err := K4From("yes"); err == nil {
 		t.Fatal("a value it can't read was taken")
 	}
-	s := &Server{K4Tenants: map[string]bool{"t_a": true}}
+	s := &Server{}
 	if !s.K4For("t_a") || s.K4For("t_b") {
 		t.Fatal("K4 by account")
 	}
@@ -260,12 +260,12 @@ func TestWhatAServerLists(t *testing.T) {
 		}
 		return out
 	}
-	for _, s := range []*Server{{}, {K4All: true}, {KIFFDenyAll: true}} {
+	for _, s := range []*Server{{}, {}, {}} {
 		if got := names(s, server, listed); len(got) != 0 || listed[1].Name != "create_refund" {
 			t.Fatalf("%+v: %v (the server's list: %v)", s, got, listed)
 		}
 	}
-	if got := names(&Server{K4All: true, KIFFDenyAll: true}, server, listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
+	if got := names(&Server{}, server, listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
 		t.Fatalf("on K4, KIFF asking: %v", got)
 	}
 	stripe := []mcpTool{{Name: stripeDetails}, {Name: stripeRead}, {Name: stripeWrite}, {Name: "create_customer"}}

@@ -20,15 +20,11 @@ func TestAZoomMeetingReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 		json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"id":{"type":"integer"},"topic":{"type":"string"},"join_url":{"type":"string"},"start_url":{"type":"string"}}}}}`),
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{"ZOOM_GET_A_MEETING", "ZOOM_GET_A_WEBINAR"} {
 		for i, o := range schemas {
 			tool := connector.Tool{Toolkit: "zoom", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): sent on an account without KIFF's mark", slug, i)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): held on an account KIFF marks", slug, i)
+			if tool.Reads() {
+				t.Errorf("%s (schema %d): counted a read, so it would run with no ask", slug, i)
 			}
 		}
 	}

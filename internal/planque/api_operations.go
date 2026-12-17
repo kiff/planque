@@ -163,9 +163,7 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	if base == "" && len(snap.Servers) > 0 {
 		base = snap.Servers[0]
 	}
-	all := slices.DeleteFunc(slices.Clone(snap.Operations), func(o openapi.Operation) bool {
-		return s.listedHeld(tenant, base, o.Name)
-	})
+	all := slices.Clone(snap.Operations)
 	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}
 	if held := len(snap.Operations) - len(all); held > 0 {
 		answer["held"] = strconv.Itoa(held) + " operations planque holds on this server aren't listed: a request can't name them"

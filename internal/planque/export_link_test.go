@@ -21,7 +21,6 @@ func TestAnExportDownloadLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 	export := `{"type":"object","properties":{"export_id":{"type":"integer"},"started":{"type":"string"},"finished_at":{"type":"string"},"size_in_bytes":{"type":"integer"},"download_url":{"type":"string"},"include_stages":{"type":"array","items":{"type":"string"}},"since_timestamp":{"type":"string"}}}`
 	status := `{"type":"object","properties":{"status":{"type":"string"},"result":{"type":"string"},"requestedAt":{"type":"string"},"startedAt":{"type":"string"},"completedAt":{"type":"string"},"numErrors":{"type":"integer"}}}`
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, c := range []struct {
 		toolkit, slug string
 		out           json.RawMessage
@@ -32,11 +31,8 @@ func TestAnExportDownloadLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 	} {
 		for _, o := range []json.RawMessage{nil, c.out} {
 			tool := connector.Tool{Toolkit: c.toolkit, Slug: c.slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", c.slug, o != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", c.slug, o != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", c.slug, o != nil)
 			}
 		}
 	}

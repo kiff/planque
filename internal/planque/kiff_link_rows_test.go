@@ -17,7 +17,7 @@ func TestKIFFsMarkedLinkReadsAreHeldWithoutTheMark(t *testing.T) {
 		{"googlephotos", "GOOGLEPHOTOS_GET_ALBUM"}, {"googlephotos", "GOOGLEPHOTOS_LIST_ALBUMS"},
 	} {
 		tool := connector.Tool{Toolkit: c[0], Slug: c[1], ReadOnly: true}
-		if !(&Server{}).managedUnproved("ten_floor", &tool) {
+		if tool.Reads() {
 			t.Errorf("%s: KIFF's rows hold it, and planque sends it as a read on an account without the mark", c[1])
 		}
 	}

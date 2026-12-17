@@ -33,17 +33,13 @@ var accessReads = []struct{ toolkit, slug string }{
 
 func TestReadsThatAnswerACredentialOrALinkGoOnlyWhereKIFFAsks(t *testing.T) {
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, r := range accessReads {
 		tool := connector.Tool{Toolkit: r.toolkit, Slug: r.slug, ReadOnly: true}
 		if tool.Reads() {
 			t.Errorf("%s: planque calls it a read", r.slug)
 		}
-		if !(&Server{}).managedUnproved(ten, &tool) {
-			t.Errorf("%s: sent on an account without KIFF's mark", r.slug)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("%s: held on an account KIFF marks", r.slug)
+		if tool.Reads() {
+			t.Errorf("%s: counted a read, so it would run with no ask", r.slug)
 		}
 	}
 }

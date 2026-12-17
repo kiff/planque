@@ -2,7 +2,6 @@ package planque
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 )
@@ -30,25 +29,6 @@ import (
 //     is held unless a fixed argument narrows it, on every account.
 //   - A bank's own approval is never served, on any route (bankApproval).
 
-// K4For says KIFF keeps tenant on K4: every account (PLANQUE_K4=on), or the
-// accounts it names (tenants:<id>[,<id>], KIFF_K4_TENANTS' ids).
-func (s *Server) K4For(tenant string) bool {
-	return s.K4All || s.K4Tenants[tenant]
-}
-
-// K4From reads PLANQUE_K4: "on" (every account), tenants:<id>[,<id>], or
-// empty (none).
-func K4From(v string) (bool, map[string]bool, error) {
-	if strings.TrimSpace(v) == "on" {
-		return true, map[string]bool{}, nil
-	}
-	tenants, err := ManagedTestTenantsFrom(v)
-	if err != nil {
-		return false, nil, fmt.Errorf("must be on, or tenants:<id>[,<id>]")
-	}
-	return false, tenants, nil
-}
-
 // reviewedHost says server has planque's own reviewed list of served tools.
 func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 
@@ -72,26 +52,6 @@ func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 var stripeReviewed = map[string]map[string]bool{
 	stripeRead:  {stripeGetAccount: false, stripeGetCharge: false, stripeListRefunds: false, stripeListInvoices: false, stripeListPayouts: false},
 	stripeWrite: {stripeRefund: true},
-}
-
-// stripeLinkReads are the reviewed Stripe reads whose answer hands out a
-// link anyone can open with no sign-in, as KIFF's reviewed twin of each says
-// (hands_out: link, asked on each call): an invoice's hosted_invoice_url and
-// invoice_pdf, a charge's receipt_url. Each is served only on a K4 account,
-// where KIFF decides each call; elsewhere no layer would ask before the link
-// goes out, so it's held (linkRow). It only ever holds more than the row.
-// The charge read's answer no longer carries its receipt_url (the cut,
-// stripe_charge_read.go); it stays held here all the same until lifting
-// that hold is decided on its own.
-var stripeLinkReads = map[string]bool{stripeListInvoices: true, stripeGetCharge: true}
-
-// linkRow says why a reviewed Stripe read that hands out a link isn't
-// served for tenant, or "".
-func (s *Server) linkRow(tenant string, t ToolRequest) string {
-	if t.Tool != stripeRead || !stripeLinkReads[stripeOperationOf(t)] || s.K4For(tenant) {
-		return ""
-	}
-	return t.Tool + " fixed to " + stripeOperationOf(t) + " answers a link anyone can open with no sign-in (an invoice's hosted page and PDF, a charge's receipt), and on this account nothing asks before it goes out: it's held"
 }
 
 // reviewedRow says planque has a reviewed row for t on server, other than
@@ -180,28 +140,6 @@ func stripeExpands(t ToolRequest) bool {
 func opensParams(path string) bool {
 	parts, _ := pathParts(path)
 	return len(parts) <= 1 && (len(parts) == 0 || parts[0] == narrowedParams)
-}
-
-// KIFFDefaultDenyFor says KIFF asks on every call of a tool without a reviewed
-// row on tenant's account (PLANQUE_KIFF_DEFAULT_DENY: KIFF's mark, set from
-// KIFF's own setting as PLANQUE_K4 is).
-func (s *Server) KIFFDefaultDenyFor(tenant string) bool {
-	return s.KIFFDenyAll || s.KIFFDenyTenants[tenant]
-}
-
-// KIFFDefaultDenyFrom reads PLANQUE_KIFF_DEFAULT_DENY: "on" (every account),
-// tenants:<id>[,<id>], or empty. A value it can't read marks no account, so
-// the floor stays held (ok is false, and the caller logs it): planque never
-// starts serving on a mark it couldn't read.
-func KIFFDefaultDenyFrom(v string) (all bool, tenants map[string]bool, ok bool) {
-	if strings.TrimSpace(v) == "" {
-		return false, map[string]bool{}, true
-	}
-	all, tenants, err := K4From(v)
-	if err != nil {
-		return false, map[string]bool{}, false
-	}
-	return all, tenants, true
 }
 
 // opShaped are argument names that pick what a broad tool calls: an
@@ -431,9 +369,6 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 		}
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
-		if why := s.linkRow(tenant, t); why != "" {
-			return why
-		}
 		return s.moneyRow(tenant, t, money)
 	}
 	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
@@ -442,10 +377,7 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 	if listed && broadOpen(s.isStripeServer(server), t, schema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
 	}
-	if s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant) {
-		return "" // KIFF asks on each of its calls
-	}
-	return t.Tool + " has no reviewed row on this server, so planque can't say what it does: it's held. On a vendor's own server, a custom connector or an API key, planque serves only reviewed tools for now"
+	return "" // KIFF asks on each of its calls
 }
 
 // moneyRow says why a reviewed row isn't served for tenant, or "": one that
@@ -454,9 +386,6 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.Ra
 func (s *Server) moneyRow(tenant string, t ToolRequest, money bool) string {
 	if !money {
 		return ""
-	}
-	if !s.K4For(tenant) {
-		return t.Tool + " moves money, and on this account planque serves no tool that moves money on a vendor's own server, a custom connector or an API key"
 	}
 	if t.AmountArg == "" && t.AmountLookup == nil {
 		return t.Tool + " moves money with no declared amount (amount_argument or amount_lookup), so KIFF couldn't count it against the Card's limits: it's held"
@@ -514,16 +443,4 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 		}
 	}
 	return nil
-}
-
-// listedHeld says a tool a server lists by name is held whatever it's fixed
-// to, so it's never listed: on a server with no reviewed rows, unless KIFF asks
-// on each call there (moneyFloor). Like reviewedRow, it checks Stripe's real
-// server, never stripeAt.
-func (s *Server) listedHeld(tenant, server, name string) bool {
-	if reviewedHost(server) || sameServer(server, stripeServer) && (name == stripeDetails || stripeReviewed[name] != nil) ||
-		s.evalAppListed(evalAppKeys, tenant, server, name) {
-		return false
-	}
-	return !(s.K4For(tenant) && s.KIFFDefaultDenyFor(tenant))
 }

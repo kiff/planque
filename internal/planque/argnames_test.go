@@ -38,7 +38,7 @@ func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 	bracketed := 0
 	// On an account where KIFF asks on each call of a tool without a reviewed
 	// row, so the money floor serves these (money_floor.go).
-	for _, tool := range (&Server{K4All: true, KIFFDenyAll: true}).relayTools(context.Background(), g) {
+	for _, tool := range (&Server{}).relayTools(context.Background(), g) {
 		var schema struct {
 			Properties map[string]any `json:"properties"`
 			Required   []string       `json:"required"`
