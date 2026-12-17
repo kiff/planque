@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -108,6 +109,16 @@ func TestOneFingerprintConfirmsAChromeBesideKIFFsPairing(t *testing.T) {
 	st, out = e.do("GET", "/v1/extension/pairings/"+lookup+"?key="+extKey, nil, nil, "")
 	if st != 200 || out["phone_key"] != phoneKey || out["name"] != "Work Mac" {
 		t.Fatalf("collect: %d %v", st, out)
+	}
+	// The Chrome keeps who confirmed it, from the signed approval, and keeps
+	// no pictures until that person turns them on (chrome_pictures.go).
+	items, err := e.s.KV.Query(context.Background(), tenantPK(tenant), "CHROME#")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("the confirmed Chrome: %d %v", len(items), err)
+	}
+	var paired Chrome
+	if err := json.Unmarshal(items[0].Doc, &paired); err != nil || paired.PairedBy != "owner" || paired.KeepPictures {
+		t.Fatalf("the confirmed Chrome's pairer and pictures: %q %v %v", paired.PairedBy, paired.KeepPictures, err)
 	}
 	// The same signed confirm again: refused as a replay, before the
 	// pairing's own state is read ("already confirmed" alone would

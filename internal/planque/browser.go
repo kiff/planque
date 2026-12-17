@@ -548,7 +548,7 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		// owner told "no screenshots" is never pictured (BrowserRequest.Shots).
 		shots := w.ChromeNoShots
 		if b.Shots {
-			shots = w.ChromeShots
+			shots = chromeShotsWords(w)
 		}
 		fmt.Fprintf(&out, w.ChromeTailF, shots)
 	} else {

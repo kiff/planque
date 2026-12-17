@@ -500,6 +500,10 @@ func (s *Server) Handler() http.Handler {
 	// One operation's images, listed for a taf's Activity row by its proposal_id.
 	mux.HandleFunc("GET /v1/accounts/{tenant}/chromes/screenshots", s.signedSafe(s.listChromeShots))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/chromes/{chrome}", s.signedSafe(s.unpairChrome))
+	// Kept pictures in a Chrome: its pairer's choice, and the managers' off
+	// for every Chrome on the account (chrome_pictures.go).
+	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures", s.signed(s.setChromePictures))
+	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/pictures", s.signedFor(capAccountSettings, s.setChromePicturesOff))
 	mux.HandleFunc("PUT /v1/accounts/{tenant}/grants/{id}/chrome", s.signed(s.switchChrome))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sites", s.signed(s.askSites))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sites/approve", s.signed(s.approveSites))

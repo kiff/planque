@@ -260,6 +260,13 @@ type Chrome struct {
 	// paired with (an extension update changes it without a new pairing).
 	// Only whether its grants may keep pictures reads it (buildTakesShots).
 	Running *ChromeRunning `json:"running,omitempty"`
+	// PairedBy is the KIFF subject of the person whose phone confirmed this
+	// pairing (its signed approval), and KeepPictures their choice to keep
+	// pictures of a taf's steps in this Chrome (chrome_pictures.go): theirs
+	// alone to make, off until they turn it on. A Chrome paired before
+	// PairedBy was kept has none, and keeps no pictures until it's paired again.
+	PairedBy     string `json:"paired_by,omitempty"`
+	KeepPictures bool   `json:"keep_pictures,omitempty"`
 	// SealKey is the extension's encryption key for sealed fills, signed by
 	// its own signing key, as its last hello carried it (chrome_relay.go):
 	// kept and listed byte for byte, never made or signed again here. The
@@ -782,7 +789,7 @@ func (s *Server) confirmChromePairing(w http.ResponseWriter, r *http.Request, sr
 	}
 	c := Chrome{ID: "chr_" + oauth.Random(12), Tenant: sr.tenant, Name: name, Key: p.Key, KeySHA256: sum,
 		Version: p.Version, ManifestHash: p.ManifestHash, Browser: p.Browser, OS: p.OS, PairedAt: s.now().UTC(), ProfileID: p.ProfileID,
-		KiffPub: kiffOfferPub(p.KiffOffer)}
+		KiffPub: kiffOfferPub(p.KiffOffer), PairedBy: sr.approval.Subject}
 	// What vouches for the connections it carries, kept as the phone signed it
 	// for the extension, so a later re-pairing can carry them again. One whose
 	// signature doesn't hold is never kept: the extension refuses that pairing.
@@ -1003,8 +1010,10 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		return
 	}
 	// Whether a grant in each Chrome would keep pictures of its acts, as
-	// grants.go words it: planque's switch, the Chrome's build, and the
-	// account's picture yes (read from tafs once, and only when it counts).
+	// grants.go words it: planque's switch, the Chrome's build, the account's
+	// picture yes (read from tafs once, and only when it counts), and the
+	// choice of the person who paired it with no managers' off
+	// (chrome_pictures.go).
 	pictures, picturesRead := false, false
 	out := []map[string]any{}
 	for _, it := range items {
@@ -1014,10 +1023,11 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		}
 		shots := s.ChromeScreenshots && s.buildTakesShots(c)
 		if shots && !picturesRead {
-			pictures, picturesRead = s.Pictures.Yes(r.Context(), sr.tenant), true
+			pictures, picturesRead = s.Pictures.Yes(r.Context(), sr.tenant) && !s.chromePicturesOff(r.Context(), sr.tenant), true
 		}
 		row := map[string]any{"chrome_id": c.ID, "name": c.Name, "browser": c.Browser, "os": c.OS, "version": c.Version, "paired_at": c.PairedAt,
-			"shots": shots && pictures}
+			"shots": shots && pictures && c.KeepPictures, "keep_pictures": c.KeepPictures,
+			"yours": c.PairedBy != "" && c.PairedBy == sr.approval.Subject}
 		if c.ProfileID != "" {
 			row["profile_id"] = c.ProfileID
 		}
@@ -1033,7 +1043,7 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		}
 		out = append(out, row)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chromes": out})
+	writeJSON(w, http.StatusOK, map[string]any{"chromes": out, "pictures_off": s.chromePicturesOff(r.Context(), sr.tenant)})
 }
 
 // unpairChrome removes a paired Chrome: its key goes at once, so nothing
