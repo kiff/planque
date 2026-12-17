@@ -258,3 +258,19 @@ func TestNoManagedToolIsServedWithoutKIFFsAnswer(t *testing.T) {
 		t.Fatalf("catalog search, KIFF answering: %d %v", st, out)
 	}
 }
+
+// With no KIFF client at all, nothing is answered: no managed tool is
+// served, and none is a read.
+func TestNoKIFFClientServesNoManagedTool(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.search = true
+	e.s.classes = classCache{}
+	e.s.KIFF = nil
+	tools := []connector.Tool{{Slug: "DESK_DEMO_SEARCH", Toolkit: "desk_demo", ReadOnly: true}}
+	if e.s.markReads(context.Background(), tenant, tools) || tools[0].ReadOnly {
+		t.Fatalf("no KIFF: answered or a read: %+v", tools[0])
+	}
+	if _, err := e.s.toolDefinitions(context.Background(), tenant, "composio", "desk_demo", []string{"DESK_DEMO_SEARCH"}); err != errNoKIFFClasses {
+		t.Fatalf("no KIFF, a request's definitions: %v", err)
+	}
+}
