@@ -196,3 +196,57 @@ func TestAnUnreadChoiceOrOffKeepsNoPicture(t *testing.T) {
 		t.Fatal("an unread Chrome keeps pictures")
 	}
 }
+
+// A kept picture whose delete failed waits for the hourly sweep, while its
+// Chrome and connection are still there: it can't be read once its pairer's
+// switch or the managers' off withdrew it, and reads again only if it's kept.
+// Category: privacy
+// Attack: a picture read after its owner turned pictures off, before the sweep
+// Refused: the read under the pairer's off, and under the managers' off
+func TestAPictureLeftForTheSweepIsNotReadAfterAnOff(t *testing.T) {
+	c := newChromeRig(t)
+	c.s.ChromeScreenshots = true
+	c.r.connect(t, "c1")
+	ctx := context.Background()
+	g := c.grant(t, browseOpen, browseAct)
+	shot := chromeShot{Chrome: c.r.chrome, Grant: g.ID, Run: "run_x", At: time.Now()}
+	readable := func() bool {
+		t.Helper()
+		ok, err := c.s.shotReadable(ctx, tenant, shot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !readable() {
+		t.Fatal("a kept picture of a kept Chrome can't be read")
+	}
+	// The pairer's off, as left when its delete failed: the picture is still stored.
+	var ch Chrome
+	if _, err := getDoc(ctx, c.s.KV, tenantPK(tenant), skChrome(c.r.chrome), &ch); err != nil {
+		t.Fatal(err)
+	}
+	ch.KeepPictures = false
+	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if readable() {
+		t.Fatal("a picture its pairer's off withdrew is read before the sweep")
+	}
+	ch.KeepPictures = true
+	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChrome(c.r.chrome)}, ch, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	// The managers' off, as left when its delete failed.
+	d := chromePicturesOffDoc{Off: true, By: "a_manager", At: time.Now()}
+	if err := putDoc(ctx, c.s.KV, store.Item{PK: tenantPK(tenant), SK: skChromePicturesOff}, d, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if readable() {
+		t.Fatal("a picture the managers' off withdrew is read before the sweep")
+	}
+	// The hosted browser's pictures aren't the Chromes' switches'.
+	if ok, err := c.s.shotReadable(ctx, tenant, chromeShot{Hosted: true, Grant: g.ID, At: time.Now()}); err != nil || ok != c.s.HostedScreenshots {
+		t.Fatalf("a hosted picture under the Chromes' off: %v %v", ok, err)
+	}
+}

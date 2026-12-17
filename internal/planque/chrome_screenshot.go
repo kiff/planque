@@ -426,7 +426,8 @@ var errShotsLeft = errors.New("some images could not be deleted yet")
 // sooner than their 30 days, as the pages a write kept go on a disconnect.
 // A read of the images, or a delete, that fails leaves the cleanup for the
 // hourly sweep, and says so (errShotsLeft). They can't be read meanwhile:
-// their Chrome or connection is gone, which shotReadable checks.
+// their Chrome or connection is gone, or their switch is off, which
+// shotReadable checks.
 func (s *Server) dropChromeShots(ctx context.Context, tenant string, of shotsOf) error {
 	err := s.deleteChromeShots(ctx, tenant, of)
 	if err == nil {
@@ -506,6 +507,12 @@ func (s *Server) shotReadable(ctx context.Context, tenant string, shot chromeSho
 		return false, nil
 	} else if err != nil {
 		return false, err
+	}
+	// A picture its pairer's switch or the managers' off withdrew is never
+	// read, even while one not deleted yet waits for the sweep: the Chrome
+	// and its connection are still there, so they alone don't stop it.
+	if !c.KeepPictures || c.PairedBy == "" || s.chromePicturesOff(ctx, tenant) {
+		return false, nil
 	}
 	return s.grantReadable(ctx, tenant, shot.Grant)
 }
