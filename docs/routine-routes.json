@@ -1,5 +1,5 @@
 {
-  "about": "Every planque route that is routine (kiff/tafs#494): a device key signing it alone, with no approval window, is refused once the window is required. Apps check their own routine calls against this list. internal/planque/routine_routes_test.go fails when it and the server's routes differ.",
+  "about": "Every planque route that is routine (kiff/tafs#494): a device key signing it alone, with no approval window, is refused once the window is required. Apps check their own routine calls against this list. internal/planque/routine_routes_test.go fails when it and the server's routes differ. A route in safe_when is routine for on and safe for off: its body is one switch, and with the value safe_when gives (it takes authority away) the device key alone signs it, window or not; with any other body it is routine.",
   "routes": [
     "DELETE /v1/accounts/{tenant}",
     "DELETE /v1/accounts/{tenant}/finished-grants",
@@ -23,5 +23,9 @@
     "PUT /v1/accounts/{tenant}/chromes/pictures",
     "PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures",
     "PUT /v1/accounts/{tenant}/grants/{id}/chrome"
-  ]
+  ],
+  "safe_when": {
+    "PUT /v1/accounts/{tenant}/chromes/pictures": {"off": true},
+    "PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures": {"keep": false}
+  }
 }
