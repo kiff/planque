@@ -30,3 +30,20 @@ func TestARefusalKeepsItsShortReason(t *testing.T) {
 		}
 	}
 }
+
+// A classing's signature is the shared vector KIFF's route checks: the
+// "classify:" prefix, then id, timestamp and body, HMAC-SHA256 with the
+// KIFF-event secret, base64, after "v1,". KIFF's gateway tests the same
+// vector, so a drift on either side fails here first.
+func TestAClassingIsSignedAsKIFFsRouteChecks(t *testing.T) {
+	got := SignClassify("secret", "req-1", "1700000000", []byte(`[{"vendor_tool":"list_rows"}]`))
+	if got != "v1,"+signedVector {
+		t.Fatalf("signature %q", got)
+	}
+	if SignClassify("secret", "req-1", "1700000000", []byte(`[{"vendor_tool":"list_row"}]`)) == got {
+		t.Fatal("another body, the same signature")
+	}
+}
+
+// signedVector is computed apart from SignClassify (Python's hmac, the same inputs).
+const signedVector = "+2YneCBCEPNtg3wf1GluL1rCCVIhuji3TEnUtUWzajI="

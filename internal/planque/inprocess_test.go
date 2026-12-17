@@ -22,6 +22,7 @@ func newInProcessEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, kiff: fakes.NewKIFF(), kv: &store.Memory{}, app: &app{}, url: "https://planque.example"}
 	e.kiff.Issuer = "https://kiff.example"
+	e.kiff.EventSecret = "kiff-event-secret"
 	e.kiff.Keys = map[string]kiff.Me{
 		"k_connector": {APIKey: true, TenantID: tenant, Roles: []string{"connector"}, Capabilities: []string{"read", "tools.connect"}},
 		"k_setup":     {APIKey: true, TenantID: tenant, AgentID: "agt_setup"},
@@ -49,7 +50,7 @@ func newInProcessEnv(t *testing.T) *env {
 	})}
 	e.kiff.HTTP = e.client
 	e.s = &Server{BaseURL: e.url, AppReturn: "https://app.example/signed-in", KV: e.kv, Sealer: &seal.Local{Key: make([]byte, 32)},
-		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer, HTTP: e.client},
+		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer, HTTP: e.client, ClassifySecret: func(context.Context) (string, error) { return e.kiff.EventSecret, nil }},
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json", HTTP: e.client}},
 		OAuth:   &oauth.Client{HTTP: vendorClient(t)}, MCP: &mcp.Client{}, REST: &rest.Client{},
 		ManagedTestTenants: map[string]bool{tenant: true},

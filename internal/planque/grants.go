@@ -896,7 +896,7 @@ func checkTools(agent string, tools []ToolRequest) *toolRefusal {
 				"tool names must start with a letter and use letters, digits and underscores")
 		case seen[name]:
 			return ref(refToolTwice, "name", "each tool once", "tool "+name+" is asked for twice")
-		case (t.AmountArg != "" || t.AmountPath != "") && t.ReadOnly:
+		case (t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil) && t.ReadOnly:
 			return ref(refReadOnlyMovesAmount, "read_only", "read_only false", "a tool that moves an amount is not read-only: "+t.Tool)
 		case t.AmountArg == IdempotencyArg:
 			return ref(refIdempotencyReserved, "amount_argument", "", IdempotencyArg+" is planque's own argument")
@@ -3443,7 +3443,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	g.Tools = nil
 	for _, t := range g.Request.Tools {
-		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
+		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			s.revoke(ctx, g)
 			return s.failGrant(ctx, g, why)
@@ -3486,7 +3486,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 
 // granted is t as the vendor lists it, to register in KIFF; why says why it
 // can't be.
-func granted(g *Grant, t ToolRequest, listed []mcpTool, reads map[string]bool) (GrantedTool, string) {
+func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool, string) {
 	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
 	if i < 0 {
 		names := make([]string, 0, len(listed))
@@ -3495,9 +3495,10 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, reads map[string]bool) (
 		}
 		return GrantedTool{}, serverOf(g) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
 	}
-	// A tool asked for as read-only connects only if KIFF classes it a read
-	// (mcpReads; kiff/agents#139): the owner approved "reads only".
-	if t.ReadOnly && !reads[t.Tool] {
+	// A tool asked for as read-only connects only if KIFF lets it be signed
+	// as a read as asked, its pinned operation and amount included
+	// (requestRead; kiff/agents#139): the owner approved "reads only".
+	if t.ReadOnly && !read {
 		return GrantedTool{}, notReadOnly(g, t.Tool)
 	}
 	// KIFF's Card and record name it by the asking agent's title, else the vendor's label.
@@ -3605,7 +3606,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 	}
 	var added []GrantedTool
 	for _, t := range g.Request.Tools[len(had):] {
-		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
+		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			return back(nil, why)
 		}

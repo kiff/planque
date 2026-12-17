@@ -25,6 +25,9 @@ import (
 type Client struct {
 	API     string // https://api.kiff.dev
 	Gateway string // https://mcp.kiff.dev
+	// ClassifySecret is the secret planque's KIFF events are signed with,
+	// which also signs a classing (Classify); nil, nothing is classed.
+	ClassifySecret func(context.Context) (string, error)
 	HTTP    *http.Client
 }
 

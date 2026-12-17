@@ -104,12 +104,36 @@ func TestAVendorServersReadOnlyToolNeedsKIFFsRead(t *testing.T) {
 	if !reads["list_clients"] || reads["graphql_query"] || reads["send_invoice"] {
 		t.Fatalf("reads: %v", reads)
 	}
-	if _, why := granted(g, ToolRequest{Tool: "list_clients", Name: "list_clients", ReadOnly: true}, listed, reads); why != "" {
+	if _, why := granted(g, ToolRequest{Tool: "list_clients", Name: "list_clients", ReadOnly: true}, listed, reads["list_clients"]); why != "" {
 		t.Errorf("a read KIFF classes one: %s", why)
 	}
 	for _, name := range []string{"graphql_query", "send_invoice"} {
-		if _, why := granted(g, ToolRequest{Tool: name, Name: name, ReadOnly: true}, listed, reads); why == "" {
+		if _, why := granted(g, ToolRequest{Tool: name, Name: name, ReadOnly: true}, listed, reads[name]); why == "" {
 			t.Errorf("%s granted as a read", name)
 		}
+	}
+}
+
+// A request is classed as asked: the operation it pins and any amount it
+// declares reach KIFF, which reads both (a money tool is never a read, a
+// broad read pinned to a write isn't one).
+func TestARequestIsClassedWithItsOperationAndAmount(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	listed := []mcpTool{{Name: "stripe_api_read", Annotations: json.RawMessage(`{"readOnlyHint":true}`)}}
+	g := &Grant{Tenant: tenant, Request: Request{Server: stripeServer}, Audience: "https://relay.example/g1"}
+	pinned := ToolRequest{Tool: "stripe_api_read", Name: "invoices", ReadOnly: true, Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"PostInvoices"`)}}
+	e.s.requestRead(ctx, g, pinned, listed)
+	looked := ToolRequest{Tool: "stripe_api_read", Name: "dispute", AmountLookup: &kiff.UnitLookup{}}
+	if e.s.requestRead(ctx, g, looked, listed) {
+		t.Error("a tool with a declared amount is a read")
+	}
+	if len(e.kiff.Asked) != 2 || e.kiff.Asked[0].Operation != "PostInvoices" || e.kiff.Asked[0].Money || !e.kiff.Asked[1].Money || e.kiff.Asked[0].App != "stripe" {
+		t.Fatalf("asked: %+v", e.kiff.Asked)
+	}
+	// And a read-only request that declares an amount is refused before KIFF is asked.
+	if r := checkTools("agt_taf", []ToolRequest{{Tool: "dispute_read", Name: "dispute_read", ReadOnly: true, AmountLookup: &kiff.UnitLookup{}}}); r == nil || r.Code != refReadOnlyMovesAmount {
+		t.Errorf("read-only with an amount lookup: %+v", r)
 	}
 }

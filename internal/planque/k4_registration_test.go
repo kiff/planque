@@ -49,7 +49,7 @@ func TestTheVendorsDestructiveHintReachesKIFFAsListed(t *testing.T) {
 	g := &Grant{Request: Request{Server: qontoServer}, Audience: "https://relay.example/g1"}
 	want := map[string]bool{"delete_client": true, "list_clients": false, "update_client": false}
 	for _, l := range listed {
-		gt, why := granted(g, ToolRequest{Tool: l.Name, Name: l.Name}, listed, nil)
+		gt, why := granted(g, ToolRequest{Tool: l.Name, Name: l.Name}, listed, false)
 		if why != "" {
 			t.Fatalf("%s: %s", l.Name, why)
 		}
