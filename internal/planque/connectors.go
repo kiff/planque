@@ -1209,6 +1209,15 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		return OpNotSent, refusal(CodeOperationChanged, errStaleReadMark(t.Connector.Slug))
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
+	if err == nil && result.Refused && result.Status == http.StatusUnauthorized {
+		// The vendor refused the access while the provider still calls the sign-in active. A 401 ran nothing, and
+		// the provider holds and renews that access, so the call is made once more, the account read again first,
+		// before every connection on the sign-in ends for good. Outlook, 17 Dec: renewed two hours after its
+		// sign-in, then refused four hours later with Graph's generic "AuthenticationException", which an expired
+		// token also gets. Refused again, it ends, as before. The vendor's words are logged both times.
+		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", result.Reason))
+		result, err = p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
+	}
 	if errors.Is(err, connector.ErrChanged) {
 		// The provider's definition of an approved tool was read and changed:
 		// the grant is paused until the owner approves it again

@@ -76,8 +76,10 @@ type connectorFixture struct {
 	// toolBody, when set, is the provider's answer for the pinned tool.
 	toolBody string
 	// executeStatus and executeBody, when set, are the provider's answer to an execution.
-	executeStatus                           int
-	executeBody                             string
+	executeStatus int
+	executeBody   string
+	// executeBodies, when set, are the provider's answers to the next executions, in order, before executeBody.
+	executeBodies                           []string
 	authorizations, executions, revocations int
 	// who adds DESK_DEMO_GET_ME, the app's "who am I" read; whoCalls counts the reads planque made of it after a sign-in.
 	who      bool
@@ -344,6 +346,11 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, errors.New("synthetic lost answer")
 		}
 		body = `{"data":{"id":"reply_demo","ticket_id":"ticket_demo","url":"https://desk.example/t/ticket_demo","status":"answered"},"successful":true}`
+		if len(f.executeBodies) > 0 {
+			next := f.executeBodies[0]
+			f.executeBodies = f.executeBodies[1:]
+			return profileResponse(200, next), nil
+		}
 		if f.executeBody != "" {
 			return profileResponse(cmp.Or(f.executeStatus, 200), f.executeBody), nil
 		}
