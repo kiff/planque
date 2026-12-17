@@ -39,6 +39,7 @@ type ClassifyTool struct {
 
 // ToolClass is KIFF's class of one tool, in the order asked.
 type ToolClass struct {
+	VendorTool  string          `json:"vendor_tool"`
 	Class       string          `json:"class"`
 	Opens       json.RawMessage `json:"opens,omitempty"`
 	Conditioned bool            `json:"conditioned"`
@@ -78,9 +79,29 @@ func SignClassify(secret, id, ts string, body []byte) string {
 	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// ClassifyMax is the most tools one classing takes: KIFF answers 422 past it.
+const ClassifyMax = 1000
+
 // Classify asks KIFF to class tools as it would at connect
-// (POST /v1/classify), signed with ClassifySecret.
+// (POST /v1/classify), signed with ClassifySecret, in requests of at most
+// ClassifyMax tools; all under one version of KIFF's tables, or an error.
 func (c *Client) Classify(ctx context.Context, tools []ClassifyTool) (Classes, error) {
+	var out Classes
+	for start := 0; start < len(tools); start += ClassifyMax {
+		part, err := c.classify(ctx, tools[start:min(start+ClassifyMax, len(tools))])
+		if err != nil {
+			return Classes{}, err
+		}
+		if out.Version != "" && part.Version != out.Version {
+			return Classes{}, ErrClassesShape
+		}
+		out.Version, out.Tools = part.Version, append(out.Tools, part.Tools...)
+	}
+	return out, nil
+}
+
+// classify is one classing of at most ClassifyMax tools.
+func (c *Client) classify(ctx context.Context, tools []ClassifyTool) (Classes, error) {
 	if c.ClassifySecret == nil {
 		return Classes{}, ErrNoClassifySecret
 	}
@@ -125,6 +146,12 @@ func (c *Client) Classify(ctx context.Context, tools []ClassifyTool) (Classes, e
 	}
 	if len(out.Tools) != len(tools) || out.Version == "" {
 		return Classes{}, ErrClassesShape
+	}
+	// Answered in the order asked: a tool answered for another is no answer.
+	for i := range tools {
+		if out.Tools[i].VendorTool != tools[i].VendorTool {
+			return Classes{}, ErrClassesShape
+		}
 	}
 	return out, nil
 }

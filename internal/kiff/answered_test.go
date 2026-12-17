@@ -31,10 +31,10 @@ func TestARefusalKeepsItsShortReason(t *testing.T) {
 	}
 }
 
-// A classing's signature is the shared vector KIFF's route checks: the
-// "classify:" prefix, then id, timestamp and body, HMAC-SHA256 with the
-// KIFF-event secret, base64, after "v1,". KIFF's gateway tests the same
-// vector, so a drift on either side fails here first.
+// A classing's signature is what KIFF's route checks: the "classify:"
+// prefix, then id, timestamp and body, HMAC-SHA256 with the KIFF-event
+// secret, base64, after "v1,". The vector is computed apart from
+// SignClassify; KIFF's route test is to carry the same one.
 func TestAClassingIsSignedAsKIFFsRouteChecks(t *testing.T) {
 	got := SignClassify("secret", "req-1", "1700000000", []byte(`[{"vendor_tool":"list_rows"}]`))
 	if got != "v1,"+signedVector {
