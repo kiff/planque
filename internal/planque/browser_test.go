@@ -1053,3 +1053,20 @@ func TestAChromesNameIsShownWithoutFormatCharacters(t *testing.T) {
 		}
 	}
 }
+
+// browse_act's description says when a search through a site's own box goes
+// ahead, as KIFF decides it: a fill of the run's own words, marked by the
+// runtime, never by the call's arguments; anything else asks.
+func TestBrowseActSaysWhenASearchGoesAhead(t *testing.T) {
+	var desc string
+	for _, tl := range browserTools {
+		if tl.Name == browseAct {
+			desc = tl.Description
+		}
+	}
+	for _, want := range []string{"search", "submits: false", "100 characters", "the run's own request", "never by your arguments", "a value from the person's records asks every time", "any other step runs only as its Card allows, asking where the Card holds it"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("browse_act's description doesn't say %q", want)
+		}
+	}
+}
