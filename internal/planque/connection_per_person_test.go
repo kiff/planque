@@ -256,9 +256,20 @@ func TestAReusedSignInKeepsTheSetupReadsAskedWithIt(t *testing.T) {
 	if msg, _ := out["error"].(string); st != 400 || out["code"] != refSetupReadsLeftOut || !strings.Contains(msg, "DESK_DEMO_SEARCH") {
 		t.Fatalf("the taf's tools without the kept read: %d %v", st, out)
 	}
-	// With it, as Coach names it: the owner approves both on one sheet.
-	p.Operations = append(p.Operations, profile.Operation{Tool: "search_tickets", Title: "Search tickets", Kind: "read", Shape: "single"})
+	// With it, but described as a write in the taf's profile: the profile decides a tool's read_only, so a kept read the
+	// profile makes a write is refused, never approved as one of Setup's reads.
 	tools := []ToolRequest{{Tool: reply, Title: "Reply ticket", Name: "reply_ticket"}, {Tool: search, Title: "Search tickets", Name: "search_tickets", ReadOnly: true}}
+	asWrite := p
+	asWrite.Operations = append(slices.Clone(p.Operations), profile.Operation{Tool: "search_tickets", Title: "Search tickets", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket"}})
+	st, out = e.do("POST", path+"/tools", map[string]any{"tools": tools, "profile": asWrite}, nil, "k_setup")
+	if msg, _ := out["error"].(string); st != 400 || out["code"] != refSetupReadsNotRead || !strings.Contains(msg, "search_tickets") {
+		t.Fatalf("a kept Setup read the profile makes a write: %d %v", st, out)
+	}
+	if g, _ := e.s.loadGrant(ctx, tenant, id); len(g.Request.Tools) != 0 {
+		t.Fatalf("a refused tools request left tools on the grant: %+v", g.Request.Tools)
+	}
+	// As Coach names it, a read: the owner approves both on one sheet.
+	p.Operations = append(p.Operations, profile.Operation{Tool: "search_tickets", Title: "Search tickets", Kind: "read", Shape: "single"})
 	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": tools, "profile": p}, nil, "k_setup"); st != 200 {
 		t.Fatalf("set tools: %d %v", st, out)
 	}
