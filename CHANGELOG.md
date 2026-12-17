@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 295176b.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 39 tools now ask first (bexio, cal, confluence, figma, linear, moneybird, sentry, zoho).
 - **planque's copy of KIFF's class tables moves to cloud d4da609.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools now ask first (github).
 - **planque's copy of KIFF's class tables moves to cloud 8e60a51.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 4 tools now ask first (supabase).
 - **planque's copy of KIFF's class tables moves to cloud b8609ea.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 7 tools now ask first (intercom, salesforce).
