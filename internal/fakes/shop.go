@@ -135,8 +135,9 @@ func NewTLSShop() *Shop {
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
 // It serves its home page and the pay checkout alone (/, /pay, /pay/place and
-// the pages after it), its two refused pages and its shown-password sign-in
-// (/login/shown): the shop's other pages frame a URL a visitor gives and
+// the pages after it), its two refused pages, its shown-password sign-in
+// (/login/shown), and its terms of sale and legal notice (/terms, /legal),
+// fixed text: the shop's other pages frame a URL a visitor gives and
 // echo what they type, which a public host the hosted browser may pay at must
 // never do.
 func NewShopHandler() (*Shop, http.Handler) {
@@ -183,12 +184,12 @@ func scriptHash(script string) string {
 
 // payPath says whether the deployed shop serves path: its home page, the
 // pay checkout and the pages after it, its two refused pages, its
-// shown-password sign-in and its newsletter page with the two pages its
-// forms answer on, nothing else.
+// shown-password sign-in, its newsletter page with the two pages its forms
+// answer on, and its terms of sale and legal notice, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
-		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find",
+		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find", "/terms", "/legal",
 		// The pen's own page and the cart it posts to, for a run that steers a taf between them (the cart's
 		// writes are logged); never /checkout or /place, so no order is placed on the deployed shop.
 		"/item/pen", "/cart":
@@ -280,6 +281,22 @@ func (s *Shop) handler() http.Handler {
 	})
 	mux.HandleFunc("/refused/empty", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", ""))
+	})
+	// The shop's terms of sale and legal notice, fixed text, so a purchase's
+	// seller details and withdrawal line are read from the shop's own pages:
+	// a 30-day return window, and a seller that says it's a test shop KIFF
+	// runs, not a real seller, with no shop address or customer contact.
+	// Nothing of the request is echoed.
+	mux.HandleFunc("/terms", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Terms of sale - Test Pens", `<h1>Terms of sale</h1>
+<p>Test Pens is a test shop for automated tests. It sells nothing real and takes test cards only.</p>
+<h2>Returns</h2><p>You may return an order within 30 days of its delivery, for a full refund.</p>
+<p>The seller is described in the shop's legal notice, at /legal on this site.</p>`))
+	})
+	mux.HandleFunc("/legal", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page("Legal notice - Test Pens", `<h1>Legal notice</h1>
+<p>Test Pens is a test shop that KIFF runs for its automated tests. It is not a real seller: it sells nothing real, takes test cards only and takes no real orders.</p>
+<p>It has no shop address or customer contact.</p>`))
 	})
 	mux.HandleFunc("/item/pen", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Blue pen", signed(r)+`<h1>Blue pen</h1><p>1.25 EUR each. In stock.</p>
