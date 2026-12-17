@@ -183,8 +183,11 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "the connection catalog is unavailable")
 		return
 	}
-	// Read-only only where KIFF classes it a read (markReads).
-	s.markReads(r.Context(), tenant, found.Tools)
+	// Read-only only where KIFF classes it a read (markReads); no managed tool offered without its answer.
+	if !s.markReads(r.Context(), tenant, found.Tools) {
+		s.fail(w, r, errNoKIFFClasses)
+		return
+	}
 	for _, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
 		// The managed connector's Stripe and Qonto aren't offered: each is
