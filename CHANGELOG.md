@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 8e60a51.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 4 tools now ask first (supabase).
 - **planque's copy of KIFF's class tables moves to cloud b8609ea.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 7 tools now ask first (intercom, salesforce).
 - **planque's copy of KIFF's class tables moves to cloud 2e66c6d.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 29 tools now ask first (bexio, freshdesk, googlecalendar, googlesuper, intercom, moneybird, quickbooks, shopify).
 - **A kept picture whose switch was turned off is never read, even before the sweep deletes it.** Turning off a Chrome's pictures, or the admins' off for every Chrome, deletes the kept pictures. When a delete failed, the picture waited for the hourly sweep. Until then it could still be read and listed, because its Chrome and connection were still there. A Chrome's picture is now read only while that Chrome keeps pictures: it was paired by someone known, that person's choice is on, and no admin's off is set. A store that can't be read counts as off. The hosted browser's pictures are unchanged.
