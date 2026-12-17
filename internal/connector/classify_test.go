@@ -164,8 +164,10 @@ func TestReadsNeedsAReadsName(t *testing.T) {
 		{"trello", "TRELLO_LIST_THEN_ARCHIVE", true, false},
 		{"hubspot", "HUBSPOT_FIND_OR_CREATE_CONTACT", true, false},
 		{"microsoft_teams", "MICROSOFT_TEAMS_CHATS_GET_ALL_CHATS", true, true},
-		{"googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", true, true},
 		{"monday", "MONDAY_BOARDS", true, true},
+		// A read KIFF's pinned row hands out access by is never a read here:
+		// an event's Meet link opens the call to whoever holds it.
+		{"googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", true, false},
 		// A first word neither list names, with no read verb in the name: the
 		// mark alone doesn't make it a read, unless a reviewed guide does
 		// (MONDAY_BOARDS above). Each of these acts.
