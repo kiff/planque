@@ -41,6 +41,7 @@ var kiffHeldReads = map[string]string{
 	"MONDAY_BOARDS":                          "held: boards' name, state, kind, owners and workspace, no link (cloud#756)",
 	"MONDAY_COLUMNS":                         "held: boards' column metadata, no link (cloud#756)",
 	"MONDAY_ITEMS_PAGE":                      "held: items' column values, file columns behind the account's sign-in (cloud#756)",
+	"SUPABASE_SELECT_FROM_TABLE":             "held: rows of the exposed schemas; auth isn't exposed by default (cloud#759)",
 }
 
 func kiffAboveRead(class string) bool { return class != "" && class != "read" }
@@ -170,5 +171,23 @@ func TestSupabasesSigningKeysAreHeldUntilProved(t *testing.T) {
 	}
 	if (Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true}).Reads() {
 		t.Errorf("%s: sent as a read", slug)
+	}
+}
+
+// Reads whose pinned KIFF row hands out access: the pin job checks each
+// table's bytes, and these name one row per table, so a row that loses its
+// hands_out fails a Go test too.
+func TestReadsThatHandOutAccessAreHeldByTheirPinnedRow(t *testing.T) {
+	for _, c := range []struct{ toolkit, slug, handsOut string }{
+		{"intercom", "INTERCOM_GET_TICKET", "link"},
+		{"salesforce", "SALESFORCE_RUN_SOQL_QUERY", "credential"},
+		{"supabase", "SUPABASE_RUN_READ_ONLY_QUERY", "credential"},
+	} {
+		if got := kiffRows()[c.toolkit][c.slug].HandsOut; got != c.handsOut {
+			t.Errorf("%s/%s: KIFF's pinned row hands out %q, want %q", c.toolkit, c.slug, got, c.handsOut)
+		}
+		if (Tool{Toolkit: c.toolkit, Slug: c.slug, ReadOnly: true}).Reads() {
+			t.Errorf("%s/%s: sent as a read", c.toolkit, c.slug)
+		}
 	}
 }
