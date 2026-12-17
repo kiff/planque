@@ -1010,11 +1010,11 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 		return
 	}
 	// Whether a grant in each Chrome would keep pictures of its acts, as
-	// grants.go words it: planque's switch, the Chrome's build, the account's
-	// picture yes (read from tafs once, and only when it counts), and the
-	// choice of the person who paired it with no managers' off
-	// (chrome_pictures.go).
-	pictures, picturesRead := false, false
+	// grants.go words it: planque's switch, the Chrome's build, and the
+	// choice of the person who paired it with no managers' off (read once,
+	// and only when it counts; chrome_pictures.go). The account's AI
+	// consent isn't asked: it's the look's, not the kept record's.
+	notOff, offRead := false, false
 	out := []map[string]any{}
 	for _, it := range items {
 		var c Chrome
@@ -1022,11 +1022,11 @@ func (s *Server) listChromes(w http.ResponseWriter, r *http.Request, sr signedRe
 			continue
 		}
 		shots := s.ChromeScreenshots && s.buildTakesShots(c)
-		if shots && !picturesRead {
-			pictures, picturesRead = s.Pictures.Yes(r.Context(), sr.tenant) && !s.chromePicturesOff(r.Context(), sr.tenant), true
+		if shots && !offRead {
+			notOff, offRead = !s.chromePicturesOff(r.Context(), sr.tenant), true
 		}
 		row := map[string]any{"chrome_id": c.ID, "name": c.Name, "browser": c.Browser, "os": c.OS, "version": c.Version, "paired_at": c.PairedAt,
-			"shots": shots && pictures && c.KeepPictures, "keep_pictures": c.KeepPictures,
+			"shots": shots && notOff && c.KeepPictures, "keep_pictures": c.KeepPictures,
 			"yours": c.PairedBy != "" && c.PairedBy == sr.approval.Subject}
 		if c.ProfileID != "" {
 			row["profile_id"] = c.ProfileID

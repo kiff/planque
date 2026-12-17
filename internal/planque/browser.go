@@ -79,6 +79,16 @@ type BrowserRequest struct {
 	// ChromeScreenshots, when it's asked; an ask can't. The owner's words
 	// say which it is, and only a grant approved with it is ever pictured.
 	Shots bool `json:"shots,omitempty"`
+	// Record is planque's mark that a grant in the owner's Chrome is worded
+	// with the kept record (ChromeKept): a picture of each step that acts is
+	// kept only in a Chrome whose pairing person turned that on, with no
+	// Admin's off (chrome_pictures.go), and never by the account's AI consent
+	// (d-2026-12-14-pm-record-optin). planque sets it, from ChromeScreenshots
+	// and the Chrome's build, when it's asked; an ask can't. Both digests
+	// cover it, so the phone signed it, and only a grant approved with it,
+	// and with ChromeKept in its words, keeps a picture (signedKept). Shots
+	// is then the look's mark alone: the AI may see a page only with it.
+	Record bool `json:"record,omitempty"`
 	// Acts are, for a grant in the owner's Chrome, the kinds of write each
 	// site is named for (sign_in, submit, upload) once the owner approves it
 	// with the full scope (chrome_full.go): a site left out is named for
@@ -326,6 +336,9 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, f
 	if b.Shots {
 		return nil, nil, nil, "browser.shots is planque's to set, never an ask's"
 	}
+	if b.Record {
+		return nil, nil, nil, "browser.record is planque's to set, never an ask's"
+	}
 	switch b.Driver {
 	case "":
 		b.PageHosts = pageHostsOf(sites)
@@ -545,10 +558,16 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	}
 	if b.Driver == DriverExtension {
 		// The pictures sentence is the one this grant is approved with: an
-		// owner told "no screenshots" is never pictured (BrowserRequest.Shots).
+		// owner told "no screenshots" is never pictured. The kept record
+		// (BrowserRequest.Record) is said with the look when the account's AI
+		// consent covers pictures (BrowserRequest.Shots), else with the AI
+		// seeing none.
 		shots := w.ChromeNoShots
-		if b.Shots {
+		switch {
+		case b.Shots:
 			shots = chromeShotsWords(w)
+		case b.Record:
+			shots = chromeKeptWords(w)
 		}
 		fmt.Fprintf(&out, w.ChromeTailF, shots)
 	} else {

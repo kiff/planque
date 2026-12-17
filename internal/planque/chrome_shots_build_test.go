@@ -96,8 +96,8 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 	c.s.ChromeScreenshots = true
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
-	if listed() {
-		t.Error("with no picture yes, the list says pictures")
+	if !listed() {
+		t.Error("with no picture yes, the list says none: the kept record is the pairer's choice alone")
 	}
 }
 
