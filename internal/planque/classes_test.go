@@ -242,8 +242,18 @@ func TestNoManagedToolIsServedWithoutKIFFsAnswer(t *testing.T) {
 	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup"); st != http.StatusServiceUnavailable {
 		t.Fatalf("catalog search: %d %v", st, out)
 	}
-	// Once it answers, the same search finds them.
+	// The grant's own catalog, which the taf picks its tools from: none listed.
+	id := listConnector(t, e, f)
+	e.s.classes = classCache{}
+	e.kiff.ClassifyDown = true
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup"); st != http.StatusServiceUnavailable {
+		t.Errorf("the grant's catalog: %d %v", st, out)
+	}
+	// Once it answers, the same search and catalog find them.
 	e.kiff.ClassifyDown = false
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup"); st != http.StatusOK {
+		t.Errorf("the grant's catalog, KIFF answering: %d %v", st, out)
+	}
 	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup"); st != http.StatusOK {
 		t.Fatalf("catalog search, KIFF answering: %d %v", st, out)
 	}
