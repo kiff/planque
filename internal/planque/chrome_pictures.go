@@ -61,20 +61,15 @@ func (s *Server) chromeKeepsPictures(ctx context.Context, tenant, chrome string)
 // pictures on or off (PUT …/chromes/{chrome}/pictures, {"keep": bool}). Only
 // they may: anyone else is refused, and a Chrome paired before its pairer
 // was kept is paired again first. Turning them off deletes the ones kept.
-func (s *Server) setChromePictures(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+// Off is a safe route and on a routine one (signedSwitch): who may send
+// either is the same.
+func (s *Server) setChromePictures(w http.ResponseWriter, r *http.Request, sr signedRequest, keep bool) {
 	if s.chromeOffFor(w, sr.tenant) {
 		return
 	}
 	id := r.PathValue("chrome")
 	if !chromeIDRe.MatchString(id) {
 		writeErr(w, http.StatusNotFound, "no such Chrome")
-		return
-	}
-	var req struct {
-		Keep *bool `json:"keep"`
-	}
-	if err := decodeStrict(sr.body, &req); err != nil || req.Keep == nil {
-		writeErr(w, http.StatusBadRequest, `want {"keep": true or false}`)
 		return
 	}
 	var c Chrome
@@ -95,11 +90,11 @@ func (s *Server) setChromePictures(w http.ResponseWriter, r *http.Request, sr si
 		writeErr(w, http.StatusForbidden, "only the person who paired this Chrome chooses whether pictures are kept in it")
 		return
 	}
-	if *req.Keep && s.chromePicturesOff(r.Context(), sr.tenant) {
+	if keep && s.chromePicturesOff(r.Context(), sr.tenant) {
 		writeErr(w, http.StatusConflict, "a manager turned kept pictures off for this account's Chromes")
 		return
 	}
-	c.KeepPictures = *req.Keep
+	c.KeepPictures = keep
 	ver := item.Ver
 	if err := putDoc(r.Context(), s.KV, item, c, store.Cond{Ver: &ver}); err != nil {
 		s.fail(w, r, err)
@@ -115,19 +110,13 @@ func (s *Server) setChromePictures(w http.ResponseWriter, r *http.Request, sr si
 // setChromePicturesOff is a manager turning kept pictures off, or back on,
 // for every Chrome on the account (PUT …/chromes/pictures, {"off": bool}).
 // Off deletes every Chrome's kept pictures at once; back on, only Chromes
-// whose pairer chose to keep them keep any, from then on.
-func (s *Server) setChromePicturesOff(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+// whose pairer chose to keep them keep any, from then on. Off is a safe
+// route and back on a routine one (signedSwitch): only a manager sends either.
+func (s *Server) setChromePicturesOff(w http.ResponseWriter, r *http.Request, sr signedRequest, off bool) {
 	if s.chromeOffFor(w, sr.tenant) {
 		return
 	}
-	var req struct {
-		Off *bool `json:"off"`
-	}
-	if err := decodeStrict(sr.body, &req); err != nil || req.Off == nil {
-		writeErr(w, http.StatusBadRequest, `want {"off": true or false}`)
-		return
-	}
-	d := chromePicturesOffDoc{Off: *req.Off, By: sr.approval.Subject, At: s.now().UTC()}
+	d := chromePicturesOffDoc{Off: off, By: sr.approval.Subject, At: s.now().UTC()}
 	if err := putDoc(r.Context(), s.KV, store.Item{PK: tenantPK(sr.tenant), SK: skChromePicturesOff}, d, store.Cond{}); err != nil {
 		s.fail(w, r, err)
 		return

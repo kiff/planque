@@ -502,8 +502,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/chromes/{chrome}", s.signedSafe(s.unpairChrome))
 	// Kept pictures in a Chrome: its pairer's choice, and the managers' off
 	// for every Chrome on the account (chrome_pictures.go).
-	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures", s.signed(s.setChromePictures))
-	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/pictures", s.signedFor(capAccountSettings, s.setChromePicturesOff))
+	// On gives authority back, so it's routine; off takes it away, so the
+	// device key alone signs it (docs/routine-routes.json's safe_when).
+	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/{chrome}/pictures", s.signedSwitch(capConnect, "keep", false, s.setChromePictures))
+	mux.HandleFunc("PUT /v1/accounts/{tenant}/chromes/pictures", s.signedSwitch(capAccountSettings, "off", true, s.setChromePicturesOff))
 	mux.HandleFunc("PUT /v1/accounts/{tenant}/grants/{id}/chrome", s.signed(s.switchChrome))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sites", s.signed(s.askSites))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sites/approve", s.signed(s.approveSites))
@@ -972,6 +974,85 @@ func (s *Server) signedFor(capability string, next func(http.ResponseWriter, *ht
 // signedAs is signed for a route of this kind, for a person KIFF says holds
 // capability.
 func (s *Server) signedAs(kind, capability string, next func(http.ResponseWriter, *http.Request, signedRequest)) http.HandlerFunc {
+	return s.signedKindOf(func([]byte) string { return kind }, capability, next)
+}
+
+// signedSwitch is signed for a route whose body is one switch,
+// {"<field>": bool}: routine when it gives authority back (the value isn't
+// safeValue), safe when it takes authority away (it is), for a person KIFF
+// says holds capability. The body is decoded once, by decodeSwitch, and that
+// one value decides both the kind the signature must fit and what next does,
+// so no second reading of the same bytes can sign one way and act another.
+// A body that isn't exactly that switch is signed as routine, the stricter,
+// and refused after.
+func (s *Server) signedSwitch(capability, field string, safeValue bool, next func(http.ResponseWriter, *http.Request, signedRequest, bool)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var (
+			on     bool
+			decErr error
+		)
+		kindOf := func(body []byte) string {
+			on, decErr = decodeSwitch(body, field)
+			if decErr == nil && on == safeValue {
+				return kindSafe
+			}
+			return kindRoutine
+		}
+		s.signedKindOf(kindOf, capability, func(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+			if decErr != nil {
+				s.fail(w, r, decErr)
+				return
+			}
+			next(w, r, sr, on)
+		})(w, r)
+	}
+}
+
+// decodeSwitch reads a body that is exactly {"<field>": true or false}: one
+// JSON object, that one key, once, a boolean, nothing after. A key given
+// twice is refused, never read as its first or its last.
+func decodeSwitch(body []byte, field string) (bool, error) {
+	bad := apiError{http.StatusBadRequest, `want {"` + field + `": true or false}`}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false, bad
+	}
+	var (
+		val  bool
+		seen bool
+	)
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return false, bad
+		}
+		if k, _ := t.(string); k != field || seen {
+			return false, bad
+		}
+		seen = true
+		t, err = dec.Token()
+		if err != nil {
+			return false, bad
+		}
+		b, ok := t.(bool)
+		if !ok {
+			return false, bad
+		}
+		val = b
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') || !seen {
+		return false, bad
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return false, bad
+	}
+	return val, nil
+}
+
+// signedKindOf is signedAs with the kind read from the body: kindOf is
+// called once, before the halt check and the signature, with the body as
+// read.
+func (s *Server) signedKindOf(kindOf func(body []byte) string, capability string, next func(http.ResponseWriter, *http.Request, signedRequest)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tenant := r.PathValue("tenant")
 		body, err := readBody(r)
@@ -979,6 +1060,7 @@ func (s *Server) signedAs(kind, capability string, next func(http.ResponseWriter
 			s.fail(w, r, err)
 			return
 		}
+		kind := kindOf(body)
 		var e Enrolment
 		if _, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e); errors.Is(err, errNotFound) {
 			writeErr(w, http.StatusForbidden, "this account isn't set up to connect tools yet")
