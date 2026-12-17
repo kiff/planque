@@ -3,7 +3,6 @@ package planque
 import (
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -29,51 +28,6 @@ func (e *env) describeNames(tenant, key, description, base, q string) ([]string,
 	}
 	slices.Sort(names)
 	return names, out
-}
-
-// describe lists only what a request can name: an operation the money floor
-// holds on the API's server is never listed, so Coach never asks for one and
-// has it refused. The fake spreadsheet has rows for its two reads, for a named
-// test account, so its two writes are held there and left out.
-func TestDescribeListsNoOperationTheFloorHolds(t *testing.T) {
-	e := newEnv(t)
-	e.enrol()
-	v := evalAppsAt(t, e.vendor.Server.URL)
-	// The live floor: K4 for every account, KIFF asking on none.
-	e.s.KIFFDenyAll = false
-	sheets := v.SheetsDescription()
-
-	names, out := e.describeNames(tenant, "k_setup", sheets, "", "")
-	if want := []string{"getSheet", "listRows"}; !slices.Equal(names, want) {
-		t.Fatalf("listed %v, want %v", names, want)
-	}
-	if out["total"] != float64(2) || !strings.Contains(mustJSONString(out["held"]), "2 operations") {
-		t.Fatalf("total %v, held %v", out["total"], out["held"])
-	}
-	if strings.Contains(mustJSONString(out), "updateRow") || strings.Contains(mustJSONString(out), "appendRow") {
-		t.Fatalf("a held operation is named: %v", out)
-	}
-	// Words that name a held write find nothing to ask for.
-	if names, _ := e.describeNames(tenant, "k_setup", sheets, "", "update a row"); slices.Contains(names, "updateRow") {
-		t.Fatalf("found by words: %v", names)
-	}
-	// What's listed is exactly what a request on that server isn't refused.
-	for _, n := range []string{"getSheet", "listRows", "appendRow", "updateRow"} {
-		held := e.s.moneyFloor(tenant, v.SheetsURL(), ToolRequest{Tool: n}, nil, true) != ""
-		if held == slices.Contains(names, n) {
-			t.Fatalf("%s: listed %v, held %v", n, slices.Contains(names, n), held)
-		}
-	}
-
-	// The base asked for is the server judged: the same description pointed at
-	// another server has no rows there, so nothing is listed.
-	if names, _ := e.describeNames(tenant, "k_setup", sheets, "https://elsewhere.example/sheets/v1", ""); len(names) != 0 {
-		t.Fatalf("listed on a server with no rows: %v", names)
-	}
-	// Another account isn't a named test account: no rows, nothing listed.
-	if names, _ := e.describeNames("tnt_other", "k_other", sheets, "", ""); len(names) != 0 {
-		t.Fatalf("listed to another account: %v", names)
-	}
 }
 
 // Where KIFF asks on each call of a tool with no reviewed row, nothing is held

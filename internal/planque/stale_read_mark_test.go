@@ -55,13 +55,12 @@ func TestAReadMarkKeptFromBeforeAHoldIsNotSentAsReadOnly(t *testing.T) {
 }
 
 // A grant whose tool was approved, and told to KIFF, as a read that the rule no
-// longer calls one isn't sent, even on an account KIFF marks: KIFF holds it as a
-// read and wouldn't ask the Card. The same tool approved as a write goes.
+// longer calls one isn't sent: KIFF holds it as a read and wouldn't ask the
+// Card. The same tool approved as a write goes.
 // Planted: without staleReadMark in callConnector, the provider runs it.
 func TestAToolApprovedAsAReadThatNoLongerIsOneIsntSent(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
-	e.s.K4All, e.s.KIFFDenyAll = true, true
 	ctx := context.Background()
 	i := slices.IndexFunc(g.Tools, func(gt GrantedTool) bool { return gt.Name == "reply_ticket" })
 	if i < 0 || g.Tools[i].Connector == nil || g.Tools[i].Connector.Reads() {
