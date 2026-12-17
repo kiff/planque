@@ -56,7 +56,7 @@ func (p *liveProvider) Execute(_ context.Context, _ connector.Identity, _ string
 // reused, and was refused at its first call), with the app's own "who am I" only. A refused sign-in (401) isn't reused,
 // and every connection on it reads signed out; a live one, or another refusal, goes on as before. A sign-in that doesn't
 // cover "who am I" (Calendar on events alone) is never read at all: never the owner's content, even through a read its
-// connection has (a review on #330).
+// connection has.
 func TestAReusedSignInIsReadAtItsVendorFirst(t *testing.T) {
 	const events, calendar = "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar"
 	list := connector.Tool{Slug: "GOOGLECALENDAR_EVENTS_LIST", Toolkit: "googlecalendar", Version: "20300101_00", Name: "List events", ReadOnly: true,
