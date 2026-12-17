@@ -183,6 +183,8 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "the connection catalog is unavailable")
 		return
 	}
+	// Read-only only where KIFF classes it a read (markReads).
+	s.markReads(r.Context(), tenant, found.Tools)
 	for _, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
 		// The managed connector's Stripe and Qonto aren't offered: each is
@@ -195,7 +197,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		}
 		entry := "connector:" + providerID + ":" + t.Toolkit
 		tools = append(tools, foundTool{Entry: entry, App: t.Toolkit, AppTitle: label(app.Name), AppState: appState(app),
-			Slug: t.Slug, Name: label(t.Name), Description: t.Description, ReadOnly: t.Reads()})
+			Slug: t.Slug, Name: label(t.Name), Description: t.Description, ReadOnly: t.ReadOnly})
 	}
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)

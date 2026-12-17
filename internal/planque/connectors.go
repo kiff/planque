@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -957,8 +958,8 @@ func (s *Server) connectorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.S
 			return nil, mcp.Server{}, connector.ErrDefinition
 		}
 		aliases[t.Alias()] = true
-		// A read as the rule stands now (connector.Tool.Reads), not as the mark was kept at approval.
-		annotations, _ := json.Marshal(map[string]bool{"readOnlyHint": t.Reads()})
+		// The mark KIFF gave at approval (markReads): KIFF classes the tool again at connect, on its rules as they stand.
+		annotations, _ := json.Marshal(map[string]bool{"readOnlyHint": t.ReadOnly})
 		listed = append(listed, mcpTool{Name: t.Alias(), Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, Annotations: annotations})
 	}
 	return listed, mcp.Server{Name: g.VendorName}, nil
@@ -991,7 +992,7 @@ func (s *Server) reuseSetupReads(ctx context.Context, tenant, providerID, toolki
 		switch {
 		case !ok:
 			return nil, "setup_reads names the app's own reads: it lists no tool named " + slug + ", so nothing was reused; ask for the reads its catalog lists", nil
-		case !d.Reads():
+		case !d.ReadOnly:
 			return nil, "setup_reads is only for a read: " + slug + " isn't one, so nothing was reused", nil
 		}
 		reads = append(reads, d)
@@ -1054,6 +1055,8 @@ func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Gra
 	}
 	unusables := []unusable{}
 	granted := grantedScopes(g)
+	// Read-only only where KIFF classes it a read (markReads), as listed and as kept.
+	s.markReads(r.Context(), g.Tenant, page.Items)
 	for _, t := range page.Items {
 		if t.Validate() != nil || t.Toolkit != g.Request.Connector.Toolkit {
 			s.fail(w, r, connector.ErrDefinition)
@@ -1068,7 +1071,7 @@ func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Gra
 			unusables = append(unusables, unusable{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Why: uncoveredWords(g, t)})
 			continue
 		}
-		tools = append(tools, CatalogTool{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, ReadOnly: t.Reads(), Returns: returnsOf(t.Output)})
+		tools = append(tools, CatalogTool{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, ReadOnly: t.ReadOnly, Returns: returnsOf(t.Output)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools, "unusable": unusables, "next_cursor": page.Next, "skipped": page.Skipped})
 }
@@ -1107,8 +1110,6 @@ func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []Too
 		if r := resourceOutsideSchema(ask, definition.InputSchema); r != nil {
 			return r
 		}
-		// A read only when its name is one too (connector.Tool.Reads), also for a definition kept before that check.
-		definition.ReadOnly = definition.Reads()
 		g.Connector.Tools = append(g.Connector.Tools, definition)
 		g.Catalog = append(g.Catalog, CatalogTool{Name: ask.Tool, Slug: definition.Slug, Title: label(definition.Name), Description: definition.Description, InputSchema: definition.InputSchema, ReadOnly: definition.ReadOnly})
 	}
@@ -1198,11 +1199,6 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	// Approved before planque stopped serving it: never sent, whatever the grant holds.
 	if connector.NeverServed(t.Connector.Toolkit, t.Connector.Slug) {
 		return OpNotSent, refusal(CodeToolNotServed, "Not sent: planque never serves "+t.Connector.Slug+", since it moves money or closes a bill for good.")
-	}
-	// Approved, and told to KIFF, as a read that planque's rule no longer calls one (a reviewed hold or a word rule
-	// added since): KIFF wouldn't ask the Card for it, so it isn't sent until the owner approves it again as a write.
-	if staleReadMark(t) {
-		return OpNotSent, refusal(CodeOperationChanged, errStaleReadMark(t.Connector.Slug))
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	if err == nil && result.Refused && result.Status == http.StatusUnauthorized {
@@ -1623,8 +1619,24 @@ var neverUseGrantRe = regexp.MustCompile(`^grt_[A-Za-z0-9_-]{16}$`)
 
 // toolDefinitions are the provider's definitions of the app's tools named,
 // by slug, read from its tool list (at most ten pages); one it doesn't list
-// is left out.
+// is left out. Each is read-only only where KIFF classes it a read.
 func (s *Server) toolDefinitions(ctx context.Context, tenant, providerID, toolkit string, slugs []string) (map[string]connector.Tool, error) {
+	out, err := s.providerDefinitions(ctx, tenant, providerID, toolkit, slugs)
+	if err != nil {
+		return nil, err
+	}
+	// Read-only only where KIFF classes it a read (markReads).
+	defs := slices.Collect(maps.Values(out))
+	s.markReads(ctx, tenant, defs)
+	for _, d := range defs {
+		out[d.Slug] = d
+	}
+	return out, nil
+}
+
+// providerDefinitions are toolDefinitions as the provider lists them, with
+// its own read-only tag: for planque's own calls, never a taf's.
+func (s *Server) providerDefinitions(ctx context.Context, tenant, providerID, toolkit string, slugs []string) (map[string]connector.Tool, error) {
 	p := s.connectorFor(providerID, tenant)
 	if p == nil {
 		return nil, connector.ErrUnavailable
@@ -1955,7 +1967,8 @@ func (s *Server) livenessRead(ctx context.Context, g *Grant) (connector.Tool, bo
 	if !ok {
 		return connector.Tool{}, false
 	}
-	defs, err := s.toolDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
+	// planque's own read, as the account's naming is (providerDefinitions).
+	defs, err := s.providerDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
 	if err != nil {
 		return connector.Tool{}, false
 	}

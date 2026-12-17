@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,16 +48,11 @@ func (w wireTool) tool() (connector.Tool, error) {
 			t.Output = connector.UnreadOutput
 		}
 	}
-	// Read-only only when the provider tags it so and nothing about it says
-	// it can change things (connector.MayChange): unknown means a write.
-	for _, tag := range w.Tags {
-		if tag == "readOnlyHint" {
-			t.ReadOnly = !connector.MayChange(w.Slug, w.Description, schema)
-		}
-	}
-	// Nor when its name is a write (connector.Classify): the tag alone never
-	// makes UPDATE_PAGE a read.
-	t.ReadOnly = t.Reads()
+	// The provider's read-only tag, as it sent it: only a hint, which KIFF's
+	// classing reads beside the tool's name, words and schemas. planque marks
+	// the tool read-only only where KIFF classes it a read (planque's
+	// markReads), never on the tag alone.
+	t.ReadOnly = slices.Contains(w.Tags, "readOnlyHint")
 	if !pinnedVersion.MatchString(w.Version) || w.Deprecated || len(w.Description) > 20000 {
 		return connector.Tool{}, connector.ErrDefinition
 	}

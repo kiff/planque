@@ -1804,11 +1804,11 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // catalogOf is a vendor's served tools as a grant's catalog keeps them.
-func catalogOf(listed []mcpTool) []CatalogTool {
+func catalogOf(listed []mcpTool, reads map[string]bool) []CatalogTool {
 	var out []CatalogTool
 	for _, t := range listed {
 		out = append(out, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: readOnlyHint(t), Returns: returnsOf(t.OutputSchema)})
+			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], Returns: returnsOf(t.OutputSchema)})
 	}
 	return out
 }
@@ -1847,7 +1847,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	if err != nil {
 		return err
 	}
-	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
@@ -1884,9 +1884,10 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed = s.servedFor(g.Tenant, g.Request.Server, listed)
 	tools := make([]CatalogTool, 0, len(listed))
+	reads := s.mcpReads(r.Context(), g, listed)
 	for _, t := range listed {
 		tools = append(tools, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: readOnlyHint(t), Returns: returnsOf(t.OutputSchema)})
+			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], Returns: returnsOf(t.OutputSchema)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
 }
@@ -3370,17 +3371,6 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
-// readOnlyHint is whether t only reads: the vendor marks it read-only (MCP's
-// readOnlyHint) and nothing about it says it can change things
-// (connector.MayChange). Unknown means a write.
-func readOnlyHint(t mcpTool) bool {
-	var hints struct {
-		ReadOnly bool `json:"readOnlyHint"`
-	}
-	_ = json.Unmarshal(t.Annotations, &hints)
-	return hints.ReadOnly && !connector.MayChange(t.Name, t.Description, t.InputSchema)
-}
-
 // destructiveHint is the vendor's own MCP destructiveHint for t: true only
 // when its server says so. KIFF raises a tool's class on it, never lowers.
 func destructiveHint(t mcpTool) bool {
@@ -3392,7 +3382,7 @@ func destructiveHint(t mcpTool) bool {
 }
 
 func notReadOnly(g *Grant, tool string) string {
-	return tool + " isn't read-only at " + serverOf(g) + ": the vendor doesn't mark it so, or it can change things (a GraphQL or custom document, a raw request), so it can't be granted as a read"
+	return tool + " isn't read-only at " + serverOf(g) + ": KIFF doesn't class it a read (the vendor doesn't mark it so, or it can change things: a GraphQL or custom document, a raw request), so it can't be granted as a read"
 }
 
 // list reads the vendor's tools into the grant's catalog, with the token
@@ -3412,7 +3402,7 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 		return s.failGrant(ctx, g, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
-	g.Catalog, g.CatalogRule = catalogOf(listed), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
@@ -3453,7 +3443,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	g.Tools = nil
 	for _, t := range g.Request.Tools {
-		gt, why := granted(g, t, listed)
+		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
 		if why != "" {
 			s.revoke(ctx, g)
 			return s.failGrant(ctx, g, why)
@@ -3496,7 +3486,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 
 // granted is t as the vendor lists it, to register in KIFF; why says why it
 // can't be.
-func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
+func granted(g *Grant, t ToolRequest, listed []mcpTool, reads map[string]bool) (GrantedTool, string) {
 	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
 	if i < 0 {
 		names := make([]string, 0, len(listed))
@@ -3505,9 +3495,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool) (GrantedTool, string) {
 		}
 		return GrantedTool{}, serverOf(g) + " has no tool named " + t.Tool + "; it lists: " + strings.Join(names, ", ")
 	}
-	// A tool asked for as read-only connects only if the vendor marks it
-	// so (kiff/agents#139); the owner approved "reads only".
-	if t.ReadOnly && !readOnlyHint(listed[i]) {
+	// A tool asked for as read-only connects only if KIFF classes it a read
+	// (mcpReads; kiff/agents#139): the owner approved "reads only".
+	if t.ReadOnly && !reads[t.Tool] {
 		return GrantedTool{}, notReadOnly(g, t.Tool)
 	}
 	// KIFF's Card and record name it by the asking agent's title, else the vendor's label.
@@ -3615,7 +3605,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 	}
 	var added []GrantedTool
 	for _, t := range g.Request.Tools[len(had):] {
-		gt, why := granted(g, t, listed)
+		gt, why := granted(g, t, listed, s.mcpReads(ctx, g, listed))
 		if why != "" {
 			return back(nil, why)
 		}

@@ -54,32 +54,3 @@ func TestAGraphAppsToolHeldForItsLinkPassesWhole(t *testing.T) {
 		}
 	}
 }
-
-// What KIFF's rows at cloud 1d8c361 newly hold, and Ashby's referral form
-// read, which may create the form: each is held on an account without KIFF's
-// mark, though the tool says it only reads.
-func TestWhatTheRepinHoldsIsHeldWithoutKIFFsMark(t *testing.T) {
-	for _, tool := range []connector.Tool{
-		{Toolkit: "ashby", Slug: "ASHBY_GENERATE_REPORT"},
-		{Toolkit: "ashby", Slug: "ASHBY_GET_REFERRAL_FORM"},
-		{Toolkit: "dropbox", Slug: "DROPBOX_EXPORT_FILE"},
-		{Toolkit: "excel", Slug: "EXCEL_EXPORT_WORKBOOK_TO_PDF"},
-		{Toolkit: "excel", Slug: "EXCEL_LIST_DRIVE_ITEM_CHILDREN"},
-		{Toolkit: "excel", Slug: "EXCEL_LIST_DRIVE_ITEM_VERSIONS"},
-		{Toolkit: "excel", Slug: "EXCEL_LIST_FILES"},
-		{Toolkit: "excel", Slug: "EXCEL_SEARCH_FILES"},
-		{Toolkit: "googlesuper", Slug: "GOOGLESUPER_GET_ALBUM"},
-		{Toolkit: "googlesuper", Slug: "GOOGLESUPER_LIST_ALBUMS"},
-		{Toolkit: "googlesuper", Slug: "GOOGLESUPER_LIST_MEDIA_ITEMS"},
-		{Toolkit: "googlesuper", Slug: "GOOGLESUPER_SEARCH_MEDIA_ITEMS"},
-		{Toolkit: "one_drive", Slug: "ONE_DRIVE_GET_FOLLOWED_ITEM"},
-		{Toolkit: "one_drive", Slug: "ONE_DRIVE_GET_SHARE"},
-		{Toolkit: "one_drive", Slug: "ONE_DRIVE_ONEDRIVE_FIND_FILE"},
-		{Toolkit: "whatsapp", Slug: "WHATSAPP_GET_FLOW"},
-	} {
-		tool.ReadOnly = true
-		if tool.Reads() {
-			t.Errorf("%s %s: sent as a read on an account without KIFF's mark", tool.Toolkit, tool.Slug)
-		}
-	}
-}
