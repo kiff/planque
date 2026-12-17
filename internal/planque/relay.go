@@ -150,7 +150,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		rpcResult(w, req.ID, map[string]any{})
 	case "tools/list":
-		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(g)})
+		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(r.Context(), g)})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -205,8 +205,11 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayTools lists the granted tools with planque's operation argument,
-// which KIFF fills and binds into the permit.
-func (s *Server) relayTools(g *Grant) []mcp.Tool {
+// which KIFF fills and binds into the permit, and, for a connector's tool,
+// what a call returns (outputSchema): the provider's own description at the
+// grant's pinned version (relayOutput), so KIFF reads what an answer carries
+// (a link, a file) from the same definition every call is checked against.
+func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
 	for _, t := range g.inKIFF() {
 		if !s.servedTool(g, t) {
@@ -238,7 +241,7 @@ func (s *Server) relayTools(g *Grant) []mcp.Tool {
 		req, _ := schema["required"].([]any)
 		schema["required"] = append(req, IdempotencyArg)
 		b, _ := json.Marshal(schema)
-		out = append(out, mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b})
+		out = append(out, mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b, OutputSchema: s.relayOutput(ctx, g, t)})
 	}
 	return out
 }
@@ -598,4 +601,31 @@ func (g *Grant) transportIs(sum []byte) bool {
 		}
 	}
 	return false
+}
+
+// relayOutput is what a connector's granted tool returns, as its provider
+// describes it at the grant's pinned version: an object schema, or the
+// provider's "unread" (connector.UnreadOutput) when the description it sent
+// couldn't be read. It's nil for a tool that isn't a connector's, and when
+// the provider can't be reached or the version isn't the grant's: the tool is
+// then listed without one, as before, and the next list reads again. A
+// pinned version never changes, so what was read is kept for the process.
+func (s *Server) relayOutput(ctx context.Context, g *Grant, t GrantedTool) json.RawMessage {
+	if t.Connector == nil || t.Connector.Slug == "" || t.Connector.Version == "" {
+		return nil
+	}
+	key := t.Connector.Slug + "@" + t.Connector.Version
+	if kept, ok := s.relayOutputs.Load(key); ok {
+		return kept.(json.RawMessage)
+	}
+	p, err := s.provider(g)
+	if err != nil {
+		return nil
+	}
+	read, err := p.Tool(ctx, t.Connector.Slug, t.Connector.Version)
+	if err != nil || len(read.Output) == 0 {
+		return nil
+	}
+	s.relayOutputs.Store(key, read.Output)
+	return read.Output
 }
