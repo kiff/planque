@@ -27,7 +27,7 @@ func TestDeletingTheAccountErasesEverything(t *testing.T) {
 		t.Fatalf("an agent deleting the account: %d, want 401", st)
 	}
 	// Nor with an editor's: they connect tools, but only an admin may delete
-	// the account, in KIFF as here (review on #45).
+	// the account, in KIFF as here.
 	editor := e.device("dev_editor")
 	ed := e.kiff.Devices["dev_editor"]
 	ed.Capabilities = []string{"holds.answer", "tools.connect"}

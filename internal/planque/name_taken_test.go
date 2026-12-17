@@ -108,7 +108,7 @@ func TestRenameTakenPicksAFreeName(t *testing.T) {
 		t.Fatalf("renamed: %+v", tools)
 	}
 	// Long names stay within 64 characters, and valid, however many numbers
-	// it takes (review on #39): two 60-character names that share their first
+	// it takes: two 60-character names that share their first
 	// 59, and enough taken names to need a two-digit number.
 	a, b := strings.Repeat("x", 59)+"a", strings.Repeat("x", 59)+"b"
 	long := []ToolRequest{{Tool: "a", Title: "A", Name: a}, {Tool: "b", Title: "B", Name: b}}
