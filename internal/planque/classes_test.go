@@ -154,3 +154,29 @@ func TestALongListingIsClassedInParts(t *testing.T) {
 		t.Fatalf("first %v, last %v, classed %d", tools[0].ReadOnly, tools[kiff.ClassifyMax].ReadOnly, e.kiff.Classified)
 	}
 }
+
+// A tool is read-only only on KIFF's answer for that tool, under one set of
+// tables: answers in another order, or a listing whose parts were answered
+// under different tables, mark nothing.
+func TestOnlyKIFFsAnswerForThatToolUnderOneTableMarksARead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.kiff.ClassesSwapped = true
+	two := []connector.Tool{{Slug: "LIST_ROWS", Toolkit: "sheets", ReadOnly: true}, {Slug: "GET_ROW", Toolkit: "sheets", ReadOnly: true}}
+	e.s.markReads(ctx, tenant, two)
+	if two[0].ReadOnly || two[1].ReadOnly {
+		t.Fatalf("swapped answers marked a read: %+v", two)
+	}
+	e = newEnv(t)
+	e.enrol()
+	e.kiff.ClassesVersionLater = true
+	long := make([]connector.Tool, kiff.ClassifyMax+1)
+	for i := range long {
+		long[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ITEMS_%d", i), Toolkit: "sheets", ReadOnly: true}
+	}
+	e.s.markReads(ctx, tenant, long)
+	if long[0].ReadOnly || long[kiff.ClassifyMax].ReadOnly {
+		t.Fatal("parts under two tables marked a read")
+	}
+}

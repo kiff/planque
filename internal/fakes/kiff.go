@@ -82,6 +82,12 @@ type KIFF struct {
 	Classified   int
 	// Asked are the tools classed, in order.
 	Asked []kiff.ClassifyTool
+	// ClassesSwapped answers the first two tools in each other's place;
+	// ClassesVersionLater answers ClassesVersion+"-later" from the second
+	// request on, as KIFF's tables changing between two parts of a listing.
+	ClassesSwapped      bool
+	ClassesVersionLater bool
+	classifyCalls       int
 
 	// SetupReads are the read Cards asked for (kiff/tafs#138), in order;
 	// SetupReadsRefused makes KIFF refuse them.
@@ -1459,6 +1465,11 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 		}
 		out[i].VendorTool = t.VendorTool
 	}
+	k.classifyCalls++
+	if k.ClassesSwapped && len(out) > 1 {
+		out[0], out[1] = out[1], out[0]
+	}
+	later := k.ClassesVersionLater && k.classifyCalls > 1
 	k.mu.Unlock()
 	if down {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -1466,6 +1477,9 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 	}
 	if version == "" {
 		version = "v1"
+	}
+	if later {
+		version += "-later"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": out, "classes_version": version})
 }
