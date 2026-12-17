@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // The generator reads every app Connect apps opens on (set up, or managed and
@@ -15,7 +18,13 @@ import (
 func TestEveryConnectableAppGetsItsGeneratedGuide(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	f.search, f.searchScopes = true, []string{"https://www.googleapis.com/auth/drive.readonly"}
-	apps, err := CollectGuideApps(context.Background(), e.s.Connectors["composio"])
+	// KIFF's word for each tool: the search's query says nothing of what it
+	// takes, so KIFF (MayChange's rule) doesn't class it a read.
+	e.kiff.Classes = map[string]kiff.ToolClass{"DESK_DEMO_SEARCH": {Class: "irreversible", Floor: "irreversible"}}
+	apps, err := CollectGuideApps(context.Background(), e.s.Connectors["composio"], func(ctx context.Context, tools []connector.Tool) error {
+		e.s.markReads(ctx, tenant, tools)
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

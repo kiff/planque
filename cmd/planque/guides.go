@@ -18,6 +18,7 @@ import (
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/egress"
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/planque"
 	"github.com/kiff/planque/internal/secretstore"
 )
@@ -32,8 +33,9 @@ var guideSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 // guides writes every app's generated guide part, and the app list in
 // batches: `planque guides -out deploy/guides`. It reads the managed apps
 // with Composio's key as the server reads it (PLANQUE_SECRET's
-// composio_api_key, else PLANQUE_COMPOSIO_SECRET) and the reviewed entries
-// from -catalog. Nothing of an owner's is read.
+// composio_api_key, else PLANQUE_COMPOSIO_SECRET), each tool's read-only
+// mark from KIFF's classes (signed as the server signs them, KIFF_GATEWAY), and the
+// reviewed entries from -catalog. Nothing of an owner's is read.
 func guides(args []string) error {
 	fs := flag.NewFlagSet("guides", flag.ContinueOnError)
 	out := fs.String("out", "deploy/guides", "where the guides go")
@@ -51,7 +53,17 @@ func guides(args []string) error {
 		p := &composio.Client{HTTP: egress.Client(30 * time.Second), Secret: secret}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		managed, err := planque.CollectGuideApps(ctx, p)
+		// A tool's read-only mark is KIFF's (POST /v1/classify), signed with
+		// planque's KIFF-event secret (PLANQUE_SECRET's kiff_event_secret, else
+		// PLANQUE_KIFF_EVENT_SECRET): unset, no managed guide is written.
+		k := &kiff.Client{Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: egress.Client(30 * time.Second),
+			ClassifySecret: guidesKIFFEventSecret(store, os.Getenv("PLANQUE_SECRET"), os.Getenv("PLANQUE_KIFF_EVENT_SECRET"))}
+		if k.ClassifySecret == nil {
+			return errors.New("PLANQUE_SECRET and PLANQUE_KIFF_EVENT_SECRET unset: a guide's read-only marks are KIFF's classes, signed with planque's KIFF-event secret")
+		}
+		managed, err := planque.CollectGuideApps(ctx, p, func(ctx context.Context, tools []connector.Tool) error {
+			return planque.MarkReadsWith(ctx, k, tools)
+		})
 		if err != nil {
 			return err
 		}
@@ -126,4 +138,19 @@ func guidesComposioSecret(store secretstore.JSONAPI, one, reference string) comp
 		}
 		return v, nil
 	}
+}
+
+// guidesKIFFEventSecret reads planque's KIFF-event secret as the server does
+// (PLANQUE_SECRET's kiff_event_secret, else PLANQUE_KIFF_EVENT_SECRET's
+// secret), for KIFF's classing; nil when neither is set.
+func guidesKIFFEventSecret(store secretstore.JSONAPI, one, reference string) func(context.Context) (string, error) {
+	one, reference = strings.TrimSpace(one), strings.TrimSpace(reference)
+	if one == "" && reference == "" {
+		return nil
+	}
+	var own func(context.Context) (string, error)
+	if reference != "" {
+		own = secretstore.Reader(store, reference, "secret")
+	}
+	return secretstore.NewBundle(store, one).Or("kiff_event_secret", own)
 }

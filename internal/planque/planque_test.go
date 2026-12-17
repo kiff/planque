@@ -60,6 +60,7 @@ func newEnv(t *testing.T) *env {
 	ks := httptest.NewServer(e.kiff.Handler())
 	t.Cleanup(ks.Close)
 	e.kiff.Issuer = ks.URL
+	e.kiff.EventSecret = "kiff-event-secret"
 	e.kiff.Keys = map[string]kiff.Me{
 		"k_connector": {APIKey: true, TenantID: tenant, Roles: []string{"connector"}, Capabilities: []string{"read", "tools.connect"}},
 		"k_admin":     {APIKey: true, TenantID: tenant, Roles: []string{"admin"}, Capabilities: []string{"read", "tools.connect", "keys.manage", "cards.manage"}},
@@ -90,7 +91,7 @@ func (e *env) server() *Server {
 		key[i] = byte(i)
 	}
 	return &Server{BaseURL: e.url, AppReturn: e.app.URL + "/signed-in", KV: e.kv, Sealer: &seal.Local{Key: key},
-		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer},
+		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer, ClassifySecret: func(context.Context) (string, error) { return e.kiff.EventSecret, nil }},
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json"}},
 		OAuth:   &oauth.Client{AllowHTTP: true}, MCP: &mcp.Client{}, REST: &rest.Client{AllowHTTP: true},
 		// The tests' account tries any app, as KIFF's test accounts do; the

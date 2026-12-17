@@ -114,21 +114,6 @@ func kiffHandsOut(toolkit, slug string) bool {
 	return false
 }
 
-// heldByReview are the tools a review holds for the toolkit, whatever they
-// answer: KIFF's pinned rows that hand out access, then planque's own entries
-// (reviewedHeld).
-func heldByReview(toolkit string) []string {
-	toolkit = kiffToolkit(toolkit)
-	var held []string
-	for name, r := range kiffRows()[toolkit] {
-		if r.HandsOut != "" {
-			held = append(held, name)
-		}
-	}
-	slices.Sort(held)
-	return append(held, reviewedHeld[toolkit]...)
-}
-
 // KIFFHandsOut says KIFF's pinned row for the tool hands out access: a tool
 // whose job is the link (a download, a share), which planque holds, never
 // strips.

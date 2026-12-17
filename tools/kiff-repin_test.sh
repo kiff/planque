@@ -88,7 +88,7 @@ run || { fail "again: the run failed"; cat "$t/out"; }
 
 # 4. A person's fix on the branch, then KIFF moves again: a new commit on top, theirs kept, no force-push.
 git -C "$t/work" fetch --quiet origin && git -C "$t/work" checkout --quiet -B "$branch" "origin/$branch"
-echo "// a person's fix" >> "$t/work/internal/connector/access.go"
+echo "// a person's fix" >> "$t/work/internal/connector/connector.go"
 git -C "$t/work" -c user.name=p -c user.email=p@p commit --quiet -am "a person's fix"
 git -C "$t/work" push --quiet origin "$branch"
 fix=$(git -C "$t/work" rev-parse HEAD)

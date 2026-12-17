@@ -67,7 +67,10 @@ func (s *Server) nameAccount(ctx context.Context, g *Grant) {
 		skip("provider")
 		return
 	}
-	defs, err := s.toolDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
+	// planque's own call, never a taf's: the app's reviewed "who am I" read
+	// (whoAmI), run only where the provider tags it read-only. KIFF's class
+	// is for a taf's calls, and raises a read of people, which this is not.
+	defs, err := s.providerDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Tools)
 	if err != nil {
 		skip("definition")
 		return

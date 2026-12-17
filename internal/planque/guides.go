@@ -56,7 +56,7 @@ func ManagedGuideApp(app connector.App, tools []connector.Tool) GuideApp {
 	g := GuideApp{Slug: app.Slug, Name: cmp.Or(app.Name, app.Slug), Connects: "sign-in", Scheme: app.AuthScheme}
 	for _, t := range tools {
 		required, optional := schemaInputs(t.InputSchema)
-		g.Tools = append(g.Tools, GuideTool{Name: t.Slug, Title: label(cmp.Or(t.Name, t.Slug)), ReadOnly: t.Reads(),
+		g.Tools = append(g.Tools, GuideTool{Name: t.Slug, Title: label(cmp.Or(t.Name, t.Slug)), ReadOnly: t.ReadOnly,
 			Access: t.Scopes, Inputs: required, Optional: optional, Returns: slices.DeleteFunc(returnsOf(t.Output), serviceNamed)})
 	}
 	slices.SortFunc(g.Tools, func(a, b GuideTool) int { return strings.Compare(a.Name, b.Name) })
@@ -119,7 +119,10 @@ func schemaInputs(schema json.RawMessage) (required, optional []string) {
 
 // CollectGuideApps reads every app the provider can sign someone in to
 // now (the list Connect apps opens on), and each one's tools.
-func CollectGuideApps(ctx context.Context, p connector.Provider) ([]GuideApp, error) {
+//
+// Each tool is marked read-only only where KIFF classes it a read (mark,
+// MarkReadsWith): with no answer, no guide is written.
+func CollectGuideApps(ctx context.Context, p connector.Provider, mark func(context.Context, []connector.Tool) error) ([]GuideApp, error) {
 	var apps []connector.App
 	cursor := ""
 	for range catalogPagesRead {
@@ -147,6 +150,9 @@ func CollectGuideApps(ctx context.Context, p connector.Provider) ([]GuideApp, er
 				break
 			}
 			cursor = page.Next
+		}
+		if err := mark(ctx, tools); err != nil {
+			return nil, fmt.Errorf("%s: KIFF's classes: %w", a.Slug, err)
 		}
 		g := ManagedGuideApp(a, tools)
 		g.Skipped = skipped

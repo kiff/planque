@@ -1,0 +1,197 @@
+package planque
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
+)
+
+// Whether a tool only reads is KIFF's to say, never planque's: planque sends
+// the vendor's facts (its name, words, schemas, read-only and destructive
+// hints, a declared amount, a pinned operation) to KIFF's classing
+// (POST /v1/classify), which runs the rules it runs at connect, and marks a
+// tool read-only only where KIFF classes it a read. So what planque shows
+// before a connection (a catalog, a guide, a request's reads) is what KIFF
+// stores after. With no answer, no tool is a read: KIFF then asks on each
+// call, as it does for any write.
+
+// classesKept is how long a class KIFF gave is used without asking again,
+// for the same tool under the same class tables.
+const classesKept = time.Hour
+
+// classCache is KIFF's classes as planque last read them, by the tool's
+// facts; every entry is from one version of KIFF's class tables, and an
+// answer under another drops them all.
+type classCache struct {
+	mu      sync.Mutex
+	version string
+	entries map[string]classEntry
+}
+
+type classEntry struct {
+	class kiff.ToolClass
+	at    time.Time
+}
+
+// classKey is a tool's facts as KIFF reads them: a change to any of them is
+// another tool to class.
+func classKey(t kiff.ClassifyTool) string {
+	b, _ := json.Marshal(t)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// readsOf says, for each of tools, whether KIFF classes it a read, for
+// tenant's connections. A tool KIFF can't be asked about, or answers no
+// class for, isn't one.
+func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
+	out := make([]bool, len(tools))
+	if len(tools) == 0 {
+		return out
+	}
+	now := time.Now()
+	c := &s.classes
+	var ask []kiff.ClassifyTool
+	var at []int
+	c.mu.Lock()
+	for i, t := range tools {
+		if e, ok := c.entries[classKey(t)]; ok && now.Sub(e.at) < classesKept {
+			out[i] = e.class.Reads()
+			continue
+		}
+		ask, at = append(ask, t), append(at, i)
+	}
+	c.mu.Unlock()
+	if len(ask) == 0 {
+		return out
+	}
+	if s.KIFF == nil {
+		s.log().WarnContext(ctx, "tools classed as writes: no KIFF to ask its classes of", slog.Int("tools", len(ask)))
+		return out
+	}
+	got, err := s.KIFF.Classify(ctx, ask)
+	if err != nil {
+		s.log().WarnContext(ctx, "tools classed as writes: KIFF's classes didn't answer", slog.Int("tools", len(ask)), logerr.Err(err))
+		return out
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil || c.version != got.Version {
+		c.entries, c.version = map[string]classEntry{}, got.Version
+	}
+	for j, t := range ask {
+		c.entries[classKey(t)] = classEntry{class: got.Tools[j], at: now}
+		out[at[j]] = got.Tools[j].Reads()
+	}
+	return out
+}
+
+// readOf is readsOf for one tool.
+func (s *Server) readOf(ctx context.Context, tenant string, t kiff.ClassifyTool) bool {
+	return s.readsOf(ctx, tenant, []kiff.ClassifyTool{t})[0]
+}
+
+// classifyOf is what KIFF's classing reads of a provider's tool: its
+// read-only tag (ReadOnly, as the provider sent it), never planque's mark,
+// and its app as planque declares it at connect (appSlug's slugOf), which
+// KIFF's tables key on.
+func classifyOf(t connector.Tool) kiff.ClassifyTool {
+	return kiff.ClassifyTool{VendorTool: t.Slug, Name: t.Slug, App: slugOf(t.Toolkit), Description: t.Description,
+		InputSchema: t.InputSchema, OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
+}
+
+// markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
+// classes it one. tools hold the provider's tags when called, and planque's
+// marks after.
+func (s *Server) markReads(ctx context.Context, tenant string, tools []connector.Tool) {
+	in := make([]kiff.ClassifyTool, len(tools))
+	for i, t := range tools {
+		in[i] = classifyOf(t)
+	}
+	for i, read := range s.readsOf(ctx, tenant, in) {
+		tools[i].ReadOnly = read
+	}
+}
+
+// MarkReadsWith marks tools as markReads does, asking k's classing with key,
+// for planque's offline commands (the guides): an error when KIFF doesn't
+// answer, so nothing is marked on planque's own rule.
+func MarkReadsWith(ctx context.Context, k *kiff.Client, tools []connector.Tool) error {
+	if len(tools) == 0 {
+		return nil
+	}
+	in := make([]kiff.ClassifyTool, len(tools))
+	for i, t := range tools {
+		in[i] = classifyOf(t)
+	}
+	got, err := k.Classify(ctx, in)
+	if err != nil {
+		return err
+	}
+	for i := range tools {
+		tools[i].ReadOnly = got.Tools[i].Reads()
+	}
+	return nil
+}
+
+// mcpClassify is what KIFF's classing reads of one of g's server's listed
+// tools: the vendor's own read-only and destructive hints, its words and
+// schemas, under the app g declares at connect (appSlug).
+func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
+	var hints struct {
+		ReadOnly bool `json:"readOnlyHint"`
+	}
+	_ = json.Unmarshal(t.Annotations, &hints)
+	return kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
+		OutputSchema: t.OutputSchema, ReadOnlyHint: hints.ReadOnly, DestructiveHint: destructiveHint(t)}
+}
+
+// mcpReads says which of g's server's listed tools KIFF lets be signed as a
+// read, by name, as listed: a request is classed again as asked
+// (requestRead).
+func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
+	in := make([]kiff.ClassifyTool, len(listed))
+	for i, t := range listed {
+		in[i] = s.mcpClassify(g, t)
+	}
+	out := map[string]bool{}
+	for i, read := range s.readsOf(ctx, g.Tenant, in) {
+		out[listed[i].Name] = read
+	}
+	return out
+}
+
+// requestRead says whether KIFF lets t, as asked on g's server, be signed as
+// a read: with the operation it pins and any amount it declares, which KIFF
+// reads too. A tool the server doesn't list isn't one.
+func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) bool {
+	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
+	if i < 0 {
+		return false
+	}
+	c := s.mcpClassify(g, listed[i])
+	c.Money = t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
+	c.Operation = pinnedOperation(t)
+	return s.readOf(ctx, g.Tenant, c)
+}
+
+// pinnedOperation is the operation t pins on a broad tool, as KIFF reads it
+// from the connection's fixed arguments; "" when it pins none.
+func pinnedOperation(t ToolRequest) string {
+	for _, k := range []string{stripeOperation, "operation", "operation_id"} {
+		var op string
+		if json.Unmarshal(t.Fixed[k], &op) == nil && op != "" {
+			return op
+		}
+	}
+	return ""
+}

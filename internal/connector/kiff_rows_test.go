@@ -53,26 +53,6 @@ var kiffHeldReads = map[string]string{
 
 func kiffAboveRead(class string) bool { return class != "" && class != "read" }
 
-// Every KIFF row that hands out access holds the tool here, even when it
-// reads: planque never answers it without asking.
-func TestEveryKIFFHandsOutRowIsHeld(t *testing.T) {
-	held := 0
-	for toolkit, rows := range kiffRows() {
-		for name, r := range rows {
-			if r.HandsOut == "" {
-				continue
-			}
-			held++
-			if (Tool{Toolkit: toolkit, Slug: name, ReadOnly: true}).Reads() {
-				t.Errorf("%s/%s: KIFF's row hands out %s, and planque answers it as a read", toolkit, name, r.HandsOut)
-			}
-		}
-	}
-	if held < 60 {
-		t.Fatalf("only %d KIFF hands_out rows: is the pin read?", held)
-	}
-}
-
 // A KIFF row above read on a planque guide's read is either a hold
 // (hands_out) or named in kiffRuleMirrors with its reason; nothing else.
 func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
@@ -104,24 +84,6 @@ func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
 		for name, why := range m {
 			if why == "" {
 				t.Errorf("%s: named without a reason", name)
-			}
-		}
-	}
-}
-
-// planque's own entries are only the ones KIFF's rows don't hold yet: one
-// KIFF holds is held twice, and the pin's move should take it out.
-func TestPlanqueOnlyHoldsAreNamed(t *testing.T) {
-	for toolkit, slugs := range reviewedHeld {
-		if toolkit != strings.ToLower(toolkit) {
-			t.Errorf("%s: toolkits are lower case", toolkit)
-		}
-		for _, slug := range slugs {
-			if kiffHandsOut(toolkit, slug) {
-				t.Errorf("%s/%s: KIFF's pinned row holds it; take it out of reviewedHeld", toolkit, slug)
-			}
-			if (Tool{Toolkit: toolkit, Slug: slug, ReadOnly: true}).Reads() {
-				t.Errorf("%s/%s: held, and answered as a read", toolkit, slug)
 			}
 		}
 	}
@@ -163,43 +125,6 @@ func TestADraftThatHandsOutAccessHolds(t *testing.T) {
 	} {
 		if got := rows["acme_files"][name].HandsOut; got != want {
 			t.Errorf("%s: hands_out %q, want %q", name, got, want)
-		}
-	}
-}
-
-// Supabase's signing keys read answers each key's public_jwk, which Supabase
-// leaves untyped, and allows HS256, a shared secret. KIFF's row holds it as a
-// credential until a live read shows what an HS256 key answers there, and
-// planque holds it by the same row.
-func TestSupabasesSigningKeysAreHeldUntilProved(t *testing.T) {
-	const slug = "SUPABASE_GET_PROJECT_SIGNING_KEYS"
-	if !kiffHandsOut("supabase", slug) {
-		t.Fatalf("%s: KIFF's pinned row doesn't hand out access", slug)
-	}
-	if (Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true}).Reads() {
-		t.Errorf("%s: sent as a read", slug)
-	}
-}
-
-// Reads whose pinned KIFF row hands out access: the pin job checks each
-// table's bytes, and these name one row per table, so a row that loses its
-// hands_out fails a Go test too.
-func TestReadsThatHandOutAccessAreHeldByTheirPinnedRow(t *testing.T) {
-	for _, c := range []struct{ toolkit, slug, handsOut string }{
-		{"clickup", "CLICKUP_GET_TASK", "link"},
-		{"github", "GITHUB_CHECK_TOKEN", "credential"},
-		{"intercom", "INTERCOM_GET_TICKET", "link"},
-		{"qonto", "get_statement", "link"},
-		{"qonto", "request_attachment_upload", "link"},
-		{"salesforce", "SALESFORCE_RUN_SOQL_QUERY", "credential"},
-		{"supabase", "SUPABASE_RUN_READ_ONLY_QUERY", "credential"},
-		{"typeform", "TYPEFORM_GET_WEBHOOK", "credential"},
-	} {
-		if got := kiffRows()[c.toolkit][c.slug].HandsOut; got != c.handsOut {
-			t.Errorf("%s/%s: KIFF's pinned row hands out %q, want %q", c.toolkit, c.slug, got, c.handsOut)
-		}
-		if (Tool{Toolkit: c.toolkit, Slug: c.slug, ReadOnly: true}).Reads() {
-			t.Errorf("%s/%s: sent as a read", c.toolkit, c.slug)
 		}
 	}
 }

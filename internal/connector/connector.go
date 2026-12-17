@@ -156,6 +156,11 @@ type Tool struct {
 	Output json.RawMessage `json:"-"`
 }
 
+// UnreadOutput stands for a response schema the provider sent that couldn't
+// be kept (too big, or not JSON): KIFF holds a tool that lists it, and it
+// names no fields a call returns.
+var UnreadOutput = json.RawMessage(`"unread"`)
+
 var slug = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$`)
 var version = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 

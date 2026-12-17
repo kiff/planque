@@ -1,0 +1,182 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
+)
+
+// A tool is read-only only where KIFF classes it a read: the provider's tag
+// is a hint KIFF reads, never planque's mark. A tool KIFF classes a write,
+// whatever its tag, isn't one; nor is any tool when KIFF doesn't answer.
+func TestPlanqueMarksReadOnlyOnlyWhatKIFFClassesARead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.kiff.Classes = map[string]kiff.ToolClass{
+		"GMAIL_LIST_MESSAGES": {Class: "read", Floor: "read"},
+		"GMAIL_GET_RAW":       {Class: "irreversible", Floor: "irreversible"},
+		// A conditioned read is a read at approval: KIFF raises the call that
+		// sends the argument that hands out a link.
+		"WRIKE_LIST_ATTACHMENTS": {Class: "read", Conditioned: true, Floor: "read"},
+		// A read KIFF classes only by "unknown is closed" is no read.
+		"MONDAY_BOARDS": {Class: "read", Unknown: true, Floor: "irreversible"},
+	}
+	tools := []connector.Tool{
+		{Slug: "GMAIL_LIST_MESSAGES", Toolkit: "gmail", ReadOnly: true},
+		{Slug: "GMAIL_GET_RAW", Toolkit: "gmail", ReadOnly: true},
+		{Slug: "WRIKE_LIST_ATTACHMENTS", Toolkit: "wrike", ReadOnly: true},
+		{Slug: "MONDAY_BOARDS", Toolkit: "monday", ReadOnly: true},
+		// Tagged read-only, a read verb first, but its query takes SQL: KIFF's
+		// own rule (MayChange's, moved to KIFF) says it isn't a read.
+		{Slug: "query_rows", Toolkit: "db", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"sql":{"type":"string"}}}`)},
+		// Not tagged: never a read, whatever its name.
+		{Slug: "list_items", Toolkit: "db"},
+	}
+	e.s.markReads(ctx, tenant, tools)
+	want := []bool{true, false, true, false, false, false}
+	for i, tl := range tools {
+		if tl.ReadOnly != want[i] {
+			t.Errorf("%s: read-only %v, want %v", tl.Slug, tl.ReadOnly, want[i])
+		}
+	}
+	// What KIFF was told is the provider's tag, never planque's mark.
+	asked := classifyOf(connector.Tool{Slug: "x", ReadOnly: true})
+	if !asked.ReadOnlyHint {
+		t.Error("the provider's tag isn't sent as the hint")
+	}
+
+	// KIFF not answering: nothing is a read.
+	e.s.classes = classCache{}
+	e.kiff.ClassifyDown = true
+	down := []connector.Tool{{Slug: "GMAIL_LIST_MESSAGES", Toolkit: "gmail", ReadOnly: true}}
+	e.s.markReads(ctx, tenant, down)
+	if down[0].ReadOnly {
+		t.Error("a read with KIFF down")
+	}
+}
+
+// KIFF's classes are kept for an hour under the same class tables: the same
+// tool isn't asked twice, and an answer under other tables drops what was
+// kept, so a reviewed table's change is read again.
+func TestKIFFsClassesAreKeptUnderTheSameTables(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	read := kiff.ClassifyTool{VendorTool: "GMAIL_LIST_MESSAGES", Name: "GMAIL_LIST_MESSAGES", App: "gmail", ReadOnlyHint: true}
+	other := kiff.ClassifyTool{VendorTool: "GMAIL_LIST_LABELS", Name: "GMAIL_LIST_LABELS", App: "gmail", ReadOnlyHint: true}
+	if !e.s.readOf(ctx, tenant, read) || e.kiff.Classified != 1 {
+		t.Fatalf("first read: asked %d", e.kiff.Classified)
+	}
+	if !e.s.readOf(ctx, tenant, read) || e.kiff.Classified != 1 {
+		t.Fatalf("kept: asked %d", e.kiff.Classified)
+	}
+	// Another tool's facts are another tool to class.
+	changed := read
+	changed.Description = "Lists messages, including mutations"
+	if e.s.readOf(ctx, tenant, changed) || e.kiff.Classified != 2 {
+		t.Fatalf("changed facts: asked %d", e.kiff.Classified)
+	}
+	// New tables: the next answer drops what was kept under the old ones.
+	e.kiff.ClassesVersion = "v2"
+	e.s.readOf(ctx, tenant, other)
+	if _, kept := e.s.classes.entries[classKey(read)]; kept || e.s.classes.version != "v2" {
+		t.Fatalf("kept across tables: version %q", e.s.classes.version)
+	}
+}
+
+// A vendor server's tool asked for as read-only connects only where KIFF
+// classes it a read: the vendor's mark alone, or a read verb, isn't enough.
+func TestAVendorServersReadOnlyToolNeedsKIFFsRead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	listed := []mcpTool{
+		{Name: "list_clients", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "graphql_query", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "send_invoice", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+	}
+	g := &Grant{Tenant: tenant, Request: Request{Server: "https://mcp.vendor.example/mcp"}, Audience: "https://relay.example/g1"}
+	reads := e.s.mcpReads(ctx, g, listed)
+	if !reads["list_clients"] || reads["graphql_query"] || reads["send_invoice"] {
+		t.Fatalf("reads: %v", reads)
+	}
+	if _, why := granted(g, ToolRequest{Tool: "list_clients", Name: "list_clients", ReadOnly: true}, listed, reads["list_clients"]); why != "" {
+		t.Errorf("a read KIFF classes one: %s", why)
+	}
+	for _, name := range []string{"graphql_query", "send_invoice"} {
+		if _, why := granted(g, ToolRequest{Tool: name, Name: name, ReadOnly: true}, listed, reads[name]); why == "" {
+			t.Errorf("%s granted as a read", name)
+		}
+	}
+}
+
+// A request is classed as asked: the operation it pins and any amount it
+// declares reach KIFF, which reads both (a money tool is never a read, a
+// broad read pinned to a write isn't one).
+func TestARequestIsClassedWithItsOperationAndAmount(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	listed := []mcpTool{{Name: "stripe_api_read", Annotations: json.RawMessage(`{"readOnlyHint":true}`)}}
+	g := &Grant{Tenant: tenant, Request: Request{Server: stripeServer}, Audience: "https://relay.example/g1"}
+	pinned := ToolRequest{Tool: "stripe_api_read", Name: "invoices", ReadOnly: true, Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"PostInvoices"`)}}
+	e.s.requestRead(ctx, g, pinned, listed)
+	looked := ToolRequest{Tool: "stripe_api_read", Name: "dispute", AmountLookup: &kiff.UnitLookup{}}
+	if e.s.requestRead(ctx, g, looked, listed) {
+		t.Error("a tool with a declared amount is a read")
+	}
+	if len(e.kiff.Asked) != 2 || e.kiff.Asked[0].Operation != "PostInvoices" || e.kiff.Asked[0].Money || !e.kiff.Asked[1].Money || e.kiff.Asked[0].App != "stripe" {
+		t.Fatalf("asked: %+v", e.kiff.Asked)
+	}
+	// And a read-only request that declares an amount is refused before KIFF is asked.
+	if r := checkTools("agt_taf", []ToolRequest{{Tool: "dispute_read", Name: "dispute_read", ReadOnly: true, AmountLookup: &kiff.UnitLookup{}}}); r == nil || r.Code != refReadOnlyMovesAmount {
+		t.Errorf("read-only with an amount lookup: %+v", r)
+	}
+}
+
+// KIFF takes at most 1,000 tools a classing: a longer listing is asked in
+// parts, each answered in the order asked, so a server or toolkit past the
+// bound still has its reads.
+func TestALongListingIsClassedInParts(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	tools := make([]connector.Tool, kiff.ClassifyMax+1)
+	for i := range tools {
+		tools[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ROWS_%d", i), Toolkit: "sheets", ReadOnly: true}
+	}
+	e.s.markReads(context.Background(), tenant, tools)
+	if !tools[0].ReadOnly || !tools[kiff.ClassifyMax].ReadOnly || e.kiff.Classified != kiff.ClassifyMax+1 {
+		t.Fatalf("first %v, last %v, classed %d", tools[0].ReadOnly, tools[kiff.ClassifyMax].ReadOnly, e.kiff.Classified)
+	}
+}
+
+// A tool is read-only only on KIFF's answer for that tool, under one set of
+// tables: answers in another order, or a listing whose parts were answered
+// under different tables, mark nothing.
+func TestOnlyKIFFsAnswerForThatToolUnderOneTableMarksARead(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.kiff.ClassesSwapped = true
+	two := []connector.Tool{{Slug: "LIST_ROWS", Toolkit: "sheets", ReadOnly: true}, {Slug: "GET_ROW", Toolkit: "sheets", ReadOnly: true}}
+	e.s.markReads(ctx, tenant, two)
+	if two[0].ReadOnly || two[1].ReadOnly {
+		t.Fatalf("swapped answers marked a read: %+v", two)
+	}
+	e = newEnv(t)
+	e.enrol()
+	e.kiff.ClassesVersionLater = true
+	long := make([]connector.Tool, kiff.ClassifyMax+1)
+	for i := range long {
+		long[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ITEMS_%d", i), Toolkit: "sheets", ReadOnly: true}
+	}
+	e.s.markReads(ctx, tenant, long)
+	if long[0].ReadOnly || long[kiff.ClassifyMax].ReadOnly {
+		t.Fatal("parts under two tables marked a read")
+	}
+}
