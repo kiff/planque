@@ -27,7 +27,13 @@ var kiffRuleMirrors = map[string]string{
 // reference, found it hands out nothing, and held it so a Card's count answers
 // it. Nothing to hold here, so planque keeps the guide's read for them too.
 var kiffHeldReads = map[string]string{
+	"ATTIO_PEOPLE_GET_PERSON":                "held: one person record's attribute entries, no token or file (cloud#761)",
+	"CLAY_CONTINUE_SEARCH":                   "held: the next page of an existing search, no token or file (cloud#761)",
+	"CONFLUENCE_CQL_SEARCH":                  "held: content a CQL query picks, links behind the site's sign-in (cloud#761)",
+	"DYNAMICS365_DYNAMICSCRM_GET_ALL_LEADS":  "held: a page of leads, no token or file (cloud#761)",
+	"DYNAMICS365_DYNAMICSCRM_GET_A_LEAD":     "held: one lead's fields, no token or file (cloud#761)",
 	"DYNAMICS365_WHO_AM_I":                   "held: the signed-in account's own identity, no token or file (cloud#755)",
+	"FIGMA_EXTRACT_DESIGN_TOKENS":            "held: colours, type, spacing and effects, no url field (cloud#761)",
 	"GOOGLECALENDAR_FREE_BUSY_QUERY":         "held: busy intervals, no event titles, no URL field (cloud#756)",
 	"GOOGLESHEETS_BATCH_GET":                 "held: cells only, by Sheets' values.batchGet (cloud#757)",
 	"GOOGLESHEETS_VALUES_GET":                "held: cells only, by Sheets' values.get (cloud#757)",
@@ -38,6 +44,7 @@ var kiffHeldReads = map[string]string{
 	"GOOGLE_MAPS_GEOCODE_LOCATION":           "held: public place data, no key or link (cloud#757)",
 	"GOOGLE_MAPS_NEARBY_SEARCH":              "held: public place data, no key or link (cloud#757)",
 	"GOOGLE_MAPS_TEXT_SEARCH":                "held: public place data, no key or link (cloud#757)",
+	"INTERCOM_IDENTIFY_AN_ADMIN":             "held: the connection's own admin and workspace, no token or file (cloud#761)",
 	"MONDAY_BOARDS":                          "held: boards' name, state, kind, owners and workspace, no link (cloud#756)",
 	"MONDAY_COLUMNS":                         "held: boards' column metadata, no link (cloud#756)",
 	"MONDAY_ITEMS_PAGE":                      "held: items' column values, file columns behind the account's sign-in (cloud#756)",
@@ -179,9 +186,12 @@ func TestSupabasesSigningKeysAreHeldUntilProved(t *testing.T) {
 // hands_out fails a Go test too.
 func TestReadsThatHandOutAccessAreHeldByTheirPinnedRow(t *testing.T) {
 	for _, c := range []struct{ toolkit, slug, handsOut string }{
+		{"clickup", "CLICKUP_GET_TASK", "link"},
+		{"github", "GITHUB_CHECK_TOKEN", "credential"},
 		{"intercom", "INTERCOM_GET_TICKET", "link"},
 		{"salesforce", "SALESFORCE_RUN_SOQL_QUERY", "credential"},
 		{"supabase", "SUPABASE_RUN_READ_ONLY_QUERY", "credential"},
+		{"typeform", "TYPEFORM_GET_WEBHOOK", "credential"},
 	} {
 		if got := kiffRows()[c.toolkit][c.slug].HandsOut; got != c.handsOut {
 			t.Errorf("%s/%s: KIFF's pinned row hands out %q, want %q", c.toolkit, c.slug, got, c.handsOut)
