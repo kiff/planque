@@ -1815,10 +1815,17 @@ func catalogOf(listed []mcpTool, reads, lookups map[string]bool) []CatalogTool {
 
 // readOnlyAsAsked says whether t may be asked read-only, as its catalog entry
 // c lists it: a read KIFF classes one, or a money lookup asked as anything but
-// a setup read (lookupOf). Read-only is the vendor's word and KIFF's class,
-// never the asking agent's.
+// a setup read and with no amount (lookupOf). Read-only is the vendor's word
+// and KIFF's class, never the asking agent's.
 func readOnlyAsAsked(t ToolRequest, c CatalogTool) bool {
-	return c.ReadOnly || c.MoneyLookup && !t.SetupReads
+	return c.ReadOnly || c.MoneyLookup && !t.SetupReads && !movesAmount(t)
+}
+
+// movesAmount says whether t declares an amount its calls move: an argument,
+// a path in its answer, or a read that says it. Such a tool is never a read
+// nor a money lookup.
+func movesAmount(t ToolRequest) bool {
+	return t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
 }
 
 // currentCatalog makes g's catalog the one planque's served rule gives now:

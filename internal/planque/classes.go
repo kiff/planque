@@ -228,7 +228,7 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 		return false
 	}
 	c := s.mcpClassify(g, listed[i])
-	c.Money = t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
+	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
 	class := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})[0]
 	return class.Reads() || !t.SetupReads && lookupOf(c, class)

@@ -53,3 +53,38 @@ func TestAMoneyLookupIsGrantedReadOnlyAndKeepsItsMoneyFloor(t *testing.T) {
 		t.Error("adding tools: a money lookup refused, or a setup read or a write taken as a read")
 	}
 }
+
+// Only a money floor makes a lookup, and only with no amount: a tool its
+// vendor marks read-only that KIFF floors irreversible (or write, or delete)
+// is no read and no lookup, and a lookup asked with an amount moves money, so
+// it's never granted read-only, at approve or when adding tools.
+func TestOnlyAMoneyFloorWithNoAmountIsALookup(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.kiff.Classes = map[string]kiff.ToolClass{
+		"stripe_api_read": {Class: "money", Floor: "money"},
+		"export_all":      {Class: "irreversible", Floor: "irreversible"},
+	}
+	listed := []mcpTool{
+		{Name: "stripe_api_read", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "export_all", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+	}
+	g := &Grant{Tenant: tenant, Request: Request{Server: stripeServer}, Audience: "https://relay.example/g1"}
+	irreversible := ToolRequest{Tool: "export_all", Name: "export_all", ReadOnly: true}
+	if _, why := granted(g, irreversible, listed, e.s.requestRead(ctx, g, irreversible, listed)); why == "" {
+		t.Error("a vendor read-only tool KIFF floors irreversible was granted read-only")
+	}
+	priced := ToolRequest{Tool: "stripe_api_read", Name: "read_charge", ReadOnly: true, AmountArg: "amount",
+		Fixed: map[string]json.RawMessage{stripeOperation: json.RawMessage(`"GetChargesCharge"`)}}
+	if _, why := granted(g, priced, listed, e.s.requestRead(ctx, g, priced, listed)); why == "" {
+		t.Error("a lookup asked with an amount was granted read-only")
+	}
+	cat := catalogOf(listed, e.s.mcpReads(ctx, g, listed), e.s.mcpLookups(ctx, g, listed))
+	if cat[1].ReadOnly || cat[1].MoneyLookup {
+		t.Fatalf("an irreversible floor listed as a read or a lookup: %+v", cat[1])
+	}
+	if readOnlyAsAsked(irreversible, cat[1]) || readOnlyAsAsked(priced, cat[0]) {
+		t.Error("adding tools: an irreversible floor, or a lookup asked with an amount, taken as read-only")
+	}
+}
