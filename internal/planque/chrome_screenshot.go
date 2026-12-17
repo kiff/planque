@@ -255,6 +255,15 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 		gone()
 		return
 	}
+	// The choice is read again as the image arrives: a pairer's or an
+	// Admin's off while the act was in flight keeps nothing.
+	keeps := func() bool {
+		return s.Pictures.Yes(r.Context(), ok.Tenant) && s.chromeKeepsPictures(r.Context(), ok.Tenant, in.ChromeID)
+	}
+	if !keeps() {
+		gone()
+		return
+	}
 	sealed, err := s.Sealer.Seal(r.Context(), img, chromeShotBinding(ok.Tenant, step))
 	if err != nil {
 		s.fail(w, r, err)
@@ -269,6 +278,15 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.fail(w, r, err)
+		return
+	}
+	// An off whose delete ran between that read and this put didn't see
+	// this image: read the choice once more, and take it back if it's off.
+	if !keeps() {
+		if _, _, err := s.KV.Delete(r.Context(), item.PK, item.SK); err != nil {
+			_ = s.dropChromeShots(r.Context(), ok.Tenant, shotsOf{Chrome: in.ChromeID})
+		}
+		gone()
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
