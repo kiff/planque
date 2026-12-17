@@ -101,7 +101,7 @@ func TestTheRelayListsThePinAtItsOneValue(t *testing.T) {
 	tool := stripeReadPinned(stripeListInvoices)
 	tool.InputSchema = tool.schemaOver(nil)
 	var listed mcp.Tool
-	for _, l := range (&Server{K4All: true}).relayTools(context.Background(), &Grant{Tools: []GrantedTool{tool}, Request: Request{Server: stripeServer}}) {
+	for _, l := range (&Server{}).relayTools(context.Background(), &Grant{Tools: []GrantedTool{tool}, Request: Request{Server: stripeServer}}) {
 		listed = l
 	}
 	var schema struct {

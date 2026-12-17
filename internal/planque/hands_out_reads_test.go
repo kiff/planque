@@ -12,14 +12,10 @@ import (
 func heldOnlyWhereKIFFAsks(t *testing.T, toolkit string, slugs ...string) {
 	t.Helper()
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, s := range slugs {
 		tool := connector.Tool{Toolkit: toolkit, Slug: s, ReadOnly: true}
-		if !(&Server{}).managedUnproved(ten, &tool) {
+		if tool.Reads() {
 			t.Errorf("%s: sent as a read on an account without KIFF's mark", s)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("%s: held on an account KIFF marks", s)
 		}
 	}
 }

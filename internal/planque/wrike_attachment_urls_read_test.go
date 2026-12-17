@@ -21,15 +21,11 @@ func TestAWrikeAttachmentReadWithURLsGoesOnlyWhereKIFFAsks(t *testing.T) {
 			`"id":{"type":"string"},"name":{"type":"string"},"size":{"type":"integer"},"url":{"type":"string"}}}}}}`),
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{"WRIKE_GET_TASKS_ATTACHMENTS", "WRIKE_GET_FOLDERS_ATTACHMENTS", "WRIKE_LIST_ATTACHMENTS"} {
 		for i, o := range schemas {
 			tool := connector.Tool{Toolkit: "wrike", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): sent on an account without KIFF's mark", slug, i)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): held on an account KIFF marks", slug, i)
+			if tool.Reads() {
+				t.Errorf("%s (schema %d): counted a read, so it would run with no ask", slug, i)
 			}
 		}
 	}

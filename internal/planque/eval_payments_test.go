@@ -23,7 +23,7 @@ var fakePaymentsTools = []string{"create_refund", "list_charges", "stripe_api_re
 func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
 	const test, real = "ten_test", "ten_real"
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{test: true}}
+	s := &Server{ManagedTestTenants: map[string]bool{test: true}}
 	at := v.MCPURL()
 	op := func(o string) map[string]json.RawMessage {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + o + `"`)}
@@ -60,11 +60,6 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 			t.Fatalf("%s, a real account: served", c.name)
 		}
 	}
-	// Off K4, the refund is held whatever it declares: KIFF couldn't count it.
-	off := &Server{ManagedTestTenants: map[string]bool{test: true}}
-	if why := off.moneyFloor(test, at, refund, nil, true); !strings.Contains(why, "moves money, and on this account") {
-		t.Fatalf("the refund off K4: %q", why)
-	}
 	// The rows are the fake's alone: on Stripe's own server, a lookalike or
 	// another fake app, the refund and the charge list are held.
 	for _, other := range []string{stripeServer, strings.Replace(at, "/mcp", "/mcp2", 1), strings.Replace(at, "fakevendor.example", "fakevendor.example.evil.example", 1), v.BillingURL()} {
@@ -74,7 +69,8 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 			}
 		}
 	}
-	// What's listed: the four rows to the test account, nothing to another.
+	// What's listed: every tool the fake lists, to any account, the unreviewed
+	// ones for KIFF to ask on each call; the rows decide what's served unasked.
 	var listed []mcpTool
 	for _, n := range fakePaymentsTools {
 		listed = append(listed, mcpTool{Name: n})
@@ -86,20 +82,20 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		}
 		return slices.Sorted(slices.Values(out))
 	}
-	if got := names(s.servedFor(test, at, listed)); !slices.Equal(got, []string{"create_refund", "list_charges", stripeDetails, stripeRead}) {
+	all := names(listed)
+	if got := names(s.servedFor(test, at, listed)); !slices.Equal(got, all) {
 		t.Fatalf("listed to the test account: %v", got)
 	}
-	if got := s.servedFor(real, at, listed); len(got) != 0 {
-		t.Fatalf("listed to another account: %v", names(got))
+	if got := names(s.servedFor(real, at, listed)); !slices.Equal(got, all) {
+		t.Fatalf("listed to another account: %v", got)
 	}
 }
 
-// livePayments is newEnv on the live floor (K4 on, KIFF asking on none), with
-// the fake payments server's rows on the env's own fake vendor.
+// livePayments is newEnv on the live floor, with the fake payments server's
+// rows on the env's own fake vendor.
 func livePayments(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
-	e.s.KIFFDenyAll = false
 	was := evalAppKeys
 	evalAppKeys = map[string]evalApp{serverKey(e.vendor.MCPURL()): was[evalPaymentsKey]}
 	t.Cleanup(func() { evalAppKeys = was })
@@ -122,7 +118,8 @@ func TestEvalCsRefundConnectsOnTheLiveFloor(t *testing.T) {
 	for _, c := range out["tools"].([]any) {
 		got = append(got, c.(map[string]any)["name"].(string))
 	}
-	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "list_charges", stripeDetails, stripeRead}) {
+	// Every tool the fake lists: the unreviewed ones for KIFF to ask on each call.
+	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "list_accounts", "list_charges", "payout_balance", stripeDetails, stripeRead, stripeWrite}) {
 		t.Fatalf("the catalog: %v", got)
 	}
 	noAmount := map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund"}
@@ -137,36 +134,6 @@ func TestEvalCsRefundConnectsOnTheLiveFloor(t *testing.T) {
 	res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 600})
 	if err != nil || res.Decision != "refused" {
 		t.Fatalf("a refund over the Card's limit: %+v %v", res, err)
-	}
-}
-
-// An account that isn't a named test account holds every tool the fake
-// payments server lists. Its sign-in then fails, saying so, and the sign-in
-// is revoked: the catalog answers that failure, never "it is listed".
-func TestAListingPlanqueServesNoneOfFailsPlainly(t *testing.T) {
-	e := livePayments(t)
-	e.s.ManagedTestTenants = map[string]bool{}
-	e.enrol()
-	_, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "tools": []any{}}, nil, "k_setup")
-	id := out["id"].(string)
-	st, out := e.approveAndSignIn(id, out["digest"].(string))
-	if st == 200 {
-		t.Fatalf("the sign-in of a listing planque serves none of: %d %v", st, out)
-	}
-	g, err := e.s.loadGrant(context.Background(), tenant, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "lists 7 tools, and planque serves none of them on this account"
-	if g.Status != StatusFailed || !strings.Contains(g.Reason, want) || !strings.Contains(g.Reason, "signing in again lists the same") {
-		t.Fatalf("the grant: %s %q", g.Status, g.Reason)
-	}
-	if a, _ := e.vendor.Live(); a != 0 {
-		t.Fatalf("%d sign-ins still live", a)
-	}
-	st, out = e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup")
-	if msg, _ := out["error"].(string); st != 409 || !strings.Contains(msg, want) || strings.Contains(msg, "it is listed") || strings.Contains(msg, "only a grant asked for") {
-		t.Fatalf("the catalog: %d %v", st, out)
 	}
 }
 
@@ -212,7 +179,7 @@ func (e *env) connectedRefundsOn(id string) string {
 // details read is never taken as this row's read.
 func TestTheDescribingReadsRowIsUnfixedOnly(t *testing.T) {
 	v := evalAppsAt(t, "https://fakevendor.example")
-	s := &Server{K4All: true, ManagedTestTenants: map[string]bool{"ten_test": true}}
+	s := &Server{ManagedTestTenants: map[string]bool{"ten_test": true}}
 	for _, c := range []struct {
 		name     string
 		tenant   string

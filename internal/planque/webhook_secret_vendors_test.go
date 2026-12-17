@@ -17,7 +17,6 @@ import (
 func TestAnotherVendorsWebhookSecretReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 	generic := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, c := range [][2]string{
 		{"clickup", "CLICKUP_GET_WEBHOOKS"},
 		{"agent_mail", "AGENT_MAIL_GET_WEBHOOK"},
@@ -27,11 +26,8 @@ func TestAnotherVendorsWebhookSecretReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 	} {
 		for _, o := range []json.RawMessage{nil, generic} {
 			tool := connector.Tool{Toolkit: c[0], Slug: c[1], ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", c[1], o != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", c[1], o != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", c[1], o != nil)
 			}
 		}
 	}

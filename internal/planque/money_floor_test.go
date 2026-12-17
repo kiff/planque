@@ -16,8 +16,7 @@ import (
 // included; with the mark, on K4, it's served with no declared amount.
 func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	const vendor = "https://mcp.vendor.example/mcp"
-	off, k4 := &Server{}, &Server{K4All: true}
-	asks, asksOffK4 := &Server{K4All: true, KIFFDenyAll: true}, &Server{KIFFDenyAll: true}
+	off, asks := &Server{}, &Server{}
 	op := func(v string) map[string]json.RawMessage {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + v + `"`)}
 	}
@@ -140,7 +139,9 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 			s    *Server
 			want string
 			what string
-		}{{off, c.off, "off K4"}, {k4, c.k4, "on K4"}, {asks, c.asks, "on K4, KIFF asking"}, {asksOffK4, c.offAsk, "off K4, KIFF asking"}} {
+		}{{asks, c.asks, "the live floor"}} {
+			// Every account is on K4 with KIFF's mark: the off, k4 and
+			// offAsk columns are states no account is in any more.
 			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema, true)
 			if (k.want == "") != (got == "") || !strings.Contains(got, k.want) {
 				t.Errorf("%s, %s: %q, want %q", c.name, k.what, got, k.want)
@@ -156,11 +157,6 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		if off.served(tenant, qontoServer, name) {
 			t.Errorf("%s is served on Qonto's host", name)
 		}
-	}
-	// The refusal says what would be served, as a refusal does.
-	r := off.floorCheck(tenant, vendor, []ToolRequest{{Tool: "list_items"}}, "tools", nil)
-	if r == nil || r.Code != refToolNotServed || r.Tool != "list_items" || r.Field != "tools" || r.Want == "" {
-		t.Fatalf("refusal: %+v", r)
 	}
 	// A schema the server listed reaches the check, by the tool's name.
 	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "run", InputSchema: opSchema}}); r == nil {
@@ -196,60 +192,9 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	}
 }
 
-// KIFF's mark is read so that a value planque can't read marks no account:
-// the floor then stays held, and planque still starts.
-func TestKIFFsMarkIsReadOrHeld(t *testing.T) {
-	for _, c := range []struct {
-		v       string
-		all, ok bool
-		tenants []string
-	}{{"on", true, true, nil}, {"tenants:t_a,t_b", false, true, []string{"t_a", "t_b"}}, {"", false, true, nil},
-		{"yes", false, false, nil}, {"tenants:", false, false, nil}} {
-		all, tenants, ok := KIFFDefaultDenyFrom(c.v)
-		if all != c.all || ok != c.ok || len(tenants) != len(c.tenants) {
-			t.Errorf("%q: %v %v %v", c.v, all, tenants, ok)
-		}
-		for _, id := range c.tenants {
-			if !tenants[id] {
-				t.Errorf("%q: %s not marked", c.v, id)
-			}
-		}
-		s := &Server{K4All: true, KIFFDenyAll: all, KIFFDenyTenants: tenants}
-		if served := s.moneyFloor("t_a", "https://mcp.vendor.example/mcp", ToolRequest{Tool: "list_items"}, json.RawMessage(`{"type":"object","properties":{}}`), true) == ""; served != (c.ok && (c.all || len(c.tenants) > 0)) {
-			t.Errorf("%q: served %v", c.v, served)
-		}
-	}
-	s := &Server{K4All: true, KIFFDenyTenants: map[string]bool{"t_a": true}}
-	if !s.KIFFDefaultDenyFor("t_a") || s.KIFFDefaultDenyFor("t_b") {
-		t.Fatal("KIFF's mark by account")
-	}
-}
-
-// K4 is KIFF's: every account, or the ones named, as KIFF_K4_TENANTS.
-func TestK4IsReadFromPlanqueK4(t *testing.T) {
-	all, tenants, err := K4From("on")
-	if err != nil || !all || len(tenants) != 0 {
-		t.Fatalf("on: %v %v %v", all, tenants, err)
-	}
-	all, tenants, err = K4From("tenants:t_a,t_b")
-	if err != nil || all || !tenants["t_a"] || !tenants["t_b"] || len(tenants) != 2 {
-		t.Fatalf("tenants: %v %v %v", all, tenants, err)
-	}
-	if all, tenants, err = K4From(""); err != nil || all || len(tenants) != 0 {
-		t.Fatalf("unset: %v %v %v", all, tenants, err)
-	}
-	if _, _, err := K4From("yes"); err == nil {
-		t.Fatal("a value it can't read was taken")
-	}
-	s := &Server{K4Tenants: map[string]bool{"t_a": true}}
-	if !s.K4For("t_a") || s.K4For("t_b") {
-		t.Fatal("K4 by account")
-	}
-}
-
-// Listed: on a server with no reviewed rows nothing is listed until KIFF
-// asks on each call there, on K4; Stripe's own server lists the reviewed
-// rows' tools. A bank's approval is never listed, on any host.
+// Listed: a server with no reviewed rows lists its tools for KIFF to ask on
+// each call; Stripe's own server lists the reviewed rows' tools. A bank's
+// approval is never listed, on any host.
 func TestWhatAServerLists(t *testing.T) {
 	const server = "https://mcp.vendor.example/mcp"
 	listed := []mcpTool{{Name: "list_charges"}, {Name: "create_refund"}, {Name: "approve_request"}, {Name: "send_invoice"}}
@@ -260,88 +205,44 @@ func TestWhatAServerLists(t *testing.T) {
 		}
 		return out
 	}
-	for _, s := range []*Server{{}, {K4All: true}, {KIFFDenyAll: true}} {
-		if got := names(s, server, listed); len(got) != 0 || listed[1].Name != "create_refund" {
-			t.Fatalf("%+v: %v (the server's list: %v)", s, got, listed)
-		}
-	}
-	if got := names(&Server{K4All: true, KIFFDenyAll: true}, server, listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
-		t.Fatalf("on K4, KIFF asking: %v", got)
+	if got := names(&Server{}, server, listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
+		t.Fatalf("KIFF asking: %v", got)
 	}
 	stripe := []mcpTool{{Name: stripeDetails}, {Name: stripeRead}, {Name: stripeWrite}, {Name: "create_customer"}}
-	if got := names(&Server{}, stripeServer, stripe); !slices.Equal(got, []string{stripeDetails, stripeRead, stripeWrite}) {
+	if got := names(&Server{}, stripeServer, stripe); !slices.Equal(got, []string{stripeDetails, stripeRead, stripeWrite, "create_customer"}) {
 		t.Fatalf("Stripe's own server: %v", got)
 	}
 }
 
-// Asked for, added and called, with no reviewed row: served with no declared
-// amount while KIFF marks the account as asking on each call (on K4), and once
-// the mark goes, or the account leaves K4, refused at each, reads included,
-// without reaching the vendor. KIFF's ask on every call is KIFF's own (its
-// default-deny); planque only serves.
-func TestAnUnreviewedToolIsServedOnlyWhileKIFFAsks(t *testing.T) {
-	// With the mark, a tool is asked for with no declared amount.
+// Asked for and called with no reviewed row: served with no declared amount,
+// for KIFF to ask on each call (its default-deny, on every account); planque
+// only serves.
+func TestAnUnreviewedToolIsServedForKIFFToAsk(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
 		"tools": []any{map[string]any{"tool": "create_refund", "title": "Refund a charge"}}}, nil, "k_setup"); st != 201 {
-		t.Fatalf("asked with no amount, KIFF asking: %d %v", st, out)
+		t.Fatalf("asked with no amount: %d %v", st, out)
 	}
-	for _, leave := range []struct {
-		what string
-		set  func(*Server)
-	}{{"KIFF's mark gone", func(s *Server) { s.KIFFDenyAll = false }}, {"off K4, KIFF asking", func(s *Server) { s.K4All = false }}} {
-		e := newEnv(t)
-		id := e.connectedRefunds()
-		if got := e.refund(); got != "allowed" {
-			t.Fatalf("KIFF asking: %s", got)
-		}
-		leave.set(e.s)
-		before := e.vendor.CallCount()
-		res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 300})
-		if err != nil || !strings.Contains(string(res.Result), CodeToolNotServed) || e.vendor.CallCount() != before {
-			t.Fatalf("%s, approved before: %+v %v (%d calls, was %d)", leave.what, res, err, e.vendor.CallCount(), before)
-		}
-		refund := map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "refund_again", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2}
-		if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{refund}}, nil, "k_setup"); st != 400 || !strings.Contains(out["error"].(string), "create_refund") {
-			t.Fatalf("%s, added: %d %v", leave.what, st, out)
-		}
-		for _, tool := range []map[string]any{
-			{"tool": "create_refund", "title": "Refund a charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2},
-			{"tool": "list_charges", "title": "List charges", "read_only": true},
-		} {
-			st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "tools": []any{tool}}, nil, "k_setup")
-			if st != 400 || out["code"] != refToolNotServed || out["tool"] != tool["tool"] || !strings.Contains(out["error"].(string), "no reviewed row") {
-				t.Fatalf("%s, %s asked: %d %v", leave.what, tool["tool"], st, out)
-			}
-		}
+	e = newEnv(t)
+	e.connectedRefunds()
+	if got := e.refund(); got != "allowed" {
+		t.Fatalf("called: %s", got)
 	}
 }
 
-// A catalog listed while KIFF asks on each call is listed again once the mark
-// goes: the server's tools leave the list it's chosen from.
-func TestACatalogIsListedAgainWhenKIFFsMarkChanges(t *testing.T) {
+// A catalog is stored under the money floor's rule, the same string it had
+// while K4 and KIFF's mark were switches, so no stored catalog is listed again.
+func TestACatalogKeepsTheFloorsRule(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
 	id := e.listedGrant()
-	ctx := context.Background()
-	g, err := e.s.loadGrant(ctx, tenant, id)
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if g.CatalogRule != moneyFloorRule+":k4:asks" || !slices.ContainsFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == "list_charges" }) {
-		t.Fatalf("listed, KIFF asking: %q %v", g.CatalogRule, g.Catalog)
-	}
-	e.s.KIFFDenyAll = false
-	read := map[string]any{"tool": "list_charges", "title": "List charges", "read_only": true}
-	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{read}}, nil, "k_setup"); st != 400 {
-		t.Fatalf("a read with no reviewed row, the mark gone: %d %v", st, out)
-	}
-	if g, err = e.s.loadGrant(ctx, tenant, id); err != nil {
-		t.Fatal(err)
-	}
-	if g.CatalogRule != moneyFloorRule+":k4" || len(g.Catalog) != 0 {
-		t.Fatalf("kept under %q: %v", g.CatalogRule, g.Catalog)
+		t.Fatalf("listed: %q %v", g.CatalogRule, g.Catalog)
 	}
 }
 
@@ -418,29 +319,6 @@ func TestEachReviewedStripeReadIsAGET(t *testing.T) {
 	for op := range stripeReadRoutes {
 		if _, ok := stripeReviewed[stripeRead][op]; !ok {
 			t.Errorf("%s: a route with no row", op)
-		}
-	}
-}
-
-// Every account is only the exact word on (spaces around it aside), on both
-// settings: a value in another case, or one that starts with on, marks no
-// account. PLANQUE_K4 refuses to start on it; the mark leaves every account
-// held.
-func TestOnlyTheExactWordOnCoversEveryAccount(t *testing.T) {
-	for _, v := range []string{"ON", "On", "oN", "online", "on,", "on;", "onn", "on tenants:t_a", "o n", "yes", "true", "1", "all", "*"} {
-		if all, _, err := K4From(v); all || err == nil {
-			t.Errorf("PLANQUE_K4=%q: every account %v, refused %v", v, all, err != nil)
-		}
-		if all, tenants, ok := KIFFDefaultDenyFrom(v); all || ok || len(tenants) != 0 {
-			t.Errorf("PLANQUE_KIFF_DEFAULT_DENY=%q: every account %v, read %v, %d named", v, all, ok, len(tenants))
-		}
-	}
-	for _, v := range []string{"on", " on", "on\n", "\ton "} {
-		if all, _, err := K4From(v); !all || err != nil {
-			t.Errorf("PLANQUE_K4=%q: every account %v, %v", v, all, err)
-		}
-		if all, _, ok := KIFFDefaultDenyFrom(v); !all || !ok {
-			t.Errorf("PLANQUE_KIFF_DEFAULT_DENY=%q: every account %v, read %v", v, all, ok)
 		}
 	}
 }

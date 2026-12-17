@@ -10,46 +10,25 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 )
 
-// A managed write is sent only on an account KIFF marks: with the mark off, the
-// relay's own call refuses it before the provider is asked, and with the mark on
-// the same call goes. Planted: without managed_floor.go, the call goes unmarked.
-func TestAManagedWriteGoesOnlyOnAnAccountKIFFMarks(t *testing.T) {
+// A managed write is sent, for KIFF to ask the Card about: every account is on
+// K4 with KIFF's mark, so planque holds no managed tool for want of either.
+func TestAManagedWriteGoesForKIFFToAsk(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
-	ctx := context.Background()
-	call := func(op string) string {
-		args := json.RawMessage(`{"ticket":"ticket_demo","text":"hello","planque_op":"` + op + `"}`)
-		permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: op, Args: args})
-		return mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit))
-	}
-	for _, unmarked := range []struct {
-		name     string
-		k4, deny bool
-	}{{"no mark, no K4", false, false}, {"K4 without the mark", true, false}, {"the mark without K4", false, true}} {
-		e.s.K4All, e.s.KIFFDenyAll = unmarked.k4, unmarked.deny
-		before := f.executions
-		got := call("op_" + strings.ReplaceAll(unmarked.name, " ", "_"))
-		if !strings.Contains(got, `"code":"`+CodeToolNotServed+`"`) || !strings.Contains(got, `"sent":false`) || !strings.Contains(got, "can't tell from the app what") {
-			t.Errorf("%s: a managed write was answered %s", unmarked.name, got)
-		}
-		if f.executions != before {
-			t.Errorf("%s: the provider ran a managed write", unmarked.name)
-		}
-	}
-	e.s.K4All, e.s.KIFFDenyAll = true, true
+	args := json.RawMessage(`{"ticket":"ticket_demo","text":"hello","planque_op":"op_marked"}`)
+	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: "op_marked", Args: args})
 	before := f.executions
-	if got := call("op_marked"); strings.Contains(got, CodeToolNotServed) || f.executions == before {
-		t.Fatalf("on a marked account the write wasn't sent: %s", got)
+	if got := mustJSONString(e.s.call(context.Background(), g, "reply_ticket", args, permit)); strings.Contains(got, CodeToolNotServed) || f.executions == before {
+		t.Fatalf("the write wasn't sent: %s", got)
 	}
 }
 
 // Tools that act under another name: each moves money, changes where mail goes,
 // gives lasting access, lets someone in, publishes or takes many things out, and
-// none says so in a word planque reads. Each is unproved, so it goes only where
-// KIFF's mark is; a read the provider marks, and whose name only reads, goes
-// anywhere. A name never lowers: one that reads without the provider's mark is
+// none says so in a word planque reads. Each is unproved, never a read, so KIFF
+// asks for it; a read the provider marks, and whose name only reads, is one. A name never lowers: one that reads without the provider's mark is
 // unproved, and one the provider marks read-only that writes is too.
-func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
+func TestAToolWhoseEffectIsntProvedIsNeverARead(t *testing.T) {
 	unproved := []connector.Tool{
 		{Toolkit: "stripe", Slug: "STRIPE_CREATE_SUBSCRIPTION"},
 		{Toolkit: "stripe", Slug: "STRIPE_CREATE_CUSTOMER_SUBSCRIPTION"},
@@ -86,28 +65,14 @@ func TestAToolWhoseEffectIsntProvedGoesOnlyWhereKIFFAsks(t *testing.T) {
 		{Toolkit: "gmail", Slug: "GMAIL_LIST_LABELS", ReadOnly: true},
 		{Toolkit: "googlesheets", Slug: "GOOGLESHEETS_BATCH_GET", ReadOnly: true},
 	}
-	const ten = "ten_floor"
-	for _, mark := range []struct {
-		name string
-		s    *Server
-		open bool
-	}{
-		{"no mark", &Server{}, false},
-		{"K4 only", &Server{K4All: true}, false},
-		{"the mark only", &Server{KIFFDenyAll: true}, false},
-		{"another account's mark", &Server{K4Tenants: map[string]bool{"ten_other": true}, KIFFDenyTenants: map[string]bool{"ten_other": true}}, false},
-		{"this account's mark", &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}, true},
-		{"every account's mark", &Server{K4All: true, KIFFDenyAll: true}, true},
-	} {
-		for _, tool := range unproved {
-			if got := mark.s.managedUnproved(ten, &tool); got == mark.open {
-				t.Errorf("%s: %s %s (read only %v): held %v", mark.name, tool.Toolkit, tool.Slug, tool.ReadOnly, got)
-			}
+	for _, tool := range unproved {
+		if tool.Reads() {
+			t.Errorf("%s %s (read only %v): counted a read, so it would run with no ask", tool.Toolkit, tool.Slug, tool.ReadOnly)
 		}
-		for _, tool := range reads {
-			if mark.s.managedUnproved(ten, &tool) {
-				t.Errorf("%s: the read %s is held", mark.name, tool.Slug)
-			}
+	}
+	for _, tool := range reads {
+		if !tool.Reads() {
+			t.Errorf("the read %s isn't counted one", tool.Slug)
 		}
 	}
 }
@@ -121,13 +86,9 @@ func TestAReadThatHandsOutAccessGoesOnlyWhereKIFFAsks(t *testing.T) {
 		{Toolkit: "hubspot", Slug: "HUBSPOT_GET_FILE_SIGNED_URL", ReadOnly: true},
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, tool := range access {
-		if !(&Server{}).managedUnproved(ten, &tool) {
-			t.Errorf("%s %s: sent on an account without KIFF's mark", tool.Toolkit, tool.Slug)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("%s %s: held on an account KIFF marks", tool.Toolkit, tool.Slug)
+		if tool.Reads() {
+			t.Errorf("%s %s: counted a read, so it would run with no ask", tool.Toolkit, tool.Slug)
 		}
 	}
 }
@@ -141,14 +102,10 @@ func TestADropboxCopyReferenceGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Dropbox's copy reference answers.
 	ref := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"copy_reference":{"type":"string"},"expires":{"type":"string"},"metadata":{"type":"object"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, o := range []json.RawMessage{nil, ref} {
 		tool := connector.Tool{Toolkit: "dropbox", Slug: "DROPBOX_GET_COPY_REFERENCE", ReadOnly: true, Output: o}
-		if !(&Server{}).managedUnproved(ten, &tool) {
-			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): sent on an account without KIFF's mark", o != nil)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): held on an account KIFF marks", o != nil)
+		if tool.Reads() {
+			t.Errorf("DROPBOX_GET_COPY_REFERENCE (schema %v): counted a read, so it would run with no ask", o != nil)
 		}
 	}
 }
@@ -161,7 +118,6 @@ func TestAGitHubCopilotReportLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields GitHub's report answers.
 	links := json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"download_links":{"type":"array","items":{"type":"string","format":"uri"}},"report_start_day":{"type":"string","format":"date"},"report_end_day":{"type":"string","format":"date"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{
 		"GITHUB_COPILOT_ORGANIZATION_USAGE_METRICS",
 		"GITHUB_COPILOT_ORGANIZATION_USERS_USAGE_METRICS",
@@ -172,11 +128,8 @@ func TestAGitHubCopilotReportLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 	} {
 		for _, o := range []json.RawMessage{nil, links} {
 			tool := connector.Tool{Toolkit: "github", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, o != nil)
 			}
 		}
 	}
@@ -191,18 +144,14 @@ func TestASupabaseSecretKeyGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Supabase's Management API answers (ApiKeyResponse).
 	key := `{"type":"object","properties":{"api_key":{"type":"string","nullable":true},"id":{"type":"string"},"type":{"type":"string","enum":["legacy","publishable","secret"]},"prefix":{"type":"string"},"name":{"type":"string"},"hash":{"type":"string"}}}`
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for slug, out := range map[string]json.RawMessage{
 		"SUPABASE_GET_PROJECT_API_KEY":  json.RawMessage(key),
 		"SUPABASE_GET_PROJECT_API_KEYS": json.RawMessage(`{"type":"array","items":` + key + `}`),
 	} {
 		for _, o := range []json.RawMessage{nil, out} {
 			tool := connector.Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, o != nil)
 			}
 		}
 	}
@@ -218,15 +167,11 @@ func TestAnAnalyticsMeasurementSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields the Analytics Admin API answers.
 	secrets := json.RawMessage(`{"type":"object","properties":{"measurementProtocolSecrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"displayName":{"type":"string"},"secretValue":{"type":"string"}}}},"nextPageToken":{"type":"string"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	const slug = "GOOGLESUPER_LIST_MEASUREMENT_PROTOCOL_SECRETS"
 	for _, o := range []json.RawMessage{nil, secrets} {
 		tool := connector.Tool{Toolkit: "googlesuper", Slug: slug, ReadOnly: true, Output: o}
-		if !(&Server{}).managedUnproved(ten, &tool) {
-			t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+		if tool.Reads() {
+			t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, o != nil)
 		}
 	}
 }
@@ -241,15 +186,11 @@ func TestASupabaseJWTSecretGoesOnlyWhereKIFFAsks(t *testing.T) {
 	// The fields Supabase's Management API answers.
 	config := json.RawMessage(`{"type":"object","properties":{"db_schema":{"type":"string"},"max_rows":{"type":"integer"},"db_extra_search_path":{"type":"string"},"db_pool":{"type":"integer","nullable":true},"jwt_secret":{"type":"string"}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	const slug = "SUPABASE_GET_PROJECT_POSTGREST_CONFIG"
 	for _, o := range []json.RawMessage{nil, config} {
 		tool := connector.Tool{Toolkit: "supabase", Slug: slug, ReadOnly: true, Output: o}
-		if !(&Server{}).managedUnproved(ten, &tool) {
-			t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, o != nil)
-		}
-		if marked.managedUnproved(ten, &tool) {
-			t.Errorf("%s (schema %v): held on an account KIFF marks", slug, o != nil)
+		if tool.Reads() {
+			t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, o != nil)
 		}
 	}
 }
@@ -266,15 +207,11 @@ func TestAShopifyBulkResultLinkGoesOnlyWhereKIFFAsks(t *testing.T) {
 		`"completedAt":{"type":"string"},"objectCount":{"type":"string"},"fileSize":{"type":"string"},` +
 		`"url":{"type":"string"},"partialDataUrl":{"type":"string"}}}}}`)
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, slug := range []string{"SHOPIFY_GET_BULK_OPERATION", "SHOPIFY_LIST_BULK_OPERATIONS", "SHOPIFY_QUERY_CURRENT_BULK_OPERATION"} {
 		for _, out := range []json.RawMessage{nil, bulk} {
 			tool := connector.Tool{Toolkit: "shopify", Slug: slug, ReadOnly: true, Output: out}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): sent on an account without KIFF's mark", slug, out != nil)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %v): held on an account KIFF marks", slug, out != nil)
+			if tool.Reads() {
+				t.Errorf("%s (schema %v): counted a read, so it would run with no ask", slug, out != nil)
 			}
 		}
 	}

@@ -19,7 +19,6 @@ func TestASlidesThumbnailReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 		json.RawMessage(`{"type":"object","properties":{"data":{"type":"object","properties":{"contentUrl":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}}}}}`),
 	}
 	const ten = "ten_floor"
-	marked := &Server{K4Tenants: map[string]bool{ten: true}, KIFFDenyTenants: map[string]bool{ten: true}}
 	for _, c := range [][2]string{
 		{"googledrive", "GOOGLEDRIVE_GET_PRESENTATION_PAGE_THUMBNAIL"},
 		{"googlesuper", "GOOGLESUPER_GET_PRESENTATION_PAGE_THUMBNAIL"},
@@ -27,11 +26,8 @@ func TestASlidesThumbnailReadGoesOnlyWhereKIFFAsks(t *testing.T) {
 	} {
 		for i, o := range schemas {
 			tool := connector.Tool{Toolkit: c[0], Slug: c[1], ReadOnly: true, Output: o}
-			if !(&Server{}).managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): sent on an account without KIFF's mark", c[1], i)
-			}
-			if marked.managedUnproved(ten, &tool) {
-				t.Errorf("%s (schema %d): held on an account KIFF marks", c[1], i)
+			if tool.Reads() {
+				t.Errorf("%s (schema %d): counted a read, so it would run with no ask", c[1], i)
 			}
 		}
 	}

@@ -18,7 +18,7 @@ import (
 func markedReadActs(t *testing.T, app, slug string) {
 	t.Helper()
 	tool := connector.Tool{Toolkit: app, Slug: slug, ReadOnly: true}
-	if !(&Server{}).managedUnproved("ten", &tool) {
+	if tool.Reads() {
 		t.Errorf("%s marked read-only is sent as a read on an account without KIFF's mark", slug)
 	}
 }

@@ -41,14 +41,10 @@ func TestTheTestAccountsGetTheWholeLiveListOnceSwitchedOn(t *testing.T) {
 	if r := s.servedRule("tnt_any", qontoServer); !strings.HasPrefix(r, "qonto:") {
 		t.Fatalf("another account's rule on Qonto: %q", r)
 	}
-	// Any other server is filtered by the money floor, whose rule names
-	// whether the account is on K4: switching it on lists the catalog again.
-	if r := s.servedRule("tnt_test", "https://mcp.vendor.example/mcp"); r != moneyFloorRule {
-		t.Fatalf("another server, off K4: %q", r)
-	}
-	s.K4Tenants = map[string]bool{"tnt_test": true}
-	if r := s.servedRule("tnt_test", "https://mcp.vendor.example/mcp"); r != moneyFloorRule+":k4" {
-		t.Fatalf("another server, on K4: %q", r)
+	// Any other server is filtered by the money floor, under the rule it had
+	// with K4 and KIFF's mark on, so no stored catalog is listed again.
+	if r := s.servedRule("tnt_test", "https://mcp.vendor.example/mcp"); r != moneyFloorRule+":k4:asks" {
+		t.Fatalf("another server: %q", r)
 	}
 }
 

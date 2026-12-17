@@ -78,7 +78,7 @@ func TestWhatTheRepinHoldsIsHeldWithoutKIFFsMark(t *testing.T) {
 		{Toolkit: "whatsapp", Slug: "WHATSAPP_GET_FLOW"},
 	} {
 		tool.ReadOnly = true
-		if !(&Server{}).managedUnproved("ten_floor", &tool) {
+		if tool.Reads() {
 			t.Errorf("%s %s: sent as a read on an account without KIFF's mark", tool.Toolkit, tool.Slug)
 		}
 	}

@@ -13,7 +13,7 @@ import (
 func TestTheSignedInGistListIsHeldWithoutKIFFsMark(t *testing.T) {
 	for _, ro := range []bool{false, true} {
 		tool := connector.Tool{Toolkit: "github", Slug: "GITHUB_LIST_GISTS_FOR_THE_AUTHENTICATED_USER", ReadOnly: ro}
-		if !(&Server{}).managedUnproved("ten_floor", &tool) {
+		if tool.Reads() {
 			t.Errorf("read-only %v: sent with no hold on an account without KIFF's mark, and it answers secret gists' links", ro)
 		}
 	}

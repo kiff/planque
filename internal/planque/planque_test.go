@@ -99,11 +99,9 @@ func (e *env) server() *Server {
 		QontoTenants:       map[string]bool{tenant: true},
 		// KIFF serves K4 to every account once its default is on; the
 		// money floor off K4 is tested in money_floor_test.go.
-		K4All: true,
 		// And KIFF asks on every call of a tool without a reviewed row there,
 		// so the vendor servers these tests stand up are served; the floor
 		// without that mark is tested in money_floor_test.go.
-		KIFFDenyAll: true,
 		// The fake vendor plays Stripe's own server for its describer's
 		// tools; elsewhere their names earn nothing (money_floor_test.go).
 		stripeAt: e.vendor.MCPURL(),
