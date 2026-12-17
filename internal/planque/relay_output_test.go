@@ -194,3 +194,41 @@ func TestEveryToolOnALargeGrantGetsItsOwnOutput(t *testing.T) {
 		t.Errorf("%d reads for 40 tools, want 40", p.reads)
 	}
 }
+
+// widthProvider holds each read a moment and records how many ran at once.
+type widthProvider struct {
+	outputProvider
+	inFlight, most int
+}
+
+func (p *widthProvider) Tool(_ context.Context, slug, version string) (connector.Tool, error) {
+	p.mu.Lock()
+	p.inFlight++
+	p.most = max(p.most, p.inFlight)
+	p.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	p.mu.Lock()
+	p.inFlight--
+	p.mu.Unlock()
+	return connector.Tool{Slug: slug, Version: version, Output: json.RawMessage(`{"type":"object"}`)}, nil
+}
+
+// Invariant: a cold list reads its tools' descriptions relayOutputReads at a
+// time, never one by one and never more: the latency bound the list's Blast
+// gives (⌈N/8⌉ × the wait) and the load on the provider both rest on it.
+// Category: availability
+// Attack: the reads run one after another, so a large grant's list waits N
+// times the wait; or all at once, so one list floods the provider
+func TestAColdListReadsEightAtATime(t *testing.T) {
+	p := &widthProvider{}
+	var tools []GrantedTool
+	for i := range 40 {
+		slug := "ACME_READ_" + string(rune('A'+i%26)) + string(rune('A'+i/26))
+		tools = append(tools, pinnedTool("t_"+slug, slug, "1"))
+	}
+	s := &Server{Connectors: map[string]connector.Provider{"composio": p}}
+	s.relayTools(context.Background(), outputGrant(tools...))
+	if p.most != relayOutputReads {
+		t.Fatalf("%d reads ran at once, want %d", p.most, relayOutputReads)
+	}
+}
