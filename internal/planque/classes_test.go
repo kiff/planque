@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/kiff/planque/internal/connector"
@@ -135,5 +136,21 @@ func TestARequestIsClassedWithItsOperationAndAmount(t *testing.T) {
 	// And a read-only request that declares an amount is refused before KIFF is asked.
 	if r := checkTools("agt_taf", []ToolRequest{{Tool: "dispute_read", Name: "dispute_read", ReadOnly: true, AmountLookup: &kiff.UnitLookup{}}}); r == nil || r.Code != refReadOnlyMovesAmount {
 		t.Errorf("read-only with an amount lookup: %+v", r)
+	}
+}
+
+// KIFF takes at most 1,000 tools a classing: a longer listing is asked in
+// parts, each answered in the order asked, so a server or toolkit past the
+// bound still has its reads.
+func TestALongListingIsClassedInParts(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	tools := make([]connector.Tool, kiff.ClassifyMax+1)
+	for i := range tools {
+		tools[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ROWS_%d", i), Toolkit: "sheets", ReadOnly: true}
+	}
+	e.s.markReads(context.Background(), tenant, tools)
+	if !tools[0].ReadOnly || !tools[kiff.ClassifyMax].ReadOnly || e.kiff.Classified != kiff.ClassifyMax+1 {
+		t.Fatalf("first %v, last %v, classed %d", tools[0].ReadOnly, tools[kiff.ClassifyMax].ReadOnly, e.kiff.Classified)
 	}
 }

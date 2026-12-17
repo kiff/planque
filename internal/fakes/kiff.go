@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,9 +77,9 @@ type KIFF struct {
 	ClassesVersion string
 	// EventSecret signs a classing, as planque's KIFF events are signed: a
 	// request it doesn't sign gets 401.
-	EventSecret string
-	ClassifyDown   bool
-	Classified     int
+	EventSecret  string
+	ClassifyDown bool
+	Classified   int
 	// Asked are the tools classed, in order.
 	Asked []kiff.ClassifyTool
 
@@ -1436,9 +1437,13 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsigned", http.StatusUnauthorized)
 		return
 	}
+	if at, err := strconv.ParseInt(ts, 10, 64); err != nil || time.Since(time.Unix(at, 0)).Abs() > 5*time.Minute {
+		http.Error(w, "stale", http.StatusUnauthorized)
+		return
+	}
 	var tools []kiff.ClassifyTool
-	if json.Unmarshal(raw, &tools) != nil {
-		http.Error(w, "bad body", http.StatusBadRequest)
+	if json.Unmarshal(raw, &tools) != nil || len(tools) == 0 || len(tools) > kiff.ClassifyMax {
+		http.Error(w, "1 to 1000 tools", http.StatusUnprocessableEntity)
 		return
 	}
 	k.mu.Lock()
@@ -1452,6 +1457,7 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 		} else {
 			out[i] = classOf(t)
 		}
+		out[i].VendorTool = t.VendorTool
 	}
 	k.mu.Unlock()
 	if down {
