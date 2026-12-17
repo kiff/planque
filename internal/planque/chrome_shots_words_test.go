@@ -27,17 +27,17 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 
 	// Off: the request doesn't say it, and the words are today's.
 	old := c.grant(t, browseOpen, browseAct)
-	if old.Request.Browser.Shots || !strings.Contains(old.Text, en.ChromeNoShots) || strings.Contains(old.Text, en.ChromeShots) || signedShots(old) {
+	if old.Request.Browser.Shots || !strings.Contains(old.Text, en.ChromeNoShots) || strings.Contains(old.Text, chromeShotsWords(en)) || signedShots(old) {
 		t.Fatalf("with pictures off: shots %v, text %q", old.Request.Browser.Shots, old.Text)
 	}
 
 	// On: planque says it, in the request and in every language's words.
 	c.s.ChromeScreenshots = true
 	g := c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
-	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeShots) || strings.Contains(g.Text, en.ChromeNoShots) {
+	if !g.Request.Browser.Shots || !strings.Contains(g.Text, chromeShotsWords(en)) || strings.Contains(g.Text, en.ChromeNoShots) {
 		t.Fatalf("with pictures on: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
-	if !strings.Contains(g.Texts["fr"], fr.ChromeShots) {
+	if !strings.Contains(g.Texts["fr"], chromeShotsWords(fr)) {
 		t.Errorf("the French words: %q", g.Texts["fr"])
 	}
 	if !signedShots(g) {
@@ -59,7 +59,7 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 	if !signedShots(&v2) {
 		t.Error("French words that say it aren't taken")
 	}
-	a.Text = strings.Replace(g.Texts["fr"], fr.ChromeShots, fr.ChromeNoShots, 1)
+	a.Text = strings.Replace(g.Texts["fr"], chromeShotsWords(fr), fr.ChromeNoShots, 1)
 	if signedShots(&v2) {
 		t.Error("words that said no screenshots are taken")
 	}
@@ -91,5 +91,63 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 	}
 	if sess, _, _ := c.s.startChrome(ctx, old, "op_y", "taf", ""); sess == nil || sess.shots {
 		t.Error("the session of a grant approved under no screenshots")
+	}
+}
+
+// The kept record goes only with the words that say it's kept by the
+// pairer's choice and until an admin's off (ChromeKept). An approval under
+// the old pictures sentence, or under digest v1, which showed no words, keeps
+// nothing and is asked again; the look still goes under either, as its words
+// are the same.
+// Category: privacy
+// Attack: a picture kept under words that never said who may stop it
+// Refused: the kept record under the old sentence or no words
+func TestThePicturesKeptGoOnlyWithTheWordsThatSayWhoStopsThem(t *testing.T) {
+	c := newChromeRig(t)
+	c.r.connect(t, "c1")
+	c.s.ChromeScreenshots = true
+	g := c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
+	if !signedKept(g) || !signedShots(g) {
+		t.Fatalf("approved with the new words: kept %v, look %v", signedKept(g), signedShots(g))
+	}
+	for _, lang := range []string{"en", "fr", "ja", "zh"} {
+		w := words.Approve(lang)
+		at := *g
+		a := *g.Approval
+		at.Approval = &a
+		a.Lang = lang
+
+		a.Text = "the card's words, then " + chromeShotsWords(w)
+		if !signedKept(&at) || !signedShots(&at) {
+			t.Errorf("%s, the new sentence: kept %v, look %v", lang, signedKept(&at), signedShots(&at))
+		}
+		if !strings.HasSuffix(chromeShotsWords(w), w.ChromeLook) || !strings.HasPrefix(chromeShotsWords(w), w.ChromeKept) {
+			t.Errorf("%s: the sentence isn't the kept record then the look: %q", lang, chromeShotsWords(w))
+		}
+		a.Text = "the card's words, then " + w.ChromeShots
+		if signedKept(&at) {
+			t.Errorf("%s: the old sentence keeps pictures", lang)
+		}
+		if !signedShots(&at) {
+			t.Errorf("%s: the old sentence loses the look", lang)
+		}
+		a.Text = ""
+		if signedKept(&at) {
+			t.Errorf("%s: an approval that showed no words keeps pictures", lang)
+		}
+	}
+	// A step of a grant under the old words takes no picture.
+	old := *g
+	oa := *g.Approval
+	old.Approval = &oa
+	oa.Lang, oa.Text = "en", "the card's words, then "+words.Approve("en").ChromeShots
+	for name, at := range map[string]*Grant{"the new words": g, "the old words": &old} {
+		sess, code, why := c.s.startChrome(context.Background(), at, "op_1", "taf_1", "")
+		if sess == nil {
+			t.Fatalf("%s: no session: %s %s", name, code, why)
+		}
+		if sess.shots != (at == g) {
+			t.Errorf("%s: the session takes pictures: %v", name, sess.shots)
+		}
 	}
 }

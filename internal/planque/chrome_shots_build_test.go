@@ -52,7 +52,7 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 	// The released build that takes pictures: said, signed and listed.
 	c.r.connect(t, "c1")
 	g := c.grantOn(t, "agt_taf", []string{"shop.example"}, browseOpen, browseAct)
-	if !g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeShots) || !listed() {
+	if !g.Request.Browser.Shots || !strings.Contains(g.Text, chromeShotsWords(en)) || !listed() {
 		t.Fatalf("a build with pictures: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 
@@ -72,7 +72,7 @@ func TestPicturesAreWordedOnlyForABuildThatTakesThem(t *testing.T) {
 		t.Fatalf("the build it runs isn't kept: %+v %v", ch2.Running, err)
 	}
 	g = c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) || strings.Contains(g.Text, en.ChromeShots) || listed() {
+	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) || strings.Contains(g.Text, chromeShotsWords(en)) || listed() {
 		t.Fatalf("a build without pictures: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
 

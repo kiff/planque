@@ -126,14 +126,21 @@ func (s *Server) allowChromeShot(ctx context.Context, tenant string, step chrome
 // signedShots is whether g's owner approved pictures: its request says
 // so (BrowserRequest.Shots, which only planque sets, and which both digests
 // cover, so the phone signed it), it has an approval, and when that approval
-// carries the words it was shown (digest_v 2), they hold ChromeShots. A grant
-// approved while the words said "no screenshots" is never pictured: it stays
-// that way until the owner approves a new connection that says so.
+// carries the words it was shown (digest_v 2), they hold the pictures
+// sentence. A grant approved while the words said "no screenshots" is never
+// pictured: it stays that way until the owner approves a new connection that
+// says so.
+//
+// In the owner's Chrome that sentence is the look's (ChromeLook), which the
+// old pictures sentence (ChromeShots) ends with and the new one
+// (chromeShotsWords) carries too, so the look runs under either. The kept
+// record has its own: signedKept.
 //
 // The hosted browser's pictures need those signed words: an approval under
 // digest v1 signed the request alone, never the pictures sentence, so a
 // hosted grant approved that way is never pictured, whatever its request
-// asked. The owner's Chrome still takes a v1 approval of a request that asks.
+// asked. The owner's Chrome still takes a v1 approval of a request that asks
+// for the look.
 func signedShots(g *Grant) bool {
 	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil {
 		return false
@@ -142,11 +149,41 @@ func signedShots(g *Grant) bool {
 		return g.Request.Browser.Driver == DriverExtension
 	}
 	w := words.Approve(g.Approval.Lang)
-	shots := w.ChromeShots
+	shots := w.ChromeLook
 	if g.Request.Browser.Driver != DriverExtension {
 		shots = w.HostedShots
 	}
 	return shots != "" && strings.Contains(g.Approval.Text, shots)
+}
+
+// signedKept is whether g's owner approved the owner's Chrome keeping a
+// picture of each act: its request asks for pictures, and its approval
+// carries the words it was shown and they hold ChromeKept, which says the
+// pictures are kept only by the pairer's choice and until an admin's off.
+// An approval under the old pictures sentence, or under digest v1, which
+// showed no words, never said so: nothing is kept for it until the owner
+// approves a connection again.
+func signedKept(g *Grant) bool {
+	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil || g.Approval.Text == "" {
+		return false
+	}
+	if g.Request.Browser.Driver != DriverExtension {
+		return false
+	}
+	kept := words.Approve(g.Approval.Lang).ChromeKept
+	return kept != "" && strings.Contains(g.Approval.Text, kept)
+}
+
+// chromeShotsWords is the owner's Chrome's pictures sentence on a grant
+// that asks for pictures: the kept record (ChromeKept), then the look
+// (ChromeLook), joined as the language's ChromeShots joins them (a space,
+// or none in Japanese and Chinese).
+func chromeShotsWords(w words.Approval) string {
+	sep := " "
+	if base := strings.TrimSuffix(w.ChromeShots, w.ChromeLook); base != w.ChromeShots && !strings.HasSuffix(base, " ") {
+		sep = ""
+	}
+	return w.ChromeKept + sep + w.ChromeLook
 }
 
 // webpSize is a WebP image's width and height in pixels, read from its
