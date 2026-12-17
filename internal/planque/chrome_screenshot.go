@@ -100,15 +100,17 @@ func chromeShotBinding(tenant, step string) map[string]string {
 }
 
 // chromeShotWanted is whether step, an act planque is about to send, may
-// have an image: screenshots are on, its grant was approved with the
-// pictures sentence (one approved while the words said "no screenshots" is
-// never pictured), the account's AI consent still covers pictures, and the
-// person who paired this Chrome keeps pictures in it with no manager's off
-// (chrome_pictures.go), so a yes or a choice withdrawn after approval stops
-// the next picture. It's asked before the
+// have an image kept: screenshots are on, its grant was approved with the
+// kept record (signedKept: one approved while the words said "no
+// screenshots" is never pictured), and the person who paired this Chrome
+// keeps pictures in it with no manager's off (chrome_pictures.go), so a
+// choice withdrawn after approval stops the next picture. The account's AI
+// consent isn't asked: a kept picture follows the pairer's opt-in alone
+// (d-2026-12-14-pm-record-optin), and it never goes to the AI. What the AI
+// may see, the look, keeps its own check of that consent (chrome_look.go). It's asked before the
 // step's expiry is set, so a slow read of the yes never shortens the step.
 func (s *Server) chromeShotWanted(ctx context.Context, tenant string, step chromeStep) bool {
-	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.Pictures.Yes(ctx, tenant) && s.chromeKeepsPictures(ctx, tenant, step.ChromeID)
+	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.chromeKeepsPictures(ctx, tenant, step.ChromeID)
 }
 
 // allowChromeShot records that step, an act planque is sending, may have an
@@ -157,14 +159,16 @@ func signedShots(g *Grant) bool {
 }
 
 // signedKept is whether g's owner approved the owner's Chrome keeping a
-// picture of each act: its request asks for pictures, and its approval
-// carries the words it was shown and they hold ChromeKept, which says the
-// pictures are kept only by the pairer's choice and until an admin's off.
-// An approval under the old pictures sentence, or under digest v1, which
-// showed no words, never said so: nothing is kept for it until the owner
-// approves a connection again.
+// picture of each act: its request carries planque's record mark
+// (BrowserRequest.Record, which the phone signed), and its approval carries
+// the words it was shown and they hold ChromeKept, which says the pictures
+// are kept only by the pairer's choice and until an admin's off. The look's
+// mark (Shots) alone isn't enough. An approval under the old pictures
+// sentence, before the mark, or under digest v1, which showed no words,
+// never said so: nothing is kept for it until the owner approves a
+// connection again.
 func signedKept(g *Grant) bool {
-	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Shots || g.Approval == nil || g.Approval.Text == "" {
+	if g == nil || g.Request.Browser == nil || !g.Request.Browser.Record || g.Approval == nil || g.Approval.Text == "" {
 		return false
 	}
 	if g.Request.Browser.Driver != DriverExtension {
@@ -179,11 +183,23 @@ func signedKept(g *Grant) bool {
 // (ChromeLook), joined as the language's ChromeShots joins them (a space,
 // or none in Japanese and Chinese).
 func chromeShotsWords(w words.Approval) string {
-	sep := " "
+	return w.ChromeKept + chromeSep(w) + w.ChromeLook
+}
+
+// chromeKeptWords is the same sentence on a grant worded without the
+// account's AI consent covering pictures: the kept record, then that the AI
+// sees none (ChromeNoLook).
+func chromeKeptWords(w words.Approval) string {
+	return w.ChromeKept + chromeSep(w) + w.ChromeNoLook
+}
+
+// chromeSep joins the kept record and the look's sentence as the language's
+// ChromeShots joins its own: a space, or none in Japanese and Chinese.
+func chromeSep(w words.Approval) string {
 	if base := strings.TrimSuffix(w.ChromeShots, w.ChromeLook); base != w.ChromeShots && !strings.HasSuffix(base, " ") {
-		sep = ""
+		return ""
 	}
-	return w.ChromeKept + sep + w.ChromeLook
+	return " "
 }
 
 // webpSize is a WebP image's width and height in pixels, read from its
@@ -293,9 +309,10 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The choice is read again as the image arrives: a pairer's or an
-	// Admin's off while the act was in flight keeps nothing.
+	// Admin's off while the act was in flight keeps nothing. The account's
+	// AI consent isn't asked (chromeShotWanted).
 	keeps := func() bool {
-		return s.Pictures.Yes(r.Context(), ok.Tenant) && s.chromeKeepsPictures(r.Context(), ok.Tenant, in.ChromeID)
+		return s.chromeKeepsPictures(r.Context(), ok.Tenant, in.ChromeID)
 	}
 	if !keeps() {
 		gone()

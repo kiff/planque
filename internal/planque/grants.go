@@ -408,12 +408,15 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		// Pictures of the acts in the owner's Chrome: only while planque
-		// keeps them, the Chrome's extension build takes them, and the
-		// account's AI consent covers pictures (read from tafs, never from
-		// the ask), and the owner's words say so
-		// (BrowserRequest.Shots). Without the yes the grant is worded with
-		// no screenshots.
-		b.Shots = b.Driver == DriverExtension && s.ChromeScreenshots && s.chromeTakesShots(r.Context(), tenant, b.Chrome) && s.Pictures.Yes(r.Context(), tenant)
+		// keeps them and the Chrome's extension build takes them, read here,
+		// never from the ask, and the owner's words say so. Without them the
+		// grant is worded with no screenshots. The kept record
+		// (BrowserRequest.Record) needs only those: whether a picture is kept
+		// is then the pairer's choice, read at each act (chrome_pictures.go),
+		// never the account's AI consent (d-2026-12-14-pm-record-optin). The
+		// look (BrowserRequest.Shots) still needs that consent.
+		b.Record = b.Driver == DriverExtension && s.ChromeScreenshots && s.chromeTakesShots(r.Context(), tenant, b.Chrome)
+		b.Shots = b.Record && s.Pictures.Yes(r.Context(), tenant)
 		// The hosted browser's, the same way: while planque keeps them, its
 		// worker takes covered pictures, and the account's AI consent covers
 		// pictures (hosted_shots.go).

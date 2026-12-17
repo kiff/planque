@@ -244,16 +244,20 @@ func TestThePictureAnswerReadsOneWayOnly(t *testing.T) {
 	}
 }
 
-// The picture yes is read for the grant's own account at each place a
-// picture could be taken: a Chrome grant without it is worded with no
-// screenshots (a refused read too), a yes withdrawn after approval stops
-// the next Chrome step's picture once the minute is out, and browse_look
-// is refused, before any browser opens.
-func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
+// The picture yes is read for the grant's own account at each place the AI
+// could see a picture: a Chrome grant without it (a refused read too) is
+// worded with the kept record and that the AI sees none, never the look, and
+// browse_look is refused before any browser opens. The kept record follows
+// only the pairer's choice (d-2026-12-14-pm-record-optin): a yes withdrawn,
+// or never given, keeps a Chrome step's picture as before.
+func TestAWithdrawnOrUnreadPictureYesStopsTheLookButNotTheKeptRecord(t *testing.T) {
 	ctx := context.Background()
 	c := newChromeRig(t)
 	c.r.connect(t, "c1")
 	c.s.ChromeScreenshots = true
+	// Words the phone signs (digest_v 2): a kept picture needs ChromeKept
+	// in them (signedKept).
+	c.s.DigestV2 = true
 	en := words.Approve("en")
 
 	// An ask can't set shots, even with the yes: only planque does, from
@@ -263,53 +267,62 @@ func TestAWithdrawnOrUnreadPictureYesStopsEveryPicture(t *testing.T) {
 	if st != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out), "browser.shots") {
 		t.Fatalf("an ask carrying shots: %d %v", st, out)
 	}
+	// Nor the record mark.
+	st, out = c.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"kind": KindBrowser, "agent": "agt_taf", "agent_name": "Shop runs",
+		"tools": []any{map[string]any{"tool": browseOpen}}, "browser": map[string]any{"driver": DriverExtension, "chrome": c.r.chrome, "sites": []string{"shop.example"}, "record": true}}, nil, "k_setup")
+	if st != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out), "browser.record") {
+		t.Fatalf("an ask carrying record: %d %v", st, out)
+	}
+	send := func(g *Grant, id, site string) bool {
+		t.Helper()
+		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: signedKept(g), ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: g.ID, Sites: []string{site}, Op: "act"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := getDoc(ctx, c.s.KV, pkChromeShotAllowed(c.r.chrome, id), "-", &chromeShotAllowed{})
+		return err == nil
+	}
 
-	// A refused read (tafs answers 401) words the grant with no screenshots.
+	// A refused read (tafs answers 401) words the grant with the kept record
+	// and that the AI sees none: no look, and no "no screenshots", which a
+	// kept picture would make untrue.
 	c.pics.answering(func(w http.ResponseWriter, r *http.Request) bool { w.WriteHeader(http.StatusUnauthorized); return true })
 	g := c.grantOn(t, "agt_taf", []string{"shop.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) || strings.Contains(g.Text, chromeShotsWords(en)) || signedShots(g) {
-		t.Fatalf("a refused read: shots %v, text %q", g.Request.Browser.Shots, g.Text)
+	b := g.Request.Browser
+	if b.Shots || !b.Record || !strings.Contains(g.Text, chromeKeptWords(en)) || strings.Contains(g.Text, en.ChromeLook) || strings.Contains(g.Text, en.ChromeNoShots) || signedShots(g) || !signedKept(g) {
+		t.Fatalf("a refused read: shots %v, record %v, text %q", b.Shots, b.Record, g.Text)
+	}
+	// Its act is pictured all the same: the pairer chose to keep them.
+	if !send(g, "stp_r", "shop.example") {
+		t.Fatal("a step on a grant worded without the yes isn't pictured")
 	}
 	// So does a no.
 	c.pics.answering(nil)
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
 	g = c.grantOn(t, "agt_taf", []string{"shop2.example"}, browseOpen, browseAct)
-	if g.Request.Browser.Shots || !strings.Contains(g.Text, en.ChromeNoShots) {
-		t.Fatalf("no yes: shots %v, text %q", g.Request.Browser.Shots, g.Text)
+	if b := g.Request.Browser; b.Shots || !b.Record || !strings.Contains(g.Text, chromeKeptWords(en)) || strings.Contains(g.Text, en.ChromeLook) {
+		t.Fatalf("no yes: shots %v, record %v, text %q", b.Shots, b.Record, g.Text)
 	}
 
 	// With the yes, the grant says it and a step that acts is pictured.
 	c.pics.yes.Store(true)
 	c.pics.later(picturesFresh)
 	g = c.grantOn(t, "agt_taf", []string{"shop3.example"}, browseOpen, browseAct)
-	if !g.Request.Browser.Shots || !strings.Contains(g.Text, chromeShotsWords(en)) {
-		t.Fatalf("the yes: shots %v, text %q", g.Request.Browser.Shots, g.Text)
+	if b := g.Request.Browser; !b.Shots || !b.Record || !strings.Contains(g.Text, chromeShotsWords(en)) {
+		t.Fatalf("the yes: shots %v, record %v, text %q", b.Shots, b.Record, g.Text)
 	}
-	send := func(id string) bool {
-		t.Helper()
-		if err := c.s.sendChromeStep(ctx, tenant, chromeStep{Shots: true, ID: id, ChromeID: c.r.chrome, Run: "run_" + id, Grant: g.ID, Sites: []string{"shop3.example"}, Op: "act"}); err != nil {
-			t.Fatal(err)
-		}
-		_, err := getDoc(ctx, c.s.KV, pkChromeShotAllowed(c.r.chrome, id), "-", &chromeShotAllowed{})
-		return err == nil
-	}
-	if !send("stp_1") {
+	if !send(g, "stp_1", "shop3.example") {
 		t.Fatal("a step under the yes isn't pictured")
 	}
-	// Withdrawn: the grant still says yes, but once the minute is out the
-	// next step isn't pictured, nor any after it, and its act still goes.
+	// Withdrawn: the AI's look stops (below), but the kept record is the
+	// pairer's alone, so the next steps are still pictured.
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
-	if send("stp_2") || send("stp_3") {
-		t.Fatal("a step after the yes was withdrawn is pictured")
+	if !send(g, "stp_2", "shop3.example") || !send(g, "stp_3", "shop3.example") {
+		t.Fatal("a step after the yes was withdrawn isn't pictured, though its pairer keeps pictures")
 	}
-	// Given again, the next step is.
 	c.pics.yes.Store(true)
 	c.pics.later(picturesFresh)
-	if !send("stp_4") {
-		t.Fatal("a step after the yes was given again isn't pictured")
-	}
 
 	// browse_look in the hosted browser: withdrawn, refused before any
 	// browser opens; given again, taken.

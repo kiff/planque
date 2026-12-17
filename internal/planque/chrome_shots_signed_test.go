@@ -63,11 +63,12 @@ func TestAStepSaysSignedWhetherItsActIsPictured(t *testing.T) {
 			t.Errorf("%s (%s, grant shots %v): shots %v, allowed %v", tc.id, tc.op, tc.shots, step["shots"], allowed)
 		}
 	}
-	// The yes withdrawn: the next act goes without shots, and isn't pictured.
+	// The yes withdrawn: the kept record is the pairer's alone
+	// (d-2026-12-14-pm-record-optin), so the next act is still pictured.
 	c.pics.yes.Store(false)
 	c.pics.later(picturesFresh)
 	step, allowed = send("stp_5", "act", true)
-	if _, ok := step["shots"]; ok || allowed {
+	if step["shots"] != true || !allowed {
 		t.Fatalf("an act after the yes was withdrawn: shots %v, allowed %v", step["shots"], allowed)
 	}
 	// Screenshots off on this planque: the same.
