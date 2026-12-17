@@ -102,11 +102,13 @@ func chromeShotBinding(tenant, step string) map[string]string {
 // chromeShotWanted is whether step, an act planque is about to send, may
 // have an image: screenshots are on, its grant was approved with the
 // pictures sentence (one approved while the words said "no screenshots" is
-// never pictured), and the account's AI consent still covers pictures, so a
-// yes withdrawn after approval stops the next picture. It's asked before the
+// never pictured), the account's AI consent still covers pictures, and the
+// person who paired this Chrome keeps pictures in it with no manager's off
+// (chrome_pictures.go), so a yes or a choice withdrawn after approval stops
+// the next picture. It's asked before the
 // step's expiry is set, so a slow read of the yes never shortens the step.
 func (s *Server) chromeShotWanted(ctx context.Context, tenant string, step chromeStep) bool {
-	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.Pictures.Yes(ctx, tenant)
+	return s.ChromeScreenshots && step.Op == "act" && step.Shots && s.Pictures.Yes(ctx, tenant) && s.chromeKeepsPictures(ctx, tenant, step.ChromeID)
 }
 
 // allowChromeShot records that step, an act planque is sending, may have an
@@ -333,10 +335,14 @@ func writeShot(w http.ResponseWriter, shot chromeShot, img []byte) {
 type shotsOf struct {
 	Chrome string `json:"chrome,omitempty"`
 	Grant  string `json:"grant,omitempty"`
+	// AllChromes is every Chrome's kept pictures on the account (a manager
+	// turned them off, chrome_pictures.go), never the hosted browser's.
+	AllChromes bool `json:"all_chromes,omitempty"`
 }
 
 func (o shotsOf) match(shot chromeShot) bool {
-	return o.Chrome != "" && shot.Chrome == o.Chrome || o.Grant != "" && shot.Grant == o.Grant
+	return o.Chrome != "" && shot.Chrome == o.Chrome || o.Grant != "" && shot.Grant == o.Grant ||
+		o.AllChromes && !shot.Hosted && shot.Chrome != ""
 }
 
 // pkChromeShotClean holds the cleanups that didn't finish, one item each, for
@@ -351,6 +357,9 @@ type chromeShotClean struct {
 }
 
 func skChromeShotClean(tenant string, of shotsOf) string {
+	if of.AllChromes {
+		return tenant + "#*chromes"
+	}
 	return tenant + "#" + of.Chrome + "#" + of.Grant
 }
 

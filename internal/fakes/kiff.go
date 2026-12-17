@@ -140,7 +140,8 @@ type Device struct {
 	Approval *Phone
 	// What the person's role allows: "tools.connect" to connect tools;
 	// "account.export" and "account.delete", an admin's, to export or
-	// delete the account.
+	// delete the account; "account.settings", an admin's, to change an
+	// account-wide setting planque keeps (kept Chrome pictures' off).
 	Capabilities []string
 	Member       bool // an active member of the account
 	Revoked      bool
@@ -601,7 +602,7 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg, err := base64.StdEncoding.DecodeString(req.Message)
-	if err != nil || len(msg) == 0 || (strings.HasPrefix(string(msg), "kiff.") && !strings.HasPrefix(string(msg), "kiff.requests.v1\n")) || !slices.Contains([]string{"tools.connect", "holds.answer", "account.export", "account.delete"}, req.Capability) {
+	if err != nil || len(msg) == 0 || (strings.HasPrefix(string(msg), "kiff.") && !strings.HasPrefix(string(msg), "kiff.requests.v1\n")) || !slices.Contains([]string{"tools.connect", "holds.answer", "account.export", "account.delete", "account.settings"}, req.Capability) {
 		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
