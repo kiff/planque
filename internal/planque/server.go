@@ -788,7 +788,7 @@ const (
 )
 
 // capWords says what a capability lets the signer do, for a refusal.
-var capWords = map[string]string{capConnect: "connect tools", capHoldsAnswer: "answer holds", capExport: "export the account", capDelete: "delete the account"}
+var capWords = map[string]string{capConnect: "connect tools", capHoldsAnswer: "answer holds", capExport: "export the account", capDelete: "delete the account", capAccountSettings: "change the account's settings"}
 
 // The kinds of a signed route (kiff/tafs#494), decided here, never by the
 // caller: safe takes authority away or reads, so the device key alone
