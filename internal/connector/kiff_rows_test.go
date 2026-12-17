@@ -189,6 +189,8 @@ func TestReadsThatHandOutAccessAreHeldByTheirPinnedRow(t *testing.T) {
 		{"clickup", "CLICKUP_GET_TASK", "link"},
 		{"github", "GITHUB_CHECK_TOKEN", "credential"},
 		{"intercom", "INTERCOM_GET_TICKET", "link"},
+		{"qonto", "get_statement", "link"},
+		{"qonto", "request_attachment_upload", "link"},
 		{"salesforce", "SALESFORCE_RUN_SOQL_QUERY", "credential"},
 		{"supabase", "SUPABASE_RUN_READ_ONLY_QUERY", "credential"},
 		{"typeform", "TYPEFORM_GET_WEBHOOK", "credential"},
