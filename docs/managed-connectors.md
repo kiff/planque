@@ -392,7 +392,7 @@ Protocol references:
 A tool is read-only only when its vendor marks it so (the provider's
 `readOnlyHint` tag, or MCP's `readOnlyHint` on a vendor's own server) **and**
 nothing about it says it can change things. Unknown means a write.
-`connector.MayChange` counts a tool as a write when:
+KIFF's classing counts a tool as a write when:
 
 - its name has `GRAPH_QL`, `GQL`, `EXECUTE`, `PROXY`, `RAW` or `CUSTOM` as a
   word, or says it's an API call or HTTP request;
@@ -417,12 +417,11 @@ These are KIFF's class rules, which planque asks (`POST /v1/classify`) and
 never applies itself: a tool is read-only in planque only where KIFF classes
 it a read.
 
-A read that hands out access isn't a read either (`connector.HandsOutAccess`,
-in `Reads`): a temporary download link, a signed URL, a share or setup link,
+A read that hands out access isn't a read either (KIFF's `hands_out`): a temporary download link, a signed URL, a share or setup link,
 or an access token lets whoever holds it into a private file or the account,
 with no sign-in, until it expires. The mark says the call changes nothing in
 the account, which is true, so it proves nothing here. What decides is what
-the call returns, by its shape (`connector.AccessByResponse`), when the
+the call returns, by its shape, when the
 provider sends a response schema: a value the schema marks as a credential
 (`format: password`, `writeOnly`, or an access, refresh, id or session token,
 an API key, a client secret or a private key, or a link that carries its own
