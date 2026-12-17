@@ -679,7 +679,10 @@ supplies the whole request itself (`stripe-refunds@1`,
   not `receipt_url`, the receipt page anyone holding it opens with no
   sign-in, not the payer's billing details or card, not `metadata`, and not
   a field Stripe adds later. An answer planque can't read as one charge is
-  withheld, and Stripe's own error goes on as it came.
+  withheld, and Stripe's own error goes on as it came. The Eval's fake
+  payments server, which KIFF names `kiff-eval-payments` and classes with
+  Stripe's reviewed rows, has its charge read cut the same way, so the Eval
+  runs the production path.
 - **Checked against Stripe's own description:** the narrowed tools' paths,
   the marker included, are checked against the fields `stripe_api_details`
   lists for each operation, once the owner approved it, before the refund is
