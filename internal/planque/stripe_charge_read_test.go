@@ -101,6 +101,20 @@ func TestOnlyStripesChargeReadIsCut(t *testing.T) {
 	if stripeChargeUncut(direct) {
 		t.Fatal("a direct connection: its answer is cut, so the read is sent")
 	}
+	// The Eval's fake payments server is Stripe's stand-in (EvalPaymentsApp): its charge read is cut too, for its
+	// own test accounts only; the same server from another account isn't.
+	was := evalPaymentsServer
+	evalPaymentsServer = serverKey("https://fake.example/mcp")
+	t.Cleanup(func() { evalPaymentsServer = was })
+	eval := &Server{ManagedTestTenants: map[string]bool{tenant: true}}
+	fake := &Grant{Tenant: tenant, Request: Request{Server: "https://fake.example/mcp"}}
+	if !eval.stripeChargeCall(fake, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge"}`)) {
+		t.Error("the Eval's payments server: its charge read isn't cut")
+	}
+	other := &Grant{Tenant: "ten_other", Request: Request{Server: "https://fake.example/mcp"}}
+	if eval.stripeChargeCall(other, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge"}`)) {
+		t.Error("another account on the Eval's payments server: cut as Stripe's")
+	}
 }
 
 // Invariant: an answer that isn't one charge planque can read is withheld, never passed on whole; Stripe's own error
