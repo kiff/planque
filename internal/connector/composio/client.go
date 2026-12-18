@@ -776,9 +776,9 @@ var readOnlyScopes = []string{
 	"https://www.googleapis.com/auth/drive.file",
 }
 
-// ScopeReadOnly is app's sign-in for a direct Connect, with no taf (the
-// owner, 18 Dec: Connected apps connects directly; Google's own apps sign in
-// read-only that way, and a taf that needs more signs in again): the read-only
+// ScopeReadOnly is app's sign-in for a direct Connect, with no taf: Google's
+// own apps sign in read-only that way, and a taf that needs more signs in
+// again. It's the read-only
 // scopes of its managed ceiling (readOnlyScopes), pinned as a sign-in of its
 // own. ErrNoReadOnly when the ceiling has none; ErrUnscoped for an app that
 // isn't Google's, which keeps its usual sign-in.
