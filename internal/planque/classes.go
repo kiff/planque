@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ func classKey(t kiff.ClassifyTool) string {
 // tenant's connections. A tool KIFF can't be asked about, or answers no
 // class for, isn't one.
 func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
-	classes := s.classesOf(ctx, tenant, tools)
+	classes, _ := s.classesOf(ctx, tenant, tools)
 	out := make([]bool, len(tools))
 	for i, c := range classes {
 		out[i] = c.Reads()
@@ -64,7 +65,7 @@ func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.Classi
 
 // lookupsOf says, for each of tools, whether it's a money lookup (lookupOf).
 func (s *Server) lookupsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
-	classes := s.classesOf(ctx, tenant, tools)
+	classes, _ := s.classesOf(ctx, tenant, tools)
 	out := make([]bool, len(tools))
 	for i, c := range classes {
 		out[i] = lookupOf(tools[i], c)
@@ -85,12 +86,15 @@ func lookupOf(t kiff.ClassifyTool, c kiff.ToolClass) bool {
 }
 
 // classesOf is KIFF's class of each of tools, for tenant's connections, kept
-// for classesKept under the same tables. A tool KIFF can't be asked about, or
-// answers no class for, has none (no floor): neither a read nor a lookup.
-func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []kiff.ToolClass {
+// for classesKept under the same tables, and whether KIFF answered for every
+// tool. A tool KIFF can't be asked about, or answers no class for, has none
+// (no floor): neither a read nor a lookup. A managed tool is listed, asked
+// for or sent only on KIFF's answer, so a caller that serves managed tools
+// holds them all when it's false (errNoKIFFClasses).
+func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) ([]kiff.ToolClass, bool) {
 	out := make([]kiff.ToolClass, len(tools))
 	if len(tools) == 0 {
-		return out
+		return out, true
 	}
 	now := time.Now()
 	c := &s.classes
@@ -106,16 +110,16 @@ func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.Clas
 	}
 	c.mu.Unlock()
 	if len(ask) == 0 {
-		return out
+		return out, true
 	}
 	if s.KIFF == nil {
 		s.log().WarnContext(ctx, "tools classed as writes: no KIFF to ask its classes of", slog.Int("tools", len(ask)))
-		return out
+		return out, false
 	}
 	got, err := s.KIFF.Classify(ctx, ask)
 	if err != nil {
 		s.log().WarnContext(ctx, "tools classed as writes: KIFF's classes didn't answer", slog.Int("tools", len(ask)), logerr.Err(err))
-		return out
+		return out, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,8 +130,12 @@ func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.Clas
 		c.entries[classKey(t)] = classEntry{class: got.Tools[j], at: now}
 		out[at[j]] = got.Tools[j]
 	}
-	return out
+	return out, true
 }
+
+// errNoKIFFClasses is a managed app's tools held whole: KIFF's classing
+// didn't answer, and planque serves no managed tool on its own reading.
+var errNoKIFFClasses = apiError{http.StatusServiceUnavailable, "KIFF's classes of this app's tools didn't answer, so none of them is listed or asked for yet; try again shortly"}
 
 // readOf is readsOf for one tool.
 func (s *Server) readOf(ctx context.Context, tenant string, t kiff.ClassifyTool) bool {
@@ -145,15 +153,18 @@ func classifyOf(t connector.Tool) kiff.ClassifyTool {
 
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
 // classes it one. tools hold the provider's tags when called, and planque's
-// marks after.
-func (s *Server) markReads(ctx context.Context, tenant string, tools []connector.Tool) {
+// marks after. False when KIFF didn't answer for them all: the caller then
+// serves none of them (errNoKIFFClasses).
+func (s *Server) markReads(ctx context.Context, tenant string, tools []connector.Tool) bool {
 	in := make([]kiff.ClassifyTool, len(tools))
 	for i, t := range tools {
 		in[i] = classifyOf(t)
 	}
-	for i, read := range s.readsOf(ctx, tenant, in) {
-		tools[i].ReadOnly = read
+	classes, answered := s.classesOf(ctx, tenant, in)
+	for i, c := range classes {
+		tools[i].ReadOnly = c.Reads()
 	}
+	return answered
 }
 
 // MarkReadsWith marks tools as markReads does, asking k's classing with key,
@@ -230,7 +241,8 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 	c := s.mcpClassify(g, listed[i])
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
-	class := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})[0]
+	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
+	class := classes[0]
 	return class.Reads() || !t.SetupReads && lookupOf(c, class)
 }
 

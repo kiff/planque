@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/kiff/planque/internal/connector"
@@ -178,5 +179,98 @@ func TestOnlyKIFFsAnswerForThatToolUnderOneTableMarksARead(t *testing.T) {
 	e.s.markReads(ctx, tenant, long)
 	if long[0].ReadOnly || long[kiff.ClassifyMax].ReadOnly {
 		t.Fatal("parts under two tables marked a read")
+	}
+}
+
+// With planque's own class hold gone, a managed tool of every class it held
+// (delete, share, send-to-many, money, bulk, unplaced) reaches KIFF as the
+// vendor lists it, and is read-only only on KIFF's word. Vendor-hinted
+// read-only, none of the five that act is a read; the unplaced one, which no
+// rule knows, is floored at read by KIFF (the person may say it only reads at
+// setup) and otherwise asks on each call, as KIFF's class says.
+func TestEveryClassPlanqueHeldIsKIFFsToDecide(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	acts := []connector.Tool{
+		{Slug: "DESK_DELETE_TICKET", Toolkit: "desk", ReadOnly: true},       // delete
+		{Slug: "DESK_SHARE_VIEW", Toolkit: "desk", ReadOnly: true},          // share
+		{Slug: "DESK_SEND_CAMPAIGN", Toolkit: "desk", ReadOnly: true},       // send-to-many
+		{Slug: "DESK_REFUND_PAYMENT", Toolkit: "desk", ReadOnly: true},      // money
+		{Slug: "DESK_ARCHIVE_ALL_TICKETS", Toolkit: "desk", ReadOnly: true}, // bulk
+	}
+	if !e.s.markReads(ctx, tenant, acts) {
+		t.Fatal("KIFF didn't answer")
+	}
+	for _, tl := range acts {
+		if tl.ReadOnly {
+			t.Errorf("%s: read-only", tl.Slug)
+		}
+	}
+	// What KIFF was asked carries the vendor's hint, and nothing of planque's.
+	for _, a := range e.kiff.Asked[:len(acts)] {
+		if !a.ReadOnlyHint || a.App != "desk" {
+			t.Errorf("asked %+v", a)
+		}
+	}
+	// Unplaced: KIFF's answer, whichever it is, stands.
+	e.kiff.Classes = map[string]kiff.ToolClass{"DESK_FROBNICATE": {Class: "irreversible", Unknown: true, Floor: "read"}}
+	unplaced := []connector.Tool{{Slug: "DESK_FROBNICATE", Toolkit: "desk", ReadOnly: true}}
+	e.s.markReads(ctx, tenant, unplaced)
+	if !unplaced[0].ReadOnly {
+		t.Error("an unplaced tool KIFF floors at read isn't one")
+	}
+	e.s.classes = classCache{}
+	e.kiff.Classes["DESK_FROBNICATE"] = kiff.ToolClass{Class: "irreversible", Unknown: true, Floor: "irreversible"}
+	e.s.markReads(ctx, tenant, unplaced)
+	if unplaced[0].ReadOnly {
+		t.Error("an unplaced tool KIFF floors above read is one")
+	}
+}
+
+// With no answer from KIFF's classing, no managed tool is found, listed or
+// asked for: planque serves none on its own reading, so "KIFF didn't answer"
+// is never "served".
+func TestNoManagedToolIsServedWithoutKIFFsAnswer(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.search = true
+	e.s.classes = classCache{}
+	e.kiff.ClassifyDown = true
+	if _, err := e.s.toolDefinitions(context.Background(), tenant, "composio", "desk_demo", []string{"DESK_DEMO_SEARCH"}); err != errNoKIFFClasses {
+		t.Errorf("a request's definitions: %v", err)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup"); st != http.StatusServiceUnavailable {
+		t.Fatalf("catalog search: %d %v", st, out)
+	}
+	// The grant's own catalog, which the taf picks its tools from: none listed.
+	id := listConnector(t, e, f)
+	e.s.classes = classCache{}
+	e.kiff.ClassifyDown = true
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup"); st != http.StatusServiceUnavailable {
+		t.Errorf("the grant's catalog: %d %v", st, out)
+	}
+	// Once it answers, the same search and catalog find them.
+	e.kiff.ClassifyDown = false
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup"); st != http.StatusOK {
+		t.Errorf("the grant's catalog, KIFF answering: %d %v", st, out)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup"); st != http.StatusOK {
+		t.Fatalf("catalog search, KIFF answering: %d %v", st, out)
+	}
+}
+
+// With no KIFF client at all, nothing is answered: no managed tool is
+// served, and none is a read.
+func TestNoKIFFClientServesNoManagedTool(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.search = true
+	e.s.classes = classCache{}
+	e.s.KIFF = nil
+	tools := []connector.Tool{{Slug: "DESK_DEMO_SEARCH", Toolkit: "desk_demo", ReadOnly: true}}
+	if e.s.markReads(context.Background(), tenant, tools) || tools[0].ReadOnly {
+		t.Fatalf("no KIFF: answered or a read: %+v", tools[0])
+	}
+	if _, err := e.s.toolDefinitions(context.Background(), tenant, "composio", "desk_demo", []string{"DESK_DEMO_SEARCH"}); err != errNoKIFFClasses {
+		t.Fatalf("no KIFF, a request's definitions: %v", err)
 	}
 }

@@ -91,8 +91,9 @@ two forms, the page's own file's:
   object without `"all": true`, without its `except` list, or with any other
   field doesn't read. This is the mode shipped: blocking an app is the
   person's own choice, and what keeps a connection safe is the person's Card,
-  the held classes never served, and every change on an app no run has proved
-  asking the owner first. Two apps are excepted, parked until they're tested:
+  KIFF's class on every call (money and delete refused until the Card opens
+  them, the irreversible asked, a tool KIFF hasn't answered for never served),
+  and every change on an app no run has proved asking the owner first. Two apps are excepted, parked until they're tested:
   Moneybird and QuickBooks. The test accounts still reach both, which is how
   they get tested, and Moneybird's key entry is `test_only` for the same
   reason.
@@ -391,7 +392,7 @@ Protocol references:
 A tool is read-only only when its vendor marks it so (the provider's
 `readOnlyHint` tag, or MCP's `readOnlyHint` on a vendor's own server) **and**
 nothing about it says it can change things. Unknown means a write.
-`connector.MayChange` counts a tool as a write when:
+KIFF's classing counts a tool as a write when:
 
 - its name has `GRAPH_QL`, `GQL`, `EXECUTE`, `PROXY`, `RAW` or `CUSTOM` as a
   word, or says it's an API call or HTTP request;
@@ -411,15 +412,17 @@ The mark alone also never makes a read of a name that starts with a write
 verb (`UPDATE_…`, `APPLY_…_MACRO`, `CREATE_…_EXPORT`): a provider that tags
 such a tool read-only would let it run unasked; one over every item
 (`ARCHIVE_ALL_…`) is held as bulk. "batch" before a read verb (`BATCH_GET`)
-is a read all the same, and a name with no write verb first follows the mark
-(`connector.Classify`).
+is a read all the same, and a name with no write verb first follows the mark.
+These are KIFF's class rules, which planque asks (`POST /v1/classify`) and
+never applies itself: a tool is read-only in planque only where KIFF classes
+it a read, or, asked read-only outside a setup read, a money lookup its vendor
+marks read-only and KIFF floors at money (its Card opens money, and KIFF asks).
 
-A read that hands out access isn't a read either (`connector.HandsOutAccess`,
-in `Reads`): a temporary download link, a signed URL, a share or setup link,
+A read that hands out access isn't a read either (KIFF's `hands_out`): a temporary download link, a signed URL, a share or setup link,
 or an access token lets whoever holds it into a private file or the account,
 with no sign-in, until it expires. The mark says the call changes nothing in
 the account, which is true, so it proves nothing here. What decides is what
-the call returns, by its shape (`connector.AccessByResponse`), when the
+the call returns, by its shape, when the
 provider sends a response schema: a value the schema marks as a credential
 (`format: password`, `writeOnly`, or an access, refresh, id or session token,
 an API key, a client secret or a private key, or a link that carries its own

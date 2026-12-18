@@ -1487,7 +1487,7 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 // classOf is KIFF's rule in short, for the tests that don't name a class: a
 // read needs the vendor's read-only hint, a read verb first, no destructive
 // hint and no money, and a name or argument that can carry a mutation
-// (MayChange's rule, which KIFF runs) is never one. Anything else is a write
+// (KIFF's own rule) is never one. Anything else is a write
 // no rule places: unknown, so closed.
 func classOf(t kiff.ClassifyTool) kiff.ToolClass {
 	// The app's own prefix comes off first (GMAIL_LIST_MESSAGES is a list).
