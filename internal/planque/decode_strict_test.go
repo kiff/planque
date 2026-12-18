@@ -20,6 +20,8 @@ func TestDecodeStrictRefusesABodyThatReadsTwoWays(t *testing.T) {
 	for _, c := range []struct{ name, raw string }{
 		{"a key twice", `{"agent":"a","agent":"b"}`},
 		{"a key twice but for case", `{"agent":"a","Agent":"b"}`},
+		{"twice but for a long s (U+017F), as Go folds it", "{\"tools\":[{\"tool\":\"x\"}],\"tool\u017f\":[{\"tool\":\"y\"}]}"},
+		{"twice but for the Kelvin sign (U+212A), as Go folds it", "{\"agent\":\"a\",\"tools\":[{\"tool\":\"x\",\"k\":1,\"\u212a\":2}]}"},
 		{"twice in a nested object", `{"agent":"a","tools":[{"tool":"x","TOOL":"y"}]}`},
 		{"a second value after the first", `{"agent":"a"}{"agent":"b"}`},
 		{"bytes after the value", `{"agent":"a"} x`},

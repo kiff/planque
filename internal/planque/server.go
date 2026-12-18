@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/appconfig"
@@ -778,7 +779,7 @@ func decodeStrict(b []byte, v any) error {
 
 // plainKeys reports whether raw is one JSON value, nothing after it, in which
 // every object at any depth writes each key once, with no two keys the same but
-// for case.
+// for case as Go's decoder folds it (foldKey).
 func plainKeys(raw []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -794,10 +795,10 @@ func plainKeys(raw []byte) bool {
 			for dec.More() {
 				k, err := dec.Token()
 				key, ok := k.(string)
-				if err != nil || !ok || seen[strings.ToLower(key)] {
+				if err != nil || !ok || seen[foldKey(key)] {
 					return false
 				}
-				seen[strings.ToLower(key)] = true
+				seen[foldKey(key)] = true
 				if !walk() {
 					return false
 				}
@@ -820,6 +821,25 @@ func plainKeys(raw []byte) bool {
 	}
 	_, err := dec.Token()
 	return errors.Is(err, io.EOF)
+}
+
+// foldKey folds a key as encoding/json matches it to a field: each rune to the
+// smallest of its Unicode simple-fold set, so "ſ" (U+017F) is "s" and the Kelvin
+// sign is "k", not only ASCII case.
+func foldKey(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		for {
+			r2 := unicode.SimpleFold(r)
+			if r2 <= r {
+				r = r2
+				break
+			}
+			r = r2
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // signedRequest is a request the owner signed on their device.
