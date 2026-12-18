@@ -239,6 +239,13 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 		return false
 	}
 	c := s.mcpClassify(g, listed[i])
+	// A narrowed tool is classed as the grant serves it: the arguments it names, nothing else
+	// (schemaOver, additionalProperties false), so KIFF reads what the agent can send, never the
+	// vendor's whole input. stripe_api_read pinned to GetChargesCharge with only its id is a read;
+	// with the vendor's free parameters, which could carry expand, it would be money.
+	if t.narrowed() {
+		c.InputSchema = t.schemaOver(listed[i].InputSchema)
+	}
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
 	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
