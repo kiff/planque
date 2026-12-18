@@ -117,7 +117,7 @@ func init() {
 		Changes:             "delati spremembe, samo v mejah Card tafa",
 		ReadsOnly:           "samo bere",
 		AnyChange:           "lahko naredi vsako spremembo, ki jo to orodje dovoljuje; Card tafa lahko vsak klic dovoli ali zavrne, ne more pa omejiti, kaj spremeni",
-		MovesMoneyF:         "premika denar (%s), samo v mejah Card tafa",
+		MovesMoney:          "premika denar, samo v mejah Card tafa",
 		SetupReadF:          "\nBranja Setupa, da se to nastavi: %s. Setup to samo bere, prek KIFF z lastnim Card, največ %d branj na dan; vsako branje ima dovoljenje KIFF in je shranjeno v dnevniku KIFF.\n",
 		SetupReadsF:         "\nBranja Setupa, da se to nastavi: %s. Setup jih samo bere, prek KIFF z lastnim Card, največ %d branj na dan; vsako branje ima dovoljenje KIFF in je shranjeno v dnevniku KIFF.\n",
 		And:                 "in",

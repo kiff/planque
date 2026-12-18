@@ -117,7 +117,7 @@ func init() {
 		Changes:             "unosi izmene, samo u okviru Carda tafa",
 		ReadsOnly:           "samo čita",
 		AnyChange:           "može da napravi bilo koju izmenu koju ovaj alat dozvoljava; Card tafa može da dozvoli ili odbije svaki poziv, ali ne može da ograniči šta on menja",
-		MovesMoneyF:         "premešta novac (%s), samo u okviru Carda tafa",
+		MovesMoney:          "premešta novac, samo u okviru Carda tafa",
 		SetupReadF:          "\nČitanja Setupa, da se ovo podesi: %s. Setup to samo čita, preko KIFF-a sa sopstvenim Cardom, najviše %d čitanja dnevno; svako čitanje ima dozvolu KIFF-a i beleži se u evidenciju KIFF-a.\n",
 		SetupReadsF:         "\nČitanja Setupa, da se ovo podesi: %s. Setup ih samo čita, preko KIFF-a sa sopstvenim Cardom, najviše %d čitanja dnevno; svako čitanje ima dozvolu KIFF-a i beleži se u evidenciju KIFF-a.\n",
 		And:                 "i",

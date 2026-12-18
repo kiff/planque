@@ -117,7 +117,7 @@ func init() {
 		Changes:             "teha muudatusi, ainult taf'i Cardi piires",
 		ReadsOnly:           "ainult loeb",
 		AnyChange:           "võib teha iga muudatuse, mida see tööriist lubab; taf'i Card võib iga kutse lubada või keelata, kuid ei saa piirata, mida see muudab",
-		MovesMoneyF:         "liigutab raha (%s), ainult taf'i Cardi piires",
+		MovesMoney:          "liigutab raha, ainult taf'i Cardi piires",
 		SetupReadF:          "\nSetupi lugemised selle seadistamiseks: %s. Setup ainult loeb seda, KIFFi kaudu oma Cardiga, kuni %d lugemist päevas; igal lugemisel on KIFFi luba ja see jääb KIFFi logisse.\n",
 		SetupReadsF:         "\nSetupi lugemised selle seadistamiseks: %s. Setup ainult loeb neid, KIFFi kaudu oma Cardiga, kuni %d lugemist päevas; igal lugemisel on KIFFi luba ja see jääb KIFFi logisse.\n",
 		And:                 "ja",
