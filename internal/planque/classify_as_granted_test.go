@@ -75,7 +75,7 @@ func TestTheClassedSchemaIsWhatTheGrantEnforces(t *testing.T) {
 	}
 }
 
-// A grant that fixes an argument a reviewed row holds is classed with it (qa-kiff 167.3): stripe_api_read pinned to
+// A grant that fixes an argument a reviewed row holds is classed with it: stripe_api_read pinned to
 // GetRefunds with parameters.expand fixed names expand to KIFF, so KIFF's row (a read, never with expand) doesn't hold
 // and the tool stays money, though planque refuses the call anyway. A pin alone names only its operation.
 func TestAFixedArgumentIsNamedToKIFF(t *testing.T) {
