@@ -2565,6 +2565,46 @@ func (s *Server) connectFresh(w http.ResponseWriter, r *http.Request, sr signedR
 	s.approveGrant(w, r, sr, true)
 }
 
+// Codes for an approval planque refuses, so the app and Coach go by the code
+// and the person reads the refusal's words (words.Refused) in their language,
+// never planque's English. Nothing was approved under any of them.
+const (
+	CodeApprovalNotThis        = "approval_not_this"         // the signed approval isn't this grant's request as it stands
+	CodeApprovalWordsUnsigned  = "approval_words_unsigned"   // tools added, signed over the request alone (digest_v 1)
+	CodeApprovalNoTools        = "approval_no_tools"         // no tools set to approve yet
+	CodeApprovalWithKey        = "approval_with_key"         // an API key's grant, approved with its key
+	CodeApprovalProviderSignIn = "approval_provider_sign_in" // a connection provider's sign-in, signed in again by connecting anew
+	CodeApprovalSharedSignIn   = "approval_shared_sign_in"   // it uses another connection's sign-in
+	CodeApprovalConnected      = "approval_connected"        // already connected
+	CodeApprovalRemoved        = "approval_removed"          // disconnected
+	CodeApprovalFailed         = "approval_failed"           // its setup failed (see the grant's reason)
+	CodeApprovalLate           = "approval_late"             // its deadline passed
+	CodeApprovalNotNow         = "approval_not_now"          // any other state
+)
+
+// statusRefused is the code and the person's words for approving a grant
+// in a status that can't be approved, never the status itself.
+func statusRefused(status string, said words.Refused) (string, string) {
+	switch status {
+	case StatusConnected:
+		return CodeApprovalConnected, said.Connected
+	case StatusDisconnected, StatusEnding:
+		return CodeApprovalRemoved, said.Removed
+	case StatusFailed:
+		return CodeApprovalFailed, said.Failed
+	}
+	return CodeApprovalNotNow, said.NotNow
+}
+
+// askedLang is the language of the app asking, for the words it shows the
+// person: its Accept-Language, else the language g's app asked in.
+func askedLang(r *http.Request, g *Grant) string {
+	if a := r.Header.Get("Accept-Language"); a != "" {
+		return words.Pick("", a)
+	}
+	return words.Pick(g.Lang, "")
+}
+
 func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedRequest, fresh bool) {
 	var req struct {
 		Digest  string          `json:"digest"`
@@ -2614,9 +2654,10 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		writeErr(w, http.StatusBadRequest, "kinds go only on the approve of Setup's reads asked again on a connected grant: a first request's reads aren't at KIFF yet, so there's nothing to say they only read")
 		return
 	}
+	said := words.ApproveRefused(askedLang(r, g))
 	lang, text, ok := g.signed(req.Digest)
 	if !ok {
-		writeErr(w, http.StatusConflict, "the signed digest is not this grant's: nothing was granted")
+		writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "the signed digest is not this grant's: nothing was granted", said.NotThis)
 		return
 	}
 	// Tools added to a connected grant widen what it reaches. Once the view
@@ -2624,7 +2665,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	// signature over the request alone (v1, no words) proves nobody read them:
 	// it adds nothing.
 	if text == "" && s.DigestV2 && g.Connected != nil && g.Status == StatusPending {
-		writeErr(w, http.StatusConflict, "tools added to a connection are signed over the words shown with them (digest_v 2), not over the request alone: nothing was added")
+		writeWorded(w, http.StatusConflict, CodeApprovalWordsUnsigned, "tools added to a connection are signed over the words shown with them (digest_v 2), not over the request alone: nothing was added", said.WordsUnsigned)
 		return
 	}
 	sr.approval.Lang, sr.approval.Text = lang, text
@@ -2634,14 +2675,14 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 	if g.Status == StatusListed {
-		writeErr(w, http.StatusConflict, "this grant has no tools to approve yet")
+		writeWorded(w, http.StatusConflict, CodeApprovalNoTools, "this grant has no tools to approve yet", said.NoTools)
 		return
 	}
 	// An API-key grant is approved with its key (POST …/key); once the key is
 	// held, tools set on it are approved here, with no second key. A key is
 	// replaced there too, once connected.
 	if g.Request.Kind == KindAPIKey && g.TokenOf == "" && (!g.SignedIn || g.Status == StatusNeedsReconnect || g.Status == StatusConnected) {
-		writeErr(w, http.StatusConflict, "this grant is approved with its key: POST …/key, signed, with the key in "+KeyHeader)
+		writeWorded(w, http.StatusConflict, CodeApprovalWithKey, "this grant is approved with its key: POST …/key, signed, with the key in "+KeyHeader, said.WithKey)
 		return
 	}
 	if g.Status == StatusConnected {
@@ -2649,26 +2690,28 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		// sign-in of its own, at a vendor that signs in planque itself.
 		switch {
 		case g.Request.Connector != nil:
-			writeErr(w, http.StatusConflict, "this app signs in through "+vendorName(g)+"'s connection provider, where planque can't tell which account a new sign-in is: to sign in again, disconnect it and connect it again")
+			writeWorded(w, http.StatusConflict, CodeApprovalProviderSignIn, "this app signs in through "+vendorName(g)+"'s connection provider, where planque can't tell which account a new sign-in is: to sign in again, disconnect it and connect it again", fmt.Sprintf(said.ProviderF, vendorName(g)))
 			return
 		case g.TokenOf != "":
-			writeErr(w, http.StatusConflict, "this connection uses another connection's sign-in: sign in again on that one, and every connection that uses it gets the new sign-in")
+			writeWorded(w, http.StatusConflict, CodeApprovalSharedSignIn, "this connection uses another connection's sign-in: sign in again on that one, and every connection that uses it gets the new sign-in", said.SharedSignIn)
 			return
 		case g.Request.Kind == KindBrowser || g.Request.Kind == KindAPIKey:
-			writeErr(w, http.StatusConflict, "this grant is "+g.Status)
+			code, worded := statusRefused(g.Status, said)
+			writeWorded(w, http.StatusConflict, code, "this grant is "+g.Status, worded)
 			return
 		}
 	} else if g.Status != StatusPending && g.Status != StatusApproved && g.Status != StatusSignedIn && g.Status != StatusNeedsReconnect {
-		writeErr(w, http.StatusConflict, "this grant is "+g.Status)
+		code, worded := statusRefused(g.Status, said)
+		writeWorded(w, http.StatusConflict, code, "this grant is "+g.Status, worded)
 		return
 	}
 	_, _ = s.expire(r.Context(), g)
 	if g.Status == StatusFailed {
-		writeErr(w, http.StatusConflict, "this grant is failed: "+g.Reason)
+		writeWorded(w, http.StatusConflict, CodeApprovalFailed, "this grant is failed: "+g.Reason, said.Failed)
 		return
 	}
 	if s.overdue(g) {
-		writeErr(w, http.StatusConflict, "this grant's deadline passed: its sign-in is being revoked")
+		writeWorded(w, http.StatusConflict, CodeApprovalLate, "this grant's deadline passed: its sign-in is being revoked", said.Late)
 		return
 	}
 
