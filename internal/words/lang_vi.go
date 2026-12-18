@@ -118,7 +118,7 @@ func init() {
 		Changes:             "thực hiện thay đổi, chỉ trong giới hạn Card của taf",
 		ReadsOnly:           "chỉ đọc",
 		AnyChange:           "có thể thực hiện bất kỳ thay đổi nào công cụ này cho phép; Card của taf có thể cho phép hoặc từ chối từng lệnh gọi, nhưng không giới hạn được điều nó thay đổi",
-		MovesMoneyF:         "chuyển tiền (%s), chỉ trong giới hạn Card của taf",
+		MovesMoney:          "chuyển tiền, chỉ trong giới hạn Card của taf",
 		SetupReadF:          "\nCác lần đọc của Setup, để thiết lập mục này: %s. Setup chỉ đọc nó, qua KIFF bằng Card riêng, tối đa %d lần đọc mỗi ngày; mỗi lần đọc có giấy phép của KIFF và được lưu trong sổ ghi của KIFF.\n",
 		SetupReadsF:         "\nCác lần đọc của Setup, để thiết lập mục này: %s. Setup chỉ đọc chúng, qua KIFF bằng Card riêng, tối đa %d lần đọc mỗi ngày; mỗi lần đọc có giấy phép của KIFF và được lưu trong sổ ghi của KIFF.\n",
 		And:                 "và",

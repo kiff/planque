@@ -23,7 +23,7 @@ type Approval struct {
 	Changes      string
 	ReadsOnly    string
 	AnyChange    string
-	MovesMoneyF  string // the amount's argument
+	MovesMoney   string
 	SetupReadF   string // the read, the reads a day
 	SetupReadsF  string // the reads, the reads a day
 	And          string // joins the last two of a list

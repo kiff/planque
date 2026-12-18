@@ -118,7 +118,7 @@ func init() {
 		Changes:             "vykonáva zmeny, len v medziach Card tafu",
 		ReadsOnly:           "len číta",
 		AnyChange:           "môže vykonať akúkoľvek zmenu, ktorú tento nástroj dovoľuje; Card tafu môže každé volanie povoliť alebo odmietnuť, ale nemôže obmedziť, čo mení",
-		MovesMoneyF:         "presúva peniaze (%s), len v medziach Card tafu",
+		MovesMoney:          "presúva peniaze, len v medziach Card tafu",
 		SetupReadF:          "\nČítania Setup, aby sa to nastavilo: %s. Setup to len číta, cez KIFF s vlastnou Card, najviac %d čítaní denne; každé čítanie má povolenie KIFF a je uložené v zázname KIFF.\n",
 		SetupReadsF:         "\nČítania Setup, aby sa to nastavilo: %s. Setup ich len číta, cez KIFF s vlastnou Card, najviac %d čítaní denne; každé čítanie má povolenie KIFF a je uložené v zázname KIFF.\n",
 		And:                 "a",

@@ -118,7 +118,7 @@ func init() {
 		Changes:             "進行變更，僅限在 taf 的 Card 範圍內",
 		ReadsOnly:           "僅讀取",
 		AnyChange:           "可以進行此工具允許的任何變更；taf 的 Card 可以允許或拒絕每次呼叫，但無法限制它會變更什麼",
-		MovesMoneyF:         "移動資金（%s），僅限在 taf 的 Card 範圍內",
+		MovesMoney:          "移動資金，僅限在 taf 的 Card 範圍內",
 		SetupReadF:          "\nSetup 為了設定此項目而進行的讀取：%s。Setup 只讀取它，透過 KIFF 使用自己的 Card，每天最多 %d 次讀取；每次讀取都有 KIFF 的許可，並保存在 KIFF 的記錄中。\n",
 		SetupReadsF:         "\nSetup 為了設定此項目而進行的讀取：%s。Setup 只讀取它們，透過 KIFF 使用自己的 Card，每天最多 %d 次讀取；每次讀取都有 KIFF 的許可，並保存在 KIFF 的記錄中。\n",
 		And:                 "和",

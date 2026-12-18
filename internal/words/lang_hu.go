@@ -118,7 +118,7 @@ func init() {
 		Changes:             "módosításokat végez, csak a taf Cardján belül",
 		ReadsOnly:           "csak olvas",
 		AnyChange:           "bármilyen módosítást végrehajthat, amit ez az eszköz megenged; a taf Cardja minden hívást engedélyezhet vagy elutasíthat, de nem korlátozhatja, mit módosít",
-		MovesMoneyF:         "pénzt mozgat (%s), csak a taf Cardján belül",
+		MovesMoney:          "pénzt mozgat, csak a taf Cardján belül",
 		SetupReadF:          "\nA Setup olvasásai ennek beállításához: %s. A Setup csak olvassa, a KIFF-en át, saját Carddal, naponta legfeljebb %d olvasást; minden olvasáshoz van KIFF-engedély, és a KIFF naplójában megmarad.\n",
 		SetupReadsF:         "\nA Setup olvasásai ennek beállításához: %s. A Setup csak olvassa őket, a KIFF-en át, saját Carddal, naponta legfeljebb %d olvasást; minden olvasáshoz van KIFF-engedély, és a KIFF naplójában megmarad.\n",
 		And:                 "és",

@@ -193,7 +193,8 @@ in the vendor's arguments, at the top level where KIFF's Card can govern
 them). A `title` says what the tool does in the owner's words: the approval
 text, KIFF's Card and the record name the tool by it. The exact terms, the
 narrowing included, are in the grant's `terms`, which the app shows under
-Details. The phone signs the whole request either way:
+Details: each line opens with the tool's title, never the `name` KIFF gives it,
+which stays in the request. The phone signs the whole request either way:
 
 ```json
 {"tool": "api_write", "name": "refund", "title": "Refund a payment", "amount_argument": "amount",

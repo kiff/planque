@@ -118,7 +118,7 @@ func init() {
 		Changes:             "membuat perubahan, hanya dalam batas Card taf",
 		ReadsOnly:           "hanya membaca",
 		AnyChange:           "bisa membuat perubahan apa pun yang diizinkan alat ini; Card taf bisa mengizinkan atau menolak setiap panggilan, tetapi tidak bisa membatasi apa yang diubahnya",
-		MovesMoneyF:         "memindahkan uang (%s), hanya dalam batas Card taf",
+		MovesMoney:          "memindahkan uang, hanya dalam batas Card taf",
 		SetupReadF:          "\nPembacaan Setup, untuk menyiapkan ini: %s. Setup hanya membacanya, lewat KIFF dengan Card-nya sendiri, paling banyak %d pembacaan sehari; setiap pembacaan memiliki izin KIFF dan disimpan dalam catatan KIFF.\n",
 		SetupReadsF:         "\nPembacaan Setup, untuk menyiapkan ini: %s. Setup hanya membacanya, lewat KIFF dengan Card-nya sendiri, paling banyak %d pembacaan sehari; setiap pembacaan memiliki izin KIFF dan disimpan dalam catatan KIFF.\n",
 		And:                 "dan",

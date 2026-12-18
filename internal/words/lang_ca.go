@@ -118,7 +118,7 @@ func init() {
 		Changes:             "fer canvis, només dins del Card del taf",
 		ReadsOnly:           "només llegeix",
 		AnyChange:           "pot fer qualsevol canvi que aquesta eina permeti; el Card del taf pot permetre o refusar cada crida, però no limitar què canvia",
-		MovesMoneyF:         "mou diners (%s), només dins del Card del taf",
+		MovesMoney:          "mou diners, només dins del Card del taf",
 		SetupReadF:          "\nLectures de Setup, per configurar això: %s. Setup només ho llegeix, a través de KIFF amb el seu propi Card, com a màxim %d lectures al dia; cada lectura té el permís de KIFF i es conserva al registre de KIFF.\n",
 		SetupReadsF:         "\nLectures de Setup, per configurar això: %s. Setup només ho llegeix, a través de KIFF amb el seu propi Card, com a màxim %d lectures al dia; cada lectura té el permís de KIFF i es conserva al registre de KIFF.\n",
 		And:                 "i",

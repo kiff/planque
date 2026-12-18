@@ -452,6 +452,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, r)
 		return
 	}
+	if r := unitInvalid(*req.Tools); r != nil {
+		writeRefusal(w, r)
+		return
+	}
 	if r := unitLookupMissing(*req.Tools); r != nil && len(req.Profile) == 0 {
 		writeRefusal(w, r)
 		return
@@ -1063,7 +1067,7 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 		case t.ReadOnly:
 			how = w.ReadsOnly
 		case t.AmountArg != "":
-			how = fmt.Sprintf(w.MovesMoneyF, t.AmountArg)
+			how = w.MovesMoney
 		case !t.narrowed():
 			// Nothing narrows it and no amount bounds it: the Card can
 			// allow or refuse each call, not limit what it changes.
@@ -1194,7 +1198,10 @@ func apiKeyText(w words.Approval, q Request, held bool, account string, catalog 
 func requestTerms(q Request, catalog ...CatalogTool) []string {
 	out := make([]string, 0, len(q.Tools)+2)
 	for _, t := range q.Tools {
-		line := t.Name
+		// The tool's title, as the words above name it: never the name KIFF
+		// gives it, a grant prefix the owner can't read (it stays in the
+		// request the phone signs).
+		line := toolTitle(t, catalog...)
 		if t.narrowed() {
 			line += narrowingText(t, catalog...)
 		} else {
@@ -2119,6 +2126,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r := s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"); r != nil {
+		writeRefusal(w, r)
+		return
+	}
+	if r := unitInvalid(req.Tools); r != nil {
 		writeRefusal(w, r)
 		return
 	}

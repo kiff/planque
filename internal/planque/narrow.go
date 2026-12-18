@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"github.com/kiff/cloud/contract"
 	"maps"
 	"slices"
 	"strings"
@@ -123,16 +124,66 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 		if t.AmountFormat == "decimal_string" {
 			want = "string"
 		}
+		if r := pathNotName(tool, "amount_argument", t.AmountArg, want); r != nil {
+			return r
+		}
 		if t.Arguments[t.AmountArg].Type != want {
 			return arg(refAmountArgument, "amount_argument", "one of the tool's "+want+" arguments", "amount_argument "+t.AmountArg+" must be one of the tool's "+want+" arguments")
 		}
 	}
 	if r := t.ResourceArg; r != "" {
+		if refusal := pathNotName(tool, "resource_argument", r, "string"); refusal != nil {
+			return refusal
+		}
 		switch {
 		case !toolName.MatchString(r) || r == t.AmountArg || r == IdempotencyArg:
 			return arg(refResourceArgument, "resource_argument", "", "resource_argument "+r+" is not a valid name")
 		case t.narrowed() && t.Arguments[r].Type != "string":
 			return arg(refResourceArgument, "resource_argument", "one of the tool's string arguments", "resource_argument "+r+" must be one of the tool's string arguments")
+		}
+	}
+	return nil
+}
+
+// pathNotName is the refusal of a field that names one of the tool's arguments (resource_argument,
+// amount_argument) given a dotted path in the vendor's arguments instead (Setup Eval run 11:
+// resource_argument "parameters.id"): it says how to name it, an argument of the tool's own at
+// that path, so one retry fixes it. Nil for anything that isn't a dotted path.
+func pathNotName(tool, field, value, typ string) *toolRefusal {
+	parts, ok := pathParts(value)
+	if !ok || len(parts) < 2 {
+		return nil
+	}
+	// The path's last part, when it is a name planque takes; else a plain one.
+	name := parts[len(parts)-1]
+	if !toolName.MatchString(name) || name == IdempotencyArg {
+		name = "value"
+	}
+	return &toolRefusal{Code: refFieldOf(field), Tool: tool, Field: field, Want: "the name of one of the tool's own " + typ + " arguments, never a path",
+		Msg: field + " " + value + " is a path, not a name: add an argument at that path, under a name of its own, in arguments " +
+			`({"` + name + `": {"path": "` + value + `", "type": "` + typ + `"}}), and give that name here (` + field + `: "` + name + `")`}
+}
+
+// refFieldOf is the refusal code for a field that names an argument.
+func refFieldOf(field string) string {
+	if field == "amount_argument" {
+		return refAmountArgument
+	}
+	return refResourceArgument
+}
+
+// unitInvalid is the refusal of a request's tool whose amount_unit and
+// amount_scale KIFF won't take, in KIFF's own words (contract.CheckUnit): a
+// scale with no unit, a unit or scale with no amount_argument, a unit that
+// isn't letters, or a scale outside 0 to 6. Checked at the request, before
+// the owner is asked (Setup Eval run 17: KIFF refused a scale with no unit
+// only at the owner's approval). Nothing is filled in: the unit is the
+// request's to name.
+func unitInvalid(tools []ToolRequest) *toolRefusal {
+	for _, t := range tools {
+		if _, why := contract.CheckUnit(t.AmountArg, t.AmountUnit, t.AmountScale); why != "" {
+			return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: "amount_unit and amount_scale as KIFF takes them",
+				Msg: t.Tool + ": " + why}
 		}
 	}
 	return nil

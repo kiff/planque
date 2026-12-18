@@ -118,7 +118,7 @@ func init() {
 		Changes:             "bëjë ndryshime, vetëm brenda Card-it të taf-it",
 		ReadsOnly:           "vetëm lexojë",
 		AnyChange:           "mund të bëjë çdo ndryshim që e lejon ky mjet; Card-i i taf-it mund ta lejojë ose ta refuzojë çdo thirrje, por nuk mund të kufizojë çfarë ndryshon",
-		MovesMoneyF:         "lëvizë para (%s), vetëm brenda Card-it të taf-it",
+		MovesMoney:          "lëvizë para, vetëm brenda Card-it të taf-it",
 		SetupReadF:          "\nLeximet e Setup-it, për ta ngritur këtë: %s. Setup-i vetëm e lexon, përmes KIFF-it me Card-in e vet, deri në %d lexime në ditë; çdo lexim ka lejen e KIFF-it dhe ruhet në regjistrin e KIFF-it.\n",
 		SetupReadsF:         "\nLeximet e Setup-it, për t'i ngritur këto: %s. Setup-i vetëm i lexon, përmes KIFF-it me Card-in e vet, deri në %d lexime në ditë; çdo lexim ka lejen e KIFF-it dhe ruhet në regjistrin e KIFF-it.\n",
 		And:                 "dhe",
