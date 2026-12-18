@@ -1827,3 +1827,33 @@ func TestAWriteTheProviderTagsReadOnlyIsAWrite(t *testing.T) {
 		t.Fatalf("asked for as a read: %d %v", st, out)
 	}
 }
+
+// The account's connections say who holds each sign-in, as the grant view
+// does (custodyOf): the connection provider for a provider's connector, planque
+// for its own. tafs cloud then says who keeps a connection from planque's
+// word, never from the connection's kind.
+func TestTheAccountsConnectionsSayWhoHoldsEach(t *testing.T) {
+	custodies := func(e *env) map[string]string {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup")
+		if st != 200 {
+			t.Fatalf("connections: %d %v", st, out)
+		}
+		by := map[string]string{}
+		for _, c := range out["connections"].([]any) {
+			m := c.(map[string]any)
+			by[m["kind"].(string)], _ = m["custody"].(string)
+		}
+		return by
+	}
+	e, f := newConnectorFixture(t)
+	connectConnector(t, e, f)
+	if c := custodies(e)[KindProvider]; c != CustodyProvider {
+		t.Fatalf("a provider's connector: custody %q", c)
+	}
+	e2 := newEnv(t)
+	e2.listedGrant()
+	if c := custodies(e2)[KindVendorSignIn]; c != CustodyPlanque {
+		t.Fatalf("a vendor's own sign-in: custody %q", c)
+	}
+}

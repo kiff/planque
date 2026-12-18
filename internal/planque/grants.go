@@ -1576,7 +1576,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	v := grantView{ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
-		Custody: CustodyPlanque, OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
+		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
 	if g.registering() {
 		v.Status = StatusConnecting
 	}
@@ -1589,7 +1589,6 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	}
 	if c := g.Request.Connector; c != nil {
 		v.Provider = c.Provider
-		v.Custody = CustodyProvider
 		v.Mode = connectorMode(g)
 		if st := g.Connector; st != nil {
 			v.AccountName = st.AccountName
@@ -4437,6 +4436,10 @@ type connection struct {
 	// reusing this connection for a new taf asks no daily number for its
 	// writes.
 	OnDemand bool `json:"on_demand,omitempty"`
+	// Custody is the grant view's (custodyOf): who holds the sign-in or key,
+	// the connection provider or planque. Served so tafs cloud says who
+	// keeps a connection from planque's word, never from its kind.
+	Custody string `json:"custody"`
 	// Sites are a browser connection's signed sites (BrowserRequest.Sites),
 	// and AnySite says one was signed for any public site (no sites): tafs
 	// cloud gives a taf the page the person sends with a message only when
@@ -4454,12 +4457,23 @@ type connection struct {
 	ChromeName string `json:"chrome_name,omitempty"`
 }
 
+// custodyOf says who holds g's sign-in or key: the connection provider for a
+// provider's connector, planque for every other (its own sign-in, a key, a
+// browser). The grant view and the account's connections say it by this rule.
+func custodyOf(g *Grant) string {
+	if g.Request.Connector != nil {
+		return CustodyProvider
+	}
+	return CustodyPlanque
+}
+
 func connectionOf(g *Grant) connection {
 	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.Status}
 	if g.registering() {
 		// The account's connections and an agent's grants (setupGrantOf) read it as connecting too.
 		c.Status = StatusConnecting
 	}
+	c.Custody = custodyOf(g)
 	switch c.Kind {
 	case KindVendorSignIn:
 		c.Server = g.Request.Server
