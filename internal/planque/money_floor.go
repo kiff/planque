@@ -355,24 +355,35 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 // its sign-in), so whether t is broad waits for the listing: nothing is
 // served or sent before it, and both check again.
 func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) string {
+	why, _ := s.moneyFloorWhy(tenant, server, t, schema, listed)
+	return why
+}
+
+// moneyFloorWhy is moneyFloor, and whether its hold is a reviewed money row
+// asked with no declared amount (moneyRow): one the asking agent fixes by
+// naming the amount, so floorCheck answers it amount_argument, by this flag
+// and never by its words.
+func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) (string, bool) {
 	if reviewedHost(server) {
-		return "" // Qonto's own reviewed list (qonto_tools.go)
+		return "", false // Qonto's own reviewed list (qonto_tools.go)
 	}
 	if sameServer(server, stripeServer) && stripeExpandHeld(t) {
 		if _, ok := stripeReviewed[stripeRead][stripeOperationOf(t)]; ok {
-			return t.Tool + " lets Stripe expand linked objects (" + stripeExpand + "), which can carry customers' personal data its reviewed row doesn't: leave " + stripeExpand + " out"
+			return t.Tool + " lets Stripe expand linked objects (" + stripeExpand + "), which can carry customers' personal data its reviewed row doesn't: leave " + stripeExpand + " out", false
 		}
 	}
 	if reviewed, money := reviewedRow(server, t); reviewed {
-		return s.moneyRow(tenant, t, money)
+		why := s.moneyRow(tenant, t, money)
+		return why, why != ""
 	}
 	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
-		return s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
+		why := s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
+		return why, why != ""
 	}
 	if listed && broadOpen(s.isStripeServer(server), t, schema) {
-		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation"
+		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation", false
 	}
-	return "" // KIFF asks on each of its calls
+	return "", false // KIFF asks on each of its calls
 }
 
 // moneyRow says why a reviewed row isn't served for tenant, or "": one that
@@ -433,12 +444,12 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 		if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 			schema = catalog[i].InputSchema
 		}
-		if why := s.moneyFloor(tenant, server, t, schema, catalog != nil); why != "" {
+		if why, noAmount := s.moneyFloorWhy(tenant, server, t, schema, catalog != nil); why != "" {
 			// A money row asked with no declared amount is served once it names
 			// one: amount_argument, which Coach adds and asks again with, never
 			// "not served", which reads as final (the owner's Refunds, "€50
 			// each, 5 a day", was told it can't be done).
-			if why == s.moneyRow(tenant, t, true) {
+			if noAmount {
 				return &toolRefusal{Code: refAmountArgument, Tool: refTool(t), Field: "amount_argument",
 					Want: "the argument that carries the amount it moves (amount_argument, with amount_unit and, for a charge's currency, unit_lookup), or amount_lookup", Msg: why}
 			}

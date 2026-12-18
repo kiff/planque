@@ -40,6 +40,10 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 			`resource_argument charge.id is a path, not a name: add an argument at that path, under a name of its own, in arguments ({\"id\": {\"path\": \"charge.id\", \"type\": \"string\"}}), and give that name here (resource_argument: \"id\")`},
 		"a nested amount": {map[string]any{"amount_argument": "refund.amount", "amount_unit": "EUR", "arguments": map[string]any{"charge": map[string]any{"path": "charge", "type": "string"}}},
 			`amount_argument refund.amount is a path, not a name: add an argument at that path, under a name of its own, in arguments ({\"amount\": {\"path\": \"refund.amount\", \"type\": \"integer\"}}), and give that name here (amount_argument: \"amount\")`},
+		// A nested field named as an argument: the words say what to send instead,
+		// as Coach reads only them (Setup Eval: three tries on "parameters.id").
+		"a nested argument's name": {map[string]any{"fixed_arguments": map[string]any{"charge": "ch_1"}, "arguments": map[string]any{"parameters.id": map[string]any{"path": "charge", "type": "string"}}},
+			`argument parameters.id is not a valid name: an argument's name is letters, digits and underscores, starting with a letter; for a nested field, name it (id) and give the field in its path ("id": {"path": "parameters.id"})`},
 		"a pin it doesn't take": {map[string]any{"fixed_arguments": map[string]any{"account": "a_1"}, "arguments": map[string]any{"charge": map[string]any{"path": "charge", "type": "string"}}},
 			"fixed argument account isn't one of createRefund's arguments (amount, charge)"},
 		"a path it doesn't take": {map[string]any{"fixed_arguments": map[string]any{"charge": "ch_1"}, "arguments": map[string]any{"cents": map[string]any{"path": "cents", "type": "integer"}}},
@@ -48,9 +52,17 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 			"argument amount's type is string, but createRefund's amount is integer"},
 	} {
 		st, out := e.askAPIGrant(v, tool(c.extra), nil)
-		if st != 400 || !strings.Contains(mustJSONString(out), c.why) {
+		if why, _ := out["error"].(string); st != 400 || !strings.Contains(mustJSONString(out), c.why) && !strings.Contains(why, c.why) {
 			t.Errorf("%s: %d %v", name, st, out)
 		}
+	}
+	// The read a unit lookup names takes its argument by name too: a path there says how to name it, on the read.
+	dotted := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR",
+		"unit_lookup": map[string]any{"tool": "get_charge", "argument": "path.charge", "path": "currency"}}),
+		map[string]any{"tool": "getCharge", "name": "get_charge", "title": "Read a charge", "read_only": true})
+	if st, out := e.askAPIGrant(v, dotted, nil); st != 400 || !strings.Contains(mustJSONString(out),
+		`createRefund's unit_lookup.argument path.charge is a path, not a name: add an argument at that path to getCharge, under a name of its own, in its arguments ({\"charge\": {\"path\": \"path.charge\", \"type\": \"string\"}}), and give that name here (unit_lookup.argument: \"charge\")`) {
+		t.Errorf("a nested lookup argument: %d %v", st, out)
 	}
 	if c := e.kiff.Connections(tenant); len(c) != 0 {
 		t.Fatalf("a refused request reached KIFF: %+v", c)

@@ -542,24 +542,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/describe", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusGone, "reading what a sign-in covers was removed: nothing is read through a vendor's tools before the owner approves them. Ask the owner which account and mode it is")
 	})
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.setTools)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.refusalsLogged(s.setTools))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}/tools", s.withdrawTools)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/read", s.setupRead)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/setup-reads", s.askSetupReads)
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.approve))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.refusalsLoggedSigned(s.approve)))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/key", s.signed(s.giveKey))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-fresh", s.signed(s.connectFresh))
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.confirm))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.refusalsLoggedSigned(s.confirm)))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", webCORS(s.signed(s.startBrowserSignIn)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/sign-in", webPreflight)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", webCORS(s.signed(s.startHandView)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", webPreflight)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/watch", s.signed(s.startWatch))
 	mux.HandleFunc("GET /browser/watch/{token}/frame", s.watchNow)
 	// Not now only ends a hand (a notice cleared, a held send failed with
 	// nothing sent, a step put off): safe, as a sign-in's cancel.
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signedSafe(s.declineHand))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", webCORS(s.signedSafe(s.declineHand)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", webPreflight)
 	// A held send's Send it (send_hand.go): the phone's, signed, or its
 	// view's own, with the view's token; each with the digest it showed.
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send", s.signed(s.sendHand))
