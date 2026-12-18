@@ -117,7 +117,7 @@ func init() {
 		Changes:             "dəyişikliklər edir, yalnız taf-ın Card-ı daxilində",
 		ReadsOnly:           "yalnız oxuyur",
 		AnyChange:           "bu alətin icazə verdiyi istənilən dəyişikliyi edə bilər; taf-ın Card-ı hər çağırışa icazə verə və ya onu rədd edə bilər, lakin nəyi dəyişdirdiyini məhdudlaşdıra bilməz",
-		MovesMoneyF:         "pul köçürür (%s), yalnız taf-ın Card-ı daxilində",
+		MovesMoney:          "pul köçürür, yalnız taf-ın Card-ı daxilində",
 		SetupReadF:          "\nBunu qurmaq üçün Setup-ın oxumaları: %s. Setup onu yalnız oxuyur, KIFF vasitəsilə öz Card-ı ilə, gündə ən çox %d oxuma; hər oxumanın KIFF-in icazəsi var və KIFF-in qeydlərində saxlanılır.\n",
 		SetupReadsF:         "\nBunları qurmaq üçün Setup-ın oxumaları: %s. Setup onları yalnız oxuyur, KIFF vasitəsilə öz Card-ı ilə, gündə ən çox %d oxuma; hər oxumanın KIFF-in icazəsi var və KIFF-in qeydlərində saxlanılır.\n",
 		And:                 "və",

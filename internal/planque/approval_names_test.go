@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/words"
 )
 
 // What the owner reads names the taf by its name, else "this taf", and no
@@ -70,7 +71,7 @@ func TestTheTafsToolsAndSetupsReadsAreTwoLists(t *testing.T) {
 	}
 	text := out["text"].(string)
 	taf, setup, ok := strings.Cut(text, "Setup reads, to set this up: ")
-	if !ok || !strings.Contains(taf, "Refunds may:\n• Refund a charge: moves money (amount)") || strings.Contains(taf, "Look up an operation's fields") ||
+	if !ok || !strings.Contains(taf, "Refunds may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "Look up an operation's fields") ||
 		!strings.HasPrefix(setup, "Look up an operation's fields.") || strings.Contains(text, "The taf may:") {
 		t.Fatalf("text:\n%s", text)
 	}
@@ -141,6 +142,66 @@ func TestAManagedProfileNamesTheConnectionsOwnApp(t *testing.T) {
 		st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: alias, Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup")
 		if st != 400 {
 			t.Errorf("a %q profile on the Support desk connection: %d %v", vendor, st, out)
+		}
+	}
+}
+
+// What the owner reads names each tool by its title, Details included: never
+// the name KIFF gives the tool (a grant prefix the owner can't read), and never
+// an argument's name. The signed request keeps both.
+func TestApprovalWordsNameNoToolOrArgument(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	refund := map[string]any{"tool": "create_refund", "name": "refund_charge_kiff", "title": "Refund a charge", "amount_argument": "amount"}
+	grants := "/v1/accounts/" + tenant + "/grants"
+	st, out := e.do("POST", grants, map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "agent_name": "Refunds",
+		"tools": []any{refund}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("request: %d %v", st, out)
+	}
+	text := out["text"].(string)
+	if !strings.Contains(text, "• Refund a charge: moves money, only within the taf's Card") || strings.Contains(text, "(amount)") {
+		t.Fatalf("text names an argument:\n%s", text)
+	}
+	terms, _ := out["terms"].([]any)
+	if len(terms) == 0 {
+		t.Fatalf("no Details: %v", out["terms"])
+	}
+	for _, l := range terms {
+		line := l.(string)
+		if strings.Contains(line, "refund_charge_kiff") {
+			t.Fatalf("Details name KIFF's tool: %q", line)
+		}
+	}
+	if !strings.HasPrefix(terms[0].(string), "Refund a charge") {
+		t.Fatalf("Details don't open with the title: %q", terms[0])
+	}
+	tools := out["request"].(map[string]any)["tools"].([]any)
+	if tools[0].(map[string]any)["name"] != "refund_charge_kiff" {
+		t.Fatalf("the signed request lost KIFF's name: %v", tools[0])
+	}
+}
+
+// Across the Eval's five apps and every language: each tool, named by KIFF
+// with a name of its own and its amount in an argument, is read by its title
+// alone; neither that name nor the argument's reaches the words or Details.
+func TestEvalAppsToolsAreReadByTitle(t *testing.T) {
+	for _, app := range evalAppKeys {
+		for tool, how := range app {
+			q := Request{Tools: []ToolRequest{{Tool: tool, Name: "kiffname_" + tool, Title: "Title of " + tool, ReadOnly: !how.money && !how.draft}}}
+			if how.money {
+				q.Tools[0].AmountArg = "amountarg_x"
+			}
+			for _, lang := range append([]string{"en"}, words.Languages...) {
+				text := toolLines(words.Approve(lang), q, true, "")
+				if strings.Contains(text, "kiffname_") || strings.Contains(text, "amountarg_x") || !strings.Contains(text, "Title of "+tool) {
+					t.Fatalf("%s in %s:\n%s", tool, lang, text)
+				}
+			}
+			terms := requestTerms(q)
+			if len(terms) != 1 || !strings.HasPrefix(terms[0], "Title of "+tool) || strings.Contains(terms[0], "kiffname_") {
+				t.Fatalf("%s's Details: %q", tool, terms)
+			}
 		}
 	}
 }

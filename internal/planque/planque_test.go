@@ -331,7 +331,7 @@ func TestRequestAndApprove(t *testing.T) {
 	id, digest := e.request()
 	_, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id, nil, nil, "k_setup")
 	text := out["text"].(string)
-	for _, want := range []string{"Refund a charge: moves money (amount), only within the taf's Card", "List charges: reads only", "sign in at 127.0.0.1"} {
+	for _, want := range []string{"Refund a charge: moves money, only within the taf's Card", "List charges: reads only", "sign in at 127.0.0.1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -965,7 +965,7 @@ func TestTitledTool(t *testing.T) {
 	}
 	id, out := e.addToDetails(refund)
 	text := out["text"].(string)
-	if !strings.Contains(text, "• Refund a payment: moves money (amount), only within the taf's Card") {
+	if !strings.Contains(text, "• Refund a payment: moves money, only within the taf's Card") {
 		t.Fatalf("text:\n%s", text)
 	}
 	for _, raw := range []string{"bxkwf7vi", "stripe_api_write", "PostRefunds", "agt_taf"} {
@@ -974,7 +974,7 @@ func TestTitledTool(t *testing.T) {
 		}
 	}
 	if terms, _ := out["terms"].([]any); !slices.ContainsFunc(terms, func(t any) bool {
-		return strings.HasPrefix(t.(string), `bxkwf7vi_refund_payment (stripe_api_write with stripe_api_operation_id = "PostRefunds"`)
+		return strings.HasPrefix(t.(string), `Refund a payment (stripe_api_write with stripe_api_operation_id = "PostRefunds"`)
 	}) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
@@ -1004,11 +1004,11 @@ func TestNarrowedTool(t *testing.T) {
 		}}
 	id, out := e.addToDetails(refund)
 	// The text names the tool in words; its exact terms are in Details.
-	if text := out["text"].(string); !strings.Contains(text, "• Refund a payment: moves money (amount)") || strings.Contains(text, "stripe_refund") || strings.Contains(text, "PostRefunds") {
+	if text := out["text"].(string); !strings.Contains(text, "• Refund a payment: moves money, only within the taf's Card") || strings.Contains(text, "stripe_refund") || strings.Contains(text, "PostRefunds") {
 		t.Fatalf("text:\n%s", text)
 	}
 	// The account it acts in is the connection's own, pinned by planque, and the owner reads it (an Eval run showed it).
-	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`stripe_refund (stripe_api_write with stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
+	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`Refund a payment (stripe_api_write with stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
 	e.approveAddition(id, out)

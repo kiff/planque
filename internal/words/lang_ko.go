@@ -117,7 +117,7 @@ func init() {
 		Changes:             "변경을 합니다. taf의 Card 안에서만",
 		ReadsOnly:           "읽기만 합니다",
 		AnyChange:           "이 도구가 허용하는 어떤 변경이든 할 수 있습니다. taf의 Card는 호출마다 허용하거나 거절할 수 있지만, 무엇을 바꾸는지는 제한할 수 없습니다",
-		MovesMoneyF:         "돈을 옮깁니다(%s). taf의 Card 안에서만",
+		MovesMoney:          "돈을 옮깁니다. taf의 Card 안에서만",
 		SetupReadF:          "\n이를 설정하기 위한 Setup의 읽기: %s. Setup은 이를 읽기만 하며, KIFF를 통해 자신의 Card로, 하루 최대 %d번 읽습니다. 읽을 때마다 KIFF의 허가가 있고 KIFF의 기록에 남습니다.\n",
 		SetupReadsF:         "\n이를 설정하기 위한 Setup의 읽기: %s. Setup은 이를 읽기만 하며, KIFF를 통해 자신의 Card로, 하루 최대 %d번 읽습니다. 읽을 때마다 KIFF의 허가가 있고 KIFF의 기록에 남습니다.\n",
 		And:                 "및",

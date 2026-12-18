@@ -117,7 +117,7 @@ func init() {
 		Changes:             "変更を行う。tafのCardの範囲内のみ",
 		ReadsOnly:           "読み取りのみ",
 		AnyChange:           "このツールが許すどんな変更でも行えます。tafのCardは各呼び出しを許可または拒否できますが、何を変更するかは制限できません",
-		MovesMoneyF:         "お金を動かす（%s）。tafのCardの範囲内のみ",
+		MovesMoney:          "お金を動かす。tafのCardの範囲内のみ",
 		SetupReadF:          "\nこれを設定するためのSetupの読み取り: %s。Setupは読み取るだけで、KIFF経由で自分のCardを使い、1日に最大%d回です。読み取りごとにKIFFの許可があり、KIFFの記録に残ります。\n",
 		SetupReadsF:         "\nこれらを設定するためのSetupの読み取り: %s。Setupは読み取るだけで、KIFF経由で自分のCardを使い、1日に最大%d回です。読み取りごとにKIFFの許可があり、KIFFの記録に残ります。\n",
 		And:                 "と",

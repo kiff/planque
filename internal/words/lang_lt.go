@@ -117,7 +117,7 @@ func init() {
 		Changes:             "daryti pakeitimus, tik taf Card ribose",
 		ReadsOnly:           "tik skaito",
 		AnyChange:           "gali atlikti bet kokį pakeitimą, kurį šis įrankis leidžia; taf Card gali leisti arba atmesti kiekvieną iškvietimą, bet negali apriboti, ką jis keičia",
-		MovesMoneyF:         "perveda pinigus (%s), tik taf Card ribose",
+		MovesMoney:          "perveda pinigus, tik taf Card ribose",
 		SetupReadF:          "\nSetup skaitymai šiai sąrankai: %s. Setup tai tik skaito, per KIFF su savo Card, ne daugiau kaip %d skaitymų per dieną; kiekvienas skaitymas turi KIFF leidimą ir saugomas KIFF žurnale.\n",
 		SetupReadsF:         "\nSetup skaitymai šiai sąrankai: %s. Setup juos tik skaito, per KIFF su savo Card, ne daugiau kaip %d skaitymų per dieną; kiekvienas skaitymas turi KIFF leidimą ir saugomas KIFF žurnale.\n",
 		And:                 "ir",
