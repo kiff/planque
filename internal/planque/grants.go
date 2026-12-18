@@ -1541,10 +1541,13 @@ type grantView struct {
 	Actions []connectionAction `json:"actions"`
 }
 
-// Who holds a grant's sign-in.
+// Who holds a grant's sign-in: the connection provider, planque (sealed
+// for its own sign-ins, keys and the hosted browser), or the person's own
+// Chrome, where a grant there keeps its sign-ins (chrome).
 const (
 	CustodyProvider = "provider"
 	CustodyPlanque  = "planque"
+	CustodyChrome   = "chrome"
 )
 
 type approvalView struct {
@@ -4458,11 +4461,16 @@ type connection struct {
 }
 
 // custodyOf says who holds g's sign-in or key: the connection provider for a
-// provider's connector, planque for every other (its own sign-in, a key, a
-// browser). The grant view and the account's connections say it by this rule.
+// provider's connector, the person's own Chrome for a browser grant driven
+// there (its sign-ins stay in that Chrome), planque for every other (its own
+// sign-in, a key, the hosted browser). The grant view and the account's
+// connections say it by this rule.
 func custodyOf(g *Grant) string {
-	if g.Request.Connector != nil {
+	switch {
+	case g.Request.Connector != nil:
 		return CustodyProvider
+	case g.Request.Browser != nil && g.Request.Browser.Driver == DriverExtension:
+		return CustodyChrome
 	}
 	return CustodyPlanque
 }

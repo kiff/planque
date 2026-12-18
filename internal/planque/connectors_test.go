@@ -1857,3 +1857,22 @@ func TestTheAccountsConnectionsSayWhoHoldsEach(t *testing.T) {
 		t.Fatalf("a vendor's own sign-in: custody %q", c)
 	}
 }
+
+// A grant in the person's own Chrome is held by neither planque nor a
+// provider: its sign-ins stay in that Chrome, so its custody is its own
+// (chrome), never planque's sealed state as the hosted browser's is.
+func TestASignInInTheOwnersChromeIsHeldThere(t *testing.T) {
+	for name, c := range map[string]struct {
+		g    *Grant
+		want string
+	}{
+		"a provider's connector": {&Grant{Request: Request{Connector: &ConnectorRequest{}}}, CustodyProvider},
+		"a vendor's own sign-in": {&Grant{}, CustodyPlanque},
+		"the hosted browser":     {&Grant{Request: Request{Browser: &BrowserRequest{}}}, CustodyPlanque},
+		"the owner's own Chrome": {&Grant{Request: Request{Browser: &BrowserRequest{Driver: DriverExtension}}}, CustodyChrome},
+	} {
+		if got := custodyOf(c.g); got != c.want {
+			t.Errorf("%s: custody %q, want %q", name, got, c.want)
+		}
+	}
+}
