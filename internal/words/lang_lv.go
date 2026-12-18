@@ -117,7 +117,7 @@ func init() {
 		Changes:             "veikt izmaiņas, tikai taf Card robežās",
 		ReadsOnly:           "tikai lasa",
 		AnyChange:           "var veikt jebkuru izmaiņu, ko šis rīks atļauj; taf Card var atļaut vai atteikt katru izsaukumu, bet nevar ierobežot, ko tas maina",
-		MovesMoneyF:         "pārvieto naudu (%s), tikai taf Card robežās",
+		MovesMoney:          "pārvieto naudu, tikai taf Card robežās",
 		SetupReadF:          "\nSetup lasījumi, lai to iestatītu: %s. Setup to tikai lasa, caur KIFF ar savu Card, ne vairāk kā %d lasījumus dienā; katram lasījumam ir KIFF atļauja, un tas tiek glabāts KIFF žurnālā.\n",
 		SetupReadsF:         "\nSetup lasījumi, lai to iestatītu: %s. Setup tos tikai lasa, caur KIFF ar savu Card, ne vairāk kā %d lasījumus dienā; katram lasījumam ir KIFF atļauja, un tas tiek glabāts KIFF žurnālā.\n",
 		And:                 "un",

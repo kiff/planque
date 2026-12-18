@@ -117,7 +117,7 @@ func init() {
 		Changes:             "face modificări, doar în limitele Cardului taf-ului",
 		ReadsOnly:           "doar citește",
 		AnyChange:           "poate face orice modificare permisă de acest instrument; Cardul taf-ului poate permite sau refuza fiecare apel, dar nu poate limita ce modifică",
-		MovesMoneyF:         "mută bani (%s), doar în limitele Cardului taf-ului",
+		MovesMoney:          "mută bani, doar în limitele Cardului taf-ului",
 		SetupReadF:          "\nCitirile Setup, pentru a configura asta: %s. Setup doar o citește, prin KIFF cu propriul Card, cel mult %d citiri pe zi; fiecare citire are autorizarea KIFF și este păstrată în jurnalul KIFF.\n",
 		SetupReadsF:         "\nCitirile Setup, pentru a configura asta: %s. Setup doar le citește, prin KIFF cu propriul Card, cel mult %d citiri pe zi; fiecare citire are autorizarea KIFF și este păstrată în jurnalul KIFF.\n",
 		And:                 "și",

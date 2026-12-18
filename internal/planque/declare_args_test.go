@@ -34,7 +34,11 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 		"not an argument":     {map[string]any{"resource_argument": "order_id"}, "resource_argument order_id must be one of createRefund's string arguments (charge)"},
 		"an integer resource": {map[string]any{"resource_argument": "amount"}, "resource_argument amount must be one of createRefund's string arguments (charge)"},
 		"a string amount":     {map[string]any{"amount_argument": "charge", "amount_unit": "EUR"}, "amount_argument charge must be one of createRefund's integer arguments (amount)"},
-		"a nested resource":   {map[string]any{"resource_argument": "charge.id"}, "resource_argument charge.id is not a valid name"},
+		// A path where a name goes says how to name it (Setup Eval run 11: resource_argument "parameters.id"), so one retry fixes it.
+		"a nested resource": {map[string]any{"resource_argument": "charge.id"},
+			`resource_argument charge.id is a path, not a name: add an argument at that path, under a name of its own, in arguments ({\"id\": {\"path\": \"charge.id\", \"type\": \"string\"}}), and give that name here (resource_argument: \"id\")`},
+		"a nested amount": {map[string]any{"amount_argument": "refund.amount", "amount_unit": "EUR", "arguments": map[string]any{"charge": map[string]any{"path": "charge", "type": "string"}}},
+			`amount_argument refund.amount is a path, not a name: add an argument at that path, under a name of its own, in arguments ({\"amount\": {\"path\": \"refund.amount\", \"type\": \"integer\"}}), and give that name here (amount_argument: \"amount\")`},
 		// A nested field named as an argument: the words say what to send instead,
 		// as Coach reads only them (Setup Eval: three tries on "parameters.id").
 		"a nested argument's name": {map[string]any{"fixed_arguments": map[string]any{"charge": "ch_1"}, "arguments": map[string]any{"parameters.id": map[string]any{"path": "charge", "type": "string"}}},
