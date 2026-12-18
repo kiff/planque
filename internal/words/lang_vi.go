@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Không thể mở trang đó để đăng nhập, nên không có đăng nhập nào được mở.",
 		NoSuchGrant:          "Kết nối này không còn trong tài khoản của bạn. Hãy mở lại Cài đặt taf.",
 		NotABrowser:          "Kết nối này không dùng trình duyệt, nên ở đây không có trang web nào để đăng nhập.",
+		OwnChrome:            "Kết nối này đăng nhập qua Chrome của chính bạn, nên ở đây không có đăng nhập nào được mở. Hãy đăng nhập vào trang web trong Chrome đó.",
 		NotConnectedNow:      "Kết nối này hiện không được kết nối, nên không thể mở đăng nhập. Hãy kết nối lại trước.",
 		SitesUnsafe:          "Không thể dùng an toàn các trang web của kết nối này, nên không có đăng nhập nào được mở. Hãy nhờ Coach đặt lại chúng.",
 		BrowserOff:           "Trang web không khả dụng trên tài khoản của bạn, nên không có đăng nhập nào được mở.",

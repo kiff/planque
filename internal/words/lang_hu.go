@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Ez az oldal nem nyitható meg bejelentkezéshez, ezért egy sem nyílt meg.",
 		NoSuchGrant:          "Ez a kapcsolat már nincs a fiókodban. Nyisd meg újra a taf Setup részét.",
 		NotABrowser:          "Ez a kapcsolat nem használ böngészőt, ezért itt nincs webhely, ahová bejelentkezhetnél.",
+		OwnChrome:            "Ez a kapcsolat a saját Chrome-odon keresztül jelentkezik be, ezért itt nem nyílt meg bejelentkezés. Jelentkezz be a webhelyre abban a Chrome-ban.",
 		NotConnectedNow:      "Ez a kapcsolat most nincs csatlakoztatva, ezért nem tud bejelentkezést nyitni. Előbb csatlakoztasd újra.",
 		SitesUnsafe:          "Ennek a kapcsolatnak a webhelyei nem használhatók biztonságosan, ezért nem nyílt meg bejelentkezés. Kérd meg Coachot, hogy állítsa be őket újra.",
 		BrowserOff:           "A webhelyek nem érhetők el a fiókodban, ezért nem nyílt meg bejelentkezés.",

@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Túto stránku nemožno otvoriť na prihlásenie, takže sa žiadne neotvorilo.",
 		NoSuchGrant:          "Toto pripojenie už vo vašom účte nie je. Otvorte znova Setup tafu.",
 		NotABrowser:          "Toto pripojenie nepoužíva prehliadač, takže tu nie je žiadny web, na ktorý sa prihlásiť.",
+		OwnChrome:            "Toto pripojenie sa prihlasuje cez váš vlastný Chrome, takže sa tu žiadne prihlásenie neotvorilo. Prihláste sa na stránku v tomto Chrome.",
 		NotConnectedNow:      "Toto pripojenie teraz nie je pripojené, takže nemôže otvoriť prihlásenie. Najprv ho znova pripojte.",
 		SitesUnsafe:          "Weby tohto pripojenia nemožno bezpečne použiť, takže sa žiadne prihlásenie neotvorilo. Požiadajte Coach, aby ich nastavil znova.",
 		BrowserOff:           "Webové stránky nie sú vo vašom účte dostupné, takže sa žiadne prihlásenie neotvorilo.",

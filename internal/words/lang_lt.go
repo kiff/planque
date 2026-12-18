@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Šio puslapio negalima atidaryti prisijungimui, todėl nė vienas nebuvo atidarytas.",
 		NoSuchGrant:          "Šio ryšio jūsų paskyroje nebėra. Vėl atidarykite taf Setup.",
 		NotABrowser:          "Šis ryšys nenaudoja naršyklės, todėl čia nėra svetainės, prie kurios prisijungti.",
+		OwnChrome:            "Šis ryšys prisijungia per jūsų pačių Chrome, todėl čia prisijungimas nebuvo atidarytas. Prisijunkite prie svetainės tame Chrome.",
 		NotConnectedNow:      "Šis ryšys dabar neprijungtas, todėl negali atidaryti prisijungimo. Pirmiausia vėl jį prijunkite.",
 		SitesUnsafe:          "Šio ryšio svetainių negalima saugiai naudoti, todėl prisijungimas nebuvo atidarytas. Paprašykite Coach jas nustatyti iš naujo.",
 		BrowserOff:           "Svetainės jūsų paskyroje nepasiekiamos, todėl prisijungimas nebuvo atidarytas.",

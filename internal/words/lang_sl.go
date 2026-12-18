@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Te strani ni mogoče odpreti za prijavo, zato ni bila odprta nobena.",
 		NoSuchGrant:          "Te povezave ni več v vašem računu. Znova odprite Setup tafa.",
 		NotABrowser:          "Ta povezava ne uporablja brskalnika, zato tu ni spletnega mesta za prijavo.",
+		OwnChrome:            "Ta povezava se prijavlja prek vašega lastnega Chroma, zato tu ni bila odprta nobena prijava. Prijavite se na spletno mesto v tem Chromu.",
 		NotConnectedNow:      "Ta povezava trenutno ni povezana, zato ne more odpreti prijave. Najprej jo znova povežite.",
 		SitesUnsafe:          "Spletnih mest te povezave ni mogoče varno uporabljati, zato ni bila odprta nobena prijava. Prosite Coach, naj jih nastavi znova.",
 		BrowserOff:           "Spletna mesta v vašem računu niso na voljo, zato ni bila odprta nobena prijava.",

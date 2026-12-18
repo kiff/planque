@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Seda lehte ei saa sisselogimiseks avada, nii et ühtegi ei avatud.",
 		NoSuchGrant:          "Seda ühendust pole enam sinu kontol. Ava taf'i Seadistus uuesti.",
 		NotABrowser:          "See ühendus ei kasuta brauserit, nii et siin pole saiti, kuhu sisse logida.",
+		OwnChrome:            "See ühendus logib sisse sinu enda Chrome'i kaudu, nii et siin sisselogimist ei avatud. Logi saidile sisse selles Chrome'is.",
 		NotConnectedNow:      "See ühendus pole praegu ühendatud, nii et see ei saa sisselogimist avada. Ühenda see kõigepealt uuesti.",
 		SitesUnsafe:          "Selle ühenduse saite ei saa turvaliselt kasutada, nii et sisselogimist ei avatud. Palu Coachil need uuesti määrata.",
 		BrowserOff:           "Veebisaidid pole sinu kontol saadaval, nii et sisselogimist ei avatud.",

@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Halaman itu tidak bisa dibuka untuk masuk, jadi tidak ada yang dibuka.",
 		NoSuchGrant:          "Koneksi ini sudah tidak ada di akun Anda. Buka lagi Setup taf.",
 		NotABrowser:          "Koneksi ini tidak memakai peramban, jadi di sini tidak ada situs untuk dimasuki.",
+		OwnChrome:            "Koneksi ini masuk melalui Chrome milik Anda sendiri, jadi tidak ada proses masuk yang dibuka di sini. Masuklah ke situs di Chrome tersebut.",
 		NotConnectedNow:      "Koneksi ini sedang tidak terhubung, jadi tidak bisa membuka proses masuk. Hubungkan lagi terlebih dahulu.",
 		SitesUnsafe:          "Situs koneksi ini tidak bisa dipakai dengan aman, jadi tidak ada proses masuk yang dibuka. Minta Coach untuk menetapkannya lagi.",
 		BrowserOff:           "Situs web tidak tersedia di akun Anda, jadi tidak ada proses masuk yang dibuka.",

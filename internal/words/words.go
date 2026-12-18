@@ -113,6 +113,7 @@ type Lines struct {
 	URLRefused           string
 	NoSuchGrant          string
 	NotABrowser          string
+	OwnChrome            string
 	NotConnectedNow      string
 	SitesUnsafe          string
 	BrowserOff           string
