@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 )
 
 // refusalsLogged logs each refusal of a connection request: the route, the
@@ -23,6 +24,7 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 		var got struct {
 			Error string `json:"error"`
 			Code  string `json:"code"`
+			Field string `json:"field"`
 			Shape string `json:"shape"`
 		}
 		_ = json.Unmarshal(rec.body.Bytes(), &got)
@@ -32,6 +34,12 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 		}
 		if got.Code != "" {
 			attrs = append(attrs, slog.String("code", got.Code))
+		}
+		// The field the refusal names (tools, amount_argument): a request's
+		// own field name, never a value, so one log read says what Coach
+		// was told to fix.
+		if got.Field != "" && toolName.MatchString(strings.ReplaceAll(got.Field, ".", "_")) {
+			attrs = append(attrs, slog.String("field", got.Field))
 		}
 		if got.Shape != "" {
 			attrs = append(attrs, slog.String("shape", got.Shape))

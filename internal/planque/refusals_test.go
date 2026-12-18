@@ -78,3 +78,22 @@ func TestARefusedDescriptionAddressKeepsItsQueryOut(t *testing.T) {
 		}
 	}
 }
+
+// A refused tools request is logged too, with its code and the field it names,
+// so one log read says what Coach was told to fix (the owner's Refunds: three
+// 400s on a grant's tools, with no code in the log).
+func TestARefusedToolsRequestIsLoggedWithItsCodeAndField(t *testing.T) {
+	e := newEnv(t)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	id := e.listedGrant()
+	bad := map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true,
+		"arguments": map[string]any{"parameters.id": map[string]any{"path": "limit", "type": "integer"}}}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{bad}}, nil, "k_setup"); st != 400 {
+		t.Fatalf("tools: %d %v", st, out)
+	}
+	got := logs.String()
+	if !strings.Contains(got, `"msg":"connection refused"`) || !strings.Contains(got, `"code":"argument_name"`) || !strings.Contains(got, `"field":"parameters.id"`) {
+		t.Fatalf("logs: %s", got)
+	}
+}
