@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -244,7 +245,7 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 	// vendor's whole input. stripe_api_read pinned to GetChargesCharge with only its id is a read;
 	// with the vendor's free parameters, which could carry expand, it would be money.
 	if t.narrowed() {
-		c.InputSchema = t.schemaOver(listed[i].InputSchema)
+		c.InputSchema = t.classedSchema(listed[i].InputSchema)
 	}
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
@@ -263,4 +264,43 @@ func pinnedOperation(t ToolRequest) string {
 		}
 	}
 	return ""
+}
+
+// classedSchema is what KIFF classes a narrowed tool by: the schema its grant
+// serves (schemaOver), and each argument the grant fixes, at its path, named
+// beside them. A fixed argument is declared: KIFF reads every name at any
+// depth, so a grant that fixes one a reviewed row holds (Stripe's expand)
+// isn't that row's read, even though the agent can't set it.
+func (t ToolRequest) classedSchema(vendor json.RawMessage) json.RawMessage {
+	var schema map[string]any
+	if json.Unmarshal(t.schemaOver(vendor), &schema) != nil {
+		return t.schemaOver(vendor)
+	}
+	for _, path := range slices.Sorted(maps.Keys(t.Fixed)) {
+		parts, ok := pathParts(path)
+		if !ok {
+			continue
+		}
+		at := schema
+		for i, part := range parts {
+			props, _ := at["properties"].(map[string]any)
+			if props == nil {
+				props = map[string]any{}
+				at["properties"] = props
+			}
+			next, _ := props[part].(map[string]any)
+			if next == nil {
+				next = map[string]any{}
+				props[part] = next
+			}
+			if i < len(parts)-1 {
+				next["type"], next["additionalProperties"] = "object", false
+			} else {
+				next["const"] = t.Fixed[path]
+			}
+			at = next
+		}
+	}
+	b, _ := json.Marshal(schema)
+	return b
 }
