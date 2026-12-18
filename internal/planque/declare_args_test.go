@@ -55,6 +55,14 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 			t.Errorf("%s: %d %v", name, st, out)
 		}
 	}
+	// The read a unit lookup names takes its argument by name too: a path there says how to name it, on the read.
+	dotted := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR",
+		"unit_lookup": map[string]any{"tool": "get_charge", "argument": "path.charge", "path": "currency"}}),
+		map[string]any{"tool": "getCharge", "name": "get_charge", "title": "Read a charge", "read_only": true})
+	if st, out := e.askAPIGrant(v, dotted, nil); st != 400 || !strings.Contains(mustJSONString(out),
+		`createRefund's unit_lookup.argument path.charge is a path, not a name: add an argument at that path to getCharge, under a name of its own, in its arguments ({\"charge\": {\"path\": \"path.charge\", \"type\": \"string\"}}), and give that name here (unit_lookup.argument: \"charge\")`) {
+		t.Errorf("a nested lookup argument: %d %v", st, out)
+	}
 	if c := e.kiff.Connections(tenant); len(c) != 0 {
 		t.Fatalf("a refused request reached KIFF: %+v", c)
 	}
