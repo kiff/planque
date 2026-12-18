@@ -4440,7 +4440,7 @@ type connection struct {
 	// writes.
 	OnDemand bool `json:"on_demand,omitempty"`
 	// Custody is the grant view's (custodyOf): who holds the sign-in or key,
-	// the connection provider or planque. Served so tafs cloud says who
+	// the connection provider, planque, or the person's own Chrome. Served so tafs cloud says who
 	// keeps a connection from planque's word, never from its kind.
 	Custody string `json:"custody"`
 	// Sites are a browser connection's signed sites (BrowserRequest.Sites),
