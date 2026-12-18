@@ -109,6 +109,12 @@ var ErrUnscoped = errors.New("this app's sign-in can't be narrowed to these tool
 // needs, and no sign-in without it could be set up now (the account's
 // set-ups for the day used, or the provider failing). Nothing is asked: the
 // caller never falls back to the usual sign-in then. It wraps the cause.
+// ErrNoReadOnly: a Google app connected with no taf (a direct Connect) offers
+// no read-only scope to sign in with, so it isn't connected that way: it
+// connects through a taf, whose tools name what it needs. Never the usual
+// sign-in instead.
+var ErrNoReadOnly = errors.New("this app has no read-only sign-in: connect it through a taf")
+
 var ErrPersonal = errors.New("this app's sign-in can't be set up without personal data the taf doesn't use")
 
 // Allowance is what making a new provider sign-in costs the account: Take
@@ -410,4 +416,10 @@ type Provider interface {
 	// that covers tools (the provider's tool slugs), made once per app and
 	// scope set, a new one paid from the allowance. ErrUnscoped when it can't.
 	Scope(context.Context, App, []string, Allowance) (Scoped, error)
+	// ScopeReadOnly is app's sign-in for a direct Connect, with no taf: for
+	// an app whose sign-in asks for Google's scopes, its read-only ones alone
+	// (and Drive's files the person picks), so Google's consent asks for no
+	// more than reading; ErrNoReadOnly when it offers none. ErrUnscoped for
+	// any other app, which keeps its usual sign-in, the Card deciding.
+	ScopeReadOnly(context.Context, App, Allowance) (Scoped, error)
 }

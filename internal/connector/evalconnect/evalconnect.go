@@ -185,6 +185,11 @@ func (c *Client) Scope(context.Context, connector.App, []string, connector.Allow
 	return connector.Scoped{}, connector.ErrUnscoped
 }
 
+// ScopeReadOnly: the connect API has no scopes to narrow.
+func (c *Client) ScopeReadOnly(context.Context, connector.App, connector.Allowance) (connector.Scoped, error) {
+	return connector.Scoped{}, connector.ErrUnscoped
+}
+
 func (c *Client) Authorize(ctx context.Context, id connector.Identity, alias, callback string) (connector.Authorization, error) {
 	if !identifier.MatchString(id.User) || id.Toolkit != Toolkit || !identifier.MatchString(alias) {
 		return connector.Authorization{}, connector.ErrDefinition

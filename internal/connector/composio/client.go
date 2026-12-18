@@ -619,31 +619,9 @@ func (c *Client) Scope(ctx context.Context, app connector.App, tools []string, b
 			return connector.Scoped{}, connector.ErrDefinition
 		}
 	}
-	var kit struct {
-		Managed []struct {
-			Mode   string `json:"mode"`
-			Scopes struct {
-				Available []string `json:"available"`
-			} `json:"scopes"`
-		} `json:"composio_managed_auth"`
-		Details []struct {
-			Mode     string   `json:"mode"`
-			Required []string `json:"required_scopes"`
-		} `json:"auth_config_details"`
-	}
-	if _, err := c.request(ctx, "GET", "/toolkits/"+app.Slug, nil, nil, &kit); err != nil {
+	ceiling, always, err := c.ceiling(ctx, app)
+	if err != nil {
 		return connector.Scoped{}, connector.ErrUnscoped
-	}
-	var ceiling, always []string
-	for _, m := range kit.Managed {
-		if strings.EqualFold(m.Mode, "OAUTH2") {
-			ceiling = cleanScopes(m.Scopes.Available)
-		}
-	}
-	for _, d := range kit.Details {
-		if strings.EqualFold(d.Mode, "OAUTH2") {
-			always = cleanScopes(d.Required)
-		}
 	}
 	if len(ceiling) == 0 {
 		return connector.Scoped{}, connector.ErrUnscoped
@@ -750,6 +728,74 @@ func (c *Client) wide(ctx context.Context, app connector.App, tools, ceiling, al
 		return connector.Scoped{}, unpinned(ceiling, err)
 	}
 	return connector.Scoped{AuthConfig: id, Scopes: cleanScopes(append(slices.Clone(plain), slices.DeleteFunc(slices.Clone(always), personalScope)...)), Wide: true}, nil
+}
+
+// ceiling is app's managed sign-in's scopes: those it may ask for (ceiling)
+// and those always asked (always), as the provider lists them.
+func (c *Client) ceiling(ctx context.Context, app connector.App) (ceiling, always []string, err error) {
+	if !app.Managed || app.AuthScheme != "OAUTH2" || !identifier.MatchString(app.Slug) {
+		return nil, nil, connector.ErrUnscoped
+	}
+	var kit struct {
+		Managed []struct {
+			Mode   string `json:"mode"`
+			Scopes struct {
+				Available []string `json:"available"`
+			} `json:"scopes"`
+		} `json:"composio_managed_auth"`
+		Details []struct {
+			Mode     string   `json:"mode"`
+			Required []string `json:"required_scopes"`
+		} `json:"auth_config_details"`
+	}
+	if _, err := c.request(ctx, "GET", "/toolkits/"+app.Slug, nil, nil, &kit); err != nil {
+		return nil, nil, err
+	}
+	for _, m := range kit.Managed {
+		if strings.EqualFold(m.Mode, "OAUTH2") {
+			ceiling = cleanScopes(m.Scopes.Available)
+		}
+	}
+	for _, d := range kit.Details {
+		if strings.EqualFold(d.Mode, "OAUTH2") {
+			always = cleanScopes(d.Required)
+		}
+	}
+	return ceiling, always, nil
+}
+
+// readOnlyScopes are the scopes a direct Connect, with no taf, signs in with:
+// Google's read-only ones, and Drive's files the person picks (drive.file),
+// never drive.readonly, which reads every file.
+var readOnlyScopes = []string{
+	"https://www.googleapis.com/auth/gmail.readonly",
+	"https://www.googleapis.com/auth/spreadsheets.readonly",
+	"https://www.googleapis.com/auth/documents.readonly",
+	"https://www.googleapis.com/auth/calendar.events.readonly",
+	"https://www.googleapis.com/auth/calendar.readonly",
+	"https://www.googleapis.com/auth/drive.file",
+}
+
+// ScopeReadOnly is app's sign-in for a direct Connect, with no taf (the
+// owner, 18 Dec: Connected apps connects directly; Google's own apps sign in
+// read-only that way, and a taf that needs more signs in again): the read-only
+// scopes of its managed ceiling (readOnlyScopes), pinned as a sign-in of its
+// own. ErrNoReadOnly when the ceiling has none; ErrUnscoped for an app that
+// isn't Google's, which keeps its usual sign-in.
+func (c *Client) ScopeReadOnly(ctx context.Context, app connector.App, budget connector.Allowance) (connector.Scoped, error) {
+	ceiling, always, err := c.ceiling(ctx, app)
+	if err != nil || !slices.ContainsFunc(ceiling, googleScope) {
+		return connector.Scoped{}, connector.ErrUnscoped
+	}
+	read := slices.DeleteFunc(slices.Clone(ceiling), func(s string) bool { return !slices.Contains(readOnlyScopes, s) })
+	if len(read) == 0 {
+		return connector.Scoped{}, connector.ErrNoReadOnly
+	}
+	id, err := c.pin(ctx, app, read, budget)
+	if err != nil {
+		return connector.Scoped{}, fmt.Errorf("%w: %w", connector.ErrNoReadOnly, err)
+	}
+	return connector.Scoped{AuthConfig: id, Scopes: cleanScopes(append(read, slices.DeleteFunc(slices.Clone(always), personalScope)...))}, nil
 }
 
 // breadth is the reviewed order of the scopes narrowest picks from, narrowest
