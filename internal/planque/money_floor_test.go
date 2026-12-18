@@ -158,6 +158,22 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 			t.Errorf("%s is served on Qonto's host", name)
 		}
 	}
+	// A money row asked with no declared amount is refused with what it
+	// lacks (amount_argument), which Coach adds and asks again with, never
+	// as a tool planque doesn't serve, which reads as final: the owner's
+	// Refunds was told it can't be done. With the amount, it's served.
+	refund := ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", nil); r == nil || r.Code != refAmountArgument || r.Field != "amount_argument" || !strings.Contains(r.Msg, noAmount) {
+		t.Fatalf("the refund with no amount: %+v", r)
+	}
+	refund.AmountArg = "amount"
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", nil); r != nil {
+		t.Fatalf("the refund with its amount: %+v", r)
+	}
+	// Every other hold stays a tool planque doesn't serve.
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{{Tool: stripeWrite}}, "tools", []CatalogTool{{Name: stripeWrite}}); r == nil || r.Code != refToolNotServed {
+		t.Fatalf("the refund's tool, open: %+v", r)
+	}
 	// A schema the server listed reaches the check, by the tool's name.
 	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "run", InputSchema: opSchema}}); r == nil {
 		t.Fatal("a tool naming its operation, with its listed schema: served")
