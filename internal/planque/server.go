@@ -873,6 +873,12 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 			s.log().ErrorContext(r.Context(), "device check failed", slog.String("tenant", tenant), logerr.Err(err))
 			return Approval{}, apiError{http.StatusBadGateway, "KIFF could not check the device that signed"}
 		}
+		if ask != "" && v.Valid && v.Ask != "done" {
+			// KIFF verified the signature but didn't close the ask with it:
+			// planque acts only on an ask KIFF says this request closed.
+			s.log().WarnContext(r.Context(), "ask not closed", slog.String("tenant", tenant), slog.String("ask_status", v.Ask))
+			return Approval{}, apiError{http.StatusUnauthorized, "KIFF didn't close the ask this approval answers: approve it again from the ask"}
+		}
 		if !v.Valid {
 			// The phone reads only a 401 or 403; the reason is kept here, so a
 			// refusal can be told apart (another account's device, a key KIFF

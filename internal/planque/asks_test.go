@@ -37,9 +37,18 @@ func TestAnApprovalThatAnswersAnAskIsVerifiedByItsFields(t *testing.T) {
 		t.Fatalf("KIFF was asked about %v; want the ask answered, by its fields", e.kiff.AsksAnswered)
 	}
 
+	// KIFF verifies the signature but doesn't close the ask with it: planque
+	// acts on none.
+	e.kiff.AskAnswer = "ask_not_this_request"
+	id3, digest3 := e.request()
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id3+"/approve", map[string]string{"digest": digest3}, e.phone, ""); st != 401 {
+		t.Fatalf("an ask KIFF didn't close: %d %v", st, out)
+	}
+	e.kiff.AskAnswer = ""
+
 	e.ask = ""
 	id2, digest2 := e.request()
-	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id2+"/approve", map[string]string{"digest": digest2}, e.phone, ""); st != 200 || len(e.kiff.AsksAnswered) != 1 {
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id2+"/approve", map[string]string{"digest": digest2}, e.phone, ""); st != 200 || len(e.kiff.AsksAnswered) != 2 {
 		t.Fatalf("an approval with no ask: %d %v (asks %v)", st, out, e.kiff.AsksAnswered)
 	}
 }

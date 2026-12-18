@@ -60,6 +60,9 @@ type KIFF struct {
 	// are the asks such verifies named, in order.
 	PlanqueBase  string
 	AsksAnswered []string
+	// AskAnswer is what a verify that answers an ask says of it ("done" when
+	// unset); a test sets another to see planque act on none.
+	AskAnswer string
 
 	// Deletions are the account deletions KIFF accepted, intent → signature,
 	// as POST /v1/account-deletions/status answers for them.
@@ -684,6 +687,12 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		no("window_not_signed")
 	default:
 		out := map[string]any{"valid": true, "key": key, "device_id": req.Device, "subject": d.Subject, "platform": d.Platform, "name": d.Name, "attested": false}
+		if req.Ask != "" {
+			out["ask"] = k.AskAnswer
+			if k.AskAnswer == "" {
+				out["ask"] = "done"
+			}
+		}
 		if req.Window != "" {
 			k.mu.Lock()
 			open := key == "device" && k.Windows[req.Window] == req.Device

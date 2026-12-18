@@ -107,6 +107,10 @@ type Verified struct {
 	// the device key, or "critical", the approval key behind the person's
 	// fingerprint. An older KIFF says neither, which reads as "device".
 	Key string `json:"key"`
+	// Ask is KIFF's answer for an ask the request named (VerifyDeviceAsk):
+	// "done" when this request closed it. Anything else, with valid true, is
+	// no close, and planque acts on none.
+	Ask string `json:"ask,omitempty"`
 	// Window is the approval window the signature named, when planque asked
 	// about one: whether it is open for the device, and until when.
 	Window *VerifiedWindow `json:"window,omitempty"`
