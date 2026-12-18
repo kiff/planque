@@ -55,15 +55,44 @@ func classKey(t kiff.ClassifyTool) string {
 // tenant's connections. A tool KIFF can't be asked about, or answers no
 // class for, isn't one.
 func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
-	out, _ := s.classesOf(ctx, tenant, tools)
+	classes, _ := s.classesOf(ctx, tenant, tools)
+	out := make([]bool, len(tools))
+	for i, c := range classes {
+		out[i] = c.Reads()
+	}
 	return out
 }
 
-// classesOf is readsOf, and whether KIFF answered for every tool: a managed
-// tool is listed, asked for or sent only on KIFF's answer, so a caller that
-// serves managed tools holds them all when it's false (errNoKIFFClasses).
-func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) ([]bool, bool) {
+// lookupsOf says, for each of tools, whether it's a money lookup (lookupOf).
+func (s *Server) lookupsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
+	classes, _ := s.classesOf(ctx, tenant, tools)
 	out := make([]bool, len(tools))
+	for i, c := range classes {
+		out[i] = lookupOf(tools[i], c)
+	}
+	return out
+}
+
+// lookupOf says whether t is a money lookup: a tool its vendor marks
+// read-only, declaring no amount, that KIFF classes money (floor money), such
+// as stripe_api_read pinned to GetChargesCharge, whose free parameters can
+// expand a charge to its receipt link. It's granted read-only as asked, and
+// KIFF's floor stays money, so the Card that grants it opens money and KIFF
+// asks as for any money call. Never a setup read, which the asking agent
+// calls itself (requestRead, readOnlyAsAsked), and never a tool its vendor
+// doesn't mark read-only: a write KIFF classes money is a write.
+func lookupOf(t kiff.ClassifyTool, c kiff.ToolClass) bool {
+	return t.ReadOnlyHint && !t.Money && c.Floor == "money"
+}
+
+// classesOf is KIFF's class of each of tools, for tenant's connections, kept
+// for classesKept under the same tables, and whether KIFF answered for every
+// tool. A tool KIFF can't be asked about, or answers no class for, has none
+// (no floor): neither a read nor a lookup. A managed tool is listed, asked
+// for or sent only on KIFF's answer, so a caller that serves managed tools
+// holds them all when it's false (errNoKIFFClasses).
+func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) ([]kiff.ToolClass, bool) {
+	out := make([]kiff.ToolClass, len(tools))
 	if len(tools) == 0 {
 		return out, true
 	}
@@ -74,7 +103,7 @@ func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.Clas
 	c.mu.Lock()
 	for i, t := range tools {
 		if e, ok := c.entries[classKey(t)]; ok && now.Sub(e.at) < classesKept {
-			out[i] = e.class.Reads()
+			out[i] = e.class
 			continue
 		}
 		ask, at = append(ask, t), append(at, i)
@@ -99,7 +128,7 @@ func (s *Server) classesOf(ctx context.Context, tenant string, tools []kiff.Clas
 	}
 	for j, t := range ask {
 		c.entries[classKey(t)] = classEntry{class: got.Tools[j], at: now}
-		out[at[j]] = got.Tools[j].Reads()
+		out[at[j]] = got.Tools[j]
 	}
 	return out, true
 }
@@ -131,9 +160,9 @@ func (s *Server) markReads(ctx context.Context, tenant string, tools []connector
 	for i, t := range tools {
 		in[i] = classifyOf(t)
 	}
-	reads, answered := s.classesOf(ctx, tenant, in)
-	for i, read := range reads {
-		tools[i].ReadOnly = read
+	classes, answered := s.classesOf(ctx, tenant, in)
+	for i, c := range classes {
+		tools[i].ReadOnly = c.Reads()
 	}
 	return answered
 }
@@ -186,8 +215,23 @@ func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[s
 	return out
 }
 
+// mcpLookups says which of g's server's listed tools are money lookups
+// (lookupOf), by name, as listed: KIFF's classes, kept from mcpReads.
+func (s *Server) mcpLookups(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
+	in := make([]kiff.ClassifyTool, len(listed))
+	for i, t := range listed {
+		in[i] = s.mcpClassify(g, t)
+	}
+	out := map[string]bool{}
+	for i, lookup := range s.lookupsOf(ctx, g.Tenant, in) {
+		out[listed[i].Name] = lookup
+	}
+	return out
+}
+
 // requestRead says whether KIFF lets t, as asked on g's server, be signed as
-// a read: with the operation it pins and any amount it declares, which KIFF
+// a read, or granted read-only as a money lookup (lookupOf) when it isn't a
+// setup read: with the operation it pins and any amount it declares, which KIFF
 // reads too. A tool the server doesn't list isn't one.
 func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) bool {
 	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
@@ -195,9 +239,11 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 		return false
 	}
 	c := s.mcpClassify(g, listed[i])
-	c.Money = t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
+	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
-	return s.readOf(ctx, g.Tenant, c)
+	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
+	class := classes[0]
+	return class.Reads() || !t.SetupReads && lookupOf(c, class)
 }
 
 // pinnedOperation is the operation t pins on a broad tool, as KIFF reads it

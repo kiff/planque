@@ -265,6 +265,9 @@ type CatalogTool struct {
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 	ReadOnly    bool            `json:"read_only,omitempty"` // the server's readOnlyHint
+	// MoneyLookup: read-only at the vendor, money at KIFF (lookupOf). It may
+	// be asked read-only, and its Card opens money; never as a setup read.
+	MoneyLookup bool `json:"money_lookup,omitempty"`
 	// Returns are the ids and links a call gives back, by their path in
 	// its answer (data.id, data.spreadsheetUrl), when the vendor describes
 	// its answer: what a taf keeps to use next time, rather than search.

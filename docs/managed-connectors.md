@@ -415,7 +415,8 @@ such a tool read-only would let it run unasked; one over every item
 is a read all the same, and a name with no write verb first follows the mark.
 These are KIFF's class rules, which planque asks (`POST /v1/classify`) and
 never applies itself: a tool is read-only in planque only where KIFF classes
-it a read.
+it a read, or, asked read-only outside a setup read, a money lookup its vendor
+marks read-only and KIFF floors at money (its Card opens money, and KIFF asks).
 
 A read that hands out access isn't a read either (KIFF's `hands_out`): a temporary download link, a signed URL, a share or setup link,
 or an access token lets whoever holds it into a private file or the account,

@@ -1804,13 +1804,28 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // catalogOf is a vendor's served tools as a grant's catalog keeps them.
-func catalogOf(listed []mcpTool, reads map[string]bool) []CatalogTool {
+func catalogOf(listed []mcpTool, reads, lookups map[string]bool) []CatalogTool {
 	var out []CatalogTool
 	for _, t := range listed {
 		out = append(out, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], Returns: returnsOf(t.OutputSchema)})
+			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], MoneyLookup: lookups[t.Name], Returns: returnsOf(t.OutputSchema)})
 	}
 	return out
+}
+
+// readOnlyAsAsked says whether t may be asked read-only, as its catalog entry
+// c lists it: a read KIFF classes one, or a money lookup asked as anything but
+// a setup read and with no amount (lookupOf). Read-only is the vendor's word
+// and KIFF's class, never the asking agent's.
+func readOnlyAsAsked(t ToolRequest, c CatalogTool) bool {
+	return c.ReadOnly || c.MoneyLookup && !t.SetupReads && !movesAmount(t)
+}
+
+// movesAmount says whether t declares an amount its calls move: an argument,
+// a path in its answer, or a read that says it. Such a tool is never a read
+// nor a money lookup.
+func movesAmount(t ToolRequest) bool {
+	return t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil
 }
 
 // currentCatalog makes g's catalog the one planque's served rule gives now:
@@ -1847,7 +1862,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	if err != nil {
 		return err
 	}
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
@@ -1884,11 +1899,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed = s.servedFor(g.Tenant, g.Request.Server, listed)
 	tools := make([]CatalogTool, 0, len(listed))
-	reads := s.mcpReads(r.Context(), g, listed)
-	for _, t := range listed {
-		tools = append(tools, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], Returns: returnsOf(t.OutputSchema)})
-	}
+	tools = append(tools, catalogOf(listed, s.mcpReads(r.Context(), g, listed), s.mcpLookups(r.Context(), g, listed))...)
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
 }
 
@@ -2129,7 +2140,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		// Read-only is the vendor's word, never the asking agent's: the owner
 		// reads "reads only", and KIFF treats it as a read (kiff/agents#139).
-		if req.Tools[i].ReadOnly && !g.Catalog[j].ReadOnly {
+		if req.Tools[i].ReadOnly && !readOnlyAsAsked(req.Tools[i], g.Catalog[j]) {
 			writeErr(w, http.StatusBadRequest, notReadOnly(g, req.Tools[i].Tool))
 			return
 		}
@@ -3402,7 +3413,7 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 		return s.failGrant(ctx, g, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
