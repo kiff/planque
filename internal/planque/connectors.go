@@ -454,6 +454,12 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		// runner names it (never the model): kept beside the grant, outside
 		// its Request (AskedIn), so a chat's delete can end what it asked.
 		Session string `json:"session"`
+		// Direct is a connection made in Connected apps with no taf: no tools
+		// and no setup reads, so nothing is callable on it until a taf's Card
+		// grants it. A Google app's sign-in asks only to read
+		// (ScopeReadOnly), or isn't made that way; a taf that needs more
+		// signs in again for it.
+		Direct bool `json:"direct"`
 	}
 	if err := decodeStrict(body, &ask); err != nil {
 		s.fail(w, r, err)
@@ -461,6 +467,10 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 	}
 	if !askedInOK(ask.Session) {
 		writeErr(w, http.StatusBadRequest, askedInWant)
+		return
+	}
+	if ask.Direct && (len(ask.Tools) > 0 || len(ask.SetupReads) > 0) {
+		writeErr(w, http.StatusBadRequest, "a direct connection has no tools and no setup reads: a taf's Card grants them later")
 		return
 	}
 	// Provider slugs are upper case: one asked in lower case is the same tool.
@@ -590,7 +600,19 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			Take:     func(ctx context.Context) error { return s.takeAllowance(ctx, tenant) },
 			GiveBack: func(ctx context.Context) { s.giveBackAllowance(ctx, tenant) },
 		}
-		scoped, err := p.Scope(r.Context(), app, ask.Tools, budget)
+		var scoped connector.Scoped
+		var err error
+		if ask.Direct {
+			scoped, err = p.ScopeReadOnly(r.Context(), app, budget)
+			// No read-only sign-in to ask for: never the usual access instead.
+			if errors.Is(err, connector.ErrNoReadOnly) {
+				s.log().WarnContext(r.Context(), "direct connection refused: no read-only sign-in", append([]any{slog.String("toolkit", toolkit)}, errAttrs(err)...)...)
+				writeErr(w, http.StatusConflict, label(app.Name)+" connects through a taf. Ask Coach to set one up for it.")
+				return
+			}
+		} else {
+			scoped, err = p.Scope(r.Context(), app, ask.Tools, budget)
+		}
 		// The usual sign-in would ask for personal data the taf doesn't use,
 		// and none without it can be set up now: nothing is asked (the owner,
 		// 14 Nov: "very intrusive"). It isn't the usual sign-in instead.
