@@ -208,7 +208,10 @@ func (v *Vendor) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := next("client")
-	if err := v.keep(r.Context(), kvClient, id, []byte(req.RedirectURIs[0]), 30*24*time.Hour); err != nil {
+	// A registered client is kept, as a real vendor keeps one: planque caches
+	// its client_id for good, so a client that expired here left every later
+	// sign-in at a 400 for an unknown client (Setup Eval run 20).
+	if err := v.KV.Put(r.Context(), store.Item{PK: kvClient, SK: id, Doc: []byte(req.RedirectURIs[0])}, store.Cond{}); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "server_error"})
 		return
 	}
