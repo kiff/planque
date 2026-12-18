@@ -246,3 +246,36 @@ func TestVendorPagesItsRefunds(t *testing.T) {
 		}
 	}
 }
+
+// A registered client outlives the 30 days the fake once kept it: planque
+// caches its client_id for good, so authorize must still know it long after
+// (Setup Eval run 20: an expired client left every sign-in at a 400).
+func TestARegisteredClientIsKeptPastAMonth(t *testing.T) {
+	now := time.Now()
+	kv := &store.Memory{Now: func() time.Time { return now }}
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	v, h := NewVendorAt(srv.URL)
+	v.KV = kv
+	mux.Handle("/", h)
+	resp, err := http.Post(srv.URL+"/as/register", "application/json", strings.NewReader(`{"redirect_uris":["https://planque.test/callback"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&reg)
+	resp.Body.Close()
+	now = now.Add(400 * 24 * time.Hour)
+	sum := sha256.Sum256([]byte("a-verifier-long-enough-for-pkce-0123456789abcdef"))
+	q := url.Values{"client_id": {reg.ClientID}, "redirect_uri": {"https://planque.test/callback"}, "code_challenge_method": {"S256"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err = noFollow.Get(srv.URL + "/as/authorize?" + q.Encode())
+	if err != nil || resp.StatusCode != http.StatusFound {
+		t.Fatalf("authorize 400 days after registering: %v %v", resp, err)
+	}
+	resp.Body.Close()
+}
