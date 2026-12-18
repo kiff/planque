@@ -53,3 +53,22 @@ func TestANarrowedToolIsClassedAsTheGrantServesIt(t *testing.T) {
 		t.Errorf("the whole tool as KIFF classes it: %v, want the vendor's schema", s)
 	}
 }
+
+// What KIFF classes is what planque enforces: the narrowed charge read takes its id and nothing else, so an argument
+// the grant doesn't name (expand, the vendor's free parameters) is refused at call time, before the vendor gets it.
+func TestTheClassedSchemaIsWhatTheGrantEnforces(t *testing.T) {
+	charge := ToolRequest{Tool: "stripe_api_read", Name: "get_charge", ReadOnly: true,
+		Fixed:     map[string]json.RawMessage{stripeOperation: json.RawMessage(`"GetChargesCharge"`)},
+		Arguments: map[string]Argument{"id": {Path: "parameters.id", Type: "string", Required: true}}}
+	if _, err := charge.vendorArgs(map[string]any{"id": "ch_1"}); err != nil {
+		t.Fatalf("the id: %v", err)
+	}
+	for name, args := range map[string]map[string]any{
+		"expand":     {"id": "ch_1", "expand": []any{"customer"}},
+		"parameters": {"id": "ch_1", "parameters": map[string]any{"expand": []any{"customer"}}},
+	} {
+		if _, err := charge.vendorArgs(args); err == nil {
+			t.Errorf("%s: sent, though the grant names only id", name)
+		}
+	}
+}
