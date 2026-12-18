@@ -32,9 +32,11 @@ func profileResponse(status int, body string) *http.Response {
 }
 
 func TestProfileApprovalLifecycle(t *testing.T) {
-	for _, flow := range []string{"key", "approve"} {
+	// "asked" is the approve answering a computer's ask (Kiff-Ask): it goes
+	// through the same profile and words check at KIFF as a direct approve.
+	for _, flow := range []string{"key", "approve", "asked"} {
 		for _, scenario := range []string{"accepted", "mismatch", "unavailable", "wrong_receipt", "accepted_header"} {
-			if flow == "approve" && scenario == "accepted_header" {
+			if flow != "key" && scenario == "accepted_header" {
 				continue
 			}
 			t.Run(flow+"/"+scenario, func(t *testing.T) {
@@ -74,7 +76,7 @@ func TestProfileApprovalLifecycle(t *testing.T) {
 				}
 				body := map[string]any{"kind": KindAPIKey, "agent": "agt_taf", "tools": tools, "profile": p,
 					"api": map[string]any{"url": "https://pay.example/openapi.json", "base": "https://pay.example/v1", "auth": map[string]string{"in": "header", "name": "X-API-Key"}}}
-				if flow == "approve" {
+				if flow != "key" {
 					body["tools"] = []ToolRequest{}
 					delete(body, "profile")
 				}
@@ -121,7 +123,7 @@ func TestProfileApprovalLifecycle(t *testing.T) {
 					_ = json.NewDecoder(res.Body).Decode(&out)
 					return res.StatusCode, out
 				}
-				if flow == "approve" {
+				if flow != "key" {
 					status, out := keyRequest(nil, requested["digest"].(string))
 					if status != 200 || out["status"] != StatusListed {
 						t.Fatalf("list: %d %v", status, out)
@@ -156,12 +158,21 @@ func TestProfileApprovalLifecycle(t *testing.T) {
 					}
 					message, _ := base64.StdEncoding.DecodeString(req.Approval.Message)
 					signedBody, _ := base64.StdEncoding.DecodeString(req.Approval.Body)
+					route := flow
+					if flow == "asked" {
+						route = "approve"
+					}
 					lines := strings.Split(string(message), "\n")
-					if len(lines) != 7 || !strings.HasSuffix(lines[4], "/"+flow) || !e.phone.Verifies(message, req.Approval.Signature) || req.Approval.DeviceID != e.phone.DeviceID {
+					if len(lines) != 7 || !strings.HasSuffix(lines[4], "/"+route) || !e.phone.Verifies(message, req.Approval.Signature) || req.Approval.DeviceID != e.phone.DeviceID {
 						t.Fatal("profile application changed the signed approval evidence")
 					}
-					if !bytes.Equal(message, device.Message(e.url, tenant, "POST", path+"/"+id+"/"+flow, signedBody, lines[6])) {
+					if !bytes.Equal(message, device.Message(e.url, tenant, "POST", path+"/"+id+"/"+route, signedBody, lines[6])) {
 						t.Fatal("profile evidence body was not the signed request")
+					}
+					// An approve that answers an ask is applied with exactly the
+					// bytes KIFF verified, read once: never a body read again.
+					if flow == "asked" && (len(e.kiff.AskBodies) == 0 || e.kiff.AskBodies[len(e.kiff.AskBodies)-1] != string(signedBody)) {
+						t.Fatal("the applied body isn't the one KIFF verified for the ask")
 					}
 					gotHash, _ := profile.Digest(req.Profile)
 					if gotHash != profileHash || r.Header.Get("Authorization") != "Bearer k_connector" {
@@ -198,10 +209,15 @@ func TestProfileApprovalLifecycle(t *testing.T) {
 					if d != nil {
 						payload["kiff_profile"] = d
 					}
+					if flow == "asked" {
+						e.kiff.PlanqueBase = e.url
+						e.ask = "ask_profile"
+						defer func() { e.ask = "" }()
+					}
 					return e.do("POST", path+"/"+id+"/approve", payload, e.phone, "")
 				}
-				if status, _ := approve(nil); status != 409 || applications.Load() != 0 {
-					t.Fatal("profile approved without its signed digests")
+				if status, out := approve(nil); status != 409 || applications.Load() != 0 {
+					t.Fatalf("profile approved without its signed digests: %d %v", status, out)
 				}
 				bad := *approved
 				bad.ProfileSHA256 = strings.Repeat("b", 64)
