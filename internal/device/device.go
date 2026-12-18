@@ -100,6 +100,11 @@ func MessageWindow(base, tenant, method, uri string, body []byte, signedAt, wind
 		hex.EncodeToString(sum[:]), signedAt, window}, "\n"))
 }
 
+// AskHeader names the ask a signed request answers (KIFF's asks: a
+// computer asked the phone to approve it). Its id goes to KIFF beside the
+// signature, so KIFF matches and closes that ask.
+const AskHeader = "Kiff-Ask"
+
 // Signed is a request's Planque-Device-Signature.
 type Signed struct {
 	At        string // signed_at, RFC 3339

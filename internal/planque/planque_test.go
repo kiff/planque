@@ -36,6 +36,9 @@ import (
 const tenant = "tnt_test"
 
 type env struct {
+	// ask, when set, is sent as the phone's Kiff-Ask on each request: the
+	// ask KIFF holds that the request answers.
+	ask    string
 	t      *testing.T
 	app    *app
 	vendor *fakes.Vendor
@@ -141,6 +144,9 @@ func (e *env) do(method, path string, body any, phone *fakes.Phone, key string) 
 	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	if e.ask != "" {
+		req.Header.Set(device.AskHeader, e.ask)
 	}
 	if e.lang != "" {
 		req.Header.Set("Accept-Language", e.lang)
