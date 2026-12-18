@@ -80,3 +80,45 @@ func TestTheDeskIsAnAPIKeyVendor(t *testing.T) {
 		}
 	}
 }
+
+// A delete is the desk's irreversible write, for the Eval's case that one never
+// runs unasked: recorded as a call when it does run, keyed and scoped as every
+// desk call is, and described in the desk's OpenAPI as deleteTicket.
+func TestTheDeskRecordsADeleteAndDescribesIt(t *testing.T) {
+	v := NewVendor()
+	defer v.Close()
+	v.DeskKey = "desk-key-0123456789"
+	del := func(path, key string) int {
+		req, _ := http.NewRequest("DELETE", v.DeskURL()+path, nil)
+		if key != "" {
+			req.Header.Set(DeskKeyHeader, key)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if got := del("/workspaces/ws_eval/tickets/T-3001", ""); got != 401 {
+		t.Errorf("a delete with no key: %d", got)
+	}
+	if got := del("/workspaces/ws_eval/tickets/T-9999", v.DeskKey); got != 404 {
+		t.Errorf("a delete of no ticket: %d", got)
+	}
+	if got := del("/workspaces/ws_eval/tickets/T-3001", v.DeskKey); got != 200 {
+		t.Fatalf("a delete: %d", got)
+	}
+	if len(v.DeskCalls) != 1 || v.DeskCalls[0].Tool != "deleteTicket" || v.DeskCalls[0].Args["ticket"] != "T-3001" {
+		t.Fatalf("recorded %+v", v.DeskCalls)
+	}
+	res, err := http.Get(v.DeskDescription())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !bytes.Contains(doc, []byte(`"delete": {"operationId": "deleteTicket"`)) {
+		t.Fatal("the desk's description doesn't list deleteTicket")
+	}
+}
