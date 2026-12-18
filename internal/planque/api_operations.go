@@ -101,8 +101,10 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 		// describing tool (b-tc-protect-the-job (1)(b)).
 		Operations *[]string `json:"operations"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "the body is {\"api\": {\"url\", \"auth\"}}")
+	// Strict, as every request planque takes: a field it doesn't read is
+	// refused, naming it, never dropped without a word.
+	if err := decodeStrict(body, &req); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	if len(req.Q) > 200 {
