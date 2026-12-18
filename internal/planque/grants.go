@@ -452,6 +452,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, r)
 		return
 	}
+	if r := unitInvalid(*req.Tools); r != nil {
+		writeRefusal(w, r)
+		return
+	}
 	if r := unitLookupMissing(*req.Tools); r != nil && len(req.Profile) == 0 {
 		writeRefusal(w, r)
 		return
@@ -2120,6 +2124,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r := s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"); r != nil {
+		writeRefusal(w, r)
+		return
+	}
+	if r := unitInvalid(req.Tools); r != nil {
 		writeRefusal(w, r)
 		return
 	}

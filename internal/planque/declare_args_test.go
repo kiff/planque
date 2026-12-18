@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -138,6 +139,71 @@ func TestAMoneyToolAddedWithoutItsCurrencyReadIsRefused(t *testing.T) {
 	capture := map[string]any{"tool": "capture_charge", "name": "capture_charge", "title": "Capture a charge", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2}
 	st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{capture}}, nil, "k_setup")
 	if st != 400 || out["code"] != refLookup || out["field"] != "unit_lookup" || !strings.Contains(out["error"].(string), "names no unit_lookup: add the read that takes the charge") {
+		t.Fatalf("the addition: %d %v", st, out)
+	}
+	if _, ok := e.kiff.Connection(tenant, "capture_charge"); ok {
+		t.Fatal("a refused addition reached KIFF")
+	}
+	if g, _ := e.s.loadGrant(context.Background(), tenant, id); g.Status != StatusConnected || len(g.Pending) != 0 {
+		t.Fatalf("the connection changed: %s, pending %v", g.Status, g.Pending)
+	}
+}
+
+// Setup Eval run 17: a refund with an amount_scale and no amount_unit passed
+// the request, and KIFF refused it only at the owner's approval (a 502 there).
+// It's refused at the request now, in KIFF's own words (contract.CheckUnit),
+// before anyone is asked, and never with a unit filled in. A full, valid set
+// still goes on.
+func TestAnAmountsUnitIsCheckedAsKIFFChecksItAtTheRequest(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	// One charge's read, which says its currency, for the valid set's unit_lookup.
+	v.desc = strings.Replace(restDesc, `"/charges/{charge}/refunds":`, `"/charges/{charge}": {"get": {"operationId": "getCharge", "summary": "Read a charge", "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}]}},
+  "/charges/{charge}/refunds":`, 1)
+	e.enrol()
+	two, seven := 2, 7
+	read := map[string]any{"tool": "getCharge", "name": "get_charge", "title": "Read a charge", "read_only": true}
+	refund := func(extra map[string]any) map[string]any {
+		r := map[string]any{"tool": "createRefund", "name": "create_refund", "title": "Refund a charge", "resource_argument": "charge"}
+		for k, x := range extra {
+			r[k] = x
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		extra map[string]any
+		why   string
+	}{
+		"a scale with no unit":      {map[string]any{"amount_argument": "amount", "amount_scale": two}, "amount_scale needs an amount_unit"},
+		"a unit with no amount":     {map[string]any{"amount_unit": "EUR"}, "amount_unit and amount_scale need an amount_argument"},
+		"a scale with no amount":    {map[string]any{"amount_scale": two}, "amount_unit and amount_scale need an amount_argument"},
+		"a unit that isn't letters": {map[string]any{"amount_argument": "amount", "amount_unit": "EUR1"}, "amount_unit must be letters only"},
+		"a scale past six":          {map[string]any{"amount_argument": "amount", "amount_unit": "EUR", "amount_scale": seven}, "amount_scale 0 to 6 decimal places"},
+	} {
+		st, out := e.askAPIGrant(v, []map[string]any{refund(c.extra), read}, nil)
+		if st != 400 || out["code"] != refAmountUnit || !strings.Contains(fmt.Sprint(out["error"]), c.why) || !strings.Contains(fmt.Sprint(out["error"]), "createRefund") {
+			t.Errorf("%s: %d %v", name, st, out)
+		}
+	}
+	if _, ok := e.kiff.Connection(tenant, "create_refund"); ok {
+		t.Fatal("a refused request reached KIFF")
+	}
+	full := refund(map[string]any{"amount_argument": "amount", "amount_unit": "EUR", "amount_scale": two,
+		"unit_lookup": map[string]any{"tool": "get_charge", "argument": "charge", "path": "currency"}})
+	if st, out := e.askAPIGrant(v, []map[string]any{full, read}, nil); st != 201 {
+		t.Fatalf("a full, valid set: %d %v", st, out)
+	}
+}
+
+// The same check on the other door: a money tool added to a connection with
+// a scale and no unit is refused there too, in KIFF's words, and nothing
+// reaches KIFF; the connection stays as it was.
+func TestAnAmountsUnitIsCheckedOnAnAdditionToo(t *testing.T) {
+	e := newEnv(t)
+	id := e.connectedRefunds()
+	capture := map[string]any{"tool": "capture_charge", "name": "capture_charge", "title": "Capture a charge", "resource_argument": "charge", "amount_argument": "amount", "amount_scale": 2}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{capture}}, nil, "k_setup")
+	if st != 400 || out["code"] != refAmountUnit || !strings.Contains(fmt.Sprint(out["error"]), "amount_scale needs an amount_unit") {
 		t.Fatalf("the addition: %d %v", st, out)
 	}
 	if _, ok := e.kiff.Connection(tenant, "capture_charge"); ok {

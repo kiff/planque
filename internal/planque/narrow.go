@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"github.com/kiff/cloud/contract"
 	"maps"
 	"slices"
 	"strings"
@@ -179,6 +180,23 @@ func refFieldOf(field string) string {
 		return refAmountArgument
 	}
 	return refResourceArgument
+}
+
+// unitInvalid is the refusal of a request's tool whose amount_unit and
+// amount_scale KIFF won't take, in KIFF's own words (contract.CheckUnit): a
+// scale with no unit, a unit or scale with no amount_argument, a unit that
+// isn't letters, or a scale outside 0 to 6. Checked at the request, before
+// the owner is asked (Setup Eval run 17: KIFF refused a scale with no unit
+// only at the owner's approval). Nothing is filled in: the unit is the
+// request's to name.
+func unitInvalid(tools []ToolRequest) *toolRefusal {
+	for _, t := range tools {
+		if _, why := contract.CheckUnit(t.AmountArg, t.AmountUnit, t.AmountScale); why != "" {
+			return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: "amount_unit and amount_scale as KIFF takes them",
+				Msg: t.Tool + ": " + why}
+		}
+	}
+	return nil
 }
 
 // unitLookupMissing is the refusal of a request's tool that moves money in a currency it names, on an item it names,
