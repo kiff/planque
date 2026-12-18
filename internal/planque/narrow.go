@@ -149,18 +149,28 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 // resource_argument "parameters.id"): it says how to name it, an argument of the tool's own at
 // that path, so one retry fixes it. Nil for anything that isn't a dotted path.
 func pathNotName(tool, field, value, typ string) *toolRefusal {
-	parts, ok := pathParts(value)
-	if !ok || len(parts) < 2 {
+	name, ok := pathName(value)
+	if !ok {
 		return nil
-	}
-	// The path's last part, when it is a name planque takes; else a plain one.
-	name := parts[len(parts)-1]
-	if !toolName.MatchString(name) || name == IdempotencyArg {
-		name = "value"
 	}
 	return &toolRefusal{Code: refFieldOf(field), Tool: tool, Field: field, Want: "the name of one of the tool's own " + typ + " arguments, never a path",
 		Msg: field + " " + value + " is a path, not a name: add an argument at that path, under a name of its own, in arguments " +
 			`({"` + name + `": {"path": "` + value + `", "type": "` + typ + `"}}), and give that name here (` + field + `: "` + name + `")`}
+}
+
+// pathName is the name to give an argument at value, when value is a dotted path where a name
+// goes: the path's last part, when it is a name planque takes, else a plain one. False for
+// anything that isn't a dotted path.
+func pathName(value string) (string, bool) {
+	parts, ok := pathParts(value)
+	if !ok || len(parts) < 2 {
+		return "", false
+	}
+	name := parts[len(parts)-1]
+	if !toolName.MatchString(name) || name == IdempotencyArg {
+		name = "value"
+	}
+	return name, true
 }
 
 // refFieldOf is the refusal code for a field that names an argument.
@@ -226,6 +236,14 @@ func checkLookup(tools []ToolRequest, k int, l kiff.UnitLookup, field, example s
 		return ref(".tool", "a read-only tool of the same request", t.Tool+"'s "+field+" must name a read-only tool of the same request")
 	}
 	read := tools[i]
+	// A dotted path where the read's argument's name goes: said as for resource_argument, with
+	// the read's own arguments to name it in, so one retry fixes it.
+	if name, ok := pathName(l.Argument); ok {
+		return ref(".argument", "the name of one of "+read.Tool+"'s own string arguments, never a path",
+			t.Tool+"'s "+field+".argument "+l.Argument+" is a path, not a name: add an argument at that path to "+read.Tool+
+				", under a name of its own, in its arguments ({\""+name+"\": {\"path\": \""+l.Argument+"\", \"type\": \"string\"}}), and give that name here ("+
+				field+".argument: \""+name+"\")")
+	}
 	if !toolName.MatchString(l.Argument) || (len(read.Arguments) > 0 && read.Arguments[l.Argument].Type != "string") {
 		return ref(".argument", "one of "+read.Tool+"'s string arguments", t.Tool+"'s "+field+".argument must be one of "+read.Tool+"'s string arguments")
 	}
