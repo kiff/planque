@@ -91,7 +91,7 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 	for name, a := range t.Arguments {
 		switch {
 		case !toolName.MatchString(name) || name == IdempotencyArg:
-			return arg(refArgumentName, name, "letters, digits and underscores, starting with a letter", "argument "+name+" is not a valid name")
+			return arg(refArgumentName, name, "letters, digits and underscores, starting with a letter", argumentNameMsg(name))
 		case !slices.Contains(argTypes, a.Type):
 			return arg(refArgumentType, name, argTypeWant, "argument "+name+" must be a "+argTypeWant)
 		case a.Type == "array" && checkShape(a.Schema, true) != "":
@@ -1145,4 +1145,23 @@ func kindOf(v any) string {
 		return "object"
 	}
 	return "?"
+}
+
+// argumentNameMsg says why name isn't an argument's name, and for a nested
+// field's path (parameters.id, items[0].sku) what to send instead: a name of
+// its own, and the field in its path. Coach reads only the message, so the
+// fix is in it (Setup Eval: "parameters.id is not a valid name", three tries).
+func argumentNameMsg(name string) string {
+	msg := "argument " + name + " is not a valid name: an argument's name is letters, digits and underscores, starting with a letter"
+	if strings.ContainsAny(name, ".[]") {
+		field := name
+		if i := strings.LastIndexAny(name, ".]"); i >= 0 && i+1 < len(name) {
+			field = strings.TrimLeft(name[i+1:], ".")
+		}
+		if !toolName.MatchString(field) {
+			field = "id"
+		}
+		msg += "; for a nested field, name it (" + field + ") and give the field in its path (\"" + field + "\": {\"path\": \"" + name + "\"})"
+	}
+	return msg
 }
