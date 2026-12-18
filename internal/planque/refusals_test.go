@@ -97,3 +97,19 @@ func TestARefusedToolsRequestIsLoggedWithItsCodeAndField(t *testing.T) {
 		t.Fatalf("logs: %s", got)
 	}
 }
+
+// A refused approval, behind the device's signature, is logged too: after
+// the signature checks, its refusal (here, a digest that isn't the request's)
+// is one log read.
+func TestARefusedApprovalIsLogged(t *testing.T) {
+	e := newEnv(t)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	id := e.listedGrant()
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": "sha256:" + strings.Repeat("0", 64)}, e.phone, ""); st < 400 || st == 500 {
+		t.Fatalf("approve with another digest: %d %v", st, out)
+	}
+	if got := logs.String(); !strings.Contains(got, `"msg":"connection refused"`) || !strings.Contains(got, "/approve") {
+		t.Fatalf("logs: %s", got)
+	}
+}
