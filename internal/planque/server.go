@@ -541,14 +541,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/describe", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusGone, "reading what a sign-in covers was removed: nothing is read through a vendor's tools before the owner approves them. Ask the owner which account and mode it is")
 	})
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.setTools)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.refusalsLogged(s.setTools))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}/tools", s.withdrawTools)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/read", s.setupRead)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/setup-reads", s.askSetupReads)
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.approve))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.refusalsLoggedSigned(s.approve)))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/key", s.signed(s.giveKey))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-fresh", s.signed(s.connectFresh))
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.confirm))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.refusalsLoggedSigned(s.confirm)))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", webCORS(s.signed(s.startBrowserSignIn)))
