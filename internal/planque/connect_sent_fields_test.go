@@ -7,11 +7,15 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/profile"
 )
 
 // The agents connect tool's sent fields, per endpoint, as kiff/agents pins
 // them (tool/planque/testdata/sent-fields.json, copied here as
-// testdata/connect-sent-fields.json). Every field is posted to its endpoint,
+// testdata/connect-sent-fields.json). The two files are kept byte for byte:
+// when agents' list changes (its test's -update), the same file is copied
+// here in the change that lands it, and this test reads the copy. Every field is posted to its endpoint,
 // and planque's handler, which decodes strictly, must take each one: an
 // "unknown field" answer means the tool sends what planque doesn't read.
 // A handler may still refuse the body for another reason (a missing value, a
@@ -50,12 +54,59 @@ func TestEveryFieldTheConnectToolSendsIsOnePlanqueTakes(t *testing.T) {
 			t.Errorf("%s: planque doesn't take a field the connect tool sends: %d %s", at, st, msg)
 		}
 		// And the handler is strict, so the check above means something: a
-		// field it doesn't read is refused, by name.
-		body["zz_not_planque"] = true
-		if st, out := on.do(method, path, body, nil, "k_setup"); !strings.Contains(fmt.Sprint(out["error"]), `unknown field "zz_not_planque"`) {
-			t.Errorf("%s doesn't refuse a field it doesn't read: %d %v", at, st, out["error"])
+		// field it doesn't read is refused, by name, at the top and inside
+		// every object the tool sends (a tools item, browser, api.auth…).
+		for _, under := range objectPaths(sent[at]) {
+			probe := bodyWith(sent[at])
+			into(probe, under)["zz_not_planque"] = true
+			if st, out := on.do(method, path, probe, nil, "k_setup"); !strings.Contains(fmt.Sprint(out["error"]), `unknown field "zz_not_planque"`) {
+				t.Errorf("%s doesn't refuse a field it doesn't read under %q: %d %v", at, under, st, out["error"])
+			}
 		}
 	}
+}
+
+// objectPaths are "" (the body) and every key path the list shows children
+// under ("tools[]", "browser", "api.auth"), the objects a probe goes into. A
+// free map (fixed_arguments, arguments, acts) has no children in the list, so
+// it's never probed: its keys are the operation's or a site's.
+func objectPaths(paths []string) []string {
+	seen := map[string]bool{"": true}
+	out := []string{""}
+	for _, p := range paths {
+		steps := strings.Split(p, ".")
+		// A profile is its own document (kiff.profile.v1), parsed strictly by
+		// profile.Parse once the request is taken; its own test pins that.
+		if steps[0] == "profile" {
+			continue
+		}
+		for i := 1; i < len(steps); i++ {
+			parent := strings.Join(steps[:i], ".")
+			if !seen[parent] {
+				seen[parent] = true
+				out = append(out, parent)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// into is the object at a key path of body ("tools[]" is its first item).
+func into(body map[string]any, path string) map[string]any {
+	obj := body
+	if path == "" {
+		return obj
+	}
+	for _, step := range strings.Split(path, ".") {
+		key := strings.TrimSuffix(step, "[]")
+		v := obj[key]
+		if l, ok := v.([]any); ok && len(l) > 0 {
+			v = l[0]
+		}
+		obj = v.(map[string]any)
+	}
+	return obj
 }
 
 // bodyWith is a JSON object holding every key path ("tools[].unit_lookup.path"),
@@ -102,4 +153,12 @@ func put(obj map[string]any, steps []string) {
 	}
 	put(child, steps[1:])
 	obj[key] = child
+}
+
+// A profile the connect tool sends is its own document, parsed strictly: a
+// field kiff.profile.v1 doesn't have is refused, as the request's are.
+func TestASentProfileIsParsedStrictly(t *testing.T) {
+	if _, err := profile.Parse([]byte(`{"v":"kiff.profile.v1","zz_not_planque":true}`)); err == nil {
+		t.Fatal("a profile with an unknown field parsed")
+	}
 }
