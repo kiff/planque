@@ -126,7 +126,15 @@ func routesSignedFromCode(t *testing.T) ([]string, map[string]map[string]bool) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			switch h := c.Args[1].(type) {
+			h := c.Args[1]
+			// webCORS only adds the web's CORS headers (web_cors.go): the
+			// route is what it wraps.
+			if w, ok := h.(*ast.CallExpr); ok && len(w.Args) == 1 {
+				if id, ok := w.Fun.(*ast.Ident); ok && id.Name == "webCORS" {
+					h = w.Args[0]
+				}
+			}
+			switch h := h.(type) {
 			case *ast.CallExpr:
 				switch serverMethod(h.Fun) {
 				case "signed", "signedFor":
