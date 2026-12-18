@@ -42,6 +42,7 @@ const CodeSigningIn = "signing_in"
 const (
 	CodeNoSuchGrant     = "no_such_grant"    // no connection by that id on this account
 	CodeNotABrowser     = "not_a_browser"    // a connection that isn't a browser's
+	CodeOwnChrome       = "own_chrome"       // a browser connection in the owner's own Chrome, which signs in there
 	CodeNotConnected    = "not_connected"    // a browser connection that isn't connected now
 	CodeViewUnsupported = "view_unsupported" // this installation's browser can't hold a view
 )
@@ -193,6 +194,12 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 	_, l := speech(r, g)
 	if g.Request.Kind != KindBrowser {
 		signInRefused(w, http.StatusConflict, CodeNotABrowser, "this connection has no browser to sign in with", l.NotABrowser)
+		return
+	}
+	// Its sign-ins stay in the owner's own Chrome (custody chrome): planque
+	// opens no hosted view for it, so it never seals a session of its own.
+	if g.Request.Browser != nil && g.Request.Browser.Driver == DriverExtension {
+		signInRefused(w, http.StatusConflict, CodeOwnChrome, "this connection runs in the owner's own Chrome; it signs in there, and no view opens here", l.OwnChrome)
 		return
 	}
 	if g.Status != StatusConnected {
