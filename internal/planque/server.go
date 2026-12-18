@@ -754,7 +754,15 @@ func readBody(r *http.Request) ([]byte, error) {
 	return b, nil
 }
 
+// decodeStrict reads one JSON object into v, refusing what Go's decoder would
+// read some other way than it's written: a field planque doesn't take, a key
+// written twice or twice but for case (Go matches keys in any case and keeps
+// the last, so "Grants" beside "grants" would pass), and anything after the
+// value. What planque checks is then exactly what the caller sent.
 func decodeStrict(b []byte, v any) error {
+	if !plainKeys(b) {
+		return apiError{http.StatusBadRequest, "the body must be one JSON object with the documented fields, each key written once"}
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -766,6 +774,52 @@ func decodeStrict(b []byte, v any) error {
 		return apiError{http.StatusBadRequest, "the body must be a JSON object with the documented fields"}
 	}
 	return nil
+}
+
+// plainKeys reports whether raw is one JSON value, nothing after it, in which
+// every object at any depth writes each key once, with no two keys the same but
+// for case.
+func plainKeys(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var walk func() bool
+	walk = func() bool {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch t {
+		case json.Delim('{'):
+			seen := map[string]bool{}
+			for dec.More() {
+				k, err := dec.Token()
+				key, ok := k.(string)
+				if err != nil || !ok || seen[strings.ToLower(key)] {
+					return false
+				}
+				seen[strings.ToLower(key)] = true
+				if !walk() {
+					return false
+				}
+			}
+			_, err = dec.Token()
+			return err == nil
+		case json.Delim('['):
+			for dec.More() {
+				if !walk() {
+					return false
+				}
+			}
+			_, err = dec.Token()
+			return err == nil
+		}
+		return true
+	}
+	if !walk() {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 // signedRequest is a request the owner signed on their device.
