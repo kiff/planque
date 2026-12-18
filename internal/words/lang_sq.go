@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Kjo faqe nuk mund të hapet për hyrje, ndaj nuk u hap asnjë.",
 		NoSuchGrant:          "Kjo lidhje nuk është më në llogarinë tuaj. Hapni përsëri Setup të taf-it.",
 		NotABrowser:          "Kjo lidhje nuk përdor shfletues, ndaj këtu nuk ka sajt ku të hyni.",
+		OwnChrome:            "Kjo lidhje hyn përmes Chrome-it tuaj, ndaj këtu nuk u hap asnjë hyrje. Hyni në sajt në atë Chrome.",
 		NotConnectedNow:      "Kjo lidhje nuk është e lidhur tani, ndaj nuk mund të hapë një hyrje. Lidheni përsëri më parë.",
 		SitesUnsafe:          "Sajtet e kësaj lidhjeje nuk mund të përdoren në mënyrë të sigurt, ndaj nuk u hap asnjë hyrje. Kërkojini Coach t'i caktojë përsëri.",
 		BrowserOff:           "Sajtet e internetit nuk janë të disponueshme në llogarinë tuaj, ndaj nuk u hap asnjë hyrje.",

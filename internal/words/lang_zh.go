@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "該頁面無法用於登入，因此沒有開啟任何登入。",
 		NoSuchGrant:          "此連線已不在你的帳號中。請重新開啟 taf 設定。",
 		NotABrowser:          "此連線不使用瀏覽器，因此這裡沒有可登入的網站。",
+		OwnChrome:            "這個連線透過你自己的 Chrome 登入，因此這裡沒有開啟登入。請在那個 Chrome 中登入網站。",
 		NotConnectedNow:      "此連線目前未連線，因此無法開啟登入。請先重新連線。",
 		SitesUnsafe:          "此連線的網站無法安全使用，因此沒有開啟登入。請 Coach 重新設定這些網站。",
 		BrowserOff:           "你的帳號無法使用網站，因此沒有開啟登入。",

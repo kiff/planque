@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Šo lapu nevar atvērt pierakstīšanās vajadzībām, tāpēc neviena netika atvērta.",
 		NoSuchGrant:          "Šis savienojums vairs nav tavā kontā. Atver taf Setup vēlreiz.",
 		NotABrowser:          "Šis savienojums neizmanto pārlūku, tāpēc šeit nav vietnes, kurā pierakstīties.",
+		OwnChrome:            "Šis savienojums pierakstās caur tavu paša Chrome, tāpēc šeit pierakstīšanās netika atvērta. Pieraksties vietnē tajā Chrome.",
 		NotConnectedNow:      "Šis savienojums pašlaik nav savienots, tāpēc tas nevar atvērt pierakstīšanos. Vispirms savieno to vēlreiz.",
 		SitesUnsafe:          "Šī savienojuma vietnes nevar droši izmantot, tāpēc pierakstīšanās netika atvērta. Palūdz Coach tās iestatīt no jauna.",
 		BrowserOff:           "Tīmekļa vietnes tavā kontā nav pieejamas, tāpēc pierakstīšanās netika atvērta.",

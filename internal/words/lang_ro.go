@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Pagina nu poate fi deschisă pentru o conectare, așa că nu s-a deschis niciuna.",
 		NoSuchGrant:          "Această conexiune nu mai este în contul dumneavoastră. Deschideți din nou Setup pentru taf.",
 		NotABrowser:          "Această conexiune nu folosește un browser, așa că aici nu există niciun site la care să vă conectați.",
+		OwnChrome:            "Această conexiune se conectează prin propriul dumneavoastră Chrome, așa că aici nu s-a deschis nicio conectare. Conectați-vă la site în acel Chrome.",
 		NotConnectedNow:      "Această conexiune nu este conectată acum, așa că nu poate deschide o conectare. Reconectați-o mai întâi.",
 		SitesUnsafe:          "Site-urile acestei conexiuni nu pot fi folosite în siguranță, așa că nu s-a deschis nicio conectare. Cereți-i lui Coach să le stabilească din nou.",
 		BrowserOff:           "Site-urile web nu sunt disponibile în contul dumneavoastră, așa că nu s-a deschis nicio conectare.",

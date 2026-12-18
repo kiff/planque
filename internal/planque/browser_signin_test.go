@@ -396,3 +396,23 @@ func TestTheSignInViewContracts(t *testing.T) {
 	}
 	writeContract(t, "sign-in-view-refused.json", refused, map[string]string{g.ID: "grt_shop", h.ID: "grt_other", pending: "grt_asked", api.ID: "grt_api", u.ID: "grt_unsafe"})
 }
+
+// A browser connection in the owner's own Chrome signs in there: planque
+// opens no hosted sign-in view for it, so nothing of its session is sealed
+// here, and its custody (chrome) stays true.
+func TestASignInViewIsNeverOpenedForTheOwnersOwnChrome(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	now, err := e.s.loadGrant(context.Background(), tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now.Request.Browser.Driver = DriverExtension
+	if err := e.s.saveGrant(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})
+	if st != 409 || out["code"] != CodeOwnChrome || out["words"] == "" || e.b.Sessions != 0 {
+		t.Fatalf("a sign-in view for the owner's own Chrome: %d %v (sessions %d)", st, out, e.b.Sessions)
+	}
+}

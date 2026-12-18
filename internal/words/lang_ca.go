@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Aquesta pàgina no es pot obrir per iniciar la sessió, així que no se n'ha obert cap.",
 		NoSuchGrant:          "Aquesta connexió ja no és al teu compte. Torna a obrir la Configuració del taf.",
 		NotABrowser:          "Aquesta connexió no fa servir cap navegador, així que aquí no hi ha cap lloc on iniciar la sessió.",
+		OwnChrome:            "Aquesta connexió inicia la sessió a través del teu propi Chrome, així que aquí no s'ha obert cap inici de sessió. Inicia la sessió al lloc en aquell Chrome.",
 		NotConnectedNow:      "Aquesta connexió no està connectada ara mateix, així que no pot obrir cap inici de sessió. Torna-la a connectar primer.",
 		SitesUnsafe:          "Els llocs d'aquesta connexió no es poden fer servir amb seguretat, així que no s'ha obert cap inici de sessió. Demana a Coach que els torni a definir.",
 		BrowserOff:           "Els llocs web no estan disponibles al teu compte, així que no s'ha obert cap inici de sessió.",

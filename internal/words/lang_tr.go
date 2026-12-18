@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Bu sayfa oturum açmak için açılamaz, bu yüzden hiçbiri açılmadı.",
 		NoSuchGrant:          "Bu bağlantı artık hesabınızda değil. Taf'ın Setup bölümünü yeniden açın.",
 		NotABrowser:          "Bu bağlantı bir tarayıcı kullanmıyor, bu yüzden burada oturum açılacak bir site yok.",
+		OwnChrome:            "Bu bağlantı kendi Chrome'unuz üzerinden oturum açar, bu yüzden burada oturum açma açılmadı. Siteye o Chrome'da oturum açın.",
 		NotConnectedNow:      "Bu bağlantı şu anda bağlı değil, bu yüzden oturum açma açamaz. Önce yeniden bağlayın.",
 		SitesUnsafe:          "Bu bağlantının siteleri güvenle kullanılamıyor, bu yüzden oturum açma açılmadı. Coach'tan bunları yeniden ayarlamasını isteyin.",
 		BrowserOff:           "Web siteleri hesabınızda kullanılamıyor, bu yüzden oturum açma açılmadı.",

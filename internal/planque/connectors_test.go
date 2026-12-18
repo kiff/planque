@@ -1827,3 +1827,52 @@ func TestAWriteTheProviderTagsReadOnlyIsAWrite(t *testing.T) {
 		t.Fatalf("asked for as a read: %d %v", st, out)
 	}
 }
+
+// The account's connections say who holds each sign-in, as the grant view
+// does (custodyOf): the connection provider for a provider's connector, planque
+// for its own. tafs cloud then says who keeps a connection from planque's
+// word, never from the connection's kind.
+func TestTheAccountsConnectionsSayWhoHoldsEach(t *testing.T) {
+	custodies := func(e *env) map[string]string {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup")
+		if st != 200 {
+			t.Fatalf("connections: %d %v", st, out)
+		}
+		by := map[string]string{}
+		for _, c := range out["connections"].([]any) {
+			m := c.(map[string]any)
+			by[m["kind"].(string)], _ = m["custody"].(string)
+		}
+		return by
+	}
+	e, f := newConnectorFixture(t)
+	connectConnector(t, e, f)
+	if c := custodies(e)[KindProvider]; c != CustodyProvider {
+		t.Fatalf("a provider's connector: custody %q", c)
+	}
+	e2 := newEnv(t)
+	e2.listedGrant()
+	if c := custodies(e2)[KindVendorSignIn]; c != CustodyPlanque {
+		t.Fatalf("a vendor's own sign-in: custody %q", c)
+	}
+}
+
+// A grant in the person's own Chrome is held by neither planque nor a
+// provider: its sign-ins stay in that Chrome, so its custody is its own
+// (chrome), never planque's sealed state as the hosted browser's is.
+func TestASignInInTheOwnersChromeIsHeldThere(t *testing.T) {
+	for name, c := range map[string]struct {
+		g    *Grant
+		want string
+	}{
+		"a provider's connector": {&Grant{Request: Request{Connector: &ConnectorRequest{}}}, CustodyProvider},
+		"a vendor's own sign-in": {&Grant{}, CustodyPlanque},
+		"the hosted browser":     {&Grant{Request: Request{Browser: &BrowserRequest{}}}, CustodyPlanque},
+		"the owner's own Chrome": {&Grant{Request: Request{Browser: &BrowserRequest{Driver: DriverExtension}}}, CustodyChrome},
+	} {
+		if got := custodyOf(c.g); got != c.want {
+			t.Errorf("%s: custody %q, want %q", name, got, c.want)
+		}
+	}
+}

@@ -87,6 +87,7 @@ func init() {
 		URLRefused:           "Bu səhifəni giriş üçün açmaq olmur, ona görə də heç biri açılmadı.",
 		NoSuchGrant:          "Bu qoşulma artıq hesabınızda deyil. Taf-ın Quraşdırma bölməsini yenidən açın.",
 		NotABrowser:          "Bu qoşulma brauzerdən istifadə etmir, ona görə də burada daxil olunacaq sayt yoxdur.",
+		OwnChrome:            "Bu bağlantı öz Chrome-unuz vasitəsilə daxil olur, ona görə də burada giriş açılmadı. Sayta həmin Chrome-da daxil olun.",
 		NotConnectedNow:      "Bu qoşulma hazırda qoşulu deyil, ona görə də giriş aça bilmir. Əvvəlcə onu yenidən qoşun.",
 		SitesUnsafe:          "Bu qoşulmanın saytlarından təhlükəsiz istifadə etmək olmur, ona görə də giriş açılmadı. Coach-dan onları yenidən təyin etməsini xahiş edin.",
 		BrowserOff:           "Vebsaytlar hesabınızda əlçatan deyil, ona görə də giriş açılmadı.",
