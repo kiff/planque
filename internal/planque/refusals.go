@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 )
 
 // refusalsLogged logs each refusal of a connection request: the route, the
@@ -23,6 +24,7 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 		var got struct {
 			Error string `json:"error"`
 			Code  string `json:"code"`
+			Field string `json:"field"`
 			Shape string `json:"shape"`
 		}
 		_ = json.Unmarshal(rec.body.Bytes(), &got)
@@ -32,6 +34,12 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 		}
 		if got.Code != "" {
 			attrs = append(attrs, slog.String("code", got.Code))
+		}
+		// The field the refusal names (tools, amount_argument): a request's
+		// own field name, never a value, so one log read says what Coach
+		// was told to fix.
+		if got.Field != "" && toolName.MatchString(strings.ReplaceAll(got.Field, ".", "_")) {
+			attrs = append(attrs, slog.String("field", got.Field))
 		}
 		if got.Shape != "" {
 			attrs = append(attrs, slog.String("shape", got.Shape))
@@ -63,4 +71,13 @@ func (a *answerKept) Write(b []byte) (int, error) {
 		a.body.Write(b[:min(len(b), 2<<10-a.body.Len())])
 	}
 	return a.ResponseWriter.Write(b)
+}
+
+// refusalsLoggedSigned is refusalsLogged for a handler behind a device's
+// signature (signed): its refusals are logged as a request's are, after the
+// signature checked.
+func (s *Server) refusalsLoggedSigned(h func(http.ResponseWriter, *http.Request, signedRequest)) func(http.ResponseWriter, *http.Request, signedRequest) {
+	return func(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+		s.refusalsLogged(func(w http.ResponseWriter, r *http.Request) { h(w, r, sr) })(w, r)
+	}
 }

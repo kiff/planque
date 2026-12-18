@@ -107,6 +107,10 @@ type Verified struct {
 	// the device key, or "critical", the approval key behind the person's
 	// fingerprint. An older KIFF says neither, which reads as "device".
 	Key string `json:"key"`
+	// Ask is KIFF's answer for an ask the request named (VerifyDeviceAsk):
+	// "done" when this request closed it. Anything else, with valid true, is
+	// no close, and planque acts on none.
+	Ask string `json:"ask,omitempty"`
 	// Window is the approval window the signature named, when planque asked
 	// about one: whether it is open for the device, and until when.
 	Window *VerifiedWindow `json:"window,omitempty"`
@@ -140,6 +144,41 @@ func (c *Client) VerifyDevice(ctx context.Context, connectorKey, deviceID string
 	if window != "" {
 		body["window"] = window
 	}
+	status, err := c.do(ctx, http.MethodPost, c.API+"/v1/devices/verify", connectorKey, body, &v)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return Verified{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Verified{}, err
+	}
+	if v.Key == "" {
+		v.Key = KeyDevice
+	}
+	return v, nil
+}
+
+// AskSigned is a signed request that answers an ask KIFF holds (the
+// phone's Kiff-Ask): the fields of planque's request message (device.Message,
+// planque.request.v1), from which KIFF rebuilds it with planque's base from
+// its own configuration and the tenant from the connector key, never from
+// the request. Body is the body's bytes exactly as planque received them, an
+// empty body's included: KIFF hashes them itself, and reads the fields the
+// ask is matched on (a grant's digest, its profile's hash) from them.
+type AskSigned struct {
+	Method   string
+	URI      string
+	Body     []byte
+	SignedAt string
+	Ask      string
+}
+
+// VerifyDeviceAsk is VerifyDevice for a request that answers an ask: KIFF is
+// sent a's fields in place of the message, so it can match the ask and
+// close it, and checks the signature over the message it rebuilds.
+func (c *Client) VerifyDeviceAsk(ctx context.Context, connectorKey, deviceID, sig, capability string, a AskSigned) (Verified, error) {
+	var v Verified
+	body := map[string]string{"device_id": deviceID, "signature": sig, "capability": capability,
+		"method": a.Method, "uri": a.URI, "body": base64.StdEncoding.EncodeToString(a.Body), "signed_at": a.SignedAt, "ask": a.Ask}
 	status, err := c.do(ctx, http.MethodPost, c.API+"/v1/devices/verify", connectorKey, body, &v)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return Verified{}, ErrUnauthorized

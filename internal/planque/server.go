@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -541,24 +542,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/describe", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusGone, "reading what a sign-in covers was removed: nothing is read through a vendor's tools before the owner approves them. Ask the owner which account and mode it is")
 	})
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.setTools)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.refusalsLogged(s.setTools))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}/tools", s.withdrawTools)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/read", s.setupRead)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/setup-reads", s.askSetupReads)
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.approve))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.refusalsLoggedSigned(s.approve)))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/key", s.signed(s.giveKey))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-fresh", s.signed(s.connectFresh))
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.confirm))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.refusalsLoggedSigned(s.confirm)))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", s.signed(s.startBrowserSignIn))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", webCORS(s.signed(s.startBrowserSignIn)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/sign-in", webPreflight)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/cancel", s.signedSafe(s.cancelSignIn))
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", s.signed(s.startHandView))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", webCORS(s.signed(s.startHandView)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/hands/{hand}/view", webPreflight)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/watch", s.signed(s.startWatch))
 	mux.HandleFunc("GET /browser/watch/{token}/frame", s.watchNow)
 	// Not now only ends a hand (a notice cleared, a held send failed with
 	// nothing sent, a step put off): safe, as a sign-in's cancel.
-	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", s.signedSafe(s.declineHand))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", webCORS(s.signedSafe(s.declineHand)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants/{id}/hands/{hand}/decline", webPreflight)
 	// A held send's Send it (send_hand.go): the phone's, signed, or its
 	// view's own, with the view's token; each with the digest it showed.
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/hands/{hand}/send", s.signed(s.sendHand))
@@ -805,6 +809,12 @@ const (
 	kindCritical = "critical"
 )
 
+// askableRoute is planque's one route a phone's answer to an ask may sign:
+// a grant's approval. askID is the shape of KIFF's ask ids.
+const askableRoute = "POST /v1/accounts/{tenant}/grants/{id}/approve"
+
+var askID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 func (s *Server) verifySigned(r *http.Request, tenant, capability string, body []byte, connector func() (string, error)) (Approval, error) {
 	return s.verifySignedAs(r, kindRoutine, tenant, capability, body, connector)
 }
@@ -814,6 +824,13 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 	sg, err := device.ParseHeader(r.Header.Get(device.Header))
 	if err != nil {
 		return Approval{}, apiError{http.StatusUnauthorized, "this request needs the owner's signature from their device (" + device.Header + ")"}
+	}
+	// An ask the phone answers (KIFF's asks): only on planque's one askable
+	// route, a grant's approve, and only on a plain request message, never
+	// in a window or signed together; refused before KIFF is asked.
+	ask := r.Header.Get(device.AskHeader)
+	if ask != "" && (r.Pattern != askableRoute || sg.Window != "" || sg.With != "" || !askID.MatchString(ask)) {
+		return Approval{}, apiError{http.StatusBadRequest, "this request can't answer an ask: only a grant's approval, signed on its own, answers one"}
 	}
 	msg := device.MessageWindow(s.BaseURL, tenant, r.Method, r.URL.RequestURI(), body, sg.At, sg.Window)
 	// Signed together with another request (kiff.requests.v1): the phone
@@ -852,10 +869,25 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		if kind == kindRoutine {
 			window = sg.Window
 		}
-		v, err := s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
+		var v kiff.Verified
+		if ask != "" {
+			// KIFF rebuilds this request's message from its fields and the body
+			// planque received, matches the ask on what the body says, and
+			// checks the signature over the bytes it rebuilt.
+			v, err = s.KIFF.VerifyDeviceAsk(r.Context(), key, sg.Device, sg.Signature, capability, kiff.AskSigned{Method: r.Method,
+				URI: r.URL.RequestURI(), Body: body, SignedAt: sg.At, Ask: ask})
+		} else {
+			v, err = s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
+		}
 		if err != nil {
 			s.log().ErrorContext(r.Context(), "device check failed", slog.String("tenant", tenant), logerr.Err(err))
 			return Approval{}, apiError{http.StatusBadGateway, "KIFF could not check the device that signed"}
+		}
+		if ask != "" && v.Valid && v.Ask != "done" {
+			// KIFF verified the signature but didn't close the ask with it:
+			// planque acts only on an ask KIFF says this request closed.
+			s.log().WarnContext(r.Context(), "ask not closed", slog.String("tenant", tenant), slog.String("ask_status", v.Ask))
+			return Approval{}, apiError{http.StatusUnauthorized, "KIFF didn't close the ask this approval answers: approve it again from the ask"}
 		}
 		if !v.Valid {
 			// The phone reads only a 401 or 403; the reason is kept here, so a

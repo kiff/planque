@@ -452,6 +452,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, r)
 		return
 	}
+	if r := unitInvalid(*req.Tools); r != nil {
+		writeRefusal(w, r)
+		return
+	}
 	if r := unitLookupMissing(*req.Tools); r != nil && len(req.Profile) == 0 {
 		writeRefusal(w, r)
 		return
@@ -1063,7 +1067,7 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 		case t.ReadOnly:
 			how = w.ReadsOnly
 		case t.AmountArg != "":
-			how = fmt.Sprintf(w.MovesMoneyF, t.AmountArg)
+			how = w.MovesMoney
 		case !t.narrowed():
 			// Nothing narrows it and no amount bounds it: the Card can
 			// allow or refuse each call, not limit what it changes.
@@ -1194,7 +1198,10 @@ func apiKeyText(w words.Approval, q Request, held bool, account string, catalog 
 func requestTerms(q Request, catalog ...CatalogTool) []string {
 	out := make([]string, 0, len(q.Tools)+2)
 	for _, t := range q.Tools {
-		line := t.Name
+		// The tool's title, as the words above name it: never the name KIFF
+		// gives it, a grant prefix the owner can't read (it stays in the
+		// request the phone signs).
+		line := toolTitle(t, catalog...)
 		if t.narrowed() {
 			line += narrowingText(t, catalog...)
 		} else {
@@ -1541,10 +1548,13 @@ type grantView struct {
 	Actions []connectionAction `json:"actions"`
 }
 
-// Who holds a grant's sign-in.
+// Who holds a grant's sign-in: the connection provider, planque (sealed
+// for its own sign-ins, keys and the hosted browser), or the person's own
+// Chrome, where a grant there keeps its sign-ins (chrome).
 const (
 	CustodyProvider = "provider"
 	CustodyPlanque  = "planque"
+	CustodyChrome   = "chrome"
 )
 
 type approvalView struct {
@@ -1576,7 +1586,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	v := grantView{ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
-		Custody: CustodyPlanque, OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
+		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
 	if g.registering() {
 		v.Status = StatusConnecting
 	}
@@ -1589,7 +1599,6 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	}
 	if c := g.Request.Connector; c != nil {
 		v.Provider = c.Provider
-		v.Custody = CustodyProvider
 		v.Mode = connectorMode(g)
 		if st := g.Connector; st != nil {
 			v.AccountName = st.AccountName
@@ -2117,6 +2126,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r := s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"); r != nil {
+		writeRefusal(w, r)
+		return
+	}
+	if r := unitInvalid(req.Tools); r != nil {
 		writeRefusal(w, r)
 		return
 	}
@@ -4480,6 +4493,10 @@ type connection struct {
 	// reusing this connection for a new taf asks no daily number for its
 	// writes.
 	OnDemand bool `json:"on_demand,omitempty"`
+	// Custody is the grant view's (custodyOf): who holds the sign-in or key,
+	// the connection provider, planque, or the person's own Chrome. Served so tafs cloud says who
+	// keeps a connection from planque's word, never from its kind.
+	Custody string `json:"custody"`
 	// Sites are a browser connection's signed sites (BrowserRequest.Sites),
 	// and AnySite says one was signed for any public site (no sites): tafs
 	// cloud gives a taf the page the person sends with a message only when
@@ -4497,12 +4514,28 @@ type connection struct {
 	ChromeName string `json:"chrome_name,omitempty"`
 }
 
+// custodyOf says who holds g's sign-in or key: the connection provider for a
+// provider's connector, the person's own Chrome for a browser grant driven
+// there (its sign-ins stay in that Chrome), planque for every other (its own
+// sign-in, a key, the hosted browser). The grant view and the account's
+// connections say it by this rule.
+func custodyOf(g *Grant) string {
+	switch {
+	case g.Request.Connector != nil:
+		return CustodyProvider
+	case g.Request.Browser != nil && g.Request.Browser.Driver == DriverExtension:
+		return CustodyChrome
+	}
+	return CustodyPlanque
+}
+
 func connectionOf(g *Grant) connection {
 	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.Status}
 	if g.registering() {
 		// The account's connections and an agent's grants (setupGrantOf) read it as connecting too.
 		c.Status = StatusConnecting
 	}
+	c.Custody = custodyOf(g)
 	switch c.Kind {
 	case KindVendorSignIn:
 		c.Server = g.Request.Server

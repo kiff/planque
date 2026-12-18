@@ -54,6 +54,17 @@ type KIFF struct {
 	// named, in order ("" for none), so a test sees a safe route send none.
 	Windows      map[string]string
 	WindowsAsked []string
+	// PlanqueBase is planque's base as KIFF's configuration holds it: a
+	// verify that answers an ask sends the request's fields, never the
+	// message, and KIFF rebuilds the message with this base. AsksAnswered
+	// are the asks such verifies named, in order.
+	PlanqueBase  string
+	AsksAnswered []string
+	// AskAnswer is what a verify that answers an ask says of it ("done" when
+	// unset); a test sets another to see planque act on none.
+	AskAnswer string
+	// AskBodies are the bodies planque sent with each ask's answer, as sent.
+	AskBodies []string
 
 	// Deletions are the account deletions KIFF accepted, intent → signature,
 	// as POST /v1/account-deletions/status answers for them.
@@ -626,10 +637,37 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		Signature  string `json:"signature"`
 		Capability string `json:"capability"`
 		Window     string `json:"window"`
+		// An ask's answer: planque's message as fields (device.Message).
+		Method   string  `json:"method"`
+		URI      string  `json:"uri"`
+		Body     *string `json:"body"`
+		SignedAt string  `json:"signed_at"`
+		Ask      string  `json:"ask"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
 		return
+	}
+	if req.Ask != "" {
+		// KIFF rebuilds planque's message from the fields, with its own
+		// planque base and the key's tenant, never a message sent.
+		body, berr := []byte(nil), error(nil)
+		if req.Body != nil {
+			body, berr = base64.StdEncoding.DecodeString(*req.Body)
+		}
+		if req.Message != "" || req.Window != "" || req.Method == "" || req.URI == "" || req.Body == nil || berr != nil || req.SignedAt == "" {
+			writeJSON(w, 400, map[string]string{"error": "invalid_request"})
+			return
+		}
+		sum := sha256.Sum256(body)
+		k.mu.Lock()
+		k.AskBodies = append(k.AskBodies, string(body))
+		k.mu.Unlock()
+		req.Message = base64.StdEncoding.EncodeToString([]byte(strings.Join([]string{"planque.request.v1", strings.TrimRight(k.PlanqueBase, "/"),
+			me.TenantID, req.Method, req.URI, hex.EncodeToString(sum[:]), req.SignedAt}, "\n")))
+		k.mu.Lock()
+		k.AsksAnswered = append(k.AsksAnswered, req.Ask)
+		k.mu.Unlock()
 	}
 	msg, err := base64.StdEncoding.DecodeString(req.Message)
 	if err != nil || len(msg) == 0 || (strings.HasPrefix(string(msg), "kiff.") && !strings.HasPrefix(string(msg), "kiff.requests.v1\n")) || !slices.Contains([]string{"tools.connect", "holds.answer", "account.export", "account.delete", "account.settings"}, req.Capability) {
@@ -659,6 +697,12 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		no("window_not_signed")
 	default:
 		out := map[string]any{"valid": true, "key": key, "device_id": req.Device, "subject": d.Subject, "platform": d.Platform, "name": d.Name, "attested": false}
+		if req.Ask != "" {
+			out["ask"] = k.AskAnswer
+			if k.AskAnswer == "" {
+				out["ask"] = "done"
+			}
+		}
 		if req.Window != "" {
 			k.mu.Lock()
 			open := key == "device" && k.Windows[req.Window] == req.Device
