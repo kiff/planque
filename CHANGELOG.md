@@ -5,6 +5,7 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **planque's copy of KIFF's class tables moves to cloud 4783d71.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
 - **A path given where a unit lookup's argument goes says how to name it, too.** A `unit_lookup` or `amount_lookup` names one of its read's own string arguments. Given a dotted path (`path.charge`), the refusal now says to add an argument at that path to the read, under a name of its own, and to give that name, with the exact shape, as `resource_argument` and `amount_argument` already do. Before, it said only "must be one of the read's string arguments". Nothing more is refused or granted than before.
 - **A path given where an argument's name goes says how to name it.** `resource_argument` and `amount_argument` name one of the tool's own arguments. Given a dotted path in the vendor's arguments instead (`parameters.id`), the refusal now says to add an argument at that path under a name of its own in `arguments`, and to give that name, with the exact shape. Before, it said only "is not a valid name", and a Setup asked the tool again with no arguments, which left it unnarrowed. Nothing more is refused or granted than before.
 - **planque's copy of KIFF's class tables moves to cloud 1ce6870.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. No tool's hold changes.
