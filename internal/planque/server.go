@@ -687,6 +687,13 @@ func writeCoded(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg, "code": code})
 }
 
+// writeWorded is writeCoded with the words the person reads, in their
+// language: what the app shows under the refusal. msg stays planque's own
+// English, for the agent and the logs.
+func writeWorded(w http.ResponseWriter, status int, code, msg, said string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code, "words": said})
+}
+
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var rf *toolRefusal
 	if errors.As(err, &rf) {

@@ -375,6 +375,11 @@ type Token struct {
 // ErrInvalidGrant: the code or refresh token is no longer valid.
 var ErrInvalidGrant = errors.New("oauth: invalid_grant")
 
+// ErrInvalidClient: the vendor no longer knows the client planque signs in
+// with (a registration it dropped). Unlike an expired token, a new sign-in
+// with the same client fails too, so the client is registered again.
+var ErrInvalidClient = errors.New("oauth: invalid_client")
+
 // Exchange trades an authorization code for a token.
 func (c *Client) Exchange(ctx context.Context, m Metadata, clientID, redirect, code, verifier string, registrations ...Registration) (Token, error) {
 	return c.token(ctx, m, url.Values{
@@ -444,6 +449,9 @@ func (c *Client) token(ctx context.Context, m Metadata, form url.Values, registr
 	}
 	if r.Error == "invalid_grant" {
 		return Token{}, ErrInvalidGrant
+	}
+	if r.Error == "invalid_client" {
+		return Token{}, ErrInvalidClient
 	}
 	if resp.StatusCode != http.StatusOK || r.Access == "" || r.Error != "" {
 		return Token{}, fmt.Errorf("token endpoint (%d): %s", resp.StatusCode, short(r.Error))
