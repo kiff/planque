@@ -434,6 +434,14 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 			schema = catalog[i].InputSchema
 		}
 		if why := s.moneyFloor(tenant, server, t, schema, catalog != nil); why != "" {
+			// A money row asked with no declared amount is served once it names
+			// one: amount_argument, which Coach adds and asks again with, never
+			// "not served", which reads as final (the owner's Refunds, "€50
+			// each, 5 a day", was told it can't be done).
+			if why == s.moneyRow(tenant, t, true) {
+				return &toolRefusal{Code: refAmountArgument, Tool: refTool(t), Field: "amount_argument",
+					Want: "the argument that carries the amount it moves (amount_argument, with amount_unit and, for a charge's currency, unit_lookup), or amount_lookup", Msg: why}
+			}
 			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why}
 		}
 	}
