@@ -72,3 +72,12 @@ func (a *answerKept) Write(b []byte) (int, error) {
 	}
 	return a.ResponseWriter.Write(b)
 }
+
+// refusalsLoggedSigned is refusalsLogged for a handler behind a device's
+// signature (signed): its refusals are logged as a request's are, after the
+// signature checked.
+func (s *Server) refusalsLoggedSigned(h func(http.ResponseWriter, *http.Request, signedRequest)) func(http.ResponseWriter, *http.Request, signedRequest) {
+	return func(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+		s.refusalsLogged(func(w http.ResponseWriter, r *http.Request) { h(w, r, sr) })(w, r)
+	}
+}
