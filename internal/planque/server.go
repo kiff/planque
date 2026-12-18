@@ -861,11 +861,11 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		}
 		var v kiff.Verified
 		if ask != "" {
-			// KIFF rebuilds this request's message from its fields, matches the
-			// ask, and checks the signature over the bytes it rebuilt.
-			sum := sha256.Sum256(body)
+			// KIFF rebuilds this request's message from its fields and the body
+			// planque received, matches the ask on what the body says, and
+			// checks the signature over the bytes it rebuilt.
 			v, err = s.KIFF.VerifyDeviceAsk(r.Context(), key, sg.Device, sg.Signature, capability, kiff.AskSigned{Method: r.Method,
-				URI: r.URL.RequestURI(), BodySHA256: hex.EncodeToString(sum[:]), SignedAt: sg.At, Ask: ask})
+				URI: r.URL.RequestURI(), Body: body, SignedAt: sg.At, Ask: ask})
 		} else {
 			v, err = s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
 		}

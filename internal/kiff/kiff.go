@@ -161,14 +161,15 @@ func (c *Client) VerifyDevice(ctx context.Context, connectorKey, deviceID string
 // phone's Kiff-Ask): the fields of planque's request message (device.Message,
 // planque.request.v1), from which KIFF rebuilds it with planque's base from
 // its own configuration and the tenant from the connector key, never from
-// the request. BodySHA256 is the lowercase hex SHA-256 of the body's bytes,
-// an empty body's included.
+// the request. Body is the body's bytes exactly as planque received them, an
+// empty body's included: KIFF hashes them itself, and reads the fields the
+// ask is matched on (a grant's digest, its profile's hash) from them.
 type AskSigned struct {
-	Method     string `json:"method"`
-	URI        string `json:"uri"`
-	BodySHA256 string `json:"body_sha256"`
-	SignedAt   string `json:"signed_at"`
-	Ask        string `json:"ask"`
+	Method   string
+	URI      string
+	Body     []byte
+	SignedAt string
+	Ask      string
 }
 
 // VerifyDeviceAsk is VerifyDevice for a request that answers an ask: KIFF is
@@ -177,7 +178,7 @@ type AskSigned struct {
 func (c *Client) VerifyDeviceAsk(ctx context.Context, connectorKey, deviceID, sig, capability string, a AskSigned) (Verified, error) {
 	var v Verified
 	body := map[string]string{"device_id": deviceID, "signature": sig, "capability": capability,
-		"method": a.Method, "uri": a.URI, "body_sha256": a.BodySHA256, "signed_at": a.SignedAt, "ask": a.Ask}
+		"method": a.Method, "uri": a.URI, "body": base64.StdEncoding.EncodeToString(a.Body), "signed_at": a.SignedAt, "ask": a.Ask}
 	status, err := c.do(ctx, http.MethodPost, c.API+"/v1/devices/verify", connectorKey, body, &v)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return Verified{}, ErrUnauthorized

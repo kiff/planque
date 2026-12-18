@@ -63,6 +63,8 @@ type KIFF struct {
 	// AskAnswer is what a verify that answers an ask says of it ("done" when
 	// unset); a test sets another to see planque act on none.
 	AskAnswer string
+	// AskBodies are the bodies planque sent with each ask's answer, as sent.
+	AskBodies []string
 
 	// Deletions are the account deletions KIFF accepted, intent → signature,
 	// as POST /v1/account-deletions/status answers for them.
@@ -636,11 +638,11 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		Capability string `json:"capability"`
 		Window     string `json:"window"`
 		// An ask's answer: planque's message as fields (device.Message).
-		Method     string `json:"method"`
-		URI        string `json:"uri"`
-		BodySHA256 string `json:"body_sha256"`
-		SignedAt   string `json:"signed_at"`
-		Ask        string `json:"ask"`
+		Method   string  `json:"method"`
+		URI      string  `json:"uri"`
+		Body     *string `json:"body"`
+		SignedAt string  `json:"signed_at"`
+		Ask      string  `json:"ask"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
@@ -649,12 +651,20 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 	if req.Ask != "" {
 		// KIFF rebuilds planque's message from the fields, with its own
 		// planque base and the key's tenant, never a message sent.
-		if req.Message != "" || req.Window != "" || req.Method == "" || req.URI == "" || len(req.BodySHA256) != 64 || req.SignedAt == "" {
+		body, berr := []byte(nil), error(nil)
+		if req.Body != nil {
+			body, berr = base64.StdEncoding.DecodeString(*req.Body)
+		}
+		if req.Message != "" || req.Window != "" || req.Method == "" || req.URI == "" || req.Body == nil || berr != nil || req.SignedAt == "" {
 			writeJSON(w, 400, map[string]string{"error": "invalid_request"})
 			return
 		}
+		sum := sha256.Sum256(body)
+		k.mu.Lock()
+		k.AskBodies = append(k.AskBodies, string(body))
+		k.mu.Unlock()
 		req.Message = base64.StdEncoding.EncodeToString([]byte(strings.Join([]string{"planque.request.v1", strings.TrimRight(k.PlanqueBase, "/"),
-			me.TenantID, req.Method, req.URI, req.BodySHA256, req.SignedAt}, "\n")))
+			me.TenantID, req.Method, req.URI, hex.EncodeToString(sum[:]), req.SignedAt}, "\n")))
 		k.mu.Lock()
 		k.AsksAnswered = append(k.AsksAnswered, req.Ask)
 		k.mu.Unlock()

@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -35,6 +36,12 @@ func TestAnApprovalThatAnswersAnAskIsVerifiedByItsFields(t *testing.T) {
 	}
 	if !slices.Equal(e.kiff.AsksAnswered, []string{"ask_1"}) {
 		t.Fatalf("KIFF was asked about %v; want the ask answered, by its fields", e.kiff.AsksAnswered)
+	}
+	// KIFF gets the body itself, the bytes planque received, so it reads the
+	// fields the ask is matched on (the digest, a profile's hash) from what
+	// the phone signed.
+	if want, _ := json.Marshal(map[string]string{"digest": digest}); len(e.kiff.AskBodies) != 1 || e.kiff.AskBodies[0] != string(want) {
+		t.Fatalf("KIFF was sent %q; want the body as received, %s", e.kiff.AskBodies, want)
 	}
 
 	// KIFF verifies the signature but doesn't close the ask with it: planque
