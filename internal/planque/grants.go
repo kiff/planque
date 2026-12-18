@@ -2141,6 +2141,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// Read-only is the vendor's word, never the asking agent's: the owner
 		// reads "reads only", and KIFF treats it as a read (kiff/agents#139).
 		if req.Tools[i].ReadOnly && !readOnlyAsAsked(req.Tools[i], g.Catalog[j]) {
+			if why := lookupNotRead(g, req.Tools[i], g.Catalog[j]); why != "" {
+				writeErr(w, http.StatusBadRequest, why)
+				return
+			}
 			writeErr(w, http.StatusBadRequest, notReadOnly(g, req.Tools[i].Tool))
 			return
 		}
@@ -3390,6 +3394,20 @@ func destructiveHint(t mcpTool) bool {
 	}
 	_ = json.Unmarshal(t.Annotations, &hints)
 	return hints.Destructive
+}
+
+// lookupNotRead says why t, a money lookup in g's catalog (c), isn't granted
+// read-only as asked, with what to send instead: as a setup read, which runs
+// before any Card, or with an amount, which moves money (readOnlyAsAsked).
+// "" when c isn't a money lookup: notReadOnly says why then.
+func lookupNotRead(g *Grant, t ToolRequest, c CatalogTool) string {
+	if !c.MoneyLookup {
+		return ""
+	}
+	if movesAmount(t) {
+		return t.Tool + " at " + serverOf(g) + " is a money lookup: asked with an amount, its calls move money, so it can't be granted as a read; ask for it with no amount"
+	}
+	return t.Tool + " at " + serverOf(g) + " is a money lookup: KIFF classes it money, so it's never a setup read, which runs before any Card; ask for it as the taf's own tool, without setup_reads, and the taf's Card covers it"
 }
 
 func notReadOnly(g *Grant, tool string) string {

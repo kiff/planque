@@ -3,6 +3,8 @@ package planque
 import (
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // kiff/agents#139: read-only is the vendor's word. The asking agent can't
@@ -38,5 +40,29 @@ func TestReadOnlyIsTheVendorsWord(t *testing.T) {
 	}
 	if a, r := e2.vendor.Live(); a != 0 || r != 0 {
 		t.Fatalf("the sign-in wasn't revoked: %d, %d", a, r)
+	}
+}
+
+// A money lookup (read-only at the vendor, money in KIFF's tables, such as a
+// list of charges) asked as a setup read is refused for what it is, with what
+// to send instead: the taf's own tool, without setup_reads. Never "the vendor
+// doesn't mark it so", which the vendor does, and which no request can fix
+// (Setup Eval 50221599093: Setup dropped the charge list).
+func TestAMoneyLookupAskedAsASetupReadSaysAskItAsTheTafsOwn(t *testing.T) {
+	e := newEnv(t)
+	e.kiff.Classes = map[string]kiff.ToolClass{"list_charges": {Class: "money", Floor: "money"}}
+	id := e.listedGrant()
+	at := "/v1/accounts/" + tenant + "/grants/" + id + "/tools"
+	refund := map[string]any{"tool": "create_refund", "title": "Refund a charge"}
+	st, out := e.do("POST", at, map[string]any{"tools": []any{map[string]any{"tool": "list_charges", "title": "List charges",
+		"read_only": true, "setup_reads": true}, refund}}, nil, "k_setup")
+	msg, _ := out["error"].(string)
+	if st != 400 || !strings.Contains(msg, "money lookup") || !strings.Contains(msg, "without setup_reads") ||
+		strings.Contains(msg, "doesn't mark it so") {
+		t.Fatalf("a money lookup asked as a setup read: %d %v", st, out)
+	}
+	if st, out := e.do("POST", at, map[string]any{"tools": []any{map[string]any{"tool": "list_charges", "title": "List charges",
+		"read_only": true}}}, nil, "k_setup"); st != 200 {
+		t.Fatalf("the same lookup asked as the taf's own: %d %v", st, out)
 	}
 }
