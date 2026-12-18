@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -798,6 +799,12 @@ const (
 	kindCritical = "critical"
 )
 
+// askableRoute is planque's one route a phone's answer to an ask may sign:
+// a grant's approval. askID is the shape of KIFF's ask ids.
+const askableRoute = "POST /v1/accounts/{tenant}/grants/{id}/approve"
+
+var askID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 func (s *Server) verifySigned(r *http.Request, tenant, capability string, body []byte, connector func() (string, error)) (Approval, error) {
 	return s.verifySignedAs(r, kindRoutine, tenant, capability, body, connector)
 }
@@ -807,6 +814,13 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 	sg, err := device.ParseHeader(r.Header.Get(device.Header))
 	if err != nil {
 		return Approval{}, apiError{http.StatusUnauthorized, "this request needs the owner's signature from their device (" + device.Header + ")"}
+	}
+	// An ask the phone answers (KIFF's asks): only on planque's one askable
+	// route, a grant's approve, and only on a plain request message, never
+	// in a window or signed together; refused before KIFF is asked.
+	ask := r.Header.Get(device.AskHeader)
+	if ask != "" && (r.Pattern != askableRoute || sg.Window != "" || sg.With != "" || !askID.MatchString(ask)) {
+		return Approval{}, apiError{http.StatusBadRequest, "this request can't answer an ask: only a grant's approval, signed on its own, answers one"}
 	}
 	msg := device.MessageWindow(s.BaseURL, tenant, r.Method, r.URL.RequestURI(), body, sg.At, sg.Window)
 	// Signed together with another request (kiff.requests.v1): the phone
@@ -845,7 +859,16 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		if kind == kindRoutine {
 			window = sg.Window
 		}
-		v, err := s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
+		var v kiff.Verified
+		if ask != "" {
+			// KIFF rebuilds this request's message from its fields, matches the
+			// ask, and checks the signature over the bytes it rebuilt.
+			sum := sha256.Sum256(body)
+			v, err = s.KIFF.VerifyDeviceAsk(r.Context(), key, sg.Device, sg.Signature, capability, kiff.AskSigned{Method: r.Method,
+				URI: r.URL.RequestURI(), BodySHA256: hex.EncodeToString(sum[:]), SignedAt: sg.At, Ask: ask})
+		} else {
+			v, err = s.KIFF.VerifyDevice(r.Context(), key, sg.Device, msg, sg.Signature, capability, window)
+		}
 		if err != nil {
 			s.log().ErrorContext(r.Context(), "device check failed", slog.String("tenant", tenant), logerr.Err(err))
 			return Approval{}, apiError{http.StatusBadGateway, "KIFF could not check the device that signed"}

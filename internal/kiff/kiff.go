@@ -153,6 +153,40 @@ func (c *Client) VerifyDevice(ctx context.Context, connectorKey, deviceID string
 	return v, nil
 }
 
+// AskSigned is a signed request that answers an ask KIFF holds (the
+// phone's Kiff-Ask): the fields of planque's request message (device.Message,
+// planque.request.v1), from which KIFF rebuilds it with planque's base from
+// its own configuration and the tenant from the connector key, never from
+// the request. BodySHA256 is the lowercase hex SHA-256 of the body's bytes,
+// an empty body's included.
+type AskSigned struct {
+	Method     string `json:"method"`
+	URI        string `json:"uri"`
+	BodySHA256 string `json:"body_sha256"`
+	SignedAt   string `json:"signed_at"`
+	Ask        string `json:"ask"`
+}
+
+// VerifyDeviceAsk is VerifyDevice for a request that answers an ask: KIFF is
+// sent a's fields in place of the message, so it can match the ask and
+// close it, and checks the signature over the message it rebuilds.
+func (c *Client) VerifyDeviceAsk(ctx context.Context, connectorKey, deviceID, sig, capability string, a AskSigned) (Verified, error) {
+	var v Verified
+	body := map[string]string{"device_id": deviceID, "signature": sig, "capability": capability,
+		"method": a.Method, "uri": a.URI, "body_sha256": a.BodySHA256, "signed_at": a.SignedAt, "ask": a.Ask}
+	status, err := c.do(ctx, http.MethodPost, c.API+"/v1/devices/verify", connectorKey, body, &v)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return Verified{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Verified{}, err
+	}
+	if v.Key == "" {
+		v.Key = KeyDevice
+	}
+	return v, nil
+}
+
 // ChromeDevice asks KIFF which of the account's devices is the tafs
 // extension's view-only device holding pub, the key that extension offered
 // in its pairing (POST /v1/devices/by-key). "" when none is: KIFF answers
