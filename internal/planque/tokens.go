@@ -222,6 +222,10 @@ func (s *Server) refresh(ctx context.Context, g *Grant, ver int64) (string, int6
 		if errors.Is(err, oauth.ErrInvalidGrant) {
 			return "", 0, s.signOut(ctx, g, "the vendor refused its refresh (invalid_grant)", CauseRefreshRefused)
 		}
+		if errors.Is(err, oauth.ErrInvalidClient) {
+			s.forgetClient(ctx, g)
+			return "", 0, s.signOut(ctx, g, "the vendor no longer knows planque's client (invalid_client); the next sign-in registers again", CauseClientForgotten)
+		}
 		return "", 0, err
 	}
 	if next.Refresh == "" {
@@ -322,6 +326,10 @@ const (
 	// for, so planque revoked it and dropped it (widerThanAsked). An app
 	// that doesn't know the cause reads it plain.
 	CauseScopeWider = "scope_wider"
+	// CauseClientForgotten: the vendor no longer knows the client planque
+	// signed in with (invalid_client); planque dropped its cached
+	// registration, so connecting again registers a new one.
+	CauseClientForgotten = "client_forgotten"
 )
 
 // signedOutCauseOf is g's cause for the view: only while it's signed out.
@@ -336,7 +344,7 @@ func signedOutCauseOf(g *Grant) string {
 // "Signed out by {vendor}" says. A shared sign-in's removal, a cause planque
 // doesn't know and a grant signed out before the cause was kept read plain.
 func vendorEndedIt(g *Grant) bool {
-	return g.SignedOutCause == CauseRefreshRefused || g.SignedOutCause == CauseNoRefreshToken
+	return g.SignedOutCause == CauseRefreshRefused || g.SignedOutCause == CauseNoRefreshToken || g.SignedOutCause == CauseClientForgotten
 }
 
 // signOut marks a connected grant as signed out by its vendor, so its

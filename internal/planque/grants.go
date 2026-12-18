@@ -2886,6 +2886,24 @@ func (s *Server) client(ctx context.Context, m oauth.Metadata) (string, error) {
 	return id, nil
 }
 
+// forgetClient drops planque's cached registration at g's vendor once the
+// vendor said it no longer knows the client (invalid_client), and only when
+// the cached one is g's: the next sign-in there registers again. A client
+// planque doesn't cache (its own app's credentials, a client metadata
+// document) is never touched.
+func (s *Server) forgetClient(ctx context.Context, g *Grant) {
+	pk := pkClient(g.Vendor.Issuer, s.redirect(), ClientName)
+	var c struct {
+		ClientID string `json:"client_id"`
+	}
+	if _, err := getDoc(ctx, s.KV, pk, "-", &c); err != nil || c.ClientID == "" || c.ClientID != g.ClientID {
+		return
+	}
+	if _, _, err := s.KV.Delete(ctx, pk, "-"); err != nil {
+		slog.WarnContext(ctx, "cached client not dropped", "grant", g.ID, "err", err)
+	}
+}
+
 // callback is where the vendor sends the owner back. The state must be
 // one planque issued and not yet used; the code is exchanged with the
 // PKCE verifier and the exact redirect URI.
@@ -2971,6 +2989,9 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		eg = &c
 	}
 	tok, err := s.exchangeToken(r.Context(), eg, q.Get("code"), string(verifier))
+	if errors.Is(err, oauth.ErrInvalidClient) {
+		s.forgetClient(r.Context(), eg)
+	}
 	if err != nil && renew {
 		s.callbackRefused(r, g.ID, "code_refused")
 		s.endRenewal(r.Context(), g, "the new sign-in's code was not accepted: "+err.Error())

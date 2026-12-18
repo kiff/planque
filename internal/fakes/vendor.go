@@ -95,6 +95,10 @@ type Vendor struct {
 	// RevokeInvalid is how many revocations to answer 400 invalid_token
 	// first, as a vendor does for a token already revoked or expired.
 	RevokeInvalid int
+	// TokenInvalidClient is how many token answers (a code's exchange or a
+	// refresh) to answer 401 invalid_client first, as a vendor does once it
+	// has dropped the client planque registered.
+	TokenInvalidClient int
 	// ChangeTools, when set, rewrites the tools tools/list answers (a copy
 	// of each), as a vendor that changes a tool after it was approved.
 	ChangeTools func([]map[string]any) []map[string]any
@@ -264,6 +268,16 @@ func (v *Vendor) issue(w http.ResponseWriter, r *http.Request) {
 
 func (v *Vendor) token(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
+	v.mu.Lock()
+	forgot := v.TokenInvalidClient > 0
+	if forgot {
+		v.TokenInvalidClient--
+	}
+	v.mu.Unlock()
+	if forgot {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
+		return
+	}
 	switch r.PostForm.Get("grant_type") {
 	case "authorization_code":
 		// Deleting it is using it: a code works once.
