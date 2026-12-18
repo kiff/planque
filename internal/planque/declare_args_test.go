@@ -35,6 +35,10 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 		"an integer resource": {map[string]any{"resource_argument": "amount"}, "resource_argument amount must be one of createRefund's string arguments (charge)"},
 		"a string amount":     {map[string]any{"amount_argument": "charge", "amount_unit": "EUR"}, "amount_argument charge must be one of createRefund's integer arguments (amount)"},
 		"a nested resource":   {map[string]any{"resource_argument": "charge.id"}, "resource_argument charge.id is not a valid name"},
+		// A nested field named as an argument: the words say what to send instead,
+		// as Coach reads only them (Setup Eval: three tries on "parameters.id").
+		"a nested argument's name": {map[string]any{"fixed_arguments": map[string]any{"charge": "ch_1"}, "arguments": map[string]any{"parameters.id": map[string]any{"path": "charge", "type": "string"}}},
+			`argument parameters.id is not a valid name: an argument's name is letters, digits and underscores, starting with a letter; for a nested field, name it (id) and give the field in its path ("id": {"path": "parameters.id"})`},
 		"a pin it doesn't take": {map[string]any{"fixed_arguments": map[string]any{"account": "a_1"}, "arguments": map[string]any{"charge": map[string]any{"path": "charge", "type": "string"}}},
 			"fixed argument account isn't one of createRefund's arguments (amount, charge)"},
 		"a path it doesn't take": {map[string]any{"fixed_arguments": map[string]any{"charge": "ch_1"}, "arguments": map[string]any{"cents": map[string]any{"path": "cents", "type": "integer"}}},
@@ -43,7 +47,7 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 			"argument amount's type is string, but createRefund's amount is integer"},
 	} {
 		st, out := e.askAPIGrant(v, tool(c.extra), nil)
-		if st != 400 || !strings.Contains(mustJSONString(out), c.why) {
+		if why, _ := out["error"].(string); st != 400 || !strings.Contains(mustJSONString(out), c.why) && !strings.Contains(why, c.why) {
 			t.Errorf("%s: %d %v", name, st, out)
 		}
 	}
