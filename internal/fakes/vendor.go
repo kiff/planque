@@ -121,6 +121,11 @@ const (
 	kvCall    = "fakevendor#call"    // SK when (ns) and an id, Doc a VendorCall
 )
 
+// clientKept is how long a registered client is kept: years, as a real
+// vendor keeps one (planque caches its client_id for good), and still
+// bounded, since registration is open.
+const clientKept = 10 * 365 * 24 * time.Hour
+
 // keep writes one record, kept for ttl.
 func (v *Vendor) keep(ctx context.Context, pk, sk string, doc []byte, ttl time.Duration) error {
 	return v.KV.Put(ctx, store.Item{PK: pk, SK: sk, Doc: doc, TTL: time.Now().Add(ttl).Unix()}, store.Cond{})
@@ -208,7 +213,12 @@ func (v *Vendor) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := next("client")
-	if err := v.keep(r.Context(), kvClient, id, []byte(req.RedirectURIs[0]), 30*24*time.Hour); err != nil {
+	// A registered client is kept for years, as a real vendor keeps one:
+	// planque caches its client_id for good, so a client that expired here
+	// after 30 days left every later sign-in at a 400 for an unknown client
+	// (Setup Eval run 20). Bounded all the same: registration is open, so a
+	// row it writes still ends.
+	if err := v.keep(r.Context(), kvClient, id, []byte(req.RedirectURIs[0]), clientKept); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "server_error"})
 		return
 	}
