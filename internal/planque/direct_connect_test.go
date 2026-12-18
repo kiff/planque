@@ -2,9 +2,12 @@ package planque
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/appcredentials"
 )
 
 // A connection made in Connected apps with no taf (direct) signs a Google
@@ -57,5 +60,52 @@ func TestADirectGoogleConnectionAsksOnlyToRead(t *testing.T) {
 	g3, _ := e3.s.loadGrant(context.Background(), tenant, out["grant"].(map[string]any)["id"].(string))
 	if c := g3.Request.Connector; !slices.Contains(c.Scopes, g+"gmail.modify") {
 		t.Fatalf("a taf's sign-in narrowed as if direct: %+v", c)
+	}
+}
+
+// A reviewed catalog entry connected directly, with no taf, asks for none of
+// its tools and no setup read: nothing is callable on it until a taf's Card
+// grants it. The same entry for a taf keeps every tool.
+func TestADirectCatalogEntryAsksForNoneOfItsTools(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	ctx := context.Background()
+	e.s.Applications = shippedApps(t)
+	credentials := &appcredentials.Sealed{KV: e.kv, Sealer: e.s.Sealer}
+	if err := credentials.Put(ctx, "googlesheets", appcredentials.Credentials{ClientID: "demo-client", Secret: "demo-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.ApplicationCredentials = credentials
+	raw, err := os.ReadFile("../../deploy/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.s.CatalogEntries, err = DecodeCatalog(raw, e.s.Applications); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/accounts/" + tenant + "/catalog/googlesheets@1/grants"
+	st, out := e.do("POST", path, map[string]any{"agent": "agt_coach", "direct": true}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("direct: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(ctx, tenant, out["grant"].(map[string]any)["id"].(string))
+	if len(g.Request.Tools) != 0 || slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return t.SetupReads }) {
+		t.Fatalf("a direct entry holds tools: %+v", g.Request.Tools)
+	}
+	for _, body := range []map[string]any{
+		{"agent": "agt_coach", "direct": true, "tools": []string{"getSheet"}},
+		{"agent": "agt_coach", "direct": true, "setup_reads": []string{"getSheet"}},
+	} {
+		if st, out := e.do("POST", path, body, nil, "k_setup"); st != 400 {
+			t.Fatalf("direct with %v: %d %v", body, st, out)
+		}
+	}
+	// For a taf, the entry keeps its tools.
+	st, out = e.do("POST", path, map[string]any{"agent": "agt_taf"}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("a taf's: %d %v", st, out)
+	}
+	if g, _ := e.s.loadGrant(ctx, tenant, out["grant"].(map[string]any)["id"].(string)); len(g.Request.Tools) == 0 {
+		t.Fatal("a taf's entry grant lost its tools")
 	}
 }

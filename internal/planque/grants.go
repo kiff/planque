@@ -209,6 +209,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		Session string `json:"session"`
 	}
 	fromCatalog := entry != nil
+	// direct: a catalog entry connected in Connected apps with no taf
+	// (requestConnectorGrant's Direct): none of its tools and no setup read,
+	// so nothing is callable on it until a taf's Card grants it.
+	direct := false
 	if entry == nil {
 		if err := decodeStrict(body, &req); err != nil {
 			s.fail(w, r, err)
@@ -257,16 +261,26 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			// runner names it (never the model): kept beside the grant, outside
 			// its Request (AskedIn), so a chat's delete can end what it asked.
 			Session string `json:"session"`
+			// Direct: connected in Connected apps with no taf (direct).
+			Direct bool `json:"direct"`
 		}
 		if err := decodeStrict(body, &ask); err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		if ask.Direct && (ask.Tools != nil || ask.SetupReads != nil) {
+			writeErr(w, http.StatusBadRequest, "a direct connection has no tools and no setup reads: a taf's Card grants them later")
+			return
+		}
+		direct = ask.Direct
 		req.SetupReads, req.Session = ask.SetupReads, ask.Session
 		tools, prof, err := entryTools(entry, ask.Tools)
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if direct {
+			tools, prof = []ToolRequest{}, nil
 		}
 		api, why := resolveEntryAPI(entry.API, ask.Account, ask.Base, ask.Login)
 		if why != "" {
@@ -292,7 +306,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// Stripe's server, never a tool's name alone: another server listing a
 	// tool by that name gets nothing. Named in the owner's text as any setup
 	// read is; one Stripe doesn't list connects none, and the events say why.
-	if req.SetupReads == nil && req.Tools != nil && len(*req.Tools) == 0 && req.Kind == "" && req.API == nil &&
+	if !direct && req.SetupReads == nil && req.Tools != nil && len(*req.Tools) == 0 && req.Kind == "" && req.API == nil &&
 		req.Browser == nil && req.Reuse == "" {
 		if reads := s.serverDescribers(req.Server); len(reads) > 0 {
 			req.SetupReads = reads
