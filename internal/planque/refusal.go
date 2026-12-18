@@ -54,6 +54,7 @@ const (
 	refArgumentPath     = "argument_path"     // an argument's path isn't a dotted path
 	refArgumentOverlap  = "argument_overlap"  // two arguments or pins at overlapping paths
 	refAmountArgument   = "amount_argument"   // amount_argument isn't one of the tool's arguments of the right type
+	refAmountUnit       = "amount_unit"       // amount_unit and amount_scale aren't what KIFF takes (contract.CheckUnit)
 	refResourceArgument = "resource_argument" // resource_argument isn't valid, or not one of the tool's string arguments
 
 	// checkLookups, checkOneOf
