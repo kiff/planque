@@ -187,3 +187,35 @@ func TestAnUnreadableConnectorKeyIsLoggedWithItsReason(t *testing.T) {
 		t.Fatalf("the log carries the key: %s", logs.String())
 	}
 }
+
+// KIFF's halt confirmation reads exactly {agent, halted_at}: anything else,
+// or a key given twice, is refused even with KIFF's live ask.
+func TestAHaltConfirmationReadsExactlyItsTwoFields(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	e.kiff.Halt(tenant, "agt_taf", at)
+	post := func(body string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.url+"/v1/accounts/"+tenant+"/halts/confirm", strings.NewReader(body))
+		req.Header.Set(permit.HaltConfirmHeader, e.kiff.AskHaltConfirm(tenant, "agt_taf", at, 0))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	when := at.Format(time.RFC3339Nano)
+	if st := post(`{"agent":"agt_taf","halted_at":"` + when + `"}`); st != 200 {
+		t.Fatalf("KIFF's two fields: %d", st)
+	}
+	for name, body := range map[string]string{
+		"a field it doesn't read": `{"agent":"agt_taf","halted_at":"` + when + `","zz_not_planque":true}`,
+		"the agent twice":         `{"agent":"agt_other","agent":"agt_taf","halted_at":"` + when + `"}`,
+	} {
+		if st := post(body); st != 400 {
+			t.Errorf("%s: %d, want 400", name, st)
+		}
+	}
+}

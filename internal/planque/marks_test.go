@@ -410,3 +410,23 @@ func TestAnUnreadableMarksTableRefusesManaged(t *testing.T) {
 		t.Fatal("readable again: the seed")
 	}
 }
+
+// A managed mark's set and withdraw read exactly their documented fields: a
+// field they don't read is refused before any signature is checked.
+func TestAManagedMarksBodyIsReadStrictly(t *testing.T) {
+	e := newEnv(t)
+	sig := `"operator":"op_1","nonce":"n0123456789abcdef","signed_at":"2026-12-19T00:00:00Z","signature":"c2ln"`
+	for path, fields := range map[string]string{
+		"/v1/marks/managed":               `"name":"Desk","hosts":["desk.example"],"follows":"none",` + sig,
+		"/v1/marks/managed/desk/withdraw": sig,
+	} {
+		st, out := e.do("POST", path, json.RawMessage(`{`+fields+`,"zz_not_planque":true}`), nil, "")
+		if st != 400 || !strings.Contains(fmt.Sprint(out["error"]), "send {") {
+			t.Errorf("%s with a field it doesn't read: %d %v", path, st, out["error"])
+		}
+		// The same body without it isn't refused for its shape.
+		if _, out := e.do("POST", path, json.RawMessage(`{`+fields+`}`), nil, ""); strings.Contains(fmt.Sprint(out["error"]), "send {") {
+			t.Errorf("%s, its documented fields: refused for its shape: %v", path, out["error"])
+		}
+	}
+}

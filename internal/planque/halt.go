@@ -2,8 +2,8 @@ package planque
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -55,7 +55,10 @@ func (s *Server) confirmHalt(w http.ResponseWriter, r *http.Request) {
 		Agent    string    `json:"agent"`
 		HaltedAt time.Time `json:"halted_at"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || body.HaltedAt.IsZero() {
+	// KIFF sends exactly these two (halts/planque.go): anything else, or a
+	// body that could be read two ways, is refused.
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || decodeStrict(raw, &body) != nil || body.HaltedAt.IsZero() {
 		writeErr(w, http.StatusBadRequest, "the body is {agent, halted_at}")
 		return
 	}
