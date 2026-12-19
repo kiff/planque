@@ -357,7 +357,7 @@ func (s *Server) setManagedMark(w http.ResponseWriter, r *http.Request) {
 		Follows string   `json:"follows"`
 		markSignature
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in) != nil {
+	if raw, err := io.ReadAll(io.LimitReader(r.Body, 8192)); err != nil || decodeStrict(raw, &in) != nil {
 		writeErr(w, http.StatusBadRequest, "send {name, hosts, follows, operator, nonce, signed_at, signature}")
 		return
 	}
@@ -395,7 +395,7 @@ func (s *Server) setManagedMark(w http.ResponseWriter, r *http.Request) {
 // nonce, signed_at, signature}, over the mark's digest as it is.
 func (s *Server) withdrawManagedMark(w http.ResponseWriter, r *http.Request) {
 	var in markSignature
-	if json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in) != nil {
+	if raw, err := io.ReadAll(io.LimitReader(r.Body, 8192)); err != nil || decodeStrict(raw, &in) != nil {
 		writeErr(w, http.StatusBadRequest, "send {operator, nonce, signed_at, signature}")
 		return
 	}
