@@ -16,11 +16,10 @@ var lenientBodies = map[string]string{
 	"connectorWebhook": "the provider's event, parsed by its own package after its signature over the raw bytes is checked",
 	"signedKindOf":     "a kindOf passed in: a fixed kind, or decodeSwitch's, which refuses all but its one key (signedAs, signedSwitch)",
 
-	// The pay worker's: the pay task image and planque are deployed apart, so
-	// a field one side doesn't know yet must not refuse the other.
-	"paySites":  "the pay worker's: deployed apart from planque (version skew)",
-	"payClaim":  "the pay worker's: deployed apart from planque (version skew)",
-	"payReport": "the pay worker's: deployed apart from planque (version skew); it decides a pay's outcome",
+	// The pay worker's three routes: the pay task image and planque are
+	// deployed apart, so a field one side doesn't know yet must not refuse
+	// the other; a body that can be read two ways is refused (plainKeys).
+	"decodeKnown": "the pay worker's: deployed apart from planque (version skew); a body read two ways refused",
 
 	// Not yet read: what each caller sends, before it can be made strict
 	// without refusing a client already deployed.
