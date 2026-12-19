@@ -122,9 +122,10 @@ func TestCreateInvoiceHasARowOnlyFixedToDraft(t *testing.T) {
 func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 	v, h := fakes.NewVendorAt("https://fakevendor.example")
 	// A copy is its app at another address: the same description.
-	described := map[string]string{evalSheetsKey: v.SheetsDescription(), evalDeskKey: v.DeskDescription(), evalDesk2Key: v.DeskDescription(), evalMailKey: v.MailDescription(), evalBillingKey: v.BillingDescription()}
+	described := map[string]string{evalSheetsKey: v.SheetsDescription(), evalDeskKey: v.DeskDescription(), evalDesk2Key: v.DeskDescription(), evalMailKey: v.MailDescription(), evalBillingKey: v.BillingDescription(),
+		evalTestSheetsKey: v.SheetsDescription(), evalTestDeskKey: v.DeskDescription(), evalTestDesk2Key: v.DeskDescription(), evalTestMailKey: v.MailDescription(), evalTestBillingKey: v.BillingDescription()}
 	for key, app := range evalAppKeys {
-		if key == evalPaymentsKey || evalPaymentsCopies[key] {
+		if key == evalPaymentsKey || evalPaymentsCopies[key] || evalTestPayments[key] {
 			continue // an MCP server, not an API: TestEachPaymentsRowIsAToolTheFakeLists
 		}
 		rec := httptest.NewRecorder()
@@ -157,13 +158,14 @@ func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 // operation (the one charge read), and only create_refund moves money.
 func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 	hexKey := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey, evalPaymentsKey, evalPayments2Key, evalPayments3Key, evalDesk2Key}
+	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey, evalPaymentsKey, evalPayments2Key, evalPayments3Key, evalDesk2Key,
+		evalTestSheetsKey, evalTestDeskKey, evalTestMailKey, evalTestBillingKey, evalTestPaymentsKey, evalTestPayments2Key, evalTestPayments3Key, evalTestDesk2Key}
 	for _, k := range keys {
 		if !hexKey.MatchString(k) {
 			t.Fatalf("%q isn't a SHA-256 key", k)
 		}
 	}
-	if len(evalAppKeys) != 8 || len(slices.Compact(slices.Sorted(slices.Values(keys)))) != 8 {
+	if len(evalAppKeys) != 16 || len(slices.Compact(slices.Sorted(slices.Values(keys)))) != 16 {
 		t.Fatalf("%d apps, or two apps share a key", len(evalAppKeys))
 	}
 	want := map[string]evalApp{
@@ -176,6 +178,18 @@ func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 		evalPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
 		evalPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
 		evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+		// The test stack's fake vendor: the same rows, exactly.
+		evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
+		evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+		evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
+		evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
+		evalTestPaymentsKey:  {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalTestPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalTestPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+	}
+	if len(evalTestPayments) != 3 || !evalTestPayments[evalTestPaymentsKey] || !evalTestPayments[evalTestPayments2Key] || !evalTestPayments[evalTestPayments3Key] {
+		t.Fatalf("the test payments servers: %v", evalTestPayments)
 	}
 	if len(evalPaymentsCopies) != 2 || !evalPaymentsCopies[evalPayments2Key] || !evalPaymentsCopies[evalPayments3Key] {
 		t.Fatalf("the payments copies: %v", evalPaymentsCopies)

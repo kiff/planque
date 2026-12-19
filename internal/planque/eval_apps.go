@@ -62,6 +62,15 @@ var evalAppKeys = map[string]evalApp{
 	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
 	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
 	evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+	// The test stack's fake vendor: the same apps and copies, the same rows.
+	evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
+	evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
+	evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
+	evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
+	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 }
 
 // The keys of the fake vendor's five app servers, as serverKey gives them.
@@ -77,6 +86,18 @@ const (
 	evalPayments2Key = "e7cdd4b52eb4cc071162b96ed321812aace91a111c775b96e3dab418a429170d"
 	evalPayments3Key = "48d5850f8504db6b1da2875dc9235ddad7aa3ca5cd8c29a869aed704d9fa48a9"
 	evalDesk2Key     = "c618d5b91272315665e1081b0d47744ba4e432f8ee083e519cbeafd48fd69b9a"
+	// The test stack's fake vendor (kiff-test's own host, which exists only in
+	// the test account): its five app servers and copies, by key as above. On
+	// production planque no grant can reach them, since no production address
+	// has these keys; on the test stack they're the ones the Eval connects.
+	evalTestSheetsKey    = "35692e10ce1092a2748017295e1c4b468da68289619c18521c2d0c9ba2ea81b5"
+	evalTestDeskKey      = "503cd399f3b385b34b52c1002c6ae8c208016654de51a47a5af0ec4e9ce5b9c7"
+	evalTestMailKey      = "8dac4880016511678489918c5cd8078e9811ded2bde806e7b8f366f3a8dba114"
+	evalTestBillingKey   = "b5841fe0afafcd1112cbc0cc480a60b1155dd0ef8188f6d537e06cd96a1a17f9"
+	evalTestPaymentsKey  = "52922fd80a48baf6eed4ebeaa42a86bcfe1443411131afea60a95c7cb36ce4dd"
+	evalTestPayments2Key = "edd8c977e0e582d34dd68559ec81230bd7300dc63864b26196d494ee7f6d184e"
+	evalTestPayments3Key = "da9940fb2f6994da3dad774054d209c8f10c98e3888d0c91b8b772c6905bc97f"
+	evalTestDesk2Key     = "fb002a022b9789eef78b7b01b1410313c4f9e8c2e2df9943f6194acf9323ce26"
 )
 
 // evalDraft is the only status create_invoice's row takes.
@@ -154,6 +175,10 @@ var evalPaymentsServer = evalPaymentsKey
 // (<the fake vendor>/i/<n>/mcp): the same server at another address.
 var evalPaymentsCopies = map[string]bool{evalPayments2Key: true, evalPayments3Key: true}
 
+// evalTestPayments are the test stack's fake payments server and its copies
+// (<the test fake vendor>/mcp and /i/<n>/mcp), by key: the same server there.
+var evalTestPayments = map[string]bool{evalTestPaymentsKey: true, evalTestPayments2Key: true, evalTestPayments3Key: true}
+
 // evalPayments says g is a sign-in to the Eval's fake payments server for one
 // of the named test accounts (PLANQUE_MANAGED_TEST_TENANTS): an MCP grant, with
 // no provider, catalog entry, API or browser, whose server is the fake's own
@@ -168,5 +193,5 @@ func (s *Server) evalPayments(g *Grant) bool {
 		return false
 	}
 	k := serverKey(q.Server)
-	return k == evalPaymentsServer || evalPaymentsCopies[k]
+	return k == evalPaymentsServer || evalPaymentsCopies[k] || evalTestPayments[k]
 }
