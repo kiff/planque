@@ -48,7 +48,7 @@ func TestAMoneyToolsUnitIsTheCurrencysCodeAtItsScale(t *testing.T) {
 		{"EURO", 2, `never \"EURO\"`},
 		{"EUR", 0, "amount_scale for EUR is 2"},
 		{"EUR", nil, "amount_scale for EUR is 2"},
-		{"JPY", 2, "amount_scale for JPY is 0"},
+		{"JPY", 2, "amount_scale for JPY is 0, its minor unit: 800 at scale 0 is 800 JPY"},
 	} {
 		st, out := e.askAPIGrant(v, refund(c.unit, c.scale), nil)
 		if st != 400 || out["code"] != "amount_unit" || !strings.Contains(mustJSONString(out), c.says) {

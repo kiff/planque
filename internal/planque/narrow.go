@@ -8,6 +8,7 @@ import (
 	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/profile"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -1256,7 +1257,13 @@ func unitNotCurrency(t ToolRequest) *toolRefusal {
 	msg := t.Tool + "'s unit_lookup reads the " + t.ResourceArg + "'s currency, so its amount_unit is that currency's ISO 4217 code (EUR, USD, JPY), never \"" +
 		t.AmountUnit + "\", and its amount_scale is the currency's minor unit: EUR is 2, so 800 is 8.00"
 	if iso && len(code) == 3 {
-		msg = fmt.Sprintf("%s's amount_scale for %s is %d, its minor unit: 800 at scale 2 is 8.00", t.Tool, code, exp)
+		msg = scaleWords(t.Tool, code, exp)
 	}
 	return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: want, Msg: msg}
+}
+
+// scaleWords says a currency's minor unit with its own example, built from the
+// currency's exponent: "800 at scale 2 is 8.00 EUR", "800 at scale 0 is 800 JPY".
+func scaleWords(tool, code string, exp int) string {
+	return fmt.Sprintf("%s's amount_scale for %s is %d, its minor unit: 800 at scale %d is %s", tool, code, exp, exp, MajorAmount(big.NewInt(800), code, exp))
 }
