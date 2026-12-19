@@ -156,9 +156,39 @@ func put(obj map[string]any, steps []string) {
 }
 
 // A profile the connect tool sends is its own document, parsed strictly: a
-// field kiff.profile.v1 doesn't have is refused, as the request's are.
+// valid profile with a field kiff.profile.v1 doesn't have is refused, by name.
 func TestASentProfileIsParsedStrictly(t *testing.T) {
-	if _, err := profile.Parse([]byte(`{"v":"kiff.profile.v1","zz_not_planque":true}`)); err == nil {
-		t.Fatal("a profile with an unknown field parsed")
+	valid := `{"v":"kiff.profile.v1","vendor":"Notion","transport":"mcp","pin":{"kind":"none"},"source":"drafted","test_proven":false,"operations":[{"tool":"read_page","title":"Read a page","kind":"read"}]}`
+	if _, err := profile.Parse([]byte(valid)); err != nil {
+		t.Fatalf("the valid profile: %v", err)
+	}
+	extra := strings.Replace(valid, `"vendor":"Notion"`, `"vendor":"Notion","zz_not_planque":true`, 1)
+	if _, err := profile.Parse([]byte(extra)); err == nil || !strings.Contains(err.Error(), `unknown field "zz_not_planque"`) {
+		t.Fatalf("a profile with an unknown field: %v", err)
+	}
+}
+
+// A sent profile that could be read two ways ("v" twice, or "V" beside "v")
+// is refused with the request, before profile.Parse reads it: the request's
+// own decode checks every key at every depth.
+func TestASentProfileReadTwoWaysIsRefused(t *testing.T) {
+	e := newEnv(t)
+	path := "/v1/accounts/" + tenant + "/grants/" + e.listedGrant() + "/tools"
+	const twoWays = "the body must be one JSON object with the documented fields"
+	tools := `"tools":[{"tool":"read_page","name":"read_page","title":"Read a page","read_only":true}]`
+	for name, prof := range map[string]string{
+		"v twice":        `{"v":"kiff.profile.v1","v":"kiff.profile.v0","vendor":"Notion","transport":"mcp","pin":{"kind":"none"},"source":"drafted","test_proven":false,"operations":[]}`,
+		"V beside v":     `{"v":"kiff.profile.v1","V":"kiff.profile.v0","vendor":"Notion","transport":"mcp","pin":{"kind":"none"},"source":"drafted","test_proven":false,"operations":[]}`,
+		"a nested twice": `{"v":"kiff.profile.v1","vendor":"Notion","transport":"mcp","pin":{"kind":"none","kind":"base_path"},"source":"drafted","test_proven":false,"operations":[]}`,
+	} {
+		st, out := e.do("POST", path, json.RawMessage(`{`+tools+`,"profile":`+prof+`}`), nil, "k_setup")
+		if st != 400 || !strings.Contains(fmt.Sprint(out["error"]), twoWays) {
+			t.Errorf("%s: %d %v, want 400 for a body read two ways", name, st, out["error"])
+		}
+	}
+	// The same request with the profile written once isn't refused that way.
+	plain := `{"v":"kiff.profile.v1","vendor":"Notion","transport":"mcp","pin":{"kind":"none"},"source":"drafted","test_proven":false,"operations":[]}`
+	if _, out := e.do("POST", path, json.RawMessage(`{`+tools+`,"profile":`+plain+`}`), nil, "k_setup"); strings.Contains(fmt.Sprint(out["error"]), twoWays) {
+		t.Errorf("a profile written once was refused as read two ways: %v", out["error"])
 	}
 }
