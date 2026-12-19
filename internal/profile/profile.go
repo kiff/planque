@@ -619,6 +619,14 @@ func checkoutBlockPay(p Profile, o Operation) bool {
 		o.Kind == "write" && o.Effect == EffectMovesMoney && o.AskEachCall
 }
 
+// WholeAmount ends the three refusals a drafted amount most often gets
+// (its from, its format, its unit): one whole amount that passes, so the
+// drafter sends a whole object again rather than the same one (Setup Eval
+// run 23: three refusals of create_refund's amount, each answered with the
+// same tools). It's the shape of a Stripe refund's amount: an integer in
+// minor units at EUR's scale.
+const WholeAmount = `, such as {"from":"argument","arg":"amount","format":"integer_minor","scale":2,"unit":"EUR"}`
+
 func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) error {
 	switch a.From {
 	case "argument":
@@ -652,18 +660,18 @@ func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) erro
 			return errors.New("an amount from a checkout block is integer_minor at its unit's ISO 4217 exponent")
 		}
 	default:
-		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"`)
+		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"` + WholeAmount)
 	}
 	switch a.Format {
 	case "integer_minor", "decimal_string":
 	default:
-		return errors.New(`amount.format is "integer_minor" or "decimal_string"`)
+		return errors.New(`amount.format is "integer_minor" or "decimal_string"` + WholeAmount)
 	}
 	if a.Scale < 0 || a.Scale > maxScale {
 		return fmt.Errorf("amount.scale is 0 to %d", maxScale)
 	}
 	if (a.Unit == "") == (a.UnitRead == nil) {
-		return errors.New("amount gives its unit or its unit_read, one of them")
+		return errors.New("amount gives its unit or its unit_read, one of them" + WholeAmount)
 	}
 	if a.Unit != "" && !unitCode.MatchString(a.Unit) {
 		return errors.New("amount.unit is an ISO 4217 code, such as EUR")
