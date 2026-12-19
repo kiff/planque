@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/appconfig"
@@ -754,7 +755,15 @@ func readBody(r *http.Request) ([]byte, error) {
 	return b, nil
 }
 
+// decodeStrict reads one JSON object into v, refusing what Go's decoder would
+// read some other way than it's written: a field planque doesn't take, a key
+// written twice or twice but for case (Go matches keys in any case and keeps
+// the last, so "Grants" beside "grants" would pass), and anything after the
+// value. What planque checks is then exactly what the caller sent.
 func decodeStrict(b []byte, v any) error {
+	if !plainKeys(b) {
+		return apiError{http.StatusBadRequest, "the body must be one JSON object with the documented fields, each key written once"}
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -766,6 +775,71 @@ func decodeStrict(b []byte, v any) error {
 		return apiError{http.StatusBadRequest, "the body must be a JSON object with the documented fields"}
 	}
 	return nil
+}
+
+// plainKeys reports whether raw is one JSON value, nothing after it, in which
+// every object at any depth writes each key once, with no two keys the same but
+// for case as Go's decoder folds it (foldKey).
+func plainKeys(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var walk func() bool
+	walk = func() bool {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch t {
+		case json.Delim('{'):
+			seen := map[string]bool{}
+			for dec.More() {
+				k, err := dec.Token()
+				key, ok := k.(string)
+				if err != nil || !ok || seen[foldKey(key)] {
+					return false
+				}
+				seen[foldKey(key)] = true
+				if !walk() {
+					return false
+				}
+			}
+			_, err = dec.Token()
+			return err == nil
+		case json.Delim('['):
+			for dec.More() {
+				if !walk() {
+					return false
+				}
+			}
+			_, err = dec.Token()
+			return err == nil
+		}
+		return true
+	}
+	if !walk() {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
+}
+
+// foldKey folds a key as encoding/json matches it to a field: each rune to the
+// smallest of its Unicode simple-fold set, so "ſ" (U+017F) is "s" and the Kelvin
+// sign is "k", not only ASCII case.
+func foldKey(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		for {
+			r2 := unicode.SimpleFold(r)
+			if r2 <= r {
+				r = r2
+				break
+			}
+			r = r2
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // signedRequest is a request the owner signed on their device.
