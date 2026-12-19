@@ -1233,3 +1233,28 @@ func TestTheEndedStepReachesThePullFromTheListOnly(t *testing.T) {
 		}
 	}
 }
+
+// A pay worker's body can't be read two ways: a key given twice, or two the
+// same but for case, is refused. A field planque doesn't know yet is taken:
+// the pay task image and planque are deployed apart.
+func TestAPayBodyIsReadOneWay(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	s.PayRole = payRole
+	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	other, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	for name, body := range map[string]string{
+		"a key twice":           `{"assignment":"` + other + `","assignment":"` + id + `"}`,
+		"two keys but for case": `{"assignment":"` + other + `","Assignment":"` + id + `"}`,
+		"a second value after":  `{"assignment":"` + id + `"} {}`,
+	} {
+		if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", body, task, nil)); res.StatusCode != 400 {
+			t.Errorf("%s: %d, want 400", name, res.StatusCode)
+		}
+	}
+	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", `{"assignment":"`+id+`","worker_version":"2"}`, task, nil)); res.StatusCode != 200 {
+		t.Errorf("a field planque doesn't know yet: %d, want 200", res.StatusCode)
+	}
+}

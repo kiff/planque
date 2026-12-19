@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -541,7 +542,7 @@ func (s *Server) paySites(w http.ResponseWriter, r *http.Request) {
 		Assignment string `json:"assignment"`
 		Task       string `json:"task"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil || in.Assignment == "" || in.Task == "" {
+	if decodeKnown(w, r, 1<<10, &in) != nil || in.Assignment == "" || in.Task == "" {
 		http.Error(w, "the body is {assignment, task}", http.StatusBadRequest)
 		return
 	}
@@ -570,7 +571,7 @@ func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Assignment string `json:"assignment"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
+	if decodeKnown(w, r, 1<<10, &in) != nil {
 		http.Error(w, "the body is {assignment}", http.StatusBadRequest)
 		return
 	}
@@ -602,7 +603,7 @@ func (s *Server) payReport(w http.ResponseWriter, r *http.Request) {
 		Token      string           `json:"token"`
 		Result     payjob.PayResult `json:"result"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
+	if decodeKnown(w, r, 4<<10, &in) != nil {
 		http.Error(w, "the body is {assignment, token, result}", http.StatusBadRequest)
 		return
 	}
@@ -777,4 +778,20 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 		out["ended"] = e
 	}
 	return out, nil
+}
+
+// decodeKnown reads a pay worker's body into v: one JSON value whose every
+// key is written once, with no two the same but for case (plainKeys), so it
+// can't be read two ways. A field v doesn't have is taken, unread: the pay
+// task image and planque are deployed apart, so one side may know a field the
+// other doesn't yet.
+func decodeKnown(w http.ResponseWriter, r *http.Request, limit int64, v any) error {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return err
+	}
+	if !plainKeys(raw) {
+		return errors.New("the body can be read two ways")
+	}
+	return json.Unmarshal(raw, v)
 }
