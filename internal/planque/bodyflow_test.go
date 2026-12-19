@@ -80,7 +80,10 @@ type flow struct {
 	busy     map[string]bool
 	storedAt map[string]bool // where a store outside the call was recorded
 	types    map[string]bool // the types the package declares
-	out      []bodyLanding
+	// plainBodies are the request parameters whose Body is a plain reader in
+	// the function being read (requestBodies).
+	plainBodies map[*ast.Object]bool
+	out         []bodyLanding
 }
 
 // bodyLandings lists every place in dir's package a request body's bytes
@@ -278,6 +281,12 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 	// are kept.
 	writers := paramsOf(fn, "ResponseWriter")
 	buffers := byteBuffers(fn)
+	// The request bodies that are plain readers in fn (plainReader): its own
+	// request parameters' Body, where fn never sets it. Restored after, since
+	// following a call analyses another function.
+	saved := f.plainBodies
+	f.plainBodies = requestBodies(fn)
+	defer func() { f.plainBodies = saved }()
 	vars := map[string]bool{}
 	for _, t := range tainted {
 		vars[t] = true
@@ -846,7 +855,10 @@ func (f *flow) plainReader(e ast.Expr) bool {
 	case *ast.ParenExpr:
 		return f.plainReader(x.X)
 	case *ast.SelectorExpr:
-		return x.Sel.Name == "Body" || x.Sel.Name == "body"
+		// A request's Body: the handler's own request parameter, by its
+		// declaration, never a field that has the name, nor a Body fn sets.
+		id, ok := x.X.(*ast.Ident)
+		return ok && x.Sel.Name == "Body" && id.Obj != nil && f.plainBodies[id.Obj]
 	case *ast.CallExpr:
 		switch calleeName(x.Fun) {
 		case "io.LimitReader", "io.NopCloser", "io.TeeReader":
@@ -890,4 +902,54 @@ func (f *flow) plainReaderArgs(c *ast.CallExpr) bool {
 		return len(c.Args) > 1 && f.plainReader(c.Args[1])
 	}
 	return len(c.Args) > 0 && f.plainReader(c.Args[0])
+}
+
+// requestBodies are fn's *http.Request parameters, and those of the function
+// literals in it, by declaration, whose Body
+// fn never sets: r.Body = io.NopCloser(ownReader{r.Body}) makes it planque's
+// own reader from then on, which may decode, so it's never a plain one.
+func requestBodies(fn *ast.FuncDecl) map[*ast.Object]bool {
+	out := map[*ast.Object]bool{}
+	params := func(ft *ast.FuncType) {
+		for _, p := range ft.Params.List {
+			star, ok := p.Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			if sel, ok := star.X.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Request" {
+				continue
+			}
+			for _, n := range p.Names {
+				if n.Obj != nil {
+					out[n.Obj] = true
+				}
+			}
+		}
+	}
+	params(fn.Type)
+	if fn.Body == nil {
+		return out
+	}
+	// A handler written as a function literal inside fn has its own request.
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			params(lit.Type)
+		}
+		return true
+	})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		a, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, l := range a.Lhs {
+			if sel, ok := l.(*ast.SelectorExpr); ok && sel.Sel.Name == "Body" {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Obj != nil {
+					delete(out, id.Obj)
+				}
+			}
+		}
+		return true
+	})
+	return out
 }
