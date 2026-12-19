@@ -21,6 +21,7 @@ var strictReaders = map[string]bool{"decodeStrict": true, "plainKeys": true, "de
 
 // byteSteps pass the bytes on unchanged (read, limited, trimmed, wrapped).
 var byteSteps = map[string]bool{
+	"append": true, "copy": true, "json.Marshal": true, "fmt.Sprint": true, "fmt.Sprintf": true,
 	"io.ReadAll": true, "io.LimitReader": true, "http.MaxBytesReader": true, "bytes.NewReader": true,
 	"bytes.TrimSpace": true, "strings.TrimSpace": true, "string": true, "[]conversion": true,
 }
@@ -76,25 +77,50 @@ func bodyLandings(dir string) ([]bodyLanding, error) {
 		}
 	}
 	for _, fn := range all {
-		if returnsBytes(fn.Type) && readsRequestBody(fn) {
+		if returnsRaw(fn.Type) && readsRequestBody(fn) {
 			f.readers[fn.Name.Name] = true
 		}
 	}
 	for _, fn := range all {
-		if !f.readers[fn.Name.Name] {
-			f.walk(fn, nil)
-		}
+		f.walk(fn, nil)
 	}
 	return f.out, nil
 }
 
+// returnsRaw says ft's first result is raw bytes: []byte, json.RawMessage
+// or a reader. A body reader is a function that returns them from a request.
+func returnsRaw(ft *ast.FuncType) bool {
+	if ft.Results == nil || len(ft.Results.List) == 0 {
+		return false
+	}
+	switch t := ft.Results.List[0].Type.(type) {
+	case *ast.ArrayType:
+		id, ok := t.Elt.(*ast.Ident)
+		return ok && t.Len == nil && id.Name == "byte"
+	case *ast.SelectorExpr:
+		return t.Sel.Name == "RawMessage" || t.Sel.Name == "Reader" || t.Sel.Name == "ReadCloser"
+	}
+	return false
+}
+
+// returnsBytes says one of ft's results can carry bytes on: raw bytes or a
+// string.
 func returnsBytes(ft *ast.FuncType) bool {
 	if ft.Results == nil {
 		return false
 	}
 	for _, r := range ft.Results.List {
-		if a, ok := r.Type.(*ast.ArrayType); ok && a.Len == nil {
-			if id, ok := a.Elt.(*ast.Ident); ok && id.Name == "byte" {
+		switch t := r.Type.(type) {
+		case *ast.ArrayType:
+			if id, ok := t.Elt.(*ast.Ident); ok && t.Len == nil && id.Name == "byte" {
+				return true
+			}
+		case *ast.Ident:
+			if t.Name == "string" {
+				return true
+			}
+		case *ast.SelectorExpr:
+			if t.Sel.Name == "RawMessage" || t.Sel.Name == "Reader" || t.Sel.Name == "ReadCloser" {
 				return true
 			}
 		}
@@ -213,7 +239,14 @@ func (f *flow) own(fn *ast.FuncDecl, c *ast.CallExpr) *ast.FuncDecl {
 }
 
 // walk follows the bytes through fn, from its own sources and from the
-// parameters named in tainted (bytes passed in by a caller).
+// parameters named in tainted (bytes passed in by a caller). It fails closed:
+// an expression carries the bytes if any part of it does (a slice, a field,
+// an index, a conversion, a call of another package's), except a call whose
+// result is a verdict on them (a strict reader, a check over the bytes, a
+// length) or one of planque's own functions that returns no bytes. A variable
+// is the bytes when any value assigned to it is (:=, =, var; every slot a
+// multi-value call fills, but err), and so is a buffer they are read or
+// written into (r.Body.Read(buf), io.ReadFull, buf.Write).
 func (f *flow) walk(fn *ast.FuncDecl, tainted []string) {
 	key := fn.Name.Name + "|" + strings.Join(tainted, ",")
 	if f.seen[key] {
@@ -225,43 +258,104 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) {
 	for _, t := range tainted {
 		vars[t] = true
 	}
-	// bytes says e is a body's bytes, or carries them unchanged.
-	var bytesIn func(e ast.Expr) bool
-	bytesIn = func(e ast.Expr) bool {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			return bytesIn(x.X)
-		case *ast.Ident:
-			return vars[x.Name]
-		case *ast.SelectorExpr:
-			id, ok := x.X.(*ast.Ident)
-			return ok && (x.Sel.Name == "Body" && reqs[id.Name] || x.Sel.Name == "body" && signed[id.Name])
-		case *ast.CallExpr:
-			name := calleeName(x.Fun)
-			if f.readers[name] {
-				return true
+	var bytesIn func(e ast.Node) bool
+	bytesIn = func(e ast.Node) bool {
+		hit := false
+		ast.Inspect(e, func(n ast.Node) bool {
+			if hit {
+				return false
 			}
-			if byteSteps[name] {
-				// http.MaxBytesReader(w, r.Body, n) carries them in its second.
-				for _, a := range x.Args {
-					if bytesIn(a) {
-						return true
-					}
+			switch x := n.(type) {
+			case *ast.Ident:
+				hit = vars[x.Name]
+			case *ast.SelectorExpr:
+				if id, ok := x.X.(*ast.Ident); ok && (x.Sel.Name == "Body" && reqs[id.Name] || x.Sel.Name == "body" && signed[id.Name]) {
+					hit = true
+				}
+			case *ast.CallExpr:
+				// Only a step that passes the bytes on carries them: a body
+				// reader, a byte step, a pass-through method on the bytes, or
+				// planque's own function returning bytes from them. Any other
+				// call they reach is a landing, judged where it is; what it
+				// returns is its own reading, not the bytes.
+				name := calleeName(x.Fun)
+				if f.isReader(fn, x) {
+					hit = true
+					return false
+				}
+				if byteSteps[name] {
+					return true
+				}
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && passThrough[sel.Sel.Name] {
+					return true
+				}
+				if callee := f.own(fn, x); callee != nil && returnsBytes(callee.Type) {
+					return true
+				}
+				return false
+			case *ast.FuncLit:
+				return false
+			}
+			return true
+		})
+		return hit
+	}
+	taint := func(e ast.Expr) bool {
+		if u, ok := e.(*ast.UnaryExpr); ok {
+			e = u.X
+		}
+		if id, ok := e.(*ast.Ident); ok && id.Name != "_" && id.Name != "err" && !vars[id.Name] {
+			vars[id.Name] = true
+			return true
+		}
+		return false
+	}
+	assign := func(lhs []ast.Expr, rhs []ast.Expr) bool {
+		changed := false
+		if len(lhs) == len(rhs) {
+			for i := range lhs {
+				if bytesIn(rhs[i]) && taint(lhs[i]) {
+					changed = true
+				}
+			}
+			return changed
+		}
+		for _, r := range rhs {
+			if bytesIn(r) {
+				for _, l := range lhs {
+					changed = taint(l) || changed
 				}
 			}
 		}
-		return false
+		return changed
 	}
 	for changed := true; changed; {
 		changed = false
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			as, ok := n.(*ast.AssignStmt)
-			if !ok || len(as.Rhs) == 0 {
-				return true
-			}
-			if bytesIn(as.Rhs[0]) {
-				if id, ok := as.Lhs[0].(*ast.Ident); ok && id.Name != "_" && !vars[id.Name] {
-					vars[id.Name], changed = true, true
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				changed = assign(x.Lhs, x.Rhs) || changed
+			case *ast.ValueSpec:
+				var lhs []ast.Expr
+				for _, id := range x.Names {
+					lhs = append(lhs, id)
+				}
+				changed = assign(lhs, x.Values) || changed
+			case *ast.RangeStmt:
+				if bytesIn(x.X) {
+					if x.Value != nil {
+						changed = taint(x.Value) || changed
+					}
+				}
+			case *ast.CallExpr:
+				// Bytes read or written into a buffer make it the bytes.
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && fillsBuffer(sel.Sel.Name) {
+					if bytesIn(sel.X) || anyArg(x, bytesIn) {
+						changed = taint(sel.X) || changed
+						for _, a := range x.Args {
+							changed = taint(a) || changed
+						}
+					}
 				}
 			}
 			return true
@@ -279,7 +373,12 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) {
 				return true
 			}
 		}
-		if f.readers[name] || strictReaders[name] || byteSteps[name] || byteChecks[name] {
+		if f.isReader(fn, c) || strictReaders[name] || byteSteps[name] || byteChecks[name] || name == "cap" {
+			return true
+		}
+		// A method on the bytes (dec.Decode): a landing like a call.
+		if sel, ok := c.Fun.(*ast.SelectorExpr); ok && bytesIn(sel.X) && !fillsBuffer(sel.Sel.Name) && !passThrough[sel.Sel.Name] {
+			f.out = append(f.out, bodyLanding{fn.Name.Name, name, f.fset.Position(c.Pos())})
 			return true
 		}
 		for i, a := range c.Args {
@@ -299,9 +398,47 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) {
 				}
 			}
 			f.out = append(f.out, bodyLanding{fn.Name.Name, name, f.fset.Position(c.Pos())})
+			break
 		}
 		return true
 	})
+}
+
+// passThrough names a method that hands its receiver's bytes back (a
+// buffer's Bytes or String).
+var passThrough = map[string]bool{"Bytes": true, "String": true}
+
+// fillsBuffer names a method that reads or writes bytes into its receiver or
+// an argument (r.Body.Read(buf), buf.Write(raw), buf.ReadFrom(r.Body)).
+func fillsBuffer(name string) bool {
+	switch name {
+	case "Read", "ReadFrom", "Write", "WriteString", "ReadFull", "ReadAtLeast", "Copy", "CopyN":
+		return true
+	}
+	return false
+}
+
+func anyArg(c *ast.CallExpr, in func(ast.Node) bool) bool {
+	for _, a := range c.Args {
+		if in(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// isReader says c calls a body reader (a function or a method of planque's
+// returning bytes it reads from a request's Body), by its own name.
+func (f *flow) isReader(fn *ast.FuncDecl, c *ast.CallExpr) bool {
+	switch x := c.Fun.(type) {
+	case *ast.Ident:
+		return !isParam(fn, x.Name) && f.readers[x.Name]
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok && id.Name == "s" {
+			return f.readers[x.Sel.Name]
+		}
+	}
+	return false
 }
 
 // isParam says name is a parameter of fn or of a function literal in it.
