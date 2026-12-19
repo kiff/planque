@@ -27,6 +27,13 @@
 //	                   the only accounts that reach it, or planque won't start.
 //	                   Its key: the one secret's eval_connector_key, else
 //	                   PLANQUE_EVAL_CONNECTOR_SECRET's {key}. Unset, no fake.
+//	PLANQUE_KIFF_CLASSIFY_SECRET optional Secrets Manager reference containing
+//	                   {secret}: signs KIFF's classing (POST /v1/classify)
+//	                   alone, a key KIFF takes there and nowhere else, for a
+//	                   planque that holds no KIFF event secret (the test
+//	                   stack). With PLANQUE_KIFF_EVENT_SECRET or the one
+//	                   secret also set, planque won't start. Unset, classing
+//	                   is signed with the event secret, as before.
 //	PLANQUE_ADDR       listen address outside Lambda, default :8080
 //	PLANQUE_APPS_FILE  optional credential-free registered app definitions
 //	PLANQUE_APP_SECRETS optional JSON map of app ids to secret references
@@ -365,6 +372,10 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if kiffSecret != "" || bundle != nil {
 		kiffEventSecret = bundle.Or("kiff_event_secret", own(kiffSecret, "secret"))
 	}
+	classifySigner, err := classifySecret(strings.TrimSpace(os.Getenv("PLANQUE_KIFF_CLASSIFY_SECRET")), kiffEventSecret, own)
+	if err != nil {
+		return nil, err
+	}
 	// The picture yes (pictures.go): tafs cloud's one read-only route, and
 	// its own key, kept apart from every key that writes. Without both, no
 	// account has the yes, so no picture of any kind is taken.
@@ -529,7 +540,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	// The secrets the settings name, each checked hourly that it can still
 	// be read (checkSecrets): a deleted one shows within the hour.
 	secretChecks := map[string]func(context.Context) error{}
-	for _, name := range []string{"PLANQUE_SECRET", "PLANQUE_COMPOSIO_SECRET", "PLANQUE_DOOR_SECRET", "PLANQUE_KIFF_EVENT_SECRET", "PLANQUE_PICTURES_KEY", "PLANQUE_EVAL_CONNECTOR_SECRET"} {
+	for _, name := range []string{"PLANQUE_SECRET", "PLANQUE_COMPOSIO_SECRET", "PLANQUE_DOOR_SECRET", "PLANQUE_KIFF_EVENT_SECRET", "PLANQUE_PICTURES_KEY", "PLANQUE_EVAL_CONNECTOR_SECRET", "PLANQUE_KIFF_CLASSIFY_SECRET"} {
 		if reference := strings.TrimSpace(os.Getenv(name)); reference != "" {
 			secretChecks[name] = secretstore.Readable(secretsAPI, reference)
 		}
@@ -628,7 +639,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProductsKeys: productsKeys(bundle),
 		KV:           kv,
 		Sealer:       sealer,
-		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: kiffEventSecret},
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: classifySigner},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},
