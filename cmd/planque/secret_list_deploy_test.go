@@ -34,7 +34,7 @@ func TestARerunKeepsEverySecretItReadsGranted(t *testing.T) {
 	}
 	list := extract("secret_settings")
 	names := strings.Fields(regexp.MustCompile(`echo ([A-Z_ ]+)`).FindStringSubmatch(list)[1])
-	for _, want := range []string{"PLANQUE_SECRET", "PLANQUE_EVAL_CONNECTOR_SECRET", "PLANQUE_ISSUING_SECRET"} {
+	for _, want := range []string{"PLANQUE_SECRET", "PLANQUE_EVAL_CONNECTOR_SECRET", "PLANQUE_ISSUING_SECRET", "PLANQUE_KIFF_CLASSIFY_SECRET"} {
 		if !strings.Contains(" "+strings.Join(names, " ")+" ", " "+want+" ") {
 			t.Fatalf("secret_settings leaves out %s: %v", want, names)
 		}
@@ -46,7 +46,14 @@ func TestARerunKeepsEverySecretItReadsGranted(t *testing.T) {
 		"PLANQUE_PICTURES_URL":   "https://tafs.example/v1/pictures",
 		"PLANQUE_DOOR_URL":       "https://receiver.example/v1/doors/planque",
 	}
+	// KIFF's classing key is for a planque with no event secret (the test
+	// stack): the deploy refuses it beside PLANQUE_KIFF_EVENT_SECRET or
+	// PLANQUE_SECRET, so it has its own function below.
+	const classify = "PLANQUE_KIFF_CLASSIFY_SECRET"
 	for _, n := range names {
+		if n == classify {
+			continue
+		}
 		current[n] = "demo/" + strings.ToLower(n)
 	}
 	env, _ := json.Marshal(current)
@@ -121,7 +128,7 @@ role
 	want := func(skip string) []string {
 		var w []string
 		for _, n := range names {
-			if n != skip {
+			if n != skip && n != classify {
 				w = append(w, "demo/"+strings.ToLower(n))
 			}
 		}
@@ -147,6 +154,9 @@ role
 	// The test's own reach: with any one name left off the list, the role
 	// loses that grant, and the comparison above would fail.
 	for _, n := range names {
+		if n == classify {
+			continue
+		}
 		var rest []string
 		for _, m := range names {
 			if m != n {
@@ -164,5 +174,13 @@ role
 		if same(gotChecked, want("")) || !same(gotChecked, want(n)) {
 			t.Fatalf("with check_secrets skipping %s, it still checked %v", n, gotChecked)
 		}
+	}
+	// The test stack's planque: KIFF's classing key and no event secret. A
+	// bare rerun grants and checks it, as any other secret it names.
+	testStack, _ := json.Marshal(map[string]string{classify: "demo/" + strings.ToLower(classify)})
+	env = testStack
+	granted, checked = run(list, checks)
+	if w := []string{"demo/" + strings.ToLower(classify)}; !same(granted, w) || !same(checked, w) {
+		t.Fatalf("the test stack's rerun granted %v and checked %v, want %v", granted, checked, w)
 	}
 }
