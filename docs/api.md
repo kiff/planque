@@ -62,11 +62,13 @@ Every route planque serves, who may call it, and what it takes. The
 | `POST /v1/account-deletions/finish` | `{intent, signature}`, only the one accepted, which KIFF still vouches for | erases the account as `DELETE /v1/accounts/{tenant}` does, with no deadline; the same when asked again. **403** `not_accepted` for any other |
 | `POST /v1/account-deletions/status` | `{intent, signature}` | whether that intent was accepted (`accepted`), or the account is `erased`, deleting nothing. **403** `not_accepted` otherwise |
 
-**tafs on the web reads three of them.** `POST …/grants/{id}/sign-in`,
-`…/hands/{hand}/view` and `…/hands/{hand}/decline` answer a browser at
-`https://tafs.kiff.dev`, and no other origin, with CORS (`web_cors.go`): the
-origin echoed, never `*`, never with credentials, and a preflight for `POST`
-only. Each call is still signed by the browser's KIFF device key and checked
+**tafs on the web reaches four of them.** `POST …/grants/{id}/sign-in`,
+`…/hands/{hand}/view` and `…/hands/{hand}/decline`, and `GET
+/v1/accounts/{tenant}/grants` (the account's connections, for Coach's
+"Taking shape"), answer a browser at `https://tafs.kiff.dev`, and no other
+origin, with CORS (`web_cors.go`): the origin echoed, never `*`, never with
+credentials, and a preflight for `POST` on the first three and `GET` on the
+list, never both. Each call is still signed by the browser's KIFF device key and checked
 as any device's. The live view opens on planque's own origin. No other route
 answers a web page (the Chrome extension has its own, `chrome_cors.go`).
 
