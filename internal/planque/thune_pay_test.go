@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1256,5 +1257,42 @@ func TestAPayBodyIsReadOneWay(t *testing.T) {
 	}
 	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", `{"assignment":"`+id+`","worker_version":"2"}`, task, nil)); res.StatusCode != 200 {
 		t.Errorf("a field planque doesn't know yet: %d, want 200", res.StatusCode)
+	}
+}
+
+// A report whose result names its outcome twice is refused, and nothing is
+// kept: the assignment's result stays unknown, and the worker may still
+// report once. A field planque doesn't read yet is taken, its name logged,
+// never its value.
+func TestAPayReportReadTwoWaysKeepsNothing(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
+	s := payServer(&now)
+	s.PayRole = payRole
+	var logs bytes.Buffer
+	s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
+	id, _ := s.mintAssignment(ctx, "g1", testAssignment())
+	res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/claim", `{"assignment":"`+id+`"}`, task, nil))
+	var claim struct{ Token string }
+	if res.StatusCode != 200 || json.Unmarshal([]byte(res.Body), &claim) != nil || claim.Token == "" {
+		t.Fatalf("the claim: %d %s", res.StatusCode, res.Body)
+	}
+	twice := `{"assignment":"` + id + `","token":"` + claim.Token + `","result":{"outcome":"ordered","outcome":"not_ordered"}}`
+	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/report", twice, task, nil)); res.StatusCode != 400 {
+		t.Fatalf("an outcome given twice: %d, want 400", res.StatusCode)
+	}
+	if r, _ := s.payResultOf(ctx, id); r.Outcome != "unknown" {
+		t.Fatalf("after the refused report: %+v; want unknown", r)
+	}
+	newer := `{"assignment":"` + id + `","token":"` + claim.Token + `","result":{"outcome":"ordered","last4":"4242"},"worker_version":"zz_secret_value"}`
+	if res, _ := lambda.Serve(ctx, s.Handler(), event("/thune/pay/report", newer, task, nil)); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("a report with a field planque doesn't read yet: %d %s", res.StatusCode, res.Body)
+	}
+	if r, _ := s.payResultOf(ctx, id); r.Outcome != "ordered" {
+		t.Fatalf("the report after the refused one: %+v; want ordered", r)
+	}
+	if !strings.Contains(logs.String(), `"field":"worker_version"`) || strings.Contains(logs.String(), "zz_secret_value") {
+		t.Fatalf("the unknown field's name, never its value: %s", logs.String())
 	}
 }

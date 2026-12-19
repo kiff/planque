@@ -1,6 +1,10 @@
 package planque
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -64,5 +68,43 @@ func TestEveryBodyIsDecodedStrictlyOrNamed(t *testing.T) {
 	}
 	if len(landings) == 0 || !strings.Contains(landings[0].at.Filename, ".go") {
 		t.Fatal("no landing found: the tracer reads nothing")
+	}
+}
+
+// decodeKnown takes a field it doesn't read: it is the pay routes' alone,
+// whose worker is deployed apart. Any other caller reads strictly.
+func TestOnlyThePayRoutesReadWithDecodeKnown(t *testing.T) {
+	pay := map[string]bool{"paySites": true, "payClaim": true, "payReport": true}
+	files, _ := filepath.Glob("*.go")
+	fset := token.NewFileSet()
+	found := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "decodeKnown" {
+						found++
+						if !pay[fn.Name.Name] {
+							t.Errorf("%s reads with decodeKnown: only the pay routes do", fn.Name.Name)
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	if found != 3 {
+		t.Errorf("decodeKnown is called %d times, want the 3 pay routes", found)
 	}
 }

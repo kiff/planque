@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -542,7 +544,7 @@ func (s *Server) paySites(w http.ResponseWriter, r *http.Request) {
 		Assignment string `json:"assignment"`
 		Task       string `json:"task"`
 	}
-	if decodeKnown(w, r, 1<<10, &in) != nil || in.Assignment == "" || in.Task == "" {
+	if s.decodeKnown(w, r, 1<<10, &in) != nil || in.Assignment == "" || in.Task == "" {
 		http.Error(w, "the body is {assignment, task}", http.StatusBadRequest)
 		return
 	}
@@ -571,7 +573,7 @@ func (s *Server) payClaim(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Assignment string `json:"assignment"`
 	}
-	if decodeKnown(w, r, 1<<10, &in) != nil {
+	if s.decodeKnown(w, r, 1<<10, &in) != nil {
 		http.Error(w, "the body is {assignment}", http.StatusBadRequest)
 		return
 	}
@@ -603,7 +605,7 @@ func (s *Server) payReport(w http.ResponseWriter, r *http.Request) {
 		Token      string           `json:"token"`
 		Result     payjob.PayResult `json:"result"`
 	}
-	if decodeKnown(w, r, 4<<10, &in) != nil {
+	if s.decodeKnown(w, r, 4<<10, &in) != nil {
 		http.Error(w, "the body is {assignment, token, result}", http.StatusBadRequest)
 		return
 	}
@@ -784,8 +786,9 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 // key is written once, with no two the same but for case (plainKeys), so it
 // can't be read two ways. A field v doesn't have is taken, unread: the pay
 // task image and planque are deployed apart, so one side may know a field the
-// other doesn't yet.
-func decodeKnown(w http.ResponseWriter, r *http.Request, limit int64, v any) error {
+// other doesn't yet. Such a field's name is logged (never its value), so a
+// skew shows. Only the pay routes read with it (a test keeps it so).
+func (s *Server) decodeKnown(w http.ResponseWriter, r *http.Request, limit int64, v any) error {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		return err
@@ -793,5 +796,20 @@ func decodeKnown(w http.ResponseWriter, r *http.Request, limit int64, v any) err
 	if !plainKeys(raw) {
 		return errors.New("the body can be read two ways")
 	}
-	return json.Unmarshal(raw, v)
+	if err := json.Unmarshal(raw, v); err != nil {
+		return err
+	}
+	probe := reflect.New(reflect.TypeOf(v).Elem()).Interface()
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(probe); err != nil {
+		if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			name = strings.Trim(name, `"`)
+			if len(name) > 64 {
+				name = name[:64]
+			}
+			s.log().InfoContext(r.Context(), "pay: a worker's body has a field planque doesn't read yet", slog.String("path", r.URL.Path), slog.String("field", name))
+		}
+	}
+	return nil
 }
