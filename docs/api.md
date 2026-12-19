@@ -62,7 +62,7 @@ Every route planque serves, who may call it, and what it takes. The
 | `POST /v1/account-deletions/finish` | `{intent, signature}`, only the one accepted, which KIFF still vouches for | erases the account as `DELETE /v1/accounts/{tenant}` does, with no deadline; the same when asked again. **403** `not_accepted` for any other |
 | `POST /v1/account-deletions/status` | `{intent, signature}` | whether that intent was accepted (`accepted`), or the account is `erased`, deleting nothing. **403** `not_accepted` otherwise |
 
-**tafs on the web reads four of them.** `POST …/grants/{id}/sign-in`,
+**tafs on the web reaches four of them.** `POST …/grants/{id}/sign-in`,
 `…/hands/{hand}/view` and `…/hands/{hand}/decline`, and `GET
 /v1/accounts/{tenant}/grants` (the account's connections, for Coach's
 "Taking shape"), answer a browser at `https://tafs.kiff.dev`, and no other
