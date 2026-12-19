@@ -23,9 +23,6 @@ var lenientBodies = map[string]string{
 
 	// Not yet read: what each caller sends, before it can be made strict
 	// without refusing a client already deployed.
-	"extensionUnpair":     "the Chrome extension's; shipped versions send it (it counts its keys already)",
-	"postChromeLook":      "the Chrome extension's; shipped versions send it",
-	"postChromeShot":      "the Chrome extension's; shipped versions send it",
 	"confirmHalt":         "a halt's confirmation: to be made strict next (KIFF sends agent and halted_at, the two it reads)",
 	"setManagedMark":      "a managed mark: to be made strict next (no caller in code; the docs' fields are the ones it reads)",
 	"withdrawManagedMark": "a managed mark's withdrawal: to be made strict next, with setManagedMark",

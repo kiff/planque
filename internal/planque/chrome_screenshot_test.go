@@ -73,6 +73,24 @@ func TestAnActsImageIsKeptOnceAndReadByTheOwner(t *testing.T) {
 
 	send("stp_act1", "act")
 	img := webp(1280, 50<<10)
+	// The extension sends exactly {chrome_id, image, sig} (tafs chrome/src/shot.js): a field more, or a key read two
+	// ways, is refused before anything is kept, signed or not.
+	{
+		sum := sha256.Sum256(img)
+		sig, err := stepkey.SignBody(ctx, c.r.ext, labelScreenshot, map[string]string{"chrome_id": c.r.chrome, "step": "stp_act1", "sha256": hex.EncodeToString(sum[:])})
+		if err != nil {
+			t.Fatal(err)
+		}
+		image := base64.RawURLEncoding.EncodeToString(img)
+		for name, body := range map[string]any{
+			"a field more":        map[string]any{"chrome_id": c.r.chrome, "image": image, "sig": sig, "step": "stp_other"},
+			"a key read two ways": json.RawMessage(`{"chrome_id":"` + c.r.chrome + `","Chrome_id":"chr_other00001","image":"` + image + `","sig":"` + sig + `"}`),
+		} {
+			if st, _ := c.do("POST", "/v1/extension/steps/stp_act1/screenshot", body, nil, ""); st != http.StatusBadRequest {
+				t.Errorf("%s: %d, want 400", name, st)
+			}
+		}
+	}
 	if st := upload("stp_act1", img, c.r.ext, "stp_act1"); st != http.StatusNoContent {
 		t.Fatalf("the act's image: %d", st)
 	}

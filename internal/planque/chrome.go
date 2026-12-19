@@ -1168,13 +1168,19 @@ func (s *Server) extensionUnpair(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	var m map[string]json.RawMessage
+	// Every shipped extension sends exactly these three (tafs chrome/src/sw.js): anything else, or a body read two ways, is refused.
 	var in struct {
 		ChromeID string `json:"chrome_id"`
 		At       int64  `json:"at"`
 		Sig      string `json:"sig"`
 	}
-	if json.Unmarshal(raw, &m) != nil || len(m) != 3 || json.Unmarshal(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Sig == "" {
+	// The signature covers chrome_id and at exactly as sent: their raw JSON, read as strictly.
+	var m struct {
+		ChromeID json.RawMessage `json:"chrome_id"`
+		At       json.RawMessage `json:"at"`
+		Sig      json.RawMessage `json:"sig"`
+	}
+	if decodeStrict(raw, &in) != nil || decodeStrict(raw, &m) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.At == 0 || in.Sig == "" {
 		writeErr(w, http.StatusBadRequest, "send {chrome_id, at, sig}: the Chrome's id, the time in milliseconds, and its key's signature of both")
 		return
 	}
@@ -1195,7 +1201,7 @@ func (s *Server) extensionUnpair(w http.ResponseWriter, r *http.Request) {
 		gone()
 		return
 	}
-	if !stepkey.Verify(c.Key, labelUnpair, map[string]json.RawMessage{"chrome_id": m["chrome_id"], "at": m["at"]}, in.Sig) {
+	if !stepkey.Verify(c.Key, labelUnpair, map[string]json.RawMessage{"chrome_id": m.ChromeID, "at": m.At}, in.Sig) {
 		gone()
 		return
 	}
