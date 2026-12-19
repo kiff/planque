@@ -747,8 +747,13 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[*a
 		if carries(sel.X) && len(c.Args) > 0 && f.plainReader(sel.X) {
 			return []ast.Expr{c.Args[0]}
 		}
-	case "Write", "WriteString", "ReadFrom":
+	case "Write", "WriteString":
 		if isBuffer(sel.X) && argCarries(0) {
+			return []ast.Expr{sel.X}
+		}
+	case "ReadFrom":
+		// A reader's bytes, as io.Copy's: a fill only from a plain one.
+		if isBuffer(sel.X) && argCarries(0) && f.plainReader(c.Args[0]) {
 			return []ast.Expr{sel.X}
 		}
 	}
