@@ -84,7 +84,22 @@ func plantI(w http.ResponseWriter, r *http.Request) { o := &other{}; var v any; 
 		{"loose beside strict", `func plantS(w http.ResponseWriter, r *http.Request) { b := readSmall(r); var v struct{}; _ = decodeStrict(b, &v); var u any; _ = json.Unmarshal(b, &u) }`, "plantS"},
 		{"a signed body", `func plantT(w http.ResponseWriter, r *http.Request, sr signedRequest) { var v any; _ = json.Unmarshal(sr.body, &v) }`, "plantT"},
 		{"another package's parser", `func plantU(w http.ResponseWriter, r *http.Request) { b := readSmall(r); _ = json.Valid(b) }`, "plantU"},
+		// A buffer is one by its declaration, never by its name elsewhere.
+		{"a name a buffer had in another block", `type sinkK struct{}
+func (k *sinkK) Write(p []byte) (int, error) { var v any; _ = json.Unmarshal(p, &v); return len(p), nil }
+func plantK2(w http.ResponseWriter, r *http.Request) { if r == nil { k := make([]byte, 8); _ = k }; k := &sinkK{}; _, _ = io.Copy(k, r.Body) }`, "plantK2"},
+		// Planque's own reader is never a fill's source: its Read may decode.
+		{"io.ReadFull from an own reader", `type ownR struct{ src io.Reader }
+func (o ownR) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOR(w http.ResponseWriter, r *http.Request) { buf := make([]byte, 64); _, _ = io.ReadFull(ownR{r.Body}, buf) }`, "plantOR"},
+		{"io.Copy from an own reader", `type ownR2 struct{ src io.Reader }
+func (o ownR2) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOR2(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _ = io.Copy(&b, ownR2{r.Body}) }`, "plantOR2"},
+		{"an own reader's Read", `type ownR3 struct{ src io.Reader }
+func (o *ownR3) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOR3(w http.ResponseWriter, r *http.Request) { o := &ownR3{r.Body}; buf := make([]byte, 64); _, _ = o.Read(buf) }`, "plantOR3"},
 		// Controls: a strict read, and bytes filled into a buffer and read strictly.
+		{"a body drained into io.Discard (control)", `func drainOK(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) }`, ""},
 		{"a strict read (control)", `func strictOK(w http.ResponseWriter, r *http.Request) { var v struct{}; _ = decodeStrict(readSmall(r), &v) }`, ""},
 		{"a buffer read strictly (control)", `func bufferOK(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _ = io.Copy(&b, r.Body); var v struct{}; _ = decodeStrict(b.Bytes(), &v) }`, ""},
 	} {

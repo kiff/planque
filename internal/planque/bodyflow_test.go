@@ -79,6 +79,7 @@ type flow struct {
 	memo     map[string]bool          // a walk's answer: does fn return the bytes
 	busy     map[string]bool
 	storedAt map[string]bool // where a store outside the call was recorded
+	types    map[string]bool // the types the package declares
 	out      []bodyLanding
 }
 
@@ -89,7 +90,7 @@ func bodyLandings(dir string) ([]bodyLanding, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &flow{fset: token.NewFileSet(), fns: map[string]*ast.FuncDecl{}, imports: map[string]bool{}, memo: map[string]bool{}, busy: map[string]bool{}}
+	f := &flow{fset: token.NewFileSet(), fns: map[string]*ast.FuncDecl{}, imports: map[string]bool{}, memo: map[string]bool{}, busy: map[string]bool{}, types: map[string]bool{}}
 	var all []*ast.FuncDecl
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -108,6 +109,13 @@ func bodyLandings(dir string) ([]bodyLanding, error) {
 			f.imports[n] = true
 		}
 		for _, d := range file.Decls {
+			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.TYPE {
+				for _, sp := range g.Specs {
+					if ts, ok := sp.(*ast.TypeSpec); ok {
+						f.types[ts.Name.Name] = true
+					}
+				}
+			}
 			if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
 				all = append(all, fn)
 				if _, two := f.fns[fn.Name.Name]; two {
@@ -496,7 +504,7 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 // landing records c, in fn, when it reads the bytes otherwise than by a
 // strict reader, a step that passes them on or a check over them; a call to
 // planque's own function is followed instead.
-func (f *flow) landing(fn *ast.FuncDecl, c *ast.CallExpr, reqs, vars, buffers map[string]bool, carries func(ast.Node) bool) {
+func (f *flow) landing(fn *ast.FuncDecl, c *ast.CallExpr, reqs, vars map[string]bool, buffers map[*ast.Object]bool, carries func(ast.Node) bool) {
 	name, method := calleeName(c.Fun), methodName(c)
 	at := func() { f.out = append(f.out, bodyLanding{fn.Name.Name, name, f.fset.Position(c.Pos())}) }
 	if requestParsers[method] && refersTo(c.Fun, reqs) {
@@ -626,10 +634,11 @@ func isPackage(id *ast.Ident, imports map[string]bool) bool {
 	return id.Obj == nil && imports[id.Name]
 }
 
-// byteBuffers are fn's variables that are byte buffers by how they're made:
+// byteBuffers are fn's variables (by declaration, never by name) that are
+// byte buffers by how they're made:
 // a bytes.Buffer or strings.Builder (its value, its address, new, or
 // bytes.NewBuffer), or a []byte (make, a conversion, its type).
-func byteBuffers(fn *ast.FuncDecl) map[string]bool {
+func byteBuffers(fn *ast.FuncDecl) map[*ast.Object]bool {
 	isBufferType := func(t ast.Expr) bool {
 		if star, ok := t.(*ast.StarExpr); ok {
 			t = star.X
@@ -661,20 +670,24 @@ func byteBuffers(fn *ast.FuncDecl) map[string]bool {
 		}
 		return false
 	}
-	out := map[string]bool{}
+	out := map[*ast.Object]bool{}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
 			for i, id := range x.Names {
 				if x.Type != nil && isBufferType(x.Type) || i < len(x.Values) && isBufferValue(x.Values[i]) {
-					out[id.Name] = true
+					if id.Obj != nil {
+						out[id.Obj] = true
+					}
 				}
 			}
 		case *ast.AssignStmt:
 			if len(x.Lhs) == len(x.Rhs) {
 				for i, l := range x.Lhs {
 					if id, ok := l.(*ast.Ident); ok && isBufferValue(x.Rhs[i]) {
-						out[id.Name] = true
+						if id.Obj != nil {
+							out[id.Obj] = true
+						}
 					}
 				}
 			}
@@ -690,7 +703,7 @@ func byteBuffers(fn *ast.FuncDecl) map[string]bool {
 // Read(p) from them; a buffer's Write, WriteString or ReadFrom of them. Nil
 // otherwise: a call that hands the bytes to anything else (another type's
 // Write, binary.Read) is judged as a landing, or followed when it's planque's.
-func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[string]bool) []ast.Expr {
+func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[*ast.Object]bool) []ast.Expr {
 	isBuffer := func(e ast.Expr) bool {
 		if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
 			e = u.X
@@ -699,7 +712,7 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[st
 			return true
 		}
 		id := root(e)
-		return id != nil && buffers[id.Name]
+		return id != nil && id.Obj != nil && buffers[id.Obj]
 	}
 	argCarries := func(i int) bool { return i < len(c.Args) && carries(c.Args[i]) }
 	if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "copy" && argCarries(1) {
@@ -712,11 +725,14 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[st
 	if pkg, ok := sel.X.(*ast.Ident); ok && isPackage(pkg, f.imports) {
 		switch calleeName(sel) {
 		case "io.ReadFull", "io.ReadAtLeast":
-			if argCarries(0) && len(c.Args) > 1 {
+			if argCarries(0) && len(c.Args) > 1 && !f.ownTyped(c.Args[0]) {
 				return []ast.Expr{c.Args[1]}
 			}
 		case "io.Copy", "io.CopyN":
-			if argCarries(1) && isBuffer(c.Args[0]) {
+			if argCarries(1) && isBuffer(c.Args[0]) && !f.ownTyped(c.Args[1]) {
+				if sel, ok := c.Args[0].(*ast.SelectorExpr); ok && calleeName(sel) == "io.Discard" {
+					return []ast.Expr{} // a fill that keeps nothing
+				}
 				return []ast.Expr{c.Args[0]}
 			}
 		}
@@ -724,7 +740,7 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[st
 	}
 	switch sel.Sel.Name {
 	case "Read":
-		if carries(sel.X) && len(c.Args) > 0 {
+		if carries(sel.X) && len(c.Args) > 0 && !f.ownTyped(sel.X) {
 			return []ast.Expr{c.Args[0]}
 		}
 	case "Write", "WriteString", "ReadFrom":
@@ -749,4 +765,58 @@ func (f *flow) stored(fn *ast.FuncDecl, e ast.Expr) {
 	}
 	f.storedAt[key] = true
 	f.out = append(f.out, bodyLanding{fn.Name.Name, "stored outside the call", at})
+}
+
+// ownTyped says e is a value of a type this package declares (a composite
+// literal of it, its address, new of it, or a variable bound to one): its Read
+// or Write is planque's own code, which may read the bytes otherwise, so a
+// call on it is never taken as a fill.
+func (f *flow) ownTyped(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.UnaryExpr:
+			e = x.X
+			continue
+		case *ast.CompositeLit:
+			id, ok := x.Type.(*ast.Ident)
+			return ok && f.types[id.Name]
+		case *ast.CallExpr:
+			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "new" && len(x.Args) == 1 {
+				t, ok := x.Args[0].(*ast.Ident)
+				return ok && f.types[t.Name]
+			}
+			return false
+		case *ast.Ident:
+			if x.Obj == nil {
+				return false
+			}
+			switch d := x.Obj.Decl.(type) {
+			case *ast.AssignStmt:
+				for i, l := range d.Lhs {
+					if id, ok := l.(*ast.Ident); ok && id.Obj == x.Obj && i < len(d.Rhs) && len(d.Rhs) == len(d.Lhs) {
+						return f.ownTyped(d.Rhs[i])
+					}
+				}
+			case *ast.ValueSpec:
+				if t, ok := d.Type.(*ast.Ident); ok && f.types[t.Name] {
+					return true
+				}
+				if st, ok := d.Type.(*ast.StarExpr); ok {
+					if t, ok := st.X.(*ast.Ident); ok && f.types[t.Name] {
+						return true
+					}
+				}
+				for i, n := range d.Names {
+					if n.Obj == x.Obj && i < len(d.Values) {
+						return f.ownTyped(d.Values[i])
+					}
+				}
+			}
+			return false
+		}
+		return false
+	}
 }
