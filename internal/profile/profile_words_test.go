@@ -69,3 +69,47 @@ func TestAnAmountsRefusalGivesAWholeAmountThatPasses(t *testing.T) {
 		}
 	}
 }
+
+// A profile's fixed amount.unit is a currency's ISO 4217 code at its own
+// scale: JPY at 2 would count 800 yen as 8.
+func TestAProfilesFixedUnitIsACurrencyAtItsScale(t *testing.T) {
+	raw, err := os.ReadFile("testdata/stripe-refunds.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withUnit := func(unit string, scale int) error {
+		var p map[string]any
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range p["operations"].([]any) {
+			if op := o.(map[string]any); op["tool"] == "create_refund" {
+				op["amount"] = map[string]any{"from": "argument", "arg": "amount", "format": "integer_minor", "scale": scale, "unit": unit}
+			}
+		}
+		b, _ := json.Marshal(p)
+		_, err := Parse(b)
+		return err
+	}
+	for _, c := range []struct {
+		unit  string
+		scale int
+		says  string
+	}{
+		{"JPY", 2, "amount.scale for JPY is 0"},
+		{"EUR", 0, "amount.scale for EUR is 2"},
+		{"ABC", 2, "amount.unit ABC isn't an ISO 4217 currency code"},
+	} {
+		if err := withUnit(c.unit, c.scale); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s at %d: %v", c.unit, c.scale, err)
+		}
+	}
+	for _, c := range []struct {
+		unit  string
+		scale int
+	}{{"EUR", 2}, {"JPY", 0}} {
+		if err := withUnit(c.unit, c.scale); err != nil {
+			t.Errorf("%s at %d refused: %v", c.unit, c.scale, err)
+		}
+	}
+}

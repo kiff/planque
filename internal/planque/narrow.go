@@ -1267,3 +1267,45 @@ func unitNotCurrency(t ToolRequest) *toolRefusal {
 func scaleWords(tool, code string, exp int) string {
 	return fmt.Sprintf("%s's amount_scale for %s is %d, its minor unit: 800 at scale %d is %s", tool, code, exp, exp, MajorAmount(big.NewInt(800), code, exp))
 }
+
+// fixedUnitsNotCurrency is the first of the tools' fixedUnitNotCurrency
+// refusals, checked after KIFF's own unit check (unitInvalid) and the missing
+// unit_lookup, so each of those keeps its words for what it covers.
+//
+// fixedUnitNotCurrency is the refusal of a money tool whose unit is fixed
+// (no unit_lookup) but isn't a currency at its own scale: a currency's ISO
+// 4217 code (any case) whose amount_scale isn't that currency's exponent
+// (JPY at 2 counts 800 yen as 8, so the owner's limits hold 100 times what
+// they read; EUR with no scale counts 800 cents as 800 euros), or, on a tool
+// that moves money on a resource it names (a refund on a charge), a unit
+// that isn't a currency code at all ("cent", "euro"). A word unit on a tool
+// with no resource stays KIFF's to take (contract.CheckUnit: "points").
+func fixedUnitsNotCurrency(tools []ToolRequest) *toolRefusal {
+	for _, t := range tools {
+		if r := fixedUnitNotCurrency(t); r != nil {
+			return r
+		}
+	}
+	return nil
+}
+
+func fixedUnitNotCurrency(t ToolRequest) *toolRefusal {
+	if t.AmountArg == "" || t.AmountUnit == "" || t.UnitLookup != nil {
+		return nil
+	}
+	code := strings.ToUpper(strings.TrimSpace(t.AmountUnit))
+	exp, iso := profile.ISOExponent(code)
+	want := "the currency's ISO 4217 code with its scale, e.g. amount_unit \"EUR\" and amount_scale 2"
+	switch {
+	case iso && len(code) == 3:
+		if t.AmountScale != nil && *t.AmountScale == exp {
+			return nil
+		}
+		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_scale", Want: want, Msg: scaleWords(t.Tool, code, exp)}
+	case t.ResourceArg != "":
+		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: want,
+			Msg: t.Tool + " moves money on a " + t.ResourceArg + ", so its amount_unit is a currency's ISO 4217 code (EUR, USD, JPY), never \"" + t.AmountUnit +
+				"\", and its amount_scale is the currency's minor unit: EUR is 2, so 800 is 8.00 EUR"}
+	}
+	return nil
+}

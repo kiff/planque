@@ -87,3 +87,48 @@ func TestAProfilesToolMismatchNamesTheTool(t *testing.T) {
 		}
 	}
 }
+
+// A money tool whose unit is fixed (no unit_lookup) is held to the same rule
+// when its unit is a currency: its ISO 4217 code at the currency's own scale
+// (JPY at 2 counts 800 yen as 8, so the owner's limits
+// hold 100 times what they read; EUR with no scale counts 800 cents as 800
+// euros). The refusal's example is the currency's own. A word unit on a tool
+// that names no resource stays KIFF's to take ("points", contract.CheckUnit).
+func TestAFixedUnitMoneyToolIsTheCurrencysCodeAtItsScale(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	e.enrol()
+	payout := func(unit any, scale any) []map[string]any {
+		t := map[string]any{"tool": "createRefund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": unit}
+		if scale != nil {
+			t["amount_scale"] = scale
+		}
+		return []map[string]any{t}
+	}
+	for _, c := range []struct {
+		unit  string
+		scale any
+		says  string
+	}{
+		{"JPY", 2, "createRefund's amount_scale for JPY is 0, its minor unit: 800 at scale 0 is 800 JPY"},
+		{"EUR", 0, "amount_scale for EUR is 2, its minor unit: 800 at scale 2 is 8.00 EUR"},
+		{"EUR", nil, "amount_scale for EUR is 2"},
+		{"usd", 0, "amount_scale for USD is 2"},
+	} {
+		st, out := e.askAPIGrant(v, payout(c.unit, c.scale), nil)
+		if st != 400 || out["code"] != "amount_unit" || !strings.Contains(mustJSONString(out), c.says) {
+			t.Errorf("%s at scale %v: %d %v", c.unit, c.scale, st, out)
+		}
+	}
+	if c := e.kiff.Connections(tenant); len(c) != 0 {
+		t.Fatalf("a refused request reached KIFF: %+v", c)
+	}
+	for _, c := range []struct {
+		unit  string
+		scale int
+	}{{"EUR", 2}, {"JPY", 0}, {"points", 0}} {
+		if st, out := e.askAPIGrant(v, payout(c.unit, c.scale), nil); st != 201 {
+			t.Errorf("%s at scale %d refused: %d %v", c.unit, c.scale, st, out)
+		}
+	}
+}

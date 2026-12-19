@@ -676,6 +676,17 @@ func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) erro
 	if a.Unit != "" && !unitCode.MatchString(a.Unit) {
 		return errors.New("amount.unit is an ISO 4217 code, such as EUR")
 	}
+	if a.Unit != "" {
+		// The scale is the currency's own minor unit: JPY at 2 would count 800
+		// yen as 8, and the owner's limits would hold 100 times what they read.
+		exp, iso := ISOExponent(a.Unit)
+		if !iso {
+			return fmt.Errorf("amount.unit %s isn't an ISO 4217 currency code, such as EUR", a.Unit)
+		}
+		if a.Scale != exp {
+			return fmt.Errorf("amount.scale for %s is %d, its minor unit", a.Unit, exp)
+		}
+	}
 	if r := a.UnitRead; r != nil {
 		if err := readOf(r.Tool, r.Args, byTool); err != nil {
 			return fmt.Errorf("amount.unit_read: %w", err)
