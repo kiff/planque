@@ -27,6 +27,17 @@ import (
 // that, walked with them, returns something that carries them (whatever its
 // result type: a body reader is such a function). Any other call they reach
 // is a landing, judged where it is: what it returns is its own reading.
+//
+// Bytes stored where they outlive the call (a receiver's field, a package's
+// variable) are a landing there. A fill is exempt only into a byte buffer
+// (a bytes.Buffer, a strings.Builder, a []byte, io.Discard); into anything
+// else it is a landing, or followed when it is planque's own method.
+//
+// Its stated limits, each a name rather than a type: a variable named err is
+// never the bytes (it is the read's error); the strict readers are known by
+// name (decodeStrict, plainKeys, decodeSwitch); planque's own Read or Write
+// on a reader of the bytes is taken as a fill. TestEveryPlantedFormLands
+// pins each form it follows, and must stay red if any goes.
 
 // strictReaders read a body and refuse what they don't read, by name.
 var strictReaders = map[string]bool{"decodeStrict": true, "plainKeys": true, "decodeSwitch": true}
@@ -50,8 +61,8 @@ var requestParsers = map[string]bool{"ParseForm": true, "ParseMultipartForm": tr
 // passThrough names a method that hands its receiver's bytes back.
 var passThrough = map[string]bool{"Bytes": true, "String": true}
 
-// fillsBuffer names a call that reads or writes bytes into its receiver or
-// an argument (r.Body.Read(buf), buf.Write(raw), io.ReadFull(r.Body, buf)).
+// fillsBuffer names a method that reads or writes bytes into a buffer: only
+// a fill whose destination is a byte buffer is exempt (fill).
 var fillsBuffer = map[string]bool{"Read": true, "ReadFrom": true, "Write": true, "WriteString": true, "ReadFull": true, "ReadAtLeast": true, "Copy": true, "CopyN": true}
 
 // bodyLanding is a call a body's bytes reach that reads them otherwise: a
@@ -62,12 +73,13 @@ type bodyLanding struct {
 }
 
 type flow struct {
-	fset    *token.FileSet
-	fns     map[string]*ast.FuncDecl // by name; a name two declare is ambiguous (nil)
-	imports map[string]bool          // the package names files import: never a variable
-	memo    map[string]bool          // a walk's answer: does fn return the bytes
-	busy    map[string]bool
-	out     []bodyLanding
+	fset     *token.FileSet
+	fns      map[string]*ast.FuncDecl // by name; a name two declare is ambiguous (nil)
+	imports  map[string]bool          // the package names files import: never a variable
+	memo     map[string]bool          // a walk's answer: does fn return the bytes
+	busy     map[string]bool
+	storedAt map[string]bool // where a store outside the call was recorded
+	out      []bodyLanding
 }
 
 // bodyLandings lists every place in dir's package a request body's bytes
@@ -222,7 +234,7 @@ func (f *flow) own(fn *ast.FuncDecl, c *ast.CallExpr, vars map[string]bool) (*as
 		}
 		name = x.Name
 	case *ast.SelectorExpr:
-		if id, ok := x.X.(*ast.Ident); ok && f.imports[id.Name] {
+		if id, ok := x.X.(*ast.Ident); ok && isPackage(id, f.imports) {
 			return nil, true
 		}
 		name = x.Sel.Name
@@ -257,6 +269,7 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 	// The response a handler writes to is an output, never where the bytes
 	// are kept.
 	writers := paramsOf(fn, "ResponseWriter")
+	buffers := byteBuffers(fn)
 	vars := map[string]bool{}
 	for _, t := range tainted {
 		vars[t] = true
@@ -305,7 +318,7 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 				case requestParsers[method] && refersTo(x.Fun, reqs):
 					hit = true // the form's values are the body's
 					return false
-				case carries(x.Fun) && !passThrough[method] && !fillsBuffer[method]:
+				case carries(x.Fun) && !passThrough[method] && f.fill(x, carries, buffers) == nil:
 					if _, ok := x.Fun.(*ast.SelectorExpr); !ok {
 						hit = true // a closure or function value carrying them, called
 					}
@@ -346,7 +359,7 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 	})
 	var mark func(name string) bool
 	mark = func(name string) bool {
-		if name == "_" || name == "err" || f.imports[name] || vars[name] || reqs[name] || writers[name] {
+		if name == "_" || name == "err" || vars[name] || reqs[name] || writers[name] {
 			return false
 		}
 		vars[name] = true
@@ -355,9 +368,30 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 		}
 		return true
 	}
+	// What fn declares itself (its receiver, parameters and locals) can hold
+	// the bytes; anything else they're stored into (the receiver's fields,
+	// a package's variable) outlives the request, and is a landing.
+	recv := map[string]bool{}
+	if fn.Recv != nil {
+		for _, field := range fn.Recv.List {
+			for _, n := range field.Names {
+				recv[n.Name] = true
+			}
+		}
+	}
+	local := func(id *ast.Ident) bool {
+		return id.Obj != nil && id.Obj.Pos() >= fn.Pos() && id.Obj.Pos() < fn.End() && !recv[id.Name]
+	}
 	taint := func(e ast.Expr) bool {
 		id := root(e)
-		return id != nil && mark(id.Name)
+		if id == nil || id.Name == "_" {
+			return false
+		}
+		if !local(id) {
+			f.stored(fn, e)
+			return false
+		}
+		return mark(id.Name)
 	}
 	rebind := func(e ast.Expr) bool {
 		id := root(e)
@@ -419,12 +453,9 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 				switch {
 				case !in, strictReaders[name], strictReaders[method], byteChecks[name], byteChecks["."+method]:
 					// What a strict reader or a check writes is its own reading.
-				case fillsBuffer[method] || name == "copy":
-					if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-						changed = taint(sel.X) || changed
-					}
-					for _, a := range x.Args {
-						changed = taint(a) || changed
+				case f.fill(x, carries, buffers) != nil:
+					for _, target := range f.fill(x, carries, buffers) {
+						changed = taint(target) || changed
 					}
 				default:
 					// Planque's own, or any call, may write them through what
@@ -454,7 +485,7 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 				returns = returns || carries(r)
 			}
 		case *ast.CallExpr:
-			f.landing(fn, x, reqs, vars, carries)
+			f.landing(fn, x, reqs, vars, buffers, carries)
 		}
 		return true
 	})
@@ -465,18 +496,18 @@ func (f *flow) walk(fn *ast.FuncDecl, tainted []string) bool {
 // landing records c, in fn, when it reads the bytes otherwise than by a
 // strict reader, a step that passes them on or a check over them; a call to
 // planque's own function is followed instead.
-func (f *flow) landing(fn *ast.FuncDecl, c *ast.CallExpr, reqs, vars map[string]bool, carries func(ast.Node) bool) {
+func (f *flow) landing(fn *ast.FuncDecl, c *ast.CallExpr, reqs, vars, buffers map[string]bool, carries func(ast.Node) bool) {
 	name, method := calleeName(c.Fun), methodName(c)
 	at := func() { f.out = append(f.out, bodyLanding{fn.Name.Name, name, f.fset.Position(c.Pos())}) }
 	if requestParsers[method] && refersTo(c.Fun, reqs) {
 		at()
 		return
 	}
-	if strictReaders[name] || strictReaders[method] || byteSteps[name] || byteChecks[name] || byteChecks["."+method] || fillsBuffer[method] {
+	if strictReaders[name] || strictReaders[method] || byteSteps[name] || byteChecks[name] || byteChecks["."+method] || f.fill(c, carries, buffers) != nil {
 		return
 	}
 	if sel, ok := c.Fun.(*ast.SelectorExpr); ok && !passThrough[method] {
-		if id, isPkg := sel.X.(*ast.Ident); !(isPkg && f.imports[id.Name]) && carries(sel.X) {
+		if id, isID := sel.X.(*ast.Ident); !(isID && isPackage(id, f.imports)) && carries(sel.X) {
 			at() // a method on the bytes (dec.Decode)
 			return
 		}
@@ -587,4 +618,135 @@ func declaredIn(lit *ast.FuncLit) map[string]bool {
 		return true
 	})
 	return names
+}
+
+// isPackage says id names an imported package: a name the file imports that
+// declares nothing local.
+func isPackage(id *ast.Ident, imports map[string]bool) bool {
+	return id.Obj == nil && imports[id.Name]
+}
+
+// byteBuffers are fn's variables that are byte buffers by how they're made:
+// a bytes.Buffer or strings.Builder (its value, its address, new, or
+// bytes.NewBuffer), or a []byte (make, a conversion, its type).
+func byteBuffers(fn *ast.FuncDecl) map[string]bool {
+	isBufferType := func(t ast.Expr) bool {
+		if star, ok := t.(*ast.StarExpr); ok {
+			t = star.X
+		}
+		switch x := t.(type) {
+		case *ast.SelectorExpr:
+			id, ok := x.X.(*ast.Ident)
+			return ok && (id.Name == "bytes" && x.Sel.Name == "Buffer" || id.Name == "strings" && x.Sel.Name == "Builder")
+		case *ast.ArrayType:
+			id, ok := x.Elt.(*ast.Ident)
+			return ok && x.Len == nil && id.Name == "byte"
+		}
+		return false
+	}
+	isBufferValue := func(e ast.Expr) bool {
+		if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			e = u.X
+		}
+		switch x := e.(type) {
+		case *ast.CompositeLit:
+			return isBufferType(x.Type)
+		case *ast.CallExpr:
+			switch name := calleeName(x.Fun); name {
+			case "bytes.NewBuffer", "bytes.NewBufferString", "[]conversion":
+				return true
+			case "new", "make":
+				return len(x.Args) > 0 && isBufferType(x.Args[0])
+			}
+		}
+		return false
+	}
+	out := map[string]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.ValueSpec:
+			for i, id := range x.Names {
+				if x.Type != nil && isBufferType(x.Type) || i < len(x.Values) && isBufferValue(x.Values[i]) {
+					out[id.Name] = true
+				}
+			}
+		case *ast.AssignStmt:
+			if len(x.Lhs) == len(x.Rhs) {
+				for i, l := range x.Lhs {
+					if id, ok := l.(*ast.Ident); ok && isBufferValue(x.Rhs[i]) {
+						out[id.Name] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// fill is what call c fills with the bytes, when it is a fill into a byte
+// buffer: copy(dst, b); io.ReadFull or io.ReadAtLeast from them into a []byte;
+// io.Copy or io.CopyN from them into a buffer or io.Discard; a reader's
+// Read(p) from them; a buffer's Write, WriteString or ReadFrom of them. Nil
+// otherwise: a call that hands the bytes to anything else (another type's
+// Write, binary.Read) is judged as a landing, or followed when it's planque's.
+func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[string]bool) []ast.Expr {
+	isBuffer := func(e ast.Expr) bool {
+		if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			e = u.X
+		}
+		if sel, ok := e.(*ast.SelectorExpr); ok && calleeName(sel) == "io.Discard" {
+			return true
+		}
+		id := root(e)
+		return id != nil && buffers[id.Name]
+	}
+	argCarries := func(i int) bool { return i < len(c.Args) && carries(c.Args[i]) }
+	if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "copy" && argCarries(1) {
+		return []ast.Expr{c.Args[0]}
+	}
+	sel, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	if pkg, ok := sel.X.(*ast.Ident); ok && isPackage(pkg, f.imports) {
+		switch calleeName(sel) {
+		case "io.ReadFull", "io.ReadAtLeast":
+			if argCarries(0) && len(c.Args) > 1 {
+				return []ast.Expr{c.Args[1]}
+			}
+		case "io.Copy", "io.CopyN":
+			if argCarries(1) && isBuffer(c.Args[0]) {
+				return []ast.Expr{c.Args[0]}
+			}
+		}
+		return nil
+	}
+	switch sel.Sel.Name {
+	case "Read":
+		if carries(sel.X) && len(c.Args) > 0 {
+			return []ast.Expr{c.Args[0]}
+		}
+	case "Write", "WriteString", "ReadFrom":
+		if isBuffer(sel.X) && argCarries(0) {
+			return []ast.Expr{sel.X}
+		}
+	}
+	return nil
+}
+
+// stored records a write of the bytes somewhere that outlives fn's call (a
+// receiver's field, a package's variable): a landing, since what reads them
+// there can't be followed.
+func (f *flow) stored(fn *ast.FuncDecl, e ast.Expr) {
+	at := f.fset.Position(e.Pos())
+	key := fn.Name.Name + "@" + at.String()
+	if f.storedAt[key] {
+		return
+	}
+	if f.storedAt == nil {
+		f.storedAt = map[string]bool{}
+	}
+	f.storedAt[key] = true
+	f.out = append(f.out, bodyLanding{fn.Name.Name, "stored outside the call", at})
 }
