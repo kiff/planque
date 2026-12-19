@@ -34,7 +34,7 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 	}{
 		"not an argument":     {map[string]any{"resource_argument": "order_id"}, "resource_argument order_id must be one of createRefund's string arguments (charge)"},
 		"an integer resource": {map[string]any{"resource_argument": "amount"}, "resource_argument amount must be one of createRefund's string arguments (charge)"},
-		"a string amount":     {map[string]any{"amount_argument": "charge", "amount_unit": "EUR"}, "amount_argument charge must be one of createRefund's integer arguments (amount)"},
+		"a string amount":     {map[string]any{"amount_argument": "charge", "amount_unit": "EUR", "amount_scale": 2}, "amount_argument charge must be one of createRefund's integer arguments (amount)"},
 		// A path where a name goes says how to name it (Setup Eval run 11: resource_argument "parameters.id"), so one retry fixes it.
 		"a nested resource": {map[string]any{"resource_argument": "charge.id"},
 			`resource_argument charge.id is a path, not a name: add an argument at that path, under a name of its own, in arguments ({\"id\": {\"path\": \"charge.id\", \"type\": \"string\"}}), and give that name here (resource_argument: \"id\")`},
@@ -57,7 +57,7 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 		}
 	}
 	// The read a unit lookup names takes its argument by name too: a path there says how to name it, on the read.
-	dotted := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR",
+	dotted := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2,
 		"unit_lookup": map[string]any{"tool": "get_charge", "argument": "path.charge", "path": "currency"}}),
 		map[string]any{"tool": "getCharge", "name": "get_charge", "title": "Read a charge", "read_only": true})
 	if st, out := e.askAPIGrant(v, dotted, nil); st != 400 || !strings.Contains(mustJSONString(out),
@@ -69,7 +69,7 @@ func TestAKeyToolsResourceAndAmountAreTheOperationsOwn(t *testing.T) {
 	}
 	// The operation's own: declared, what the write acts on with it, and a
 	// read's pin kept on the grant the key then serves.
-	tools := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR",
+	tools := append(tool(map[string]any{"name": "create_refund", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2,
 		"unit_lookup": map[string]any{"tool": "get_charge", "argument": "charge", "path": "currency"}}),
 		map[string]any{"tool": "getCharge", "name": "get_charge", "title": "Read a charge", "read_only": true},
 		map[string]any{"tool": "listCharges", "name": "list_charges", "title": "List charges", "read_only": true, "fixed_arguments": map[string]any{"account": "acct_1"},

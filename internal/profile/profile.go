@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -333,6 +334,11 @@ func Parse(raw []byte) (Profile, error) {
 	dec.DisallowUnknownFields()
 	var p Profile
 	if err := dec.Decode(&p); err != nil {
+		// A value of the wrong kind says which field and what it takes, not Go's struct names.
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) && te.Field != "" {
+			return Profile{}, fmt.Errorf("profile: %s is %s, not %s", te.Field, kindOf(te.Type), te.Value)
+		}
 		return Profile{}, fmt.Errorf("profile: %w", err)
 	}
 	if dec.Decode(new(any)) != io.EOF {
@@ -613,6 +619,14 @@ func checkoutBlockPay(p Profile, o Operation) bool {
 		o.Kind == "write" && o.Effect == EffectMovesMoney && o.AskEachCall
 }
 
+// WholeAmount ends the three refusals a drafted amount most often gets
+// (its from, its format, its unit): one whole amount that passes, so the
+// drafter sends a whole object again rather than the same one (Setup Eval
+// run 23: three refusals of create_refund's amount, each answered with the
+// same tools). It's the shape of a Stripe refund's amount: an integer in
+// minor units at EUR's scale.
+const WholeAmount = `, such as {"from":"argument","arg":"amount","format":"integer_minor","scale":2,"unit":"EUR"}`
+
 func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) error {
 	switch a.From {
 	case "argument":
@@ -646,21 +660,32 @@ func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) erro
 			return errors.New("an amount from a checkout block is integer_minor at its unit's ISO 4217 exponent")
 		}
 	default:
-		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"`)
+		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"` + WholeAmount)
 	}
 	switch a.Format {
 	case "integer_minor", "decimal_string":
 	default:
-		return errors.New(`amount.format is "integer_minor" or "decimal_string"`)
+		return errors.New(`amount.format is "integer_minor" or "decimal_string"` + WholeAmount)
 	}
 	if a.Scale < 0 || a.Scale > maxScale {
 		return fmt.Errorf("amount.scale is 0 to %d", maxScale)
 	}
 	if (a.Unit == "") == (a.UnitRead == nil) {
-		return errors.New("amount gives its unit or its unit_read, one of them")
+		return errors.New("amount gives its unit or its unit_read, one of them" + WholeAmount)
 	}
 	if a.Unit != "" && !unitCode.MatchString(a.Unit) {
 		return errors.New("amount.unit is an ISO 4217 code, such as EUR")
+	}
+	if a.Unit != "" {
+		// The scale is the currency's own minor unit: JPY at 2 would count 800
+		// yen as 8, and the owner's limits would hold 100 times what they read.
+		exp, iso := ISOExponent(a.Unit)
+		if !iso {
+			return fmt.Errorf("amount.unit %s isn't an ISO 4217 currency code, such as EUR", a.Unit)
+		}
+		if a.Scale != exp {
+			return fmt.Errorf("amount.scale for %s is %d, its minor unit", a.Unit, exp)
+		}
 	}
 	if r := a.UnitRead; r != nil {
 		if err := readOf(r.Tool, r.Args, byTool); err != nil {
@@ -794,4 +819,24 @@ func readOf(tool string, args map[string]string, byTool map[string]Operation) er
 // profile_sha256 the owner's approval carries.
 func Digest(raw []byte) (string, error) {
 	return jcs.SHA256(raw)
+}
+
+// kindOf is a Go type as a profile's JSON writes it: an object, a list, a
+// string, a number or a boolean.
+func kindOf(t reflect.Type) string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map:
+		return "an object"
+	case reflect.Slice, reflect.Array:
+		return "a list"
+	case reflect.String:
+		return "a string"
+	case reflect.Bool:
+		return "true or false"
+	default:
+		return "a number"
+	}
 }
