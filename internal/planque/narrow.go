@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/kiff/cloud/contract"
+	"github.com/kiff/planque/internal/profile"
 	"maps"
 	"slices"
 	"strings"
@@ -224,6 +225,9 @@ func checkLookups(tools []ToolRequest) *toolRefusal {
 			if t.AmountArg == "" || t.AmountUnit == "" || t.ResourceArg == "" {
 				return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "amount_argument, amount_unit and resource_argument",
 					Msg: t.Tool + "'s unit_lookup needs its amount_argument, amount_unit and resource_argument"}
+			}
+			if r := unitNotCurrency(t); r != nil {
+				return r
 			}
 			if r := checkLookup(tools, k, *l, "unit_lookup", "currency"); r != nil {
 				return r
@@ -1233,4 +1237,26 @@ func argumentNameMsg(name string) string {
 		msg += "; for a nested field, name it (" + field + ") and give the field in its path (\"" + field + "\": {\"path\": \"" + name + "\"})"
 	}
 	return msg
+}
+
+// unitNotCurrency is the refusal of a money tool whose unit is read from its
+// resource (unit_lookup) but whose amount_unit isn't a currency's ISO 4217
+// code at that currency's scale: KIFF reads the resource's currency (EUR) and
+// refuses every call whose unit isn't it, so a tool registered in "cent" or
+// "euro" makes a signed Card that can never move anything (Setup Eval run 23:
+// three refunds refused, amount_unit_mismatch). The scale carries the minor
+// unit: EUR at amount_scale 2 counts 800 as 8.00.
+func unitNotCurrency(t ToolRequest) *toolRefusal {
+	code := strings.ToUpper(strings.TrimSpace(t.AmountUnit))
+	exp, iso := profile.ISOExponent(code)
+	if iso && len(code) == 3 && t.AmountScale != nil && *t.AmountScale == exp {
+		return nil
+	}
+	want := "the currency's ISO 4217 code with its scale, e.g. amount_unit \"EUR\" and amount_scale 2"
+	msg := t.Tool + "'s unit_lookup reads the " + t.ResourceArg + "'s currency, so its amount_unit is that currency's ISO 4217 code (EUR, USD, JPY), never \"" +
+		t.AmountUnit + "\", and its amount_scale is the currency's minor unit: EUR is 2, so 800 is 8.00"
+	if iso && len(code) == 3 {
+		msg = fmt.Sprintf("%s's amount_scale for %s is %d, its minor unit: 800 at scale 2 is 8.00", t.Tool, code, exp)
+	}
+	return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: want, Msg: msg}
 }

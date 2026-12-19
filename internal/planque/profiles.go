@@ -89,7 +89,7 @@ func deriveProfileFields(raw json.RawMessage, tools []ToolRequest, reviewed bool
 		return nil, errors.New("a refund's case block comes from a reviewed profile only, never a drafted one")
 	}
 	if len(p.Operations) != len(tools) {
-		return nil, errors.New("the profile must name every requested tool exactly once")
+		return nil, errors.New(profileToolsMismatch(p.Operations, tools))
 	}
 	byName := map[string]*ToolRequest{}
 	for i := range tools {
@@ -618,4 +618,32 @@ func base64Of(s string) string {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString([]byte(s))
+}
+
+// profileToolsMismatch says which tool a profile names twice, or which
+// requested tool it leaves out, so the one sending it knows what to change.
+func profileToolsMismatch(ops []profile.Operation, tools []ToolRequest) string {
+	seen := map[string]int{}
+	for _, op := range ops {
+		seen[op.Tool]++
+	}
+	for _, op := range ops {
+		if seen[op.Tool] > 1 {
+			return "the profile must name every requested tool exactly once: it names " + op.Tool + " " + fmt.Sprint(seen[op.Tool]) + " times"
+		}
+	}
+	for _, t := range tools {
+		name := cmpName(t)
+		if seen[name] == 0 {
+			return "the profile must name every requested tool exactly once: it has no operation for " + name
+		}
+	}
+	return "the profile must name every requested tool exactly once: it has " + fmt.Sprint(len(ops)) + " operations for " + fmt.Sprint(len(tools)) + " tools"
+}
+
+func cmpName(t ToolRequest) string {
+	if t.Name != "" {
+		return t.Name
+	}
+	return t.Tool
 }

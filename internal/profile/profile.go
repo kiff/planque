@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -333,6 +334,11 @@ func Parse(raw []byte) (Profile, error) {
 	dec.DisallowUnknownFields()
 	var p Profile
 	if err := dec.Decode(&p); err != nil {
+		// A value of the wrong kind says which field and what it takes, not Go's struct names.
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) && te.Field != "" {
+			return Profile{}, fmt.Errorf("profile: %s is %s, not %s", te.Field, kindOf(te.Type), te.Value)
+		}
 		return Profile{}, fmt.Errorf("profile: %w", err)
 	}
 	if dec.Decode(new(any)) != io.EOF {
@@ -794,4 +800,24 @@ func readOf(tool string, args map[string]string, byTool map[string]Operation) er
 // profile_sha256 the owner's approval carries.
 func Digest(raw []byte) (string, error) {
 	return jcs.SHA256(raw)
+}
+
+// kindOf is a Go type as a profile's JSON writes it: an object, a list, a
+// string, a number or a boolean.
+func kindOf(t reflect.Type) string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map:
+		return "an object"
+	case reflect.Slice, reflect.Array:
+		return "a list"
+	case reflect.String:
+		return "a string"
+	case reflect.Bool:
+		return "true or false"
+	default:
+		return "a number"
+	}
 }
