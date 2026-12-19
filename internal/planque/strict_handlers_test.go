@@ -1,145 +1,69 @@
 package planque
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 )
 
-// lenientBodies are the handlers that read a request body and decode it
-// without decodeStrict, each with why. Every other handler that reads a body
-// decodes it with decodeStrict, which refuses a field it doesn't read, by name.
-// A new handler chooses: decodeStrict, or a line here with its reason.
+// lenientBodies are the functions where a request body's bytes are read
+// otherwise than by a strict reader (decodeStrict, plainKeys, decodeSwitch),
+// each with why. Anywhere else, a field planque doesn't read is refused, by
+// name. A new place chooses: a strict reader, or a line here with its reason.
 var lenientBodies = map[string]string{
-	"relay":           "an MCP client's JSON-RPC message, the protocol's own fields, forwarded",
-	"telegramWebhook": "Telegram's update: Telegram's fields, which grow without notice",
+	"relay":            "an MCP client's JSON-RPC: the protocol's envelope, its params forwarded as they came",
+	"telegramWebhook":  "Telegram's update: Telegram's fields, which grow without notice",
+	"connectorWebhook": "the provider's event, parsed by its own package after its signature over the raw bytes is checked",
+	"signedKindOf":     "a kindOf passed in: a fixed kind, or decodeSwitch's, which refuses all but its one key (signedAs, signedSwitch)",
+
+	// The pay worker's: the pay task image and planque are deployed apart, so
+	// a field one side doesn't know yet must not refuse the other.
+	"paySites":  "the pay worker's: deployed apart from planque (version skew)",
+	"payClaim":  "the pay worker's: deployed apart from planque (version skew)",
+	"payReport": "the pay worker's: deployed apart from planque (version skew); it decides a pay's outcome",
 
 	// Not yet read: what each caller sends, before it can be made strict
 	// without refusing a client already deployed.
-	"extensionUnpair":     "the Chrome extension's; shipped versions send it (counts its keys already)",
+	"extensionUnpair":     "the Chrome extension's; shipped versions send it (it counts its keys already)",
 	"postChromeLook":      "the Chrome extension's; shipped versions send it",
 	"postChromeShot":      "the Chrome extension's; shipped versions send it",
 	"reviewCatalogEntry":  "the catalog's review: its caller's fields not yet read",
 	"signCatalogEntry":    "the catalog's signing: its caller's fields not yet read",
 	"readCatalogEntry":    "the catalog's entry read: its caller's fields not yet read",
-	"confirmHalt":         "a halt's confirmation: its caller's fields not yet read",
-	"setManagedMark":      "a managed mark: its caller's fields not yet read",
-	"withdrawManagedMark": "a managed mark's withdrawal: its caller's fields not yet read",
-	"paySites":            "the pay worker's: its fields not yet read",
-	"payClaim":            "the pay worker's: its fields not yet read",
-	"payReport":           "the pay worker's: its fields not yet read",
+	"confirmHalt":         "a halt's confirmation: to be made strict next (KIFF sends agent and halted_at, the two it reads)",
+	"setManagedMark":      "a managed mark: to be made strict next (no caller in code; the docs' fields are the ones it reads)",
+	"withdrawManagedMark": "a managed mark's withdrawal: to be made strict next, with setManagedMark",
 }
 
-// Every handler that reads a request body (its *http.Request's Body, or
-// readBody) and decodes JSON from it either calls decodeStrict or is in
-// lenientBodies; and every name there is such a handler, so the list never
-// keeps one that went strict or went away.
+// Every place a request body's bytes land (bodyLandings: followed from the
+// request through planque's own functions, a re-bound request, a body
+// reader, a signed request's body) is a strict reader, a step that passes
+// the bytes on, a check over them as bytes, or a function named in
+// lenientBodies; and every name there still is one, so the list never keeps
+// a place that went strict or went away.
 func TestEveryBodyIsDecodedStrictlyOrNamed(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	landings, err := bodyLandings(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fset := token.NewFileSet()
-	var lenient []string
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, f, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range file.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			if readsBody(fn) && decodesJSON(fn.Body) && !calls(fn.Body, "decodeStrict") {
-				lenient = append(lenient, fn.Name.Name)
-			}
+	found := map[string]bool{}
+	var unnamed []string
+	for _, l := range landings {
+		found[l.fn] = true
+		if lenientBodies[l.fn] == "" {
+			unnamed = append(unnamed, l.fn+" ("+l.at.String()+", "+l.callee+")")
 		}
 	}
-	sort.Strings(lenient)
-	found := map[string]bool{}
-	for _, name := range lenient {
-		found[name] = true
-		if lenientBodies[name] == "" {
-			t.Errorf("%s decodes a request body without decodeStrict: use it, or name it in lenientBodies with why", name)
-		}
+	sort.Strings(unnamed)
+	for _, u := range unnamed {
+		t.Errorf("%s reads a request body leniently: use decodeStrict, or name it in lenientBodies with why", u)
 	}
 	for name := range lenientBodies {
 		if !found[name] {
-			t.Errorf("lenientBodies names %s, which no longer decodes a body leniently: take it off", name)
+			t.Errorf("lenientBodies names %s, where no body is read leniently any more: take it off", name)
 		}
 	}
-}
-
-// readsBody says fn reads a request's body: .Body on an *http.Request
-// parameter of fn or of a handler it returns (a closure), or a call to
-// readBody.
-func readsBody(fn *ast.FuncDecl) bool {
-	reqs := map[string]bool{}
-	requestParams := func(ft *ast.FuncType) {
-		for _, p := range ft.Params.List {
-			if star, ok := p.Type.(*ast.StarExpr); ok {
-				if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Request" {
-					for _, n := range p.Names {
-						reqs[n.Name] = true
-					}
-				}
-			}
-		}
+	if len(landings) == 0 || !strings.Contains(landings[0].at.Filename, ".go") {
+		t.Fatal("no landing found: the tracer reads nothing")
 	}
-	requestParams(fn.Type)
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.FuncLit); ok {
-			requestParams(lit.Type)
-		}
-		return true
-	})
-	found := false
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Body" {
-			if id, ok := sel.X.(*ast.Ident); ok && reqs[id.Name] {
-				found = true
-			}
-		}
-		return !found
-	})
-	return found || calls(fn.Body, "readBody")
-}
-
-// decodesJSON says body calls json.Unmarshal or json.NewDecoder.
-func decodesJSON(body *ast.BlockStmt) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "json" && (sel.Sel.Name == "Unmarshal" || sel.Sel.Name == "NewDecoder") {
-				found = true
-			}
-		}
-		return !found
-	})
-	return found
-}
-
-// calls says body calls the function or method named name.
-func calls(body *ast.BlockStmt, name string) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok {
-			switch f := c.Fun.(type) {
-			case *ast.Ident:
-				found = found || f.Name == name
-			case *ast.SelectorExpr:
-				found = found || f.Sel.Name == name
-			}
-		}
-		return !found
-	})
-	return found
 }
