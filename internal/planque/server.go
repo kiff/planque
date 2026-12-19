@@ -573,7 +573,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /browser/view/{token}/done", s.browserViewDone)
 	mux.HandleFunc("POST /browser/view/{token}/send", s.browserViewSend)
 	mux.HandleFunc("POST /browser/view/{token}/dont-send", s.browserViewDontSend)
-	mux.HandleFunc("GET /v1/accounts/{tenant}/grants", s.signedSafe(s.listGrants))
+	// The account's connections; tafs on the web reads them too, signed as any device.
+	mux.HandleFunc("GET /v1/accounts/{tenant}/grants", webCORS(s.signedSafe(s.listGrants)))
+	mux.HandleFunc("OPTIONS /v1/accounts/{tenant}/grants", webReadPreflight)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/agents/{agent}/grants", s.agentGrants)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/agents/{agent}/end", s.endAgent)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/asked-grants", s.everyAskedGrant)
