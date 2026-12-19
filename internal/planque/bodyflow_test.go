@@ -511,6 +511,10 @@ func (f *flow) landing(fn *ast.FuncDecl, c *ast.CallExpr, reqs, vars map[string]
 		at()
 		return
 	}
+	if readerSteps[name] && anyCarries(c, carries) && !f.plainReaderArgs(c) {
+		at() // a step that reads from a reader planque may have written (its own Read)
+		return
+	}
 	if strictReaders[name] || strictReaders[method] || byteSteps[name] || byteChecks[name] || byteChecks["."+method] || f.fill(c, carries, buffers) != nil {
 		return
 	}
@@ -725,11 +729,11 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[*a
 	if pkg, ok := sel.X.(*ast.Ident); ok && isPackage(pkg, f.imports) {
 		switch calleeName(sel) {
 		case "io.ReadFull", "io.ReadAtLeast":
-			if argCarries(0) && len(c.Args) > 1 && !f.ownTyped(c.Args[0]) {
+			if argCarries(0) && len(c.Args) > 1 && f.plainReader(c.Args[0]) {
 				return []ast.Expr{c.Args[1]}
 			}
 		case "io.Copy", "io.CopyN":
-			if argCarries(1) && isBuffer(c.Args[0]) && !f.ownTyped(c.Args[1]) {
+			if argCarries(1) && isBuffer(c.Args[0]) && f.plainReader(c.Args[1]) {
 				if sel, ok := c.Args[0].(*ast.SelectorExpr); ok && calleeName(sel) == "io.Discard" {
 					return []ast.Expr{} // a fill that keeps nothing
 				}
@@ -740,7 +744,7 @@ func (f *flow) fill(c *ast.CallExpr, carries func(ast.Node) bool, buffers map[*a
 	}
 	switch sel.Sel.Name {
 	case "Read":
-		if carries(sel.X) && len(c.Args) > 0 && !f.ownTyped(sel.X) {
+		if carries(sel.X) && len(c.Args) > 0 && f.plainReader(sel.X) {
 			return []ast.Expr{c.Args[0]}
 		}
 	case "Write", "WriteString", "ReadFrom":
@@ -819,4 +823,66 @@ func (f *flow) ownTyped(e ast.Expr) bool {
 		}
 		return false
 	}
+}
+
+// readerSteps read from, or wrap, a reader: what they carry is what the
+// reader gives, so they pass the bytes on only from a plain reader.
+var readerSteps = map[string]bool{"io.ReadAll": true, "io.LimitReader": true, "http.MaxBytesReader": true, "io.NopCloser": true, "io.TeeReader": true}
+
+// plainReader says e is positively a plain reader of a request's bytes: a
+// request's Body, a wrapper that passes it on unchanged (io.LimitReader,
+// http.MaxBytesReader, io.NopCloser, bytes.NewReader, strings.NewReader,
+// bytes.NewBuffer), or a variable bound to one, by its declaration. Anything
+// else (planque's own type, a call to planque's own function, a parameter
+// whose reader isn't known here) isn't: a call reading from it is a landing,
+// never a fill.
+func (f *flow) plainReader(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return f.plainReader(x.X)
+	case *ast.SelectorExpr:
+		return x.Sel.Name == "Body" || x.Sel.Name == "body"
+	case *ast.CallExpr:
+		switch calleeName(x.Fun) {
+		case "io.LimitReader", "io.NopCloser", "io.TeeReader":
+			return len(x.Args) > 0 && f.plainReader(x.Args[0])
+		case "http.MaxBytesReader":
+			return len(x.Args) > 1 && f.plainReader(x.Args[1])
+		case "bytes.NewReader", "strings.NewReader", "bytes.NewBuffer", "bytes.NewBufferString":
+			return true // a reader over bytes already in hand
+		}
+		return false
+	case *ast.Ident:
+		if x.Obj == nil {
+			return false
+		}
+		switch d := x.Obj.Decl.(type) {
+		case *ast.AssignStmt:
+			if len(d.Lhs) == len(d.Rhs) {
+				for i, l := range d.Lhs {
+					if id, ok := l.(*ast.Ident); ok && id.Obj == x.Obj {
+						return f.plainReader(d.Rhs[i])
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for i, n := range d.Names {
+				if n.Obj == x.Obj && i < len(d.Values) {
+					return f.plainReader(d.Values[i])
+				}
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// plainReaderArgs says each argument of a reader step that carries the bytes
+// is a plain reader (or the bytes themselves, for bytes.NewReader's kind).
+func (f *flow) plainReaderArgs(c *ast.CallExpr) bool {
+	switch calleeName(c.Fun) {
+	case "http.MaxBytesReader":
+		return len(c.Args) > 1 && f.plainReader(c.Args[1])
+	}
+	return len(c.Args) > 0 && f.plainReader(c.Args[0])
 }

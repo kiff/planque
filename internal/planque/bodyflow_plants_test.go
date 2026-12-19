@@ -98,6 +98,21 @@ func plantOR2(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _
 		{"an own reader's Read", `type ownR3 struct{ src io.Reader }
 func (o *ownR3) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
 func plantOR3(w http.ResponseWriter, r *http.Request) { o := &ownR3{r.Body}; buf := make([]byte, 64); _, _ = o.Read(buf) }`, "plantOR3"},
+		// A fill reads only from a plain reader: an own reader wrapped, made, or held is never one.
+		{"an own reader wrapped in io.LimitReader", `type ownW struct{ src io.Reader }
+func (o ownW) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOW(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _ = io.Copy(&b, io.LimitReader(ownW{r.Body}, 64)) }`, "plantOW"},
+		{"an own reader made by an own function", `type ownM struct{ src io.Reader }
+func (o ownM) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func mk(src io.Reader) io.Reader { return ownM{src} }
+func plantOM(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _ = io.Copy(&b, mk(r.Body)) }`, "plantOM"},
+		{"io.ReadAll of an own reader", `type ownA struct{ src io.Reader }
+func (o ownA) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOA(w http.ResponseWriter, r *http.Request) { _, _ = io.ReadAll(ownA{r.Body}) }`, "plantOA"},
+		{"an own reader held as an io.Reader", `type ownH struct{ src io.Reader }
+func (o ownH) Read(p []byte) (int, error) { var v any; _ = json.NewDecoder(o.src).Decode(&v); return 0, io.EOF }
+func plantOH(w http.ResponseWriter, r *http.Request) { var rd io.Reader = ownH{r.Body}; _, _ = io.ReadAll(rd) }`, "plantOH"},
+		{"a limited body read (control)", `func limitedOK(w http.ResponseWriter, r *http.Request) { var b bytes.Buffer; _, _ = io.Copy(&b, io.LimitReader(r.Body, 64)); var v struct{}; _ = decodeStrict(b.Bytes(), &v) }`, ""},
 		// Controls: a strict read, and bytes filled into a buffer and read strictly.
 		{"a body drained into io.Discard (control)", `func drainOK(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) }`, ""},
 		{"a strict read (control)", `func strictOK(w http.ResponseWriter, r *http.Request) { var v struct{}; _ = decodeStrict(readSmall(r), &v) }`, ""},
