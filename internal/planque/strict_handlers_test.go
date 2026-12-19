@@ -27,12 +27,6 @@ var lenientBodies = map[string]string{
 
 	// Not yet read: what each caller sends, before it can be made strict
 	// without refusing a client already deployed.
-	"extensionUnpair":    "the Chrome extension's; shipped versions send it (it counts its keys already)",
-	"postChromeLook":     "the Chrome extension's; shipped versions send it",
-	"postChromeShot":     "the Chrome extension's; shipped versions send it",
-	"reviewCatalogEntry": "the catalog's review: its caller's fields not yet read",
-	"signCatalogEntry":   "the catalog's signing: its caller's fields not yet read",
-	"readCatalogEntry":   "the catalog's entry read: its caller's fields not yet read",
 }
 
 // Every place a request body's bytes land (bodyLandings: followed from the

@@ -266,7 +266,7 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 		Image    string `json:"image"`
 		Sig      string `json:"sig"`
 	}
-	if step == "" || json.Unmarshal(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image == "" || in.Sig == "" {
+	if step == "" || decodeStrict(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image == "" || in.Sig == "" {
 		writeErr(w, http.StatusBadRequest, "send {chrome_id, image, sig}: the Chrome's id, the WebP image in base64url, and its key's signature over {chrome_id, step, sha256}")
 		return
 	}

@@ -360,7 +360,7 @@ func (s *Server) postChromeLook(w http.ResponseWriter, r *http.Request) {
 		SHA256 string `json:"sha256"`
 		Sig    string `json:"sig"`
 	}
-	if step == "" || json.Unmarshal(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image.CT == "" || in.Sig == "" {
+	if step == "" || decodeStrict(raw, &in) != nil || !chromeIDRe.MatchString(in.ChromeID) || in.Image.CT == "" || in.Sig == "" {
 		writeErr(w, http.StatusBadRequest, "send {chrome_id, image: {epk, iv, ct}, sha256, sig}: the Chrome's id, the WebP encrypted to the step's look_key, the WebP's SHA-256, and its key's signature over {chrome_id, step, sha256}")
 		return
 	}

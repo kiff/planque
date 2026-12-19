@@ -412,7 +412,8 @@ func (s *Server) reviewCatalogEntry(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Digest string `json:"digest"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil {
+	// An operator sends exactly {digest} (docs/connections.md): anything else, or a body read two ways, is refused.
+	if raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096)); err != nil || decodeStrict(raw, &in) != nil {
 		writeErr(w, http.StatusBadRequest, "send {digest}: the revision's digest as read")
 		return
 	}
@@ -458,7 +459,8 @@ func (s *Server) signCatalogEntry(action string) http.HandlerFunc {
 			SignedAt  string `json:"signed_at"`
 			Signature string `json:"signature"`
 		}
-		if json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in) != nil || !catalogNonce.MatchString(in.Nonce) {
+		// The operator's device sends exactly these five (docs/connections.md): anything else is refused.
+		if raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192)); err != nil || decodeStrict(raw, &in) != nil || !catalogNonce.MatchString(in.Nonce) {
 			writeErr(w, http.StatusBadRequest, "send {operator, digest, nonce, signed_at, signature}: a nonce of 16 to 64 letters, digits, _ or -")
 			return
 		}
@@ -690,7 +692,9 @@ func (s *Server) readCatalogEntry(r *http.Request) (CatalogEntry, string) {
 	var in struct {
 		Entry json.RawMessage `json:"entry"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in) != nil || len(in.Entry) == 0 {
+	// An operator sends exactly {entry} (docs/connections.md): anything else, or a body past 1 MiB, is refused.
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
+	if err != nil || len(raw) > 1<<20 || decodeStrict(raw, &in) != nil || len(in.Entry) == 0 {
 		return CatalogEntry{}, "send {entry}: the entry, with its id"
 	}
 	e, err := decodeEntryDocument(in.Entry)
