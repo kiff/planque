@@ -1276,10 +1276,12 @@ func scaleWords(tool, code string, exp int) string {
 // (no unit_lookup) but isn't a currency at its own scale: a currency's ISO
 // 4217 code (any case) whose amount_scale isn't that currency's exponent
 // (JPY at 2 counts 800 yen as 8, so the owner's limits hold 100 times what
-// they read; EUR with no scale counts 800 cents as 800 euros), or, on a tool
-// that moves money on a resource it names (a refund on a charge), a unit
-// that isn't a currency code at all ("cent", "euro"). A word unit on a tool
-// with no resource stays KIFF's to take (contract.CheckUnit: "points").
+// they read; EUR with no scale counts 800 cents as 800 euros), or a unit
+// that isn't a currency's code at all ("yen", "cent", "XYZ"). KIFF checks a
+// unit against the resource's currency only with a unit_lookup, so a fixed
+// word unit is counted raw at its declared scale ("yen" at 2 is JPY at 2's
+// 100 times), and planque can't tell a tool that counts points from one that
+// moves money: every fixed unit is a currency's code.
 func fixedUnitsNotCurrency(tools []ToolRequest) *toolRefusal {
 	for _, t := range tools {
 		if r := fixedUnitNotCurrency(t); r != nil {
@@ -1302,10 +1304,8 @@ func fixedUnitNotCurrency(t ToolRequest) *toolRefusal {
 			return nil
 		}
 		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_scale", Want: want, Msg: scaleWords(t.Tool, code, exp)}
-	case t.ResourceArg != "":
-		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: want,
-			Msg: t.Tool + " moves money on a " + t.ResourceArg + ", so its amount_unit is a currency's ISO 4217 code (EUR, USD, JPY), never \"" + t.AmountUnit +
-				"\", and its amount_scale is the currency's minor unit: EUR is 2, so 800 is 8.00 EUR"}
 	}
-	return nil
+	return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: want,
+		Msg: t.Tool + "'s amount_unit is a currency's ISO 4217 code (EUR, USD, JPY), never \"" + t.AmountUnit +
+			"\", and its amount_scale is the currency's minor unit: EUR is 2, so 800 is 8.00 EUR"}
 }

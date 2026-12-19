@@ -92,8 +92,9 @@ func TestAProfilesToolMismatchNamesTheTool(t *testing.T) {
 // when its unit is a currency: its ISO 4217 code at the currency's own scale
 // (JPY at 2 counts 800 yen as 8, so the owner's limits
 // hold 100 times what they read; EUR with no scale counts 800 cents as 800
-// euros). The refusal's example is the currency's own. A word unit on a tool
-// that names no resource stays KIFF's to take ("points", contract.CheckUnit).
+// euros). The refusal's example is the currency's own. A unit that isn't a
+// currency's code is refused with a resource or without one: KIFF counts a
+// fixed unit raw at its scale, so "yen" at 2 is JPY at 2's 100 times.
 func TestAFixedUnitMoneyToolIsTheCurrencysCodeAtItsScale(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
@@ -114,6 +115,10 @@ func TestAFixedUnitMoneyToolIsTheCurrencysCodeAtItsScale(t *testing.T) {
 		{"EUR", 0, "amount_scale for EUR is 2, its minor unit: 800 at scale 2 is 8.00 EUR"},
 		{"EUR", nil, "amount_scale for EUR is 2"},
 		{"usd", 0, "amount_scale for USD is 2"},
+		{"yen", 2, `amount_unit is a currency's ISO 4217 code (EUR, USD, JPY), never \"yen\"`},
+		{"cent", 2, `never \"cent\"`},
+		{"XYZ", 2, `never \"XYZ\"`},
+		{"points", 0, `never \"points\"`},
 	} {
 		st, out := e.askAPIGrant(v, payout(c.unit, c.scale), nil)
 		if st != 400 || out["code"] != "amount_unit" || !strings.Contains(mustJSONString(out), c.says) {
@@ -126,7 +131,7 @@ func TestAFixedUnitMoneyToolIsTheCurrencysCodeAtItsScale(t *testing.T) {
 	for _, c := range []struct {
 		unit  string
 		scale int
-	}{{"EUR", 2}, {"JPY", 0}, {"points", 0}} {
+	}{{"EUR", 2}, {"JPY", 0}} {
 		if st, out := e.askAPIGrant(v, payout(c.unit, c.scale), nil); st != 201 {
 			t.Errorf("%s at scale %d refused: %d %v", c.unit, c.scale, st, out)
 		}
