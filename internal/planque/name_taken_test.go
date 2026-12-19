@@ -73,7 +73,7 @@ func TestATakenToolNameIsRenamedFirst(t *testing.T) {
 	e.kiff.Add(fakes.Connection{Connection: kiff.Connection{Name: "list_stripe_accounts"}, Tenant: tenant})
 	withLookup := map[string]any{"tools": []any{
 		map[string]any{"tool": "list_charges", "title": "List stripe accounts", "name": "list_stripe_accounts", "read_only": true},
-		map[string]any{"tool": "create_refund", "title": "Make refund", "name": "make_refund", "amount_argument": "amount", "amount_unit": "lookup", "resource_argument": "charge",
+		map[string]any{"tool": "create_refund", "title": "Make refund", "name": "make_refund", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2, "resource_argument": "charge",
 			"unit_lookup": map[string]any{"tool": "list_stripe_accounts", "argument": "id", "path": "currency"}},
 	}}
 	st, out = e.do("POST", at(second), withLookup, nil, "k_setup")
