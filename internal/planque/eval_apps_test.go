@@ -173,19 +173,19 @@ func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 		evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 		evalMailKey:     {"listMessages": {}, "createDraft": {}},
 		evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-		evalPaymentsKey: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalPaymentsKey: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 		// The copies: their app's rows exactly, and nothing more.
-		evalPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+		evalPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 		evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 		// The test stack's fake vendor: the same rows, exactly.
 		evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
 		evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 		evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
 		evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
-		evalTestPaymentsKey:  {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalTestPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalTestPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
+		evalTestPaymentsKey:  {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+		evalTestPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+		evalTestPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 		evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	}
 	if len(evalTestPayments) != 3 || !evalTestPayments[evalTestPaymentsKey] || !evalTestPayments[evalTestPayments2Key] || !evalTestPayments[evalTestPayments3Key] {
