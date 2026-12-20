@@ -377,6 +377,9 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, schema json
 		return why, why != ""
 	}
 	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
+		if why := evalUnitRefused(evalAppKeys, server, t); why != "" {
+			return why, true
+		}
 		why := s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
 		return why, why != ""
 	}

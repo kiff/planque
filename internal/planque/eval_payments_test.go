@@ -30,6 +30,7 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 	}
 	charge := ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}
 	refund := ToolRequest{Tool: "create_refund", AmountArg: "amount"}
+	two, three := 2, 3
 	for _, c := range []struct {
 		name string
 		t    ToolRequest
@@ -41,6 +42,10 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		{"the refund, its amount looked up", ToolRequest{Tool: "create_refund", AmountLookup: &kiff.UnitLookup{}}, ""},
 		{"the refund with no declared amount", ToolRequest{Tool: "create_refund"}, "moves money with no declared amount"},
 		{"the refund in pounds, its amount the amount argument", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount"}, ""},
+		{"the refund in pounds, declared in pounds", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount", AmountUnit: "GBP", AmountScale: &two}, ""},
+		{"the refund in pounds, declared in euros", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount", AmountUnit: "EUR", AmountScale: &two}, "takes GBP at scale 2"},
+		{"the refund in euros, declared in pounds", ToolRequest{Tool: "create_refund", AmountArg: "amount", AmountUnit: "GBP", AmountScale: &two}, "takes EUR at scale 2"},
+		{"the refund in pounds, declared at scale 3", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount", AmountUnit: "GBP", AmountScale: &three}, "takes GBP at scale 2"},
 		{"the refund in pounds with no declared amount", ToolRequest{Tool: "create_refund_gbp"}, "moves money with no declared amount"},
 		{"the read unfixed", ToolRequest{Tool: stripeRead}, "it's held"},
 		{"the read fixed to the refunds list", ToolRequest{Tool: stripeRead, Fixed: op(stripeListRefunds)}, "it's held"},

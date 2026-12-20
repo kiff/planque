@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -45,6 +46,10 @@ type evalTool struct {
 	operation string // stripe_api_operation_id fixed to this, a read
 	unfixed   bool   // served only with nothing fixed (stripe_api_details)
 	money     bool   // moves money: K4 and a declared amount
+	// unit and scale are the currency a money tool takes and its minor units' scale, when the fake fixes one (a
+	// refund tool per currency): a request declaring another is refused, so a call in pounds is never counted as euros.
+	unit  string
+	scale int
 }
 
 // evalApp is one fake app: its reviewed tools, by name.
@@ -57,19 +62,19 @@ var evalAppKeys = map[string]evalApp{
 	evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalMailKey:     {"listMessages": {}, "createDraft": {}},
 	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 	// The copies hold exactly their app's rows.
-	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
-	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 	evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	// The test stack's fake vendor: the same apps and copies, the same rows.
 	evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
 	evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
 	evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
-	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
-	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
-	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
+	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true, unit: "EUR", scale: 2}, "create_refund_gbp": {money: true, unit: "GBP", scale: 2}},
 	evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 }
 
@@ -194,4 +199,18 @@ func (s *Server) evalPayments(g *Grant) bool {
 	}
 	k := serverKey(q.Server)
 	return k == evalPaymentsServer || evalPaymentsCopies[k] || evalTestPayments[k]
+}
+
+// evalUnitRefused says why t declares another unit than its fake row takes, or "": a money tool of the Eval's fake
+// app with a currency of its own takes only that currency at that scale when the request declares a unit. A unit
+// looked up from the call (amount_lookup) is KIFF's read of the charge, so it isn't declared here.
+func evalUnitRefused(apps map[string]evalApp, server string, t ToolRequest) string {
+	row := apps[serverKey(server)][t.Tool]
+	if row.unit == "" || t.AmountUnit == "" {
+		return ""
+	}
+	if t.AmountUnit != row.unit || t.AmountScale == nil || *t.AmountScale != row.scale {
+		return fmt.Sprintf("%s takes %s at scale %d: declare that unit, never another", t.Tool, row.unit, row.scale)
+	}
+	return ""
 }
