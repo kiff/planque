@@ -1,7 +1,9 @@
 package planque
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -65,4 +67,24 @@ func (t CatalogTool) MarshalJSON() ([]byte, error) {
 		plain
 		Kind string `json:"kind,omitempty"`
 	}{plain(t), toolKindOf(t)})
+}
+
+// toolKinds is each of g's requested tools' kind, worked out when the grant is listed (grantView), never stored: by its name in KIFF, read from the catalog tool it's
+// granted from (by its name or slug). A tool the catalog doesn't hold, or whose kind planque can't tell, isn't in it;
+// nil when none has one.
+func toolKinds(g *Grant) map[string]string {
+	var out map[string]string
+	for _, t := range g.Request.Tools {
+		i := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == t.Tool || c.Slug != "" && c.Slug == t.Tool })
+		if i < 0 {
+			continue
+		}
+		if k := toolKindOf(g.Catalog[i]); k != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[cmp.Or(t.Name, t.Tool)] = k
+		}
+	}
+	return out
 }

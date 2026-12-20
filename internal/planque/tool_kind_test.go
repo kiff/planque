@@ -2,7 +2,7 @@ package planque
 
 import (
 	"encoding/json"
-	"github.com/kiff/planque/internal/openapi"
+	"github.com/kiff/planque/internal/jcs"
 	"strings"
 	"testing"
 )
@@ -46,15 +46,59 @@ func TestAToolsKindComesFromItsStructure(t *testing.T) {
 	}
 }
 
-// A grant's requested tools carry planque's kind, never the asking agent's: an API-key grant's from its operations,
-// whatever the request sent.
-func TestARequestedToolsKindIsPlanquesNeverTheAgents(t *testing.T) {
-	snap := &openapi.Snapshot{Operations: []openapi.Operation{
-		{Name: "searchTickets", Method: "GET", Path: "/tickets"}, {Name: "fetchTicket", Method: "GET", Path: "/tickets/{ticket}"},
-	}}
-	tools := []ToolRequest{{Tool: "searchTickets", Kind: ToolKindOne}, {Tool: "fetchTicket", Kind: ToolKindList}, {Tool: "unknownOp", Kind: ToolKindList}}
-	markKinds(snap, tools)
-	if tools[0].Kind != ToolKindList || tools[1].Kind != ToolKindOne || tools[2].Kind != "" {
-		t.Errorf("kinds: %q %q %q", tools[0].Kind, tools[1].Kind, tools[2].Kind)
+// A grant's tool kinds sit outside its signed request: a request signed before them, read and marshaled by this
+// planque, gives the same canonical bytes the owner signed, and the grant's kinds are worked out from its catalog,
+// never from anything the asking agent sends.
+func TestAGrantSignedBeforeKindKeepsItsDigest(t *testing.T) {
+	// As planque marshals a request: the same struct as before kinds, so the same bytes the owner signed.
+	signed, err := json.Marshal(Request{Agent: "refunds", Server: "https://vendor.example.test/mcp", Tools: []ToolRequest{
+		{Tool: "list_charges", Name: "list_charges_ab12", Title: "List charges", ReadOnly: true},
+		{Tool: "create_refund", Name: "create_refund_ab12", Title: "Refund a charge", AmountArg: "amount", AmountUnit: "EUR"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(signed), "kind") {
+		t.Fatalf("a signed request carries a kind: %s", signed)
+	}
+	var q Request
+	if err := json.Unmarshal(signed, &q); err != nil {
+		t.Fatal(err)
+	}
+	got, err := digest(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := jcs.SHA256(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		b, _ := json.Marshal(q)
+		t.Fatalf("an earlier grant's digest moved: %s\nsigned %s\nnow    %s", got, signed, b)
+	}
+}
+
+func TestAGrantsToolKindsComeFromItsCatalogOnly(t *testing.T) {
+	g := &Grant{Request: Request{Tools: []ToolRequest{{Tool: "list_charges", Name: "list_charges_ab12"}, {Tool: "read_charge", Name: "read_charge_ab12"},
+		{Tool: "stripe_api_read", Name: "stripe_api_read_ab12"}, {Tool: "not_listed", Name: "not_listed_ab12"}}},
+		Catalog: []CatalogTool{
+			{Name: "list_charges", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)},
+			{Name: "read_charge", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"}},"required":["charge"]}`)},
+			{Name: "stripe_api_read", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"parameters":{"type":"object"}}}`)},
+		}}
+	got := toolKinds(g)
+	want := map[string]string{"list_charges_ab12": ToolKindList, "read_charge_ab12": ToolKindOne}
+	if len(got) != len(want) || got["list_charges_ab12"] != ToolKindList || got["read_charge_ab12"] != ToolKindOne {
+		t.Errorf("tool kinds: %v, want %v", got, want)
+	}
+	if b, _ := json.Marshal(g.Request); strings.Contains(string(b), "kind") {
+		t.Errorf("the signed request carries a kind: %s", b)
+	}
+	v := grantView{Request: g.Request, ToolKinds: toolKinds(g)}
+	if b, _ := json.Marshal(v); !strings.Contains(string(b), `"tool_kinds":{"list_charges_ab12":"list","read_charge_ab12":"one"}`) {
+		t.Errorf("the grant listing's kinds: %s", b)
+	}
+	if toolKinds(&Grant{}) != nil {
+		t.Error("a grant with no tools has kinds")
 	}
 }

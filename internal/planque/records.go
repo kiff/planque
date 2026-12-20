@@ -72,10 +72,6 @@ type ToolRequest struct {
 	// counts such a write as reaching people outside unless it's disclosed
 	// (kiff/tafs gap 14): a write with none can't carry a message.
 	TextFields []string `json:"text_fields,omitempty"`
-	// Kind is planque's own reading of the tool's structure (toolKindOf): a list, a read of one item, or a write,
-	// or none. It's set as the request is checked, from the tool planque lists, and the asking agent's is replaced,
-	// never kept: tafs cloud's Approve reads it to refuse a job that lists its items with no read of one.
-	Kind string `json:"kind,omitempty"`
 	// UnitLookup is the read of this grant that says which currency a call
 	// is in, so KIFF counts only calls in the Card's.
 	UnitLookup *kiff.UnitLookup `json:"unit_lookup,omitempty"`
