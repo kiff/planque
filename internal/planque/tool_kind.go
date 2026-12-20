@@ -79,7 +79,11 @@ func toolKinds(g *Grant) map[string]string {
 		if i < 0 {
 			continue
 		}
-		if k := toolKindOf(g.Catalog[i]); k != "" {
+		k := toolKindOf(g.Catalog[i])
+		if k == "" {
+			k = pinnedKindOf(t, g.Catalog[i])
+		}
+		if k != "" {
 			if out == nil {
 				out = map[string]string{}
 			}
@@ -87,4 +91,28 @@ func toolKinds(g *Grant) map[string]string {
 		}
 	}
 	return out
+}
+
+// pinnedKindOf is the kind of a generic tool the request pins to one operation (its fixed operation, as KIFF reads
+// it: pinnedOperation), from the arguments the request leaves the taf, as toolKindOf reads a schema: a read with none
+// required lists, and one with exactly one plain value required reads one item. The generic tool's own schema says
+// nothing (an object of parameters), so the narrowed one is what's called. None for a tool pinned to nothing, a
+// write, or anything else (bench 50601453292, task 06: Stripe's read pinned to one charge, with no kind).
+func pinnedKindOf(t ToolRequest, c CatalogTool) string {
+	if pinnedOperation(t) == "" || !c.ReadOnly && !c.MoneyLookup {
+		return ""
+	}
+	var required []Argument
+	for _, a := range t.Arguments {
+		if a.Required {
+			required = append(required, a)
+		}
+	}
+	switch {
+	case len(required) == 0:
+		return ToolKindList
+	case len(required) == 1 && (required[0].Type == "string" || required[0].Type == "integer" || required[0].Type == "number"):
+		return ToolKindOne
+	}
+	return ""
 }

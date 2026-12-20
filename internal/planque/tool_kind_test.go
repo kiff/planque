@@ -102,3 +102,32 @@ func TestAGrantsToolKindsComeFromItsCatalogOnly(t *testing.T) {
 		t.Error("a grant with no tools has kinds")
 	}
 }
+
+// Bench 50601453292's task 06: the taf lists charges and reads one, the read being Stripe's generic read pinned to
+// one charge. The generic tool's schema gives no kind, so the pinned read takes its kind from the arguments the
+// request leaves the taf: one charge's id, so a read of one. A generic read pinned to nothing, or a pinned write,
+// keeps none.
+func TestAPinnedGenericReadTakesItsOperationsKind(t *testing.T) {
+	generic := CatalogTool{Name: "stripe_api_read", ReadOnly: true, InputSchema: json.RawMessage(
+		`{"type":"object","properties":{"stripe_api_operation_id":{"type":"string"},"parameters":{"type":"object"}},"required":["stripe_api_operation_id"]}`)}
+	pinned := func(op string, args map[string]Argument) ToolRequest {
+		return ToolRequest{Tool: "stripe_api_read", Name: "read_charge", Arguments: args,
+			Fixed: map[string]json.RawMessage{"stripe_api_operation_id": json.RawMessage(`"` + op + `"`)}}
+	}
+	g := &Grant{Request: Request{Tools: []ToolRequest{
+		{Tool: "list_charges", Name: "list_charges"},
+		pinned("GetChargesCharge", map[string]Argument{"charge": {Path: "parameters.charge", Type: "string", Required: true}}),
+	}}, Catalog: []CatalogTool{{Name: "list_charges", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)}, generic}}
+	if got := toolKinds(g); got["list_charges"] != ToolKindList || got["read_charge"] != ToolKindOne {
+		t.Fatalf("06's grant: %v, want list_charges list and read_charge one", got)
+	}
+	if k := pinnedKindOf(pinned("GetCharges", nil), generic); k != ToolKindList {
+		t.Errorf("a pinned read with nothing required: %q, want list", k)
+	}
+	if k := pinnedKindOf(ToolRequest{Tool: "stripe_api_read"}, generic); k != "" {
+		t.Errorf("a generic read pinned to nothing: %q, want none", k)
+	}
+	if k := pinnedKindOf(pinned("PostRefunds", map[string]Argument{"charge": {Type: "string", Required: true}}), CatalogTool{Name: "stripe_api_write"}); k != "" {
+		t.Errorf("a pinned write: %q, want none here", k)
+	}
+}
