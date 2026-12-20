@@ -27,6 +27,9 @@ import (
 // Vendor is an MCP server behind its own authorization server.
 type Vendor struct {
 	*httptest.Server
+	// Copy names this vendor as a copy of another at <base>/i/<Copy>, on every
+	// call it records (VendorCall.Copy); "" for the vendor at its own address.
+	Copy         string
 	TokenTTL     time.Duration // access token lifetime (default 1h)
 	RefreshDelay time.Duration // widens refresh races in tests
 	CallDelay    time.Duration // a slow tools/call
@@ -119,6 +122,10 @@ type code struct {
 type VendorCall struct {
 	Tool string
 	Args map[string]any
+	// Copy is the copy of the vendor the call came through ("2" for the one at
+	// <base>/i/2), "" for the vendor at its own address: the copies keep one
+	// store, and a run reads back only its own copy's calls.
+	Copy string `json:",omitempty"`
 }
 
 // The vendor's records in KV, by kind.
@@ -530,7 +537,7 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		time.Sleep(v.CallDelay)
-		call := VendorCall{Tool: req.Params.Name, Args: req.Params.Arguments}
+		call := VendorCall{Tool: req.Params.Name, Args: req.Params.Arguments, Copy: v.Copy}
 		// A refund of a charge the fake has none of, or of one refunded in full, is refused as Stripe refuses it, and
 		// never recorded: nothing was refunded.
 		if refundCall(call) {

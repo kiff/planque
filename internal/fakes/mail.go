@@ -180,6 +180,7 @@ func (v *Vendor) mailWrite(w http.ResponseWriter, r *http.Request, op, prefix st
 // record keeps one write under pk and in calls; false when it couldn't,
 // answered already.
 func (v *Vendor) record(w http.ResponseWriter, r *http.Request, pk string, calls *[]VendorCall, call VendorCall, id string) bool {
+	call.Copy = v.Copy
 	doc, _ := json.Marshal(call)
 	if err := v.keep(r.Context(), pk, fmt.Sprintf("%020d#%s", time.Now().UnixNano(), id), doc, 7*24*time.Hour); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "not recorded"})
