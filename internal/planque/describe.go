@@ -126,9 +126,11 @@ func narrowedTo(t ToolRequest) (d describer, op string, write, ok bool) {
 type field struct {
 	kids map[string]*field
 	open bool
+	// required: the description marks it "(required)".
+	required bool
 }
 
-var fieldLine = regexp.MustCompile(`^( *)- \*\*([^*\s]+)\*\* \[([a-z]+)\]`)
+var fieldLine = regexp.MustCompile(`^( *)- \*\*([^*\s]+)\*\* \[([a-z]+)\]( \(required\))?`)
 
 // parseFields reads an operation's fields from its description, as Stripe's
 // stripe_api_details writes it: each "## … Parameters" section lists its
@@ -152,7 +154,7 @@ func parseFields(text string) map[string]*field {
 			continue // deeper than any field above it: not one of its fields
 		}
 		stack = stack[:depth]
-		f := &field{kids: map[string]*field{}, open: m[3] == "object" || m[3] == "array"}
+		f := &field{kids: map[string]*field{}, open: m[3] == "object" || m[3] == "array", required: m[4] != ""}
 		parent := top
 		if depth > 0 {
 			parent = stack[depth-1].kids
@@ -215,7 +217,14 @@ func fieldAt(d describer, fields map[string]*field, parts []string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	return "; each goes at " + d.Params + ".<field>, as " + d.Params + "." + slices.Sorted(maps.Keys(fields))[0]
+	// The example is a field the operation requires, where it has one: the one a read can't do without (a charge's
+	// id), never whichever sorts first (its expand).
+	names := slices.Sorted(maps.Keys(fields))
+	example := names[0]
+	if i := slices.IndexFunc(names, func(n string) bool { return fields[n].required }); i >= 0 {
+		example = names[i]
+	}
+	return "; each goes at " + d.Params + ".<field>, as " + d.Params + "." + example
 }
 
 func listFields(fields map[string]*field) string {
@@ -226,11 +235,20 @@ func listFields(fields map[string]*field) string {
 }
 
 // operationsCheck checks each of tools narrowed to one operation against
-// the operation's fields, read with the vendor's describing tool when the
-// owner already approved it on g (approved): planque reads nothing through
-// a vendor's tools before the owner approves them (kiff/planque#23). A
-// narrowed write without it is refused; a narrowed read isn't checked. g
-// is nil for a grant not made yet. It returns what to refuse, or "".
+// the operation's fields, read with the vendor's describing tool: the
+// connection's own description of its operations, so a narrowed tool's
+// fields are the ones the vendor takes, bound before the owner sees the Card.
+// A narrowed write needs the describing tool approved on g (approved), as
+// planque reads nothing else through a vendor's tools before the owner
+// approves them (kiff/planque#23); without it, it's refused. A narrowed read
+// is checked through g's sign-in whether or not the owner approved the
+// describing tool: reading an operation's field names is a housekeeping read
+// the owner allowed, and it is made only with the describing tool the
+// describers table names, the operation, and the account planque pinned,
+// never a value the asker gave. A read that fails, or a describing tool that
+// doesn't describe the operation, refuses it, never binds by guess. With no
+// grant yet (g nil) there's nothing to read it through: it's left for its
+// first call (fieldsHold). It returns what to refuse, or "".
 func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools []ToolRequest) (string, error) {
 	read := map[string]map[string]*field{}
 	for _, t := range tools {
@@ -239,12 +257,23 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 			continue
 		}
 		name := cmp.Or(t.Name, t.Tool)
-		if g == nil || !slices.ContainsFunc(approved, func(a ToolRequest) bool { return a.Tool == d.Tool }) {
+		approvedDescriber := g != nil && slices.ContainsFunc(approved, func(a ToolRequest) bool { return a.Tool == d.Tool })
+		if !approvedDescriber {
 			if write {
 				return fmt.Sprintf("%s narrows %s to %s, whose fields come from %s: connect %s first (with setup_reads), and add %s once the owner approved it",
 					name, t.Tool, op, d.Tool, d.Tool, name), nil
 			}
-			continue
+			// Only a vendor's own sign-in serves its describing tool: a managed app's, a key's or a browser's
+			// connection is held by its own checks, as before.
+			if g != nil && !ownSignIn(g) {
+				continue
+			}
+			// No connection yet to read the describing tool through: the read is taken unmarked
+			// (GrantedTool.FieldsChecked, planque's own), and its first call checks it (fieldsHold),
+			// refused there, never sent, if its fields don't hold.
+			if g == nil {
+				continue
+			}
 		}
 		// Read once per operation and account.
 		key := op
@@ -256,6 +285,12 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 			var why string
 			var err error
 			if fields, why, err = s.describe(ctx, g, d, op, t.Fixed); err != nil || why != "" {
+				// A read checked by the housekeeping read alone binds nothing it couldn't read, and gives the asker
+				// none of the vendor's answer: only that it couldn't be checked.
+				if !approvedDescriber {
+					return fmt.Sprintf("%s narrows %s to %s, but its fields couldn't be read with the app's own %s just now: nothing is bound by guess, so add %s again",
+						name, t.Tool, op, d.Tool, name), nil
+				}
 				return why, err
 			}
 			read[key] = fields
@@ -326,20 +361,19 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 }
 
 // fieldsHold checks g's i-th tool, once, when it is a narrowed tool not yet
-// checked: against its operation's fields, read with the describing tool
-// the owner approved on g, as adding it is checked now. A narrowed write is
-// always checked, and refused without its describing tool; a narrowed read
-// only where g has that tool (a refund connection's case reads), so a wrong
-// path is named in the vendor's words, not left to fail each read. It
-// returns the refusal's code and reason, or "". A tool that holds is marked
-// so; that mark failing to save only means it is checked again next time.
+// checked: against its operation's fields, read with its describing tool, as
+// adding it is checked now. A narrowed write is always checked, and refused
+// without its describing tool approved on g. A narrowed read is checked
+// through g's sign-in whether or not the owner approved that tool (a read
+// asked before any sign-in was taken unchecked), so a wrong field is refused
+// before anything is sent, naming the one to use, and never remapped: the
+// Card stays as signed. A describing tool that can't be read, or doesn't
+// describe the operation, refuses the call. It returns the refusal's code
+// and reason, or "". A tool that holds is marked so; that mark failing to
+// save only means it is checked again next time.
 func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why string) {
 	t := g.Tools[i]
-	d, _, write, ok := narrowedTo(t.ToolRequest)
-	if !ok || t.FieldsChecked {
-		return "", ""
-	}
-	if !write && !slices.ContainsFunc(g.Tools, func(gt GrantedTool) bool { return gt.Tool == d.Tool }) {
+	if _, _, _, ok := narrowedTo(t.ToolRequest); !ok || t.FieldsChecked {
 		return "", ""
 	}
 	approved := make([]ToolRequest, len(g.Tools))
@@ -520,4 +554,10 @@ func callExpands(in map[string]json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// ownSignIn says g is a sign-in to the vendor's own server: the connection its describing tool is read through.
+// A managed app's (a provider's tools), a key's (its API description) and a browser's aren't.
+func ownSignIn(g *Grant) bool {
+	return g.Request.Connector == nil && g.Request.API == nil && g.Request.Kind != KindBrowser
 }

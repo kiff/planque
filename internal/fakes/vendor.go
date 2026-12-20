@@ -681,7 +681,16 @@ type vendorError string
 // parameters, all under the tool's parameters argument.
 var operations = map[string]map[string]any{
 	"GetChargesCharge": {"operation_id": "GetChargesCharge", "method": "GET", "path": "/v1/charges/{id}", "summary": "Retrieve a charge",
-		"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "type": "string", "description": "The charge's id."}}},
+		"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "type": "string", "description": "The charge's id."},
+			{"name": "expand", "in": "query", "type": "array", "description": "Related objects to return whole."}}},
+	// As Stripe's MCP describes them: a path field is id, whatever the REST description calls it.
+	"GetInvoices": {"operation_id": "GetInvoices", "method": "GET", "path": "/v1/invoices", "summary": "List all invoices",
+		"parameters": []map[string]any{
+			{"name": "customer", "in": "query", "type": "string", "description": "Only this customer's invoices."},
+			{"name": "status", "in": "query", "type": "string", "description": "draft, open, paid, uncollectible or void."},
+			{"name": "limit", "in": "query", "type": "integer", "description": "How many to return, from 1 to 100."}}},
+	"GetInvoicesInvoice": {"operation_id": "GetInvoicesInvoice", "method": "GET", "path": "/v1/invoices/{id}", "summary": "Retrieve an invoice",
+		"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "type": "string", "description": "The invoice's id."}}},
 	"GetRefunds": {"operation_id": "GetRefunds", "method": "GET", "path": "/v1/refunds", "summary": "List all refunds",
 		"parameters": []map[string]any{
 			{"name": "charge", "in": "query", "type": "string", "description": "Only the refunds of this charge."},
