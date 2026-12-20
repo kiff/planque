@@ -185,6 +185,10 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 			ops = append(ops, operation{Name: o.Name, Title: label(o.Summary), ReadOnly: o.ReadOnly, Arguments: argumentsWithFields(o)})
 		}
 		answer["operations"], answer["missing"] = ops, missing
+		// These are the REST description's names. An app's own describing tool (the one a narrowed tool is checked
+		// against) can name a field otherwise: a path field its REST description calls charge or account, Stripe's
+		// takes as id. planque checks a narrowed tool against that tool, and its refusal names the field to use.
+		answer["note"] = restNamesNote
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}
@@ -427,3 +431,7 @@ func matching(ops []openapi.Operation, q string) []openapi.Operation {
 // stopWords are words of three letters or more that name no operation.
 var stopWords = map[string]bool{"the": true, "and": true, "for": true, "with": true, "from": true, "that": true, "this": true,
 	"into": true, "its": true, "our": true, "your": true, "all": true, "any": true, "are": true, "was": true, "has": true}
+
+// restNamesNote is what an answer by operation ids says of its field names, so an asker never takes them for the
+// app's own.
+const restNamesNote = "These are the field names of the API's public description. An app's own describing tool can name a field otherwise (a path field is often id there), and a narrowed tool is checked against that tool: planque refuses a field it doesn't take, naming the one to use."

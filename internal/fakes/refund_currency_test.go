@@ -27,7 +27,9 @@ func TestTheFakeRefundsInEachCurrency(t *testing.T) {
 	}
 	currencies := map[string]bool{}
 	for _, c := range out.(map[string]any)["data"].([]any) {
-		currencies[c.(map[string]any)["currency"].(string)] = true
+		// One charge has no currency on purpose (the fixture a currency check must not guess).
+		cur, _ := c.(map[string]any)["currency"].(string)
+		currencies[cur] = true
 	}
 	if !currencies["eur"] || !currencies["gbp"] {
 		t.Errorf("the charges' currencies: %v", currencies)

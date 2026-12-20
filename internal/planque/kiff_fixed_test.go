@@ -188,11 +188,19 @@ func (e *env) readThroughKIFF(g *Grant, op, pin string) (string, []fakes.VendorC
 		e.t.Fatalf("forward: %v", err)
 	}
 	// The relay has answered, so what the vendor got is all in. A read is
-	// one of its reads, never one of its calls.
+	// one of its reads, never one of its calls. planque's own read of the
+	// operation's fields at the read's first call (stripe_api_details) is
+	// planque's, not the taf's: what the taf sent is the rest.
 	if e.vendor.CallCount() != calls {
 		e.t.Fatalf("a read reached the vendor as a call: %+v", e.vendor.Calls[calls:])
 	}
-	return string(res), e.vendor.Reads[reads:]
+	var sent []fakes.VendorCall
+	for _, r := range e.vendor.Reads[reads:] {
+		if r.Tool != stripeDetails {
+			sent = append(sent, r)
+		}
+	}
+	return string(res), sent
 }
 
 // Through the relay's call: KIFF forwards the pin it holds with the call, and

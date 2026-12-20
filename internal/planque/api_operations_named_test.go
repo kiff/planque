@@ -37,6 +37,9 @@ func TestNamedOperationsAnswerTheirFieldsWithNoVendorCall(t *testing.T) {
 	if st != 200 {
 		t.Fatalf("%d %v", st, out)
 	}
+	if note, _ := out["note"].(string); !strings.Contains(note, "app's own describing tool can name a field otherwise") {
+		t.Fatalf("an answer by ids doesn't say its names are the REST description's: %v", out["note"])
+	}
 	ops := out["operations"].([]any)
 	if len(ops) != 2 || ops[0].(map[string]any)["name"] != "PostRefunds" || ops[1].(map[string]any)["name"] != "GetChargesCharge" {
 		t.Fatalf("named operations, in the order named: %v", ops)

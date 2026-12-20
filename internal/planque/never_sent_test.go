@@ -92,7 +92,7 @@ func TestABroadWriteIsNeverNarrowedToAnOperationThatCantBeUndone(t *testing.T) {
 			"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetInvoices", "parameters.status": "open"}},
 		map[string]any{"tool": "stripe_api_read", "name": "get_invoice", "title": "Read an invoice", "read_only": true,
 			"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetInvoicesInvoice"},
-			"arguments":       map[string]any{"invoice": arg("parameters.invoice", "string")}},
+			"arguments":       map[string]any{"invoice": arg("parameters.id", "string")}},
 	}
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": reads}, nil, "k_setup"); st != 200 {
 		t.Fatalf("reads: %d %v", st, out)
