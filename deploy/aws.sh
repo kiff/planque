@@ -157,9 +157,10 @@
 # API (the Eval's managed connector): planque's key for it, and the https
 # prefixes a sign-in may return to. Both are kept from the function when not
 # given.
-# FAKEVENDOR_STRICT_CHARGES=on refuses every charge id that isn't one of the
-# fake's own (internal/fakes Charges), as Stripe refuses an unknown id: set on
-# the test stack's fake, kept from the function when not given.
+# The fake refuses every charge id that isn't one of its own (internal/fakes
+# Charges), as Stripe refuses an unknown id, unless FAKEVENDOR_STRICT_CHARGES
+# is "off": set off only on a fake whose callers ask about any charge, kept
+# from the function when not given.
 # FAKESHOP=1 deploys the test shop (internal/fakes, Shop), named
 # $PLANQUE_NAME-fakeshop: a test merchant on its own host, the one
 # PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. Its state is in memory,

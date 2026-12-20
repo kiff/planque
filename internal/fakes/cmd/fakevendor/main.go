@@ -58,7 +58,7 @@ func main() {
 	// The connect API (the slow-tools Eval's managed connector) answers only
 	// with its key, and sends only to planque.
 	v.ConnectKey = os.Getenv("FAKEVENDOR_CONNECT_KEY")
-	v.StrictCharges = os.Getenv("FAKEVENDOR_STRICT_CHARGES") == "on"
+	v.StrictCharges = strictCharges(os.Getenv("FAKEVENDOR_STRICT_CHARGES"))
 	for _, c := range strings.Split(os.Getenv("FAKEVENDOR_CONNECT_CALLBACKS"), ",") {
 		if c = strings.TrimSpace(c); strings.HasPrefix(c, "https://") {
 			v.Callbacks = append(v.Callbacks, c)
@@ -114,4 +114,10 @@ func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
 			ch.ServeHTTP(w, r2)
 		})
 	}
+}
+
+// strictCharges is the deployed fake's StrictCharges from its setting: on unless turned off by name, so a deployed
+// fake refuses a charge it doesn't hold, as Stripe does, and an unset or misspelt setting never loosens it.
+func strictCharges(setting string) bool {
+	return setting != "off"
 }

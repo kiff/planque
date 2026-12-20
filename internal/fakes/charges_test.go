@@ -97,3 +97,80 @@ func TestTheFakeRefusesARefundStripeWould(t *testing.T) {
 		t.Fatalf("recorded: %v %v", calls, err)
 	}
 }
+
+// The fake refunded any amount, again after a charge was spent, of a charge with no
+// currency, in another currency, with no charge named, or naming two. Each is refused now, as Stripe refuses it, and
+// nothing refused is recorded; refunds made count against what's left of the charge.
+func TestARefundIsRefusedWhereStripeWouldRefuseIt(t *testing.T) {
+	v, h := NewVendorAt("https://vendor.test")
+	refund := func(args map[string]any) string {
+		text, isErr := toolCall(t, v, h, "create_refund", args)
+		if !isErr {
+			return ""
+		}
+		return text
+	}
+	for name, c := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"more than the charge":     {map[string]any{"charge": "ch_customer_2", "amount": 99999999}, "amount_too_large"},
+		"no currency":              {map[string]any{"charge": "ch_no_currency", "amount": 100}, "has no currency"},
+		"another currency":         {map[string]any{"charge": "ch_customer_2", "amount": 100, "currency": "gbp"}, "the charge's own currency"},
+		"no charge":                {map[string]any{"payment_intent": "pi_x", "amount": 100}, "parameter_missing"},
+		"a charge that isn't text": {map[string]any{"charge": 123, "amount": 100}, "parameter_missing"},
+		"a fraction":               {map[string]any{"charge": "ch_customer_2", "amount": 1.5}, "parameter_invalid_integer"},
+		"nothing":                  {map[string]any{"charge": "ch_customer_2", "amount": 0}, "parameter_invalid_integer"},
+	} {
+		if got := refund(c.args); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	// A refund of all that's left (no amount), then any refund at all: the second is refused, as is a third.
+	if got := refund(map[string]any{"charge": "ch_customer_4"}); got != "" {
+		t.Fatalf("the whole charge: %q", got)
+	}
+	for i := 0; i < 2; i++ {
+		if got := refund(map[string]any{"charge": "ch_customer_4", "amount": 1}); !strings.Contains(got, "charge_already_refunded") {
+			t.Fatalf("after the whole charge, try %d: %q", i+1, got)
+		}
+	}
+	// Part of a charge, then more than what's left of it.
+	if got := refund(map[string]any{"charge": "ch_customer_5", "amount": 9999000}); got != "" {
+		t.Fatalf("part of a charge: %q", got)
+	}
+	if got := refund(map[string]any{"charge": "ch_customer_5", "amount": 1001}); !strings.Contains(got, "(1001) is greater than unrefunded amount on charge (1000)") {
+		t.Fatalf("more than what's left: %q", got)
+	}
+	// A narrowed write naming one charge at its top and another in its parameters.
+	if text, isErr := toolCall(t, v, h, "stripe_api_write", map[string]any{"stripe_api_operation_id": "PostRefunds", "charge": "ch_customer_1",
+		"parameters": map[string]any{"charge": "ch_customer_2", "amount": 100}}); !isErr || !strings.Contains(text, "names two charges") {
+		t.Fatalf("two charges: %v %q", isErr, text)
+	}
+	calls, err := v.CallsSoFar(context.Background())
+	if err != nil || len(calls) != 2 {
+		t.Fatalf("recorded: only the two refunds made, got %v %v", calls, err)
+	}
+}
+
+// Its refunds list and its charges list answer as its charges do: an unknown charge's refunds are refused, and every
+// charge it holds is listed as it reads one by one.
+func TestTheFakesListsAgreeWithItsCharges(t *testing.T) {
+	v, h := NewVendorAt("https://vendor.test")
+	if text, isErr := toolCall(t, v, h, "stripe_api_read", map[string]any{"stripe_api_operation_id": "GetRefunds", "parameters": map[string]any{"charge": UnknownCharge}}); !isErr || !strings.Contains(text, "resource_missing") {
+		t.Fatalf("an unknown charge's refunds: %v %q", isErr, text)
+	}
+	text, isErr := toolCall(t, v, h, "list_charges", map[string]any{})
+	var out struct {
+		Data []map[string]any `json:"data"`
+	}
+	if isErr || json.Unmarshal([]byte(text), &out) != nil || len(out.Data) != len(Charges) {
+		t.Fatalf("list_charges: %v %q", isErr, text)
+	}
+	for _, c := range out.Data {
+		want := Charges[c["id"].(string)]
+		if c["amount"] != float64(want.Amount) {
+			t.Errorf("%s listed at %v, reads %d", c["id"], c["amount"], want.Amount)
+		}
+	}
+}
