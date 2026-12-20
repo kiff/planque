@@ -29,8 +29,8 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + o + `"`)}
 	}
 	charge := ToolRequest{Tool: stripeRead, Fixed: op(stripeGetCharge)}
-	refund := ToolRequest{Tool: "create_refund", AmountArg: "amount"}
 	two, three := 2, 3
+	refund := ToolRequest{Tool: "create_refund", AmountArg: "amount", AmountUnit: "EUR", AmountScale: &two}
 	for _, c := range []struct {
 		name string
 		t    ToolRequest
@@ -41,7 +41,8 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		{"the refund, its amount the amount argument", refund, ""},
 		{"the refund, its amount looked up", ToolRequest{Tool: "create_refund", AmountLookup: &kiff.UnitLookup{}}, ""},
 		{"the refund with no declared amount", ToolRequest{Tool: "create_refund"}, "moves money with no declared amount"},
-		{"the refund in pounds, its amount the amount argument", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount"}, ""},
+		{"the refund in pounds, its amount with no unit", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount"}, "declare that unit with its amount"},
+		{"the refund, its amount with no unit", ToolRequest{Tool: "create_refund", AmountArg: "amount"}, "declare that unit with its amount"},
 		{"the refund in pounds, declared in pounds", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount", AmountUnit: "GBP", AmountScale: &two}, ""},
 		{"the refund in pounds, declared in euros", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount", AmountUnit: "EUR", AmountScale: &two}, "takes GBP at scale 2"},
 		{"the refund in euros, declared in pounds", ToolRequest{Tool: "create_refund", AmountArg: "amount", AmountUnit: "GBP", AmountScale: &two}, "takes EUR at scale 2"},

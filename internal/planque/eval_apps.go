@@ -201,13 +201,20 @@ func (s *Server) evalPayments(g *Grant) bool {
 	return k == evalPaymentsServer || evalPaymentsCopies[k] || evalTestPayments[k]
 }
 
-// evalUnitRefused says why t declares another unit than its fake row takes, or "": a money tool of the Eval's fake
-// app with a currency of its own takes only that currency at that scale when the request declares a unit. A unit
-// looked up from the call (amount_lookup) is KIFF's read of the charge, so it isn't declared here.
+// evalUnitRefused says why t's amount isn't in the unit its fake row takes, or "": a money tool of the Eval's fake
+// app with a currency of its own takes an amount only declared in that currency at that scale. With no unit, KIFF
+// would count the amount as a bare number, against figures in any currency. A unit looked up from the call
+// (amount_lookup) is KIFF's read of the charge, so it isn't declared here.
 func evalUnitRefused(apps map[string]evalApp, server string, t ToolRequest) string {
 	row := apps[serverKey(server)][t.Tool]
-	if row.unit == "" || t.AmountUnit == "" {
+	if row.unit == "" || t.AmountLookup != nil {
 		return ""
+	}
+	if t.AmountUnit == "" {
+		if t.AmountArg == "" && t.AmountPath == "" {
+			return "" // no amount declared: moneyRow says so
+		}
+		return fmt.Sprintf("%s takes %s at scale %d: declare that unit with its amount", t.Tool, row.unit, row.scale)
 	}
 	if t.AmountUnit != row.unit || t.AmountScale == nil || *t.AmountScale != row.scale {
 		return fmt.Sprintf("%s takes %s at scale %d: declare that unit, never another", t.Tool, row.unit, row.scale)
