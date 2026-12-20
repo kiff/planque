@@ -1459,10 +1459,14 @@ type grantView struct {
 	Digest string `json:"digest"`
 	// DigestV is 2 when Digest covers Lang and Text with the request
 	// (digestV2), and absent when it covers the request alone.
-	DigestV int      `json:"digest_v,omitempty"`
-	Request Request  `json:"request"`
-	Account string   `json:"account,omitempty"`
-	Tools   []string `json:"tools,omitempty"`
+	DigestV int     `json:"digest_v,omitempty"`
+	Request Request `json:"request"`
+	// ToolKinds is planque's reading of each requested tool's structure, by its name in KIFF (toolKinds), worked
+	// out from the grant's catalog as it's listed: beside the signed request, never in it, and never from anything
+	// the asking agent sent. What tafs cloud's Approve reads for its list-versus-read check.
+	ToolKinds map[string]string `json:"tool_kinds,omitempty"`
+	Account   string            `json:"account,omitempty"`
+	Tools     []string          `json:"tools,omitempty"`
 	// Declared says Tools are in KIFF while the grant waits for its key:
 	// a Card can be drafted over them, and none of them is usable yet.
 	Declared bool `json:"declared,omitempty"`
@@ -1590,7 +1594,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	v := grantView{ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
-		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
+		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes, ToolKinds: toolKinds(g)}
 	if g.registering() {
 		v.Status = StatusConnecting
 	}
