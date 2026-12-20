@@ -58,6 +58,7 @@ func main() {
 	// The connect API (the slow-tools Eval's managed connector) answers only
 	// with its key, and sends only to planque.
 	v.ConnectKey = os.Getenv("FAKEVENDOR_CONNECT_KEY")
+	v.StrictCharges = os.Getenv("FAKEVENDOR_STRICT_CHARGES") == "on"
 	for _, c := range strings.Split(os.Getenv("FAKEVENDOR_CONNECT_CALLBACKS"), ",") {
 		if c = strings.TrimSpace(c); strings.HasPrefix(c, "https://") {
 			v.Callbacks = append(v.Callbacks, c)
@@ -98,7 +99,7 @@ func main() {
 func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
 	for _, n := range []string{"2", "3"} {
 		c, ch := fakes.NewVendorAt(base + "/i/" + n)
-		c.Redirects, c.DeskKey, c.KV = v.Redirects, v.DeskKey, v.KV
+		c.Redirects, c.DeskKey, c.KV, c.StrictCharges = v.Redirects, v.DeskKey, v.KV, v.StrictCharges
 		prefix := "/i/" + n
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, ch))
 		// Where a client looks for a copy's metadata from its address alone (RFC 9728, RFC 8414).
