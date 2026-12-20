@@ -344,6 +344,10 @@ type Connection struct {
 	// DestructiveHint is the vendor's own destructiveHint for the tool, as
 	// its server listed it. KIFF only ever raises a tool's class on it.
 	DestructiveHint bool `json:"destructive_hint,omitempty"`
+	// DraftFixed is planque's reading that the tool creates a draft and
+	// leaves nothing to send it, from the vendor's own description: KIFF
+	// classes it a write rather than irreversible, on its own terms.
+	DraftFixed *DraftFixed `json:"draft_fixed,omitempty"`
 	// VendorPins are what planque sets in the vendor's own body after the
 	// permit (Qonto's draft status, Stripe's account, a profile's marker), so
 	// KIFF signs them into the permit. Left out when there are none.
@@ -640,4 +644,16 @@ func (c *Client) CheckBrowserHolds(ctx context.Context, connectorKey string, bou
 func (c *Client) SettleBrowserHold(ctx context.Context, h BrowserHold, seconds int64) error {
 	_, err := c.do(ctx, http.MethodPost, c.API+"/v1/browser/holds/"+url.PathEscape(h.ID)+"/settle", h.Key, map[string]any{"seconds": seconds}, nil)
 	return err
+}
+
+// DraftFixed is the evidence that an API-key create makes a draft and leaves
+// nothing to send it, all read from the vendor's own description (planque's
+// draftFixed): its body's one switch is Field, an enum the grant fixes to
+// Value ("draft"); no other boolean or enum, at any depth; no open object.
+// DescriptionSHA256 is the description it was read from: a changed one
+// drops it.
+type DraftFixed struct {
+	Field             string `json:"field"`
+	Value             string `json:"value"`
+	DescriptionSHA256 string `json:"description_sha256"`
 }

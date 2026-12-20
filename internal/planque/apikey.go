@@ -234,6 +234,9 @@ func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		}
 		tools[i].TextFields = fields
 	}
+	// The same reading of the schema says whether a create makes a draft that
+	// nothing sends (draft_fixed.go).
+	markDraftFixed(snap, tools)
 	return nil
 }
 
