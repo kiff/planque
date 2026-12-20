@@ -261,8 +261,8 @@ func TestSetupsListingMarksItsOwnReads(t *testing.T) {
 // A narrowed read is checked at its first call too, where its grant holds
 // the describing tool (a refund connection's case reads, which planque
 // writes and adds unchecked): a path its operation doesn't take is refused
-// in the vendor's words. Without that tool, a narrowed read isn't checked,
-// and isn't marked.
+// in the vendor's words. Without that tool on the grant it's checked the
+// same way, through the sign-in, and refused, not marked.
 func TestANarrowedReadIsCheckedWhereItsGrantHoldsTheDescribingTool(t *testing.T) {
 	read := map[string]any{"tool": "stripe_api_read", "name": "refunds_cd34", "title": "List a charge's refunds", "read_only": true,
 		"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetRefunds", "parameters.limit": 100},
@@ -290,11 +290,12 @@ func TestANarrowedReadIsCheckedWhereItsGrantHoldsTheDescribingTool(t *testing.T)
 	if code, why := e.s.fieldsHold(ctx, g, i); code != CodeDefinitionInvalid || !strings.Contains(why, "GetRefunds takes no field limitt") {
 		t.Fatalf("a made-up read path: %q %q", code, why)
 	}
-	// Without the describing tool on the grant: not checked, not marked.
+	// Without the describing tool on the grant: checked all the same, through the sign-in, and refused the same way,
+	// not marked (a read asked before any sign-in is checked here, at its first call).
 	g, i = load()
 	g.Tools = slices.DeleteFunc(g.Tools, func(gt GrantedTool) bool { return gt.Tool == "stripe_api_details" })
 	i = slices.IndexFunc(g.Tools, func(gt GrantedTool) bool { return gt.Name == "refunds_cd34" })
-	if code, why := e.s.fieldsHold(ctx, g, i); code != "" || why != "" || g.Tools[i].FieldsChecked {
+	if code, why := e.s.fieldsHold(ctx, g, i); code != CodeDefinitionInvalid || !strings.Contains(why, "GetRefunds takes no field limitt") || g.Tools[i].FieldsChecked {
 		t.Fatalf("no describing tool: %q %q %v", code, why, g.Tools[i].FieldsChecked)
 	}
 }
