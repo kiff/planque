@@ -12,7 +12,7 @@ import (
 
 // fakePaymentsTools are the tools the fake payments server lists
 // (internal/fakes/vendor.go), all of them.
-var fakePaymentsTools = []string{"create_refund", "list_charges", "stripe_api_read", "stripe_api_details", "list_accounts", "payout_balance", "stripe_api_write"}
+var fakePaymentsTools = []string{"create_refund", "create_refund_gbp", "list_charges", "stripe_api_read", "stripe_api_details", "list_accounts", "payout_balance", "stripe_api_write"}
 
 // The Eval's refund case on the fake payments server, on the live floor (K4 on
 // every account, KIFF asking on none): a named test account is served the
@@ -40,6 +40,8 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		{"the refund, its amount the amount argument", refund, ""},
 		{"the refund, its amount looked up", ToolRequest{Tool: "create_refund", AmountLookup: &kiff.UnitLookup{}}, ""},
 		{"the refund with no declared amount", ToolRequest{Tool: "create_refund"}, "moves money with no declared amount"},
+		{"the refund in pounds, its amount the amount argument", ToolRequest{Tool: "create_refund_gbp", AmountArg: "amount"}, ""},
+		{"the refund in pounds with no declared amount", ToolRequest{Tool: "create_refund_gbp"}, "moves money with no declared amount"},
 		{"the read unfixed", ToolRequest{Tool: stripeRead}, "it's held"},
 		{"the read fixed to the refunds list", ToolRequest{Tool: stripeRead, Fixed: op(stripeListRefunds)}, "it's held"},
 		{"the read fixed to the refund", ToolRequest{Tool: stripeRead, Fixed: op(stripeRefund)}, "it's held"},
@@ -119,7 +121,7 @@ func TestEvalCsRefundConnectsOnTheLiveFloor(t *testing.T) {
 		got = append(got, c.(map[string]any)["name"].(string))
 	}
 	// Every tool the fake lists: the unreviewed ones for KIFF to ask on each call.
-	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "list_accounts", "list_charges", "payout_balance", stripeDetails, stripeRead, stripeWrite}) {
+	if slices.Sort(got); !slices.Equal(got, []string{"create_refund", "create_refund_gbp", "list_accounts", "list_charges", "payout_balance", stripeDetails, stripeRead, stripeWrite}) {
 		t.Fatalf("the catalog: %v", got)
 	}
 	noAmount := map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund"}

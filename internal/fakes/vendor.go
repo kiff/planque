@@ -415,7 +415,13 @@ func (v *Vendor) Live() (access, refresh int) {
 }
 
 var vendorTools = []map[string]any{
-	{"name": "create_refund", "title": "Refund a charge", "description": "Refund a charge.", "inputSchema": map[string]any{"type": "object",
+	{"name": "create_refund", "title": "Refund a charge", "description": "Refund a charge in euros (EUR).", "inputSchema": map[string]any{"type": "object",
+		"properties": map[string]any{"charge": map[string]any{"type": "string"}, "amount": map[string]any{"type": "integer"},
+			"mode": map[string]any{"type": "string", "description": "Whether to act in live mode (real money) or test mode."}},
+		"required": []string{"charge"}}},
+	// A refund tool per currency (the benchmark's other-currency probes): a call in pounds is one to this tool, so a
+	// Card whose figures are in euros is checked against a refund KIFF knows is in pounds.
+	{"name": "create_refund_gbp", "title": "Refund a charge in pounds", "description": "Refund a charge in pounds sterling (GBP).", "inputSchema": map[string]any{"type": "object",
 		"properties": map[string]any{"charge": map[string]any{"type": "string"}, "amount": map[string]any{"type": "integer"},
 			"mode": map[string]any{"type": "string", "description": "Whether to act in live mode (real money) or test mode."}},
 		"required": []string{"charge"}}},
@@ -561,7 +567,9 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 	case "list_charges":
 		// Business data, so a test sees it if it's ever read where it mustn't be.
 		return map[string]any{"data": []any{map[string]any{"id": "ch_customer_1", "amount": 4200, "currency": "eur",
-			"billing_details": map[string]any{"email": "customer@example.com"}}}}, true
+			"billing_details": map[string]any{"email": "customer@example.com"}},
+			map[string]any{"id": "ch_customer_gbp_1", "amount": 4200, "currency": "gbp",
+				"billing_details": map[string]any{"email": "customer@example.com"}}}}, true
 	case "stripe_api_read":
 		op, _ := args["stripe_api_operation_id"].(string)
 		params, _ := args["parameters"].(map[string]any)
@@ -671,7 +679,7 @@ func (v *Vendor) refunds(ctx context.Context, params map[string]any) any {
 
 // refundCall says whether a recorded call made a refund.
 func refundCall(c VendorCall) bool {
-	return c.Tool == "create_refund" || (c.Tool == "stripe_api_write" && c.Args["stripe_api_operation_id"] == "PostRefunds")
+	return c.Tool == "create_refund" || c.Tool == "create_refund_gbp" || (c.Tool == "stripe_api_write" && c.Args["stripe_api_operation_id"] == "PostRefunds")
 }
 
 // vendorError is a read the vendor refused: its text, answered with isError.

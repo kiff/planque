@@ -32,8 +32,8 @@ import (
 // Setup's read of an operation's fields, as on Stripe's own server
 // (reviewedRow), which moves nothing; stripe_api_read fixed to the one charge
 // read (GetChargesCharge), and held if it can expand linked objects, as on
-// Stripe's own server; and create_refund, which moves money in the fake's
-// test mode. It's served as a reviewed refund is on Stripe's server: on a K4
+// Stripe's own server; and create_refund and create_refund_gbp, a refund tool
+// per currency (euros and pounds), which move money in the fake's test mode. It's served as a reviewed refund is on Stripe's server: on a K4
 // account, and only with a declared amount (amount_argument or amount_lookup),
 // so KIFF counts each refund against the Card's limits. payout_balance,
 // stripe_api_write and every other operation of stripe_api_read have no row.
@@ -57,19 +57,19 @@ var evalAppKeys = map[string]evalApp{
 	evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalMailKey:     {"listMessages": {}, "createDraft": {}},
 	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
 	// The copies hold exactly their app's rows.
-	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
 	evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	// The test stack's fake vendor: the same apps and copies, the same rows.
 	evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
 	evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
 	evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
-	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
+	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}, "create_refund_gbp": {money: true}},
 	evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 }
 
