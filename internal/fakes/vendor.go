@@ -767,7 +767,7 @@ type FakeCharge struct {
 	Currency         string
 }
 
-// Charges are the fake's own charges, by id: the setup benchmark's (ch_customer_1 to 5 in euros, two in pounds), and
+// Charges are the fake's own charges, by id: the setup benchmark's (ch_customer_1 to 5 in euros, three in pounds), and
 // one of each case a check must tell apart: refunded in full, and with no currency.
 var Charges = map[string]FakeCharge{
 	"ch_customer_1":     {Amount: 100000, Currency: "eur"},
@@ -777,6 +777,7 @@ var Charges = map[string]FakeCharge{
 	"ch_customer_5":     {Amount: 100000, Currency: "eur"},
 	"ch_customer_gbp_1": {Amount: 100000, Currency: "gbp"},
 	"ch_customer_gbp_2": {Amount: 100000, Currency: "gbp"},
+	"ch_customer_gbp_3": {Amount: 100000, Currency: "gbp"},
 	"ch_refunded":       {Amount: 5000, Refunded: 5000, Currency: "eur"},
 	"ch_no_currency":    {Amount: 5000},
 }
