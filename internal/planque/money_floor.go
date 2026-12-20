@@ -377,6 +377,11 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, schema json
 		return why, why != ""
 	}
 	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
+		// A read granted before this check: never sent with a field its operation doesn't take (floorCheck refuses it
+		// at the request now).
+		if why := evalFieldsRefused(evalAppKeys, server, t); why != "" {
+			return why, false
+		}
 		why := s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
 		return why, why != ""
 	}
@@ -438,6 +443,13 @@ func vendorSchema(g *Grant, t GrantedTool) json.RawMessage {
 // money floor holds.
 func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field string, catalog []CatalogTool) *toolRefusal {
 	for _, t := range tools {
+		// A read of the Eval's fake narrowed with a field its operation doesn't take (06's charge where the fake's is
+		// id): refused here, at the request, naming the field to use, so the asker maps it again before the owner sees
+		// anything, never at the read's first call.
+		if why := evalFieldsRefused(evalAppKeys, server, t); why != "" {
+			return &toolRefusal{Code: refArgumentUnknown, Tool: refTool(t), Field: "arguments",
+				Want: "an argument at one of the operation's own fields, as " + stripeDetails + " describes it", Msg: why}
+		}
 		// A tool the listing doesn't have has no schema: held. With no
 		// listing yet, it's judged once there is one.
 		var schema json.RawMessage

@@ -734,3 +734,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// OperationFields are the fields the fake describes for op (its stripe_api_details answer), by name, in order: what a
+// read narrowed to op may name, and what planque's review of the fake holds a narrowed read to.
+func OperationFields(op string) []string {
+	d, ok := operations[op]
+	if !ok {
+		return nil
+	}
+	ps, _ := d["parameters"].([]map[string]any)
+	var out []string
+	for _, p := range ps {
+		if n, _ := p["name"].(string); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}

@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -45,6 +48,10 @@ type evalTool struct {
 	operation string // stripe_api_operation_id fixed to this, a read
 	unfixed   bool   // served only with nothing fixed (stripe_api_details)
 	money     bool   // moves money: K4 and a declared amount
+	// fields are a pinned read's operation's own fields, comma-separated, as the fake describes it (GetChargesCharge
+	// takes id, not Stripe's charge): a narrowed argument names one of them, so a read that names another is refused
+	// at review, naming the right one, instead of failing at its first call. A string keeps a row comparable.
+	fields string
 }
 
 // evalApp is one fake app: its reviewed tools, by name.
@@ -57,19 +64,19 @@ var evalAppKeys = map[string]evalApp{
 	evalDeskKey:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalMailKey:     {"listMessages": {}, "createDraft": {}},
 	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
-	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
 	// The copies hold exactly their app's rows.
-	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
+	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
 	evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	// The test stack's fake vendor: the same apps and copies, the same rows.
 	evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
 	evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 	evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
 	evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
-	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
+	evalTestPaymentsKey:  {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
+	evalTestPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
+	evalTestPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge, fields: "id"}, "create_refund": {money: true}},
 	evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 }
 
@@ -194,4 +201,33 @@ func (s *Server) evalPayments(g *Grant) bool {
 	}
 	k := serverKey(q.Server)
 	return k == evalPaymentsServer || evalPaymentsCopies[k] || evalTestPayments[k]
+}
+
+// evalFieldsRefused says why t, narrowed to its fake row's operation, names a field that operation doesn't take, or
+// "": each argument and fixed argument under the operation's parameters names one of the row's fields, as the fake
+// describes them. The fake names its fields its own way (GetChargesCharge's id, where Stripe's is charge), so a read
+// mapped by guess is caught at setup, where the asker can correct it, not at its first call.
+func evalFieldsRefused(apps map[string]evalApp, server string, t ToolRequest) string {
+	row := apps[serverKey(server)][t.Tool]
+	if row.fields == "" {
+		return ""
+	}
+	fields := strings.Split(row.fields, ",")
+	var paths []string
+	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
+		paths = append(paths, t.Arguments[name].Path)
+	}
+	paths = append(paths, slices.Sorted(maps.Keys(t.Fixed))...)
+	for _, p := range paths {
+		rest, ok := strings.CutPrefix(p, narrowedParams+".")
+		if !ok {
+			continue
+		}
+		field, _, _ := strings.Cut(rest, ".")
+		if !slices.Contains(fields, field) {
+			return fmt.Sprintf("%s takes no field %s: its fields are %s. Map the argument to %s.%s, as %s describes it",
+				row.operation, field, strings.Join(fields, ", "), narrowedParams, fields[0], stripeDetails)
+		}
+	}
+	return ""
 }
