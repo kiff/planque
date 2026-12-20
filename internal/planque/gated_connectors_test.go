@@ -161,3 +161,29 @@ func TestAQueuedEventIsDroppedWhenItsConnectorClosesToTheTenant(t *testing.T) {
 		t.Fatalf("not dropped: %v %+v", err, record.State)
 	}
 }
+
+// A read that names no provider takes the open one whenever there is one, the
+// Eval's connector included for its own tenant; only on a planque with no open
+// provider (a test stack) does the gated one become that tenant's default,
+// and never another tenant's.
+func TestAGatedConnectorIsADefaultOnlyWhereNothingIsOpen(t *testing.T) {
+	gated := map[string]map[string]bool{evalconnect.ProviderID: {"eval_a": true}}
+	s := &Server{Connectors: map[string]connector.Provider{"composio": fakeCatalogProvider{}, evalconnect.ProviderID: fakeCatalogProvider{}}, GatedConnectors: gated}
+	for _, tn := range []string{"eval_a", tenant, ""} {
+		if got := s.defaultProvider(tn); got != "composio" {
+			t.Fatalf("with an open provider, %q's default is %q", tn, got)
+		}
+	}
+	s = &Server{Connectors: map[string]connector.Provider{evalconnect.ProviderID: fakeCatalogProvider{}}, GatedConnectors: gated}
+	if got := s.defaultProvider("eval_a"); got != evalconnect.ProviderID {
+		t.Fatalf("its own tenant's default is %q", got)
+	}
+	for _, other := range []string{tenant, "", "eval_b", "EVAL_A"} {
+		if got := s.defaultProvider(other); got != "" {
+			t.Fatalf("%q got the gated connector as a default: %q", other, got)
+		}
+	}
+	if len(s.openProviderIDs()) != 0 {
+		t.Fatalf("a gated connector is open: %v", s.openProviderIDs())
+	}
+}
