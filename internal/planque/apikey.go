@@ -208,6 +208,7 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 	if r := markTextFields(snap, tools); r != nil {
 		return nil, nil, "", r
 	}
+	markKinds(snap, tools)
 	if err := s.saveSnapshot(ctx, tenant, grant, snap); err != nil {
 		return nil, nil, "", err
 	}
@@ -1038,4 +1039,15 @@ func keyRefusal(err error) error {
 		return apiCoded{apiError{http.StatusBadRequest, err.Error()}, CodeNoKeyScheme, ""}
 	}
 	return nil
+}
+
+// markKinds sets each tool's Kind from its operation in snap, by its method and path (toolKindOf), replacing
+// whatever the asking agent sent: none for a tool snap doesn't hold.
+func markKinds(snap *openapi.Snapshot, tools []ToolRequest) {
+	for i := range tools {
+		tools[i].Kind = ""
+		if j := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == tools[i].Tool }); j >= 0 {
+			tools[i].Kind = toolKindOf(CatalogTool{Method: snap.Operations[j].Method, Path: snap.Operations[j].Path})
+		}
+	}
 }

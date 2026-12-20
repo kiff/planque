@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"github.com/kiff/planque/internal/openapi"
 	"strings"
 	"testing"
 )
@@ -42,5 +43,18 @@ func TestAToolsKindComesFromItsStructure(t *testing.T) {
 	var back CatalogTool
 	if err := json.Unmarshal(b, &back); err != nil || back.Name != "fetchTicket" || back.Path != "/tickets/{ticket}" {
 		t.Errorf("read back: %+v %v", back, err)
+	}
+}
+
+// A grant's requested tools carry planque's kind, never the asking agent's: an API-key grant's from its operations,
+// whatever the request sent.
+func TestARequestedToolsKindIsPlanquesNeverTheAgents(t *testing.T) {
+	snap := &openapi.Snapshot{Operations: []openapi.Operation{
+		{Name: "searchTickets", Method: "GET", Path: "/tickets"}, {Name: "fetchTicket", Method: "GET", Path: "/tickets/{ticket}"},
+	}}
+	tools := []ToolRequest{{Tool: "searchTickets", Kind: ToolKindOne}, {Tool: "fetchTicket", Kind: ToolKindList}, {Tool: "unknownOp", Kind: ToolKindList}}
+	markKinds(snap, tools)
+	if tools[0].Kind != ToolKindList || tools[1].Kind != ToolKindOne || tools[2].Kind != "" {
+		t.Errorf("kinds: %q %q %q", tools[0].Kind, tools[1].Kind, tools[2].Kind)
 	}
 }

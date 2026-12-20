@@ -2161,6 +2161,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		// Read-only is the vendor's word, never the asking agent's: the owner
 		// reads "reads only", and KIFF treats it as a read (kiff/agents#139).
+		req.Tools[i].Kind = toolKindOf(g.Catalog[j]) // planque's reading, never the asking agent's
 		if req.Tools[i].ReadOnly && !readOnlyAsAsked(req.Tools[i], g.Catalog[j]) {
 			writeErr(w, http.StatusBadRequest, notReadOnly(g, req.Tools[i].Tool))
 			return
