@@ -44,6 +44,7 @@ func TestADraftCreateIsMarkedFromTheSchemasTypesAlone(t *testing.T) {
 		"another boolean, left to the agent":   {invoiceCreate(`,"auto_advance":{"type":"boolean"}`), "draft"},
 		"another enum":                         {invoiceCreate(`,"collection_method":{"type":"string","enum":["charge_automatically","send_invoice"]}`), "draft"},
 		"a boolean nested in an object":        {invoiceCreate(`,"settings":{"type":"object","properties":{"auto_send":{"type":"boolean"}}}`), "draft"},
+		"an enum nested in an object":          {invoiceCreate(`,"delivery":{"type":"object","properties":{"method":{"type":"string","enum":["email","none"]}}}`), "draft"},
 		"a boolean in an array's items":        {invoiceCreate(`,"lines":{"type":"array","items":{"type":"object","properties":{"taxed":{"type":"boolean"}}}}`), "draft"},
 		"an object whose fields aren't listed": {invoiceCreate(`,"metadata":{"type":"object"}`), "draft"},
 		"an object open to more fields":        {invoiceCreate(`,"meta":{"type":"object","properties":{"note":{"type":"string"}},"additionalProperties":true}`), "draft"},
