@@ -117,7 +117,7 @@ func TestARefundIsRefusedWhereStripeWouldRefuseIt(t *testing.T) {
 		"more than the charge":     {map[string]any{"charge": "ch_customer_2", "amount": 99999999}, "amount_too_large"},
 		"no currency":              {map[string]any{"charge": "ch_no_currency", "amount": 100}, "has no currency"},
 		"another currency":         {map[string]any{"charge": "ch_customer_2", "amount": 100, "currency": "gbp"}, "the charge's own currency"},
-		"no charge":                {map[string]any{"payment_intent": "pi_x", "amount": 100}, "parameter_missing"},
+		"no charge":                {map[string]any{"amount": 100}, "parameter_missing"},
 		"a charge that isn't text": {map[string]any{"charge": 123, "amount": 100}, "parameter_missing"},
 		"a fraction":               {map[string]any{"charge": "ch_customer_2", "amount": 1.5}, "parameter_invalid_integer"},
 		"nothing":                  {map[string]any{"charge": "ch_customer_2", "amount": 0}, "parameter_invalid_integer"},
@@ -142,6 +142,12 @@ func TestARefundIsRefusedWhereStripeWouldRefuseIt(t *testing.T) {
 	if got := refund(map[string]any{"charge": "ch_customer_5", "amount": 1001}); !strings.Contains(got, "(1001) is greater than unrefunded amount on charge (1000)") {
 		t.Fatalf("more than what's left: %q", got)
 	}
+	// A payment intent in place of a charge: the fake holds none, so strict refuses one.
+	v.StrictCharges = true
+	if got := refund(map[string]any{"payment_intent": "pi_x", "amount": 100}); !strings.Contains(got, "No such payment_intent: 'pi_x'") {
+		t.Fatalf("a payment intent, strict: %q", got)
+	}
+	v.StrictCharges = false
 	// A narrowed write naming one charge at its top and another in its parameters.
 	if text, isErr := toolCall(t, v, h, "stripe_api_write", map[string]any{"stripe_api_operation_id": "PostRefunds", "charge": "ch_customer_1",
 		"parameters": map[string]any{"charge": "ch_customer_2", "amount": 100}}); !isErr || !strings.Contains(text, "names two charges") {

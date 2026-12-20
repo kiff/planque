@@ -827,6 +827,14 @@ func (v *Vendor) refundRefused(ctx context.Context, call VendorCall) string {
 		return stripeError("parameter_invalid", "The refund names two charges: give it one.", "charge")
 	}
 	charge, _ := args["charge"].(string)
+	// A refund names its charge, or the payment intent it was paid by, as Stripe takes either. The fake holds no
+	// payment intent: strict, one is refused as Stripe refuses an unknown one; loose, it is refunded as before.
+	if pi, _ := args["payment_intent"].(string); charge == "" && pi != "" {
+		if v.StrictCharges {
+			return stripeError("resource_missing", fmt.Sprintf("No such payment_intent: '%s'", pi), "payment_intent")
+		}
+		return ""
+	}
 	c, missing := v.chargeOf(charge)
 	switch {
 	case missing != "":
