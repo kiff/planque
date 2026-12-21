@@ -28,7 +28,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
 		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
-		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t)}
+		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed}
 }
 
 // schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named

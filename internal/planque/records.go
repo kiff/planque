@@ -72,6 +72,10 @@ type ToolRequest struct {
 	// counts such a write as reaching people outside unless it's disclosed
 	// (kiff/tafs gap 14): a write with none can't carry a message.
 	TextFields []string `json:"text_fields,omitempty"`
+	// DraftFixed is planque's own reading that an API-key create makes a
+	// draft and leaves nothing to send it (draftFixed), set as the request is
+	// checked, never the asking agent's: KIFF classes such a call a write.
+	DraftFixed *kiff.DraftFixed `json:"draft_fixed,omitempty"`
 	// UnitLookup is the read of this grant that says which currency a call
 	// is in, so KIFF counts only calls in the Card's.
 	UnitLookup *kiff.UnitLookup `json:"unit_lookup,omitempty"`
