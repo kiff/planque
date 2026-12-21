@@ -224,6 +224,9 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 		if json.Unmarshal(t.InputSchema, &schema) != nil || schema == nil {
 			schema = map[string]any{"type": "object"}
 		}
+		// Whatever schema this is, a vendor's own or one stored at approval, only planque says the vendor's names to KIFF.
+		dropVendorParams(schema)
+		t.sayVendorParams(schema)
 		forAgent(schema)
 		props, _ := schema["properties"].(map[string]any)
 		if props == nil {

@@ -419,6 +419,7 @@ func (t ToolRequest) schemaOver(vendor json.RawMessage) json.RawMessage {
 		if a.Type == "array" || a.Type == "object" {
 			p = map[string]any{}
 			_ = json.Unmarshal(a.Schema, &p)
+			dropVendorParams(p) // the vendor's name is planque's to say, where it serves the tool (sayVendorParams)
 			if a.Type == "object" {
 				p["additionalProperties"] = false // as planque checks it: only the fields it names
 			}
@@ -435,6 +436,83 @@ func (t ToolRequest) schemaOver(vendor json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
 	return b
+}
+
+// vendorParamKey is where a schema says the vendor's own name for an argument planque renamed. KIFF believes it, so
+// only planque writes it, and only as it serves the tool: any already in a schema, a vendor's, a request's or a stored
+// one's, is dropped first (dropVendorParams, then sayVendorParams, in relayTools).
+const vendorParamKey = "x-vendor-param"
+
+// dropVendorParams takes vendorParamKey off schema and every schema inside it. An argument that is itself named so (a
+// key of "properties") is an argument, and stays.
+func dropVendorParams(schema map[string]any) {
+	delete(schema, vendorParamKey)
+	for k, v := range schema {
+		named := k == "properties" || k == "patternProperties" || k == "$defs" || k == "definitions" || k == "dependentSchemas"
+		if m, ok := v.(map[string]any); ok && named {
+			for _, inner := range m {
+				dropVendorParamsIn(inner)
+			}
+			continue
+		}
+		if k == "enum" || k == "const" || k == "default" || k == "examples" {
+			continue // values, not schemas
+		}
+		dropVendorParamsIn(v)
+	}
+}
+
+func dropVendorParamsIn(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		dropVendorParams(v)
+	case []any:
+		for _, inner := range v {
+			dropVendorParamsIn(inner)
+		}
+	}
+}
+
+// withoutVendorParams is raw without any vendorParamKey, and raw itself when it carries none.
+func withoutVendorParams(raw json.RawMessage) json.RawMessage {
+	var schema map[string]any
+	if !bytes.Contains(raw, []byte(vendorParamKey)) || json.Unmarshal(raw, &schema) != nil {
+		return raw
+	}
+	dropVendorParams(schema)
+	b, err := json.Marshal(schema)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+// sayVendorParams writes the vendor's own name for each argument t renames into the schema served for it, from t's own
+// paths (Stripe's charge read takes "id" at "path.charge": "charge"), so KIFF can tell a lookup reads the object another
+// tool names. An argument whose name is the vendor's says nothing more.
+func (t ToolRequest) sayVendorParams(schema map[string]any) {
+	props, _ := schema["properties"].(map[string]any)
+	for name, a := range t.Arguments {
+		p, ok := props[name].(map[string]any)
+		if v := vendorParam(a.Path); ok && v != "" && v != name {
+			p[vendorParamKey] = v
+		}
+	}
+}
+
+// vendorParam is the vendor's own name for the argument at path: the parameter's, for one placed in a container that
+// holds the vendor's parameters ("charge" for "path.charge"). A field inside a parameter is named by its whole path
+// ("charge.id", "customer.id"), never by its last part, which would make two objects' ids one name. "" for a path that
+// isn't one.
+func vendorParam(path string) string {
+	parts, ok := pathParts(path)
+	if !ok || len(parts) == 0 {
+		return ""
+	}
+	if len(parts) > 1 && slices.Contains([]string{"path", "parameters", "query", "body"}, parts[0]) {
+		parts = parts[1:]
+	}
+	return strings.Join(parts, ".")
 }
 
 // vendorArgs builds what the vendor receives from the agent's arguments
