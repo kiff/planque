@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -99,5 +100,55 @@ func TestTextFieldsReadOnlyTheSchema(t *testing.T) {
 	got, ok := textFields([]byte(`{"properties": {"email": {"type": "string", "format": "email"}, "a": {"type": "string", "maxLength": 10}, "b": {"type": "string", "maxLength": 5000}, "c": {"type": "string"}}}`))
 	if !ok || !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Errorf("three free strings to an email: %v %v", got, ok)
+	}
+}
+
+// An API grant listed with no tools, whose tools are set after (POST …/tools, as Setup does once it has read the
+// catalog): each write's text fields are planque's reading of its schema, as on a first request. Left unread, a reply
+// would be taken as a write that carries no message, and its AI disclosure skipped.
+func TestToolsSetAfterListingHaveTheirTextFieldsRead(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	v.mu.Lock()
+	v.desc = textsDesc
+	v.mu.Unlock()
+	snap, err := openapi.Parse([]byte(textsDesc), openapi.Auth{In: "header", Name: "X-API-Key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, o := range snap.Operations {
+		names[o.Summary] = o.Name
+	}
+	e.enrol()
+	st, out := e.askAPIGrant(v, []map[string]any{}, nil)
+	if st != 201 {
+		t.Fatalf("ask: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.giveKey(id, out["digest"].(string), v.key); st != 200 {
+		t.Fatalf("key: %d %v", st, out)
+	}
+	tools := []any{
+		map[string]any{"tool": names["Reply to a ticket"], "name": "reply", "title": "Reply to a ticket", "text_fields": []string{"nothing"}},
+		map[string]any{"tool": names["Set a ticket's status"], "name": "status", "title": "Set a ticket's status"},
+	}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": tools}, nil, "k_setup"); st != 200 {
+		t.Fatalf("tools: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, tl := range g.Request.Tools {
+		got[tl.Name] = tl.TextFields
+	}
+	if !slices.Equal(got["reply"], []string{"body", "meta.note", "subject"}) || got["status"] != nil {
+		t.Fatalf("text fields: %v", got)
+	}
+	// An operation the description doesn't have is refused, as on a first request.
+	if st, _ := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{map[string]any{"tool": "no_such_operation", "name": "x", "title": "X"}}}, nil, "k_setup"); st == 200 {
+		t.Fatal("an operation the description doesn't have was taken")
 	}
 }
