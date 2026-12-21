@@ -1,12 +1,15 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -24,8 +27,62 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
-		ResourceArg: t.ResourceArg, UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
+		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t)}
+}
+
+// schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named
+// none: the tool's one required string argument, other than its amount and planque's idempotency key, that the
+// schema marks as a reference to a record (idLike; Stripe's create_refund: charge, "the id of the charge"). A
+// free-text field (a reason, a note) is never one: keyed on it, each new wording would count apart. KIFF keys a per-item count on it (one refund per payment), so that count rests on the
+// vendor's schema, not on the asking agent's writing. It goes to KIFF only; the request the owner signed is unchanged.
+// "" for a tool that moves no money, one whose request named a resource, a narrowed one (its arguments are planque's,
+// and checkNarrowing holds them), and a schema with no such argument or more than one: nothing is guessed.
+func (t GrantedTool) schemaResource() string {
+	if t.AmountArg == "" || t.ResourceArg != "" || t.ResourcePath != "" || t.narrowed() {
+		return ""
+	}
+	found := ""
+	for _, name := range requiredArgs(t.InputSchema) {
+		if name == t.AmountArg || name == IdempotencyArg || argType(t.InputSchema, name) != "string" || !idLike(t.InputSchema, name) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = name
+	}
+	if !toolName.MatchString(found) {
+		return ""
+	}
+	return found
+}
+
+// recordIDWords is a description that opens by calling its argument a record's id ("The id of the charge…", "ID of
+// the payment", "The charge's identifier", "Unique identifier for…"): anchored at its start, so a free-text field that
+// mentions an id in passing ("Why the refund is made; quote the order id") is never one.
+var recordIDWords = regexp.MustCompile(`(?i)^\s*(the\s+)?(unique\s+)?([\w-]+'s\s+)?(id|identifier)\b`)
+
+// idLike says the vendor's schema marks the argument name as a reference to a record: it's named id, or ends in
+// _id or Id; or the schema gives it the uuid format; or its own description opens by calling it an id. A field's shape alone
+// says nothing of a record (a date-time, an email, a length-limited reason, a currency's pattern), and a free-text
+// field (a reason, a note) is none of these, so a money count is never keyed on either.
+func idLike(schema json.RawMessage, name string) bool {
+	if name == "id" || strings.HasSuffix(strings.ToLower(name), "_id") || (len(name) > 2 && strings.HasSuffix(name, "Id")) {
+		return true
+	}
+	var s struct {
+		Properties map[string]struct {
+			Format      string `json:"format"`
+			Pattern     string `json:"pattern"`
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	p, ok := s.Properties[name]
+	return ok && (strings.EqualFold(p.Format, "uuid") || recordIDWords.MatchString(p.Description))
 }
 
 // vendorToolOf is t's own name at its vendor, as KIFF classes it (K4): a
