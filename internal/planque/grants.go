@@ -4442,13 +4442,26 @@ func (s *Server) everyAskedGrant(w http.ResponseWriter, r *http.Request) {
 	s.askedGrants(w, r, "")
 }
 
+// errSessionShape: ?session= isn't a conversation's id.
+var errSessionShape = apiError{http.StatusBadRequest, "session must be the conversation's id (letters, digits, _ and -, at most 128)"}
+
 // askedGrants lists the grants the asking agent asked for: for agent, or for
-// any agent when it is empty.
+// any agent when it is empty. Each says whether it was asked in this
+// conversation (?session=, the chat a request names as its session): a grant
+// asked in another conversation is another job's sign-in, which the agent
+// never takes on its own; it names it to the person, who picks it or signs in
+// fresh (a parallel bench task took another task's sign-in as its own). With
+// no session given, none is this conversation's.
 func (s *Server) askedGrants(w http.ResponseWriter, r *http.Request, agent string) {
 	tenant := r.PathValue("tenant")
 	me, err := s.agentKey(r, tenant)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	session := r.URL.Query().Get("session")
+	if !askedInOK(session) {
+		s.fail(w, r, errSessionShape)
 		return
 	}
 	items, err := s.KV.Query(r.Context(), tenantPK(tenant), "GRANT#")
@@ -4467,7 +4480,9 @@ func (s *Server) askedGrants(w http.ResponseWriter, r *http.Request, agent strin
 		if g.Status == StatusFailed || g.Status == StatusDisconnected {
 			continue
 		}
-		out = append(out, setupGrantOf(&g))
+		v := setupGrantOf(&g)
+		v.AskedHere = session != "" && g.AskedIn == session
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grants": out})
 }
@@ -4608,6 +4623,10 @@ type setupGrant struct {
 	Account string           `json:"account,omitempty"`
 	Created string           `json:"created,omitempty"`
 	Tools   []setupGrantTool `json:"tools"`
+	// AskedHere: the grant was asked in the conversation the listing names
+	// (askedGrants' ?session=). Always sent, false too, so a reader can tell a
+	// listing that marks it from one made before it did.
+	AskedHere bool `json:"asked_here"`
 }
 
 func setupGrantOf(g *Grant) setupGrant {
