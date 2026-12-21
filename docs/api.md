@@ -242,11 +242,12 @@ A reply (a tool named `reply_…`, `…_reply_…` or `…_reply`, camelCase rea
 words) that takes no argument that may carry an address, and names no
 `resource_argument`, gets its record from the vendor's schema: its one
 required string argument whose own name is a record, once a trailing id is
-taken off (`ticket`, `message`, `thread`, `comment`, `issue`, `post`,
-`review`, `case`, alone or as its last word: `thread_id`, `messageId`,
-`parent_comment_id`). An id alone is never one (`user_id`, `channel_id`,
-`contactId`, `id`), and neither is a conversation, which in a chat app is
-the channel: either may name where the reply goes. KIFF then counts the
+taken off (`ticket`, `message`, `thread`, `issue`, `case`, alone or as its
+last word: `thread_id`, `messageId`, `parent_message_id`). An id alone is
+never one (`user_id`, `channel_id`, `contactId`, `id`), and neither is a
+conversation, which in a chat app is the channel: either may name where the
+reply goes. Nor is a post, a review or a comment: a reply there can publish
+where anyone reads it, so it asks each time. KIFF then counts the
 reply on its Card's opening knowing who it reaches, that record's people. A
 send or a forward is never a reply here: its resource is where it goes.
 
