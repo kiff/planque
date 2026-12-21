@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,8 +25,34 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
-		ResourceArg: t.ResourceArg, UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
+		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed}
+}
+
+// schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named
+// none: the tool's one required string argument other than its amount and planque's idempotency key (Stripe's
+// create_refund: charge). KIFF keys a per-item count on it (one refund per payment), so that count rests on the
+// vendor's schema, not on the asking agent's writing. It goes to KIFF only; the request the owner signed is unchanged.
+// "" for a tool that moves no money, one whose request named a resource, a narrowed one (its arguments are planque's,
+// and checkNarrowing holds them), and a schema with no such argument or more than one: nothing is guessed.
+func (t GrantedTool) schemaResource() string {
+	if t.AmountArg == "" || t.ResourceArg != "" || t.ResourcePath != "" || t.narrowed() {
+		return ""
+	}
+	found := ""
+	for _, name := range requiredArgs(t.InputSchema) {
+		if name == t.AmountArg || name == IdempotencyArg || argType(t.InputSchema, name) != "string" {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = name
+	}
+	if !toolName.MatchString(found) {
+		return ""
+	}
+	return found
 }
 
 // vendorToolOf is t's own name at its vendor, as KIFF classes it (K4): a
