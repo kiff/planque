@@ -238,6 +238,25 @@ unchanged. A narrowed tool, a named resource, and a schema with no such
 argument or more than one get none, so nothing is guessed, and KIFF refuses a
 per-item count it can't key.
 
+A reply (a tool named `reply_…`, `…_reply_…` or `…_reply`, camelCase read as
+words) that takes no argument that may carry an address, and names no
+`resource_argument`, gets its record from the vendor's schema the same way:
+its one required string argument that names a record (as above, or a
+record's noun: `ticket`, `message`, `thread`, `conversation`, `comment`,
+`issue`, `post`, `review`, `case`). KIFF then counts the reply on its Card's
+opening knowing who it reaches, that record's people. A send or a forward
+is never a reply here: its resource is where it goes.
+
+A send tool can carry a `recipient_lookup`: the call's one recipient
+(`recipient_argument`), its other arguments that reach someone (`others`),
+and a read-only tool of the same request that lists the mailbox's messages
+from an address (`tool`, `argument`, `fixed`), with where each message keeps
+its sender, its received time and its provider's verdict (`items`, `from`,
+`received`, `authenticated`). planque checks that it names a send, one of its
+string arguments and a read of the same request, and registers it with KIFF
+under the read's name there. KIFF reads the mailbox at the call and lets the
+Card's opening answer the send only to someone who wrote in.
+
 ## The pages' language
 
 The pages planque shows a person in a browser (a vendor sign-in's result,
