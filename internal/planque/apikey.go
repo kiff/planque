@@ -934,6 +934,12 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	if code, why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
 		return OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent.")
 	}
+	// A tool marked as making drafts only (draft_fixed.go) sends only the
+	// fields its description lists, with its draft field at draft, under the
+	// description it was marked from.
+	if why := draftCallRefused(tool, snap.Operations[i], snap.Digest, args); why != "" {
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
+	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
 	if err != nil {
 		code := CodeArgumentsRefused

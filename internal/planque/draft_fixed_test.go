@@ -3,6 +3,7 @@ package planque
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/fakes"
@@ -97,5 +98,51 @@ func TestTheFakeBillingAppsDraftCreateIsMarked(t *testing.T) {
 	}
 	if !marked["create_invoice"] || len(marked) != 1 {
 		t.Fatalf("marked: %v", marked)
+	}
+}
+
+// A marked tool's call sends only what its description lists: an argument it doesn't list, at any depth (an
+// auto-send flag the schema leaves out is still a switch), a draft field at anything but draft, or a mark read from
+// another version of the description is refused before anything is sent. An unmarked tool is left as it was.
+func TestAMarkedToolsCallCarriesOnlyItsListedFields(t *testing.T) {
+	op := invoiceCreate(`,"lines":{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"}},"additionalProperties":false}}`)
+	marked := GrantedTool{ToolRequest: ToolRequest{Name: "create_invoice", Tool: "create_invoice",
+		DraftFixed: &kiff.DraftFixed{Field: "status", Value: "draft", DescriptionSHA256: "d1"}}}
+	ok := map[string]any{"order": "o1", "status": "draft", "lines": []any{map[string]any{"text": "paper"}}}
+	if why := draftCallRefused(marked, op, "d1", ok); why != "" {
+		t.Fatalf("its own fields: %q", why)
+	}
+	for name, c := range map[string]struct {
+		args   map[string]any
+		digest string
+		want   string
+	}{
+		"an auto-send flag the schema doesn't list": {map[string]any{"order": "o1", "status": "draft", "auto_advance": true}, "d1", "takes no field auto_advance"},
+		"a field nested in an array's item":         {map[string]any{"order": "o1", "status": "draft", "lines": []any{map[string]any{"text": "a", "send": true}}}, "d1", "takes no field lines[0].send"},
+		"status finalized":                          {map[string]any{"order": "o1", "status": "finalized"}, "d1", "status must be draft"},
+		"no status":                                 {map[string]any{"order": "o1"}, "d1", "status must be draft"},
+		"another version of the description":        {ok, "d2", "another version of the API description"},
+	} {
+		if why := draftCallRefused(marked, op, c.digest, c.args); !strings.Contains(why, c.want) {
+			t.Errorf("%s: %q, want %q", name, why, c.want)
+		}
+	}
+	if why := draftCallRefused(GrantedTool{ToolRequest: ToolRequest{Name: "x"}}, op, "d1", map[string]any{"anything": true}); why != "" {
+		t.Fatalf("an unmarked tool: %q", why)
+	}
+}
+
+// A query parameter can pick what a call does as a body field can (?send=true): it's walked by the same rule, and
+// only a path parameter, which names the object, is passed over.
+func TestAQuerySwitchKeepsTheToolUnmarked(t *testing.T) {
+	op := invoiceCreate(`,"send":{"type":"boolean"}`)
+	op.Params = []openapi.Param{{Name: "send", In: "query"}}
+	if field, ok := draftFixed(op, fixedStatus("draft")); ok {
+		t.Fatalf("a query boolean beside the fixed draft: marked on %q", field)
+	}
+	op = invoiceCreate(`,"account":{"type":"string","enum":["a","b"]}`)
+	op.Params = []openapi.Param{{Name: "account", In: "path"}}
+	if _, ok := draftFixed(op, fixedStatus("draft")); !ok {
+		t.Fatal("a path parameter's enum, which names the object: unmarked")
 	}
 }
