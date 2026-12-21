@@ -7,7 +7,7 @@ import (
 
 // A reply's record (the ticket, message or thread it answers) comes from the vendor's own schema when the request
 // named no resource, so KIFF counts the reply on its Card's opening knowing who it reaches: that record's people,
-// never someone the agent writes. Nothing is guessed: a send that isn't a reply, a reply that takes an address, a
+// never someone the agent writes, and never a destination (a user, a channel, a contact, a conversation) by its id. Nothing is guessed: a send that isn't a reply, a reply that takes an address, a
 // money tool, a named resource, and a schema with no record argument or two each give none.
 func TestAReplysRecordComesFromTheVendorsSchema(t *testing.T) {
 	tool := func(name string, schema string) GrantedTool {
@@ -28,6 +28,14 @@ func TestAReplysRecordComesFromTheVendorsSchema(t *testing.T) {
 		"a reply with no record":            {tool("reply_later", `{"type":"object","properties":{"body":{"type":"string"}},"required":["body"]}`), ""},
 		"a record that isn't required":      {tool("reply_to_ticket", `{"type":"object","properties":{"ticket":{"type":"string"},"body":{"type":"string"}},"required":["body"]}`), ""},
 		"a money reply is schemaResource's": {GrantedTool{ToolRequest: ToolRequest{Tool: "reply_refund", Name: "reply_refund", AmountArg: "amount"}, InputSchema: json.RawMessage(desk)}, ""},
+		"a reply to a user, by its id":      {tool("reply_to_user", `{"type":"object","properties":{"user_id":{"type":"string"},"text":{"type":"string"}},"required":["user_id","text"]}`), ""},
+		"a reply in a channel, by its id":   {tool("reply_in_channel", `{"type":"object","properties":{"channel_id":{"type":"string"},"text":{"type":"string"}},"required":["channel_id","text"]}`), ""},
+		"replyToContact, by its id":         {tool("replyToContact", `{"type":"object","properties":{"contactId":{"type":"string"},"body":{"type":"string"}},"required":["contactId","body"]}`), ""},
+		"a reply in a conversation":         {tool("reply_to_conversation", `{"type":"object","properties":{"conversation_id":{"type":"string"},"text":{"type":"string"}},"required":["conversation_id","text"]}`), ""},
+		"a reply to a message, by its id":   {tool("reply_to_message", `{"type":"object","properties":{"messageId":{"type":"string"},"text":{"type":"string"}},"required":["messageId","text"]}`), "messageId"},
+		"a reply under a comment":           {tool("reply_to_comment", `{"type":"object","properties":{"parent_comment_id":{"type":"string"},"text":{"type":"string"}},"required":["parent_comment_id","text"]}`), "parent_comment_id"},
+		"a reply to a ticket":               {tool("reply_to_ticket", `{"type":"object","properties":{"ticket":{"type":"string"},"body":{"type":"string"}},"required":["ticket","body"]}`), "ticket"},
+		"a reply by a bare id":              {tool("reply_to_ticket", `{"type":"object","properties":{"id":{"type":"string"},"body":{"type":"string"}},"required":["id","body"]}`), ""},
 		"a resource the request named":      {GrantedTool{ToolRequest: ToolRequest{Tool: "reply_to_ticket", Name: "reply_to_ticket", ResourceArg: "body"}, InputSchema: json.RawMessage(desk)}, ""},
 	} {
 		if got := c.tool.replyRecord(); got != c.want {

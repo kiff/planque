@@ -60,14 +60,16 @@ func (t GrantedTool) schemaResource() string {
 	return found
 }
 
-// recordNouns are the records a reply answers, by an argument's own name: a ticket, a message, a thread, a
-// conversation, a comment, an issue, a post, a review or a case.
-var recordNouns = []string{"ticket", "message", "thread", "conversation", "comment", "issue", "post", "review", "case"}
+// recordNouns are the records a reply answers, by an argument's own name: a ticket, a message, a thread, a comment,
+// an issue, a post, a review or a case. Never a destination (a user, a channel, a contact, a chat, a room, a
+// conversation, which in a chat app is the channel): a reply bound by one reaches whoever it names.
+var recordNouns = []string{"ticket", "message", "thread", "comment", "issue", "post", "review", "case"}
 
 // replyRecord is the record a reply answers, read from the vendor's own schema, for a request that named no
 // resource: a tool whose name is a reply (as KIFF reads one: reply_ first, after an app's prefix, or last), that
 // takes no argument that may carry an address (contract.AddressArg), and whose one required string argument names a
-// record (idLike, or a record noun: ticket, thread_id). KIFF counts such a reply on its Card's opening only when it
+// record by its own words (a record noun, with a trailing _id or Id: ticket, thread_id, messageId). An id alone
+// (user_id, channel_id, contactId) is never one: it may name where the reply goes. KIFF counts such a reply on its Card's opening only when it
 // knows the record it answers, so who it reaches is that record's, never something the agent writes. "" for
 // anything else, and for a money tool (schemaResource), a narrowed one, or a schema with no such argument or more
 // than one: nothing is guessed.
@@ -88,7 +90,7 @@ func (t GrantedTool) replyRecord() string {
 	}
 	found := ""
 	for _, name := range requiredArgs(t.InputSchema) {
-		if name == IdempotencyArg || argType(t.InputSchema, name) != "string" || !(idLike(t.InputSchema, name) || recordNoun(name)) {
+		if name == IdempotencyArg || argType(t.InputSchema, name) != "string" || !recordNoun(name) {
 			continue
 		}
 		if found != "" {
@@ -126,9 +128,9 @@ func snakeWords(name string) string {
 }
 
 // recordNoun says whether an argument's name is a record a reply answers: one of recordNouns, alone or as its last
-// word (ticket, thread_id is idLike already, parent_message).
+// word, once a trailing id is taken off (ticket, thread_id, messageId, parent_comment_id).
 func recordNoun(name string) bool {
-	n := strings.ToLower(snakeWords(name))
+	n := strings.TrimSuffix(strings.ToLower(snakeWords(name)), "_id")
 	for _, w := range recordNouns {
 		if n == w || strings.HasSuffix(n, "_"+w) {
 			return true
