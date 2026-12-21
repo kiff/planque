@@ -2194,6 +2194,26 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	// An API grant's tools set after it's listed are read against its
+	// description as its first request's are (readAPI): each one an operation
+	// it takes, and its text fields planque's own reading (markTextFields),
+	// never left unread. A write whose message fields go unread is taken as
+	// one that carries no message, so its AI disclosure would be skipped.
+	if g.Request.API != nil {
+		snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if rf := apiToolsCheck(snap, req.Tools); rf != nil {
+			writeRefusal(w, rf)
+			return
+		}
+		if rf := markTextFields(snap, req.Tools); rf != nil {
+			writeRefusal(w, rf)
+			return
+		}
+	}
 	// The money floor (money_floor.go), last, with each tool's schema as the
 	// server listed it.
 	if floorRoute(g) {
