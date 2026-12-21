@@ -60,12 +60,12 @@ func (t GrantedTool) schemaResource() string {
 	return found
 }
 
-// recordNouns are the records a reply answers, by an argument's own name: a ticket, a message, a thread, an issue
-// or a case, each answered to the one who wrote it. Never a destination (a user, a channel, a contact, a chat, a
-// room, a conversation, which in a chat app is the channel): a reply bound by one reaches whoever it names. Never a
-// post, a review or a comment either: a reply there can publish where anyone reads it, so its record binds who is
-// answered but not who reads it, and it asks.
-var recordNouns = []string{"ticket", "message", "thread", "issue", "case"}
+// recordNouns are the records a reply answers to the one person who wrote it, by an argument's own name: a ticket or
+// a case. Never a destination (a user, a channel, a contact, a chat, a room, a conversation, which in a chat app is
+// the channel). Never a record whose reply may publish or post where others read it (a post, a review, a comment, an
+// issue on a public repository, a message or a thread in a channel): its record binds who is answered but not who
+// reads it, and whether it stays private is the app's to say, not the noun's, so such a reply asks.
+var recordNouns = []string{"ticket", "case"}
 
 // replyRecord is the record a reply answers, read from the vendor's own schema, for a request that named no
 // resource: a tool whose name is a reply (as KIFF reads one: reply_ first, after an app's prefix, or last), that
@@ -130,7 +130,7 @@ func snakeWords(name string) string {
 }
 
 // recordNoun says whether an argument's name is a record a reply answers: one of recordNouns, alone or as its last
-// word, once a trailing id is taken off (ticket, thread_id, messageId, parent_message_id).
+// word, once a trailing id is taken off (ticket, ticket_id, ticketId, support_case_id).
 func recordNoun(name string) bool {
 	n := strings.TrimSuffix(strings.ToLower(snakeWords(name)), "_id")
 	for _, w := range recordNouns {
