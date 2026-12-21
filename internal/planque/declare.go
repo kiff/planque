@@ -58,11 +58,13 @@ func (t GrantedTool) schemaResource() string {
 	return found
 }
 
-// recordIDWords is a description calling its argument a record's id.
-var recordIDWords = regexp.MustCompile(`(?i)\b(id|ids|identifier)\b`)
+// recordIDWords is a description that opens by calling its argument a record's id ("The id of the charge…", "ID of
+// the payment", "The charge's identifier", "Unique identifier for…"): anchored at its start, so a free-text field that
+// mentions an id in passing ("Why the refund is made; quote the order id") is never one.
+var recordIDWords = regexp.MustCompile(`(?i)^\s*(the\s+)?(unique\s+)?([\w-]+'s\s+)?(id|identifier)\b`)
 
 // idLike says the vendor's schema marks the argument name as a reference to a record: it's named id, or ends in
-// _id or Id; or the schema gives it the uuid format; or its own description calls it an id. A field's shape alone
+// _id or Id; or the schema gives it the uuid format; or its own description opens by calling it an id. A field's shape alone
 // says nothing of a record (a date-time, an email, a length-limited reason, a currency's pattern), and a free-text
 // field (a reason, a note) is none of these, so a money count is never keyed on either.
 func idLike(schema json.RawMessage, name string) bool {
