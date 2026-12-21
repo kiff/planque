@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kiff/cloud/contract"
 	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/logerr"
@@ -27,7 +29,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
-		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
+		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource(), t.replyRecord()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, RecipientLookup: t.RecipientLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed}
 }
 
@@ -56,6 +58,87 @@ func (t GrantedTool) schemaResource() string {
 		return ""
 	}
 	return found
+}
+
+// recordNouns are the records a reply answers to the one person who wrote it, by an argument's own name: a ticket or
+// a case. Never a destination (a user, a channel, a contact, a chat, a room, a conversation, which in a chat app is
+// the channel). Never a record whose reply may publish or post where others read it (a post, a review, a comment, an
+// issue on a public repository, a message or a thread in a channel): its record binds who is answered but not who
+// reads it, and whether it stays private is the app's to say, not the noun's, so such a reply asks.
+var recordNouns = []string{"ticket", "case"}
+
+// replyRecord is the record a reply answers, read from the vendor's own schema, for a request that named no
+// resource: a tool whose name is a reply (as KIFF reads one: reply_ first, after an app's prefix, or last), that
+// takes no argument that may carry an address (contract.AddressArg), and whose one required string argument names a
+// record by its own words (a record noun, with a trailing _id or Id: ticket, thread_id, messageId). An id alone
+// (user_id, channel_id, contactId) is never one: it may name where the reply goes. KIFF counts such a reply on its Card's opening only when it
+// knows the record it answers, so who it reaches is that record's, never something the agent writes. "" for
+// anything else, and for a money tool (schemaResource), a narrowed one, or a schema with no such argument or more
+// than one: nothing is guessed.
+func (t GrantedTool) replyRecord() string {
+	if t.AmountArg != "" || t.ResourceArg != "" || t.ResourcePath != "" || t.narrowed() || !replyName(vendorToolOf(t)) {
+		return ""
+	}
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(t.InputSchema, &s) != nil {
+		return ""
+	}
+	for n, raw := range s.Properties {
+		if contract.AddressArg(n, raw) {
+			return ""
+		}
+	}
+	found := ""
+	for _, name := range requiredArgs(t.InputSchema) {
+		if name == IdempotencyArg || argType(t.InputSchema, name) != "string" || !recordNoun(name) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = name
+	}
+	if !toolName.MatchString(found) {
+		return ""
+	}
+	return found
+}
+
+// replyName says whether a tool's name is a reply, as KIFF's gateway reads one (replyVerb): its words, camelCase
+// split, with reply_ first, after an app's prefix, or last.
+func replyName(name string) bool {
+	n := strings.ToLower(snakeWords(name))
+	return strings.HasPrefix(n, "reply_") || strings.Contains(n, "_reply_") || strings.HasSuffix(n, "_reply")
+}
+
+// snakeWords is a camelCase name as its words joined by underscores (replyToTicket: reply_to_ticket); any other name
+// as it is.
+func snakeWords(name string) string {
+	if strings.ContainsRune(name, '_') || strings.ToLower(name) == name {
+		return name
+	}
+	var b strings.Builder
+	for i, r := range name {
+		if unicode.IsUpper(r) && i > 0 {
+			b.WriteByte('_')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// recordNoun says whether an argument's name is a record a reply answers: one of recordNouns, alone or as its last
+// word, once a trailing id is taken off (ticket, ticket_id, ticketId, support_case_id).
+func recordNoun(name string) bool {
+	n := strings.TrimSuffix(strings.ToLower(snakeWords(name)), "_id")
+	for _, w := range recordNouns {
+		if n == w || strings.HasSuffix(n, "_"+w) {
+			return true
+		}
+	}
+	return false
 }
 
 // recordIDWords is a description that opens by calling its argument a record's id ("The id of the charge…", "ID of
