@@ -2198,8 +2198,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// description as its first request's are (readAPI): each one an operation
 	// it takes, and its text fields planque's own reading (markTextFields),
 	// never left unread. A write whose message fields go unread is taken as
-	// one that carries no message, so its AI disclosure would be skipped.
-	if g.Request.API != nil {
+	// one that carries no message, so its AI disclosure would be skipped. A
+	// managed connector's grant keeps no description of its own: its tools
+	// are its provider's (reuseConnector), as on a first request.
+	if g.Request.API != nil && g.Request.Connector == nil {
 		snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID)
 		if err != nil {
 			s.fail(w, r, err)
