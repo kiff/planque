@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -144,5 +145,68 @@ func TestAQuerySwitchKeepsTheToolUnmarked(t *testing.T) {
 	op.Params = []openapi.Param{{Name: "account", In: "path"}}
 	if _, ok := draftFixed(op, fixedStatus("draft")); !ok {
 		t.Fatal("a path parameter's enum, which names the object: unmarked")
+	}
+}
+
+// invoiceDesc is a billing API whose create makes an invoice as a draft or finalized, as the fake billing app's does.
+const invoiceDesc = `{"openapi":"3.0.3","info":{"title":"Billing"},"servers":[{"url":"https://billing.example.test/v1"}],` +
+	`"security":[{"k":[]}],"components":{"securitySchemes":{"k":{"type":"apiKey","in":"header","name":"X-API-Key"}}},"paths":{` +
+	`"/invoices":{"post":{"operationId":"create_invoice","summary":"Create an invoice","requestBody":{"required":true,"content":{"application/json":{"schema":` +
+	`{"type":"object","required":["order"],"properties":{"order":{"type":"string"},"status":{"type":"string","enum":["draft","finalized"]}}}}}}}}}}`
+
+// Through planque's own routes: a create requested fixed to draft reaches KIFF carrying the mark with the
+// description's digest, the same create fixed to finalized carries none, and the marked tool's call sends only what
+// its description lists: an auto-send flag the schema leaves out is refused before anything reaches the vendor, and
+// its own fields go through.
+func TestTheDraftMarkHoldsThroughTheGrantAndAtTheCall(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	v.mu.Lock()
+	v.desc = invoiceDesc
+	v.mu.Unlock()
+	tool := func(name, status string) map[string]any {
+		return map[string]any{"tool": "create_invoice", "name": name, "title": "Make an invoice, " + status,
+			"fixed_arguments": map[string]any{"status": status},
+			"arguments":       map[string]any{"order": map[string]any{"path": "order", "type": "string", "required": true}}}
+	}
+	e.enrol()
+	st, out := e.askAPIGrant(v, []map[string]any{tool("draft_invoice", "draft"), tool("final_invoice", "finalized")}, nil)
+	if st != 201 {
+		t.Fatalf("ask: %d %v", st, out)
+	}
+	if st, out := e.giveKey(out["id"].(string), out["digest"].(string), v.key); st != 200 {
+		t.Fatalf("key: %d %v", st, out)
+	}
+	c, ok := e.kiff.Connection(tenant, "draft_invoice")
+	if !ok || c.DraftFixed == nil || c.DraftFixed.Field != "status" || c.DraftFixed.Value != "draft" || len(c.DraftFixed.DescriptionSHA256) != 64 {
+		t.Fatalf("the draft create's connection: %+v %v", c.DraftFixed, ok)
+	}
+	if c, ok := e.kiff.Connection(tenant, "final_invoice"); !ok || c.DraftFixed != nil {
+		t.Fatalf("the finalized create's connection: %+v %v", c.DraftFixed, ok)
+	}
+	e.kiff.Cards["k_taf"] = map[string]int64{"draft_invoice": 0}
+	writes := func() (n int) {
+		for _, c := range v.seen() {
+			if c.Method == "POST" && strings.HasSuffix(c.Path, "/invoices") {
+				n++
+			}
+		}
+		return n
+	}
+	ctx := context.Background()
+	res, err := e.kiff.Call(ctx, "k_taf", "draft_invoice", map[string]any{"order": "o1", "auto_advance": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The grant's own arguments refuse it first (the narrowing); the draft check stands behind it.
+	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "auto_advance") || !strings.Contains(text, "Nothing was sent") || writes() != 0 {
+		t.Fatalf("an unlisted auto-send flag: %s (%d sent)", text, writes())
+	}
+	res, err = e.kiff.Call(ctx, "k_taf", "draft_invoice", map[string]any{"order": "o1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := resultText(t, res.Result); isErr || writes() != 1 {
+		t.Fatalf("its own fields: %s (%d sent)", text, writes())
 	}
 }
