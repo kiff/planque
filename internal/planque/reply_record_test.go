@@ -34,4 +34,9 @@ func TestAReplysRecordComesFromTheVendorsSchema(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
+	// It reaches KIFF as the connection's resource; a resource the request named stays the request's.
+	g := &Grant{Audience: "https://planque.test/mcp"}
+	if got := kiffConnection(g, tool("EVALDESK_SEND_REPLY_LATER", desk), "", "").ResourceArg; got != "ticket" {
+		t.Errorf("KIFF got %q as the desk reply's resource, want ticket", got)
+	}
 }
