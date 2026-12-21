@@ -28,6 +28,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/kiff/planque/internal/awsapi"
@@ -71,21 +72,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/", h)
 	mountCopies(mux, base, v)
-	mux.HandleFunc("GET /fake/calls", func(w http.ResponseWriter, r *http.Request) {
-		got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		calls, err := v.CallsSoFar(r.Context())
-		if err != nil {
-			log.Printf("reading the calls: %v", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"calls": calls})
-	})
+	mux.HandleFunc("GET /fake/calls", callsHandler(v, token))
 	if lambda.Running() {
 		log.Fatal(lambda.Start(mux, nil))
 	}
@@ -99,7 +86,7 @@ func main() {
 func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
 	for _, n := range []string{"2", "3"} {
 		c, ch := fakes.NewVendorAt(base + "/i/" + n)
-		c.Redirects, c.DeskKey, c.KV, c.StrictCharges = v.Redirects, v.DeskKey, v.KV, v.StrictCharges
+		c.Redirects, c.DeskKey, c.KV, c.StrictCharges, c.Copy = v.Redirects, v.DeskKey, v.KV, v.StrictCharges, n
 		prefix := "/i/" + n
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, ch))
 		// Where a client looks for a copy's metadata from its address alone (RFC 9728, RFC 8414).
@@ -120,4 +107,30 @@ func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
 // fake refuses a charge it doesn't hold, as Stripe does, and an unset or misspelt setting never loosens it.
 func strictCharges(setting string) bool {
 	return setting != "off"
+}
+
+// callsHandler answers GET /fake/calls with the tools/call the vendor and its
+// copies ran, to the bearer of token: with ?copy=<n>, only those that came
+// through the copy at <base>/i/<n>, and with ?copy= (empty), only the
+// vendor's own at its address, since the copies keep one store and runs side
+// by side read back only their own calls; with no copy, every call.
+func callsHandler(v *fakes.Vendor, token string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		calls, err := v.CallsSoFar(r.Context())
+		if err != nil {
+			log.Printf("reading the calls: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if q := r.URL.Query(); q.Has("copy") {
+			calls = slices.DeleteFunc(calls, func(c fakes.VendorCall) bool { return c.Copy != q.Get("copy") })
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"calls": calls})
+	}
 }
