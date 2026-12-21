@@ -10,7 +10,7 @@ import (
 // KIFF only, and nothing is guessed: a tool that moves no money, a named resource, a narrowed tool, and a schema
 // with no such argument or more than one each give none.
 func TestAMoneyToolsResourceComesFromTheVendorsSchema(t *testing.T) {
-	refund := json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"},"amount":{"type":"integer"},"mode":{"type":"string"}},"required":["charge"]}`)
+	refund := json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string","description":"The id of the charge to refund."},"amount":{"type":"integer"},"mode":{"type":"string"}},"required":["charge"]}`)
 	tool := func(r ToolRequest, schema json.RawMessage) GrantedTool {
 		return GrantedTool{ToolRequest: r, InputSchema: schema}
 	}
@@ -20,10 +20,17 @@ func TestAMoneyToolsResourceComesFromTheVendorsSchema(t *testing.T) {
 		want string
 	}{
 		"the fake's create_refund":     {tool(money, refund), "charge"},
-		"the amount required too":      {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"},"amount":{"type":"integer"}},"required":["amount","charge"]}`)), "charge"},
+		"the amount required too":      {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string","description":"The charge's ID"},"amount":{"type":"integer"}},"required":["amount","charge"]}`)), "charge"},
+		"named an id":                  {tool(money, json.RawMessage(`{"type":"object","properties":{"payment_id":{"type":"string"}},"required":["payment_id"]}`)), "payment_id"},
+		"a format":                     {tool(money, json.RawMessage(`{"type":"object","properties":{"payment":{"type":"string","format":"uuid"}},"required":["payment"]}`)), "payment"},
+		"a pattern":                    {tool(money, json.RawMessage(`{"type":"object","properties":{"payment":{"type":"string","pattern":"^ch_"}},"required":["payment"]}`)), "payment"},
+		"free text, the one required":  {tool(money, json.RawMessage(`{"type":"object","properties":{"reason":{"type":"string","description":"Why the refund is made."}},"required":["reason"]}`)), ""},
+		"a string that says nothing":   {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"}},"required":["charge"]}`)), ""},
+		"the id beside free text":      {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string","description":"The id of the charge."},"reason":{"type":"string"}},"required":["charge","reason"]}`)), "charge"},
+		"a word that only holds id":    {tool(money, json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"Valid identification notes."}},"required":["note"]}`)), ""},
 		"a resource the request named": {tool(ToolRequest{Tool: "create_refund", Name: "create_refund", AmountArg: "amount", ResourceArg: "payment"}, refund), ""},
 		"no money":                     {tool(ToolRequest{Tool: "create_note", Name: "create_note"}, refund), ""},
-		"two required strings":         {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"},"reason":{"type":"string"}},"required":["charge","reason"]}`)), ""},
+		"two required ids":             {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string","description":"The charge's id."},"payment_id":{"type":"string"}},"required":["charge","payment_id"]}`)), ""},
 		"none required":                {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"string"}}}`)), ""},
 		"a required integer only":      {tool(money, json.RawMessage(`{"type":"object","properties":{"charge":{"type":"integer"}},"required":["charge"]}`)), ""},
 		"the idempotency key":          {tool(money, json.RawMessage(`{"type":"object","properties":{"planque_op":{"type":"string"}},"required":["planque_op"]}`)), ""},

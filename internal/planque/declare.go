@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -30,8 +32,9 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 }
 
 // schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named
-// none: the tool's one required string argument other than its amount and planque's idempotency key (Stripe's
-// create_refund: charge). KIFF keys a per-item count on it (one refund per payment), so that count rests on the
+// none: the tool's one required string argument, other than its amount and planque's idempotency key, that the
+// schema marks as a reference to a record (idLike; Stripe's create_refund: charge, "the id of the charge"). A
+// free-text field (a reason, a note) is never one: keyed on it, each new wording would count apart. KIFF keys a per-item count on it (one refund per payment), so that count rests on the
 // vendor's schema, not on the asking agent's writing. It goes to KIFF only; the request the owner signed is unchanged.
 // "" for a tool that moves no money, one whose request named a resource, a narrowed one (its arguments are planque's,
 // and checkNarrowing holds them), and a schema with no such argument or more than one: nothing is guessed.
@@ -41,7 +44,7 @@ func (t GrantedTool) schemaResource() string {
 	}
 	found := ""
 	for _, name := range requiredArgs(t.InputSchema) {
-		if name == t.AmountArg || name == IdempotencyArg || argType(t.InputSchema, name) != "string" {
+		if name == t.AmountArg || name == IdempotencyArg || argType(t.InputSchema, name) != "string" || !idLike(t.InputSchema, name) {
 			continue
 		}
 		if found != "" {
@@ -53,6 +56,30 @@ func (t GrantedTool) schemaResource() string {
 		return ""
 	}
 	return found
+}
+
+// recordIDWords is a description calling its argument a record's id.
+var recordIDWords = regexp.MustCompile(`(?i)\b(id|ids|identifier)\b`)
+
+// idLike says the vendor's schema marks the argument name as a reference to a record: it's named id, or ends in
+// _id or Id; or the schema gives it a format or a pattern; or its own description calls it an id. A free-text
+// field (a reason, a note) is none of these, so a money count is never keyed on it.
+func idLike(schema json.RawMessage, name string) bool {
+	if name == "id" || strings.HasSuffix(strings.ToLower(name), "_id") || (len(name) > 2 && strings.HasSuffix(name, "Id")) {
+		return true
+	}
+	var s struct {
+		Properties map[string]struct {
+			Format      string `json:"format"`
+			Pattern     string `json:"pattern"`
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	p, ok := s.Properties[name]
+	return ok && (p.Format != "" || p.Pattern != "" || recordIDWords.MatchString(p.Description))
 }
 
 // vendorToolOf is t's own name at its vendor, as KIFF classes it (K4): a
