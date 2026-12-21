@@ -419,6 +419,7 @@ func (t ToolRequest) schemaOver(vendor json.RawMessage) json.RawMessage {
 		if a.Type == "array" || a.Type == "object" {
 			p = map[string]any{}
 			_ = json.Unmarshal(a.Schema, &p)
+			dropVendorParams(p) // the vendor's name is planque's to say, from the path below
 			if a.Type == "object" {
 				p["additionalProperties"] = false // as planque checks it: only the fields it names
 			}
@@ -428,6 +429,11 @@ func (t ToolRequest) schemaOver(vendor json.RawMessage) json.RawMessage {
 		if a.Description != "" {
 			p["description"] = a.Description
 		}
+		// The vendor's own name for an argument this tool renames (Stripe's charge read takes "id" for the vendor's
+		// "charge"), so KIFF can tell a lookup reads the object another tool names. Said only where it differs.
+		if v := vendorParam(a.Path); v != "" && v != name {
+			p[vendorParamKey] = v
+		}
 		props[name] = p
 		if a.Required {
 			required = append(required, name)
@@ -435,6 +441,50 @@ func (t ToolRequest) schemaOver(vendor json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
 	return b
+}
+
+// vendorParamKey is where a schema says the vendor's own name for an argument planque renamed. KIFF believes it, so
+// only planque writes it: one a vendor's schema or a request brings is dropped (dropVendorParams).
+const vendorParamKey = "x-vendor-param"
+
+// dropVendorParams takes vendorParamKey off schema and every schema inside it. An argument that is itself named so (a
+// key of "properties") is an argument, and stays.
+func dropVendorParams(schema map[string]any) {
+	delete(schema, vendorParamKey)
+	for k, v := range schema {
+		named := k == "properties" || k == "patternProperties" || k == "$defs" || k == "definitions"
+		if m, ok := v.(map[string]any); ok && named {
+			for _, inner := range m {
+				dropVendorParamsIn(inner)
+			}
+			continue
+		}
+		if k == "enum" || k == "const" || k == "default" || k == "examples" {
+			continue // values, not schemas
+		}
+		dropVendorParamsIn(v)
+	}
+}
+
+func dropVendorParamsIn(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		dropVendorParams(v)
+	case []any:
+		for _, inner := range v {
+			dropVendorParamsIn(inner)
+		}
+	}
+}
+
+// vendorParam is the vendor's own name for the argument at path: its last part ("charge" for "path.charge"), or ""
+// for a path that isn't one.
+func vendorParam(path string) string {
+	parts, ok := pathParts(path)
+	if !ok || len(parts) == 0 {
+		return ""
+	}
+	return parts[len(parts)-1]
 }
 
 // vendorArgs builds what the vendor receives from the agent's arguments

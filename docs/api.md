@@ -213,6 +213,12 @@ which stays in the request. The phone signs the whole request either way:
                "amount": {"path": "parameters.amount", "type": "integer", "required": true}}}
 ```
 
+An argument may have a name of its own (`id` at the path `path.charge`). The
+schema planque lists to KIFF then says the vendor's name beside it, as
+`"x-vendor-param": "charge"`, so KIFF can tell that a read looks up the same
+object another tool names. Only planque says it: an `x-vendor-param` in a
+vendor's own schema, or in a request's `schema`, is dropped.
+
 The fields a narrowed tool may reach are the operation's own: planque reads
 them with the vendor's describing tool and
 refuses a path into `parameters` the operation doesn't take, with the list
