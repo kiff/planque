@@ -329,6 +329,10 @@ type Connection struct {
 	// (a dispute's): the call carries no amount, and KIFF's Card counts the
 	// one read.
 	AmountLookup *UnitLookup `json:"amount_lookup,omitempty"`
+	// RecipientLookup is the read that says whether a send's one recipient
+	// wrote in: KIFF makes it at the call, and a Card's opening answers the
+	// send only to someone who did.
+	RecipientLookup *RecipientLookup `json:"recipient_lookup,omitempty"`
 	// FixedArgs are the arguments KIFF sends on every call and the agent
 	// can't set (kiffFixed: the operation a broad tool is narrowed to). KIFF
 	// classes the call by them and signs them into the permit. Left out when
@@ -384,6 +388,24 @@ type Pin struct {
 	Path   string `json:"path"`
 	Value  any    `json:"value,omitempty"`
 	Marker bool   `json:"marker,omitempty"`
+}
+
+// RecipientLookup is the read KIFF's gateway makes for a send: Tool (its
+// name in KIFF), with the call's RecipientArg as Argument and Fixed's values,
+// listing the mailbox's messages at Items, each one's sender at From, when
+// the mailbox received it at Received, and its provider's verdict on the
+// sender at Authenticated. Others are the send's other arguments that reach
+// someone (cc, bcc): a call that sets any is never bound.
+type RecipientLookup struct {
+	RecipientArg  string            `json:"recipient_argument"`
+	Others        []string          `json:"others,omitempty"`
+	Tool          string            `json:"tool"`
+	Argument      string            `json:"argument"`
+	Fixed         map[string]string `json:"fixed,omitempty"`
+	Items         string            `json:"items"`
+	From          string            `json:"from"`
+	Received      string            `json:"received"`
+	Authenticated string            `json:"authenticated"`
 }
 
 // UnitLookup is the read KIFF's gateway makes before deciding a call: Tool

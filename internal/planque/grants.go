@@ -125,6 +125,13 @@ func renameTaken(tools []ToolRequest, grant string, taken map[string]string) {
 				*l = &c
 			}
 		}
+		if l := tools[i].RecipientLookup; l != nil {
+			if to, ok := renamed[l.Tool]; ok {
+				c := *l
+				c.Tool = to
+				tools[i].RecipientLookup = &c
+			}
+		}
 	}
 }
 

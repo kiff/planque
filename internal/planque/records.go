@@ -83,6 +83,10 @@ type ToolRequest struct {
 	// its resource (a dispute's), for a write the agent gives no amount to:
 	// KIFF's Card counts the amount read.
 	AmountLookup *kiff.UnitLookup `json:"amount_lookup,omitempty"`
+	// RecipientLookup is the read of this grant that says whether a send's
+	// one recipient wrote in (KIFF reads it at the call): a send the Card
+	// opens then runs on its own only to someone who did.
+	RecipientLookup *kiff.RecipientLookup `json:"recipient_lookup,omitempty"`
 }
 
 // Argument is one argument of a narrowed tool.

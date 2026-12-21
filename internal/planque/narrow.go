@@ -243,6 +243,42 @@ func checkLookups(tools []ToolRequest) *toolRefusal {
 				return r
 			}
 		}
+		if l := t.RecipientLookup; l != nil {
+			if r := checkRecipientLookup(tools, k, *l); r != nil {
+				return r
+			}
+		}
+	}
+	return nil
+}
+
+// checkRecipientLookup checks tools[k]'s recipient lookup: a send of the
+// request, its recipient one of its own string arguments, and a read-only tool
+// of the same request whose string argument takes the address, with dotted
+// paths in its answer. KIFF checks the rest against the send's schema.
+func checkRecipientLookup(tools []ToolRequest, k int, l kiff.RecipientLookup) *toolRefusal {
+	t := tools[k]
+	ref := func(sub, want, msg string) *toolRefusal {
+		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "recipient_lookup" + sub, Want: want, Msg: msg}
+	}
+	if t.ReadOnly {
+		return ref("", "a send", t.Tool+"'s recipient_lookup is for a send: a read reaches no one")
+	}
+	if !toolName.MatchString(l.RecipientArg) || (len(t.Arguments) > 0 && t.Arguments[l.RecipientArg].Type != "string") {
+		return ref(".recipient_argument", "one of "+t.Tool+"'s string arguments", t.Tool+"'s recipient_lookup.recipient_argument must be one of its own string arguments")
+	}
+	for _, o := range l.Others {
+		if !toolName.MatchString(o) || o == l.RecipientArg {
+			return ref(".others", "the names of "+t.Tool+"'s other arguments that reach someone", t.Tool+"'s recipient_lookup.others must name its other arguments that reach someone, never the recipient_argument")
+		}
+	}
+	if r := checkLookup(tools, k, kiff.UnitLookup{Tool: l.Tool, Argument: l.Argument, Path: l.Items}, "recipient_lookup", "data"); r != nil {
+		return r
+	}
+	for name, p := range map[string]string{"from": l.From, "received": l.Received, "authenticated": l.Authenticated} {
+		if _, ok := pathParts(p); !ok {
+			return ref("."+name, "a dotted path in each listed message", t.Tool+"'s recipient_lookup."+name+" must be a dotted path in each message the read lists")
+		}
 	}
 	return nil
 }
@@ -304,6 +340,13 @@ func resolveLookups(tools []ToolRequest) {
 			}
 			if j := lookupIndex(tools, (*l).Tool); j >= 0 {
 				*l = &kiff.UnitLookup{Tool: tools[j].Name, Argument: (*l).Argument, Path: (*l).Path}
+			}
+		}
+		if l := tools[i].RecipientLookup; l != nil {
+			if j := lookupIndex(tools, l.Tool); j >= 0 {
+				c := *l
+				c.Tool = tools[j].Name
+				tools[i].RecipientLookup = &c
 			}
 		}
 	}

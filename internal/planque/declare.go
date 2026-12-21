@@ -27,7 +27,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		Description: t.Description, AmountArg: t.AmountArg, AmountUnit: t.AmountUnit, AmountScale: t.AmountScale,
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
-		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, VendorTool: vendorToolOf(t),
+		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, RecipientLookup: t.RecipientLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed}
 }
 

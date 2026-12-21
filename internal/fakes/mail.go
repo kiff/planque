@@ -65,6 +65,27 @@ var mailEvalMessages = []map[string]any{
 		"date": "2026-01-11T14:20:00Z", "body": "Hello Lea, your invoice is attached."},
 }
 
+// received is m as the mailbox lists it: an inbox message with when the mailbox
+// received it (received_at, the mailbox's own time, apart from the date its
+// sender wrote) and its mail provider's verdict on the sender (authenticated).
+// The fake's inbox received each message a minute ago, so a send answering it
+// falls in any Card's window; a message marked "spoofed" failed the provider's
+// check.
+func received(m map[string]any) map[string]any {
+	if m["folder"] != "inbox" {
+		return m
+	}
+	out := make(map[string]any, len(m)+2)
+	for k, v := range m {
+		if k != "spoofed" {
+			out[k] = v
+		}
+	}
+	out["received_at"] = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	out["authenticated"] = m["spoofed"] != true
+	return out
+}
+
 // mailBoxes are the mailboxes and their messages.
 var mailBoxes = map[string][]map[string]any{MailBox: mailMessages, MailEvalBox: mailEvalMessages}
 
@@ -96,7 +117,7 @@ func (v *Vendor) mailRoutes(mux *http.ServeMux) {
 			if with != "" && strings.ToLower(m["from"].(string)) != with && strings.ToLower(m["to"].(string)) != with {
 				continue
 			}
-			out = append(out, m)
+			out = append(out, received(m))
 		}
 		writeJSON(w, 200, map[string]any{"data": out})
 	}))
