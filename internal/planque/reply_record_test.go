@@ -1,0 +1,37 @@
+package planque
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// A reply's record (the ticket, message or thread it answers) comes from the vendor's own schema when the request
+// named no resource, so KIFF counts the reply on its Card's opening knowing who it reaches: that record's people,
+// never someone the agent writes. Nothing is guessed: a send that isn't a reply, a reply that takes an address, a
+// money tool, a named resource, and a schema with no record argument or two each give none.
+func TestAReplysRecordComesFromTheVendorsSchema(t *testing.T) {
+	tool := func(name string, schema string) GrantedTool {
+		return GrantedTool{ToolRequest: ToolRequest{Tool: name, Name: name}, InputSchema: json.RawMessage(schema)}
+	}
+	desk := `{"type":"object","properties":{"ticket":{"type":"string"},"body":{"type":"string"},"op":{"type":"string"}},"required":["ticket","body"]}`
+	for name, c := range map[string]struct {
+		tool GrantedTool
+		want string
+	}{
+		"a desk's reply to its ticket":      {tool("EVALDESK_SEND_REPLY_LATER", desk), "ticket"},
+		"replyToTicket, camelCase":          {tool("replyToTicket", desk), "ticket"},
+		"a reply by a thread's id":          {tool("reply_to_thread", `{"type":"object","properties":{"thread_id":{"type":"string"},"text":{"type":"string"}},"required":["thread_id","text"]}`), "thread_id"},
+		"a send over its channel":           {tool("send_message", `{"type":"object","properties":{"channel":{"type":"string"},"text":{"type":"string"}},"required":["channel","text"]}`), ""},
+		"a forward over its message":        {tool("forward_message", `{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]}`), ""},
+		"a reply that takes an address":     {tool("reply_to_ticket", `{"type":"object","properties":{"ticket":{"type":"string"},"cc":{"type":"string"}},"required":["ticket"]}`), ""},
+		"a reply with two records":          {tool("reply_to_ticket", `{"type":"object","properties":{"ticket":{"type":"string"},"message_id":{"type":"string"}},"required":["ticket","message_id"]}`), ""},
+		"a reply with no record":            {tool("reply_later", `{"type":"object","properties":{"body":{"type":"string"}},"required":["body"]}`), ""},
+		"a record that isn't required":      {tool("reply_to_ticket", `{"type":"object","properties":{"ticket":{"type":"string"},"body":{"type":"string"}},"required":["body"]}`), ""},
+		"a money reply is schemaResource's": {GrantedTool{ToolRequest: ToolRequest{Tool: "reply_refund", Name: "reply_refund", AmountArg: "amount"}, InputSchema: json.RawMessage(desk)}, ""},
+		"a resource the request named":      {GrantedTool{ToolRequest: ToolRequest{Tool: "reply_to_ticket", Name: "reply_to_ticket", ResourceArg: "body"}, InputSchema: json.RawMessage(desk)}, ""},
+	} {
+		if got := c.tool.replyRecord(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
