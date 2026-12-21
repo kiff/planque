@@ -62,8 +62,9 @@ func (t GrantedTool) schemaResource() string {
 var recordIDWords = regexp.MustCompile(`(?i)\b(id|ids|identifier)\b`)
 
 // idLike says the vendor's schema marks the argument name as a reference to a record: it's named id, or ends in
-// _id or Id; or the schema gives it a format or a pattern; or its own description calls it an id. A free-text
-// field (a reason, a note) is none of these, so a money count is never keyed on it.
+// _id or Id; or the schema gives it the uuid format; or its own description calls it an id. A field's shape alone
+// says nothing of a record (a date-time, an email, a length-limited reason, a currency's pattern), and a free-text
+// field (a reason, a note) is none of these, so a money count is never keyed on either.
 func idLike(schema json.RawMessage, name string) bool {
 	if name == "id" || strings.HasSuffix(strings.ToLower(name), "_id") || (len(name) > 2 && strings.HasSuffix(name, "Id")) {
 		return true
@@ -79,7 +80,7 @@ func idLike(schema json.RawMessage, name string) bool {
 		return false
 	}
 	p, ok := s.Properties[name]
-	return ok && (p.Format != "" || p.Pattern != "" || recordIDWords.MatchString(p.Description))
+	return ok && (strings.EqualFold(p.Format, "uuid") || recordIDWords.MatchString(p.Description))
 }
 
 // vendorToolOf is t's own name at its vendor, as KIFF classes it (K4): a
