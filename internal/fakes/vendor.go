@@ -428,7 +428,7 @@ func (v *Vendor) Live() (access, refresh int) {
 
 var vendorTools = []map[string]any{
 	{"name": "create_refund", "title": "Refund a charge", "description": "Refund a charge.", "inputSchema": map[string]any{"type": "object",
-		"properties": map[string]any{"charge": map[string]any{"type": "string"}, "amount": map[string]any{"type": "integer"},
+		"properties": map[string]any{"charge": map[string]any{"type": "string", "description": "The id of the charge to refund."}, "amount": map[string]any{"type": "integer"},
 			"mode": map[string]any{"type": "string", "description": "Whether to act in live mode (real money) or test mode."}},
 		"required": []string{"charge"}}},
 	// Finding and checking the work, as a vendor's own read tools do: read-only,

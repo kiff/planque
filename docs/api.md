@@ -224,12 +224,19 @@ record.
 
 A tool that moves money (one with an `amount_argument`) and names no
 `resource_argument` gets one from the vendor's own schema when it's
-registered in KIFF: its one required string argument other than the amount
-(Stripe's `create_refund`: `charge`). KIFF keys a per-item count on it (one
+registered in KIFF: its one required string argument, other than the
+amount, that the schema marks as a record's reference (named `id` or
+ending in `_id`, given the `uuid` format, or whose description opens by
+calling it an id:
+Stripe's `create_refund`: `charge`, "the id of the charge"). A free-text
+field (a reason, a note) is never one, and a field's shape alone (a
+date-time, an email, a pattern) says nothing of a record, so a count is never
+keyed on wording or shape. KIFF keys a per-item count on it (one
 refund per payment), so that count rests on the vendor's schema, not on the
 asking agent's writing. It goes to KIFF only: the request the owner signed is
 unchanged. A narrowed tool, a named resource, and a schema with no such
-argument or more than one get none, so nothing is guessed.
+argument or more than one get none, so nothing is guessed, and KIFF refuses a
+per-item count it can't key.
 
 ## The pages' language
 
