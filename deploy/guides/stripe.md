@@ -39,13 +39,12 @@ KIFF's Card caps refunds in euros; a refund in another currency is refused.
 
 Checked: 2026-12-22, against planque's reviewed payment call.
 
-**Ask how their customers pay, unless they said, before asking for any key.**
-One way works today:
+**Ask how their customers pay, unless they said, before asking for any key:**
 
 | How the customer pays | Can a taf do it? |
 |---|---|
 | A card they already saved with the owner, in Stripe | Yes |
-| A link or a page they pay on | Not yet: planque refuses the calls that make one |
+| A link or a page they pay on | Not on their own key. By a sign-in, it is untried: never promise it |
 
 If it's a link, say so then, in one sentence. Never set up the saved card in
 its place unless the owner agrees.
