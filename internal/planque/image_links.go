@@ -216,7 +216,7 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 // A link alone in a field is a change's own result, and stays; of a look, it stays when it's the address of a thing whose
 // id the answer gives, or the call did. A pass by a published format goes anywhere.
 func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.RawMessage, bool) {
-	if len(bytes.TrimSpace(data)) == 0 {
+	if len(bytes.TrimSpace(data)) == 0 || was.handsOver {
 		return data, true
 	}
 	v, err := readAnswer(data)
@@ -351,7 +351,9 @@ func (c *cutter) cut(v any) any {
 type asked struct {
 	// look is KIFF's word that the call only read.
 	look bool
-	args json.RawMessage
+	// handsOver is KIFF's word that this one call hands its links over: its answer comes whole.
+	handsOver bool
+	args      json.RawMessage
 }
 
 func (a asked) ids() map[string]bool {
@@ -377,7 +379,7 @@ func (c *cutter) holds(v any) map[string]bool {
 //
 // app and tool are what KIFF's rows know them by: a tool whose job is the link hands it over here as on a managed app.
 func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
-	if connector.KIFFHandsOut(app, tool) {
+	if was.handsOver || connector.KIFFHandsOut(app, tool) {
 		return res
 	}
 	raw, err := json.Marshal(res)

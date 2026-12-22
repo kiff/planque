@@ -488,11 +488,11 @@ func TestWhatAPersonAskedForIsWholeInTheAnswer(t *testing.T) {
 		{"what does this ticket say", "zendesk", "ZENDESK_GET_TICKET", look, `{"id":4821,"url":"https://acme.zendesk.com/api/v2/tickets/4821.json","description":"The parcel 1Z999AA10123456784 never came"}`, ""},
 	} {
 		// As a managed app answers it, and as a vendor's own server does, in a text.
-		if out, ok := withoutLinks(c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
+		if out, ok := withoutLinks(c.app, c.tool, asked{look: c.look, args: json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
 			t.Errorf("%q lost some of it: %s", c.ask, out)
 		}
 		res := toolResult(c.answer, false)
-		if out := mustJSONString(withoutLinksIn(c.app, c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
+		if out := mustJSONString(withoutLinksIn(c.app, c.app, c.tool, asked{look: c.look, args: json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
 			t.Errorf("%q lost some of it from the vendor's own server: %s", c.ask, out)
 		}
 	}

@@ -916,7 +916,7 @@ func keyRead(g *Grant, snap *openapi.Snapshot) (op openapi.Operation, method, ta
 // makes, with the key where the grant says. A 2xx is the result; a 4xx the
 // vendor's refusal, done; a 5xx or a lost answer unknown, never sent again;
 // a call that never reached the vendor, not sent.
-func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, look bool, key string, args map[string]any) (state string, res any) {
+func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was asked, key string, args map[string]any) (state string, res any) {
 	if isTelegram(g) {
 		return s.callTelegram(ctx, g, tool, key, args)
 	}
@@ -978,7 +978,8 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, look b
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
 	sent, _ := json.Marshal(args)
-	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, asked{look, sent}, toolResult(text, false))
+	was.args = sent
+	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, was, toolResult(text, false))
 }
 
 // answerText is a vendor's answer as the tool's text: its JSON as it is,

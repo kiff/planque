@@ -69,6 +69,10 @@ func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 				{"what the call made", pass, "change", false},
 				{"what the call only looked at", pass, "look", true},
 				{"KIFF doesn't say", pass, "", true},
+				{"what KIFF signed to hand over", pass, "hand_over", false},
+				{"in words, handed over", "open " + pass + " now", "hand_over", false},
+				{"a word planque doesn't know", pass, "hand_over_all", true},
+				{"KIFF's word in other letters", pass, "Hand_Over", true},
 				{"in words, in what a change answers", "open " + pass + " now", "change", true},
 			} {
 				call := open(t, c.said)

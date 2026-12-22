@@ -111,6 +111,16 @@ func TestAReadTheyAreAskedAboutHandsTheMeetingOver(t *testing.T) {
 	}
 }
 
+// The same read, once KIFF signs that one call to hand its links over: the answer as the calendar gave it, byte for byte.
+func TestAReadKIFFSignsToHandOverComesWhole(t *testing.T) {
+	for _, handed := range []bool{true, false} {
+		out, ok := withoutLinks("googlecalendar", "GOOGLECALENDAR_FIND_EVENT", asked{look: true, handsOver: handed}, json.RawMessage(googleEvent))
+		if !ok || (string(out) == googleEvent) != handed {
+			t.Errorf("handed over %v: %s", handed, out)
+		}
+	}
+}
+
 // Somebody who asks for a meeting to be made gets its link: it's what the call was for.
 func TestAMeetingJustMadeHandsItsLinkOver(t *testing.T) {
 	out, ok := withoutLinks("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", asked{}, json.RawMessage(googleEvent))

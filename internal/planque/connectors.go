@@ -1181,7 +1181,7 @@ func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 	return err
 }
 
-func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, look bool, args json.RawMessage, live func() bool) (string, map[string]any) {
+func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was asked, args json.RawMessage, live func() bool) (string, map[string]any) {
 	p, err := s.provider(g)
 	if err != nil || t.Connector == nil || g.Connector == nil || g.Request.Connector.Account != g.Connector.Account || g.Connector.User != s.connectorIdentity(g).User || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: the approved connector definition or account is unavailable.")
@@ -1267,7 +1267,8 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, loo
 	// A Docs or Slides read answers each picture with a 30-minute link that opens it as the owner, and a OneDrive
 	// read each file's hour-long download link: taken out here, before the answer reaches the taf or is kept, so
 	// the read stays a read (image_links.go).
-	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, asked{look, args}, result.Data)
+	was.args = args
+	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, was, result.Data)
 	if !ok {
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)
