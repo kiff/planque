@@ -754,23 +754,15 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
   elif [[ "$FAKE" == shop ]]; then
     # The shop's charge: its secret's ARN (never its value) and the test
     # accounts, both or neither; neither, it charges nothing.
-    # Its delivery address (FAKESHOP_SHIP, "line|postal code|city") is its
-    # own setting beside them; unset, the shop's default address.
     if [[ -n "${FAKESHOP_STRIPE_SECRET:-}" && -n "${FAKESHOP_STRIPE_ACCOUNTS:-}" ]]; then
       local shop_secret
       shop_secret=$(aws secretsmanager describe-secret --secret-id "$FAKESHOP_STRIPE_SECRET" --query ARN)
-      python3 -c 'import json,os,sys; v={"FAKESHOP_STRIPE_SECRET": sys.argv[1], "FAKESHOP_STRIPE_ACCOUNTS": sys.argv[2]}
-if os.environ.get("FAKESHOP_SHIP"): v["FAKESHOP_SHIP"]=os.environ["FAKESHOP_SHIP"]
-print(json.dumps({"Variables": v}))' "$shop_secret" "$FAKESHOP_STRIPE_ACCOUNTS"
+      python3 -c 'import json,sys; print(json.dumps({"Variables": {"FAKESHOP_STRIPE_SECRET": sys.argv[1], "FAKESHOP_STRIPE_ACCOUNTS": sys.argv[2]}}))' "$shop_secret" "$FAKESHOP_STRIPE_ACCOUNTS"
     elif [[ -n "${FAKESHOP_STRIPE_SECRET:-}${FAKESHOP_STRIPE_ACCOUNTS:-}" ]]; then
       echo "FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS go together: set both, or neither" >&2
       return 1
     else
-      if [[ -n "${FAKESHOP_SHIP:-}" ]]; then
-        python3 -c 'import json,os; print(json.dumps({"Variables": {"FAKESHOP_SHIP": os.environ["FAKESHOP_SHIP"]}}))'
-      else
-        echo '{"Variables":{}}'
-      fi
+      echo '{"Variables":{}}'
     fi
   else
     # The browser worker's address and key are set by
@@ -896,8 +888,6 @@ kept={n: now.get(n) for n in names}
 if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
 # The shop'"'"'s secret and accounts are one setting: either given, neither is kept.
 if sys.argv[1]=="shop" and any(os.environ.get(n) for n in names): kept={n: None for n in names}
-# The shop'"'"'s delivery address is kept on its own, apart from the charge.
-if sys.argv[1]=="shop": kept["FAKESHOP_SHIP"]=now.get("FAKESHOP_SHIP")
 for n,v in kept.items():
     given=os.environ.get(n)
     if given=="off": print("unset %s" % n)
