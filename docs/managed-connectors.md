@@ -484,7 +484,8 @@ A plain page's address stays, and so does the place a list goes on from (`$skipt
 few hosts, read by hand, that ask whoever opens a page to sign in (`asksWhoYouAre`): the taf opens such a page through the
 person's own connection. The rest of the answer is as the vendor wrote it, every number included, and an answer with nothing
 to take out is passed on byte for byte. One that can't be read isn't passed on, for any app. The vendor's words about a call
-it refused are read the same way. A code in plain words, with no link, isn't seen here.
+it refused are read the same way. A link a mail
+broke across lines is read whole. A code in plain words, with no link, isn't seen here.
 
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs

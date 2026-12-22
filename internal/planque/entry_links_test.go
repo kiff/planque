@@ -173,3 +173,29 @@ func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
 		t.Errorf("%s\n%s\n%s", first, again, twice)
 	}
 }
+
+// A mail breaks a long link at the line's end, or as quoted-printable does, with "=": the whole of it goes.
+func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
+	for in, want := range map[string]string{
+		"Open https://app.example.com/reset?token=9fK2mQ\n7xZ1pLw8\nThanks":                    "Open " + linkLeftOut + "\nThanks",
+		"Open https://app.example.com/reset?token=9fK2mQ=\r\n7xZ1pLw8. Thanks":                 "Open " + linkLeftOut + ". Thanks",
+		"Open https://app.example.com/reset?user=4821&to=\nken=9fK2mQ Thanks":                  "Open " + linkLeftOut + " Thanks",
+		"Open https://app.example.com/in/\n9fK2mQ7xZ1pL\nThanks":                               "Open " + linkLeftOut + "\nThanks",
+		"https://b.s3.amazonaws.com/a.pdf?X-Amz-Date=1\n&X-Amz-Expires=9\n&X-Amz-Signature=0f": linkLeftOut,
+		"See https://app.example.com/reset?token=9fK2mQ\nThanks, Ana":                          "See " + linkLeftOut + "\nThanks, Ana",
+	} {
+		if got, cut := cutEntryLinks(in); !cut || got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+	for _, in := range []string{
+		"See https://www.example.com/a/page\nThanks, Ana",
+		"See https://www.example.com/a/page\n2 items, 30 EUR, order 4821",
+		"https://www.example.com/a\nhttps://www.example.com/b\n",
+		"See https://www.example.com/a/page\nroom12b is yours",
+	} {
+		if got, cut := cutEntryLinks(in); cut || got != in {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}

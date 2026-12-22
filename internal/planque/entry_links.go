@@ -151,22 +151,77 @@ func isJWT(s string) bool {
 // that isn't the link's.
 var linkInText = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"'\x60\\\x{00a0}]+`)
 
+// nextLinePiece is what the next line opens with, where a mail broke a long link: at the line's end, or with the "="
+// quoted-printable puts there.
+var nextLinePiece = regexp.MustCompile(`^\r?\n[ \t]*([^\s<>"'\x60\\\x{00a0}]+)`)
+
 // cutEntryLinks is a text with each link that lets its holder in left out, in words, and whether any was. A text
 // that is nothing but such a link is the words alone.
 func cutEntryLinks(s string) (string, bool) {
+	var out strings.Builder
 	cut := false
-	out := linkInText.ReplaceAllStringFunc(s, func(found string) string {
-		link, after := trimAfter(found)
-		// HTML writes & as &amp; inside an attribute: read as the browser would.
-		u, err := url.Parse(strings.ReplaceAll(link, "&amp;", "&"))
-		// One that can't be read, and says it holds a pass, isn't passed on unread.
-		if (err != nil && strings.ContainsAny(link, "?#@")) || (err == nil && letsItsHolderIn(u)) {
-			cut = true
-			return linkLeftOut + after
+	for {
+		at := linkInText.FindStringIndex(s)
+		if at == nil {
+			break
 		}
-		return found
-	})
-	return out, cut
+		out.WriteString(s[:at[0]])
+		found, rest := s[at[0]:at[1]], s[at[1]:]
+		link, after := trimAfter(found)
+		in := opensToItsHolder(link)
+		if after == "" {
+			// It may go on, line after line: the whole of it is read, and the whole of it goes.
+			whole, left := link, rest
+			for range 8 {
+				m := nextLinePiece.FindStringSubmatchIndex(left)
+				if m == nil {
+					break
+				}
+				piece, _ := trimAfter(left[m[2]:m[3]])
+				if linkInText.MatchString(piece) {
+					break
+				}
+				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
+				if in && !goesOn(piece) || !in && !joined && !goesOn(piece) {
+					break
+				}
+				whole, left = strings.TrimSuffix(whole, "=")+piece, left[m[2]+len(piece):]
+				if joined {
+					in = true
+				}
+				if in {
+					rest = left
+				}
+			}
+		}
+		if in {
+			cut = true
+			out.WriteString(linkLeftOut + after)
+		} else {
+			out.WriteString(found)
+		}
+		s = rest
+	}
+	out.WriteString(s)
+	return out.String(), cut
+}
+
+// goesOn says a line opens with more of a link and not with a word: letters and digits mixed, or a parameter's marks.
+func goesOn(piece string) bool {
+	if strings.ContainsAny(piece, "=&%") {
+		return true
+	}
+	return len(piece) >= 6 && strings.IndexFunc(piece, unicode.IsDigit) >= 0 && strings.IndexFunc(piece, unicode.IsLetter) >= 0
+}
+
+// opensToItsHolder reads one link as it stands in a text. One that can't be read, and could hold a pass, counts as one.
+func opensToItsHolder(link string) bool {
+	// HTML writes & as &amp; inside an attribute: read as the browser would.
+	u, err := url.Parse(strings.ReplaceAll(link, "&amp;", "&"))
+	if err != nil {
+		return strings.ContainsAny(link, "?#@")
+	}
+	return letsItsHolderIn(u)
 }
 
 // trimAfter parts a link from the sentence's own marks after it: a full stop, a comma, a bracket opened before it.
