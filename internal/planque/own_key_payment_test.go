@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/rest"
 )
 
 // shopDesc is four of Stripe's calls in its published description's own shape (their fields' names are its), and a
@@ -173,6 +175,19 @@ func TestAReviewedCallIsFoundByWhereItGoes(t *testing.T) {
 		if found != (c.row != "") || row.address != c.row || whole != c.whole {
 			t.Errorf("%s: %q whole %v, want %q whole %v", name, row.address, whole, c.row, c.whole)
 		}
+	}
+	if row, whole, _ := describedRowOf("https://api.stripe.com:0443/v1", CatalogTool{Method: "POST", Path: "/payment_intents"}); row.address != pay || !whole {
+		t.Error("a port with a zero before it passes beside the row")
+	}
+	// The client that calls reads these as Stripe's host, so an address written so is asked for again, in plain letters.
+	for name, base := range map[string]string{"a wide a": "https://\uff41pi.stripe.com/v1", "an ideographic full stop": "https://api\u3002stripe.com/v1",
+		"a long s": "https://api.\u017ftripe.com/v1", "a soft hyphen": "https://api.str\u00adipe.com/v1", "escaped": "https://%EF%BD%81pi.stripe.com/v1"} {
+		if (&rest.Client{}).CheckURL(base) == nil {
+			t.Errorf("%s: planque would call it", name)
+		}
+	}
+	if err := (&rest.Client{}).CheckURL("https://xn--bcher-kva.example/v1"); err != nil {
+		t.Errorf("a host in another alphabet, by its own name: %v", err)
 	}
 	if _, _, found := describedRowOf("https://api.stripe.com/v1", CatalogTool{Method: "GET", Path: "/payment_intents"}); found {
 		t.Error("a list of payments is judged as a payment")

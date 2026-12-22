@@ -38,10 +38,11 @@ var describedRows = []describedRow{{
 }}
 
 // whereItGoes is the one way to write the host and path of an address: lower case, with no port the scheme implies, no
-// dot at the host's end, no escape, no empty, "." or ".." step, and no query.
+// zero before a port, no dot at the host's end, no escape, no empty, "." or ".." step, and no query. A host with other
+// letters than plain ones never gets here (rest.CheckURL).
 func whereItGoes(u *url.URL) string {
 	host := strings.TrimRight(strings.ToLower(u.Hostname()), ".")
-	if p := u.Port(); p != "" && p != "443" {
+	if p := strings.TrimLeft(u.Port(), "0"); p != "" && p != "443" {
 		host += ":" + p
 	}
 	return host + strings.ToLower(path.Clean("/"+u.Path))
