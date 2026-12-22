@@ -16,7 +16,7 @@ import (
 var madeUpJWT = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256"}`)) + ".eyJzdWIiOiIxIn0.c2ln"
 
 // Every link here is made up, in the shape its vendor's own page gives.
-var entryLinks = []string{
+var madeUpEntryLinks = []string{
 	"https://bucket.s3.eu-west-3.amazonaws.com/a.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=0f3a",
 	"https://storage.googleapis.com/b/a.pdf?X-Goog-Expires=600&X-Goog-Signature=9be1",
 	"https://acct.blob.core.windows.net/c/a.pdf?sv=2024-11-04&se=2026-12-22T12%3A00Z&sp=r&sig=q0%2Bz",
@@ -93,7 +93,7 @@ var plainLinks = []string{
 }
 
 func TestALinkThatLetsItsHolderInIsLeftOutOfAnyText(t *testing.T) {
-	for _, l := range entryLinks {
+	for _, l := range madeUpEntryLinks {
 		for _, around := range []string{"%s", "Hi, open %s. Thanks", "(see %s)", `<a href="%s">Here</a>`, "one %s, two", "[here](%s)", "line\n%s\nline"} {
 			in := strings.ReplaceAll(around, "%s", l)
 			want := strings.ReplaceAll(around, "%s", linkLeftOut)
@@ -119,8 +119,8 @@ func TestAPlainAddressStaysAsItWasWritten(t *testing.T) {
 
 // The rule asks nothing of the app: one nobody has looked at is read the same way, in a field nobody listed.
 func TestTheRuleHoldsForAnAppNobodyLookedAt(t *testing.T) {
-	in := `{"id":1234567890123456789,"n":0.10,"some_field":"` + entryLinks[0] + `","list":["` + entryLinks[3] + `",{"deep":"see ` + entryLinks[8] + `"}],` +
-		`"body":"{\"id\":9007199254740993,\"u\":\"` + entryLinks[4] + `\"}","note":"a & b <c>","page":"https://www.example.com/a"}`
+	in := `{"id":1234567890123456789,"n":0.10,"some_field":"` + madeUpEntryLinks[0] + `","list":["` + madeUpEntryLinks[3] + `",{"deep":"see ` + madeUpEntryLinks[8] + `"}],` +
+		`"body":"{\"id\":9007199254740993,\"u\":\"` + madeUpEntryLinks[4] + `\"}","note":"a & b <c>","page":"https://www.example.com/a"}`
 	out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", json.RawMessage(in))
 	if !ok {
 		t.Fatal("withheld")
@@ -151,7 +151,7 @@ func TestAnAnswerWithNoSuchLinkIsPassedOnByteForByte(t *testing.T) {
 }
 
 func TestAnAnswerThatCantBeReadIsPassedOnForNoApp(t *testing.T) {
-	for _, in := range []string{`{"a":1}] "` + entryLinks[3] + `"`, `{"a":1}} `, `{"a":1}]`, `{"a":"` + entryLinks[0], `{"a":1} {"b":"` + entryLinks[0] + `"}`, `<html>`} {
+	for _, in := range []string{`{"a":1}] "` + madeUpEntryLinks[3] + `"`, `{"a":1}} `, `{"a":1}]`, `{"a":"` + madeUpEntryLinks[0], `{"a":1} {"b":"` + madeUpEntryLinks[0] + `"}`, `<html>`} {
 		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", json.RawMessage(in)); ok {
 			t.Errorf("%s was passed on as %s", in, out)
 		}
@@ -171,7 +171,7 @@ func TestAToolWhoseJobIsTheLinkHandsItOver(t *testing.T) {
 	if !connector.KIFFHandsOut(app, tool) {
 		t.Fatal("no tool here hands out a link: pick one from the list")
 	}
-	in := `{"u":"` + entryLinks[0] + `"}`
+	in := `{"u":"` + madeUpEntryLinks[0] + `"}`
 	if out, ok := withoutLinks(app, tool, json.RawMessage(in)); !ok || string(out) != in {
 		t.Errorf("%s: %s", tool, out)
 	}
@@ -205,7 +205,7 @@ func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
 }
 
 func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
-	in := json.RawMessage(`{"b":"` + entryLinks[0] + `","a":[1,{"z":"x","y":"` + entryLinks[3] + `"}]}`)
+	in := json.RawMessage(`{"b":"` + madeUpEntryLinks[0] + `","a":[1,{"z":"x","y":"` + madeUpEntryLinks[3] + `"}]}`)
 	first, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
 	again, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
 	twice, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", first)
@@ -245,15 +245,21 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 
 func TestALinkIsReadHoweverItsWritten(t *testing.T) {
 	for in, want := range map[string]string{
-		`<a href="https://app.example.com/reset?token&#61;9fK2mQ7xZ1pLw8Rt&#38;x=1">`:   `<a href="` + linkLeftOut + `">`,
-		`<a href="https:&#x2F;&#x2F;app.example.com&#x2F;reset&#x2F;9fK2mQ7xZ1pLw8Rt">`: `<a href="` + linkLeftOut + `">`,
-		`<a href="https&#58;//app.example.com/reset/9fK2mQ7xZ1pLw8Rt">`:                 `<a href="` + linkLeftOut + `">`,
-		`<a href="https&colon;&sol;&sol;app.example.com&sol;9fK2mQ7xZ1pLw8Rt">`:         `<a href="` + linkLeftOut + `">`,
-		`<a href="https:&#x2F;&#x2F;www.example.com&#x2F;a">`:                           "",
-		`in {\"u\":\"https:\\/\\/app.example.com\\/9fK2mQ7xZ1pLw8Rt`:                    `in {\"u\":\"` + linkLeftOut,
-		`<a href="https://www.example.com/?a=1&amp;b=2">`:                               "",
-		`go: https:\/\/app.example.com\/reset?token=9fK2mQ7xZ1pLw8Rt now`:               "go: " + linkLeftOut + " now",
-		`Resethttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt now`:                 "Reset" + linkLeftOut + " now",
+		`<a href="https://app.example.com/reset?token&#61;9fK2mQ7xZ1pLw8Rt&#38;x=1">`:                               `<a href="` + linkLeftOut + `">`,
+		`<a href="https:&#x2F;&#x2F;app.example.com&#x2F;reset&#x2F;9fK2mQ7xZ1pLw8Rt">`:                             `<a href="` + linkLeftOut + `">`,
+		`<a href="https&#58;//app.example.com/reset/9fK2mQ7xZ1pLw8Rt">`:                                             `<a href="` + linkLeftOut + `">`,
+		`<a href="https&colon;&sol;&sol;app.example.com&sol;9fK2mQ7xZ1pLw8Rt">`:                                     `<a href="` + linkLeftOut + `">`,
+		`<b>A &amp; B&nbsp;</b> <a href="https&#58&#47&#47app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt">x&lt;y</a>`: `<b>A &amp; B&nbsp;</b> <a href="` + linkLeftOut + `">x&lt;y</a>`,
+		`&#104;ttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt &amp; more`:                                      linkLeftOut + ` &amp; more`,
+		`&#x68;&#x74;&#x74;&#x70;&#x73;&#x3a;//app.example.com/9fK2mQ7xZ1pLw8Rt&quot; &gt; b`:                       linkLeftOut + `&quot; &gt; b`,
+		`https://app.example.com/?a=1&lt=9fK2mQ7xZ1pLw8Rt &amp; b`:                                                  linkLeftOut + ` &amp; b`,
+		`https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt&#10;Thanks &eacute;`:                                  linkLeftOut + `&#10;Thanks &eacute;`,
+		`&amp; https&#58//www.example.com/a?x=1&amp;y=2 &copy 2026`:                                                 "",
+		`<a href="https:&#x2F;&#x2F;www.example.com&#x2F;a">`:                                                       "",
+		`in {\"u\":\"https:\\/\\/app.example.com\\/9fK2mQ7xZ1pLw8Rt`:                                                `in {\"u\":\"` + linkLeftOut,
+		`<a href="https://www.example.com/?a=1&amp;b=2">`:                                                           "",
+		`go: https:\/\/app.example.com\/reset?token=9fK2mQ7xZ1pLw8Rt now`:                                           "go: " + linkLeftOut + " now",
+		`Resethttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt now`:                                             "Reset" + linkLeftOut + " now",
 	} {
 		got, cut := cutEntryLinks(in)
 		if want == "" {
@@ -267,7 +273,7 @@ func TestALinkIsReadHoweverItsWritten(t *testing.T) {
 
 // A mail's own body often comes in base64, beside its text.
 func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
-	mail := "Hello Ana,\r\nopen <a href=\"" + entryLinks[3] + "\">this</a> – merci\r\n"
+	mail := "Hello Ana,\r\nopen <a href=\"" + madeUpEntryLinks[3] + "\">this</a> – merci\r\n"
 	for name, enc := range map[string]*base64.Encoding{"url": base64.URLEncoding, "raw url": base64.RawURLEncoding, "std": base64.StdEncoding, "raw std": base64.RawStdEncoding} {
 		in, _ := json.Marshal(map[string]any{"payload": map[string]any{"parts": []any{map[string]any{"body": map[string]any{"data": enc.EncodeToString([]byte(mail))}}}}})
 		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
@@ -280,22 +286,30 @@ func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
 			t.Fatal(name, ok, err)
 		}
 		got, err := base64.RawURLEncoding.DecodeString(strings.NewReplacer("+", "-", "/", "_", "=", "").Replace(v.Payload.Parts[0].Body.Data))
-		if want := strings.ReplaceAll(mail, entryLinks[3], linkLeftOut); err != nil || string(got) != want {
+		if want := strings.ReplaceAll(mail, madeUpEntryLinks[3], linkLeftOut); err != nil || string(got) != want {
 			t.Errorf("%s: %q, want %q (%v)", name, got, want, err)
 		}
 	}
 	// The link in a long line's first part: the whole line is read, and the whole of it written back.
-	long := "Open " + entryLinks[3] + " " + strings.Repeat("and then read on, ", 20)
+	long := "Open " + madeUpEntryLinks[3] + " " + strings.Repeat("and then read on, ", 20)
 	line, _ := cutLinks("Body:\r\n" + base64.StdEncoding.EncodeToString([]byte(long)) + "\r\nEnd")
-	if want := "Body:\r\n" + base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(long, entryLinks[3], linkLeftOut))) + "\r\nEnd"; line != want {
+	if want := "Body:\r\n" + base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(long, madeUpEntryLinks[3], linkLeftOut))) + "\r\nEnd"; line != want {
 		t.Errorf("got %q\nwant %q", line, want)
 	}
 	// One odd character doesn't make a letter a picture.
-	if got, cut := cutEncoded(base64.StdEncoding.EncodeToString([]byte("Hello\a Ana, a long enough letter to be read as one: " + entryLinks[3]))); !cut || got == "" {
+	if got, cut := cutEncoded(base64.StdEncoding.EncodeToString([]byte("Hello\a Ana, a long enough letter to be read as one: " + madeUpEntryLinks[3]))); !cut || got == "" {
 		t.Error("a letter with one odd character wasn't read")
 	}
+	// Encoded again inside itself, more often than any mail: it goes whole, never unread.
+	deep := strings.Repeat("a long letter to be read as text, ", 3)
+	for range layersRead + 1 {
+		deep = base64.StdEncoding.EncodeToString([]byte(deep))
+	}
+	if got, cut := cutEncoded(deep); !cut || strings.Contains(got, deep[:20]) {
+		t.Errorf("a text %d layers deep was passed on unread", layersRead+1)
+	}
 	// A picture, a hash and a plain letter stay as they came.
-	for _, in := range []string{base64.StdEncoding.EncodeToString([]byte("\x89PNG\x00 " + entryLinks[3])), strings.Repeat("9f", 32), base64.StdEncoding.EncodeToString([]byte("Hello, see https://www.example.com/a"))} {
+	for _, in := range []string{base64.StdEncoding.EncodeToString([]byte("\x89PNG\x00 " + madeUpEntryLinks[3])), strings.Repeat("9f", 32), base64.StdEncoding.EncodeToString([]byte("Hello, see https://www.example.com/a"))} {
 		if got, cut := cutEncoded(in); cut || got != in {
 			t.Errorf("%q became %q", in, got)
 		}
@@ -303,7 +317,7 @@ func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
 }
 
 func TestAFieldNamedByALinkIsReadToo(t *testing.T) {
-	in := `{"clicks":{"` + entryLinks[3] + `":3,"` + entryLinks[4] + `":5,"https://www.example.com/a":7}}`
+	in := `{"clicks":{"` + madeUpEntryLinks[3] + `":3,"` + madeUpEntryLinks[4] + `":5,"https://www.example.com/a":7}}`
 	out, ok := withoutLinks("mailer", "MAILER_CLICKS", json.RawMessage(in))
 	if want := `{"clicks":{"` + linkLeftOut + `":3,"` + linkLeftOut + ` 2":5,"https://www.example.com/a":7}}`; !ok {
 		t.Fatal("withheld")
@@ -318,7 +332,7 @@ func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
 		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
 		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
 		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "entities": {"https://a.example/?", "&amp;"},
-		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "escaped": {"https://a.example/", `\\/`},
+		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "codes": {"", "&#104;ttps&#58//a.example/?a=1 "}, "ampersands": {"", "&"}, "a code of digits": {"&#", "1"}, "escaped": {"https://a.example/", `\\/`},
 	} {
 		in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], (1<<20)/len(piece[1]))})
 		start := time.Now()
@@ -337,7 +351,7 @@ func TestAnAppsEventLosesTheSameLinks(t *testing.T) {
 	g := &Grant{ID: "grt_1", Tenant: "tnt_1"}
 	var e connector.Event
 	e.Metadata.Slug = "GMAIL_NEW_GMAIL_MESSAGE"
-	e.Data = json.RawMessage(`{"id":1234567890123456789,"text":"open ` + entryLinks[3] + ` or https://www.example.com/a"}`)
+	e.Data = json.RawMessage(`{"id":1234567890123456789,"text":"open ` + madeUpEntryLinks[3] + ` or https://www.example.com/a"}`)
 	var route triggerRecord
 	route.AppEvent, route.Definition.Slug, route.Definition.Toolkit = true, e.Metadata.Slug, "gmail"
 	ev, ok := appEvent(g, route, e)
@@ -351,7 +365,7 @@ func TestAChannelsMessageLosesTheSameLinks(t *testing.T) {
 	var route triggerRecord
 	route.Definition.Slug, route.Definition.Toolkit, route.Channels = "SLACKBOT_CHANNEL_MESSAGE_RECEIVED", "slackbot", []string{"C0123456789"}
 	var e connector.Event
-	e.Data, _ = json.Marshal(map[string]string{"channel": "C0123456789", "user": "U0123456789", "ts": "1766404800.000100", "text": "open <" + entryLinks[3] + "|here>"})
+	e.Data, _ = json.Marshal(map[string]string{"channel": "C0123456789", "user": "U0123456789", "ts": "1766404800.000100", "text": "open <" + madeUpEntryLinks[3] + "|here>"})
 	m, ok := slackDoorMessage(g, route, e)
 	if !ok || strings.Contains(m.Text, "token=") || !strings.HasPrefix(m.Text, "open <"+linkLeftOut) {
 		t.Errorf("%v %q", ok, m.Text)
@@ -374,7 +388,7 @@ func TestAMailAsItWasSentIsReadInEveryPart(t *testing.T) {
 			"\r\n--b1\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<a href=3D\"" + link + "\">here</a>\r\n--b1--\r\n"
 	}
 	for name, wrap := range map[string]func(string) string{"raw": func(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) }, "as text": func(s string) string { return s }} {
-		in, _ := json.Marshal(map[string]string{"raw": wrap(mail(entryLinks[3]))})
+		in, _ := json.Marshal(map[string]string{"raw": wrap(mail(madeUpEntryLinks[3]))})
 		want, _ := json.Marshal(map[string]string{"raw": wrap(mail(linkLeftOut))})
 		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
 		var a, b map[string]string

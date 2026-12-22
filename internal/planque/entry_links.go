@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -189,9 +190,9 @@ func isJWT(s string) bool {
 	return json.Unmarshal(head, &h) == nil && h.Alg != ""
 }
 
-// linkInText finds a link in words, a mail's or a note's, HTML included, with its ":" and "/" as HTML may write them, and
-// its "/" written "\/" as JSON may: it ends at a space, a quote or a bracket that isn't the link's.
-var linkInText = regexp.MustCompile(`(?i)https?(?::|&colon;|&#0*58;|&#x0*3a;)(?:\\*(?:/|&sol;|&#0*47;|&#x0*2f;)){2}(?:\\+/|[^\s<>"'\x60\\\x{00a0}])+`)
+// linkInText finds a link in words, a mail's or a note's, and with its "/" written "\/" as JSON may: it ends at a space,
+// a quote or a bracket that isn't the link's.
+var linkInText = regexp.MustCompile(`(?i)https?:(?:\\*/){2}(?:\\+/|[^\s<>"'\x60\\\x{00a0}])+`)
 
 // escapedSlash is a "/" as JSON may write it, once or inside another JSON.
 var escapedSlash = regexp.MustCompile(`\\+/`)
@@ -201,28 +202,65 @@ var escapedSlash = regexp.MustCompile(`\\+/`)
 var nextLinePiece = regexp.MustCompile(`^\r?\n[ \t]*([^\s<>"'\x60\\\x{00a0}]+)`)
 
 // cutEntryLinks is a text with each link that lets its holder in left out, in words, and whether any was. A text
-// that is nothing but such a link is the words alone.
+// that is nothing but such a link is the words alone. It's read as a browser would show it, with what HTML writes for a
+// character decoded wherever it stands, then as it's written; only the link is taken out of what was written.
 func cutEntryLinks(s string) (string, bool) {
-	var out strings.Builder
 	cut := false
-	for {
-		at := linkInText.FindStringIndex(s)
-		if at == nil {
-			break
+	if shown := decodeHTML(s); len(shown.codes) > 0 {
+		spans := entryLinks(shown.text)
+		for i := range spans {
+			spans[i] = span{shown.written(spans[i].from, false), shown.written(spans[i].to, true)}
 		}
-		out.WriteString(s[:at[0]])
-		found, rest := s[at[0]:at[1]], s[at[1]:]
+		s, cut = leaveOut(s, spans)
+	}
+	s, more := leaveOut(s, entryLinks(s))
+	return s, cut || more
+}
+
+// span is a part of a text.
+type span struct{ from, to int }
+
+func leaveOut(s string, spans []span) (string, bool) {
+	if len(spans) == 0 {
+		return s, false
+	}
+	var out strings.Builder
+	at := 0
+	for _, p := range spans {
+		// Two links written inside one character's code are one.
+		if p.from < at {
+			at = max(at, p.to)
+			continue
+		}
+		out.WriteString(s[at:p.from])
+		out.WriteString(linkLeftOut)
+		at = p.to
+	}
+	out.WriteString(s[at:])
+	return out.String(), true
+}
+
+// entryLinks are the links in a text that let their holder in, in order.
+func entryLinks(s string) []span {
+	var spans []span
+	for pos := 0; ; {
+		at := linkInText.FindStringIndex(s[pos:])
+		if at == nil {
+			return spans
+		}
+		start, rest := pos+at[0], pos+at[1]
+		found := s[start:rest]
 		link, after := trimAfter(found)
-		in := opensToItsHolder(link)
+		in, end := opensToItsHolder(link), start+len(link)
 		if after == "" || after == "?" {
 			// It may go on, line after line, after its "?" too: the whole of it is read, and the whole of it goes.
 			whole, left := found, rest
 			for range 8 {
-				m := nextLinePiece.FindStringSubmatchIndex(left)
+				m := nextLinePiece.FindStringSubmatchIndex(s[left:])
 				if m == nil {
 					break
 				}
-				piece, _ := trimAfter(left[m[2]:m[3]])
+				piece, _ := trimAfter(s[left+m[2] : left+m[3]])
 				if linkInText.MatchString(piece) {
 					break
 				}
@@ -231,25 +269,72 @@ func cutEntryLinks(s string) (string, bool) {
 					break
 				}
 				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
-				whole, left = strings.TrimSuffix(whole, "=")+piece, left[m[2]+len(piece):]
-				if joined {
-					in = true
-				}
-				if in {
-					rest, after = left, ""
+				whole, left = strings.TrimSuffix(whole, "=")+piece, left+m[2]+len(piece)
+				if in = in || joined; in {
+					rest, end = left, left
 				}
 			}
 		}
 		if in {
-			cut = true
-			out.WriteString(linkLeftOut + after)
-		} else {
-			out.WriteString(found)
+			spans = append(spans, span{start, end})
 		}
-		s = rest
+		pos = rest
 	}
-	out.WriteString(s)
-	return out.String(), cut
+}
+
+// htmlText is a text as a browser would show it, and where each part of it was written.
+type htmlText struct {
+	text  string
+	codes []htmlCode
+}
+
+// htmlCode is one character as HTML wrote it: where it's shown, and where it was written.
+type htmlCode struct{ shown, written span }
+
+// characterCode is a character as HTML may write it, with its ";" or, as browsers take it, without.
+var characterCode = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);?`)
+
+func decodeHTML(s string) htmlText {
+	if !strings.Contains(s, "&") {
+		return htmlText{text: s}
+	}
+	var out strings.Builder
+	var codes []htmlCode
+	at := 0
+	for _, m := range characterCode.FindAllStringIndex(s, -1) {
+		shown := html.UnescapeString(s[m[0]:m[1]])
+		if shown == s[m[0]:m[1]] {
+			continue
+		}
+		out.WriteString(s[at:m[0]])
+		from := out.Len()
+		out.WriteString(shown)
+		codes = append(codes, htmlCode{span{from, out.Len()}, span{m[0], m[1]}})
+		at = m[1]
+	}
+	out.WriteString(s[at:])
+	return htmlText{out.String(), codes}
+}
+
+// written is where the place `at` of the shown text was written: a code's own end where `end` asks for it, so none is
+// ever cut in two.
+func (t htmlText) written(at int, end bool) int {
+	i := sort.Search(len(t.codes), func(i int) bool { return t.codes[i].shown.to >= at })
+	if i < len(t.codes) {
+		c := t.codes[i]
+		switch {
+		case at == c.shown.to:
+			return c.written.to
+		case at > c.shown.from && end:
+			return c.written.to
+		case at >= c.shown.from:
+			return c.written.from
+		}
+	}
+	if i == 0 {
+		return at
+	}
+	return t.codes[i-1].written.to + at - t.codes[i-1].shown.to
 }
 
 // goesOn says a line opens with more of a link and not with a word: letters and digits mixed, or a parameter's marks.
@@ -308,14 +393,16 @@ func trimAfter(s string) (link, after string) {
 var encodedLines = regexp.MustCompile(`(?m)^(?:[A-Za-z0-9+/]{24,}\r?\n)*[A-Za-z0-9+/]{4,}={0,2}\r?$`)
 
 // cutLinks is cutEntryLinks for a text that may hold a mail as it was sent: the parts of it in base64 are read too.
-func cutLinks(s string) (string, bool) {
+func cutLinks(s string) (string, bool) { return cutLinksAt(s, 0) }
+
+func cutLinksAt(s string, depth int) (string, bool) {
 	out, cut := cutEntryLinks(s)
 	out = encodedLines.ReplaceAllStringFunc(out, func(lines string) string {
 		body, end := strings.TrimSuffix(lines, "\r"), ""
 		if body != lines {
 			end = "\r"
 		}
-		read, found := cutEncoded(body)
+		read, found := cutEncodedAt(body, depth)
 		cut = cut || found
 		return read + end
 	})
@@ -324,7 +411,13 @@ func cutLinks(s string) (string, bool) {
 
 // cutEncoded is cutLinks for a text written in base64, as a mail's body may be: read, cut, and written back the same
 // way, its lines too. What isn't base64, or isn't text once read (a picture, a file), is left as it came.
-func cutEncoded(s string) (string, bool) {
+func cutEncoded(s string) (string, bool) { return cutEncodedAt(s, 0) }
+
+// layersRead is how often a text may be encoded again inside itself: a raw mail's part is two. Past it, the text isn't
+// read, and goes whole.
+const layersRead = 3
+
+func cutEncodedAt(s string, depth int) (string, bool) {
 	// No link that carries a pass is shorter, once encoded.
 	if len(s) < 24 || strings.ContainsAny(s, " :<") {
 		return s, false
@@ -342,7 +435,10 @@ func cutEncoded(s string) (string, bool) {
 	if err != nil || !readsAsText(text) {
 		return s, false
 	}
-	out, cut := cutLinks(string(text))
+	if depth >= layersRead {
+		return linkLeftOut, true
+	}
+	out, cut := cutLinksAt(string(text), depth+1)
 	if !cut {
 		return s, false
 	}

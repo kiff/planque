@@ -493,8 +493,10 @@ stays on a few hosts, read by hand, that ask whoever opens a page to sign in (`a
 the vendor wrote it, every number included, and an answer with nothing to take out is passed on byte for byte. One that can't
 be read isn't passed on, for any app.
 
+A text is read as a browser would show it, with HTML's codes for a character decoded, and as it's written.
 A link a mail broke across lines is read whole. A mail's body in base64 is read, cut and written back the same way, and so
-are the parts in base64 inside a whole raw mail. An
+are the parts in base64 inside a whole raw mail. A text encoded again inside itself more than three times isn't read, and
+goes whole. An
 app's event (a new mail that starts a taf), a Slack channel's message and the vendor's words about a call it refused go
 through the same rule.
 
