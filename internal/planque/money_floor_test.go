@@ -142,7 +142,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		}{{asks, c.asks, "the live floor"}} {
 			// Every account is on K4 with KIFF's mark: the off, k4 and
 			// offAsk columns are states no account is in any more.
-			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema, true)
+			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema, byServer)
 			if (k.want == "") != (got == "") || !strings.Contains(got, k.want) {
 				t.Errorf("%s, %s: %q, want %q", c.name, k.what, got, k.want)
 			}
@@ -163,28 +163,28 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	// as a tool planque doesn't serve, which reads as final: the owner's
 	// Refunds was told it can't be done. With the amount, it's served.
 	refund := ToolRequest{Tool: stripeWrite, Fixed: op(stripeRefund)}
-	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", nil); r == nil || r.Code != refAmountArgument || r.Field != "amount_argument" || !strings.Contains(r.Msg, noAmount) {
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", notListed, nil); r == nil || r.Code != refAmountArgument || r.Field != "amount_argument" || !strings.Contains(r.Msg, noAmount) {
 		t.Fatalf("the refund with no amount: %+v", r)
 	}
 	refund.AmountArg = "amount"
-	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", nil); r != nil {
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{refund}, "tools", notListed, nil); r != nil {
 		t.Fatalf("the refund with its amount: %+v", r)
 	}
 	// Every other hold stays a tool planque doesn't serve.
-	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{{Tool: stripeWrite}}, "tools", []CatalogTool{{Name: stripeWrite}}); r == nil || r.Code != refToolNotServed {
+	if r := asks.floorCheck(tenant, stripeServer, []ToolRequest{{Tool: stripeWrite}}, "tools", byServer, []CatalogTool{{Name: stripeWrite}}); r == nil || r.Code != refToolNotServed {
 		t.Fatalf("the refund's tool, open: %+v", r)
 	}
 	// A schema the server listed reaches the check, by the tool's name.
-	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "run", InputSchema: opSchema}}); r == nil {
+	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", byServer, []CatalogTool{{Name: "run", InputSchema: opSchema}}); r == nil {
 		t.Fatal("a tool naming its operation, with its listed schema: served")
 	}
 	// A tool the listing doesn't have has no schema: held. Before any
 	// listing (a request before its sign-in), whether it's broad waits for
 	// the listing, and nothing is served until then.
-	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", []CatalogTool{{Name: "other", InputSchema: argSchema("query")}}); r == nil || !strings.Contains(r.Msg, broad) {
+	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tool", byServer, []CatalogTool{{Name: "other", InputSchema: argSchema("query")}}); r == nil || !strings.Contains(r.Msg, broad) {
 		t.Fatalf("a tool the listing doesn't have: %+v", r)
 	}
-	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tools", nil); r != nil {
+	if r := asks.floorCheck(tenant, vendor, []ToolRequest{{Tool: "run"}}, "tools", notListed, nil); r != nil {
 		t.Fatalf("a request before any listing: %+v", r)
 	}
 	// Listed and granted, the tool is judged by the vendor's own listing,

@@ -62,7 +62,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 			// Served on its own server to a test account, also written as
 			// sameServer reads it (case, default port, trailing slash).
 			for _, at := range []string{server, strings.ToUpper(server[:8]) + server[8:] + "/", strings.Replace(server, ".example", ".example:443", 1)} {
-				if why := s.moneyFloor(test, at, row(tool), nil, true); why != "" {
+				if why := s.moneyFloor(test, at, row(tool), nil, byServer); why != "" {
 					t.Fatalf("%s on %s, a test account: held: %s", tool, at, why)
 				}
 			}
@@ -73,7 +73,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 	}
 	sheet := json.RawMessage(`{"type":"object","properties":{"sheet":{"type":"string"}}}`)
 	asks := &Server{}
-	if why := asks.moneyFloor(real, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, sheet, true); why != "" {
+	if why := asks.moneyFloor(real, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, sheet, byServer); why != "" {
 		t.Fatalf("KIFF asking: %q", why)
 	}
 }
@@ -109,7 +109,7 @@ func TestCreateInvoiceHasARowOnlyFixedToDraft(t *testing.T) {
 		{"fixed to a list", map[string]json.RawMessage{"status": json.RawMessage(`["draft"]`)}, true},
 		{"fixed to null", map[string]json.RawMessage{"status": json.RawMessage(`null`)}, true},
 	} {
-		why := s.moneyFloor("ten_test", v.BillingURL(), ToolRequest{Tool: "create_invoice", Fixed: c.fixed}, nil, true)
+		why := s.moneyFloor("ten_test", v.BillingURL(), ToolRequest{Tool: "create_invoice", Fixed: c.fixed}, nil, byServer)
 		if (why != "") != c.held {
 			t.Fatalf("%s: held %v (%q)", c.name, why != "", why)
 		}

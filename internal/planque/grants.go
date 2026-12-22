@@ -699,10 +699,24 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// Before a sign-in nothing lists the server's tools; a request that
 		// reuses another grant's sign-in has that grant's listing.
 		var listed []CatalogTool
-		if reused != nil {
-			listed = reused.Catalog
+		by := notListed
+		switch {
+		case api != nil:
+			// Its description is read already, so a tool that would be held is said now, never after the person gave
+			// their key.
+			snap, err := s.loadSnapshot(r.Context(), tenant, id)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			by = described
+			for _, op := range snap.Operations {
+				listed = append(listed, CatalogTool{Name: op.Name, InputSchema: op.InputSchema})
+			}
+		case reused != nil && reused.Catalog != nil:
+			listed, by = reused.Catalog, byServer
 		}
-		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
+		if r := s.floorCheck(tenant, server, *req.Tools, "tools", by, listed); r != nil {
 			writeRefusal(w, r)
 			return
 		}
@@ -2226,7 +2240,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// The money floor (money_floor.go), last, with each tool's schema as the
 	// server listed it.
 	if floorRoute(g) {
-		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", g.Catalog); r != nil {
+		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", listedNow(g), g.Catalog); r != nil {
 			writeRefusal(w, r)
 			return
 		}
