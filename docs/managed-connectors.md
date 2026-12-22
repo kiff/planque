@@ -499,7 +499,8 @@ Which of the two a call was is KIFF's word, signed in the permit (`does`: `look`
 about is still a look: a yes to reading a mail doesn't make its links theirs. A permit that doesn't say counts as a look.
 
 **One word lets an answer through whole:** `hand_over`, signed by KIFF for that one call, on each of the three ways. Any other
-word, that one in other letters included, is a look or a change. The tool's name never decides it.
+word, that one in other letters included, is a look or a change. A tool whose whole job is the link goes by its row (below)
+until KIFF signs the word for it too.
 
 **A meeting's ways in** go from a look too, though they're too short to look like a pass: the link, the code, the passcode and the
 phone line's PIN, found where Google Calendar's and Microsoft Graph's published formats put them, in either spelling of a field's
