@@ -224,7 +224,7 @@ func TestAPageIsLaidOutInItsLanguagesDirection(t *testing.T) {
 		}
 	}
 	for name, page := range map[string]string{"view": viewTmpl.Tree.Root.String(), "send": sendTmpl.Tree.Root.String(), "pick": pickTmpl.Tree.Root.String()} {
-		if !strings.Contains(page, `dir="{{.Dir}}"`) {
+		if !strings.Contains(page, `dir="{{.Dir`) { // drawn once, a template carries its escaping too
 			t.Errorf("the %s page takes no direction", name)
 		}
 	}
