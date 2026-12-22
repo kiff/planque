@@ -3,7 +3,6 @@
 Checked: 2026-11-14 · Sources: planque's direct Stripe connection and its
 reviewed refund entry (`docs/managed-connectors.md`), Stripe's API
 reference and operation ids, invoicing docs and published server tools.
-Failure table checked against planque's answers on 2026-11-16.
 
 ## How it connects
 
@@ -43,11 +42,11 @@ Checked: 2026-12-22, against planque's reviewed payment call.
 
 | How the customer pays | Can a taf do it? |
 |---|---|
-| A card they already saved with the owner, in Stripe | Yes |
+| A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | Not on their own key. By a sign-in, it is untried: never promise it |
 
 If it's a link, say so then, in one sentence. Never set up the saved card in
-its place unless the owner agrees.
+its place unless the customer agrees: it's their card.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -55,7 +54,8 @@ its place unless the owner agrees.
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.
-- **Only `succeeded` is paid.** Keep the payment's id.
+- **Only `succeeded` is paid;** keep its id. `requires_action`: the bank asked
+  the customer to confirm, so nothing was paid. Say so, and don't try again.
 
 ## Invoices: chasing overdue ones
 
@@ -72,12 +72,12 @@ below, its `fixed_arguments` pinning `stripe_api_operation_id`, account and
 
 **Overdue** means `open` with a due date in the past.
 
-**Read the invoice again just before sending.** Stripe sends a paid invoice
-too, with no mention of the payment, so send only while it's still `open`.
+**Read the invoice again just before sending:** Stripe sends a paid one too.
+Send only while it's still `open`.
 A draft gets finalized first, which locks its amount and customer: never
 send a draft.
 
-**What to keep**, in the taf's notes: each invoice's id and how many
+**What to keep:** each invoice's id and how many
 reminders it has sent, so it never reminds twice. Offer sending only when
 the owner asked for reminders, and say each one waits for their yes.
 
@@ -86,15 +86,15 @@ the owner asked for reminders, and say each one waits for their yes.
 - Creating customers, products, prices, payment links or subscriptions: none
   is in the reviewed entry, and each puts something in front of the owner's
   customers.
-- Cancelling subscriptions, closing disputes, or payouts: they move money or
-  end a customer's service, and need their own review.
+- Cancelling subscriptions, closing disputes, or payouts: each needs its own
+  review.
 - A refund in live mode, until the live entry is reviewed.
 - Charging, settling, voiding, writing off, deleting or finalizing an
   invoice, or voiding a credit note: planque refuses each.
 
 ## Access and plans
 
-- A refund doesn't give Stripe's fee back.
+- A refund doesn't return Stripe's fee.
 - **Test mode first:** every refund job starts on a test-mode sign-in with
   test payments.
 - **A refund can't be undone by a taf:** treat every one as final.
