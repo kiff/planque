@@ -42,6 +42,9 @@ var entryLinks = []string{
 	"https://app.example.com/reset?token=9fK2mQ7xZ1pL%",
 	"https://app.example.com/#/in?sig=abc",
 	"https://app.example.com/in;sid=9fK2mQ7xZ1pLw8Rt",
+	// The pass is seen only by reading the link inside: a name and password, and Azure's signature.
+	"https://go.example.com/?url=https%3A%2F%2Fana%3Ahunter%40files.example.com%2Fa.pdf",
+	"https://go.example.com/?url=https%3A%2F%2Facct.blob.core.windows.net%2Fa.pdf%3Fsig%3Dq0z",
 	"https://safelinks.example.com/?url=https%3A%2F%2Fapp.example.com%2Freset%3Ftoken%3D9fK2mQ7xZ1pLw8Rt&data=05",
 	"https://a.example.com/?u=https%3A%2F%2Fb.example.com%2F%3Fu%3Dhttps%253A%252F%252Fc.example.com%252F%253Fkod%253D9fK2mQ7xZ1pLw8Rt",
 }
