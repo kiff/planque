@@ -149,7 +149,7 @@ func (s *Server) readOf(ctx context.Context, tenant string, t kiff.ClassifyTool)
 // KIFF's tables key on.
 func classifyOf(t connector.Tool) kiff.ClassifyTool {
 	return kiff.ClassifyTool{VendorTool: t.Slug, Name: t.Slug, App: slugOf(t.Toolkit), Description: t.Description,
-		InputSchema: withoutVendorParams(t.InputSchema), OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
+		InputSchema: t.InputSchema, OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
 }
 
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
@@ -197,7 +197,7 @@ func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
 		ReadOnly bool `json:"readOnlyHint"`
 	}
 	_ = json.Unmarshal(t.Annotations, &hints)
-	return kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: withoutVendorParams(t.InputSchema),
+	return kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
 		OutputSchema: t.OutputSchema, ReadOnlyHint: hints.ReadOnly, DestructiveHint: destructiveHint(t)}
 }
 
