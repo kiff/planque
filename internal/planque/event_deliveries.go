@@ -192,7 +192,7 @@ func appEvent(g *Grant, route triggerRecord, e connector.Event) (door.AppEvent, 
 		return door.AppEvent{}, false
 	}
 	// A new mail's event carries the mail: a link in it that lets its holder in is left out, as from a tool's answer.
-	payload, ok := withoutLinks(route.Definition.Toolkit, route.Definition.Slug, true, e.Data)
+	payload, ok := withoutLinks(route.Definition.Toolkit, route.Definition.Slug, asked{look: true}, e.Data)
 	if !ok {
 		return door.AppEvent{}, false
 	}

@@ -40,7 +40,7 @@ func TestEachOneDriveItemReadAnswersNoDownloadLink(t *testing.T) {
 	}
 	for _, slug := range reads {
 		t.Run(slug, func(t *testing.T) {
-			out, ok := withoutLinks("one_drive", slug, true, json.RawMessage(oneDriveAnswer))
+			out, ok := withoutLinks("one_drive", slug, asked{look: true}, json.RawMessage(oneDriveAnswer))
 			if !ok {
 				t.Fatal("a JSON answer withheld")
 			}
@@ -58,7 +58,7 @@ func TestAnyOtherOneDriveReadAnswersNoDownloadLink(t *testing.T) {
 	asText, _ := json.Marshal(map[string]any{"data": map[string]any{"response_data": oneDriveAnswer}})
 	for _, slug := range []string{"ONE_DRIVE_GET_DRIVE", "ONE_DRIVE_LIST_RECENT_ITEMS", "one_drive_get_item"} {
 		for _, answer := range []string{oneDriveAnswer, string(asText)} {
-			out, ok := withoutLinks("One_Drive", slug, true, json.RawMessage(answer))
+			out, ok := withoutLinks("One_Drive", slug, asked{look: true}, json.RawMessage(answer))
 			if !ok {
 				t.Fatalf("%s: a JSON answer withheld", slug)
 			}
@@ -78,18 +78,18 @@ func TestAOneDriveToolHeldForItsLinkAndOtherAppsPassAsTheyCame(t *testing.T) {
 		if !connector.KIFFHandsOut("one_drive", slug) {
 			t.Fatalf("%s: not marked as handing out its link in the pinned table", slug)
 		}
-		out, ok := withoutLinks("one_drive", slug, true, json.RawMessage(oneDriveAnswer))
+		out, ok := withoutLinks("one_drive", slug, asked{look: true}, json.RawMessage(oneDriveAnswer))
 		if !ok || string(out) != oneDriveAnswer {
 			t.Fatalf("%s: changed or withheld: %s", slug, out)
 		}
 	}
 	for _, other := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"dropbox", "DROPBOX_LIST_FOLDER"}, {"gmail", "GMAIL_GET_ATTACHMENT"}} {
-		out, ok := withoutLinks(other[0], other[1], true, json.RawMessage(oneDriveAnswer))
+		out, ok := withoutLinks(other[0], other[1], asked{look: true}, json.RawMessage(oneDriveAnswer))
 		if !ok || string(out) != oneDriveAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)
 		}
 	}
-	if _, ok := withoutLinks("one_drive", "ONE_DRIVE_ONEDRIVE_LIST_ITEMS", true, json.RawMessage(`@microsoft.graph.downloadUrl: https://x/download.aspx?tempauth=E`)); ok {
+	if _, ok := withoutLinks("one_drive", "ONE_DRIVE_ONEDRIVE_LIST_ITEMS", asked{look: true}, json.RawMessage(`@microsoft.graph.downloadUrl: https://x/download.aspx?tempauth=E`)); ok {
 		t.Fatal("an answer that isn't JSON was passed on")
 	}
 }

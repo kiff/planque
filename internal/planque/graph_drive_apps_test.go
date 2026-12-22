@@ -26,7 +26,7 @@ func TestEveryGraphAppsAnswerLosesItsDownloadLink(t *testing.T) {
 		}
 		for _, slug := range append(reads, slugs...) {
 			for _, answer := range []string{oneDriveAnswer, string(asText)} {
-				out, ok := withoutLinks(app, slug, true, json.RawMessage(answer))
+				out, ok := withoutLinks(app, slug, asked{look: true}, json.RawMessage(answer))
 				if !ok {
 					t.Fatalf("%s %s: a JSON answer withheld", app, slug)
 				}
@@ -47,7 +47,7 @@ func TestAGraphAppsToolHeldForItsLinkPassesWhole(t *testing.T) {
 			if !connector.KIFFHandsOut(app, slug) {
 				t.Fatalf("%s: not marked as handing out its link in the pinned table", slug)
 			}
-			out, ok := withoutLinks(app, slug, true, json.RawMessage(oneDriveAnswer))
+			out, ok := withoutLinks(app, slug, asked{look: true}, json.RawMessage(oneDriveAnswer))
 			if !ok || string(out) != oneDriveAnswer {
 				t.Fatalf("%s: changed or withheld: %s", slug, out)
 			}

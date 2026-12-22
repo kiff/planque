@@ -500,7 +500,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case err == nil && chargeRead:
 		return s.completed(ctx, g, name, claim, op, OpDone, stripeChargeAnswer(res))
 	case err == nil:
-		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), look, res))
+		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), asked{look, vendorArgs}, res))
 	case errors.As(err, &rpc):
 		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+withoutEntryLinks(rpc.Message), true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:

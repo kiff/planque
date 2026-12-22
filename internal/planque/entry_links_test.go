@@ -157,7 +157,7 @@ func TestALinkBrokenAnywhereByAMailIsLeftOut(t *testing.T) {
 func TestTheRuleHoldsForAnAppNobodyLookedAt(t *testing.T) {
 	in := `{"id":1234567890123456789,"n":0.10,"some_field":"` + madeUpEntryLinks[0] + `","list":["` + madeUpEntryLinks[3] + `",{"deep":"see ` + madeUpEntryLinks[8] + `"}],` +
 		`"body":"{\"id\":9007199254740993,\"u\":\"` + madeUpEntryLinks[4] + `\"}","note":"a & b <c>","page":"https://www.example.com/a"}`
-	out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", true, json.RawMessage(in))
+	out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", asked{look: true}, json.RawMessage(in))
 	if !ok {
 		t.Fatal("withheld")
 	}
@@ -180,7 +180,7 @@ func TestTheRuleHoldsForAnAppNobodyLookedAt(t *testing.T) {
 
 func TestAnAnswerWithNoSuchLinkIsPassedOnByteForByte(t *testing.T) {
 	for _, in := range []string{`{ "b": 1.0, "a": "https://www.example.com/?id=1" , "c":"{ \"x\" : 1 }"}`, `"plain"`, `[]`, `null`, ``} {
-		if out, ok := withoutLinks("notion", "NOTION_FETCH_DATA", true, json.RawMessage(in)); !ok || string(out) != in {
+		if out, ok := withoutLinks("notion", "NOTION_FETCH_DATA", asked{look: true}, json.RawMessage(in)); !ok || string(out) != in {
 			t.Errorf("%s became %s (%v)", in, out, ok)
 		}
 	}
@@ -188,7 +188,7 @@ func TestAnAnswerWithNoSuchLinkIsPassedOnByteForByte(t *testing.T) {
 
 func TestAnAnswerThatCantBeReadIsPassedOnForNoApp(t *testing.T) {
 	for _, in := range []string{`{"a":1}] "` + madeUpEntryLinks[3] + `"`, `{"a":1}} `, `{"a":1}]`, `{"a":"` + madeUpEntryLinks[0], `{"a":1} {"b":"` + madeUpEntryLinks[0] + `"}`, `<html>`} {
-		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", true, json.RawMessage(in)); ok {
+		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", asked{look: true}, json.RawMessage(in)); ok {
 			t.Errorf("%s was passed on as %s", in, out)
 		}
 	}
@@ -208,7 +208,7 @@ func TestAToolWhoseJobIsTheLinkHandsItOver(t *testing.T) {
 		t.Fatal("no tool here hands out a link: pick one from the list")
 	}
 	in := `{"u":"` + madeUpEntryLinks[0] + `"}`
-	if out, ok := withoutLinks(app, tool, true, json.RawMessage(in)); !ok || string(out) != in {
+	if out, ok := withoutLinks(app, tool, asked{look: true}, json.RawMessage(in)); !ok || string(out) != in {
 		t.Errorf("%s: %s", tool, out)
 	}
 }
@@ -242,9 +242,9 @@ func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
 
 func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
 	in := json.RawMessage(`{"b":"` + madeUpEntryLinks[0] + `","a":[1,{"z":"x","y":"` + madeUpEntryLinks[3] + `"}]}`)
-	first, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, in)
-	again, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, in)
-	twice, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, first)
+	first, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
+	again, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
+	twice, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, first)
 	if string(first) != string(again) || string(first) != string(twice) {
 		t.Errorf("%s\n%s\n%s", first, again, twice)
 	}
@@ -312,7 +312,7 @@ func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
 	mail := "Hello Ana,\r\nopen <a href=\"" + madeUpEntryLinks[3] + "\">this</a> – merci\r\n"
 	for name, enc := range map[string]*base64.Encoding{"url": base64.URLEncoding, "raw url": base64.RawURLEncoding, "std": base64.StdEncoding, "raw std": base64.RawStdEncoding} {
 		in, _ := json.Marshal(map[string]any{"payload": map[string]any{"parts": []any{map[string]any{"body": map[string]any{"data": enc.EncodeToString([]byte(mail))}}}}})
-		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, in)
+		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
 		var v struct {
 			Payload struct {
 				Parts []struct{ Body struct{ Data string } }
@@ -354,7 +354,7 @@ func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
 
 func TestAFieldNamedByALinkIsReadToo(t *testing.T) {
 	in := `{"clicks":{"` + madeUpEntryLinks[3] + `":3,"` + madeUpEntryLinks[4] + `":5,"https://www.example.com/a":7}}`
-	out, ok := withoutLinks("mailer", "MAILER_CLICKS", true, json.RawMessage(in))
+	out, ok := withoutLinks("mailer", "MAILER_CLICKS", asked{look: true}, json.RawMessage(in))
 	if want := `{"clicks":{"https://www.example.com/a":7,"` + linkLeftOut + `":3,"` + linkLeftOut + ` 2":5}}`; !ok {
 		t.Fatal("withheld")
 	} else if got := string(out); got != want && got != strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(want, ":3", ":x"), ":5", ":3"), ":x", ":5") {
@@ -364,20 +364,35 @@ func TestAFieldNamedByALinkIsReadToo(t *testing.T) {
 
 // Anybody can send the person a mail: none may hold the server for more than its length deserves.
 func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
+	took := map[string]time.Duration{}
 	for name, piece := range map[string][2]string{
 		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
 		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
 		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "lines that look like more": {"", "https://a.example/?\n" + strings.Repeat(strings.Repeat("a%25", 18)+"\n", 66)}, "entities": {"https://a.example/?", "&amp;"},
 		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "codes": {"", "&#104;ttps&#58//a.example/?a=1 "}, "ampersands": {"", "&"}, "quoted": {"", "=3D=\n"}, "broken schemes": {"", "h\nt"}, "a code of digits": {"&#", "1"}, "escaped": {"https://a.example/", `\\/`},
 	} {
-		in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], (1<<20)/len(piece[1]))})
-		start := time.Now()
-		withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, in)
-		// About a second at worst for a megabyte on a small laptop; the square of it would be minutes.
-		if took := time.Since(start); took > 8*time.Second {
-			t.Errorf("%s: a megabyte took %v", name, took)
-		} else {
-			t.Logf("%s: %v", name, took)
+		read := func(size int) time.Duration {
+			in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], size/len(piece[1]))})
+			best := time.Hour
+			for range 2 {
+				start := time.Now()
+				withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
+				best = min(best, time.Since(start))
+			}
+			return best
+		}
+		quarter, whole := read(1<<16), read(1<<18)
+		t.Logf("%s: %v, then %v for four times as long", name, quarter, whole)
+		// Judged against itself and against plain links, so the machine's own pace doesn't count.
+		// In line with its length is four times, and with its square sixteen.
+		if whole > 8*quarter+20*time.Millisecond {
+			t.Errorf("%s: four times as long took %v, after %v", name, whole, quarter)
+		}
+		took[name] = whole
+	}
+	for name, whole := range took {
+		if whole > 5*took["links"] {
+			t.Errorf("%s: %v, where as many plain links took %v", name, whole, took["links"])
 		}
 	}
 }
@@ -426,13 +441,13 @@ func TestAMailAsItWasSentIsReadInEveryPart(t *testing.T) {
 	for name, wrap := range map[string]func(string) string{"raw": func(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) }, "as text": func(s string) string { return s }} {
 		in, _ := json.Marshal(map[string]string{"raw": wrap(mail(madeUpEntryLinks[3]))})
 		want, _ := json.Marshal(map[string]string{"raw": wrap(mail(linkLeftOut))})
-		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, in)
+		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
 		var a, b map[string]string
 		if !ok || json.Unmarshal(out, &a) != nil || json.Unmarshal(want, &b) != nil || a["raw"] != b["raw"] {
 			t.Errorf("%s:\n got %s\nwant %s", name, a["raw"], b["raw"])
 		}
 		plain, _ := json.Marshal(map[string]string{"raw": wrap(mail("https://www.example.com/a/page"))})
-		if out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", true, plain); !ok || string(out) != string(plain) {
+		if out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, plain); !ok || string(out) != string(plain) {
 			t.Errorf("%s: a mail with nothing to take out changed", name)
 		}
 	}
@@ -446,37 +461,38 @@ func TestWhatAPersonAskedForIsWholeInTheAnswer(t *testing.T) {
 		ask, app, tool string
 		look           bool
 		answer         string
+		args           string
 	}{
-		{"make me a payment link", "stripe", "STRIPE_CREATE_PAYMENT_LINK", change, `{"id":"plink_1A2b3C4d5E6f","url":"https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss"}`},
-		{"open a checkout for this order", "stripe", "STRIPE_CREATE_CHECKOUT_SESSION", change, `{"id":"cs_test_x","url":"https://checkout.stripe.com/c/pay/cs_test_a1B2c3D4e5F6g7H8i9J0#fidkdWxOYHwnPyd1blpxYHZxWjA0"}`},
-		{"send the invoice when the job is done", "stripe", "STRIPE_FINALIZE_INVOICE", change, `{"id":"in_1","hosted_invoice_url":"https://invoice.stripe.com/i/acct_1A2b3C/test_YWNjdF8xQTJiM0M?s=ap"}`},
-		{"set up a call", "zoom", "ZOOM_CREATE_A_MEETING", change, `{"id":84512345678,"join_url":"https://us02web.zoom.us/j/84512345678?pwd=UzVkQ2pLbTdYd1RzNG5B"}`},
-		{"put it in the calendar", "googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", change, `{"id":"7a9f4k3j8l2m6p1qr5t0","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t"}`},
-		{"what's on this week", "googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", look, `{"items":[{"id":"7a9f4k3j8l2m6p1qr5t0","summary":"Dentist","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t","hangoutLink":"https://meet.google.com/abc-defg-hij"}]}`},
-		{"a booking link for Ana", "calendly", "CALENDLY_CREATE_SINGLE_USE_SCHEDULING_LINK", change, `{"booking_url":"https://calendly.com/d/ckx9-2fm-7hq/30min"}`},
-		{"share this file with the team", "dropbox", "DROPBOX_CREATE_SHARED_LINK", change, `{"url":"https://www.dropbox.com/scl/fi/9fk2mq7xz1plw8rt/a.pdf?rlkey=k2j3h4g5f6d7s8a9"}`},
-		{"write it up in a doc", "googledocs", "GOOGLEDOCS_CREATE_DOCUMENT", change, `{"document_id":"1aB2cD3eF4gH5iJ6kL7mN8","display_url":"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7mN8/edit"}`},
-		{"where's my sheet of orders", "googlesheets", "GOOGLESHEETS_SEARCH", look, `{"files":[{"id":"1aB2cD3eF4gH5iJ6kL7mN8","webViewLink":"https://docs.google.com/spreadsheets/d/1aB2cD3eF4gH5iJ6kL7mN8/edit?usp=drivesdk"}]}`},
-		{"the link to the plan in Notion", "notion", "NOTION_FETCH_DATA", look, `{"id":"3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c","url":"https://www.notion.so/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c","public_url":"https://acme.notion.site/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c"}`},
-		{"which records are late", "airtable", "AIRTABLE_LIST_RECORDS", look, `{"base":"appAb1Cd2Ef3Gh4Ij","table":"tblKl5Mn6Op7Qr8St","records":[{"id":"recUv9Wx0Yz1Ab2Cd","url":"https://airtable.com/appAb1Cd2Ef3Gh4Ij/tblKl5Mn6Op7Qr8St/recUv9Wx0Yz1Ab2Cd"}]}`},
-		{"open the design", "figma", "FIGMA_GET_FILE", look, `{"key":"aB3dE5fG7hI9jK1lM3nO5p","link":"https://www.figma.com/design/aB3dE5fG7hI9jK1lM3nO5p/Site"}`},
-		{"find Ana's mail", "outlook", "OUTLOOK_LIST_MESSAGES", look, `{"value":[{"id":"AAMkAGI2TG93AAA=","webLink":"https://outlook.office365.com/owa/?ItemID=AAMkAGI2TG93AAA%3D&exvsurl=1&viewmodel=ReadMessageItem"}]}`},
-		{"open an issue for this", "linear", "LINEAR_CREATE_LINEAR_ISSUE", change, `{"id":"9b1d2c3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e","url":"https://linear.app/acme/issue/ENG-123/fix-the-login"}`},
-		{"what changed in the last commit", "github", "GITHUB_GET_A_COMMIT", look, `{"sha":"3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c1d2e3f4a","html_url":"https://github.com/example/repo/commit/3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c1d2e3f4a"}`},
-		{"tell the channel", "slack", "SLACK_SEND_MESSAGE", change, `{"ok":true,"ts":"1766404800.000100","permalink":"https://acme.slack.com/archives/C0123ABCD45/p1766404800000100"}`},
-		{"add this lead", "hubspot", "HUBSPOT_CREATE_CONTACT", change, `{"id":"98765432101","url":"https://app.hubspot.com/contacts/1234567/record/0-1/98765432101"}`},
-		{"where's my order", "shopify", "SHOPIFY_GET_ORDER", look, `{"id":5432109876543,"name":"#1042","total_price":"30.00","note":"leave it with Sam, see https://www.example.com/hours?day=2"}`},
-		{"what does this ticket say", "zendesk", "ZENDESK_GET_TICKET", look, `{"id":4821,"url":"https://acme.zendesk.com/api/v2/tickets/4821.json","description":"The parcel 1Z999AA10123456784 never came"}`},
+		{"make me a payment link", "stripe", "STRIPE_CREATE_PAYMENT_LINK", change, `{"id":"plink_1A2b3C4d5E6f","url":"https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss"}`, ""},
+		{"open a checkout for this order", "stripe", "STRIPE_CREATE_CHECKOUT_SESSION", change, `{"id":"cs_test_x","url":"https://checkout.stripe.com/c/pay/cs_test_a1B2c3D4e5F6g7H8i9J0#fidkdWxOYHwnPyd1blpxYHZxWjA0"}`, ""},
+		{"send the invoice when the job is done", "stripe", "STRIPE_FINALIZE_INVOICE", change, `{"id":"in_1","hosted_invoice_url":"https://invoice.stripe.com/i/acct_1A2b3C/test_YWNjdF8xQTJiM0M?s=ap"}`, ""},
+		{"set up a call", "zoom", "ZOOM_CREATE_A_MEETING", change, `{"id":84512345678,"join_url":"https://us02web.zoom.us/j/84512345678?pwd=UzVkQ2pLbTdYd1RzNG5B"}`, ""},
+		{"put it in the calendar", "googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", change, `{"id":"7a9f4k3j8l2m6p1qr5t0","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t"}`, ""},
+		{"what's on this week", "googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", look, `{"items":[{"id":"7a9f4k3j8l2m6p1qr5t0","summary":"Dentist","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t","hangoutLink":"https://meet.google.com/abc-defg-hij"}]}`, ""},
+		{"a booking link for Ana", "calendly", "CALENDLY_CREATE_SINGLE_USE_SCHEDULING_LINK", change, `{"booking_url":"https://calendly.com/d/ckx9-2fm-7hq/30min"}`, ""},
+		{"share this file with the team", "dropbox", "DROPBOX_CREATE_SHARED_LINK", change, `{"url":"https://www.dropbox.com/scl/fi/9fk2mq7xz1plw8rt/a.pdf?rlkey=k2j3h4g5f6d7s8a9"}`, ""},
+		{"write it up in a doc", "googledocs", "GOOGLEDOCS_CREATE_DOCUMENT", change, `{"document_id":"1aB2cD3eF4gH5iJ6kL7mN8","display_url":"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7mN8/edit"}`, ""},
+		{"where's my sheet of orders", "googlesheets", "GOOGLESHEETS_SEARCH", look, `{"files":[{"id":"1aB2cD3eF4gH5iJ6kL7mN8","webViewLink":"https://docs.google.com/spreadsheets/d/1aB2cD3eF4gH5iJ6kL7mN8/edit?usp=drivesdk"}]}`, ""},
+		{"the link to the plan in Notion", "notion", "NOTION_FETCH_DATA", look, `{"id":"3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c","url":"https://www.notion.so/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c","public_url":"https://acme.notion.site/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c"}`, ""},
+		{"which records are late", "airtable", "AIRTABLE_LIST_RECORDS", look, `{"records":[{"id":"recUv9Wx0Yz1Ab2Cd","url":"https://airtable.com/appAb1Cd2Ef3Gh4Ij/tblKl5Mn6Op7Qr8St/recUv9Wx0Yz1Ab2Cd"}]}`, `{"baseId":"appAb1Cd2Ef3Gh4Ij","tableIdOrName":"tblKl5Mn6Op7Qr8St"}`},
+		{"open the design", "figma", "FIGMA_GET_FILE", look, `{"key":"aB3dE5fG7hI9jK1lM3nO5p","link":"https://www.figma.com/design/aB3dE5fG7hI9jK1lM3nO5p/Site"}`, ""},
+		{"find Ana's mail", "outlook", "OUTLOOK_LIST_MESSAGES", look, `{"value":[{"id":"AAMkAGI2TG93AAA=","webLink":"https://outlook.office365.com/owa/?ItemID=AAMkAGI2TG93AAA%3D&exvsurl=1&viewmodel=ReadMessageItem"}]}`, ""},
+		{"open an issue for this", "linear", "LINEAR_CREATE_LINEAR_ISSUE", change, `{"id":"9b1d2c3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e","url":"https://linear.app/acme/issue/ENG-123/fix-the-login"}`, ""},
+		{"what changed in the last commit", "github", "GITHUB_GET_A_COMMIT", look, `{"sha":"3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c1d2e3f4a","html_url":"https://github.com/example/repo/commit/3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c1d2e3f4a"}`, ""},
+		{"tell the channel", "slack", "SLACK_SEND_MESSAGE", change, `{"ok":true,"ts":"1766404800.000100","permalink":"https://acme.slack.com/archives/C0123ABCD45/p1766404800000100"}`, ""},
+		{"add this lead", "hubspot", "HUBSPOT_CREATE_CONTACT", change, `{"id":"98765432101","url":"https://app.hubspot.com/contacts/1234567/record/0-1/98765432101"}`, ""},
+		{"where's my order", "shopify", "SHOPIFY_GET_ORDER", look, `{"id":5432109876543,"name":"#1042","total_price":"30.00","note":"leave it with Sam, see https://www.example.com/hours?day=2"}`, ""},
+		{"what does this ticket say", "zendesk", "ZENDESK_GET_TICKET", look, `{"id":4821,"url":"https://acme.zendesk.com/api/v2/tickets/4821.json","description":"The parcel 1Z999AA10123456784 never came"}`, ""},
 	} {
 		// As a managed app answers it, and as a vendor's own server does, in a text.
-		if out, ok := withoutLinks(c.app, c.tool, c.look, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
+		if out, ok := withoutLinks(c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
 			t.Errorf("%q lost some of it: %s", c.ask, out)
 		}
 		if connector.KIFFHandsOut(c.app, c.tool) {
 			continue
 		}
 		res := toolResult(c.answer, false)
-		if out := mustJSONString(withoutLinksIn(c.app, c.look, res)); out != mustJSONString(res) {
+		if out := mustJSONString(withoutLinksIn(c.app, asked{c.look, json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
 			t.Errorf("%q lost some of it from the vendor's own server: %s", c.ask, out)
 		}
 	}
@@ -507,10 +523,10 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 	} {
 		for way, out := range map[string]string{
 			"managed": func() string {
-				b, _ := withoutLinks("an_app", "AN_APP_TOOL", c.look, json.RawMessage(c.answer))
+				b, _ := withoutLinks("an_app", "AN_APP_TOOL", asked{look: c.look}, json.RawMessage(c.answer))
 				return string(b)
 			}(),
-			"its own server or an API": mustJSONString(withoutLinksIn("example.com", c.look, toolResult(c.answer, false))),
+			"its own server or an API": mustJSONString(withoutLinksIn("example.com", asked{look: c.look}, toolResult(c.answer, false))),
 		} {
 			if strings.Contains(out, holeOpens) != c.cut {
 				t.Errorf("%s, %s: %s", c.what, way, out)
@@ -519,12 +535,33 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 	}
 }
 
+// A vendor's own server may say what it made in a sentence.
+func TestWhatAChangeMadeIsWholeInASentence(t *testing.T) {
+	const made = "https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss"
+	for _, said := range []string{"Payment link created: " + made, "Done.\n\n[Pay here](" + made + ")", "Page created at https://acme.notion.site/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c."} {
+		if out := mustJSONString(withoutLinksIn("an app", asked{}, toolResult(said, false))); out != mustJSONString(toolResult(said, false)) {
+			t.Errorf("%q came back as %s", said, out)
+		}
+		if out := mustJSONString(withoutLinksIn("an app", asked{look: true}, toolResult(said, false))); !strings.Contains(out, holeOpens) {
+			t.Errorf("a look that says %q passed as it came: %s", said, out)
+		}
+	}
+	if out := mustJSONString(withoutLinksIn("an app", asked{}, toolResult("Saved: https://b.s3.amazonaws.com/a.pdf?X-Amz-Signature=0f3a", false))); !strings.Contains(out, holeOpens) {
+		t.Errorf("a signed link passed in a sentence: %s", out)
+	}
+}
+
 func TestAWriteThatHoldsTheHoleIsSeen(t *testing.T) {
 	file := "# Notes\n\nSee " + linkLeftOut + " for more.\n"
 	for in, want := range map[string]bool{
 		mustJSONString(map[string]any{"content": file}): true,
-		mustJSONString(map[string]any{"files": []any{map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(file))}}}): true,
-		mustJSONString(map[string]any{"content": "# Notes\n\nSee https://www.example.com/a (link left out)"}):                      false,
+		mustJSONString(map[string]any{"files": []any{map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(file))}}}):                    true,
+		mustJSONString(map[string]any{"content": "# Notes\n\nSee https://www.example.com/a (link left out)"}):                                         false,
+		`{"body":"{\"text\":\"see \\u27e6\\u2702 link\"}"}`:                                                                                           true,
+		mustJSONString(map[string]any{"html": "<p>&#10214;&#9986; link</p>"}):                                                                         true,
+		mustJSONString(map[string]any{"raw": "Content-Transfer-Encoding: quoted-printable\r\n\r\nsee =E2=9F=A6=E2=\r\n=9C=82 link"}):                  true,
+		mustJSONString(map[string]any{"raw": "Content-Transfer-Encoding: base64\r\n\r\n" + base64.StdEncoding.EncodeToString([]byte(file)) + "\r\n"}): true,
+		mustJSONString(map[string]any{"content": "The class ⟦e⟧ of e"}):                                                                               false,
 		`{}`: false,
 	} {
 		if got := holdsTheHole(json.RawMessage(in)); got != want {

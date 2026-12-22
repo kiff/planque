@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -20,9 +21,9 @@ import (
 // never what it was.
 const linkLeftOut = holeOpens + "link left out: anyone who has it could get in" + holeCloses
 
-// holeOpens and holeCloses mark planque's words where a link was, in any language: nobody types them, so a write that
-// holds one holds the hole.
-const holeOpens, holeCloses = "⟦", "⟧"
+// holeOpens and holeCloses mark planque's words where a link was, in any language: nobody writes these two characters
+// together (mathematics has "⟦" alone), so a write that holds them holds the hole.
+const holeOpens, holeCloses = "⟦✂ ", "⟧"
 
 // publishedPasses are the parameters a published format names for the pass a link carries, exactly as it writes them,
 // without case. No other name counts: a name is anybody's to choose, in any language, so everywhere else a pass is seen
@@ -270,7 +271,10 @@ var nextLinePiece = regexp.MustCompile(`^\r?\n[ \t]*([^\s<>"'\x60\\\x{00a0}]+)`)
 // that is nothing but such a link is the words alone. Every way a mail may write a character is undone before a link is
 // looked for: quoted-printable's (RFC 2045), its lines joined again wherever they were broken, then HTML's. It's read as
 // it's written too, since what undoes one text can hide a link in another. Only the link is taken out of what was written.
-func cutEntryLinks(s string) (string, bool) {
+func cutEntryLinks(s string) (string, bool) { return everyPass.cut(s) }
+
+// cut is cutEntryLinks for the passes that count here.
+func (p passes) cut(s string) (string, bool) {
 	cut := false
 	// Each reading starts from the text as the one before left it.
 	for _, read := range []func(string) decoded{
@@ -285,11 +289,11 @@ func cutEntryLinks(s string) (string, bool) {
 	} {
 		// Nothing was in code: it's the last reading, as it's written.
 		if shown := read(s); len(shown.steps) > 0 {
-			out, more := leaveOut(s, shown.links())
+			out, more := leaveOut(s, shown.links(p))
 			s, cut = out, cut || more
 		}
 	}
-	out, more := leaveOut(s, entryLinks(s))
+	out, more := leaveOut(s, entryLinks(s, p))
 	return out, cut || more
 }
 
@@ -317,7 +321,7 @@ func leaveOut(s string, spans []span) (string, bool) {
 }
 
 // entryLinks are the links in a text that let their holder in, in order.
-func entryLinks(s string) []span {
+func entryLinks(s string, count passes) []span {
 	var spans []span
 	for pos := 0; ; {
 		at := linkInText.FindStringIndex(s[pos:])
@@ -327,7 +331,7 @@ func entryLinks(s string) []span {
 		start, rest := pos+at[0], pos+at[1]
 		found := s[start:rest]
 		link, after := trimAfter(found)
-		in, end := opensToItsHolder(link), start+len(link)
+		in, end := opensAt(link, 0, count), start+len(link)
 		if after == "" || after == "?" {
 			// It may go on, line after line, after its "?" too: the whole of it is read, and the whole of it goes.
 			whole, left := found, rest
@@ -344,7 +348,7 @@ func entryLinks(s string) []span {
 				if !goesOn(piece) && (in || !strings.HasSuffix(whole, "=")) {
 					break
 				}
-				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
+				joined := opensAt(whole+piece, 0, count) || opensAt(strings.TrimSuffix(whole, "=")+piece, 0, count)
 				whole, left = strings.TrimSuffix(whole, "=")+piece, left+m[2]+len(piece)
 				if in = in || joined; in {
 					rest, end = left, left
@@ -385,8 +389,8 @@ func unquote(code string) string {
 }
 
 // links are the links in it that let their holder in, where they were written.
-func (d decoded) links() []span {
-	spans := entryLinks(d.text)
+func (d decoded) links(count passes) []span {
+	spans := entryLinks(d.text, count)
 	for i := range spans {
 		spans[i] = span{d.written(spans[i].from, false), d.written(spans[i].to, true)}
 	}
@@ -453,10 +457,8 @@ const longestLink = 16 << 10
 // entity is a character as HTML may write it inside an attribute (&amp;, &#61;).
 var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+[0-9]*);`)
 
-// opensToItsHolder reads one link as it stands in a text, as a browser would. One that can't be read, and could hold a
+// opensAt reads one link as it stands in a text, as a browser would. One that can't be read, and could hold a
 // pass, counts as one.
-func opensToItsHolder(link string) bool { return opensAt(link, 0, everyPass) }
-
 func opensAt(link string, depth int, count passes) bool {
 	if len(link) > longestLink {
 		return true
@@ -495,16 +497,16 @@ func trimAfter(s string) (link, after string) {
 var encodedLines = regexp.MustCompile(`(?m)^(?:[A-Za-z0-9+/]{24,}\r?\n)*[A-Za-z0-9+/]{4,}={0,2}\r?$`)
 
 // cutLinks is cutEntryLinks for a text that may hold a mail as it was sent: the parts of it in base64 are read too.
-func cutLinks(s string) (string, bool) { return cutLinksAt(s, 0) }
+func cutLinks(s string) (string, bool) { return cutLinksAt(s, 0, everyPass) }
 
-func cutLinksAt(s string, depth int) (string, bool) {
-	out, cut := cutEntryLinks(s)
+func cutLinksAt(s string, depth int, count passes) (string, bool) {
+	out, cut := count.cut(s)
 	out = encodedLines.ReplaceAllStringFunc(out, func(lines string) string {
 		body, end := strings.TrimSuffix(lines, "\r"), ""
 		if body != lines {
 			end = "\r"
 		}
-		read, found := cutEncodedAt(body, depth)
+		read, found := cutEncodedAt(body, depth, count)
 		cut = cut || found
 		return read + end
 	})
@@ -513,13 +515,13 @@ func cutLinksAt(s string, depth int) (string, bool) {
 
 // cutEncoded is cutLinks for a text written in base64, as a mail's body may be: read, cut, and written back the same
 // way, its lines too. What isn't base64, or isn't text once read (a picture, a file), is left as it came.
-func cutEncoded(s string) (string, bool) { return cutEncodedAt(s, 0) }
+func cutEncoded(s string) (string, bool) { return cutEncodedAt(s, 0, everyPass) }
 
 // layersRead is how often a text may be encoded again inside itself: a raw mail's part is two. Past it, the text isn't
 // read, and goes whole.
 const layersRead = 3
 
-func cutEncodedAt(s string, depth int) (string, bool) {
+func cutEncodedAt(s string, depth int, count passes) (string, bool) {
 	text, ok := unpack(s)
 	if !ok {
 		return s, false
@@ -527,7 +529,7 @@ func cutEncodedAt(s string, depth int) (string, bool) {
 	if depth >= layersRead {
 		return linkLeftOut, true
 	}
-	out, cut := cutLinksAt(text, depth+1)
+	out, cut := cutLinksAt(text, depth+1, count)
 	if !cut {
 		return s, false
 	}
@@ -606,18 +608,43 @@ func aLinkAlone(s string) bool {
 	return t != "" && linkInText.FindString(t) == t
 }
 
-// holdsTheHole says a call's arguments hold the words planque put where a link was, in base64 too: written back, they
-// would stand for the person's link for good.
+// holdsTheHole says a call's arguments hold the words planque put where a link was, however they're written: written
+// back, they would stand for the person's link for good.
 func holdsTheHole(args json.RawMessage) bool {
 	v, err := readAnswer(args)
-	return err == nil && anyText(v, func(s string) bool {
-		if strings.Contains(s, holeOpens) {
-			return true
-		}
-		text, ok := unpack(s)
-		return ok && strings.Contains(text, holeOpens)
+	return err == nil && anyText(v, func(s string) bool { return hasHole(s, 0) })
+}
+
+func hasHole(s string, depth int) bool {
+	if strings.Contains(s, holeOpens) {
+		return true
+	}
+	// A whole mail as it's sent (quoted-printable), a JSON held in a text, a page.
+	t := everyQuoted.ReplaceAllStringFunc(s, unquote)
+	t = jsonCode.ReplaceAllStringFunc(t, func(code string) string {
+		n, _ := strconv.ParseUint(code[len(code)-4:], 16, 16)
+		return string(rune(n))
+	})
+	if strings.Contains(html.UnescapeString(t), holeOpens) {
+		return true
+	}
+	if depth >= layersRead {
+		return false
+	}
+	if text, ok := unpack(s); ok && hasHole(text, depth+1) {
+		return true
+	}
+	return slices.ContainsFunc(encodedLines.FindAllString(s, -1), func(lines string) bool {
+		text, ok := unpack(strings.TrimSuffix(lines, "\r"))
+		return ok && hasHole(text, depth+1)
 	})
 }
+
+// everyQuoted is all quoted-printable may write, and jsonCode a character as JSON may, once or inside another JSON.
+var (
+	everyQuoted = regexp.MustCompile(`=(?:\r?\n|[0-9A-Fa-f]{2})`)
+	jsonCode    = regexp.MustCompile(`\\+u[0-9a-fA-F]{4}`)
+)
 
 // anyText says `is` holds for a text in v, at any depth, or in a field's name.
 func anyText(v any, is func(string) bool) bool {

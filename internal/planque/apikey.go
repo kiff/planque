@@ -977,7 +977,8 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, look b
 		// call stays counted in KIFF until something established says so.
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
-	return OpDone, withoutLinksIn(host, look, toolResult(text, false))
+	sent, _ := json.Marshal(args)
+	return OpDone, withoutLinksIn(host, asked{look, sent}, toolResult(text, false))
 }
 
 // answerText is a vendor's answer as the tool's text: its JSON as it is,

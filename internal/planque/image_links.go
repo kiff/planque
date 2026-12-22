@@ -213,9 +213,9 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 // depth: in objects, in arrays, and in a string that itself holds JSON (a provider may answer the vendor's body as
 // text). An answer with none is passed on as it came, byte for byte. ok is false when the answer can't be read as
 // JSON: it then isn't passed on, since a link in it couldn't be taken out.
-// look is KIFF's word that the call only read (looked). A link alone in a field is a change's own result, and stays; of a
-// look, it stays when it's the address of a thing the answer gives the id of. A pass by a published format goes anywhere.
-func withoutLinks(toolkit, slug string, look bool, data json.RawMessage) (json.RawMessage, bool) {
+// A link alone in a field is a change's own result, and stays; of a look, it stays when it's the address of a thing whose
+// id the answer gives, or the call did. A pass by a published format goes anywhere.
+func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.RawMessage, bool) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return data, true
 	}
@@ -225,8 +225,9 @@ func withoutLinks(toolkit, slug string, look bool, data json.RawMessage) (json.R
 	}
 	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
 	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
-	if look {
-		c.alone = passes{drawn: true, given: idsIn(v)}
+	if was.look {
+		c.held = was.ids()
+		c.alone = passes{drawn: true, given: c.holds(v)}
 	}
 	v = c.cut(v)
 	if !c.changed {
@@ -244,7 +245,9 @@ type cutter struct {
 	drop func(string, any) bool
 	text bool
 	// alone is what counts as a pass in a link that is a field by itself.
-	alone   passes
+	alone passes
+	// held are the ids the call itself gave: a base's, a table's.
+	held    map[string]bool
 	changed bool
 }
 
@@ -295,9 +298,9 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, text: c.text, alone: c.alone}
+				in := cutter{drop: c.drop, text: c.text, alone: c.alone, held: c.held}
 				if in.alone.drawn {
-					in.alone.given = idsIn(inner)
+					in.alone.given = in.holds(inner)
 				}
 				inner = in.cut(inner)
 				if !in.changed {
@@ -329,21 +332,83 @@ func (c *cutter) cut(v any) any {
 	return v
 }
 
+// asked is the call an answer is to.
+type asked struct {
+	// look is KIFF's word that the call only read.
+	look bool
+	args json.RawMessage
+}
+
+func (a asked) ids() map[string]bool {
+	v, err := readAnswer(a.args)
+	if err != nil {
+		return nil
+	}
+	return idsIn(v)
+}
+
+// holds are the ids the taf has once it reads v: v's, and those it asked with.
+func (c *cutter) holds(v any) map[string]bool {
+	ids := idsIn(v)
+	maps.Copy(ids, c.held)
+	return ids
+}
+
 // withoutLinksIn is withoutLinks for an answer already in a tool result's form: a vendor's own server's, or an API's.
 // One that can't be read is said, and not passed on.
-func withoutLinksIn(vendor string, look bool, res any) any {
+//
+// What a change's vendor says in a sentence ("Payment link created: https://…") is its own words about what it made, as
+// a field is: only a pass by a published format goes from it. JSON in that text is read field by field, as ever.
+func withoutLinksIn(vendor string, was asked, res any) any {
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	out, ok := withoutLinks("", "", look, raw)
-	if !ok {
+	v, err := readAnswer(raw)
+	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	if bytes.Equal(out, raw) {
+	changed, restore := false, func() {}
+	if !was.look {
+		changed, restore = readSentences(v)
+	}
+	c := cutter{text: true}
+	if was.look {
+		c.held = was.ids()
+		c.alone = passes{drawn: true, given: c.holds(v)}
+	}
+	v = c.cut(v)
+	restore()
+	if !c.changed && !changed {
 		return res
 	}
+	out, err := writeAnswer(v)
+	if err != nil {
+		return unreadAnswer(vendor)
+	}
 	return out
+}
+
+// readSentences takes the published passes out of the sentences a tool result says, and sets them aside until restore.
+func readSentences(v any) (changed bool, restore func()) {
+	kept := map[int]string{}
+	result, _ := v.(map[string]any)
+	content, _ := result["content"].([]any)
+	for i, e := range content {
+		part, _ := e.(map[string]any)
+		text, ok := part["text"].(string)
+		if _, err := readAnswer([]byte(text)); !ok || err == nil {
+			continue
+		}
+		said, cut := cutLinksAt(text, 0, publishedPass)
+		changed = changed || cut
+		kept[i], part["text"] = said, ""
+	}
+	return changed, func() {
+		for i, said := range kept {
+			content[i].(map[string]any)["text"] = said
+		}
+	}
 }
 
 func unreadAnswer(vendor string) map[string]any {
