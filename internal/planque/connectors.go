@@ -1205,7 +1205,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	// The vendor's own words about a call can hold a link as well as its answer can: cut before they're logged or told.
-	result.Reason, _ = cutEntryLinks(result.Reason)
+	result.Reason, _ = cutLinks(result.Reason)
 	if err == nil && result.Refused && result.Status == http.StatusUnauthorized {
 		// The vendor refused the access while the provider still calls the sign-in active. A 401 ran nothing, and
 		// the provider holds and renews that access, so the call is made once more, the account read again first,
@@ -1214,7 +1214,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		// token also gets. Refused again, it ends, as before. The vendor's words are logged both times.
 		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", result.Reason))
 		result, err = p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
-		result.Reason, _ = cutEntryLinks(result.Reason)
+		result.Reason, _ = cutLinks(result.Reason)
 	}
 	if errors.Is(err, connector.ErrChanged) {
 		// The provider's definition of an approved tool was read and changed:

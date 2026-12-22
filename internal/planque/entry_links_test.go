@@ -42,6 +42,15 @@ var entryLinks = []string{
 	"https://app.example.com/reset?token=9fK2mQ7xZ1pL%",
 	"https://app.example.com/#/in?sig=abc",
 	"https://app.example.com/in;sid=9fK2mQ7xZ1pLw8Rt",
+	// The pass in every part of a link: the query itself, a parameter's name, a path that can't be read.
+	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt",
+	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt&lang=fr",
+	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt=1",
+	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt=",
+	"https://app.example.com/reset?" + madeUpJWT,
+	"https://app.example.com/reset/9fK2mQ7xZ1pLw8Rt%",
+	"https://app.example.com/%zz/9fK2mQ7xZ1pLw8Rt",
+	"https://app.example.com/#9fK2mQ7xZ1pLw8Rt",
 	// The pass is seen only by reading the link inside: a name and password, and Azure's signature.
 	"https://go.example.com/?url=https%3A%2F%2Fana%3Ahunter%40files.example.com%2Fa.pdf",
 	"https://go.example.com/?url=https%3A%2F%2Facct.blob.core.windows.net%2Fa.pdf%3Fsig%3Dq0z",
@@ -208,6 +217,7 @@ func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
 // A mail breaks a long link at the line's end, or as quoted-printable does, with "=": the whole of it goes.
 func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 	for in, want := range map[string]string{
+		"Open https://app.example.com/reset?\ntoken=9fK2mQ7xZ1pLw8Rt\nThanks":                  "Open " + linkLeftOut + "\nThanks",
 		"Open https://app.example.com/reset?token=9fK2mQ7xZ1pL\n7xZ1pLw8\nThanks":              "Open " + linkLeftOut + "\nThanks",
 		"Open https://app.example.com/reset?token=9fK2mQ=\r\n7xZ1pLw8. Thanks":                 "Open " + linkLeftOut + ". Thanks",
 		"Open https://app.example.com/reset?user=4821&to=\nken=9fK2mQ7xZ1pLw8Rt Thanks":        "Open " + linkLeftOut + " Thanks",
@@ -221,6 +231,7 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 	}
 	for _, in := range []string{
 		"See https://www.example.com/a/page\nThanks, Ana",
+		"Did you see https://www.example.com/a/page?\nThanks, Ana",
 		"See https://www.example.com/a/page\n2 items, 30 EUR, order 4821",
 		"https://www.example.com/a\nhttps://www.example.com/b\n",
 		"See https://www.example.com/a/page\nroom12b is yours",
@@ -234,10 +245,15 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 
 func TestALinkIsReadHoweverItsWritten(t *testing.T) {
 	for in, want := range map[string]string{
-		`<a href="https://app.example.com/reset?token&#61;9fK2mQ7xZ1pLw8Rt&#38;x=1">`: `<a href="` + linkLeftOut + `">`,
-		`<a href="https://www.example.com/?a=1&amp;b=2">`:                             "",
-		`go: https:\/\/app.example.com\/reset?token=9fK2mQ7xZ1pLw8Rt now`:             "go: " + linkLeftOut + " now",
-		`Resethttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt now`:               "Reset" + linkLeftOut + " now",
+		`<a href="https://app.example.com/reset?token&#61;9fK2mQ7xZ1pLw8Rt&#38;x=1">`:   `<a href="` + linkLeftOut + `">`,
+		`<a href="https:&#x2F;&#x2F;app.example.com&#x2F;reset&#x2F;9fK2mQ7xZ1pLw8Rt">`: `<a href="` + linkLeftOut + `">`,
+		`<a href="https&#58;//app.example.com/reset/9fK2mQ7xZ1pLw8Rt">`:                 `<a href="` + linkLeftOut + `">`,
+		`<a href="https&colon;&sol;&sol;app.example.com&sol;9fK2mQ7xZ1pLw8Rt">`:         `<a href="` + linkLeftOut + `">`,
+		`<a href="https:&#x2F;&#x2F;www.example.com&#x2F;a">`:                           "",
+		`in {\"u\":\"https:\\/\\/app.example.com\\/9fK2mQ7xZ1pLw8Rt`:                    `in {\"u\":\"` + linkLeftOut,
+		`<a href="https://www.example.com/?a=1&amp;b=2">`:                               "",
+		`go: https:\/\/app.example.com\/reset?token=9fK2mQ7xZ1pLw8Rt now`:               "go: " + linkLeftOut + " now",
+		`Resethttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt now`:                 "Reset" + linkLeftOut + " now",
 	} {
 		got, cut := cutEntryLinks(in)
 		if want == "" {
@@ -268,6 +284,16 @@ func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
 			t.Errorf("%s: %q, want %q (%v)", name, got, want, err)
 		}
 	}
+	// The link in a long line's first part: the whole line is read, and the whole of it written back.
+	long := "Open " + entryLinks[3] + " " + strings.Repeat("and then read on, ", 20)
+	line, _ := cutLinks("Body:\r\n" + base64.StdEncoding.EncodeToString([]byte(long)) + "\r\nEnd")
+	if want := "Body:\r\n" + base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(long, entryLinks[3], linkLeftOut))) + "\r\nEnd"; line != want {
+		t.Errorf("got %q\nwant %q", line, want)
+	}
+	// One odd character doesn't make a letter a picture.
+	if got, cut := cutEncoded(base64.StdEncoding.EncodeToString([]byte("Hello\a Ana, a long enough letter to be read as one: " + entryLinks[3]))); !cut || got == "" {
+		t.Error("a letter with one odd character wasn't read")
+	}
 	// A picture, a hash and a plain letter stay as they came.
 	for _, in := range []string{base64.StdEncoding.EncodeToString([]byte("\x89PNG\x00 " + entryLinks[3])), strings.Repeat("9f", 32), base64.StdEncoding.EncodeToString([]byte("Hello, see https://www.example.com/a"))} {
 		if got, cut := cutEncoded(in); cut || got != in {
@@ -292,7 +318,7 @@ func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
 		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
 		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
 		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "entities": {"https://a.example/?", "&amp;"},
-		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"},
+		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "escaped": {"https://a.example/", `\\/`},
 	} {
 		in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], (1<<20)/len(piece[1]))})
 		start := time.Now()
@@ -329,5 +355,35 @@ func TestAChannelsMessageLosesTheSameLinks(t *testing.T) {
 	m, ok := slackDoorMessage(g, route, e)
 	if !ok || strings.Contains(m.Text, "token=") || !strings.HasPrefix(m.Text, "open <"+linkLeftOut) {
 		t.Errorf("%v %q", ok, m.Text)
+	}
+}
+
+// A mail as it was sent, whole and in base64, holds its parts in base64 again.
+func TestAMailAsItWasSentIsReadInEveryPart(t *testing.T) {
+	part := func(body string) string {
+		var lines []string
+		for enc := base64.StdEncoding.EncodeToString([]byte(body)); enc != ""; {
+			n := min(76, len(enc))
+			lines, enc = append(lines, enc[:n]), enc[n:]
+		}
+		return strings.Join(lines, "\r\n")
+	}
+	mail := func(link string) string {
+		return "From: a@example.com\r\nContent-Type: multipart/alternative; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+			part("Hello Ana,\r\n\r\nyou asked for a new password. Open "+link+" within the hour, and tell us if it wasn't you.\r\n") +
+			"\r\n--b1\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<a href=3D\"" + link + "\">here</a>\r\n--b1--\r\n"
+	}
+	for name, wrap := range map[string]func(string) string{"raw": func(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) }, "as text": func(s string) string { return s }} {
+		in, _ := json.Marshal(map[string]string{"raw": wrap(mail(entryLinks[3]))})
+		want, _ := json.Marshal(map[string]string{"raw": wrap(mail(linkLeftOut))})
+		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
+		var a, b map[string]string
+		if !ok || json.Unmarshal(out, &a) != nil || json.Unmarshal(want, &b) != nil || a["raw"] != b["raw"] {
+			t.Errorf("%s:\n got %s\nwant %s", name, a["raw"], b["raw"])
+		}
+		plain, _ := json.Marshal(map[string]string{"raw": wrap(mail("https://www.example.com/a/page"))})
+		if out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", plain); !ok || string(out) != string(plain) {
+			t.Errorf("%s: a mail with nothing to take out changed", name)
+		}
 	}
 }

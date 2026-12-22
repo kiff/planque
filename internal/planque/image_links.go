@@ -304,7 +304,7 @@ func (c *cutter) cut(v any) any {
 		if !c.text {
 			return x
 		}
-		out, cut := cutEntryLinks(x)
+		out, cut := cutLinks(x)
 		if !cut {
 			out, cut = cutEncoded(x)
 		}

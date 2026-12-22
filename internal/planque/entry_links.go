@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -50,8 +51,9 @@ func letsIn(u *url.URL, depth int) bool {
 	// A fragment holds parameters too: OAuth's implicit answer is #access_token=…, a page's own route #/in?token=….
 	fragment := u.EscapedFragment()
 	_, after, _ := strings.Cut(fragment, "?")
-	for _, written := range []string{u.RawQuery, fragment, after} {
-		if !strings.Contains(written, "=") {
+	for i, written := range []string{u.RawQuery, fragment, after} {
+		// A fragment with no "=" is a place on the page, read with the path below.
+		if i > 0 && !strings.Contains(written, "=") {
 			continue
 		}
 		params, err := url.ParseQuery(written)
@@ -60,6 +62,10 @@ func letsIn(u *url.URL, depth int) bool {
 			return true
 		}
 		for name, values := range params {
+			// The query can be the pass itself, with nothing beside it: ?9fK2…, or ?9fK2…=1.
+			if isJWT(name) || holdsEntryLink(name, depth) || holdsADrawnPiece(name) {
+				return true
+			}
 			for _, v := range values {
 				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth) || (!paging(name) && holdsADrawnPiece(v))) {
 					return true
@@ -183,9 +189,12 @@ func isJWT(s string) bool {
 	return json.Unmarshal(head, &h) == nil && h.Alg != ""
 }
 
-// linkInText finds a link in words, a mail's or a note's, HTML included, and with its "/" written "\/" as JSON may: it
-// ends at a space, a quote or a bracket that isn't the link's.
-var linkInText = regexp.MustCompile(`(?i)https?:(?:\\?/){2}(?:\\/|[^\s<>"'\x60\\\x{00a0}])+`)
+// linkInText finds a link in words, a mail's or a note's, HTML included, with its ":" and "/" as HTML may write them, and
+// its "/" written "\/" as JSON may: it ends at a space, a quote or a bracket that isn't the link's.
+var linkInText = regexp.MustCompile(`(?i)https?(?::|&colon;|&#0*58;|&#x0*3a;)(?:\\*(?:/|&sol;|&#0*47;|&#x0*2f;)){2}(?:\\+/|[^\s<>"'\x60\\\x{00a0}])+`)
+
+// escapedSlash is a "/" as JSON may write it, once or inside another JSON.
+var escapedSlash = regexp.MustCompile(`\\+/`)
 
 // nextLinePiece is what the next line opens with, where a mail broke a long link: at the line's end, or with the "="
 // quoted-printable puts there.
@@ -205,9 +214,9 @@ func cutEntryLinks(s string) (string, bool) {
 		found, rest := s[at[0]:at[1]], s[at[1]:]
 		link, after := trimAfter(found)
 		in := opensToItsHolder(link)
-		if after == "" {
-			// It may go on, line after line: the whole of it is read, and the whole of it goes.
-			whole, left := link, rest
+		if after == "" || after == "?" {
+			// It may go on, line after line, after its "?" too: the whole of it is read, and the whole of it goes.
+			whole, left := found, rest
 			for range 8 {
 				m := nextLinePiece.FindStringSubmatchIndex(left)
 				if m == nil {
@@ -218,7 +227,7 @@ func cutEntryLinks(s string) (string, bool) {
 					break
 				}
 				// A word opens the next line of the letter, not more of the link, but where "=" says it goes on.
-				if !goesOn(piece) && !strings.HasSuffix(whole, "=") {
+				if !goesOn(piece) && (in || !strings.HasSuffix(whole, "=")) {
 					break
 				}
 				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
@@ -227,7 +236,7 @@ func cutEntryLinks(s string) (string, bool) {
 					in = true
 				}
 				if in {
-					rest = left
+					rest, after = left, ""
 				}
 			}
 		}
@@ -265,12 +274,9 @@ func opensAt(link string, depth int) bool {
 	if len(link) > longestLink {
 		return true
 	}
-	link = entity.ReplaceAllStringFunc(strings.ReplaceAll(link, `\/`, "/"), html.UnescapeString)
+	link = entity.ReplaceAllStringFunc(escapedSlash.ReplaceAllString(link, "/"), html.UnescapeString)
 	u, err := url.Parse(link)
-	if err != nil {
-		return strings.ContainsAny(link, "?#@")
-	}
-	return letsIn(u, depth)
+	return err != nil || letsIn(u, depth)
 }
 
 // trimAfter parts a link from the sentence's own marks after it: a full stop, a comma, a bracket opened before it.
@@ -298,8 +304,26 @@ func trimAfter(s string) (link, after string) {
 	return s[:end], s[end:]
 }
 
-// cutEncoded is cutEntryLinks for a text written in base64, as a mail's body may be: read, cut, and written back the
-// same way. What isn't base64, or isn't text once read (a picture, a file), is left as it came.
+// encodedLines are whole lines of base64, as a mail's own source holds a part of it (RFC 2045).
+var encodedLines = regexp.MustCompile(`(?m)^(?:[A-Za-z0-9+/]{24,}\r?\n)*[A-Za-z0-9+/]{4,}={0,2}\r?$`)
+
+// cutLinks is cutEntryLinks for a text that may hold a mail as it was sent: the parts of it in base64 are read too.
+func cutLinks(s string) (string, bool) {
+	out, cut := cutEntryLinks(s)
+	out = encodedLines.ReplaceAllStringFunc(out, func(lines string) string {
+		body, end := strings.TrimSuffix(lines, "\r"), ""
+		if body != lines {
+			end = "\r"
+		}
+		read, found := cutEncoded(body)
+		cut = cut || found
+		return read + end
+	})
+	return out, cut
+}
+
+// cutEncoded is cutLinks for a text written in base64, as a mail's body may be: read, cut, and written back the same
+// way, its lines too. What isn't base64, or isn't text once read (a picture, a file), is left as it came.
 func cutEncoded(s string) (string, bool) {
 	// No link that carries a pass is shorter, once encoded.
 	if len(s) < 24 || strings.ContainsAny(s, " :<") {
@@ -310,18 +334,45 @@ func cutEncoded(s string) (string, bool) {
 	if strings.ContainsAny(packed, "-_") {
 		enc = base64.URLEncoding
 	}
-	if !strings.HasSuffix(packed, "=") {
+	// Full fours with no "=" are the same either way: written back with it, any reader takes them.
+	if !strings.HasSuffix(packed, "=") && len(packed)%4 != 0 {
 		enc = enc.WithPadding(base64.NoPadding)
 	}
 	text, err := enc.DecodeString(packed)
-	if err != nil || bytes.ContainsFunc(text, func(r rune) bool { return r < ' ' && r != '\t' && r != '\n' && r != '\r' && r != '\f' }) {
+	if err != nil || !readsAsText(text) {
 		return s, false
 	}
-	out, cut := cutEntryLinks(string(text))
+	out, cut := cutLinks(string(text))
 	if !cut {
 		return s, false
 	}
-	return enc.EncodeToString([]byte(out)), true
+	out = enc.EncodeToString([]byte(out))
+	if !strings.Contains(s, "\n") {
+		return out, true
+	}
+	end := "\n"
+	if strings.Contains(s, "\r\n") {
+		end = "\r\n"
+	}
+	var lines []string
+	for line := range slices.Chunk([]byte(out), 76) {
+		lines = append(lines, string(line))
+	}
+	return strings.Join(lines, end), true
+}
+
+// readsAsText says bytes are a letter and not a picture or a file: none is zero, and few are a machine's own.
+func readsAsText(b []byte) bool {
+	odd := 0
+	for _, c := range b {
+		if c == 0 {
+			return false
+		}
+		if c < ' ' && c != '\t' && c != '\n' && c != '\r' {
+			odd++
+		}
+	}
+	return odd*50 <= len(b)
 }
 
 var errTrailing = errors.New("more than one JSON value, or something after it")

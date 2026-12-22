@@ -226,7 +226,7 @@ func slackDoorMessage(g *Grant, route triggerRecord, e connector.Event) (door.Me
 		return door.Message{}, false
 	}
 	// The same links are left out of a channel's message, which anyone in it may write.
-	text, _ := cutEntryLinks(p.Text)
+	text, _ := cutLinks(p.Text)
 	sum := sha256.Sum256([]byte(route.Provider + "\n" + g.Tenant + "\n" + g.ID + "\n" + route.Account + "\n" + p.Channel + "\n" + p.TS))
 	seconds, fraction, _ := strings.Cut(p.TS, ".")
 	sec, _ := strconv.ParseInt(seconds, 10, 64)

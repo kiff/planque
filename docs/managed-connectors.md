@@ -475,24 +475,26 @@ of the answer, wherever it sits, and the taf reads "(link left out: anyone who h
 from the link's shape, for every app and in every language, never from a word around it, the app's name or what somebody
 called a parameter:
 
-- a piece a machine drew at random, in its path or in any parameter: twelve letters and digits or more;
+- a piece a machine drew at random, in its path, in any parameter or as a parameter's name: twelve letters and digits or
+  more;
 - a signed token (JWT), or a name and password before its host;
 - a parameter a published format names, OAuth's and the signed links' of Amazon, Google and Azure (`publishedPasses`, each
   with its source);
 - any of these in a link it carries inside (a mail filter's, a tracker's);
-- parameters that can't all be read, or an address longer than 16 KB.
+- an address or parameters that can't all be read, or an address longer than 16 KB.
 
 **What gets by.** At sixteen random bytes, the usual size, about one in 200 written in base64 reads as a plain address, about
 one in 25 in base32, and hardly any in hex; a test holds each. Shorter ones get by more often. A short code or password
 (`?verification_code=493021`, `?pin=4930`) looks like an order's number, and comes through. So does a code in plain words,
-with no link, and an address written with no `https://`.
+with no link, an address written with no `https://`, and what a list goes on from (`cursor`, `page_token`), whatever its value.
 
 A plain page's address stays, and so does the place a list goes on from (`$skiptoken`, `page_token`). A long id in the path
 stays on a few hosts, read by hand, that ask whoever opens a page to sign in (`asksWhoYouAre`). The rest of the answer is as
 the vendor wrote it, every number included, and an answer with nothing to take out is passed on byte for byte. One that can't
 be read isn't passed on, for any app.
 
-A link a mail broke across lines is read whole, and a mail's body in base64 is read, cut and written back the same way. An
+A link a mail broke across lines is read whole. A mail's body in base64 is read, cut and written back the same way, and so
+are the parts in base64 inside a whole raw mail. An
 app's event (a new mail that starts a taf), a Slack channel's message and the vendor's words about a call it refused go
 through the same rule.
 
