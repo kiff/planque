@@ -3,47 +3,91 @@ package planque
 import (
 	"encoding/json"
 	"maps"
+	"net/url"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// describedRow is a reviewed money call on a vendor's API, reached with a person's own key. It's matched by the exact
-// address and method the call goes to, never by its name or by what a description says of it, since whoever asks names
-// the description. It's served only narrowed, and only to what the row knows: a field the vendor adds, or one that sends
-// the money to somebody else, is on neither list, so it can't be set.
+// describedRow is a reviewed call on a vendor's API, reached with a person's own key. It's found by where the call goes,
+// never by its name or by what a description says of it, since whoever asks names the description. A money call is served
+// only narrowed, and only to what the row knows: a field the vendor adds, or one that sends the money to somebody else, is
+// on neither list, so it can't be set.
 type describedRow struct {
-	method, url string
+	// method, and the address as whereItGoes writes it.
+	method, address string
+	// never says why the call is served to nobody.
+	never string
 	// amount is the field the money is in, which the taf sets and KIFF counts; currency the one that says in what, fixed.
 	amount, currency string
 	// sets are the other fields a taf may set, fixes those only the grant may, so its person reads them in the approval.
 	sets, fixes []string
 }
 
-// describedRows are the reviewed calls. Stripe's payment (docs.stripe.com/api/payment_intents/create, read 22 December
-// 2026): left out are what pays somebody else (transfer_data, on_behalf_of, application_fee_amount, transfer_group), a
-// card's own details (payment_method_data), and where a browser goes after (return_url).
+// describedRows are the reviewed calls, from Stripe's published description (github.com/stripe/openapi, its version
+// 2026-09-30.endive). Left out of the payment are what pays somebody else (transfer_data, on_behalf_of, application_fee_amount, transfer_group), a card's
+// own details (payment_method_data), and where a browser goes after (return_url).
 var describedRows = []describedRow{{
-	method: "POST", url: "https://api.stripe.com/v1/payment_intents", amount: "amount", currency: "currency",
-	sets:  []string{"customer", "description", "metadata", "payment_method", "receipt_email", "statement_descriptor_suffix"},
-	fixes: []string{"automatic_payment_methods", "capture_method", "confirm", "error_on_requires_action", "off_session"},
+	method: "POST", address: "api.stripe.com/v1/payment_intents", amount: "amount", currency: "currency",
+	sets:  []string{"customer", "description", "metadata", "payment_method", "statement_descriptor_suffix"},
+	fixes: []string{"automatic_payment_methods", "capture_method", "confirm", "error_on_requires_action", "off_session", "receipt_email"},
+}, {
+	method: "POST", address: "api.stripe.com/v1/forwarding/requests",
+	never: "sends a card's details to an address the call names",
 }}
 
-// describedRowOf is the row of op, called at base, if it has one.
-func (s *Server) describedRowOf(base string, op CatalogTool) (describedRow, bool) {
-	at := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(op.Path, "/")
-	if s.stripeAPIAt != "" { // tests alone: a stand-in for Stripe's API
-		at = strings.Replace(at, s.stripeAPIAt, "https://api.stripe.com", 1)
+// whereItGoes is the one way to write the host and path of an address: lower case, with no port the scheme implies, no
+// dot at the host's end, no escape, no empty, "." or ".." step, and no query.
+func whereItGoes(u *url.URL) string {
+	host := strings.TrimRight(strings.ToLower(u.Hostname()), ".")
+	if p := u.Port(); p != "" && p != "443" {
+		host += ":" + p
 	}
-	i := slices.IndexFunc(describedRows, func(r describedRow) bool { return r.method == strings.ToUpper(op.Method) && r.url == at })
-	if i < 0 {
-		return describedRow{}, false
-	}
-	return describedRows[i], true
+	return host + strings.ToLower(path.Clean("/"+u.Path))
 }
 
-// why says what t must change to be served by the row, every fault at once, or "".
-func (r describedRow) why(t ToolRequest) string {
+// pathParameter is a part of an operation's path that each call fills in.
+var pathParameter = regexp.MustCompile(`\{[^{}]*\}`)
+
+// describedRowOf is the row of the call op makes at base, if one could be: a path with a parameter in it is every address
+// the parameter can make. whole says it goes to the row's address and nowhere else, with nothing added in the query.
+func describedRowOf(base string, op CatalogTool) (row describedRow, whole, found bool) {
+	b, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return describedRow{}, false, false
+	}
+	// A parameter's place is kept through the parsing by a letter no address of ours has.
+	const filled = "\uE000"
+	written, _, asks := strings.Cut(pathParameter.ReplaceAllString(op.Path, filled), "?")
+	p, err := url.PathUnescape(written)
+	if err != nil {
+		return describedRow{}, false, false // no call can be made of it either (openapi's Request)
+	}
+	at := *b
+	at.Path, at.RawPath = b.Path+"/"+p, ""
+	parts := strings.Split(whereItGoes(&at), filled)
+	for i := range parts {
+		parts[i] = regexp.QuoteMeta(parts[i])
+	}
+	goes := regexp.MustCompile("^" + strings.Join(parts, ".+") + "$")
+	for _, r := range describedRows {
+		if strings.EqualFold(r.method, op.Method) && goes.MatchString(r.address) {
+			return r, len(parts) == 1 && b.RawQuery == "" && !asks, true
+		}
+	}
+	return describedRow{}, false, false
+}
+
+// why says what t must change to be served by the row, every fault at once, or "". whole is describedRowOf's.
+func (r describedRow) why(t ToolRequest, whole bool) string {
+	if r.never != "" {
+		return t.Tool + " " + r.never + ": it's held"
+	}
 	var faults []string
+	if !whole {
+		faults = append(faults, "ask for the operation whose path is "+r.address+" itself, with no parameter in it and no query")
+	}
 	if a, ok := t.Arguments[t.AmountArg]; !ok || a.Path != r.amount || t.AmountArg == "" {
 		faults = append(faults, "name the argument at "+r.amount+" in amount_argument, so KIFF counts it")
 	}

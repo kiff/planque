@@ -381,9 +381,9 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, op CatalogT
 		return why, why != ""
 	}
 	if op.Method != "" {
-		if row, ok := s.describedRowOf(server, op); ok {
-			why := row.why(t)
-			return why, why != ""
+		if row, whole, ok := describedRowOf(server, op); ok {
+			why := row.why(t, whole)
+			return why, why != "" && row.never == ""
 		}
 	}
 	if listed && broadOpen(s.isStripeServer(server), t, op.InputSchema) {

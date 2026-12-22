@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ const shopDesc = `{
  "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
  "paths": {
   "/payment_intents": {"post": {"operationId": "PostPaymentIntents", "summary": "Take a payment", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
-   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
+   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "receipt_email": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
   "/invoices": {"post": {"operationId": "PostInvoices", "summary": "Make an invoice", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "customer": {"type": "string"}, "collection_method": {"type": "string"}, "from_invoice": {"type": "object", "properties": {"action": {"type": "string"}, "invoice": {"type": "string"}}}}}}}}}},
   "/checkout/sessions": {"post": {"operationId": "PostCheckoutSessions", "summary": "Open a checkout", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
@@ -31,7 +32,14 @@ func stripeShop(t *testing.T) (*env, *restVendor) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
 	v.desc = shopDesc
-	e.s.stripeAPIAt = v.URL
+	// The reviewed rows, at the stand-in's address too.
+	was := describedRows
+	t.Cleanup(func() { describedRows = was })
+	describedRows = slices.Clone(was)
+	for _, r := range was {
+		r.address = strings.Replace(r.address, "api.stripe.com", strings.TrimPrefix(v.URL, "http://"), 1)
+		describedRows = append(describedRows, r)
+	}
 	e.enrol()
 	return e, v
 }
@@ -84,11 +92,16 @@ func TestAPaymentIsServedOnlyAsItsRowTakesIt(t *testing.T) {
 		"as it is":                     {nil, ""},
 		"confirmed at once, as signed": {fix("confirm", true), ""},
 		"not narrowed":                 {func(m map[string]any) { delete(m, "fixed_arguments"); delete(m, "arguments") }, "served narrowed"},
+		"a receipt sent by the taf":    {arg("receipt_email", "string"), "never leave them to the taf: receipt_email"},
+		"no currency fixed": {func(m map[string]any) {
+			m["fixed_arguments"] = map[string]any{"confirm": false}
+			arg("currency", "string")(m)
+		}, "fix currency in fixed_arguments"},
 		"no amount named": {func(m map[string]any) {
 			delete(m, "amount_argument")
 			delete(m, "amount_unit")
 			delete(m, "amount_scale")
-		}, "amount_argument"},
+		}, "name the argument at amount in amount_argument"},
 		"counted in another currency": {fix("currency", "jpy"), "amount_unit"},
 		"the currency left to the taf": {func(m map[string]any) {
 			m["fixed_arguments"] = map[string]any{"confirm": false}
@@ -122,8 +135,54 @@ func TestWhatHasNoRowIsRefusedBeforeTheKey(t *testing.T) {
 		}
 	}
 	e, v := stripeShop(t)
-	e.s.stripeAPIAt = ""
+	describedRows = nil
 	if st, out := e.askAPIGrant(v, deposit(nil), nil); st != 400 || !strings.Contains(mustJSONString(out), "picks the operation it calls") {
 		t.Errorf("at another address: %d %v", st, out)
+	}
+}
+
+// However its address is written, a call that could go to a reviewed one is judged by its row, and one that can't isn't.
+func TestAReviewedCallIsFoundByWhereItGoes(t *testing.T) {
+	const pay, forward = "api.stripe.com/v1/payment_intents", "api.stripe.com/v1/forwarding/requests"
+	for name, c := range map[string]struct {
+		base, path, row string
+		whole           bool
+	}{
+		"as Stripe writes it":              {"https://api.stripe.com/", "/v1/payment_intents", pay, true},
+		"its version in the base":          {"https://api.stripe.com/v1", "/payment_intents", pay, true},
+		"in capitals":                      {"HTTPS://API.Stripe.COM", "/v1/Payment_Intents", pay, true},
+		"with its port and a dot":          {"https://api.stripe.com.:443", "/v1/payment_intents", pay, true},
+		"with slashes and steps":           {"https://api.stripe.com//v1/", "/x/..//./payment_intents/", pay, true},
+		"escaped":                          {"https://api.stripe.com", "/v1/payment%5Fintents", pay, true},
+		"escaped in the base":              {"https://api.stripe.com/v%31", "/payment_intents", pay, true},
+		"filled in by each call":           {"https://api.stripe.com/v1", "/{p}", pay, false},
+		"half filled in":                   {"https://api.stripe.com", "/v1/payment_{kind}", pay, false},
+		"all of it filled in":              {"https://api.stripe.com", "/{p}", pay, false},
+		"in two parts":                     {"https://api.stripe.com", "/{version}/{thing}", pay, false},
+		"a query in the base":              {"https://api.stripe.com/v1?on_behalf_of=acct_2", "/payment_intents", pay, false},
+		"a query in the path":              {"https://api.stripe.com/v1", "/payment_intents?on_behalf_of=acct_2", pay, false},
+		"the forwarding request":           {"https://api.stripe.com/v1", "/forwarding/requests", forward, true},
+		"the forwarding request, by parts": {"https://api.stripe.com/v1", "/forwarding/{what}", forward, false},
+		"a coupon":                         {"https://api.stripe.com/v1", "/coupons", "", false},
+		"one payment, changed":             {"https://api.stripe.com/v1", "/payment_intents/{intent}", "", false},
+		"a customer":                       {"https://api.stripe.com/v1", "/customers/{customer}", "", false},
+		"another host":                     {"https://api.stripe.com.example.com/v1", "/payment_intents", "", false},
+		"another port":                     {"https://api.stripe.com:8443/v1", "/payment_intents", "", false},
+	} {
+		row, whole, found := describedRowOf(c.base, CatalogTool{Method: "post", Path: c.path})
+		if found != (c.row != "") || row.address != c.row || whole != c.whole {
+			t.Errorf("%s: %q whole %v, want %q whole %v", name, row.address, whole, c.row, c.whole)
+		}
+	}
+	if _, _, found := describedRowOf("https://api.stripe.com/v1", CatalogTool{Method: "GET", Path: "/payment_intents"}); found {
+		t.Error("a list of payments is judged as a payment")
+	}
+	// Written in parts, a payment is refused whatever else it does right; the forwarding request always is.
+	s := &Server{}
+	for name, c := range map[string]struct{ path, says string }{"a payment": {"/{p}", "with no parameter in it"}, "the forwarding request": {"/forwarding/requests", "to an address the call names"}} {
+		op := CatalogTool{Method: "POST", Path: c.path, InputSchema: []byte(`{"type":"object","properties":{"amount":{"type":"integer"}}}`)}
+		if why := s.moneyFloor(tenant, "https://api.stripe.com/v1", ToolRequest{Tool: "x"}, op, true); !strings.Contains(why, c.says) {
+			t.Errorf("%s: %q", name, why)
+		}
 	}
 }

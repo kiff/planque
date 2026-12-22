@@ -361,8 +361,6 @@ type Server struct {
 	// stripeAt, in tests only, is the fake server that plays Stripe's own
 	// for its describer's tools (isStripeServer).
 	stripeAt string
-	// stripeAPIAt stands in for Stripe's API in tests (describedRowOf); never set otherwise.
-	stripeAPIAt string
 	// NeverUse are grants whose sign-ins are never reused or called, by any
 	// grant on the same account at the app (PLANQUE_NEVER_USE, NeverUseFrom):
 	// an account no taf is meant to reach.
