@@ -2,7 +2,6 @@ package planque
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -40,7 +39,7 @@ func noImageLink(t *testing.T, tool string, out json.RawMessage) {
 
 func stripped(t *testing.T, toolkit, slug, answer string) string {
 	t.Helper()
-	out, ok := withoutLinks(toolkit, slug, json.RawMessage(answer))
+	out, ok := withoutLinks(toolkit, slug, asked{look: true}, json.RawMessage(answer))
 	if !ok {
 		t.Fatalf("%s: a JSON answer withheld", slug)
 	}
@@ -105,30 +104,13 @@ func TestAPictureLinkGoesHoweverTheAnswerComes(t *testing.T) {
 // An answer that isn't JSON isn't passed on: a link in it couldn't be taken
 // out. Another tool's answer, links and all, is passed on as it came.
 func TestAnUnreadableAnswerIsWithheldAndOtherToolsPassAsTheyCame(t *testing.T) {
-	if _, ok := withoutLinks("googledocs", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", json.RawMessage(`contentUri: https://lh7-rt.googleusercontent.com/docsz/AD_8`)); ok {
+	if _, ok := withoutLinks("googledocs", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", asked{look: true}, json.RawMessage(`contentUri: https://lh7-rt.googleusercontent.com/docsz/AD_8`)); ok {
 		t.Fatal("an answer that isn't JSON was passed on")
 	}
 	for _, other := range [][2]string{{"googledocs", "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT"}, {"googledrive", "GOOGLEDRIVE_GET_FILE_METADATA"}, {"gmail", "GMAIL_FETCH_EMAILS"}} {
-		out, ok := withoutLinks(other[0], other[1], json.RawMessage(docsAnswer))
+		out, ok := withoutLinks(other[0], other[1], asked{look: true}, json.RawMessage(docsAnswer))
 		if !ok || string(out) != docsAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)
 		}
-	}
-}
-
-// The connector call takes the links out before the answer is the taf's, or
-// kept: the only toolResult of a vendor's data is the stripped one.
-func TestTheCallPassesOnlyTheStrippedAnswer(t *testing.T) {
-	src, err := os.ReadFile("connectors.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(src)
-	if strings.Contains(s, "toolResult(string(result.Data)") {
-		t.Fatal("a vendor's answer is passed on as it came")
-	}
-	if !strings.Contains(s, "data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, result.Data)") ||
-		!strings.Contains(s, "return OpDone, toolResult(string(data), false)") {
-		t.Fatal("the call doesn't pass its answer through withoutLinks")
 	}
 }

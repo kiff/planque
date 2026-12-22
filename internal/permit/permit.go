@@ -51,6 +51,9 @@ type Permit struct {
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
 	Run string
+	// Does is what KIFF signed the call does (its claim "does"): "look" or "change", whether or not its person was
+	// asked; "" from a KIFF that doesn't say.
+	Does string
 	// Pins are the values KIFF signed for the relay to set in the vendor's body (its claim "pins": a dotted
 	// path to a string or a boolean; a marker's value is the permit's op), and PinsSigned whether the claim
 	// was there at all: a tenant KIFF doesn't sign pins for sends none.
@@ -59,6 +62,10 @@ type Permit struct {
 	IssuedAt   time.Time
 	Expires    time.Time
 }
+
+// Looks says the call only looked, so what it answers is somebody else's to have written: whatever KIFF doesn't sign as
+// a change, a permit that doesn't say included.
+func (p Permit) Looks() bool { return p.Does != "change" }
 
 // Live reports whether the permit may start a new execution at now:
 // unexpired, with the clock tolerance (D5 step 6).
@@ -123,6 +130,7 @@ type claims struct {
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
 		Run        string `json:"run"`
+		Does       string `json:"does"`
 		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
 		Pins map[string]json.RawMessage `json:"pins"`
 	} `json:"authorization_details"`
@@ -189,7 +197,7 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 		return Permit{}, ErrLifetime
 	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, Run: runOf(d.Run),
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, Run: runOf(d.Run), Does: d.Does,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
 }
 

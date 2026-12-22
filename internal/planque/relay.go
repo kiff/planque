@@ -443,8 +443,13 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 	}
 
+	look := p.Looks()
+	// What planque took a link out of is never written back over it.
+	if holdsTheHole(vendorArgs) {
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: the arguments hold \""+linkLeftOut+"\", which stands where a link was. Written back, it would replace that link for good. Change only the part you mean to, or leave those words out. Nothing was sent."))
+	}
 	if g.Request.Connector != nil {
-		state, res := s.callConnector(ctx, g, tool, vendorArgs, func() bool { return p.Live(s.now()) })
+		state, res := s.callConnector(ctx, g, tool, look, vendorArgs, func() bool { return p.Live(s.now()) })
 		return s.completed(ctx, g, name, claim, op, state, res)
 	}
 	if g.Request.Kind == KindBrowser {
@@ -469,7 +474,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		if !p.Live(s.now()) {
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
-		state, res := s.callAPI(ctx, g, tool, access, callArgs)
+		state, res := s.callAPI(ctx, g, tool, look, access, callArgs)
 		return s.completed(ctx, g, name, claim, op, state, res)
 	}
 	var res json.RawMessage
@@ -494,9 +499,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case err == nil && chargeRead:
 		return s.completed(ctx, g, name, claim, op, OpDone, stripeChargeAnswer(res))
 	case err == nil:
-		return s.completed(ctx, g, name, claim, op, OpDone, res)
+		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), s.appSlug(g), tool.Tool, asked{look, vendorArgs}, res))
 	case errors.As(err, &rpc):
-		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
+		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+withoutEntryLinks(rpc.Message), true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
 		code := CodeVendorUnreachable
 		if errors.Is(err, mcp.ErrUnauthorized) {

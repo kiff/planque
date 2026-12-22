@@ -1181,7 +1181,7 @@ func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 	return err
 }
 
-func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, args json.RawMessage, live func() bool) (string, map[string]any) {
+func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, look bool, args json.RawMessage, live func() bool) (string, map[string]any) {
 	p, err := s.provider(g)
 	if err != nil || t.Connector == nil || g.Connector == nil || g.Request.Connector.Account != g.Connector.Account || g.Connector.User != s.connectorIdentity(g).User || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: the approved connector definition or account is unavailable.")
@@ -1204,6 +1204,8 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		return OpNotSent, refusal(CodeToolNotServed, "Not sent: planque never serves "+t.Connector.Slug+", since it moves money or closes a bill for good.")
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
+	// The vendor's own words about a call can hold a link as well as its answer can: cut before they're logged or told.
+	result.Reason, _ = cutLinks(result.Reason)
 	if err == nil && result.Refused && result.Status == http.StatusUnauthorized {
 		// The vendor refused the access while the provider still calls the sign-in active. A 401 ran nothing, and
 		// the provider holds and renews that access, so the call is made once more, the account read again first,
@@ -1212,6 +1214,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		// token also gets. Refused again, it ends, as before. The vendor's words are logged both times.
 		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", result.Reason))
 		result, err = p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
+		result.Reason, _ = cutLinks(result.Reason)
 	}
 	if errors.Is(err, connector.ErrChanged) {
 		// The provider's definition of an approved tool was read and changed:
@@ -1264,7 +1267,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	// A Docs or Slides read answers each picture with a 30-minute link that opens it as the owner, and a OneDrive
 	// read each file's hour-long download link: taken out here, before the answer reaches the taf or is kept, so
 	// the read stays a read (image_links.go).
-	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, result.Data)
+	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, asked{look, args}, result.Data)
 	if !ok {
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)

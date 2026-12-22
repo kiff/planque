@@ -191,13 +191,18 @@ func appEvent(g *Grant, route triggerRecord, e connector.Event) (door.AppEvent, 
 	if !route.AppEvent || len(e.Data) > maxEventPayload || !json.Valid(e.Data) || route.Definition.Slug != e.Metadata.Slug {
 		return door.AppEvent{}, false
 	}
+	// A new mail's event carries the mail: a link in it that lets its holder in is left out, as from a tool's answer.
+	payload, ok := withoutLinks(route.Definition.Toolkit, route.Definition.Slug, asked{look: true}, e.Data)
+	if !ok {
+		return door.AppEvent{}, false
+	}
 	sum := sha256.Sum256([]byte("app_event\n" + route.Provider + "\n" + g.Tenant + "\n" + g.ID + "\n" + route.ID + "\n" + e.ID))
 	at := e.Timestamp
 	if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
 		at = ""
 	}
 	return door.AppEvent{V: "planque.event.v1", ID: "evt_" + hex.EncodeToString(sum[:]), Tenant: g.Tenant, Agent: g.Request.Agent, Grant: g.ID,
-		Provider: route.Provider, Account: route.Account, Subscription: route.ID, Event: route.Definition.Slug, Payload: e.Data, Timestamp: at,
+		Provider: route.Provider, Account: route.Account, Subscription: route.ID, Event: route.Definition.Slug, Payload: payload, Timestamp: at,
 		Key: eventKey(g, route.Definition.Slug, e.Data)}, true
 }
 
@@ -220,12 +225,14 @@ func slackDoorMessage(g *Grant, route triggerRecord, e connector.Event) (door.Me
 	if strings.HasPrefix(p.Channel, "D") != (route.Definition.Slug == "SLACKBOT_DIRECT_MESSAGE_RECEIVED") {
 		return door.Message{}, false
 	}
+	// The same links are left out of a channel's message, which anyone in it may write.
+	text, _ := cutLinks(p.Text)
 	sum := sha256.Sum256([]byte(route.Provider + "\n" + g.Tenant + "\n" + g.ID + "\n" + route.Account + "\n" + p.Channel + "\n" + p.TS))
 	seconds, fraction, _ := strings.Cut(p.TS, ".")
 	sec, _ := strconv.ParseInt(seconds, 10, 64)
 	nsec, _ := strconv.ParseInt(fraction+strings.Repeat("0", 9-len(fraction)), 10, 64)
 	timestamp := time.Unix(sec, nsec).UTC().Format(time.RFC3339Nano)
-	return door.Message{V: "planque.door.v1", ID: "evt_" + hex.EncodeToString(sum[:]), Tenant: g.Tenant, Agent: g.Request.Agent, Grant: g.ID, Provider: route.Provider, Account: route.Account, Trigger: route.ID, Slug: route.Definition.Slug, Channel: p.Channel, Sender: p.User, Text: p.Text, TS: p.TS, Thread: p.Thread, Timestamp: timestamp}, true
+	return door.Message{V: "planque.door.v1", ID: "evt_" + hex.EncodeToString(sum[:]), Tenant: g.Tenant, Agent: g.Request.Agent, Grant: g.ID, Provider: route.Provider, Account: route.Account, Trigger: route.ID, Slug: route.Definition.Slug, Channel: p.Channel, Sender: p.User, Text: text, TS: p.TS, Thread: p.Thread, Timestamp: timestamp}, true
 }
 func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 	var delivery eventDelivery
