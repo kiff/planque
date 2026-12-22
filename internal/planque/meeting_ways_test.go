@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -33,9 +34,16 @@ func TestALookLeavesTheWaysIntoAMeetingOut(t *testing.T) {
 			[]string{"meetup-join", "987654321", "987 654 321"},
 			// A passcode somebody typed is in no field of the format: it stays, and that's said.
 			[]string{"Weekly review", "teamsForBusiness", "+33 1 70 99 00 00", "aB3xY9"}},
-		{"Microsoft's meeting itself", "teams", "TEAMS_GET_MEETING", `{"subject":"Review","joinWebUrl":"https://teams.microsoft.com/l/meetup-join/19%3ameeting_x","videoTeleconferenceId":"112233445",
-			"joinMeetingIdSettings":{"isPasscodeRequired":true,"joinMeetingId":"2233445566","passcode":"zXy123"},"audioConferencing":{"conferenceId":"987654321","dialinUrl":"https://dialin.teams.microsoft.com/x"}}`,
-			[]string{"meetup-join", "112233445", "2233445566", "zXy123", "987654321"}, []string{"Review", "isPasscodeRequired"}},
+		{"Microsoft's meeting itself", "teams", "TEAMS_GET_MEETING", `{"subject":"Review","joinWebUrl":"https://teams.microsoft.com/l/meetup-join/19%3ameeting_x","videoTeleconferenceId":"112233445","joinInformation":{"content":"data:text/html,%3Ca%20href%3D%22https%3A%2F%2Fteams.example%2Fj%2Fq7\u0022%3EJoin%3C%2Fa%3E","contentType":"html"},
+			"joinMeetingIdSettings":{"isPasscodeRequired":true,"joinMeetingId":"2233445566","passcode":"zXy123"},"audioConferencing":{"conferenceId":"987654321","dialinUrl":"https://dialin.teams.microsoft.com/x?id=987654321"}}`,
+			[]string{"meetup-join", "112233445", "2233445566", "zXy123", "987654321", "dialin.teams", "teams.example"}, []string{"Review", "isPasscodeRequired"}},
+		{"Microsoft's phone line alone", "teams", "TEAMS_GET_MEETING", `{"subject":"Review","audioConferencing":{"dialinUrl":"https://dialin.teams.microsoft.com/x?id=482913558"}}`,
+			[]string{"482913558", "dialin.teams"}, []string{"Review"}},
+		// A connection service may answer the same fields in snake case.
+		{"Google's, renamed", "googlecalendar", "GOOGLECALENDAR_FIND_EVENT", snakeCase(t, googleEvent),
+			[]string{"abc-defg-hij", "123456789", "123 456 789", "AGirE", "87 40 41 42"}, []string{"Quote for the bathroom", "Google Meet", "eid=ev1", "entry_points"}},
+		{"Microsoft's, renamed", "outlook", "OUTLOOK_LIST_EVENTS", snakeCase(t, microsoftEvent),
+			[]string{"meetup-join", "987654321", "987 654 321"}, []string{"Weekly review", "+33 1 70 99 00 00", "toll_number"}},
 	} {
 		if !json.Valid([]byte(c.answer)) {
 			t.Fatalf("%s: the test's own answer isn't JSON", c.name)
@@ -61,6 +69,36 @@ func TestALookLeavesTheWaysIntoAMeetingOut(t *testing.T) {
 			}
 		}
 	}
+}
+
+// snakeCase is an answer with each of its fields' names in snake case.
+func snakeCase(t *testing.T, answer string) string {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(answer), &v); err != nil {
+		t.Fatal(err)
+	}
+	var renamed func(v any) any
+	renamed = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			out := map[string]any{}
+			for k, e := range x {
+				out[strings.ToLower(regexp.MustCompile(`([a-z])([A-Z])`).ReplaceAllString(k, "${1}_${2}"))] = renamed(e)
+			}
+			return out
+		case []any:
+			for i := range x {
+				x[i] = renamed(x[i])
+			}
+		}
+		return v
+	}
+	out, err := json.Marshal(renamed(v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // A read KIFF holds because it hands the links over is asked about each time, and its person's yes gets the answer whole.

@@ -20,36 +20,67 @@ var (
 	entryWays      = []string{"uri", "label", "pin", "accessCode", "meetingCode", "passcode", "password"}
 	conferenceWays = []string{"conferenceId", "signature"}
 	// infoWays are onlineMeetingInfo's and audioConferencing's; resourceWays the onlineMeeting resource's own.
-	infoWays     = []string{"joinUrl", "conferenceId", "quickDial"}
+	infoWays     = []string{"joinUrl", "conferenceId", "quickDial", "dialinUrl"}
 	resourceWays = []string{"joinWebUrl", "videoTeleconferenceId"}
 	idWays       = []string{"joinMeetingId", "passcode"}
 )
 
-// meetingFields are the fields of x that are a meeting's way in, by the formats above.
+// fieldName is a field's name without its case or its separators: a connection service may answer hangoutLink as hangout_link.
+func fieldName(k string) string {
+	return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(k))
+}
+
+// meetingFields are the fields of x that are a meeting's way in, by the formats above, as x names them.
 func meetingFields(x map[string]any) []string {
-	text := func(k string) bool { s, ok := x[k].(string); return ok && s != "" }
-	list := func(k string) bool { _, ok := x[k].([]any); return ok }
-	_, asksPasscode := x["isPasscodeRequired"]
-	var out []string
+	named := map[string][]string{}
+	for k := range x {
+		named[fieldName(k)] = append(named[fieldName(k)], k)
+	}
+	has := func(k string, is func(any) bool) bool {
+		return slices.ContainsFunc(named[fieldName(k)], func(n string) bool { return is(x[n]) })
+	}
+	isText := func(v any) bool { s, ok := v.(string); return ok && s != "" }
+	text := func(k string) bool { return has(k, isText) }
+	list := func(k string) bool { return has(k, func(v any) bool { _, ok := v.([]any); return ok }) }
+	asksPasscode := len(named[fieldName("isPasscodeRequired")]) > 0
+	var ways []string
 	switch {
 	case text("entryPointType"):
-		out = entryWays
+		ways = entryWays
 	case list("entryPoints"):
-		out = conferenceWays
+		ways = conferenceWays
 	case text("joinWebUrl"):
-		out = resourceWays
+		ways = resourceWays
 	case text("joinUrl"), text("conferenceId") && (text("tollNumber") || text("dialinUrl") || text("quickDial") || list("tollNumbers") || list("tollFreeNumbers") || list("phones")):
-		out = infoWays
+		ways = infoWays
 	case text("joinMeetingId") && (asksPasscode || text("passcode")):
-		out = idWays
+		ways = idWays
 	}
-	// On the event itself: each is a field of that name in the published format, with a link in it.
-	for _, k := range []string{"hangoutLink", "onlineMeetingUrl"} {
-		if s, _ := x[k].(string); aLinkAlone(s) {
-			out = append(slices.Clone(out), k)
+	var out []string
+	for _, k := range ways {
+		for _, n := range named[fieldName(k)] {
+			if isText(x[n]) {
+				out = append(out, n)
+			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(out), func(k string) bool { return !text(k) })
+	// By themselves: each is a field of that name in a published format, with a link in it.
+	for _, k := range []string{"hangoutLink", "onlineMeetingUrl", "dialinUrl"} {
+		for _, n := range named[fieldName(k)] {
+			if s, _ := x[n].(string); aLinkAlone(s) && !slices.Contains(out, n) {
+				out = append(out, n)
+			}
+		}
+	}
+	// The invitation as Microsoft writes it, its links encoded: the meeting's own fields say the rest.
+	if text("joinWebUrl") {
+		for _, n := range named[fieldName("joinInformation")] {
+			if x[n] != nil {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // meetingWays are the ways in an answer holds, to leave out of its texts; nil when it holds none.
@@ -68,7 +99,9 @@ func waysInto(v any) *meetingWays {
 		switch x := v.(type) {
 		case map[string]any:
 			for _, k := range meetingFields(x) {
-				found[x[k].(string)] = true
+				if s, ok := x[k].(string); ok {
+					found[s] = true
+				}
 			}
 			for _, e := range x {
 				read(e, depth)
