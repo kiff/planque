@@ -140,7 +140,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	}
 	providerID := r.URL.Query().Get("provider")
 	if providerID == "" {
-		providerID = s.defaultProvider(tenant)
+		providerID = s.defaultProvider()
 	}
 	provider := s.connectorFor(providerID, tenant)
 	if provider == nil {
@@ -345,24 +345,10 @@ func (s *Server) writeEvents(w http.ResponseWriter, r *http.Request, p connector
 	writeJSON(w, http.StatusOK, map[string]any{"events": eventViews(page), "next_cursor": page.Next, "skipped": page.Skipped})
 }
 
-// defaultProvider is the catalog provider tenant's read names when it names
-// none: the first open one by id, as the catalog read picks it. Only on a
-// planque with no open provider at all (a test stack, where the Eval's gated
-// connector is the one there is) is it the first gated one open to tenant
-// itself; an open provider always comes first, and a tenant a gated one
-// isn't open to never gets it.
-func (s *Server) defaultProvider(tenant string) string {
+// defaultProvider is the catalog provider a read names when it names none:
+// the first by id, as the catalog read picks it.
+func (s *Server) defaultProvider() string {
 	if ids := s.openProviderIDs(); len(ids) > 0 {
-		return ids[0]
-	}
-	ids := make([]string, 0, len(s.Connectors))
-	for id := range s.Connectors {
-		if s.connectorOpenTo(id, tenant) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	if len(ids) > 0 {
 		return ids[0]
 	}
 	return ""

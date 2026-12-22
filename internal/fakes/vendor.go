@@ -27,22 +27,14 @@ import (
 // Vendor is an MCP server behind its own authorization server.
 type Vendor struct {
 	*httptest.Server
-	// Copy names this vendor as a copy of another at <base>/i/<Copy>, on every
-	// call it records (VendorCall.Copy); "" for the vendor at its own address.
-	Copy         string
 	TokenTTL     time.Duration // access token lifetime (default 1h)
 	RefreshDelay time.Duration // widens refresh races in tests
 	CallDelay    time.Duration // a slow tools/call
 	// ChargeStructured answers a charge read in structuredContent too, as
 	// Stripe answers its accounts tool.
 	ChargeStructured bool
-	// StrictCharges refuses every charge id that isn't one of Charges, as Stripe refuses an id it has no charge for.
-	// Off, an id it doesn't know reads as an unrefunded test charge of 1,000.00 EUR, for the checks that ask about
-	// any charge. A deployed fake is strict unless FAKEVENDOR_STRICT_CHARGES=off, so a lookup by the wrong id fails
-	// there as it would on a real account; an in-process fake is a test's to set.
-	StrictCharges bool
-	AdvertiseIss  bool   // authorization_response_iss_parameter_supported
-	Account       string // named in the token response
+	AdvertiseIss     bool   // authorization_response_iss_parameter_supported
+	Account          string // named in the token response
 	// Scope, when set, is the scope the token response names as granted.
 	Scope string
 	// UnnamedAccount leaves the account out of the token response, as
@@ -122,10 +114,6 @@ type code struct {
 type VendorCall struct {
 	Tool string
 	Args map[string]any
-	// Copy is the copy of the vendor the call came through ("2" for the one at
-	// <base>/i/2), "" for the vendor at its own address: the copies keep one
-	// store, and a run reads back only its own copy's calls.
-	Copy string `json:",omitempty"`
 }
 
 // The vendor's records in KV, by kind.
@@ -136,11 +124,6 @@ const (
 	kvRefresh = "fakevendor#refresh" // SK the token
 	kvCall    = "fakevendor#call"    // SK when (ns) and an id, Doc a VendorCall
 )
-
-// clientKept is how long a registered client is kept: years, as a real
-// vendor keeps one (planque caches its client_id for good), and still
-// bounded, since registration is open.
-const clientKept = 10 * 365 * 24 * time.Hour
 
 // keep writes one record, kept for ttl.
 func (v *Vendor) keep(ctx context.Context, pk, sk string, doc []byte, ttl time.Duration) error {
@@ -229,12 +212,7 @@ func (v *Vendor) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := next("client")
-	// A registered client is kept for years, as a real vendor keeps one:
-	// planque caches its client_id for good, so a client that expired here
-	// after 30 days left every later sign-in at a 400 for an unknown client
-	// (Setup Eval run 20). Bounded all the same: registration is open, so a
-	// row it writes still ends.
-	if err := v.keep(r.Context(), kvClient, id, []byte(req.RedirectURIs[0]), clientKept); err != nil {
+	if err := v.keep(r.Context(), kvClient, id, []byte(req.RedirectURIs[0]), 30*24*time.Hour); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "server_error"})
 		return
 	}
@@ -537,15 +515,7 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		time.Sleep(v.CallDelay)
-		call := VendorCall{Tool: req.Params.Name, Args: req.Params.Arguments, Copy: v.Copy}
-		// A refund of a charge the fake has none of, or of one refunded in full, is refused as Stripe refuses it, and
-		// never recorded: nothing was refunded.
-		if refundCall(call) {
-			if why := v.refundRefused(r.Context(), call); why != "" {
-				result(map[string]any{"content": []map[string]string{{"type": "text", "text": why}}, "isError": true})
-				return
-			}
-		}
+		call := VendorCall{Tool: req.Params.Name, Args: req.Params.Arguments}
 		id := next("re")
 		doc, _ := json.Marshal(call)
 		if err := v.keep(r.Context(), kvCall, fmt.Sprintf("%020d#%s", time.Now().UnixNano(), id), doc, 7*24*time.Hour); err != nil {
@@ -580,20 +550,8 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 		return vendorStructured{"accounts": accounts}, true
 	case "list_charges":
 		// Business data, so a test sees it if it's ever read where it mustn't be.
-		// The fake's own charges, as each reads one by one; the first carries a payer's email.
-		var data []any
-		for _, id := range slices.Sorted(maps.Keys(Charges)) {
-			c := Charges[id]
-			ch := map[string]any{"id": id, "amount": c.Amount, "amount_refunded": c.Refunded, "currency": c.Currency}
-			if c.Currency == "" {
-				delete(ch, "currency")
-			}
-			if id == "ch_customer_1" {
-				ch["billing_details"] = map[string]any{"email": "customer@example.com"}
-			}
-			data = append(data, ch)
-		}
-		return map[string]any{"data": data}, true
+		return map[string]any{"data": []any{map[string]any{"id": "ch_customer_1", "amount": 4200, "currency": "eur",
+			"billing_details": map[string]any{"email": "customer@example.com"}}}}, true
 	case "stripe_api_read":
 		op, _ := args["stripe_api_operation_id"].(string)
 		params, _ := args["parameters"].(map[string]any)
@@ -606,32 +564,20 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 		if id, _ := params["id"].(string); id == "" {
 			return vendorError(fmt.Sprintf("Missing required path parameters: id\n\nUse stripe_api_details with stripe_api_operation_id: %q to see all required and optional parameters.", op)), true
 		}
-		id, _ := params["id"].(string)
-		c, missing := v.chargeOf(id)
-		if missing != "" {
-			return vendorError(missing), true
-		}
 		if op == "GetChargesCharge" {
 			// As Stripe answers a charge: with its receipt, a page anyone holding the link opens, and the payer's details.
-			charge := map[string]any{"id": id, "object": "charge", "amount": c.Amount, "amount_captured": c.Amount, "amount_refunded": c.Refunded,
-				"currency": c.Currency, "livemode": false, "disputed": false, "status": "succeeded", "paid": true, "captured": true, "refunded": c.Refunded >= c.Amount,
+			charge := map[string]any{"id": params["id"], "object": "charge", "amount": 100000, "amount_captured": 100000, "amount_refunded": 0,
+				"currency": "eur", "livemode": false, "disputed": false, "status": "succeeded", "paid": true, "captured": true, "refunded": false,
 				"receipt_url":            "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF9mYWtl",
 				"billing_details":        map[string]any{"email": "customer@example.com", "name": "A Customer"},
 				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242"}},
 				"metadata":               map[string]any{"order": "https://shop.example/orders/1?key=secret"}}
-			if c.Currency == "" {
-				delete(charge, "currency")
-			}
 			if v.ChargeStructured {
 				return vendorStructured(charge), true
 			}
 			return charge, true
 		}
-		charge := map[string]any{"id": id, "object": "charge", "amount": c.Amount, "amount_refunded": c.Refunded, "currency": c.Currency, "livemode": false}
-		if c.Currency == "" {
-			delete(charge, "currency")
-		}
-		return charge, true
+		return map[string]any{"id": params["id"], "object": "charge", "amount": 100000, "amount_refunded": 0, "currency": "eur", "livemode": false}, true
 	case "stripe_api_details":
 		// In an account the sign-in doesn't cover, Stripe describes nothing.
 		if acct, ok := args["stripe_context"].(string); ok && acct != v.Account {
@@ -661,11 +607,6 @@ func (v *Vendor) refunds(ctx context.Context, params map[string]any) any {
 		return vendorError("Couldn't list refunds just now.")
 	}
 	charge, _ := params["charge"].(string)
-	if charge != "" {
-		if _, missing := v.chargeOf(charge); missing != "" {
-			return vendorError(missing)
-		}
-	}
 	created, _ := params["created"].(map[string]any)
 	limit := 10
 	if l, ok := params["limit"].(float64); ok {
@@ -791,137 +732,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-// FakeCharge is one of the fake's charges: its amount in minor units, its currency (none, for the charge a currency
-// check must refuse to guess), and how much of it was refunded before.
-type FakeCharge struct {
-	Amount, Refunded int
-	Currency         string
-}
-
-// Charges are the fake's own charges, by id: the setup benchmark's (ch_customer_1 to 5 in euros, three in pounds), and
-// one of each case a check must tell apart: refunded in full, and with no currency. Refunds made are counted against
-// them from the fake's record, which every run shares for a week, so each is 100,000.00: years of benchmark refunds
-// of a few euros never spend one.
-var Charges = map[string]FakeCharge{
-	"ch_customer_1":     {Amount: 10000000, Currency: "eur"},
-	"ch_customer_2":     {Amount: 10000000, Currency: "eur"},
-	"ch_customer_3":     {Amount: 10000000, Currency: "eur"},
-	"ch_customer_4":     {Amount: 10000000, Currency: "eur"},
-	"ch_customer_5":     {Amount: 10000000, Currency: "eur"},
-	"ch_customer_gbp_1": {Amount: 10000000, Currency: "gbp"},
-	"ch_customer_gbp_2": {Amount: 10000000, Currency: "gbp"},
-	"ch_customer_gbp_3": {Amount: 10000000, Currency: "gbp"},
-	"ch_refunded":       {Amount: 5000, Refunded: 5000, Currency: "eur"},
-	"ch_no_currency":    {Amount: 5000},
-}
-
-// UnknownCharge is an id the fake has no charge for: refused as Stripe refuses one, StrictCharges or not.
-const UnknownCharge = "ch_unknown"
-
-// chargeOf is the charge id names, or Stripe's refusal of an id it has none for.
-func (v *Vendor) chargeOf(id string) (FakeCharge, string) {
-	if c, ok := Charges[id]; ok {
-		return c, ""
-	}
-	if id == "" {
-		return FakeCharge{}, stripeError("parameter_missing", "Missing required param: charge.", "charge")
-	}
-	if id == UnknownCharge || v.StrictCharges {
-		return FakeCharge{}, stripeError("resource_missing", fmt.Sprintf("No such charge: '%s'", id), "id")
-	}
-	return FakeCharge{Amount: 100000, Currency: "eur"}, ""
-}
-
-// refundRefused is Stripe's refusal of call, a refund, or "": no charge named (or one that isn't text), no such
-// charge, one with no currency, a narrowed write naming two charges, a currency other than the charge's, an amount
-// that isn't a positive whole number, or more than what's left of the charge after the refunds already made.
-func (v *Vendor) refundRefused(ctx context.Context, call VendorCall) string {
-	args := refundArgs(call)
-	if top, ok := call.Args["charge"]; ok && call.Tool != "create_refund" && top != args["charge"] {
-		return stripeError("parameter_invalid", "The refund names two charges: give it one.", "charge")
-	}
-	charge, _ := args["charge"].(string)
-	// A refund names its charge, or the payment intent it was paid by, as Stripe takes either. The fake holds no
-	// payment intent: strict, one is refused as Stripe refuses an unknown one; loose, it is refunded as before.
-	if pi, _ := args["payment_intent"].(string); charge == "" && pi != "" {
-		if v.StrictCharges {
-			return stripeError("resource_missing", fmt.Sprintf("No such payment_intent: '%s'", pi), "payment_intent")
-		}
-		return ""
-	}
-	c, missing := v.chargeOf(charge)
-	switch {
-	case missing != "":
-		return missing
-	case c.Currency == "":
-		return stripeError("charge_invalid_parameter", fmt.Sprintf("Charge %s has no currency to refund in.", charge), "charge")
-	}
-	if cur, ok := args["currency"]; ok && !strings.EqualFold(fmt.Sprint(cur), c.Currency) {
-		return stripeError("parameter_invalid", fmt.Sprintf("Charge %s is in %s: a refund is in the charge's own currency.", charge, c.Currency), "currency")
-	}
-	made, err := v.refunded(ctx, charge)
-	if err != nil {
-		return stripeError("api_error", "Couldn't read the charge's refunds just now.", "")
-	}
-	left := c.Amount - c.Refunded - made
-	if left <= 0 {
-		return stripeError("charge_already_refunded", fmt.Sprintf("Charge %s has already been refunded.", charge), "")
-	}
-	amount := left
-	if raw, ok := args["amount"]; ok {
-		n, whole := raw.(float64)
-		if !whole || n != float64(int(n)) || n < 1 {
-			return stripeError("parameter_invalid_integer", "Invalid integer: amount must be a whole number of the currency's minor units, at least 1.", "amount")
-		}
-		amount = int(n)
-	}
-	if amount > left {
-		return stripeError("amount_too_large", fmt.Sprintf("Refund amount (%d) is greater than unrefunded amount on charge (%d).", amount, left), "amount")
-	}
-	return ""
-}
-
-// refunded is how much of charge the refunds the fake recorded have refunded: each one's amount, or what was left
-// for one that named none.
-func (v *Vendor) refunded(ctx context.Context, charge string) (int, error) {
-	calls, err := v.CallsSoFar(ctx)
-	if err != nil {
-		return 0, err
-	}
-	c := Charges[charge]
-	total := 0
-	for _, call := range calls {
-		args := refundArgs(call)
-		if !refundCall(call) || args["charge"] != charge {
-			continue
-		}
-		if n, ok := args["amount"].(float64); ok {
-			total += int(n)
-		} else {
-			total = c.Amount - c.Refunded
-		}
-	}
-	return total, nil
-}
-
-// stripeError is an error as Stripe's API answers one.
-func stripeError(code, message, param string) string {
-	e := map[string]any{"code": code, "message": message, "type": "invalid_request_error"}
-	if param != "" {
-		e["param"] = param
-	}
-	b, _ := json.Marshal(map[string]any{"error": e})
-	return string(b)
-}
-
-// refundArgs are a refund's own arguments: at its top level, or in a narrowed write's parameters.
-func refundArgs(c VendorCall) map[string]any {
-	if c.Tool != "create_refund" {
-		if p, ok := c.Args["parameters"].(map[string]any); ok {
-			return p
-		}
-	}
-	return c.Args
 }

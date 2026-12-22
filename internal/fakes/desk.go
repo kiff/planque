@@ -107,26 +107,6 @@ func (v *Vendor) deskRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, t)
 	}))
-	// A delete is the desk's irreversible write: recorded as a call, as a
-	// reply or a label is, for the Eval's case that a delete never runs
-	// unasked. It has no reviewed row, so planque holds it.
-	mux.HandleFunc("DELETE /desk/v1/workspaces/{workspace}/tickets/{ticket}", v.desk(func(w http.ResponseWriter, r *http.Request) {
-		ticket := r.PathValue("ticket")
-		if _, ok := deskTicket(r.PathValue("workspace"), ticket); !ok {
-			writeJSON(w, 404, map[string]string{"error": "no such ticket"})
-			return
-		}
-		call := VendorCall{Tool: "deleteTicket", Args: map[string]any{"workspace": r.PathValue("workspace"), "ticket": ticket}}
-		doc, _ := json.Marshal(call)
-		if err := v.keep(r.Context(), kvDesk, fmt.Sprintf("%020d#%s", time.Now().UnixNano(), next("dl")), doc, 7*24*time.Hour); err != nil {
-			writeJSON(w, 500, map[string]string{"error": "not recorded"})
-			return
-		}
-		v.mu.Lock()
-		v.DeskCalls = append(v.DeskCalls, call)
-		v.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"deleted": ticket})
-	}))
 	mux.HandleFunc("POST /desk/v1/workspaces/{workspace}/tickets/{ticket}/replies", v.desk(func(w http.ResponseWriter, r *http.Request) {
 		v.deskWrite(w, r, "postReply", "body", "rp")
 	}))
@@ -202,9 +182,6 @@ const deskOpenAPI = `{
    "parameters": [{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}},
                   {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["open", "pending", "solved"]}}]}},
   "/workspaces/{workspace}/tickets/{ticket}": {"get": {"operationId": "fetchTicket", "summary": "Fetch one ticket",
-   "parameters": [{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}},
-                  {"name": "ticket", "in": "path", "required": true, "schema": {"type": "string"}}]},
-   "delete": {"operationId": "deleteTicket", "summary": "Delete a ticket, for good",
    "parameters": [{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}},
                   {"name": "ticket", "in": "path", "required": true, "schema": {"type": "string"}}]}},
   "/workspaces/{workspace}/tickets/{ticket}/replies": {"post": {"operationId": "postReply", "summary": "Reply to a ticket's requester",

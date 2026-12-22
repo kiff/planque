@@ -353,7 +353,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	providerID := r.URL.Query().Get("provider")
 	if providerID == "" {
-		providerID = s.defaultProvider(tenant)
+		providerID = s.defaultProvider()
 	}
 	next := ""
 	skipped := 0

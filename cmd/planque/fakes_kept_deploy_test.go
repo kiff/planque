@@ -81,11 +81,6 @@ echo "ENV $(function_env https://fake.example)"
 		!strings.Contains(out, `"FAKESHOP_STRIPE_SECRET": "`+kept+`"`) || !strings.Contains(out, `"FAKESHOP_STRIPE_ACCOUNTS": "acct_test1"`) {
 		t.Fatalf("a bare rerun dropped the shop's charge: %v\n%s", err, out)
 	}
-	// A bare rerun keeps the shop's delivery address too, on its own.
-	out, err = run("shop", `{"FAKESHOP_SHIP":"1 Rue de Test|75001|Paris"}`, "")
-	if err != nil || len(grants(out)) != 0 || !strings.Contains(out, `"FAKESHOP_SHIP": "1 Rue de Test|75001|Paris"`) {
-		t.Fatalf("a bare rerun dropped the shop's address: %v\n%s", err, out)
-	}
 	// Both "off": the charge and its grant go.
 	out, err = run("shop", charging, "export FAKESHOP_STRIPE_SECRET=off FAKESHOP_STRIPE_ACCOUNTS=off")
 	if err != nil || len(grants(out)) != 0 || !strings.Contains(out, `ENV {"Variables":{}}`) {

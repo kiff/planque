@@ -24,7 +24,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -40,13 +39,6 @@ import (
 func main() {
 	s, h := fakes.NewShopHandler()
 	s.Merchant, s.OtherMerchant, s.AcquirerMerchant = fakes.ShopMerchant, fakes.OtherMerchant, fakes.AcquirerMerchant
-	// The pay checkout's delivery address, "line|postal code|city": a test account's Card's own address, so a
-	// purchase there can be read back. Unset, the contract's test address, as every proof reads it.
-	if ship, err := shipFrom(os.Getenv("FAKESHOP_SHIP")); err != nil {
-		log.Fatal("fakeshop: FAKESHOP_SHIP: ", err)
-	} else if ship != nil {
-		s.Ship = *ship
-	}
 	if ref := strings.TrimSpace(os.Getenv("FAKESHOP_STRIPE_SECRET")); ref != "" {
 		c, err := charger(ref, os.Getenv("FAKESHOP_STRIPE_ACCOUNTS"))
 		if err != nil {
@@ -87,26 +79,4 @@ func chargerFrom(key, accounts string) (*fakes.StripeCharger, error) {
 		}
 	}
 	return fakes.NewStripeCharger(key, accts)
-}
-
-// shipFrom reads FAKESHOP_SHIP, "line|postal code|city", each part set and the postal code five digits; "" is
-// none (the default address).
-func shipFrom(v string) (*[3]string, error) {
-	if strings.TrimSpace(v) == "" {
-		return nil, nil
-	}
-	parts := strings.Split(v, "|")
-	if len(parts) != 3 {
-		return nil, errors.New("want line|postal code|city")
-	}
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
-		if parts[i] == "" {
-			return nil, errors.New("each of line, postal code and city must be set")
-		}
-	}
-	if len(parts[1]) != 5 || strings.Trim(parts[1], "0123456789") != "" {
-		return nil, errors.New("the postal code is five digits")
-	}
-	return &[3]string{parts[0], parts[1], parts[2]}, nil
 }
