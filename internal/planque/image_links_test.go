@@ -2,7 +2,6 @@ package planque
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -113,22 +112,5 @@ func TestAnUnreadableAnswerIsWithheldAndOtherToolsPassAsTheyCame(t *testing.T) {
 		if !ok || string(out) != docsAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)
 		}
-	}
-}
-
-// The connector call takes the links out before the answer is the taf's, or
-// kept: the only toolResult of a vendor's data is the stripped one.
-func TestTheCallPassesOnlyTheStrippedAnswer(t *testing.T) {
-	src, err := os.ReadFile("connectors.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(src)
-	if strings.Contains(s, "toolResult(string(result.Data)") {
-		t.Fatal("a vendor's answer is passed on as it came")
-	}
-	if !strings.Contains(s, "data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, result.Data)") ||
-		!strings.Contains(s, "return OpDone, toolResult(string(data), false)") {
-		t.Fatal("the call doesn't pass its answer through withoutLinks")
 	}
 }

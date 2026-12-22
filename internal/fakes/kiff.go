@@ -951,6 +951,8 @@ type Permit struct {
 	// Run is the kiff/agents run the call was made in (claim "run"), as
 	// KIFF signs it from the caller's KIFF-Run header; "" for none.
 	Run string
+	// Class is what KIFF decided the call is (claim "class"): "read" for a look; "" from a KIFF that doesn't say.
+	Class string
 	// Pins, when not nil, are signed in the permit's tool-call detail
 	// ("pins"), as KIFF's gateway signs them (step 3).
 	Pins     map[string]any
@@ -995,6 +997,9 @@ func (k *KIFF) Mint(p Permit) string {
 	}
 	if p.Run != "" {
 		claims["authorization_details"].([]map[string]string)[0]["run"] = p.Run
+	}
+	if p.Class != "" {
+		claims["authorization_details"].([]map[string]string)[0]["class"] = p.Class
 	}
 	if p.Pins != nil {
 		detail := map[string]any{}

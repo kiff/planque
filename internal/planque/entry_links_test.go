@@ -499,6 +499,10 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 		{"a signature, alone, in a look", true, `{"id":"m1","link":"` + signed + `"}`, true},
 		{"a signature, alone, what a change made", false, `{"id":"m1","link":"` + signed + `"}`, true},
 		{"the thing's id and a secret beside it", true, `{"id":"3f2a9c1e7b4d4e8a","link":"https://app.example.com/3f2a9c1e7b4d4e8a?k=9fK2mQ7xZ1pLw8Rt"}`, true},
+		// The taf holds these already, in the field beside: leaving out the link alone would hide nothing. Which tools
+		// answer with a key at all is KIFF's to hold, by its rows.
+		{"a file open to anybody with its link, whose id is the key", true, `{"id":"9fK2mQ7xZ1pLw8Rt","link":"https://share.example.com/f/9fK2mQ7xZ1pLw8Rt"}`, false},
+		{"the key in one field and the link in another", true, `{"token":"9fK2mQ7xZ1pLw8Rt","link":"` + reset + `"}`, false},
 		{"the thing's id in words is still words", true, `{"id":"9fK2mQ7xZ1pLw8Rt","text":"open ` + reset + `"}`, true},
 	} {
 		for way, out := range map[string]string{
