@@ -357,9 +357,14 @@ func (c *cutter) holds(v any) map[string]bool {
 // withoutLinksIn is withoutLinks for an answer already in a tool result's form: a vendor's own server's, or an API's.
 // One that can't be read is said, and not passed on.
 //
-// What a change's vendor says in a sentence ("Payment link created: https://…") is its own words about what it made, as
-// a field is: only a pass by a published format goes from it. JSON in that text is read field by field, as ever.
-func withoutLinksIn(vendor string, was asked, res any) any {
+// A sentence is words, whatever the call did: "Payment link created: …" and "Moved. Body: Reset your password: …" can't be
+// told apart, so a link in one goes. JSON in that text is read field by field, as ever.
+//
+// app and tool are what KIFF's rows know them by: a tool whose job is the link hands it over here as on a managed app.
+func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
+	if connector.KIFFHandsOut(app, tool) {
+		return res
+	}
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return unreadAnswer(vendor)
@@ -368,18 +373,13 @@ func withoutLinksIn(vendor string, was asked, res any) any {
 	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	changed, restore := false, func() {}
-	if !was.look {
-		changed, restore = readSentences(v)
-	}
 	c := cutter{text: true}
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
 	}
 	v = c.cut(v)
-	restore()
-	if !c.changed && !changed {
+	if !c.changed {
 		return res
 	}
 	out, err := writeAnswer(v)
@@ -387,36 +387,6 @@ func withoutLinksIn(vendor string, was asked, res any) any {
 		return unreadAnswer(vendor)
 	}
 	return out
-}
-
-// readSentences takes the published passes out of the sentences a tool result says, and sets them aside until restore.
-// A part says it in its own text, or in the text resource it holds (MCP's EmbeddedResource).
-func readSentences(v any) (changed bool, restore func()) {
-	type aside struct {
-		in   map[string]any
-		said string
-	}
-	var kept []aside
-	result, _ := v.(map[string]any)
-	content, _ := result["content"].([]any)
-	for _, e := range content {
-		part, _ := e.(map[string]any)
-		resource, _ := part["resource"].(map[string]any)
-		for _, in := range []map[string]any{part, resource} {
-			text, ok := in["text"].(string)
-			if _, err := readAnswer([]byte(text)); !ok || err == nil {
-				continue
-			}
-			said, cut := cutLinksAt(text, 0, publishedPass)
-			changed = changed || cut
-			kept, in["text"] = append(kept, aside{in, said}), ""
-		}
-	}
-	return changed, func() {
-		for _, k := range kept {
-			k.in["text"] = k.said
-		}
-	}
 }
 
 func unreadAnswer(vendor string) map[string]any {

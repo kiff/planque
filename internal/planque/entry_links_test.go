@@ -490,11 +490,8 @@ func TestWhatAPersonAskedForIsWholeInTheAnswer(t *testing.T) {
 		if out, ok := withoutLinks(c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
 			t.Errorf("%q lost some of it: %s", c.ask, out)
 		}
-		if connector.KIFFHandsOut(c.app, c.tool) {
-			continue
-		}
 		res := toolResult(c.answer, false)
-		if out := mustJSONString(withoutLinksIn(c.app, asked{c.look, json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
+		if out := mustJSONString(withoutLinksIn(c.app, c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
 			t.Errorf("%q lost some of it from the vendor's own server: %s", c.ask, out)
 		}
 	}
@@ -528,7 +525,7 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 				b, _ := withoutLinks("an_app", "AN_APP_TOOL", asked{look: c.look}, json.RawMessage(c.answer))
 				return string(b)
 			}(),
-			"its own server or an API": mustJSONString(withoutLinksIn("example.com", asked{look: c.look}, toolResult(c.answer, false))),
+			"its own server or an API": mustJSONString(withoutLinksIn("example.com", "", "", asked{look: c.look}, toolResult(c.answer, false))),
 		} {
 			if strings.Contains(out, holeOpens) != c.cut {
 				t.Errorf("%s, %s: %s", c.what, way, out)
@@ -537,23 +534,47 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 	}
 }
 
-// A vendor's own server may say what it made in a sentence.
-func TestWhatAChangeMadeIsWholeInASentence(t *testing.T) {
-	const made = "https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss"
-	for _, said := range []string{"Payment link created: " + made, "Done.\n\n[Pay here](" + made + ")", "Page created at https://acme.notion.site/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c."} {
-		if out := mustJSONString(withoutLinksIn("an app", asked{}, toolResult(said, false))); out != mustJSONString(toolResult(said, false)) {
-			t.Errorf("%q came back as %s", said, out)
-		}
-		if out := mustJSONString(withoutLinksIn("an app", asked{look: true}, toolResult(said, false))); !strings.Contains(out, holeOpens) {
-			t.Errorf("a look that says %q passed as it came: %s", said, out)
+// A sentence is somebody's words, a change's too: what a server says it made and a mail it repeats read the same. What it
+// made comes back whole as JSON, in the text or beside it, which is how Stripe's own server answers.
+func TestASentenceIsWordsWhateverTheCallDid(t *testing.T) {
+	const reset = "https://host.example.com/reset?token=9fK2mQ7xZ1pLw8Rt"
+	for _, said := range []string{
+		"Moved message m1 to Archive. Body: Reset your password: " + reset,
+		`<p>Reset: <a href="` + reset + `">here</a></p>`,
+		"Payment link created: https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss",
+	} {
+		for _, look := range []bool{true, false} {
+			resource, _ := json.Marshal(map[string]any{"content": []any{map[string]any{"type": "resource", "resource": map[string]any{"text": said}}}})
+			for _, res := range []any{toolResult(said, false), json.RawMessage(resource)} {
+				if out := mustJSONString(withoutLinksIn("an app", "", "", asked{look: look}, res)); !strings.Contains(out, holeOpens) {
+					t.Errorf("look %v: %s", look, out)
+				}
+			}
 		}
 	}
-	resource := json.RawMessage(`{"content":[{"type":"resource","resource":{"uri":"x://1","text":"Created: ` + made + `"}}]}`)
-	if out := mustJSONString(withoutLinksIn("an app", asked{}, resource)); out != string(resource) {
-		t.Errorf("a sentence in a resource came back as %s", out)
+	made := `{"id":"plink_1A2b3C4d5E6f","url":"https://buy.stripe.com/test_9AQ4hN2vG8bT3kI7ss"}`
+	both := `{"content":[{"text":` + mustJSONString(made) + `,"type":"text"}],"structuredContent":` + made + `}`
+	if out := mustJSONString(withoutLinksIn("mcp.stripe.com", "stripe", "create_payment_link", asked{}, json.RawMessage(both))); out != both {
+		t.Errorf("what it made came back as %s", out)
 	}
-	if out := mustJSONString(withoutLinksIn("an app", asked{}, toolResult("Saved: https://b.s3.amazonaws.com/a.pdf?X-Amz-Signature=0f3a", false))); !strings.Contains(out, holeOpens) {
-		t.Errorf("a signed link passed in a sentence: %s", out)
+}
+
+// A tool whose job is the link, by KIFF's own row, hands it over on the vendor's own server too, with a permit that
+// doesn't say; the same tool on a server no row knows doesn't.
+func TestALinkSomebodyAskedForIsHandedOverOnEveryWayIn(t *testing.T) {
+	for _, c := range [][2]string{{"calendly", "shares-create_share"}, {"notion", "notion-create-file-upload"}, {"dropbox", "CreateSharedLink"}} {
+		if !connector.KIFFHandsOut(c[0], c[1]) {
+			t.Fatalf("KIFF's row for %v is gone: pick another", c)
+		}
+		for _, said := range []string{`{"url":"https://share.example.com/s/9fK2mQ7xZ1pLw8Rt"}`, "Your link: https://share.example.com/s/9fK2mQ7xZ1pLw8Rt"} {
+			res := toolResult(said, false)
+			if out := mustJSONString(withoutLinksIn(c[0], c[0], c[1], asked{look: true}, res)); out != mustJSONString(res) {
+				t.Errorf("%v: %s", c, out)
+			}
+			if out := mustJSONString(withoutLinksIn("a server", "", c[1], asked{look: true}, res)); !strings.Contains(out, holeOpens) {
+				t.Errorf("%s, on a server nobody knows: %s", c[1], out)
+			}
+		}
 	}
 }
 
@@ -570,6 +591,9 @@ func TestAWriteThatHoldsTheHoleIsSeen(t *testing.T) {
 		mustJSONString(map[string]any{"content": "see ⟦✂\ufe0f link"}):                                                                                true,
 		mustJSONString(map[string]any{"content": "see ⟦✂\nlink"}):                                                                                     true,
 		mustJSONString(map[string]any{"content": "see ⟦✂\u00a0link"}):                                                                                 true,
+		mustJSONString(map[string]any{"content": "see ⟦ ✂ link"}):                                                                                     true,
+		mustJSONString(map[string]any{"content": "see ⟦\u200b✂ link"}):                                                                                true,
+		mustJSONString(map[string]any{"url": "x?q=%E2%9F%A6%E2%9C%82%20link"}):                                                                        true,
 		mustJSONString(map[string]any{"content": "The class ⟦e⟧ of e"}):                                                                               false,
 		`{}`: false,
 	} {

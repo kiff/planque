@@ -616,16 +616,14 @@ func holdsTheHole(args json.RawMessage) bool {
 }
 
 func hasHole(s string, depth int) bool {
-	if strings.Contains(s, holeOpens) {
-		return true
-	}
-	// A whole mail as it's sent (quoted-printable), a JSON held in a text, a page.
+	// As it's written; then as a whole mail is sent (quoted-printable), a JSON held in a text, a page, an address.
 	t := everyQuoted.ReplaceAllStringFunc(s, unquote)
+	t = everyPercent.ReplaceAllStringFunc(t, unquote)
 	t = jsonCode.ReplaceAllStringFunc(t, func(code string) string {
 		n, _ := strconv.ParseUint(code[len(code)-4:], 16, 16)
 		return string(rune(n))
 	})
-	if strings.Contains(html.UnescapeString(t), holeOpens) {
+	if hole.MatchString(s) || hole.MatchString(html.UnescapeString(t)) {
 		return true
 	}
 	if depth >= layersRead {
@@ -640,10 +638,14 @@ func hasHole(s string, depth int) bool {
 	})
 }
 
-// everyQuoted is all quoted-printable may write, and jsonCode a character as JSON may, once or inside another JSON.
+// hole is the mark, with whatever space or unseen character came between its two signs since.
+var hole = regexp.MustCompile("⟦[\\s\\p{Z}\\p{Cf}\\x{fe0f}]*✂")
+
+// everyQuoted is all quoted-printable may write, everyPercent all an address may, and jsonCode a character as JSON may, once or inside another JSON.
 var (
-	everyQuoted = regexp.MustCompile(`=(?:\r?\n|[0-9A-Fa-f]{2})`)
-	jsonCode    = regexp.MustCompile(`\\+u[0-9a-fA-F]{4}`)
+	everyQuoted  = regexp.MustCompile(`=(?:\r?\n|[0-9A-Fa-f]{2})`)
+	everyPercent = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+	jsonCode     = regexp.MustCompile(`\\+u[0-9a-fA-F]{4}`)
 )
 
 // anyText says `is` holds for a text in v, at any depth, or in a field's name.

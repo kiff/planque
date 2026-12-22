@@ -978,7 +978,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, look b
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
 	sent, _ := json.Marshal(args)
-	return OpDone, withoutLinksIn(host, asked{look, sent}, toolResult(text, false))
+	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, asked{look, sent}, toolResult(text, false))
 }
 
 // answerText is a vendor's answer as the tool's text: its JSON as it is,

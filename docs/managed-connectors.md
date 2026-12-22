@@ -492,13 +492,16 @@ the call was. Alone in a field:
   itself (a record, a design, a mail), and it stays. So does a key the answer gives in a field beside its link: the taf
   holds it already, and which tools answer with a key is KIFF's to hold;
 - **of a change,** the link is what the job made (a payment link, a page), and it stays, but for a signed link or a signed
-  token. What a vendor's own server says of a change in a sentence ("Payment link created: …") is read the same way; JSON in
-  that text is read field by field.
+  token. A sentence is words, whatever the call did: "Payment link created: …" and a mail the answer repeats can't be told apart,
+  so a link in one goes. JSON in that text is read field by field.
 
 Which of the two a call was is KIFF's word, signed in the permit (`does`: `look` or `change`). A look its person was asked
 about is still a look: a yes to reading a mail doesn't make its links theirs. A permit that doesn't say counts as a look.
 
 **Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
+
+**A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the
+three ways, in a sentence too. A server no row knows doesn't.
 
 **A write that holds `⟦✂` is refused,** however it's written (base64, quoted-printable, HTML's codes, JSON's), and nothing is sent: written back, planque's words would stand for the
 person's link for good.
