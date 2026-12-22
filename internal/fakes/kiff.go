@@ -951,6 +951,8 @@ type Permit struct {
 	// Run is the kiff/agents run the call was made in (claim "run"), as
 	// KIFF signs it from the caller's KIFF-Run header; "" for none.
 	Run string
+	// Does is what KIFF signed the call does (claim "does"): "look" or "change"; "" from a KIFF that doesn't say.
+	Does string
 	// Pins, when not nil, are signed in the permit's tool-call detail
 	// ("pins"), as KIFF's gateway signs them (step 3).
 	Pins     map[string]any
@@ -995,6 +997,9 @@ func (k *KIFF) Mint(p Permit) string {
 	}
 	if p.Run != "" {
 		claims["authorization_details"].([]map[string]string)[0]["run"] = p.Run
+	}
+	if p.Does != "" {
+		claims["authorization_details"].([]map[string]string)[0]["does"] = p.Does
 	}
 	if p.Pins != nil {
 		detail := map[string]any{}

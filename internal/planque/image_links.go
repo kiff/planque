@@ -1,8 +1,12 @@
 package planque
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
@@ -204,79 +208,187 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 	}
 }
 
-// withoutLinks is a tool's answer with every link it hands out taken out (a
-// Docs or Slides picture's, a OneDrive file's download, a Notion or Airtable
-// hosted file's, a Drive file's thumbnail), at any depth: in
-// objects, in arrays, and in a string that itself holds JSON (a provider may
-// answer the vendor's body as text). Another tool's answer is returned as it
-// came. ok is false when the answer can't be read as JSON: it then isn't
-// passed on, since a link in it couldn't be taken out.
-func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, bool) {
-	drop := linkKey(toolkit, slug)
-	if drop == nil {
+// withoutLinks is a tool's answer with every link that lets its holder in taken out, for every app: a field an app
+// is known to put one in (linkKey) goes whole, and one inside any text is left out in words (cutEntryLinks). At any
+// depth: in objects, in arrays, and in a string that itself holds JSON (a provider may answer the vendor's body as
+// text). An answer with none is passed on as it came, byte for byte. ok is false when the answer can't be read as
+// JSON: it then isn't passed on, since a link in it couldn't be taken out.
+// A link alone in a field is a change's own result, and stays; of a look, it stays when it's the address of a thing whose
+// id the answer gives, or the call did. A pass by a published format goes anywhere.
+func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.RawMessage, bool) {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return data, true
 	}
-	var v any
-	if err := json.Unmarshal(data, &v); err != nil {
+	v, err := readAnswer(data)
+	if err != nil {
 		return nil, false
 	}
-	// An answer with nothing to take out is passed on as it came, byte for
-	// byte: every Google Drive answer is read for a thumbnail link, and most
-	// have none.
-	dropped := false
-	v = stripLinks(v, func(k string, e any) bool {
-		if drop(k, e) {
-			dropped = true
-			return true
-		}
-		return false
-	})
-	if !dropped {
+	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
+	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
+	if was.look {
+		c.held = was.ids()
+		c.alone = passes{drawn: true, given: c.holds(v)}
+	}
+	v = c.cut(v)
+	if !c.changed {
 		return data, true
 	}
-	out, err := json.Marshal(v)
+	out, err := writeAnswer(v)
 	if err != nil {
 		return nil, false
 	}
 	return out, true
 }
 
-func stripLinks(v any, drop func(string, any) bool) any {
+// cutter takes the links out of one answer, and knows whether it took any.
+type cutter struct {
+	drop func(string, any) bool
+	text bool
+	// alone is what counts as a pass in a link that is a field by itself.
+	alone passes
+	// held are the ids the call itself gave: a base's, a table's.
+	held    map[string]bool
+	changed bool
+}
+
+func (c *cutter) drops(k string, v any) bool {
+	if c.drop == nil || !c.drop(k, v) {
+		return false
+	}
+	c.changed = true
+	return true
+}
+
+func (c *cutter) cut(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
-		for k, e := range x {
-			if drop(k, e) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			e := x[k]
+			if c.drops(k, e) {
 				delete(x, k)
 				continue
 			}
-			x[k] = stripLinks(e, drop)
+			kept := c.cut(e)
+			x[k] = kept
+			// A field's own name can be a link (a page's links, each with its count).
+			if name, cut := cutEntryLinks(k); c.text && cut {
+				c.changed = true
+				delete(x, k)
+				for n := 2; ; n++ {
+					if _, taken := x[name]; !taken {
+						break
+					}
+					name = linkLeftOut + " " + strconv.Itoa(n)
+				}
+				x[name] = kept
+			}
 		}
 		return x
 	case []any:
 		out := x[:0]
 		for _, e := range x {
 			// A link that is itself an item (a list of file links) goes too.
-			if drop("", e) {
+			if c.drops("", e) {
 				continue
 			}
-			out = append(out, stripLinks(e, drop))
+			out = append(out, c.cut(e))
 		}
 		return out
 	case string:
 		// A body answered as text: read it as JSON, and write it back without the links.
-		t := strings.TrimSpace(x)
-		if !strings.HasPrefix(t, "{") && !strings.HasPrefix(t, "[") {
+		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			if inner, err := readAnswer([]byte(t)); err == nil {
+				in := cutter{drop: c.drop, text: c.text, alone: c.alone, held: c.held}
+				if in.alone.drawn {
+					in.alone.given = in.holds(inner)
+				}
+				inner = in.cut(inner)
+				if !in.changed {
+					return x
+				}
+				b, err := writeAnswer(inner)
+				if err != nil {
+					return linkLeftOut
+				}
+				c.changed = true
+				return string(b)
+			}
+		}
+		if !c.text {
 			return x
 		}
-		var inner any
-		if json.Unmarshal([]byte(t), &inner) != nil {
-			return x
+		if aLinkAlone(x) {
+			out, cut := cutAlone(x, c.alone)
+			c.changed = c.changed || cut
+			return out
 		}
-		b, err := json.Marshal(stripLinks(inner, drop))
-		if err != nil {
-			return x
+		out, cut := cutLinks(x)
+		if !cut {
+			out, cut = cutEncoded(x)
 		}
-		return string(b)
+		c.changed = c.changed || cut
+		return out
 	}
 	return v
+}
+
+// asked is the call an answer is to.
+type asked struct {
+	// look is KIFF's word that the call only read.
+	look bool
+	args json.RawMessage
+}
+
+func (a asked) ids() map[string]bool {
+	v, err := readAnswer(a.args)
+	if err != nil {
+		return nil
+	}
+	return idsIn(v)
+}
+
+// holds are the ids the taf has once it reads v: v's, and those it asked with.
+func (c *cutter) holds(v any) map[string]bool {
+	ids := idsIn(v)
+	maps.Copy(ids, c.held)
+	return ids
+}
+
+// withoutLinksIn is withoutLinks for an answer already in a tool result's form: a vendor's own server's, or an API's.
+// One that can't be read is said, and not passed on.
+//
+// A sentence is words, whatever the call did: "Payment link created: …" and "Moved. Body: Reset your password: …" can't be
+// told apart, so a link in one goes. JSON in that text is read field by field, as ever.
+//
+// app and tool are what KIFF's rows know them by: a tool whose job is the link hands it over here as on a managed app.
+func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
+	if connector.KIFFHandsOut(app, tool) {
+		return res
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return unreadAnswer(vendor)
+	}
+	v, err := readAnswer(raw)
+	if err != nil {
+		return unreadAnswer(vendor)
+	}
+	c := cutter{text: true}
+	if was.look {
+		c.held = was.ids()
+		c.alone = passes{drawn: true, given: c.holds(v)}
+	}
+	v = c.cut(v)
+	if !c.changed {
+		return res
+	}
+	out, err := writeAnswer(v)
+	if err != nil {
+		return unreadAnswer(vendor)
+	}
+	return out
+}
+
+func unreadAnswer(vendor string) map[string]any {
+	return toolResult(vendor+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. It isn't sent again: check "+vendor+" before you make a new call.", true)
 }

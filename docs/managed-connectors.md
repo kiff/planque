@@ -469,6 +469,61 @@ off, and one that reads through a link it's given
 holds too, by the same hash. Such a tool is held on an account without
 KIFF's mark, and KIFF is told it writes.
 
+**A link that lets its holder in is left out of what a taf looks up or reads** (`internal/planque/entry_links.go`), on each
+way an app answers: a managed app, a vendor's own server, an API with a key. A mail, a
+note or an event can hold one: a password reset, "sign in with this link", a signed file, a meeting's password. It's left out
+of the answer, and the taf reads "⟦✂ link left out: anyone who has it could get in⟧" in its place. It's read
+from the link's shape, for every app and in every language, never from a word around it, the app's name or what somebody
+called a parameter:
+
+- a piece a machine drew at random, in its path, in any parameter or as a parameter's name: twelve letters and digits or
+  more;
+- a signed token (JWT), or a name and password before its host;
+- a parameter a published format names, OAuth's and the signed links' of Amazon, Google and Azure (`publishedPasses`, each
+  with its source);
+- any of these in a link it carries inside (a mail filter's, a tracker's);
+- an address or parameters that can't all be read, or an address longer than 16 KB.
+
+**Where the link sits decides what counts.** In words (a mail's, a note's, a description's) everything above does, whatever
+the call was. Alone in a field:
+
+- **of a look,** a piece that is an id the same answer gives in another field, or the call gave (a base's, a table's), is no
+  secret: it's the address of the thing
+  itself (a record, a design, a mail), and it stays. So does a key the answer gives in a field beside its link: the taf
+  holds it already, and which tools answer with a key is KIFF's to hold;
+- **of a change,** the link is what the job made (a payment link, a page), and it stays, but for a signed link or a signed
+  token. A sentence is words, whatever the call did: "Payment link created: …" and a mail the answer repeats can't be told apart,
+  so a link in one goes. JSON in that text is read field by field.
+
+Which of the two a call was is KIFF's word, signed in the permit (`does`: `look` or `change`). A look its person was asked
+about is still a look: a yes to reading a mail doesn't make its links theirs. A permit that doesn't say counts as a look.
+
+**Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
+
+**A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the
+three ways, in a sentence too. A server no row knows doesn't.
+
+**A write that holds `⟦✂` is refused,** however it's written (base64, quoted-printable, HTML's codes, JSON's), and nothing is sent: written back, planque's words would stand for the
+person's link for good.
+
+**What gets by.** At sixteen random bytes, the usual size, about one in 200 written in base64 reads as a plain address, about
+one in 25 in base32, and hardly any in hex; a test holds each. Shorter ones get by more often. A short code or password
+(`?verification_code=493021`, `?pin=4930`) looks like an order's number, and comes through. So does a code in plain words,
+with no link, an address written with no `https://` (`host/reset?token=…`, `//host/…`) or percent-encoded whole, and what a list goes on from (`cursor`, `page_token`), whatever its value.
+
+A plain page's address stays, and so does the place a list goes on from (`$skiptoken`, `page_token`). A long id in the path
+stays on a few hosts, read by hand, that ask whoever opens a page to sign in (`asksWhoYouAre`). The rest of the answer is as
+the vendor wrote it, every number included, and an answer with nothing to take out is passed on byte for byte. One that can't
+be read isn't passed on, for any app.
+
+Every way a mail may write a character is undone before a link is looked for: quoted-printable's, its broken lines joined
+again, then HTML's; and the text is read as it's written too. Only the link is taken out of what was written.
+A link a mail broke across lines is read whole. A mail's body in base64 is read, cut and written back the same way, and so
+are the parts in base64 inside a whole raw mail. A text encoded again inside itself more than three times isn't read: the
+taf gets the words for a link in its place, whether it held one or not. An
+app's event (a new mail that starts a taf), a Slack channel's message and the vendor's words about a call it refused go
+through the same rule.
+
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs
 Setup a read it can't make. A search's query whose description says so
