@@ -31,6 +31,9 @@ type Tool struct {
 	Annotations json.RawMessage `json:"annotations,omitempty"`
 	// OutputSchema is what a call returns, when the server says.
 	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	// Method and Path are what a call sends, for a tool made from an API description: planque's own, never on the wire.
+	Method string `json:"-"`
+	Path   string `json:"-"`
 }
 
 // Server is how a server names itself at initialize (serverInfo).

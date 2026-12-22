@@ -350,20 +350,20 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 }
 
 // moneyFloor says why t isn't served on a route that isn't managed, for
-// tenant on server, or "". schema is the tool's input as the server listed
-// it; listed false says nothing has listed the server yet (a request before
+// tenant on server, or "". op is the tool as the server listed it, or the
+// operation as its description has it; listed false says nothing has listed the server yet (a request before
 // its sign-in), so whether t is broad waits for the listing: nothing is
 // served or sent before it, and both check again.
-func (s *Server) moneyFloor(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) string {
-	why, _ := s.moneyFloorWhy(tenant, server, t, schema, listed)
+func (s *Server) moneyFloor(tenant, server string, t ToolRequest, op CatalogTool, listed bool) string {
+	why, _ := s.moneyFloorWhy(tenant, server, t, op, listed)
 	return why
 }
 
 // moneyFloorWhy is moneyFloor, and whether its hold is a reviewed money row
-// asked with no declared amount (moneyRow): one the asking agent fixes by
-// naming the amount, so floorCheck answers it amount_argument, by this flag
-// and never by its words.
-func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, schema json.RawMessage, listed bool) (string, bool) {
+// asked with no declared amount (moneyRow), or not as its row takes it
+// (describedRow): one the asking agent fixes by asking again, so floorCheck
+// answers it amount_argument, by this flag and never by its words.
+func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, op CatalogTool, listed bool) (string, bool) {
 	if reviewedHost(server) {
 		return "", false // Qonto's own reviewed list (qonto_tools.go)
 	}
@@ -380,7 +380,13 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, schema json
 		why := s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
 		return why, why != ""
 	}
-	if listed && broadOpen(s.isStripeServer(server), t, schema) {
+	if op.Method != "" {
+		if row, whole, ok := describedRowOf(server, op); ok {
+			why := row.why(t, whole)
+			return why, why != "" && row.never == ""
+		}
+	}
+	if listed && broadOpen(s.isStripeServer(server), t, op.InputSchema) {
 		return t.Tool + " picks the operation it calls, and nothing fixes one, so planque can't say what it does: it's held. Narrow it to one operation", false
 	}
 	return "", false // KIFF asks on each of its calls
@@ -414,7 +420,12 @@ func (s *Server) servedTool(g *Grant, t GrantedTool) bool {
 	if !floorRoute(g) || t.Connector != nil {
 		return true
 	}
-	return s.moneyFloor(g.Tenant, g.Request.Server, t.ToolRequest, vendorSchema(g, t), true) == ""
+	return s.moneyFloor(g.Tenant, g.Request.Server, t.ToolRequest, vendorTool(g, t), true) == ""
+}
+
+// vendorTool is t as g's server lists it, its input by vendorSchema.
+func vendorTool(g *Grant, t GrantedTool) CatalogTool {
+	return CatalogTool{Name: t.Tool, InputSchema: vendorSchema(g, t), Method: t.Method, Path: t.Path}
 }
 
 // vendorSchema is t's input as g's server lists it: g's stored listing,
@@ -440,11 +451,11 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 	for _, t := range tools {
 		// A tool the listing doesn't have has no schema: held. With no
 		// listing yet, it's judged once there is one.
-		var schema json.RawMessage
+		var op CatalogTool
 		if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
-			schema = catalog[i].InputSchema
+			op = catalog[i]
 		}
-		if why, noAmount := s.moneyFloorWhy(tenant, server, t, schema, catalog != nil); why != "" {
+		if why, noAmount := s.moneyFloorWhy(tenant, server, t, op, catalog != nil); why != "" {
 			// A money row asked with no declared amount is served once it names
 			// one: amount_argument, which Coach adds and asks again with, never
 			// "not served", which reads as final (the owner's Refunds, "€50
