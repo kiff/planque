@@ -443,8 +443,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 	}
 
-	// Whether the call only reads is KIFF's to say, at this call; a KIFF that doesn't yet leaves its word at the grant.
-	look := p.Class == "read" || p.Class == "" && tool.ReadOnly
+	look, told := p.Look()
+	if !told {
+		look = tool.ReadOnly // a permit from before KIFF signed the class: its word at the grant
+	}
 	// What planque took a link out of is never written back over it.
 	if holdsTheHole(vendorArgs) {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: the arguments hold \""+linkLeftOut+"\", which stands where a link was. Written back, it would replace that link for good. Change only the part you mean to, or leave those words out. Nothing was sent."))

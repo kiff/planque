@@ -390,23 +390,31 @@ func withoutLinksIn(vendor string, was asked, res any) any {
 }
 
 // readSentences takes the published passes out of the sentences a tool result says, and sets them aside until restore.
+// A part says it in its own text, or in the text resource it holds (MCP's EmbeddedResource).
 func readSentences(v any) (changed bool, restore func()) {
-	kept := map[int]string{}
+	type aside struct {
+		in   map[string]any
+		said string
+	}
+	var kept []aside
 	result, _ := v.(map[string]any)
 	content, _ := result["content"].([]any)
-	for i, e := range content {
+	for _, e := range content {
 		part, _ := e.(map[string]any)
-		text, ok := part["text"].(string)
-		if _, err := readAnswer([]byte(text)); !ok || err == nil {
-			continue
+		resource, _ := part["resource"].(map[string]any)
+		for _, in := range []map[string]any{part, resource} {
+			text, ok := in["text"].(string)
+			if _, err := readAnswer([]byte(text)); !ok || err == nil {
+				continue
+			}
+			said, cut := cutLinksAt(text, 0, publishedPass)
+			changed = changed || cut
+			kept, in["text"] = append(kept, aside{in, said}), ""
 		}
-		said, cut := cutLinksAt(text, 0, publishedPass)
-		changed = changed || cut
-		kept[i], part["text"] = said, ""
 	}
 	return changed, func() {
-		for i, said := range kept {
-			content[i].(map[string]any)["text"] = said
+		for _, k := range kept {
+			k.in["text"] = k.said
 		}
 	}
 }

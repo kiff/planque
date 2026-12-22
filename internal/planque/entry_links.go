@@ -19,11 +19,11 @@ import (
 
 // linkLeftOut stands in free text for a link that lets its holder in, so the taf knows one was there and
 // never what it was.
-const linkLeftOut = holeOpens + "link left out: anyone who has it could get in" + holeCloses
+const linkLeftOut = holeOpens + " link left out: anyone who has it could get in" + holeCloses
 
 // holeOpens and holeCloses mark planque's words where a link was, in any language: nobody writes these two characters
 // together (mathematics has "⟦" alone), so a write that holds them holds the hole.
-const holeOpens, holeCloses = "⟦✂ ", "⟧"
+const holeOpens, holeCloses = "⟦✂", "⟧"
 
 // publishedPasses are the parameters a published format names for the pass a link carries, exactly as it writes them,
 // without case. No other name counts: a name is anybody's to choose, in any language, so everywhere else a pass is seen

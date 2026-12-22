@@ -364,36 +364,38 @@ func TestAFieldNamedByALinkIsReadToo(t *testing.T) {
 
 // Anybody can send the person a mail: none may hold the server for more than its length deserves.
 func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
-	took := map[string]time.Duration{}
-	for name, piece := range map[string][2]string{
+	pieces := map[string][2]string{
 		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
 		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
 		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "lines that look like more": {"", "https://a.example/?\n" + strings.Repeat(strings.Repeat("a%25", 18)+"\n", 66)}, "entities": {"https://a.example/?", "&amp;"},
 		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "codes": {"", "&#104;ttps&#58//a.example/?a=1 "}, "ampersands": {"", "&"}, "quoted": {"", "=3D=\n"}, "broken schemes": {"", "h\nt"}, "a code of digits": {"&#", "1"}, "escaped": {"https://a.example/", `\\/`},
-	} {
-		read := func(size int) time.Duration {
-			in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], size/len(piece[1]))})
-			best := time.Hour
-			for range 2 {
-				start := time.Now()
-				withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
-				best = min(best, time.Since(start))
-			}
-			return best
-		}
-		quarter, whole := read(1<<16), read(1<<18)
-		t.Logf("%s: %v, then %v for four times as long", name, quarter, whole)
-		// Judged against itself and against plain links, so the machine's own pace doesn't count.
-		// In line with its length is four times, and with its square sixteen.
-		if whole > 8*quarter+20*time.Millisecond {
-			t.Errorf("%s: four times as long took %v, after %v", name, whole, quarter)
-		}
-		took[name] = whole
 	}
-	for name, whole := range took {
-		if whole > 5*took["links"] {
-			t.Errorf("%s: %v, where as many plain links took %v", name, whole, took["links"])
+	// Judged against itself and against plain links, never against a clock. A busy machine makes a reading long and
+	// never short, so each is the shortest of its tries, and one that looks slow is read again before it's called so.
+	quarter, whole := map[string]time.Duration{}, map[string]time.Duration{}
+	read := func(name string) {
+		for size, best := range map[int]map[string]time.Duration{1 << 16: quarter, 1 << 18: whole} {
+			piece := pieces[name]
+			in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], size/len(piece[1]))})
+			start := time.Now()
+			withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
+			if took := time.Since(start); best[name] == 0 || took < best[name] {
+				best[name] = took
+			}
 		}
+	}
+	for name := range pieces {
+		read(name)
+		// In line with its length is four times, and with its square sixteen.
+		slow := func() bool { return whole[name] > 8*quarter[name] || whole[name] > 5*whole["links"] }
+		for try := 0; try < 8 && slow(); try++ {
+			read("links")
+			read(name)
+		}
+		if slow() {
+			t.Errorf("%s: %v, after %v for a quarter of it, where as many plain links take %v", name, whole[name], quarter[name], whole["links"])
+		}
+		t.Logf("%s: %v, after %v for a quarter of it", name, whole[name], quarter[name])
 	}
 }
 
@@ -546,6 +548,10 @@ func TestWhatAChangeMadeIsWholeInASentence(t *testing.T) {
 			t.Errorf("a look that says %q passed as it came: %s", said, out)
 		}
 	}
+	resource := json.RawMessage(`{"content":[{"type":"resource","resource":{"uri":"x://1","text":"Created: ` + made + `"}}]}`)
+	if out := mustJSONString(withoutLinksIn("an app", asked{}, resource)); out != string(resource) {
+		t.Errorf("a sentence in a resource came back as %s", out)
+	}
 	if out := mustJSONString(withoutLinksIn("an app", asked{}, toolResult("Saved: https://b.s3.amazonaws.com/a.pdf?X-Amz-Signature=0f3a", false))); !strings.Contains(out, holeOpens) {
 		t.Errorf("a signed link passed in a sentence: %s", out)
 	}
@@ -561,6 +567,9 @@ func TestAWriteThatHoldsTheHoleIsSeen(t *testing.T) {
 		mustJSONString(map[string]any{"html": "<p>&#10214;&#9986; link</p>"}):                                                                         true,
 		mustJSONString(map[string]any{"raw": "Content-Transfer-Encoding: quoted-printable\r\n\r\nsee =E2=9F=A6=E2=\r\n=9C=82 link"}):                  true,
 		mustJSONString(map[string]any{"raw": "Content-Transfer-Encoding: base64\r\n\r\n" + base64.StdEncoding.EncodeToString([]byte(file)) + "\r\n"}): true,
+		mustJSONString(map[string]any{"content": "see ⟦✂\ufe0f link"}):                                                                                true,
+		mustJSONString(map[string]any{"content": "see ⟦✂\nlink"}):                                                                                     true,
+		mustJSONString(map[string]any{"content": "see ⟦✂\u00a0link"}):                                                                                 true,
 		mustJSONString(map[string]any{"content": "The class ⟦e⟧ of e"}):                                                                               false,
 		`{}`: false,
 	} {

@@ -63,6 +63,18 @@ type Permit struct {
 	Expires    time.Time
 }
 
+// Look says the call only looked and nobody was asked first: a read its person was asked about and allowed is the
+// answer they asked for. told is false when the permit doesn't name one of KIFF's classes.
+func (p Permit) Look() (look, told bool) {
+	switch p.Class {
+	case "read":
+		return p.Approval == "", true
+	case "write", "irreversible", "delete", "money":
+		return false, true
+	}
+	return false, false
+}
+
 // Live reports whether the permit may start a new execution at now:
 // unexpired, with the clock tolerance (D5 step 6).
 func (p Permit) Live(now time.Time) bool { return now.Before(p.Expires.Add(Tolerance)) }
