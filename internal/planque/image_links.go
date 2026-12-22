@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -204,79 +205,91 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 	}
 }
 
-// withoutLinks is a tool's answer with every link it hands out taken out (a
-// Docs or Slides picture's, a OneDrive file's download, a Notion or Airtable
-// hosted file's, a Drive file's thumbnail), at any depth: in
-// objects, in arrays, and in a string that itself holds JSON (a provider may
-// answer the vendor's body as text). Another tool's answer is returned as it
-// came. ok is false when the answer can't be read as JSON: it then isn't
-// passed on, since a link in it couldn't be taken out.
+// withoutLinks is a tool's answer with every link that lets its holder in taken out, for every app: a field an app
+// is known to put one in (linkKey) goes whole, and one inside any text is left out in words (cutEntryLinks). At any
+// depth: in objects, in arrays, and in a string that itself holds JSON (a provider may answer the vendor's body as
+// text). An answer with none is passed on as it came, byte for byte. ok is false when the answer can't be read as
+// JSON: it then isn't passed on, since a link in it couldn't be taken out.
 func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, bool) {
-	drop := linkKey(toolkit, slug)
-	if drop == nil {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return data, true
 	}
-	var v any
-	if err := json.Unmarshal(data, &v); err != nil {
+	v, err := readAnswer(data)
+	if err != nil {
 		return nil, false
 	}
-	// An answer with nothing to take out is passed on as it came, byte for
-	// byte: every Google Drive answer is read for a thumbnail link, and most
-	// have none.
-	dropped := false
-	v = stripLinks(v, func(k string, e any) bool {
-		if drop(k, e) {
-			dropped = true
-			return true
-		}
-		return false
-	})
-	if !dropped {
+	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
+	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
+	v = c.cut(v)
+	if !c.changed {
 		return data, true
 	}
-	out, err := json.Marshal(v)
+	out, err := writeAnswer(v)
 	if err != nil {
 		return nil, false
 	}
 	return out, true
 }
 
-func stripLinks(v any, drop func(string, any) bool) any {
+// cutter takes the links out of one answer, and knows whether it took any.
+type cutter struct {
+	drop    func(string, any) bool
+	text    bool
+	changed bool
+}
+
+func (c *cutter) drops(k string, v any) bool {
+	if c.drop == nil || !c.drop(k, v) {
+		return false
+	}
+	c.changed = true
+	return true
+}
+
+func (c *cutter) cut(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			if drop(k, e) {
+			if c.drops(k, e) {
 				delete(x, k)
 				continue
 			}
-			x[k] = stripLinks(e, drop)
+			x[k] = c.cut(e)
 		}
 		return x
 	case []any:
 		out := x[:0]
 		for _, e := range x {
 			// A link that is itself an item (a list of file links) goes too.
-			if drop("", e) {
+			if c.drops("", e) {
 				continue
 			}
-			out = append(out, stripLinks(e, drop))
+			out = append(out, c.cut(e))
 		}
 		return out
 	case string:
 		// A body answered as text: read it as JSON, and write it back without the links.
-		t := strings.TrimSpace(x)
-		if !strings.HasPrefix(t, "{") && !strings.HasPrefix(t, "[") {
+		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			if inner, err := readAnswer([]byte(t)); err == nil {
+				in := cutter{drop: c.drop, text: c.text}
+				inner = in.cut(inner)
+				if !in.changed {
+					return x
+				}
+				b, err := writeAnswer(inner)
+				if err != nil {
+					return linkLeftOut
+				}
+				c.changed = true
+				return string(b)
+			}
+		}
+		if !c.text {
 			return x
 		}
-		var inner any
-		if json.Unmarshal([]byte(t), &inner) != nil {
-			return x
-		}
-		b, err := json.Marshal(stripLinks(inner, drop))
-		if err != nil {
-			return x
-		}
-		return string(b)
+		out, cut := cutEntryLinks(x)
+		c.changed = c.changed || cut
+		return out
 	}
 	return v
 }

@@ -87,19 +87,18 @@ func TestAHostedFileLinkInATextBodyGoes(t *testing.T) {
 	}
 }
 
-// Airtable's attachment info is the link itself: KIFF's row hands it out, so
-// it is held, never sent with the link taken out. Another app's answer, even
-// one shaped like these, is passed on as it came.
-func TestAHostedFileLinkIsTakenOutOnlyInNotionAndAirtable(t *testing.T) {
+// Airtable's attachment info is the link itself: KIFF's row hands it out, so it is held, never sent with the link
+// taken out. Another app's answer shaped like Notion's loses the same signed links, read from the links themselves
+// and left out in words, and keeps the rest.
+func TestAHostedFilesSignedLinkIsLeftOutForEveryApp(t *testing.T) {
 	if stripsHostedFileLinks("airtable", "AIRTABLE_GET_ATTACHMENT_INFO") {
 		t.Error("AIRTABLE_GET_ATTACHMENT_INFO: stripped, when KIFF's row holds it")
 	}
 	for _, toolkit := range []string{"github", "googledrive", "slack", "dropbox"} {
-		for _, answer := range []string{notionAnswer, airtableAnswer} {
-			out, ok := withoutLinks(toolkit, "X_GET", json.RawMessage(answer))
-			if !ok || string(out) != answer {
-				t.Errorf("%s: an answer changed: %s", toolkit, out)
-			}
+		out, ok := withoutLinks(toolkit, "X_GET", json.RawMessage(notionAnswer))
+		if !ok || strings.Contains(string(out), "X-Amz-Signature") || !strings.Contains(string(out), linkLeftOut) ||
+			!strings.Contains(string(out), "https://example.com/site") || !strings.Contains(string(out), "plan.pdf") {
+			t.Errorf("%s: a signed link stayed, or the rest was lost: %s", toolkit, out)
 		}
 	}
 }
