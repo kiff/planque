@@ -469,9 +469,10 @@ off, and one that reads through a link it's given
 holds too, by the same hash. Such a tool is held on an account without
 KIFF's mark, and KIFF is told it writes.
 
-**A link that lets its holder in never reaches the taf from any other tool** (`internal/planque/entry_links.go`). A mail, a
+**A link that lets its holder in is left out of what a taf looks up or reads** (`internal/planque/entry_links.go`), on each
+way an app answers: a managed app, a vendor's own server, an API with a key. A mail, a
 note or an event can hold one: a password reset, "sign in with this link", a signed file, a meeting's password. It's left out
-of the answer, wherever it sits, and the taf reads "(link left out: anyone who has it could get in)" in its place. It's read
+of the answer, and the taf reads "⟦link left out: anyone who has it could get in⟧" in its place. It's read
 from the link's shape, for every app and in every language, never from a word around it, the app's name or what somebody
 called a parameter:
 
@@ -482,6 +483,21 @@ called a parameter:
   with its source);
 - any of these in a link it carries inside (a mail filter's, a tracker's);
 - an address or parameters that can't all be read, or an address longer than 16 KB.
+
+**Where the link sits decides what counts.** In words (a mail's, a note's, a description's) everything above does, whatever
+the call was. Alone in a field:
+
+- **of a look,** a piece that is an id the same answer gives in another field is no secret: it's the address of the thing
+  itself (a record, a design, a mail), and it stays. So does a key the answer gives in a field beside its link: the taf
+  holds it already, and which tools answer with a key is KIFF's to hold;
+- **of a change,** the link is what the job made (a payment link, a page), and it stays, but for a signed link or a signed
+  token.
+
+Whether a call only looked is KIFF's word, signed in the permit (`class`). A permit without it, from a KIFF that doesn't say
+yet, leaves the connection's own mark to decide.
+
+**A write that holds `⟦` is refused,** in base64 too, and nothing is sent: written back, planque's words would stand for the
+person's link for good.
 
 **What gets by.** At sixteen random bytes, the usual size, about one in 200 written in base64 reads as a plain address, about
 one in 25 in base32, and hardly any in hex; a test holds each. Shorter ones get by more often. A short code or password
