@@ -3,6 +3,7 @@ package planque
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
@@ -191,8 +192,11 @@ func isJWT(s string) bool {
 }
 
 // linkInText finds a link in words, a mail's or a note's, and with its "/" written "\/" as JSON may: it ends at a space,
-// a quote or a bracket that isn't the link's.
-var linkInText = regexp.MustCompile(`(?i)https?:(?:\\*/){2}(?:\\+/|[^\s<>"'\x60\\\x{00a0}])+`)
+// a quote or a bracket that isn't the link's. A tab or a line's end before its address is dropped, as browsers do.
+var linkInText = regexp.MustCompile(`(?i)h[\t\r\n]*t[\t\r\n]*t[\t\r\n]*p[\t\r\n]*(?:s[\t\r\n]*)?:(?:[\t\r\n]*\\*/){2}(?:\\+/|[^\s<>"'\x60\\\x{00a0}])+`)
+
+// dropped are the characters a browser takes out of an address.
+var dropped = strings.NewReplacer("\t", "", "\r", "", "\n", "")
 
 // escapedSlash is a "/" as JSON may write it, once or inside another JSON.
 var escapedSlash = regexp.MustCompile(`\\+/`)
@@ -202,19 +206,30 @@ var escapedSlash = regexp.MustCompile(`\\+/`)
 var nextLinePiece = regexp.MustCompile(`^\r?\n[ \t]*([^\s<>"'\x60\\\x{00a0}]+)`)
 
 // cutEntryLinks is a text with each link that lets its holder in left out, in words, and whether any was. A text
-// that is nothing but such a link is the words alone. It's read as a browser would show it, with what HTML writes for a
-// character decoded wherever it stands, then as it's written; only the link is taken out of what was written.
+// that is nothing but such a link is the words alone. Every way a mail may write a character is undone before a link is
+// looked for: quoted-printable's (RFC 2045), its lines joined again wherever they were broken, then HTML's. It's read as
+// it's written too, since what undoes one text can hide a link in another. Only the link is taken out of what was written.
 func cutEntryLinks(s string) (string, bool) {
 	cut := false
-	if shown := decodeHTML(s); len(shown.codes) > 0 {
-		spans := entryLinks(shown.text)
-		for i := range spans {
-			spans[i] = span{shown.written(spans[i].from, false), shown.written(spans[i].to, true)}
+	// Each reading starts from the text as the one before left it.
+	for _, read := range []func(string) decoded{
+		func(s string) decoded {
+			if quoted := decode(s, quotedPrintable, unquote); len(quoted.steps) > 0 {
+				return quoted.decode(characterCode, html.UnescapeString)
+			}
+			return plain(s)
+		},
+		func(s string) decoded { return decode(s, quotedPrintable, unquote) },
+		func(s string) decoded { return decode(s, characterCode, html.UnescapeString) },
+	} {
+		// Nothing was in code: it's the last reading, as it's written.
+		if shown := read(s); len(shown.steps) > 0 {
+			out, more := leaveOut(s, shown.links())
+			s, cut = out, cut || more
 		}
-		s, cut = leaveOut(s, spans)
 	}
-	s, more := leaveOut(s, entryLinks(s))
-	return s, cut || more
+	out, more := leaveOut(s, entryLinks(s))
+	return out, cut || more
 }
 
 // span is a part of a text.
@@ -255,7 +270,7 @@ func entryLinks(s string) []span {
 		if after == "" || after == "?" {
 			// It may go on, line after line, after its "?" too: the whole of it is read, and the whole of it goes.
 			whole, left := found, rest
-			for range 8 {
+			for range 64 {
 				m := nextLinePiece.FindStringSubmatchIndex(s[left:])
 				if m == nil {
 					break
@@ -282,59 +297,85 @@ func entryLinks(s string) []span {
 	}
 }
 
-// htmlText is a text as a browser would show it, and where each part of it was written.
-type htmlText struct {
+// decoded is a text with what was written in code undone, and where each part of it was written, one step at a time.
+type decoded struct {
 	text  string
-	codes []htmlCode
+	steps [][]coded
 }
 
-// htmlCode is one character as HTML wrote it: where it's shown, and where it was written.
-type htmlCode struct{ shown, written span }
+// coded is what stood in code: where it's shown, and where it was in the text before.
+type coded struct{ shown, before span }
+
+func plain(s string) decoded { return decoded{text: s} }
 
 // characterCode is a character as HTML may write it, with its ";" or, as browsers take it, without.
 var characterCode = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);?`)
 
-func decodeHTML(s string) htmlText {
-	if !strings.Contains(s, "&") {
-		return htmlText{text: s}
+// quotedPrintable is a mark an address may hold as quoted-printable writes it (=3D, =2E), or the "=" that ends a line it
+// broke. A letter or a digit is never written so, and "?x=12" is a page's.
+var quotedPrintable = regexp.MustCompile(`=(?:\r?\n|2[1-9A-F]|3[A-F]|40|5[B-F]|7[B-E])`)
+
+func unquote(code string) string {
+	b, err := hex.DecodeString(code[1:])
+	if err != nil {
+		return ""
 	}
-	var out strings.Builder
-	var codes []htmlCode
-	at := 0
-	for _, m := range characterCode.FindAllStringIndex(s, -1) {
-		shown := html.UnescapeString(s[m[0]:m[1]])
-		if shown == s[m[0]:m[1]] {
-			continue
-		}
-		out.WriteString(s[at:m[0]])
-		from := out.Len()
-		out.WriteString(shown)
-		codes = append(codes, htmlCode{span{from, out.Len()}, span{m[0], m[1]}})
-		at = m[1]
-	}
-	out.WriteString(s[at:])
-	return htmlText{out.String(), codes}
+	return string(b)
 }
 
-// written is where the place `at` of the shown text was written: a code's own end where `end` asks for it, so none is
-// ever cut in two.
-func (t htmlText) written(at int, end bool) int {
-	i := sort.Search(len(t.codes), func(i int) bool { return t.codes[i].shown.to >= at })
-	if i < len(t.codes) {
-		c := t.codes[i]
+// links are the links in it that let their holder in, where they were written.
+func (d decoded) links() []span {
+	spans := entryLinks(d.text)
+	for i := range spans {
+		spans[i] = span{d.written(spans[i].from, false), d.written(spans[i].to, true)}
+	}
+	return spans
+}
+
+func decode(s string, code *regexp.Regexp, undo func(string) string) decoded {
+	return plain(s).decode(code, undo)
+}
+
+// decode undoes one more way of writing.
+func (d decoded) decode(code *regexp.Regexp, undo func(string) string) decoded {
+	var out strings.Builder
+	var step []coded
+	at := 0
+	for _, m := range code.FindAllStringIndex(d.text, -1) {
+		shown := undo(d.text[m[0]:m[1]])
+		if shown == d.text[m[0]:m[1]] {
+			continue
+		}
+		out.WriteString(d.text[at:m[0]])
+		from := out.Len()
+		out.WriteString(shown)
+		step = append(step, coded{span{from, out.Len()}, span{m[0], m[1]}})
+		at = m[1]
+	}
+	if step == nil {
+		return d
+	}
+	out.WriteString(d.text[at:])
+	return decoded{out.String(), append(slices.Clone(d.steps), step)}
+}
+
+// written is where the place `at` of the text was written: a code's own end where `end` asks for it, so none is ever cut
+// in two.
+func (d decoded) written(at int, end bool) int {
+	for _, step := range slices.Backward(d.steps) {
+		// The last code shown before the place, or around it.
+		i := sort.Search(len(step), func(i int) bool { return step[i].shown.from >= at }) - 1
 		switch {
-		case at == c.shown.to:
-			return c.written.to
-		case at > c.shown.from && end:
-			return c.written.to
-		case at >= c.shown.from:
-			return c.written.from
+		case i < 0:
+		case at >= step[i].shown.to:
+			at += step[i].before.to - step[i].shown.to
+		case end:
+			at = step[i].before.to
+		default:
+			at = step[i].before.from
 		}
 	}
-	if i == 0 {
-		return at
-	}
-	return t.codes[i-1].written.to + at - t.codes[i-1].shown.to
+	return at
 }
 
 // goesOn says a line opens with more of a link and not with a word: letters and digits mixed, or a parameter's marks.
@@ -359,7 +400,7 @@ func opensAt(link string, depth int) bool {
 	if len(link) > longestLink {
 		return true
 	}
-	link = entity.ReplaceAllStringFunc(escapedSlash.ReplaceAllString(link, "/"), html.UnescapeString)
+	link = entity.ReplaceAllStringFunc(escapedSlash.ReplaceAllString(dropped.Replace(link), "/"), html.UnescapeString)
 	u, err := url.Parse(link)
 	return err != nil || letsIn(u, depth)
 }

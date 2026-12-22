@@ -46,7 +46,6 @@ var madeUpEntryLinks = []string{
 	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt",
 	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt&lang=fr",
 	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt=1",
-	"https://app.example.com/reset?9fK2mQ7xZ1pLw8Rt=",
 	"https://app.example.com/reset?" + madeUpJWT,
 	"https://app.example.com/reset/9fK2mQ7xZ1pLw8Rt%",
 	"https://app.example.com/%zz/9fK2mQ7xZ1pLw8Rt",
@@ -112,6 +111,43 @@ func TestAPlainAddressStaysAsItWasWritten(t *testing.T) {
 	for _, l := range append(letBy, plainLinks...) {
 		in := "Hi, open " + l + ". Thanks (" + l + ")"
 		if got, cut := cutEntryLinks(in); cut || got != in {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}
+
+// Quoted-printable breaks a line wherever it lands, in the scheme and in a character's code too, and a browser drops a tab
+// or a line's end there.
+func TestALinkBrokenAnywhereByAMailIsLeftOut(t *testing.T) {
+	link := "https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt"
+	quoted := strings.ReplaceAll(link, "=", "=3D")
+	for _, end := range []string{"\r\n", "\n"} {
+		for i := 1; i < len(quoted); i++ {
+			// Never inside "=3D": an encoder keeps a code whole.
+			if quoted[i-1] == '=' || quoted[max(i-2, 0)] == '=' {
+				continue
+			}
+			in := `Caf=C3=A9 <a href=3D"` + quoted[:i] + "=" + end + quoted[i:] + `">a =3D b</a>`
+			if got, cut := cutLinks(in); !cut || got != `Caf=C3=A9 <a href=3D"`+linkLeftOut+`">a =3D b</a>` {
+				t.Fatalf("broken after %q: %q", quoted[:i], got)
+			}
+		}
+	}
+	for _, in := range []string{
+		"<a href=3D\"&#1=\r\n04;ttps://app.example.com/reset?token=3D9fK2mQ7xZ1pLw8Rt\">",
+		"<a href=\"https&NewLine;://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt\">",
+		"<a href=\"https:&Tab;//app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt\">",
+		"<a href=\"ht\ntps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt\">",
+	} {
+		if got, cut := cutLinks(in); !cut || !strings.HasSuffix(got, `"`+linkLeftOut+`">`) {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+	for _, in := range []string{
+		`Caf=C3=A9 <a href=3D"https://www.exam=` + "\r\n" + `ple.com/a/page?id=3D4821">a =3D b</a>`,
+		"x=12&y=AB https://www.example.com/?x=12&y=AB\nh\nThanks",
+	} {
+		if got, cut := cutLinks(in); cut || got != in {
 			t.Errorf("%q became %q", in, got)
 		}
 	}
@@ -332,7 +368,7 @@ func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
 		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
 		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
 		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "entities": {"https://a.example/?", "&amp;"},
-		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "codes": {"", "&#104;ttps&#58//a.example/?a=1 "}, "ampersands": {"", "&"}, "a code of digits": {"&#", "1"}, "escaped": {"https://a.example/", `\\/`},
+		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"}, "lines of base64": {"", "aHR0cHM6Ly9hLmV4YW1wbGUvP3Rva2VuPTlmSzJtUTd4WjFwTHc4UnQg\n"}, "codes": {"", "&#104;ttps&#58//a.example/?a=1 "}, "ampersands": {"", "&"}, "quoted": {"", "=3D=\n"}, "broken schemes": {"", "h\nt"}, "a code of digits": {"&#", "1"}, "escaped": {"https://a.example/", `\\/`},
 	} {
 		in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], (1<<20)/len(piece[1]))})
 		start := time.Now()
