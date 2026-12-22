@@ -69,7 +69,6 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", h)
-	mountCopies(mux, base, v)
 	mux.HandleFunc("GET /fake/calls", func(w http.ResponseWriter, r *http.Request) {
 		got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
@@ -89,28 +88,4 @@ func main() {
 		log.Fatal(lambda.Start(mux, nil))
 	}
 	log.Fatal(http.ListenAndServe(":8082", mux))
-}
-
-// mountCopies serves copies of every app at <base>/i/<n>: the same vendor,
-// settings and store at another address, so Eval runs side by side never share
-// an app's address (a Coach reuses a live connection to the same one). planque
-// reviews a copy only where it pins the copy's key (eval_apps.go).
-func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
-	for _, n := range []string{"2", "3"} {
-		c, ch := fakes.NewVendorAt(base + "/i/" + n)
-		c.Redirects, c.DeskKey, c.KV = v.Redirects, v.DeskKey, v.KV
-		prefix := "/i/" + n
-		mux.Handle(prefix+"/", http.StripPrefix(prefix, ch))
-		// Where a client looks for a copy's metadata from its address alone (RFC 9728, RFC 8414).
-		mux.HandleFunc("GET /.well-known/oauth-protected-resource"+prefix+"/mcp", func(w http.ResponseWriter, r *http.Request) {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/.well-known/oauth-protected-resource/mcp"
-			ch.ServeHTTP(w, r2)
-		})
-		mux.HandleFunc("GET /.well-known/oauth-authorization-server"+prefix+"/as", func(w http.ResponseWriter, r *http.Request) {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/.well-known/oauth-authorization-server/as"
-			ch.ServeHTTP(w, r2)
-		})
-	}
 }

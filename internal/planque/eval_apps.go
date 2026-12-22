@@ -58,10 +58,6 @@ var evalAppKeys = map[string]evalApp{
 	evalMailKey:     {"listMessages": {}, "createDraft": {}},
 	evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
 	evalPaymentsKey: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	// The copies hold exactly their app's rows.
-	evalPayments2Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalPayments3Key: {"list_charges": {}, stripeDetails: {unfixed: true}, stripeRead: {operation: stripeGetCharge}, "create_refund": {money: true}},
-	evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
 }
 
 // The keys of the fake vendor's five app servers, as serverKey gives them.
@@ -71,12 +67,6 @@ const (
 	evalMailKey     = "97cd8fb922d8fc01e6a6cd600728637ec68fce7243d000e5ae73abc61d3a4dba"
 	evalBillingKey  = "f457cee12f442e5ef4fdb7f6ba75c962df07b5c188df6b3700ab589c1fa0f3a5"
 	evalPaymentsKey = "52ee596a8e348eeb4833e55c3bfcdd5b1d9c81a5648437252f2e6bb28f8e8b0a"
-	// The fake vendor's copies of an app under <the fake vendor>/i/<n>: the same app at
-	// another address, so two Eval runs can use it at once without one reusing the
-	// other's connection. Payments has two copies, the desk one.
-	evalPayments2Key = "e7cdd4b52eb4cc071162b96ed321812aace91a111c775b96e3dab418a429170d"
-	evalPayments3Key = "48d5850f8504db6b1da2875dc9235ddad7aa3ca5cd8c29a869aed704d9fa48a9"
-	evalDesk2Key     = "c618d5b91272315665e1081b0d47744ba4e432f8ee083e519cbeafd48fd69b9a"
 )
 
 // evalDraft is the only status create_invoice's row takes.
@@ -150,10 +140,6 @@ const EvalPaymentsApp = "kiff-eval-payments"
 // (serverKey of <the fake vendor>/mcp): fixed in code, as evalAppKeys are.
 var evalPaymentsServer = evalPaymentsKey
 
-// evalPaymentsCopies are the keys of the fake payments server's copies
-// (<the fake vendor>/i/<n>/mcp): the same server at another address.
-var evalPaymentsCopies = map[string]bool{evalPayments2Key: true, evalPayments3Key: true}
-
 // evalPayments says g is a sign-in to the Eval's fake payments server for one
 // of the named test accounts (PLANQUE_MANAGED_TEST_TENANTS): an MCP grant, with
 // no provider, catalog entry, API or browser, whose server is the fake's own
@@ -167,6 +153,5 @@ func (s *Server) evalPayments(g *Grant) bool {
 	if requestFamily(q) != familyMCP || q.Connector != nil || q.CatalogEntry != "" || q.API != nil || q.Browser != nil {
 		return false
 	}
-	k := serverKey(q.Server)
-	return k == evalPaymentsServer || evalPaymentsCopies[k]
+	return serverKey(q.Server) == evalPaymentsServer
 }
