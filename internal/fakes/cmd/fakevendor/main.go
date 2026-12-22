@@ -28,7 +28,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/kiff/planque/internal/awsapi"
@@ -59,7 +58,6 @@ func main() {
 	// The connect API (the slow-tools Eval's managed connector) answers only
 	// with its key, and sends only to planque.
 	v.ConnectKey = os.Getenv("FAKEVENDOR_CONNECT_KEY")
-	v.StrictCharges = strictCharges(os.Getenv("FAKEVENDOR_STRICT_CHARGES"))
 	for _, c := range strings.Split(os.Getenv("FAKEVENDOR_CONNECT_CALLBACKS"), ",") {
 		if c = strings.TrimSpace(c); strings.HasPrefix(c, "https://") {
 			v.Callbacks = append(v.Callbacks, c)
@@ -71,51 +69,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", h)
-	mountCopies(mux, base, v)
-	mux.HandleFunc("GET /fake/calls", callsHandler(v, token))
-	if lambda.Running() {
-		log.Fatal(lambda.Start(mux, nil))
-	}
-	log.Fatal(http.ListenAndServe(":8082", mux))
-}
-
-// mountCopies serves copies of every app at <base>/i/<n>: the same vendor,
-// settings and store at another address, so Eval runs side by side never share
-// an app's address (a Coach reuses a live connection to the same one). planque
-// reviews a copy only where it pins the copy's key (eval_apps.go).
-func mountCopies(mux *http.ServeMux, base string, v *fakes.Vendor) {
-	for _, n := range []string{"2", "3"} {
-		c, ch := fakes.NewVendorAt(base + "/i/" + n)
-		c.Redirects, c.DeskKey, c.KV, c.StrictCharges, c.Copy = v.Redirects, v.DeskKey, v.KV, v.StrictCharges, n
-		prefix := "/i/" + n
-		mux.Handle(prefix+"/", http.StripPrefix(prefix, ch))
-		// Where a client looks for a copy's metadata from its address alone (RFC 9728, RFC 8414).
-		mux.HandleFunc("GET /.well-known/oauth-protected-resource"+prefix+"/mcp", func(w http.ResponseWriter, r *http.Request) {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/.well-known/oauth-protected-resource/mcp"
-			ch.ServeHTTP(w, r2)
-		})
-		mux.HandleFunc("GET /.well-known/oauth-authorization-server"+prefix+"/as", func(w http.ResponseWriter, r *http.Request) {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/.well-known/oauth-authorization-server/as"
-			ch.ServeHTTP(w, r2)
-		})
-	}
-}
-
-// strictCharges is the deployed fake's StrictCharges from its setting: on unless turned off by name, so a deployed
-// fake refuses a charge it doesn't hold, as Stripe does, and an unset or misspelt setting never loosens it.
-func strictCharges(setting string) bool {
-	return setting != "off"
-}
-
-// callsHandler answers GET /fake/calls with the tools/call the vendor and its
-// copies ran, to the bearer of token: with ?copy=<n>, only those that came
-// through the copy at <base>/i/<n>, and with ?copy= (empty), only the
-// vendor's own at its address, since the copies keep one store and runs side
-// by side read back only their own calls; with no copy, every call.
-func callsHandler(v *fakes.Vendor, token string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /fake/calls", func(w http.ResponseWriter, r *http.Request) {
 		got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -127,10 +81,11 @@ func callsHandler(v *fakes.Vendor, token string) http.HandlerFunc {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		if q := r.URL.Query(); q.Has("copy") {
-			calls = slices.DeleteFunc(calls, func(c fakes.VendorCall) bool { return c.Copy != q.Get("copy") })
-		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"calls": calls})
+	})
+	if lambda.Running() {
+		log.Fatal(lambda.Start(mux, nil))
 	}
+	log.Fatal(http.ListenAndServe(":8082", mux))
 }

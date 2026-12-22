@@ -31,7 +31,7 @@ func TestTheShopsChargeKeyIsReadByReferenceOnly(t *testing.T) {
 	run := func(env string) (string, error) {
 		script := `set -euo pipefail
 REGION=eu-west-1 ACCOUNT=000000000000 ROLE=demo-fakeshop-lambda FN=demo-fakeshop FAKE=shop
-unset FAKESHOP_STRIPE_SECRET FAKESHOP_STRIPE_ACCOUNTS FAKESHOP_SHIP
+unset FAKESHOP_STRIPE_SECRET FAKESHOP_STRIPE_ACCOUNTS
 SECRET_ARN=arn:aws:secretsmanager:eu-west-1:000000000000:secret:demo/fakeshop-stripe-AbCdEf
 ` + env + `
 aws() {
@@ -87,15 +87,5 @@ echo "ENV $(function_env https://shop.example)"
 	out, err = run("export FAKESHOP_STRIPE_SECRET=demo/fakeshop-stripe FAKESHOP_STRIPE_ACCOUNTS=platform")
 	if err != nil || !strings.Contains(out, `"FAKESHOP_STRIPE_ACCOUNTS": "platform"`) {
 		t.Fatalf("the platform entry: %v\n%s", err, out)
-	}
-	// The delivery address goes to the shop as it's given, with the charge or
-	// without it, and reads no secret.
-	out, err = run("export FAKESHOP_SHIP='1 Rue de Test|75001|Paris'")
-	if err != nil || strings.Contains(out, "secretsmanager") || !strings.Contains(out, `ENV {"Variables": {"FAKESHOP_SHIP": "1 Rue de Test|75001|Paris"}}`) {
-		t.Fatalf("the address alone: %v\n%s", err, out)
-	}
-	out, err = run("export FAKESHOP_STRIPE_SECRET=demo/fakeshop-stripe FAKESHOP_STRIPE_ACCOUNTS=acct_test1 FAKESHOP_SHIP='1 Rue de Test|75001|Paris'")
-	if err != nil || !strings.Contains(out, `"FAKESHOP_STRIPE_ACCOUNTS": "acct_test1"`) || !strings.Contains(out, `"FAKESHOP_SHIP": "1 Rue de Test|75001|Paris"`) {
-		t.Fatalf("the address with the charge: %v\n%s", err, out)
 	}
 }
