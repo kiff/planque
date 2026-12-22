@@ -18,6 +18,8 @@
 //	KIFF_JWKS_URL      default KIFF_ISSUER/.well-known/kiff-permit-keys.json
 //	PLANQUE_DOOR_URL fixed HTTPS receiver for approved incoming door events
 //	PLANQUE_DOOR_SECRET Secrets Manager reference containing {secret}
+//	PLANQUE_FILE_HOST optional host the connection service keeps the files
+//	                   its tools answer on; without it none is opened
 //	PLANQUE_EVENT_URL fixed HTTPS receiver for approved app events, signed
 //	                   with PLANQUE_DOOR_SECRET; unset, no app event can be approved
 //	PLANQUE_COMPOSIO_SECRET optional Secrets Manager reference for {api_key}
@@ -173,6 +175,9 @@ import (
 
 // appSecretPrefix is a Secrets Manager name path: letters, digits and
 // /_+=.@-, ending in a slash, so Prefix+id names one secret under it.
+// fileHost is one host's name alone: no scheme, port or path.
+var fileHost = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+
 var appSecretPrefix = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]{1,200}/$`)
 
 func main() {
@@ -334,6 +339,13 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	// kept in the table, while it's fresh (composio.Client.Pages).
 	if c, ok := connectors["composio"].(*composio.Client); ok {
 		c.Pages = kv
+		c.Files.Host = strings.TrimSpace(os.Getenv("PLANQUE_FILE_HOST"))
+		if h := c.Files.Host; h != "" && !fileHost.MatchString(h) {
+			return nil, errors.New("PLANQUE_FILE_HOST must be the one host the connection service keeps files on: its name alone, in lower case")
+		}
+		c.Files.Seen = func(ctx context.Context, host string) {
+			slog.InfoContext(ctx, "an app's file isn't opened: PLANQUE_FILE_HOST isn't set", slog.String("host", host))
+		}
 	}
 	var doorSink door.Sink
 	doorURL, doorSecret := strings.TrimSpace(os.Getenv("PLANQUE_DOOR_URL")), strings.TrimSpace(os.Getenv("PLANQUE_DOOR_SECRET"))

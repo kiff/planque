@@ -534,7 +534,7 @@ const maxKeptResult = 256 << 10
 // finish records how an operation ended and returns the result.
 func (s *Server) finish(ctx context.Context, claim store.Item, op operation, state string, res any) any {
 	op.State = state
-	op.Result, _ = json.Marshal(res)
+	op.Result, _ = json.Marshal(keptWithoutFile(res))
 	if len(op.Result) > maxKeptResult {
 		// The outcome is always kept, so a replay never sends again; a vendor's
 		// answer too large for one record (a long list, an API's docs) is kept

@@ -228,7 +228,8 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 		result.Data = json.RawMessage(`{}`)
 	}
 	if !refused {
-		return connector.Result{Data: result.Data, AccountName: a.Name}, nil
+		data, file, ok := c.Files.takeFile(ctx, current.Output, result.Data)
+		return connector.Result{Data: data, File: file, Withheld: !ok, AccountName: a.Name}, nil
 	}
 	// The provider ran the action and the vendor said no: the vendor's own words,
 	// and its HTTP status when the provider passes it on (a refused key's 403).
