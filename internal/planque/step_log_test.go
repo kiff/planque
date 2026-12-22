@@ -54,6 +54,7 @@ func TestASignInIsLoggedStepByStepWithNoSecretInAnyLine(t *testing.T) {
 	}
 	// The same link again: refused, and logged as such.
 	if resp, err := http.Get(e.url + "/oauth/callback?state=" + state + "&code=" + code); err == nil {
+		io.Copy(io.Discard, resp.Body) // to its end: the request is logged once it's answered whole
 		resp.Body.Close()
 	}
 

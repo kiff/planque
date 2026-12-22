@@ -59,22 +59,20 @@ var openLink = regexp.MustCompile(`<a id="open" href="([^"]+)">`)
 
 // A finished sign-in goes back to the app the way the approving device's
 // browser can take it: an iPhone's or iPad's by a redirect its browser
-// session catches, as before, byte for byte; an Android phone's by a page
-// with an Open tafs link that also tries it once at load (28 Nov: after the
-// owner confirmed in their bank's own app, Chrome dropped the redirect, four
-// times); a computer's, or one whose platform KIFF didn't name, by the same
-// page without the try, since a desktop browser drops a redirect to an app
-// with no click behind it. Both
-// are never cached nor sent onward, and the link works only once: a second
-// visit shows no link (17 Nov: Windows' Chrome dropped the redirect).
+// session catches, as before, byte for byte; any other's, or one whose
+// platform KIFF didn't name, by a page with an Open tafs link that also tries
+// it once at load, since those browsers drop a redirect to an app with no
+// click behind it (17 Nov, Chrome on Windows; 28 Nov, Chrome on Android; 22
+// Dec: a page's own try has Chrome and Edge on Windows ask the person). Both
+// are never cached nor sent onward, and the code is handed over only once: a
+// second visit's button only opens tafs.
 func TestASignInReturnsToTheAppTheWayItsDeviceCanTakeIt(t *testing.T) {
 	for _, tc := range []struct {
 		platform string
 		redirect bool
-		// tries: the page also follows its own link once at load (Android,
-		// whose browser drops a redirect to an app with no tap behind it).
+		// tries: the page also follows its own link once at load.
 		tries bool
-	}{{"ios", true, false}, {"ipados", true, false}, {"android", false, true}, {"windows", false, false}, {"macos", false, false}, {"linux", false, false}, {"", false, false}} {
+	}{{"ios", true, false}, {"ipados", true, false}, {"android", false, true}, {"windows", false, true}, {"macos", false, true}, {"linux", false, true}, {"", false, true}} {
 		t.Run(cmp.Or(tc.platform, "unnamed"), func(t *testing.T) {
 			e := newEnv(t)
 			e.enrol()
@@ -133,9 +131,10 @@ func TestASignInReturnsToTheAppTheWayItsDeviceCanTakeIt(t *testing.T) {
 			if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/confirm", map[string]string{"confirm": e.app.code()}, dev, ""); st != 200 || out["status"] != StatusConnected {
 				t.Fatalf("confirm: %d %v", st, out)
 			}
-			// A second visit: no link, and no code.
+			// A second visit: the button opens tafs with nothing in its link, and nothing tries it.
 			resp, page = visit(t, link)
-			if resp.Header.Get("Location") != "" || strings.Contains(page, e.app.URL) || strings.Contains(page, "confirm=") {
+			m := openLink.FindStringSubmatch(page)
+			if resp.Header.Get("Location") != "" || m == nil || m[1] != e.app.URL+"/signed-in" || strings.Contains(page, "confirm=") || strings.Contains(page, "<script") {
 				t.Fatalf("a second visit hands the app's link again: %d %q\n%s", resp.StatusCode, resp.Header.Get("Location"), page)
 			}
 		})
@@ -178,5 +177,31 @@ func TestTheOpenTafsPageSpeaksThePersonsLanguage(t *testing.T) {
 	_, page, _ := e.signInAt(t, out["sign_in_url"].(string), "es-ES,es;q=0.9")
 	if !strings.Contains(page, `lang="es"`) || !strings.Contains(page, ">Abrir tafs</a>") {
 		t.Fatalf("not in Spanish:\n%s", page)
+	}
+}
+
+// A sign-in that didn't finish has the way back too: tafs' own address, as
+// planque was given it, whatever the page's address carries. It never tries it
+// by itself, says where to start again, and asks no other server for a picture.
+func TestAPageThatDidntConnectHasTheWayBackAndNothingInIt(t *testing.T) {
+	e := newEnv(t)
+	resp, page := visit(t, e.url+"/oauth/callback?state=nobody&confirm=x&return=https://evil.example")
+	m := openLink.FindStringSubmatch(page)
+	if m == nil || m[1] != e.app.URL+"/signed-in" {
+		t.Fatalf("%d: the way back is %v\n%s", resp.StatusCode, m, page)
+	}
+	if strings.Contains(page, "<script") || strings.Contains(page, "evil.example") || strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src") {
+		t.Errorf("CSP %q\n%s", resp.Header.Get("Content-Security-Policy"), page)
+	}
+	if resp.Header.Get("X-Frame-Options") != "DENY" || resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("headers %v", resp.Header)
+	}
+	for _, src := range regexp.MustCompile(`src="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		if !strings.HasPrefix(src[1], "data:image/png;base64,") {
+			t.Errorf("a picture from elsewhere: %.60s", src[1])
+		}
+	}
+	if !strings.Contains(page, "· tafs</title>") || strings.Contains(page, "planque") {
+		t.Errorf("the page isn't tafs':\n%s", page)
 	}
 }
