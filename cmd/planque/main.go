@@ -175,10 +175,14 @@ import (
 
 // appSecretPrefix is a Secrets Manager name path: letters, digits and
 // /_+=.@-, ending in a slash, so Prefix+id names one secret under it.
-// fileHost is one host's name alone: no scheme, port or path.
-var fileHost = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
-
 var appSecretPrefix = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]{1,200}/$`)
+
+// fileHost is one host's name alone: no scheme, port or path. sharedStore is one anybody can keep files on, so naming it
+// would let any bucket through: the host must be the provider's own, or its bucket's.
+var (
+	fileHost    = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+	sharedStore = regexp.MustCompile(`^(s3[a-z0-9.-]*\.amazonaws\.com|storage\.googleapis\.com|r2\.cloudflarestorage\.com)$`)
+)
 
 func main() {
 	// Every line logged with a request's context names its trace (internal/trace): ids only.
@@ -340,8 +344,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 	if c, ok := connectors["composio"].(*composio.Client); ok {
 		c.Pages = kv
 		c.Files.Host = strings.TrimSpace(os.Getenv("PLANQUE_FILE_HOST"))
-		if h := c.Files.Host; h != "" && !fileHost.MatchString(h) {
-			return nil, errors.New("PLANQUE_FILE_HOST must be the one host the connection service keeps files on: its name alone, in lower case")
+		if h := c.Files.Host; h != "" && (!fileHost.MatchString(h) || sharedStore.MatchString(h)) {
+			return nil, errors.New("PLANQUE_FILE_HOST must be the one host the connection service keeps files on, its own and not one anybody can use: its name alone, in lower case")
 		}
 		c.Files.Seen = func(ctx context.Context, host string) {
 			slog.InfoContext(ctx, "an app's file isn't opened: PLANQUE_FILE_HOST isn't set", slog.String("host", host))

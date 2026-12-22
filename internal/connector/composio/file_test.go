@@ -2,7 +2,10 @@ package composio
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +144,9 @@ func TestAPrivateAddressIsNeverReached(t *testing.T) {
 		if b, err := (Files{Host: u.Host, HTTP: h}).fetch(context.Background(), srv.URL+"/x"); err == nil || reached {
 			t.Errorf("a private address was reached: %q", b)
 		}
+		if _, err := (Files{HTTP: h}).client().Get(srv.URL); !errors.Is(err, egress.ErrBlocked) {
+			t.Errorf("not refused for its address: %v", err)
+		}
 	}
 }
 
@@ -212,7 +218,7 @@ func TestAFilesTypeIsReadFromItsBytes(t *testing.T) {
 			t.Errorf("%q: %s, want %s", b[:4], got, want)
 		}
 	}
-	for in, want := range map[string]string{"../../etc/passwd": "passwd", `C:\x\r.pdf`: "r.pdf", "": "file", "a\nb.pdf": "ab.pdf", "reçu.pdf": "reçu.pdf"} {
+	for in, want := range map[string]string{"../../etc/passwd": "passwd", `C:\x\r.pdf`: "r.pdf", "r.pdf?sig=deadbeef": "r.pdf", "": "file", "a\nb.pdf": "ab.pdf", "reçu.pdf": "reçu.pdf"} {
 		if got := plainName(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
@@ -236,5 +242,84 @@ func TestACallThatAnswersAFileGivesIt(t *testing.T) {
 	got, err := c.Execute(context.Background(), connector.Identity{User: "owner_one", Toolkit: "desk"}, "account_one", approvedTool(t), json.RawMessage(`{"ticket":"a","text":"b"}`), func() bool { return true })
 	if err != nil || got.Withheld || got.File == nil || got.File.Type != "application/pdf" || strings.Contains(string(got.Data), keeper) || len(s.asked) != 1 {
 		t.Fatalf("%+v %v asked %d", got, err, len(s.asked))
+	}
+}
+
+// What's given arrives: the largest file there's room for, encoded beside its answer, fits what KIFF's gateway reads of
+// one (4 MB). One more byte, or a long answer beside it, and it's said instead.
+func TestAFileThatIsGivenFitsItsAnswer(t *testing.T) {
+	pdf := func(n int) string { return "%PDF-" + strings.Repeat("x", n-5) }
+	empty := len(`{"content":{"file":"given with this answer","mimetype":"image/png","name":"receipt.pdf"},"id":"f1"}`)
+	for name, c := range map[string]struct {
+		size, beside int
+		given        bool
+	}{
+		"small":                        {100, 0, true},
+		"the largest there's room for": {(maxAnswer - 2*empty) / 4 * 3, 0, true},
+		"all a file may be, and its answer's words too": {MaxFile, 0, false},
+		"past what a file may be":                       {MaxFile + 1, 0, false},
+		"beside a long answer":                          {2 << 20, 2 << 20, false},
+	} {
+		s := &storage{give: func(*http.Request) *http.Response { return response(200, pdf(c.size)) }}
+		var data map[string]any
+		_ = json.Unmarshal(answered(link), &data)
+		if c.beside > 0 {
+			data["text"] = strings.Repeat("a", c.beside)
+		}
+		raw, _ := json.Marshal(data)
+		out, f, ok := s.files().takeFile(context.Background(), oneFile, raw)
+		if !ok || (f != nil) != c.given || strings.Contains(string(out), keeper) {
+			t.Fatalf("%s: given %v, ok %v", name, f != nil, ok)
+		}
+		if f == nil {
+			if !strings.Contains(string(out), "over 3 MB") {
+				t.Errorf("%s: not said: %.200s", name, out)
+			}
+			continue
+		}
+		whole, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"content": []any{map[string]string{"type": "text", "text": string(out)},
+			map[string]any{"type": "resource", "resource": map[string]any{"uri": "attachment:" + f.Name, "mimeType": f.Type, "blob": base64.StdEncoding.EncodeToString(f.Bytes)}}}}})
+		if len(whole) > 4<<20 {
+			t.Errorf("%s: %d bytes, more than is read of one answer", name, len(whole))
+		}
+	}
+}
+
+// Only a kind somebody can read is given; anything else is said.
+func TestAFileOfNoKnownKindIsNotGiven(t *testing.T) {
+	s := &storage{give: func(*http.Request) *http.Response { return response(200, "\x00\x01\x02\xff\xfe a program") }}
+	if out, f, ok := s.files().takeFile(context.Background(), oneFile, answered(link)); !ok || f != nil || !strings.Contains(string(out), "isn't a kind that can be read") {
+		t.Fatalf("%v %v %s", f, ok, out)
+	}
+}
+
+// A refused call hands on no link either: not in its answer, not in the reason it gives, whoever says it.
+func TestARefusedAnswerHoldsNoLink(t *testing.T) {
+	esc := strings.ReplaceAll(link, "&", "\\u0026")
+	for name, c := range map[string]struct {
+		status int
+		body   string
+	}{
+		"the vendor's no":           {200, `{"successful":false,"error":"Too old: ` + esc + ` was removed","data":` + string(answered(link)) + `}`},
+		"with its reason in data":   {200, `{"successful":false,"error":"","data":{"message":"Too old: ` + esc + `","content":{"s3url":"https://other.example.com/x?t=deadbeef"},"again":"https://other.example.com/x?t=deadbeef"}}`},
+		"an error that's an object": {200, `{"successful":false,"error":{"message":"see ` + esc + `"},"data":{}}`},
+		"the provider's own no":     {400, `{"error":{"message":"see ` + esc + ` for it"}}`},
+	} {
+		s := &storage{}
+		cl := testClient(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/api/v3.1/connected_accounts/account_one":
+				return response(200, accountJSON), nil
+			case "/api/v3.1/tools/DESK_REPLY":
+				return response(200, toolJSON), nil
+			}
+			return response(c.status, c.body), nil
+		})
+		cl.Files = s.files()
+		got, err := cl.Execute(context.Background(), connector.Identity{User: "owner_one", Toolkit: "desk"}, "account_one", approvedTool(t), json.RawMessage(`{"ticket":"a","text":"b"}`), func() bool { return true })
+		all := fmt.Sprintf("%s|%s|%v", got.Data, got.Reason, err)
+		if !got.Refused || strings.Contains(all, keeper) || strings.Contains(all, "deadbeef") || len(s.asked) != 0 || got.File != nil {
+			t.Errorf("%s: refused %v, asked %d: %s", name, got.Refused, len(s.asked), all)
+		}
 	}
 }

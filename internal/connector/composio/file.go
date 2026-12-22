@@ -2,6 +2,7 @@ package composio
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -22,8 +24,15 @@ import (
 // with no sign-in, for whoever holds it. planque fetches the file itself, once, for the call that was allowed, and the
 // link goes nowhere. Which field is a file is the tool's own description's word (file_downloadable), for every app.
 
-// MaxFile is the most a file may weigh, in bytes: encoded, it still fits what KIFF's gateway reads of one answer (4 MB).
-const MaxFile = 3 << 20
+// maxAnswer is what KIFF's gateway reads of one answer, whole (its limit is 4 MB), with room kept for what's written
+// around it. A file goes encoded, beside the answer's own text, so it's the two together that must fit.
+const maxAnswer = 4<<20 - 16<<10
+
+// MaxFile is the most a file may weigh, in bytes, with an answer of no length beside it.
+const MaxFile = maxAnswer / 4 * 3
+
+// tooBig says so in the size a person reads.
+const tooBig = "it's over 3 MB"
 
 // fileWait is how long one fetch may take, whole.
 const fileWait = 20 * time.Second
@@ -38,10 +47,16 @@ type Files struct {
 	Seen func(ctx context.Context, host string)
 }
 
+// outside is the one client every fetch goes through: public addresses only.
+var outside = sync.OnceValue(func() *http.Client { return egress.Client(fileWait) })
+
+// fetching bounds how many files are read at once, since each is held whole.
+var fetching = make(chan struct{}, 8)
+
 func (f Files) client() *http.Client {
 	c := f.HTTP
 	if c == nil {
-		c = egress.Client(fileWait)
+		c = outside()
 	}
 	own := *c
 	own.Timeout = fileWait
@@ -72,6 +87,12 @@ func (f Files) fetch(ctx context.Context, raw string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, fileWait)
 	defer cancel()
+	select {
+	case fetching <- struct{}{}:
+		defer func() { <-fetching }()
+	case <-ctx.Done():
+		return nil, errors.New("too many files were being read at once; try again")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, errors.New("its address isn't one planque reads")
@@ -90,7 +111,7 @@ func (f Files) fetch(ctx context.Context, raw string) ([]byte, error) {
 	case err != nil:
 		return nil, errors.New("it couldn't be fetched whole")
 	case len(b) > MaxFile:
-		return nil, fmt.Errorf("it's over %d MB", MaxFile>>20)
+		return nil, errors.New(tooBig)
 	case len(b) == 0:
 		return nil, errors.New("it's empty")
 	}
@@ -204,6 +225,9 @@ func (f Files) takeFile(ctx context.Context, schema, data json.RawMessage) (out 
 		m := found[0]
 		link, _ := m["s3url"].(string)
 		b, err := f.fetch(ctx, link)
+		if err == nil && !slices.Contains(fileKinds, kindOf(b)) {
+			err = errors.New("it isn't a kind that can be read: a PDF, a photo, text, Word or Excel is")
+		}
 		if err == nil {
 			name, _ := m["name"].(string)
 			file = &connector.File{Name: plainName(name), Type: kindOf(b), Bytes: b}
@@ -212,14 +236,48 @@ func (f Files) takeFile(ctx context.Context, schema, data json.RawMessage) (out 
 			said = "not opened: " + err.Error()
 		}
 	}
-	// The link goes wherever the answer repeats it, and so does any other into that storage, whatever field it's in.
-	gone := []string{strings.ToLower(f.Host)}
 	for _, m := range found {
-		gone = append(gone, strings.ToLower(m["s3url"].(string)))
 		m["file"] = said
 	}
-	names := func(s string) bool {
-		for range 3 { // as it is, and as a link carries another
+	names := f.namesStored(found)
+	v = without(v, names)
+	out, err := json.Marshal(v)
+	if err != nil {
+		return nil, nil, false
+	}
+	if file != nil && encodedLen(out, file.Bytes) > maxAnswer {
+		// Fetched, but it would be cut on its way: said, never half given.
+		file = nil
+		for _, m := range found {
+			m["file"] = "not opened: with the rest of its answer, " + tooBig
+		}
+		if out, err = json.Marshal(v); err != nil {
+			return nil, nil, false
+		}
+	}
+	return out, file, true
+}
+
+// fileKinds are the types a file may be given as.
+var fileKinds = []string{"application/pdf", "image/jpeg", "image/png", "image/gif", "image/webp", "text/plain",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+// encodedLen is what text and a file take of an answer: the text as a JSON string, the file in base64.
+func encodedLen(text, file []byte) int {
+	s, _ := json.Marshal(string(text))
+	return len(s) + base64.StdEncoding.EncodedLen(len(file))
+}
+
+// namesStored says a text names the provider's storage, or a link one of found held: as it is, or as a link carries another.
+func (f Files) namesStored(found []map[string]any) func(string) bool {
+	gone := []string{strings.ToLower(f.Host)}
+	for _, m := range found {
+		if s, _ := m["s3url"].(string); s != "" {
+			gone = append(gone, strings.ToLower(s))
+		}
+	}
+	return func(s string) bool {
+		for range 3 {
 			low := strings.ToLower(s)
 			if slices.ContainsFunc(gone, func(g string) bool { return strings.Contains(low, g) }) {
 				return true
@@ -232,12 +290,60 @@ func (f Files) takeFile(ctx context.Context, schema, data json.RawMessage) (out 
 		}
 		return false
 	}
-	v = without(v, names)
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, nil, false
+}
+
+// refused is the answer of a call that was refused, with no file read for it and no link into the storage left: a refusal
+// can hold one too. One that can't be read is nothing.
+func (f Files) refused(raw json.RawMessage) json.RawMessage {
+	if f.Host == "" || len(raw) == 0 {
+		return raw
 	}
-	return b, file, true
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil
+	}
+	if s, ok := v.(string); ok {
+		v = f.said(s)
+	}
+	var found []map[string]any
+	filesIn(v, &found)
+	out, err := json.Marshal(without(v, f.namesStored(found)))
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// filesIn are the objects in v shaped as a file, at any depth.
+func filesIn(v any, found *[]map[string]any) {
+	switch v := v.(type) {
+	case map[string]any:
+		if s, _ := v["s3url"].(string); s != "" {
+			*found = append(*found, v)
+		}
+		for _, x := range v {
+			filesIn(x, found)
+		}
+	case []any:
+		for _, x := range v {
+			filesIn(x, found)
+		}
+	}
+}
+
+// said is a sentence with each word that names the storage left out.
+func (f Files) said(s string) string {
+	if f.Host == "" {
+		return s
+	}
+	names := f.namesStored(nil)
+	words := strings.Fields(s)
+	if !slices.ContainsFunc(words, names) {
+		return s
+	}
+	return strings.Join(slices.DeleteFunc(words, names), " ")
 }
 
 func at(v any, p []string) any {
@@ -304,6 +410,7 @@ func kindOf(b []byte) string {
 
 // plainName is a file's own name with no path in it, and nothing a line can't show.
 func plainName(s string) string {
+	s, _, _ = strings.Cut(s, "?") // a name with its address's query
 	s = path.Base(strings.ReplaceAll(strings.ToValidUTF8(s, ""), `\`, "/"))
 	s = strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f {

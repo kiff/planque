@@ -213,7 +213,7 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 		var call *connector.CallError
 		why := ""
 		if errors.As(err, &call) {
-			why = call.Message
+			why = c.Files.said(call.Message)
 		}
 		if status < 300 || status >= 500 || status == 408 || status >= 300 && status < 400 {
 			return connector.Result{Unknown: true, Reason: why, Status: status, AccountName: a.Name}, nil
@@ -231,6 +231,7 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 		data, file, ok := c.Files.takeFile(ctx, current.Output, result.Data)
 		return connector.Result{Data: data, File: file, Withheld: !ok, AccountName: a.Name}, nil
 	}
+	result.Error, result.Data = c.Files.refused(result.Error), c.Files.refused(result.Data)
 	// The provider ran the action and the vendor said no: the vendor's own words,
 	// and its HTTP status when the provider passes it on (a refused key's 403).
 	why := connector.Reason(result.Error)

@@ -33,12 +33,16 @@ func TestAFileIsGivenOnceAndNeverKept(t *testing.T) {
 type givesAFile struct {
 	connector.Provider
 	withheld bool
+	text     string
 }
 
 func (p givesAFile) Execute(ctx context.Context, id connector.Identity, account string, t connector.Tool, args json.RawMessage, live func() bool) (connector.Result, error) {
 	r, err := p.Provider.Execute(ctx, id, account, t, args, live)
 	r.Withheld = p.withheld
 	r.File = &connector.File{Name: "receipt.pdf", Type: "application/pdf", Bytes: []byte("%PDF-1.7 secret")}
+	if p.text != "" {
+		r.File = &connector.File{Name: "mail.txt", Type: "text/plain", Bytes: []byte(p.text)}
+	}
 	return r, err
 }
 
@@ -65,5 +69,20 @@ func TestACallsRecordHoldsNoneOfItsFile(t *testing.T) {
 	e.s.Connectors["composio"] = givesAFile{Provider: real, withheld: true}
 	if held := call("op_held"); strings.Contains(held, blob) || strings.Contains(held, "reply_demo") || !strings.Contains(held, "isn't passed on") {
 		t.Fatalf("withheld: %s", held)
+	}
+	// A saved mail is text: a link in it that lets its holder in is left out, as in any answer. An ordinary one stays.
+	e.s.Connectors["composio"] = givesAFile{Provider: real, text: "Reset your password: https://shop.example.com/reset?token=9f8e7d6c5b4a39281706f5e4d3c2b1a0\nOur page: https://shop.example.com/help"}
+	mail := call("op_mail")
+	var res struct {
+		Content []struct {
+			Resource struct{ Blob string }
+		}
+	}
+	if err := json.Unmarshal([]byte(mail), &res); err != nil || len(res.Content) != 2 {
+		t.Fatalf("%v %s", err, mail)
+	}
+	text, _ := base64.StdEncoding.DecodeString(res.Content[1].Resource.Blob)
+	if strings.Contains(string(text), "9f8e7d6c") || !strings.Contains(string(text), linkLeftOut) || !strings.Contains(string(text), "https://shop.example.com/help") {
+		t.Fatalf("a text file's links: %s", text)
 	}
 }
