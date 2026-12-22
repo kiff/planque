@@ -29,11 +29,11 @@ func (a answering) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-// The three ways an app answers, each by a real call of a tool that writes: what it made is kept, what was written in
-// words is not, and KIFF's word that the call only looked decides over the connection's mark.
+// The three ways an app answers, each by a real call of a tool that writes: what it made is kept, what it only
+// looked at is not, and KIFF's word in the permit is what says which.
 func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 	const pass = "https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt"
-	ways := map[string]func(t *testing.T, said string) func(args map[string]any, op, class string) string{
+	ways := map[string]func(t *testing.T, said string) func(args map[string]any, op, does string) string{
 		"a managed app": func(t *testing.T, said string) func(map[string]any, string, string) string {
 			e, f := newConnectorFixture(t)
 			g := connectConnector(t, e, f)
@@ -63,16 +63,16 @@ func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 	for way, open := range ways {
 		t.Run(way, func(t *testing.T) {
 			for i, c := range []struct {
-				what, said, class string
-				cut               bool
+				what, said, does string
+				cut              bool
 			}{
-				{"what the call made", pass, "", false},
-				{"what the call made, KIFF saying it's a change", pass, "write", false},
-				{"KIFF says it only looked", pass, "read", true},
-				{"in words", "open " + pass + " now", "", true},
+				{"what the call made", pass, "change", false},
+				{"what the call only looked at", pass, "look", true},
+				{"KIFF doesn't say", pass, "", true},
+				{"in words, in what a change answers", "open " + pass + " now", "change", true},
 			} {
 				call := open(t, c.said)
-				out := call(nil, "op_way_"+string(rune('a'+i)), c.class)
+				out := call(nil, "op_way_"+string(rune('a'+i)), c.does)
 				if strings.Contains(out, holeOpens) != c.cut || strings.Contains(out, "token=9fK2") == c.cut {
 					t.Errorf("%s: %s", c.what, out)
 				}
@@ -80,7 +80,7 @@ func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 			// A write that holds the hole is refused, and the vendor is never asked.
 			call := open(t, "ok")
 			for _, field := range []string{"text", "charge"} {
-				out := call(map[string]any{field: "see " + linkLeftOut}, "op_hole_"+field, "")
+				out := call(map[string]any{field: "see " + linkLeftOut}, "op_hole_"+field, "change")
 				if strings.Contains(out, "stands where a link was") {
 					return
 				}
@@ -92,7 +92,7 @@ func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 
 // callOf calls tool with args, some changed, on a permit for exactly that.
 func callOf(e *env, g *Grant, tool string, base map[string]any) func(map[string]any, string, string) string {
-	return func(changed map[string]any, op, class string) string {
+	return func(changed map[string]any, op, does string) string {
 		args := map[string]any{IdempotencyArg: op}
 		for k, v := range base {
 			args[k] = v
@@ -103,7 +103,7 @@ func callOf(e *env, g *Grant, tool string, base map[string]any) func(map[string]
 			}
 		}
 		raw, _ := json.Marshal(args)
-		p := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool, Sub: "agt_taf", Op: op, Args: raw, Class: class})
+		p := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool, Sub: "agt_taf", Op: op, Args: raw, Does: does})
 		return mustJSONString(e.s.call(context.Background(), g, tool, raw, p))
 	}
 }

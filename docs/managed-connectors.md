@@ -495,8 +495,10 @@ the call was. Alone in a field:
   token. What a vendor's own server says of a change in a sentence ("Payment link created: …") is read the same way; JSON in
   that text is read field by field.
 
-Whether a call only looked is KIFF's word, signed in the permit (`class`). A permit without it, from a KIFF that doesn't say
-yet, leaves the connection's own mark to decide.
+Which of the two a call was is KIFF's word, signed in the permit (`does`: `look` or `change`). A look its person was asked
+about is still a look: a yes to reading a mail doesn't make its links theirs. A permit that doesn't say counts as a look.
+
+**Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
 
 **A write that holds `⟦✂` is refused,** however it's written (base64, quoted-printable, HTML's codes, JSON's), and nothing is sent: written back, planque's words would stand for the
 person's link for good.
