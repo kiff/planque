@@ -197,6 +197,15 @@ func For(lang string) Lines {
 	return catalog["en"]
 }
 
+// Dir is the direction a page in lang is laid out in, for its dir.
+func Dir(lang string) string {
+	switch lang {
+	case "ar", "dv", "he":
+		return "rtl"
+	}
+	return "ltr"
+}
+
 // Pick is the language a page speaks: stored (the language the app that
 // started the connection asked in) when planque speaks it, else the
 // acceptLanguage (an Accept-Language header) tag with the highest q that

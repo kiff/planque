@@ -16,9 +16,9 @@ import (
 
 // view is what one page shows, every line already in the person's language.
 type view struct {
-	Lang, Title, Message string
-	Mascot               template.URL
-	Open, Hint, Foot     string
+	Lang, Dir, Title, Message string
+	Mascot                    template.URL
+	Open, Hint, Foot          string
 	// Link is where Open tafs goes; empty, the page has no button.
 	Link template.URL
 	// Try follows Link once at load.
@@ -29,11 +29,14 @@ type view struct {
 // back to tafs. Its link is planque's own PLANQUE_APP_RETURN with nothing
 // added: no code, no account and no grant.
 func (s *Server) page(w http.ResponseWriter, lang string, status int, title, msg string) {
+	s.pageWith(w, lang, status, title, msg, needsYouPic)
+}
+
+// pageWith is page with its picture: the success one only where the sign-in
+// went through.
+func (s *Server) pageWith(w http.ResponseWriter, lang string, status int, title, msg string, pic template.URL) {
 	l := words.For(lang)
-	v := view{Lang: lang, Title: title, Message: msg, Mascot: needsYouPic, Open: l.OpenTafs}
-	if status == http.StatusOK && title == l.SignedIn {
-		v.Mascot = successPic
-	}
+	v := view{Lang: lang, Title: title, Message: msg, Mascot: pic, Open: l.OpenTafs}
 	if u, err := url.Parse(s.AppReturn); err == nil && u.Scheme != "" {
 		v.Link = template.URL(u.String())
 	}
@@ -72,7 +75,7 @@ func (s *Server) returnToApp(w http.ResponseWriter, r *http.Request, lang string
 }
 
 func (v view) write(w http.ResponseWriter, status int) {
-	v.Foot = words.For(v.Lang).MadeByKIFF
+	v.Dir, v.Foot = words.Dir(v.Lang), words.For(v.Lang).MadeByKIFF
 	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	if v.Try {
 		csp += "; script-src '" + openScriptHash + "'"
@@ -115,7 +118,7 @@ var openScriptHash = func() string {
 	return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
 }()
 
-var pageTmpl = template.Must(template.New("p").Parse(`<!doctype html><html lang="{{.Lang}}"><meta charset="utf-8">
+var pageTmpl = template.Must(template.New("p").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>{{.Title}} · tafs</title><link rel="icon" href="{{.Mark}}">
 <style>:root{--bg:#FBF7EE;--panel:#fff;--ink:#1B1726;--soft:#4F4A5E;--line:#1B17261a}
 @media(prefers-color-scheme:dark){:root{--bg:#141311;--panel:#1F1E1B;--ink:#F2EFE9;--soft:#A8A49C;--line:#F2EFE91f}}

@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -118,7 +117,7 @@ func TestAGatedConnectorsCallsStopWhenItClosesToTheTenant(t *testing.T) {
 func TestAGatedConnectorsEventForAnotherTenantIsDroppedAndLogged(t *testing.T) {
 	e, f, g := newEventFixture(t)
 	f.enable(t, g)
-	var logged bytes.Buffer
+	var logged logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&logged, nil))
 	gateTo(e, "eval_other")
 	if st := f.event(t, nil, false); st != 202 || f.sends != 0 {

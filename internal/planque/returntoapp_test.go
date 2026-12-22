@@ -205,3 +205,27 @@ func TestAPageThatDidntConnectHasTheWayBackAndNothingInIt(t *testing.T) {
 		t.Errorf("the page isn't tafs':\n%s", page)
 	}
 }
+
+// Every page is laid out in its language's direction: without it, Arabic's
+// two sentences swap places and their full stops change sides.
+func TestAPageIsLaidOutInItsLanguagesDirection(t *testing.T) {
+	e := newEnv(t)
+	for lang, dir := range map[string]string{"ar": "rtl", "he": "rtl", "dv": "rtl", "en": "ltr", "ja": "ltr"} {
+		req, _ := http.NewRequest("GET", e.url+"/oauth/callback?state=nobody", nil)
+		req.Header.Set("Accept-Language", lang)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want := `<html lang="` + lang + `" dir="` + dir + `">`; !strings.Contains(string(b), want) {
+			t.Errorf("%s: no %s in %.80s", lang, want, b)
+		}
+	}
+	for name, page := range map[string]string{"view": viewTmpl.Tree.Root.String(), "send": sendTmpl.Tree.Root.String(), "pick": pickTmpl.Tree.Root.String()} {
+		if !strings.Contains(page, `dir="{{.Dir}}"`) {
+			t.Errorf("the %s page takes no direction", name)
+		}
+	}
+}

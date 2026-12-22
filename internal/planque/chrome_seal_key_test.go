@@ -161,7 +161,7 @@ func TestReleaseV2DecodesAsTheVectorWritesIt(t *testing.T) {
 // Refused: the key is kept only after the hello's own proof and only under the Chrome's signing key over its own chrome_id; a newer created replaces it, an older one is dropped; the hello connects either way; the list shows it only for that account's Chrome
 func TestAHellosSealKeyIsKeptOnlyWhenItsChromeSignedIt(t *testing.T) {
 	r := newRelayRig(t)
-	var logs bytes.Buffer
+	var logs logLines
 	r.e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	ctx := context.Background()
 	signed := func(key stepkey.Local, chrome, pub string, created int64) map[string]any {

@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,7 +19,7 @@ import (
 func TestASignInIsLoggedStepByStepWithNoSecretInAnyLine(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	id, digest := e.request()
 
@@ -110,7 +109,7 @@ func TestASignInIsLoggedStepByStepWithNoSecretInAnyLine(t *testing.T) {
 func TestTheRequestLineIsTheRouteNotThePath(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	g := e.connect()
 	logs.Reset()
