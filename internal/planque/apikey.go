@@ -635,19 +635,9 @@ func (s *Server) otherTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.Serve
 			desc = o.Summary
 		}
 		out = append(out, mcpTool{Name: o.Name, Title: label(o.Summary), Description: o.Method + " " + o.Path + ". " + desc,
-			InputSchema: o.InputSchema, Annotations: ann})
+			InputSchema: o.InputSchema, Annotations: ann, Method: o.Method, Path: o.Path})
 	}
 	return out, mcp.Server{Name: hostOf(g.Request.API.Base), Title: snap.Title}, nil
-}
-
-// operations is a listed API-key grant's catalog with each tool's method and
-// path, for what the owner reads.
-func withOperations(g *Grant, snap *openapi.Snapshot) {
-	for i, c := range g.Catalog {
-		if j := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == c.Name }); j >= 0 {
-			g.Catalog[i].Method, g.Catalog[i].Path = snap.Operations[j].Method, snap.Operations[j].Path
-		}
-	}
 }
 
 // giveKey is the owner's approval of an API-key grant, with the key: the
@@ -765,10 +755,6 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		if err := s.list(r.Context(), g, key); err != nil {
 			writeErr(w, http.StatusBadGateway, g.Reason)
 			return
-		}
-		if snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID); err == nil {
-			withOperations(g, snap)
-			_ = s.saveGrant(r.Context(), g)
 		}
 		// Setup's reads, approved with the key, connect now, as for a sign-in: else Setup's first read is refused.
 		if len(g.Request.SetupReads) > 0 {

@@ -51,12 +51,12 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 		{"the details fixed to an operation", ToolRequest{Tool: stripeDetails, Fixed: op(stripeGetCharge)}, "it's held"},
 		{"the accounts", ToolRequest{Tool: "list_accounts"}, "it's held"},
 	} {
-		why := s.moneyFloor(test, at, c.t, nil, true)
+		why := s.moneyFloor(test, at, c.t, CatalogTool{InputSchema: nil}, true)
 		if c.held == "" && why != "" || c.held != "" && !strings.Contains(why, c.held) {
 			t.Fatalf("%s, a test account: %q, want %q", c.name, why, c.held)
 		}
 		// Another account holds every one of them.
-		if why := s.moneyFloor(real, at, c.t, nil, true); why == "" {
+		if why := s.moneyFloor(real, at, c.t, CatalogTool{InputSchema: nil}, true); why == "" {
 			t.Fatalf("%s, a real account: served", c.name)
 		}
 	}
@@ -64,7 +64,7 @@ func TestTheFakePaymentsRowsOnTheLiveFloor(t *testing.T) {
 	// another fake app, the refund and the charge list are held.
 	for _, other := range []string{stripeServer, strings.Replace(at, "/mcp", "/mcp2", 1), strings.Replace(at, "fakevendor.example", "fakevendor.example.evil.example", 1), v.BillingURL()} {
 		for _, tr := range []ToolRequest{refund, {Tool: "list_charges"}} {
-			if why := s.moneyFloor(test, other, tr, nil, true); why == "" {
+			if why := s.moneyFloor(test, other, tr, CatalogTool{InputSchema: nil}, true); why == "" {
 				t.Fatalf("%s on %s: served", tr.Tool, other)
 			}
 		}

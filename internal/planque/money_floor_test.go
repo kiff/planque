@@ -142,7 +142,7 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 		}{{asks, c.asks, "the live floor"}} {
 			// Every account is on K4 with KIFF's mark: the off, k4 and
 			// offAsk columns are states no account is in any more.
-			got := k.s.moneyFloor(tenant, c.server, c.tool, c.schema, true)
+			got := k.s.moneyFloor(tenant, c.server, c.tool, CatalogTool{InputSchema: c.schema}, true)
 			if (k.want == "") != (got == "") || !strings.Contains(got, k.want) {
 				t.Errorf("%s, %s: %q, want %q", c.name, k.what, got, k.want)
 			}

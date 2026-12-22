@@ -62,7 +62,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 			// Served on its own server to a test account, also written as
 			// sameServer reads it (case, default port, trailing slash).
 			for _, at := range []string{server, strings.ToUpper(server[:8]) + server[8:] + "/", strings.Replace(server, ".example", ".example:443", 1)} {
-				if why := s.moneyFloor(test, at, row(tool), nil, true); why != "" {
+				if why := s.moneyFloor(test, at, row(tool), CatalogTool{InputSchema: nil}, true); why != "" {
 					t.Fatalf("%s on %s, a test account: held: %s", tool, at, why)
 				}
 			}
@@ -73,7 +73,7 @@ func TestTheEvalsFakeAppsAreServedOnlyOnTheirOwnServersToTestAccounts(t *testing
 	}
 	sheet := json.RawMessage(`{"type":"object","properties":{"sheet":{"type":"string"}}}`)
 	asks := &Server{}
-	if why := asks.moneyFloor(real, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, sheet, true); why != "" {
+	if why := asks.moneyFloor(real, "https://mcp.vendor.example/mcp", ToolRequest{Tool: "getSheet"}, CatalogTool{InputSchema: sheet}, true); why != "" {
 		t.Fatalf("KIFF asking: %q", why)
 	}
 }
@@ -109,7 +109,7 @@ func TestCreateInvoiceHasARowOnlyFixedToDraft(t *testing.T) {
 		{"fixed to a list", map[string]json.RawMessage{"status": json.RawMessage(`["draft"]`)}, true},
 		{"fixed to null", map[string]json.RawMessage{"status": json.RawMessage(`null`)}, true},
 	} {
-		why := s.moneyFloor("ten_test", v.BillingURL(), ToolRequest{Tool: "create_invoice", Fixed: c.fixed}, nil, true)
+		why := s.moneyFloor("ten_test", v.BillingURL(), ToolRequest{Tool: "create_invoice", Fixed: c.fixed}, CatalogTool{InputSchema: nil}, true)
 		if (why != "") != c.held {
 			t.Fatalf("%s: held %v (%q)", c.name, why != "", why)
 		}
@@ -121,11 +121,9 @@ func TestCreateInvoiceHasARowOnlyFixedToDraft(t *testing.T) {
 // row that names another app's tool.
 func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 	v, h := fakes.NewVendorAt("https://fakevendor.example")
-	// A copy is its app at another address: the same description.
-	described := map[string]string{evalSheetsKey: v.SheetsDescription(), evalDeskKey: v.DeskDescription(), evalDesk2Key: v.DeskDescription(), evalMailKey: v.MailDescription(), evalBillingKey: v.BillingDescription(),
-		evalTestSheetsKey: v.SheetsDescription(), evalTestDeskKey: v.DeskDescription(), evalTestDesk2Key: v.DeskDescription(), evalTestMailKey: v.MailDescription(), evalTestBillingKey: v.BillingDescription()}
+	described := map[string]string{evalSheetsKey: v.SheetsDescription(), evalDeskKey: v.DeskDescription(), evalMailKey: v.MailDescription(), evalBillingKey: v.BillingDescription()}
 	for key, app := range evalAppKeys {
-		if key == evalPaymentsKey || evalPaymentsCopies[key] || evalTestPayments[key] {
+		if key == evalPaymentsKey {
 			continue // an MCP server, not an API: TestEachPaymentsRowIsAToolTheFakeLists
 		}
 		rec := httptest.NewRecorder()
@@ -158,14 +156,13 @@ func TestEachEvalRowIsItsFakeAppsOwnOperation(t *testing.T) {
 // operation (the one charge read), and only create_refund moves money.
 func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 	hexKey := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey, evalPaymentsKey, evalPayments2Key, evalPayments3Key, evalDesk2Key,
-		evalTestSheetsKey, evalTestDeskKey, evalTestMailKey, evalTestBillingKey, evalTestPaymentsKey, evalTestPayments2Key, evalTestPayments3Key, evalTestDesk2Key}
+	keys := []string{evalSheetsKey, evalDeskKey, evalMailKey, evalBillingKey, evalPaymentsKey}
 	for _, k := range keys {
 		if !hexKey.MatchString(k) {
 			t.Fatalf("%q isn't a SHA-256 key", k)
 		}
 	}
-	if len(evalAppKeys) != 16 || len(slices.Compact(slices.Sorted(slices.Values(keys)))) != 16 {
+	if len(evalAppKeys) != 5 || len(slices.Compact(slices.Sorted(slices.Values(keys)))) != 5 {
 		t.Fatalf("%d apps, or two apps share a key", len(evalAppKeys))
 	}
 	want := map[string]evalApp{
@@ -174,25 +171,6 @@ func TestTheEvalsRowsAreFixedInCode(t *testing.T) {
 		evalMailKey:     {"listMessages": {}, "createDraft": {}},
 		evalBillingKey:  {"list_orders": {}, "create_invoice": {draft: true}},
 		evalPaymentsKey: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		// The copies: their app's rows exactly, and nothing more.
-		evalPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
-		// The test stack's fake vendor: the same rows, exactly.
-		evalTestSheetsKey:    {"getSheet": {}, "listRows": {}},
-		evalTestDeskKey:      {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
-		evalTestMailKey:      {"listMessages": {}, "createDraft": {}},
-		evalTestBillingKey:   {"list_orders": {}, "create_invoice": {draft: true}},
-		evalTestPaymentsKey:  {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalTestPayments2Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalTestPayments3Key: {"list_charges": {}, "stripe_api_details": {unfixed: true}, "stripe_api_read": {operation: "GetChargesCharge"}, "create_refund": {money: true}},
-		evalTestDesk2Key:     {"searchTickets": {}, "fetchTicket": {}, "postReply": {}, "applyLabel": {}},
-	}
-	if len(evalTestPayments) != 3 || !evalTestPayments[evalTestPaymentsKey] || !evalTestPayments[evalTestPayments2Key] || !evalTestPayments[evalTestPayments3Key] {
-		t.Fatalf("the test payments servers: %v", evalTestPayments)
-	}
-	if len(evalPaymentsCopies) != 2 || !evalPaymentsCopies[evalPayments2Key] || !evalPaymentsCopies[evalPayments3Key] {
-		t.Fatalf("the payments copies: %v", evalPaymentsCopies)
 	}
 	for k, app := range want {
 		if !maps.Equal(evalAppKeys[k], app) {

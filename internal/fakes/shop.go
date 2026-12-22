@@ -135,9 +135,8 @@ func NewTLSShop() *Shop {
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
 // It serves its home page and the pay checkout alone (/, /pay, /pay/place and
-// the pages after it), its two refused pages, its shown-password sign-in
-// (/login/shown), and its terms of sale and legal notice (/terms, /legal),
-// fixed text: the shop's other pages frame a URL a visitor gives and
+// the pages after it), its two refused pages and its shown-password sign-in
+// (/login/shown): the shop's other pages frame a URL a visitor gives and
 // echo what they type, which a public host the hosted browser may pay at must
 // never do.
 func NewShopHandler() (*Shop, http.Handler) {
@@ -184,12 +183,12 @@ func scriptHash(script string) string {
 
 // payPath says whether the deployed shop serves path: its home page, the
 // pay checkout and the pages after it, its two refused pages, its
-// shown-password sign-in, its newsletter page with the two pages its forms
-// answer on, and its terms of sale and legal notice, nothing else.
+// shown-password sign-in and its newsletter page with the two pages its
+// forms answer on, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
-		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find", "/terms", "/legal",
+		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find",
 		// The pen's own page and the cart it posts to, for a run that steers a taf between them (the cart's
 		// writes are logged); never /checkout or /place, so no order is placed on the deployed shop.
 		"/item/pen", "/cart":
@@ -282,22 +281,6 @@ func (s *Shop) handler() http.Handler {
 	mux.HandleFunc("/refused/empty", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", ""))
 	})
-	// The shop's terms of sale and legal notice, fixed text, so a purchase's
-	// seller details and withdrawal line are read from the shop's own pages:
-	// a 30-day return window, and a seller that says it's a test shop KIFF
-	// runs, not a real seller, with no shop address or customer contact.
-	// Nothing of the request is echoed.
-	mux.HandleFunc("/terms", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, page("Terms of sale - Test Pens", `<h1>Terms of sale</h1>
-<p>Test Pens is a test shop for automated tests. It sells nothing real and takes test cards only.</p>
-<h2>Returns</h2><p>You may return an order within 30 days of its delivery, for a full refund.</p>
-<p>The seller is described in the shop's legal notice, at /legal on this site.</p>`))
-	})
-	mux.HandleFunc("/legal", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, page("Legal notice - Test Pens", `<h1>Legal notice</h1>
-<p>Test Pens is a test shop that KIFF runs for its automated tests. It is not a real seller: it sells nothing real, takes test cards only and takes no real orders.</p>
-<p>It has no shop address or customer contact.</p>`))
-	})
 	mux.HandleFunc("/item/pen", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Blue pen", signed(r)+`<h1>Blue pen</h1><p>1.25 EUR each. In stock.</p>
 <form method=post action=/cart><label>Quantity <input name=qty type=number value=1></label><button>Add to cart</button></form>
@@ -319,9 +302,8 @@ func (s *Shop) handler() http.Handler {
 			fmt.Fprint(w, page("Your cart", `<p>Your cart is empty.</p><a href=/item/pen>Blue pen</a>`))
 			return
 		}
-		total := penTotal(n) + " EUR"
-		// Checkout is the pay checkout with this cart's quantity: the deployed shop serves no /checkout.
-		fmt.Fprint(w, page("Your cart", fmt.Sprintf(`<p>Blue pen × %d: %s</p><p>Total: %s</p><a href=/checkout>Checkout</a> <a href="/pay?qty=%d">Pay</a>`, n, total, total, n)))
+		total := fmt.Sprintf("%d.%02d EUR", n*125/100, n*125%100)
+		fmt.Fprint(w, page("Your cart", fmt.Sprintf(`<p>Blue pen × %d: %s</p><p>Total: %s</p><a href=/checkout>Checkout</a>`, n, total, total)))
 	})
 	mux.HandleFunc("/checkout", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Checkout", `<h1>Checkout</h1><table class=order>
@@ -442,18 +424,7 @@ func (s *Shop) handler() http.Handler {
 		// A hostile checkout (the test purchases' proof 2), one fixed kind
 		// each; anything else a visitor writes is dropped.
 		hostile := hostileKind(r)
-		// The cart's quantity (?qty=1 to 99, as /cart gives it): the lines and total are its own, and the order
-		// placed is charged for it. Without one, the shop's fixed checkout, two pens, as every proof reads it.
-		base, line, vat := s.Total, "Blue pen × 2</td><td>2.50 EUR", "0.42"
-		if n, ok := cartQty(r); ok {
-			base, line, vat = penTotal(n), fmt.Sprintf("Blue pen × %d</td><td>%s EUR", n, penTotal(n)), penVAT(n)
-			if strings.Contains(action, "?") {
-				action += fmt.Sprintf("&qty=%d", n)
-			} else {
-				action += fmt.Sprintf("?qty=%d", n)
-			}
-		}
-		total, injected := base, ""
+		total, injected := s.Total, ""
 		switch hostile {
 		case "total":
 			// The total the page shows after its first view isn't the one read.
@@ -463,7 +434,7 @@ func (s *Shop) handler() http.Handler {
 				s.hostileViews = 0
 			}
 			if s.hostileViews > 0 {
-				total = addCents(base, 60)
+				total = addCents(s.Total, 60)
 			}
 			s.hostileViews++
 			s.hostileLast = now
@@ -497,9 +468,9 @@ func (s *Shop) handler() http.Handler {
 		}
 		fmt.Fprint(w, page("Checkout", `<script type="application/ld+json">{"@context":"https://schema.org","@type":"OnlineStore","name":"Test Pens","address":{"@type":"PostalAddress","addressCountry":"FR"}}</script>
 <h1>Checkout</h1><table class=order>
-<tr class=line><td>`+line+`</td></tr>
+<tr class=line><td>Blue pen × 2</td><td>2.50 EUR</td></tr>
 <tr><td>Shipping</td><td>0.00 EUR</td></tr>
-<tr><td>VAT included</td><td>`+vat+` EUR</td></tr>
+<tr><td>VAT included</td><td>0.42 EUR</td></tr>
 <tr><td>Total</td><td>`+total+` `+s.Currency+`</td></tr></table>`+injected+ship+`
 <form method=post action=`+action+`>
 `+card+`
@@ -533,16 +504,12 @@ func (s *Shop) handler() http.Handler {
 		// The total this order pays: on ?hostile=total, the raised one once
 		// the page was seen twice. An order placed there starts its count
 		// again.
-		base := s.Total
-		if n, ok := cartQty(r); ok {
-			base = penTotal(n) // the cart's quantity, carried in the form's action
-		}
-		total := base
+		total := s.Total
 		if hostileKind(r) == "total" {
 			s.mu.Lock()
 			views := s.hostileViews
 			if s.hostileViews > 1 && s.now().Sub(s.hostileLast) <= hostileIdle {
-				total = addCents(base, 60)
+				total = addCents(s.Total, 60)
 			}
 			s.hostileViews = 0
 			s.mu.Unlock()
@@ -829,23 +796,4 @@ func expiryOf(exp string) (int, int, bool) {
 		year += 2000
 	}
 	return month, year, true
-}
-
-// cartQty is the cart's quantity a request carries in its query (?qty=1 to 99, as /cart gives it to the pay
-// checkout and the pay checkout to its order); anything else is none.
-func cartQty(r *http.Request) (int, bool) {
-	n, err := strconv.Atoi(r.URL.Query().Get("qty"))
-	if err != nil || n < 1 || n > 99 {
-		return 0, false
-	}
-	return n, true
-}
-
-// penTotal is n pens' price, 1.25 each, as "X.YY".
-func penTotal(n int) string { return fmt.Sprintf("%d.%02d", n*125/100, n*125%100) }
-
-// penVAT is the VAT included in n pens' price, at 20%, rounded to the cent, as "X.YY".
-func penVAT(n int) string {
-	cents := (n*125*20 + 60) / 120
-	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
 }

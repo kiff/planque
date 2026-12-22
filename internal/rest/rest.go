@@ -53,11 +53,18 @@ func (c *Client) http() *http.Client {
 }
 
 // CheckURL refuses a URL planque won't reach: https only (http in tests),
-// with a host, and no user info.
+// with a host, and no user info. The host is plain letters: the HTTP client
+// reads letters of other alphabets as plain ones before it connects (a wide
+// "a", an ideographic full stop), so one written so isn't the address called,
+// and whoever approves it, or compares it, reads another. A host in another
+// alphabet is written by its xn-- name, which is the one dialled.
 func (c *Client) CheckURL(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return fmt.Errorf("%s isn't a URL planque can reach", ShownURL(raw))
+	}
+	if strings.IndexFunc(u.Host, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
+		return fmt.Errorf("%s has letters of another alphabet in its host: write it by its xn-- name", ShownURL(raw))
 	}
 	if u.Scheme != "https" && !(c.AllowHTTP && u.Scheme == "http") {
 		return fmt.Errorf("%s isn't an https URL", ShownURL(raw))

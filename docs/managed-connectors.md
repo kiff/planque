@@ -498,6 +498,13 @@ the call was. Alone in a field:
 Which of the two a call was is KIFF's word, signed in the permit (`does`: `look` or `change`). A look its person was asked
 about is still a look: a yes to reading a mail doesn't make its links theirs. A permit that doesn't say counts as a look.
 
+**One word lets an answer through whole:** `hand_over`, signed by KIFF for that one call, on each of the three ways. Any other
+word, that one in other letters included, is a look or a change. The tool's name never decides it.
+
+**A meeting's ways in** go from a look too, though they're too short to look like a pass: the link, the code, the passcode and the
+phone line's PIN, found where Google Calendar's and Microsoft Graph's published formats put them, in either spelling of a field's
+name, and left out wherever the same answer repeats them. A passcode somebody typed, in no such field, stays.
+
 **Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
 
 **A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the
