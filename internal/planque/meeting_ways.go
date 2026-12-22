@@ -122,7 +122,10 @@ func (w *meetingWays) leftOut(s string) (string, bool) {
 		out = strings.ReplaceAll(out, l, linkLeftOut)
 	}
 	for _, c := range w.codes {
-		out = c.ReplaceAllString(out, "${1}"+linkLeftOut+"${2}")
+		// Again until none is left: a match takes the character after it, which may be the next one's own edge ("123456,123456").
+		for c.MatchString(out) {
+			out = c.ReplaceAllString(out, "${1}"+linkLeftOut+"${2}")
+		}
 	}
 	return out, out != s
 }

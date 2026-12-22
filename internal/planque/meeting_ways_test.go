@@ -12,7 +12,7 @@ import (
 const googleEvent = `{"items":[{"id":"ev1","summary":"Quote for the bathroom","location":"https://meet.google.com/abc-defg-hij",
  "start":{"dateTime":"2027-01-08T10:00:00+01:00"},"attendees":[{"email":"client@example.com"}],
  "htmlLink":"https://www.google.com/calendar/event?eid=ev1","hangoutLink":"https://meet.google.com/abc-defg-hij",
- "description":"Join: https://meet.google.com/abc-defg-hij or by phone, PIN 123 456 789#. Bring 123456 tiles.",
+ "description":"Join: https://meet.google.com/abc-defg-hij or by phone, PIN 123 456 789#. Again: 123456789,123456789 123456789. Bring 123456 tiles.",
  "conferenceData":{"conferenceId":"abc-defg-hij","signature":"AGirE/xyz","conferenceSolution":{"name":"Google Meet"},"entryPoints":[
   {"entryPointType":"video","uri":"https://meet.google.com/abc-defg-hij","label":"meet.google.com/abc-defg-hij"},
   {"entryPointType":"phone","uri":"tel:+33-1-87-40-41-42","label":"+33 1 87 40 41 42","pin":"123456789","regionCode":"FR"}]}}]}`
