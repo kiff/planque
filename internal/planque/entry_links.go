@@ -17,17 +17,18 @@ import (
 // never what it was.
 const linkLeftOut = "(link left out: anyone who has it could get in)"
 
-// credentialParams are the names a link gives the pass it carries, whoever serves it: a signature (Amazon S3's
-// X-Amz-Signature, Google Storage's X-Goog-Signature, Azure's sig), a token, a one-time code, a password.
-// Compared without case, "-", "_" or ".", the whole name or its end, so reset_token and authToken are tokens
-// and "tokenised" isn't.
-var credentialParams = []string{"signature", "token", "secret", "password", "passwd", "passcode", "apikey", "accesskey", "authkey", "resourcekey", "jwt", "otp", "sessionid"}
-
-// credentialNames are short names that are a pass only as the whole name.
-var credentialNames = map[string]bool{"sig": true, "pwd": true, "pass": true, "pin": true}
-
-// drawnNames name plain things as well (a promotion, a column, a talk): there a pass is drawn at random.
-var drawnNames = map[string]bool{"auth": true, "key": true, "ticket": true, "session": true, "sid": true}
+// publishedPasses are the parameters a published format names for the pass a link carries, exactly as it writes them,
+// without case. No other name counts: a name is anybody's to choose, in any language, so everywhere else a pass is seen
+// by its shape alone.
+var publishedPasses = map[string]string{
+	"access_token":     "OAuth 2.0, RFC 6749, 4.2.2",
+	"code":             "OAuth 2.0, RFC 6749, 4.1.2",
+	"id_token":         "OpenID Connect Core 1.0, 3.2.2.5",
+	"x-amz-signature":  "Amazon S3, Signature Version 4, query parameters",
+	"signature":        "Amazon CloudFront signed URLs, and Amazon S3 Signature Version 2",
+	"x-goog-signature": "Google Cloud Storage, V4 signed URLs",
+	"sig":              "Azure Storage, shared access signatures",
+}
 
 // pagingParams name the place a list goes on from: they open nothing without the sign-in the call itself needs.
 var pagingParams = map[string]bool{"pagetoken": true, "nextpagetoken": true, "nexttoken": true, "$skiptoken": true, "skiptoken": true,
@@ -60,7 +61,7 @@ func letsIn(u *url.URL, depth int) bool {
 		}
 		for name, values := range params {
 			for _, v := range values {
-				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth) || (!asks && !paging(name) && holdsADrawnPiece(v))) {
+				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth) || (!paging(name) && holdsADrawnPiece(v))) {
 					return true
 				}
 			}
@@ -88,23 +89,26 @@ func holdsEntryLink(v string, depth int) bool {
 }
 
 // asksWhoYouAre are the hosts, each read by hand, that ask whoever opens a page to sign in, unless its owner shared
-// it: there a long id only names the page, and the taf opens it through the person's own connection, never by its
-// address. A pass in the link's parameters still takes it out. A host that isn't here is closed, so the list only
-// ever lets more through.
+// it: there a long id in the path only names the page. A pass in the link's parameters still takes it out. A host that
+// isn't here is closed, so the list only ever lets more through.
 var asksWhoYouAre = map[string]bool{"docs.google.com": true, "drive.google.com": true, "github.com": true, "notion.so": true}
 
 var uuid = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
 // holdsADrawnPiece says a part of an address holds a piece a machine drew at random, long enough to be the pass
 // itself (…/reset/9fK2mQ7xZ1pL, a tracked link's, a UUID): twelve letters and digits or more, with three scraps or
-// more of one or two among them, each stuck to another kind (9·f·K·2·m·Q). A word, a title in an address, a
-// product's name (iPhone15ProMax), a date, a number and a short code aren't made that way.
+// more of one or two among them, each stuck to another kind (9·f·K·2·m·Q), or in one run that goes from letters to
+// digits or back three times (JBSW2Y3DPEHPK3PX). A word, a title in an address, a product's name (iPhone15ProMax), a
+// date, a number and a short code aren't made that way.
 func holdsADrawnPiece(part string) bool {
 	if uuid.MatchString(part) {
 		return true
 	}
 	long, scraps := 0, 0
 	for _, run := range strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if len(run) >= 12 && turns(run) >= 3 {
+			return true
+		}
 		pieces := wordPiece.FindAllString(run, -1)
 		long += len(run)
 		if len(pieces) < 2 {
@@ -119,30 +123,31 @@ func holdsADrawnPiece(part string) bool {
 	return long >= 12 && scraps >= 3
 }
 
+// turns is how often a run goes from letters to digits, or back.
+func turns(run string) int {
+	n, was := 0, false
+	for i, r := range run {
+		is := unicode.IsDigit(r)
+		if i > 0 && is != was {
+			n++
+		}
+		was = is
+	}
+	return n
+}
+
 // wordPiece is what a name written with no spaces is made of: a word with its capital, capitals, small letters, or a number.
 var wordPiece = regexp.MustCompile(`\p{Lu}?\p{Ll}+|\p{Lu}+|\p{Nd}+|.`)
 
-// plainName is a parameter's name without case or the marks between its words.
-func plainName(name string) string {
-	return strings.NewReplacer("-", "", "_", "", ".", "", "[", "", "]", "").Replace(strings.ToLower(name))
+func paging(name string) bool {
+	n := strings.NewReplacer("-", "", "_", "", ".", "").Replace(strings.ToLower(name))
+	return n == "cursor" || pagingParams[n]
 }
 
-func paging(name string) bool { return pagingParams[plainName(name)] || plainName(name) == "cursor" }
-
 func carriesPass(name, value string) bool {
-	n := plainName(name)
-	if paging(name) {
-		return false
-	}
-	for _, c := range credentialParams {
-		if strings.HasSuffix(n, c) {
-			return true
-		}
-	}
-	if credentialNames[n] {
-		return true
-	}
-	return (drawnNames[n] || strings.HasSuffix(n, "code")) && drawnAtRandom(value)
+	n := strings.ToLower(name)
+	// OAuth's is always drawn at random; "?code=WELCOME" is a shop's.
+	return publishedPasses[n] != "" && (n != "code" || drawnAtRandom(value))
 }
 
 // drawnAtRandom says a value reads as one a machine drew: eight characters or more with no space, letters and
@@ -212,10 +217,11 @@ func cutEntryLinks(s string) (string, bool) {
 				if linkInText.MatchString(piece) {
 					break
 				}
-				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
-				if in && !goesOn(piece) || !in && !joined && !goesOn(piece) {
+				// A word opens the next line of the letter, not more of the link, but where "=" says it goes on.
+				if !goesOn(piece) && !strings.HasSuffix(whole, "=") {
 					break
 				}
+				joined := opensToItsHolder(whole+piece) || opensToItsHolder(strings.TrimSuffix(whole, "=")+piece)
 				whole, left = strings.TrimSuffix(whole, "=")+piece, left[m[2]+len(piece):]
 				if joined {
 					in = true

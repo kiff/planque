@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -19,34 +20,40 @@ var entryLinks = []string{
 	"https://bucket.s3.eu-west-3.amazonaws.com/a.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=0f3a",
 	"https://storage.googleapis.com/b/a.pdf?X-Goog-Expires=600&X-Goog-Signature=9be1",
 	"https://acct.blob.core.windows.net/c/a.pdf?sv=2024-11-04&se=2026-12-22T12%3A00Z&sp=r&sig=q0%2Bz",
-	"https://app.example.com/reset?token=9fK2mQ7xZ1",
-	"https://app.example.com/reset?reset_token=abc",
+	"https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt",
+	"https://app.example.com/reset?reset_token=9fK2mQ7xZ1pLw8Rt",
 	"https://app.example.com/signin#access_token=ya29&expires_in=3600",
 	"https://app.example.com/confirm?code=493021",
 	"https://app.example.com/oauth?code=4a9f1c7e2b",
-	"https://example.zoom.us/j/84512345678?pwd=UzVkQ2",
+	"https://example.zoom.us/j/84512345678?pwd=UzVkQ2pLbTdYd1RzNG5B",
 	"https://user:hunter2@files.example.com/a.pdf",
 	"https://app.example.com/in/" + madeUpJWT,
 	"https://app.example.com/in?t=" + madeUpJWT,
-	"HTTPS://APP.EXAMPLE.COM/reset?Auth-Token=abc",
+	"HTTPS://APP.EXAMPLE.COM/reset?clave=9fK2mQ7xZ1pLw8Rt",
 	"https://app.example.com/reset/9fK2mQ7xZ1pL",
 	"https://app.example.com/invite/3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c",
 	"https://click.news.example.com/ls/click?upn=u001Kx9Zq2Lm7Rt4",
 	"https://track.parcel.example.com/1Z999AA10123456784",
 	"https://app.example.com/#/in/9fK2mQ7xZ1pL",
-	"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7/edit?resourcekey=0-abc",
+	"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7/edit?resourcekey=0-9fK2mQ7xZ1pLw8Rt",
 	"https://docs.google.com.evil.example/document/d/1aB2cD3eF4gH5iJ6kL7",
 	"https://app.example.com/reset?token=9fK2mQ7xZ1pL;x=1",
 	"https://app.example.com/reset?user=4821;token=9fK2mQ7xZ1pL",
 	"https://app.example.com/reset?token=9fK2mQ7xZ1pL%",
-	"https://app.example.com/reset?verification_code=493021",
-	"https://app.example.com/reset?login_code=493021",
-	"https://app.example.com/in?pass=hunter",
-	"https://app.example.com/in?pin=4930",
 	"https://app.example.com/#/in?sig=abc",
-	"https://app.example.com/in;token=abc",
-	"https://safelinks.example.com/?url=https%3A%2F%2Fapp.example.com%2Freset%3Ftoken%3Dabcdef&data=05",
-	"https://a.example.com/?u=https%3A%2F%2Fb.example.com%2F%3Fu%3Dhttps%253A%252F%252Fc.example.com%252F%253Ftoken%253Dabc",
+	"https://app.example.com/in;sid=9fK2mQ7xZ1pLw8Rt",
+	"https://safelinks.example.com/?url=https%3A%2F%2Fapp.example.com%2Freset%3Ftoken%3D9fK2mQ7xZ1pLw8Rt&data=05",
+	"https://a.example.com/?u=https%3A%2F%2Fb.example.com%2F%3Fu%3Dhttps%253A%252F%252Fc.example.com%252F%253Fkod%253D9fK2mQ7xZ1pLw8Rt",
+}
+
+// letBy are links whose pass looks like any short word or an order's number: no shape tells them apart, and a name
+// alone never decides. They come through, and what a taf may send where is what holds them.
+var letBy = []string{
+	"https://app.example.com/reset?verification_code=493021",
+	"https://app.example.com/verify/493021",
+	"https://app.example.com/in?pin=4930",
+	"https://app.example.com/in?pass=hunter",
+	"https://app.example.com/reset?token=abc",
 }
 
 var plainLinks = []string{
@@ -90,7 +97,7 @@ func TestALinkThatLetsItsHolderInIsLeftOutOfAnyText(t *testing.T) {
 }
 
 func TestAPlainAddressStaysAsItWasWritten(t *testing.T) {
-	for _, l := range plainLinks {
+	for _, l := range append(letBy, plainLinks...) {
 		in := "Hi, open " + l + ". Thanks (" + l + ")"
 		if got, cut := cutEntryLinks(in); cut || got != in {
 			t.Errorf("%q became %q", in, got)
@@ -158,10 +165,10 @@ func TestAToolWhoseJobIsTheLinkHandsItOver(t *testing.T) {
 	}
 }
 
-// What the rule lets by, measured: a pass is usually sixteen bytes or more, written as base64 or as hex.
+// What the rule lets by, measured: a pass is usually sixteen bytes or more, written as base64, hex or base32.
 func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
-	for name, write := range map[string]func([]byte) string{"base64": base64.RawURLEncoding.EncodeToString, "hex": hex.EncodeToString} {
+	for name, write := range map[string]func([]byte) string{"base64": base64.RawURLEncoding.EncodeToString, "hex": hex.EncodeToString, "base32": base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString} {
 		for _, bytes := range []int{16, 24, 32} {
 			const tries = 5000
 			by := 0
@@ -172,8 +179,14 @@ func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
 					by++
 				}
 			}
-			if by*100 > tries {
-				t.Errorf("%s of %d bytes: %d of %d read as a plain address, more than one in 100", name, bytes, by, tries)
+			t.Logf("%s of %d bytes: %d of %d", name, bytes, by, tries)
+			// base32 has fewer digits to be seen by.
+			most := 100
+			if name == "base32" {
+				most = 20
+			}
+			if by*most > tries {
+				t.Errorf("%s of %d bytes: %d of %d read as a plain address, more than one in %d", name, bytes, by, tries, most)
 			}
 		}
 	}
@@ -192,12 +205,12 @@ func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
 // A mail breaks a long link at the line's end, or as quoted-printable does, with "=": the whole of it goes.
 func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 	for in, want := range map[string]string{
-		"Open https://app.example.com/reset?token=9fK2mQ\n7xZ1pLw8\nThanks":                    "Open " + linkLeftOut + "\nThanks",
+		"Open https://app.example.com/reset?token=9fK2mQ7xZ1pL\n7xZ1pLw8\nThanks":              "Open " + linkLeftOut + "\nThanks",
 		"Open https://app.example.com/reset?token=9fK2mQ=\r\n7xZ1pLw8. Thanks":                 "Open " + linkLeftOut + ". Thanks",
-		"Open https://app.example.com/reset?user=4821&to=\nken=9fK2mQ Thanks":                  "Open " + linkLeftOut + " Thanks",
+		"Open https://app.example.com/reset?user=4821&to=\nken=9fK2mQ7xZ1pLw8Rt Thanks":        "Open " + linkLeftOut + " Thanks",
 		"Open https://app.example.com/in/\n9fK2mQ7xZ1pL\nThanks":                               "Open " + linkLeftOut + "\nThanks",
 		"https://b.s3.amazonaws.com/a.pdf?X-Amz-Date=1\n&X-Amz-Expires=9\n&X-Amz-Signature=0f": linkLeftOut,
-		"See https://app.example.com/reset?token=9fK2mQ\nThanks, Ana":                          "See " + linkLeftOut + "\nThanks, Ana",
+		"See https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt\nThanks, Ana":                "See " + linkLeftOut + "\nThanks, Ana",
 	} {
 		if got, cut := cutEntryLinks(in); !cut || got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
@@ -208,6 +221,7 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 		"See https://www.example.com/a/page\n2 items, 30 EUR, order 4821",
 		"https://www.example.com/a\nhttps://www.example.com/b\n",
 		"See https://www.example.com/a/page\nroom12b is yours",
+		"See https://shop.example.com/B08N5W\nThanks, Ana",
 	} {
 		if got, cut := cutEntryLinks(in); cut || got != in {
 			t.Errorf("%q became %q", in, got)
@@ -217,10 +231,10 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 
 func TestALinkIsReadHoweverItsWritten(t *testing.T) {
 	for in, want := range map[string]string{
-		`<a href="https://app.example.com/reset?token&#61;abc&#38;x=1">`: `<a href="` + linkLeftOut + `">`,
-		`<a href="https://www.example.com/?a=1&amp;b=2">`:                "",
-		`go: https:\/\/app.example.com\/reset?token=abc now`:             "go: " + linkLeftOut + " now",
-		`Resethttps://app.example.com/reset?token=abc now`:               "Reset" + linkLeftOut + " now",
+		`<a href="https://app.example.com/reset?token&#61;9fK2mQ7xZ1pLw8Rt&#38;x=1">`: `<a href="` + linkLeftOut + `">`,
+		`<a href="https://www.example.com/?a=1&amp;b=2">`:                             "",
+		`go: https:\/\/app.example.com\/reset?token=9fK2mQ7xZ1pLw8Rt now`:             "go: " + linkLeftOut + " now",
+		`Resethttps://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt now`:               "Reset" + linkLeftOut + " now",
 	} {
 		got, cut := cutEntryLinks(in)
 		if want == "" {
@@ -300,5 +314,17 @@ func TestAnAppsEventLosesTheSameLinks(t *testing.T) {
 	ev, ok := appEvent(g, route, e)
 	if want := `{"id":1234567890123456789,"text":"open ` + linkLeftOut + ` or https://www.example.com/a"}`; !ok || string(ev.Payload) != want {
 		t.Errorf("%v %s\nwant %s", ok, ev.Payload, want)
+	}
+}
+
+func TestAChannelsMessageLosesTheSameLinks(t *testing.T) {
+	g := &Grant{ID: "grt_1", Tenant: "tnt_1"}
+	var route triggerRecord
+	route.Definition.Slug, route.Definition.Toolkit, route.Channels = "SLACKBOT_CHANNEL_MESSAGE_RECEIVED", "slackbot", []string{"C0123456789"}
+	var e connector.Event
+	e.Data, _ = json.Marshal(map[string]string{"channel": "C0123456789", "user": "U0123456789", "ts": "1766404800.000100", "text": "open <" + entryLinks[3] + "|here>"})
+	m, ok := slackDoorMessage(g, route, e)
+	if !ok || strings.Contains(m.Text, "token=") || !strings.HasPrefix(m.Text, "open <"+linkLeftOut) {
+		t.Errorf("%v %q", ok, m.Text)
 	}
 }
