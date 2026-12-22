@@ -699,24 +699,23 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// Before a sign-in nothing lists the server's tools; a request that
 		// reuses another grant's sign-in has that grant's listing.
 		var listed []CatalogTool
-		by := notListed
 		switch {
 		case api != nil:
-			// Its description is read already, so a tool that would be held is said now, never after the person gave
-			// their key.
+			// Its description is read and kept by now (readAPI, or the one it reuses), so a tool that would be held is
+			// said here, and never after the person gave their key.
 			snap, err := s.loadSnapshot(r.Context(), tenant, id)
 			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			by = described
+			listed = make([]CatalogTool, 0, len(snap.Operations))
 			for _, op := range snap.Operations {
-				listed = append(listed, CatalogTool{Name: op.Name, InputSchema: op.InputSchema})
+				listed = append(listed, CatalogTool{Name: op.Name, Method: op.Method, Path: op.Path, InputSchema: op.InputSchema})
 			}
-		case reused != nil && reused.Catalog != nil:
-			listed, by = reused.Catalog, byServer
+		case reused != nil:
+			listed = reused.Catalog
 		}
-		if r := s.floorCheck(tenant, server, *req.Tools, "tools", by, listed); r != nil {
+		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
 			writeRefusal(w, r)
 			return
 		}
@@ -1846,7 +1845,7 @@ func catalogOf(listed []mcpTool, reads, lookups map[string]bool) []CatalogTool {
 	var out []CatalogTool
 	for _, t := range listed {
 		out = append(out, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], MoneyLookup: lookups[t.Name], Returns: returnsOf(t.OutputSchema)})
+			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], MoneyLookup: lookups[t.Name], Returns: returnsOf(t.OutputSchema), Method: t.Method, Path: t.Path})
 	}
 	return out
 }
@@ -2240,7 +2239,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	// The money floor (money_floor.go), last, with each tool's schema as the
 	// server listed it.
 	if floorRoute(g) {
-		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", listedNow(g), g.Catalog); r != nil {
+		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", g.Catalog); r != nil {
 			writeRefusal(w, r)
 			return
 		}
@@ -3650,7 +3649,7 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		title = label(listed[i].Label())
 	}
 	gt := GrantedTool{ToolRequest: t, Title: title, Description: listed[i].Description, InputSchema: listed[i].InputSchema,
-		VendorSchemaSHA256: vendorSchemaSHA256(listed[i].InputSchema), DestructiveHint: destructiveHint(listed[i])}
+		VendorSchemaSHA256: vendorSchemaSHA256(listed[i].InputSchema), DestructiveHint: destructiveHint(listed[i]), Method: listed[i].Method, Path: listed[i].Path}
 	if g.Request.Connector != nil {
 		for _, definition := range g.Request.Connector.Tools {
 			if definition.Alias() == t.Tool {

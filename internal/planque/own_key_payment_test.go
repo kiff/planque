@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -15,7 +14,7 @@ const shopDesc = `{
  "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
  "paths": {
   "/payment_intents": {"post": {"operationId": "PostPaymentIntents", "summary": "Take a payment", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
-   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}}}}}}}},
+   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
   "/invoices": {"post": {"operationId": "PostInvoices", "summary": "Make an invoice", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "customer": {"type": "string"}, "collection_method": {"type": "string"}, "from_invoice": {"type": "object", "properties": {"action": {"type": "string"}, "invoice": {"type": "string"}}}}}}}}}},
   "/checkout/sessions": {"post": {"operationId": "PostCheckoutSessions", "summary": "Open a checkout", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
@@ -27,67 +26,104 @@ const shopDesc = `{
  }
 }`
 
-// A person gives their own key to have a payment taken: it's listed for KIFF the minute the key is in, with the others
-// whose fields merely end in "method", "url" or "action". They were left out of planque's own list, so the connection
-// ended with "no tool named take_deposit; it lists:" and nothing after.
-func TestAPaymentOnThePersonsOwnKeyIsConnected(t *testing.T) {
+// stripeShop is a stand-in for Stripe's API at v's address, with the person's key and the calls above.
+func stripeShop(t *testing.T) (*env, *restVendor) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
 	v.desc = shopDesc
+	e.s.stripeAPIAt = v.URL
 	e.enrol()
-	tools := []map[string]any{
-		{"tool": "PostPaymentIntents", "name": "take_deposit", "title": "Take a payment", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2},
-		{"tool": "PostInvoices", "name": "make_invoice", "title": "Make an invoice"},
-		{"tool": "PostCheckoutSessions", "name": "open_checkout", "title": "Open a checkout"},
-		{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a payment link"},
+	return e, v
+}
+
+// deposit is a payment asked for as its row takes it, with what a case changes.
+func deposit(change func(m map[string]any)) []map[string]any {
+	m := map[string]any{"tool": "PostPaymentIntents", "name": "take_deposit", "title": "Take a payment",
+		"amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2,
+		"fixed_arguments": map[string]any{"currency": "eur"},
+		"arguments": map[string]any{"amount": map[string]any{"path": "amount", "type": "integer", "required": true},
+			"payment_method": map[string]any{"path": "payment_method", "type": "string"}}}
+	if change != nil {
+		change(m)
 	}
-	st, out := e.askAPIGrant(v, tools, nil)
+	return []map[string]any{m}
+}
+
+// A person gives their own Stripe key to have deposits taken: the payment is in KIFF the minute the key is in. planque
+// left it off its own list, since its fields' names end as a request's do, and the connection ended with "no tool named
+// take_deposit; it lists:" and nothing after.
+func TestAPaymentOnThePersonsOwnKeyIsConnected(t *testing.T) {
+	e, v := stripeShop(t)
+	st, out := e.askAPIGrant(v, deposit(nil), nil)
 	if st != 201 {
 		t.Fatalf("ask: %d %v", st, out)
 	}
 	if st, out := e.giveKey(out["id"].(string), out["digest"].(string), v.key); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("key: %d %v", st, out)
 	}
-	for _, name := range []string{"take_deposit", "make_invoice", "open_checkout", "make_link"} {
-		if _, ok := e.kiff.Connection(tenant, name); !ok {
-			t.Errorf("%s isn't in KIFF", name)
+	if _, ok := e.kiff.Connection(tenant, "take_deposit"); !ok {
+		t.Error("take_deposit isn't in KIFF")
+	}
+}
+
+// Every way a payment could pay somebody else, or not be counted, is refused when it's asked for, saying what to change,
+// before anybody gives a key.
+func TestAPaymentIsServedOnlyAsItsRowTakesIt(t *testing.T) {
+	arg := func(name, kind string) func(map[string]any) {
+		return func(m map[string]any) {
+			m["arguments"].(map[string]any)["x"] = map[string]any{"path": name, "type": kind}
 		}
 	}
-}
-
-// One that takes a request as its input can call anything: it's refused when it's asked for, before anybody gives a key.
-func TestAProxyOnAPersonsOwnKeyIsRefusedBeforeTheKey(t *testing.T) {
-	e := newEnv(t)
-	v := newRESTVendor(t)
-	v.desc = shopDesc
-	e.enrol()
-	st, out := e.askAPIGrant(v, []map[string]any{{"tool": "PostProxy", "name": "send_any", "title": "Send any request"}}, nil)
-	if st != 400 || !strings.Contains(mustJSONString(out), "picks the operation it calls") {
-		t.Fatalf("a proxy: %d %v", st, out)
+	fix := func(name string, value any) func(map[string]any) {
+		return func(m map[string]any) { m["fixed_arguments"].(map[string]any)[name] = value }
 	}
-}
-
-func TestADescribedCallIsOpenOnlyWhenItsInputIsARequest(t *testing.T) {
 	for name, c := range map[string]struct {
-		schema, fixed string
-		held          bool
+		change func(map[string]any)
+		says   string // "" is served
 	}{
-		"a payment":                      {`{"properties":{"payment_method":{},"return_url":{},"action":{}}}`, `{}`, false},
-		"a method, and an address apart": {`{"properties":{"method":{},"after":{"properties":{"url":{}}}}}`, `{}`, false},
-		"a request":                      {`{"properties":{"method":{},"url":{}}}`, `{}`, true},
-		"one in a list":                  {`{"properties":{"calls":{"type":"array","items":{"properties":{"verb":{},"path":{}}}}}}`, `{}`, true},
-		"one half fixed":                 {`{"properties":{"method":{},"url":{}}}`, `{"method":"GET"}`, true},
-		"one fixed whole":                {`{"properties":{"method":{},"url":{}}}`, `{"method":"GET","url":"/a"}`, false},
-		"one that can't be read":         {`{"properties":{"a":{"$ref":"#/x"}}}`, `{}`, true},
+		"as it is":                     {nil, ""},
+		"confirmed at once, as signed": {fix("confirm", true), ""},
+		"not narrowed":                 {func(m map[string]any) { delete(m, "fixed_arguments"); delete(m, "arguments") }, "served narrowed"},
+		"no amount named": {func(m map[string]any) {
+			delete(m, "amount_argument")
+			delete(m, "amount_unit")
+			delete(m, "amount_scale")
+		}, "amount_argument"},
+		"counted in another currency": {fix("currency", "jpy"), "amount_unit"},
+		"the currency left to the taf": {func(m map[string]any) {
+			m["fixed_arguments"] = map[string]any{"confirm": false}
+			arg("currency", "string")(m)
+		}, "never leave them to the taf: currency"},
+		"confirming left to the taf":       {arg("confirm", "boolean"), "never leave them to the taf: confirm"},
+		"to another account, by the taf":   {arg("transfer_data.destination", "string"), "leave out transfer_data"},
+		"to another account, fixed":        {fix("transfer_data.destination", "acct_2"), "leave out transfer_data"},
+		"on somebody's behalf":             {arg("on_behalf_of", "string"), "leave out on_behalf_of"},
+		"a fee to somebody":                {fix("application_fee_amount", 100), "leave out application_fee_amount"},
+		"where the browser goes after":     {arg("return_url", "string"), "leave out return_url"},
+		"a field Stripe adds, not on ours": {arg("review_note", "string"), "leave out review_note"},
 	} {
-		var fixed map[string]json.RawMessage
-		_ = json.Unmarshal([]byte(c.fixed), &fixed)
-		if got := broadOpen(false, true, ToolRequest{Tool: "x", Fixed: fixed}, json.RawMessage(c.schema)); got != c.held {
-			t.Errorf("%s: held %v, want %v", name, got, c.held)
+		t.Run(name, func(t *testing.T) {
+			e, v := stripeShop(t)
+			st, out := e.askAPIGrant(v, deposit(c.change), nil)
+			if said := mustJSONString(out); c.says == "" && st != 201 || c.says != "" && (st != 400 || !strings.Contains(said, c.says)) {
+				t.Fatalf("%d %s", st, said)
+			}
+		})
+	}
+}
+
+// Only the payment has a row: the others whose names read as a request's stay held, and it's said when they're asked for,
+// never after the person gave their key. So does the payment's own shape anywhere but at Stripe's address.
+func TestWhatHasNoRowIsRefusedBeforeTheKey(t *testing.T) {
+	for _, op := range []string{"PostProxy", "PostInvoices", "PostCheckoutSessions", "PostPaymentLinks"} {
+		e, v := stripeShop(t)
+		if st, out := e.askAPIGrant(v, []map[string]any{{"tool": op, "name": "do_it", "title": "Do it"}}, nil); st != 400 || !strings.Contains(mustJSONString(out), "picks the operation it calls") {
+			t.Errorf("%s: %d %v", op, st, out)
 		}
 	}
-	// A server that lists what it likes is still read by how its fields' names end.
-	if !broadOpen(false, false, ToolRequest{Tool: "x"}, json.RawMessage(`{"properties":{"http_method":{},"api_path":{}}}`)) {
-		t.Error("a server's broad tool is let through")
+	e, v := stripeShop(t)
+	e.s.stripeAPIAt = ""
+	if st, out := e.askAPIGrant(v, deposit(nil), nil); st != 400 || !strings.Contains(mustJSONString(out), "picks the operation it calls") {
+		t.Errorf("at another address: %d %v", st, out)
 	}
 }

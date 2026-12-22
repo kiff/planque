@@ -259,6 +259,11 @@ type GrantedTool struct {
 	// DestructiveHint is the vendor's destructiveHint for the tool when it
 	// was granted, sent to KIFF with its registration (K4).
 	DestructiveHint bool `json:"destructive_hint,omitempty"`
+	// Method and Path are an API-key grant's operation, as the description
+	// had it when the owner approved: what its reviewed row is found by
+	// (describedRowOf).
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 // CatalogTool is one tool the vendor's server lists: its own words and
