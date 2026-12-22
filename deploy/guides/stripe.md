@@ -46,7 +46,7 @@ Checked: 2026-12-22, against planque's reviewed payment call.
 | A link or a page they pay on | Not on their own key. By a sign-in, it is untried: never promise it |
 
 If it's a link, say so then, in one sentence. Never set up the saved card in
-its place unless the customer agrees: it's their card.
+its place unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
