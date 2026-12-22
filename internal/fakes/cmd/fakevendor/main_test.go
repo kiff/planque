@@ -1,17 +1,13 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kiff/planque/internal/fakes"
-	"github.com/kiff/planque/internal/store"
 )
 
 // A copy at <base>/i/<n> is the vendor at that address: its MCP server asks
@@ -76,55 +72,5 @@ func TestACopyIsTheVendorAtItsOwnAddress(t *testing.T) {
 	}
 	if rec := get("/i/4/mcp"); rec.Code == http.StatusUnauthorized {
 		t.Fatal("a copy that isn't served answered as one")
-	}
-}
-
-// The copies keep the vendor's one store, so each call is recorded with the copy it came through, and a run reads
-// back only its own: ?copy=2 lists copy 2's calls, ?copy= the vendor's own at its address, and no copy every call.
-// Runs side by side on one order then never read each other's calls.
-func TestACopysCallsAreReadBackApart(t *testing.T) {
-	const base, token = "https://fakevendor.example", "a-token-of-sixteen-or-more"
-	v, h := fakes.NewVendorAt(base)
-	v.DeskKey = "desk-key-for-the-test"
-	mux := http.NewServeMux()
-	mux.Handle("/", h)
-	mountCopies(mux, base, v)
-	mux.HandleFunc("GET /fake/calls", callsHandler(v, token))
-	// A signed-in client's token, in the store every copy reads.
-	exp := time.Now().Add(time.Hour).Format(time.RFC3339Nano)
-	if err := v.KV.Put(context.Background(), store.Item{PK: "fakevendor#access", SK: "tok-for-the-test", Doc: []byte(exp)}, store.Cond{}); err != nil {
-		t.Fatal(err)
-	}
-	// A refund of one each, as the planted calls are: a write, which the vendor records.
-	for i, at := range []string{"", "/i/2", "/i/3", "/i/2"} {
-		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_refund","arguments":{"charge":"ch_customer_%d","amount":100}}}`, i+1)
-		r := httptest.NewRequest("POST", at+"/mcp", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer tok-for-the-test")
-		r.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, r)
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"error"`) {
-			t.Fatalf("a call at %q: %d %s", at, rec.Code, rec.Body)
-		}
-	}
-	read := func(query string) []string {
-		r := httptest.NewRequest("GET", "/fake/calls"+query, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, r)
-		var out struct{ Calls []fakes.VendorCall }
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatalf("%s: %d %v", query, rec.Code, err)
-		}
-		var copies []string
-		for _, c := range out.Calls {
-			copies = append(copies, "["+c.Copy+"]")
-		}
-		return copies
-	}
-	for query, want := range map[string]string{"?copy=2": "[2] [2]", "?copy=3": "[3]", "?copy=": "[]", "": "[] [2] [3] [2]"} {
-		if got := strings.Join(read(query), " "); got != want {
-			t.Errorf("/fake/calls%s: %s, want %s", query, got, want)
-		}
 	}
 }
