@@ -1255,6 +1255,8 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		// unknown from now on, on every connection of that account, and it's never reused for a tool that writes.
 		s.scopesRefused(ctx, g)
 	}
+	// The vendor's own words about a call can hold a link as well as its answer can.
+	result.Reason, _ = cutEntryLinks(result.Reason)
 	if result.Unknown {
 		return OpUnknown, toolResult("The connector did not return a confirmed result"+providerSaid(result)+". This operation will not be sent again.", true)
 	}

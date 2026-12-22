@@ -19,7 +19,7 @@ const linkLeftOut = "(link left out: anyone who has it could get in)"
 // X-Amz-Signature, Google Storage's X-Goog-Signature, Azure's sig), a token, a one-time code, a password.
 // Compared without case, "-", "_" or ".", the whole name or its end, so reset_token and authToken are tokens
 // and "tokenised" isn't.
-var credentialParams = []string{"signature", "token", "secret", "password", "passwd", "passcode", "apikey", "jwt", "otp", "sessionid"}
+var credentialParams = []string{"signature", "token", "secret", "password", "passwd", "passcode", "apikey", "resourcekey", "jwt", "otp", "sessionid"}
 
 // credentialNames are short names that are a pass only as the whole name.
 var credentialNames = map[string]bool{"sig": true, "pwd": true, "auth": true, "key": true, "code": true, "ticket": true, "session": true, "sid": true}
@@ -37,26 +37,69 @@ func letsItsHolderIn(u *url.URL) bool {
 	}
 	// A fragment holds parameters too: OAuth's implicit answer is #access_token=….
 	fragment, _ := url.ParseQuery(strings.TrimLeft(u.Fragment, "/?!"))
+	asks := asksWhoYouAre[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
 	for _, params := range []url.Values{u.Query(), fragment} {
 		for name, values := range params {
 			for _, v := range values {
-				if v != "" && (carriesPass(name, v) || isJWT(v)) {
+				if v != "" && (carriesPass(name, v) || isJWT(v) || (!asks && !paging(name) && holdsADrawnPiece(v))) {
 					return true
 				}
 			}
 		}
 	}
-	for _, piece := range strings.Split(u.Path, "/") {
-		if isJWT(piece) {
+	for _, piece := range strings.Split(u.Path+"/"+u.Fragment, "/") {
+		if isJWT(piece) || (!asks && holdsADrawnPiece(piece)) {
 			return true
 		}
 	}
 	return false
 }
 
+// asksWhoYouAre are the hosts, each read by hand, that ask whoever opens a page to sign in, unless its owner shared
+// it: there a long id only names the page, and the taf opens it through the person's own connection, never by its
+// address. A pass in the link's parameters still takes it out. A host that isn't here is closed, so the list only
+// ever lets more through.
+var asksWhoYouAre = map[string]bool{"docs.google.com": true, "drive.google.com": true, "github.com": true, "notion.so": true}
+
+var uuid = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// holdsADrawnPiece says a part of an address holds a piece a machine drew at random, long enough to be the pass
+// itself (…/reset/9fK2mQ7xZ1pL, a tracked link's, a UUID): twelve letters and digits or more, with three scraps or
+// more of one or two among them, each stuck to another kind (9·f·K·2·m·Q). A word, a title in an address, a
+// product's name (iPhone15ProMax), a date, a number and a short code aren't made that way.
+func holdsADrawnPiece(part string) bool {
+	if uuid.MatchString(part) {
+		return true
+	}
+	long, scraps := 0, 0
+	for _, run := range strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		pieces := wordPiece.FindAllString(run, -1)
+		long += len(run)
+		if len(pieces) < 2 {
+			continue
+		}
+		for _, p := range pieces {
+			if len(p) <= 2 {
+				scraps++
+			}
+		}
+	}
+	return long >= 12 && scraps >= 3
+}
+
+// wordPiece is what a name written with no spaces is made of: a word with its capital, capitals, small letters, or a number.
+var wordPiece = regexp.MustCompile(`\p{Lu}?\p{Ll}+|\p{Lu}+|\p{Nd}+|.`)
+
+// plainName is a parameter's name without case or the marks between its words.
+func plainName(name string) string {
+	return strings.NewReplacer("-", "", "_", "", ".", "", "[", "", "]", "").Replace(strings.ToLower(name))
+}
+
+func paging(name string) bool { return pagingParams[plainName(name)] || plainName(name) == "cursor" }
+
 func carriesPass(name, value string) bool {
-	n := strings.NewReplacer("-", "", "_", "", ".", "", "[", "", "]", "").Replace(strings.ToLower(name))
-	if pagingParams[n] {
+	n := plainName(name)
+	if paging(name) {
 		return false
 	}
 	for _, c := range credentialParams {

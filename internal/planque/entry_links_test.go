@@ -2,7 +2,9 @@ package planque
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -26,6 +28,13 @@ var entryLinks = []string{
 	"https://app.example.com/in/" + madeUpJWT,
 	"https://app.example.com/in?t=" + madeUpJWT,
 	"HTTPS://APP.EXAMPLE.COM/reset?Auth-Token=abc",
+	"https://app.example.com/reset/9fK2mQ7xZ1pL",
+	"https://app.example.com/invite/3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c",
+	"https://click.news.example.com/ls/click?upn=u001Kx9Zq2Lm7Rt4",
+	"https://track.parcel.example.com/1Z999AA10123456784",
+	"https://app.example.com/#/in/9fK2mQ7xZ1pL",
+	"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7/edit?resourcekey=0-abc",
+	"https://docs.google.com.evil.example/document/d/1aB2cD3eF4gH5iJ6kL7",
 }
 
 var plainLinks = []string{
@@ -37,6 +46,16 @@ var plainLinks = []string{
 	"https://graph.example.com/v1.0/me/messages?$skiptoken=X%27445%27",
 	"https://api.example.com/items?page_token=CAUQAA",
 	"https://en.example.org/wiki/Token_(film)",
+	"https://meet.google.com/abc-defg-hij",
+	"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7/edit",
+	"https://drive.google.com/file/d/1aB2cD3eF4gH5iJ6kL7/view?usp=sharing",
+	"https://github.com/example/repo/commit/3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c1d2e3f4a",
+	"https://www.notion.so/Plan-3f2a9c1e7b4d4e8a9c105d6e7f8a9b0c",
+	"https://shop.example.com/dp/B08N5WRWNW",
+	"https://news.example.com/2026/12/22/the-15-best-laptops-of-2026-reviewed",
+	"https://video.example.com/watch?v=dQw4w9WgXcQ",
+	"https://shop.example.com/orders/20261222000123456789",
+	"https://shop.example.com/iPhone15ProMax",
 }
 
 func TestALinkThatLetsItsHolderInIsLeftOutOfAnyText(t *testing.T) {
@@ -121,5 +140,36 @@ func TestAToolWhoseJobIsTheLinkHandsItOver(t *testing.T) {
 	in := `{"u":"` + entryLinks[0] + `"}`
 	if out, ok := withoutLinks(app, tool, json.RawMessage(in)); !ok || string(out) != in {
 		t.Errorf("%s: %s", tool, out)
+	}
+}
+
+// What the rule lets by, measured: a pass is usually sixteen bytes or more, written as base64 or as hex.
+func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for name, write := range map[string]func([]byte) string{"base64": base64.RawURLEncoding.EncodeToString, "hex": hex.EncodeToString} {
+		for _, bytes := range []int{16, 24, 32} {
+			const tries = 5000
+			by := 0
+			for range tries {
+				b := make([]byte, bytes)
+				r.Read(b)
+				if _, cut := cutEntryLinks("https://app.example.com/in/" + write(b)); !cut {
+					by++
+				}
+			}
+			if by*100 > tries {
+				t.Errorf("%s of %d bytes: %d of %d read as a plain address, more than one in 100", name, bytes, by, tries)
+			}
+		}
+	}
+}
+
+func TestTheSameAnswerTwiceReadsTheSame(t *testing.T) {
+	in := json.RawMessage(`{"b":"` + entryLinks[0] + `","a":[1,{"z":"x","y":"` + entryLinks[3] + `"}]}`)
+	first, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
+	again, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
+	twice, _ := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", first)
+	if string(first) != string(again) || string(first) != string(twice) {
+		t.Errorf("%s\n%s\n%s", first, again, twice)
 	}
 }

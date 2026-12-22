@@ -469,6 +469,23 @@ off, and one that reads through a link it's given
 holds too, by the same hash. Such a tool is held on an account without
 KIFF's mark, and KIFF is told it writes.
 
+**A link that lets its holder in never reaches the taf from any other tool** (`internal/planque/entry_links.go`). A mail, a
+note or an event can hold one: a password reset, "sign in with this link", a signed file, a meeting's password. It's left out
+of the answer, wherever it sits, and the taf reads "(link left out: anyone who has it could get in)" in its place. It's read
+from the link alone, for every app, and never from a word around it or the app's name:
+
+- a signature, a token, a password or a one-time code in its parameters, a name and password before its host, or a signed
+  token (JWT) anywhere in it;
+- a piece a machine drew at random in its path or parameters, twelve letters and digits or more. At sixteen random bytes,
+  the usual size, about one in 200 reads as a plain address; a test holds that under one in 100. Shorter ones get by more
+  often.
+
+A plain page's address stays, and so does the place a list goes on from (`$skiptoken`, `page_token`). A long id stays on a
+few hosts, read by hand, that ask whoever opens a page to sign in (`asksWhoYouAre`): the taf opens such a page through the
+person's own connection. The rest of the answer is as the vendor wrote it, every number included, and an answer with nothing
+to take out is passed on byte for byte. One that can't be read isn't passed on, for any app. The vendor's words about a call
+it refused are read the same way. A code in plain words, with no link, isn't seen here.
+
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs
 Setup a read it can't make. A search's query whose description says so
