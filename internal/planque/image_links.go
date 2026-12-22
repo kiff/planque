@@ -228,6 +228,9 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
+		if c.text {
+			c.ways = waysInto(v)
+		}
 	}
 	v = c.cut(v)
 	if !c.changed {
@@ -247,7 +250,9 @@ type cutter struct {
 	// alone is what counts as a pass in a link that is a field by itself.
 	alone passes
 	// held are the ids the call itself gave: a base's, a table's.
-	held    map[string]bool
+	held map[string]bool
+	// ways are the ways into a meeting a look's answer holds (meeting_ways.go).
+	ways    *meetingWays
 	changed bool
 }
 
@@ -262,6 +267,11 @@ func (c *cutter) drops(k string, v any) bool {
 func (c *cutter) cut(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
+		if c.ways != nil {
+			for _, k := range meetingFields(x) {
+				x[k], c.changed = linkLeftOut, true
+			}
+		}
 		for _, k := range slices.Sorted(maps.Keys(x)) {
 			e := x[k]
 			if c.drops(k, e) {
@@ -298,7 +308,7 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, text: c.text, alone: c.alone, held: c.held}
+				in := cutter{drop: c.drop, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
@@ -316,6 +326,11 @@ func (c *cutter) cut(v any) any {
 		}
 		if !c.text {
 			return x
+		}
+		if c.ways != nil {
+			var cut bool
+			x, cut = c.ways.leftOut(x)
+			c.changed = c.changed || cut
 		}
 		if aLinkAlone(x) {
 			out, cut := cutAlone(x, c.alone)
@@ -377,6 +392,9 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
+		if c.text {
+			c.ways = waysInto(v)
+		}
 	}
 	v = c.cut(v)
 	if !c.changed {

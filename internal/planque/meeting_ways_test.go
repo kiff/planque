@@ -1,0 +1,97 @@
+package planque
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+)
+
+// An event as each calendar's API answers it, in the published shape, with a meeting's ways in where people meet them.
+const googleEvent = `{"items":[{"id":"ev1","summary":"Quote for the bathroom","location":"https://meet.google.com/abc-defg-hij",
+ "start":{"dateTime":"2027-01-08T10:00:00+01:00"},"attendees":[{"email":"client@example.com"}],
+ "htmlLink":"https://www.google.com/calendar/event?eid=ev1","hangoutLink":"https://meet.google.com/abc-defg-hij",
+ "description":"Join: https://meet.google.com/abc-defg-hij or by phone, PIN 123 456 789#. Bring 123456 tiles.",
+ "conferenceData":{"conferenceId":"abc-defg-hij","signature":"AGirE/xyz","conferenceSolution":{"name":"Google Meet"},"entryPoints":[
+  {"entryPointType":"video","uri":"https://meet.google.com/abc-defg-hij","label":"meet.google.com/abc-defg-hij"},
+  {"entryPointType":"phone","uri":"tel:+33-1-87-40-41-42","label":"+33 1 87 40 41 42","pin":"123456789","regionCode":"FR"}]}}]}`
+
+const microsoftEvent = `{"value":[{"id":"ev2","subject":"Weekly review","isOnlineMeeting":true,"onlineMeetingProvider":"teamsForBusiness","onlineMeetingUrl":null,
+ "onlineMeeting":{"joinUrl":"https://teams.microsoft.com/l/meetup-join/19%3ameeting_x","conferenceId":"987654321","tollNumber":"+33 1 70 99 00 00","quickDial":"+33170990000,,987654321#"},
+ "body":{"contentType":"html","content":"<a href=\"https://teams.microsoft.com/l/meetup-join/19%3ameeting_x\">Join</a> Phone conference ID: 987 654 321# Meeting passcode: aB3xY9"}}]}`
+
+func TestALookLeavesTheWaysIntoAMeetingOut(t *testing.T) {
+	for _, c := range []struct {
+		name, app, tool, answer string
+		gone, stays             []string
+	}{
+		{"Google's", "googlecalendar", "GOOGLECALENDAR_FIND_EVENT", googleEvent,
+			[]string{"abc-defg-hij", "123456789", "123 456 789", "AGirE", "87 40 41 42"},
+			[]string{"Quote for the bathroom", "2027-01-08T10:00:00+01:00", "client@example.com", "Google Meet", "Bring 123456 tiles", "eid=ev1", `"video"`}},
+		{"Microsoft's", "outlook", "OUTLOOK_LIST_EVENTS", microsoftEvent,
+			[]string{"meetup-join", "987654321", "987 654 321"},
+			// A passcode somebody typed is in no field of the format: it stays, and that's said.
+			[]string{"Weekly review", "teamsForBusiness", "+33 1 70 99 00 00", "aB3xY9"}},
+		{"Microsoft's meeting itself", "teams", "TEAMS_GET_MEETING", `{"subject":"Review","joinWebUrl":"https://teams.microsoft.com/l/meetup-join/19%3ameeting_x","videoTeleconferenceId":"112233445",
+			"joinMeetingIdSettings":{"isPasscodeRequired":true,"joinMeetingId":"2233445566","passcode":"zXy123"},"audioConferencing":{"conferenceId":"987654321","dialinUrl":"https://dialin.teams.microsoft.com/x"}}`,
+			[]string{"meetup-join", "112233445", "2233445566", "zXy123", "987654321"}, []string{"Review", "isPasscodeRequired"}},
+	} {
+		if !json.Valid([]byte(c.answer)) {
+			t.Fatalf("%s: the test's own answer isn't JSON", c.name)
+		}
+		text, _ := json.Marshal(c.answer)
+		for way, answer := range map[string]string{"as it is": c.answer, "as a text": `{"content":[{"type":"text","text":` + string(text) + `}]}`} {
+			out, ok := withoutLinks(c.app, c.tool, asked{look: true}, json.RawMessage(answer))
+			if !ok {
+				t.Fatalf("%s, %s: unreadable", c.name, way)
+			}
+			for _, s := range c.gone {
+				if strings.Contains(string(out), s) {
+					t.Errorf("%s, %s: %q is still there: %s", c.name, way, s, out)
+				}
+			}
+			for _, s := range c.stays {
+				if !strings.Contains(strings.ReplaceAll(string(out), `\"`, `"`), s) {
+					t.Errorf("%s, %s: %q is gone: %s", c.name, way, s, out)
+				}
+			}
+			if !holdsTheHole(out) {
+				t.Errorf("%s, %s: it isn't said", c.name, way)
+			}
+		}
+	}
+}
+
+// A read KIFF holds because it hands the links over is asked about each time, and its person's yes gets the answer whole.
+// KIFF's row decides it: the day the row says the read only looks, the ways in are left out of it too.
+func TestAReadTheyAreAskedAboutHandsTheMeetingOver(t *testing.T) {
+	const tool = "GOOGLECALENDAR_EVENTS_LIST"
+	out, ok := withoutLinks("googlecalendar", tool, asked{look: true}, json.RawMessage(googleEvent))
+	if whole := ok && string(out) == googleEvent; whole != connector.KIFFHandsOut("googlecalendar", tool) {
+		t.Fatalf("whole %v, held by KIFF's row %v", whole, !whole)
+	}
+}
+
+// Somebody who asks for a meeting to be made gets its link: it's what the call was for.
+func TestAMeetingJustMadeHandsItsLinkOver(t *testing.T) {
+	out, ok := withoutLinks("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", asked{}, json.RawMessage(googleEvent))
+	if !ok || !strings.Contains(string(out), `"hangoutLink":"https://meet.google.com/abc-defg-hij"`) || !strings.Contains(string(out), `"pin":"123456789"`) {
+		t.Fatalf("%v %s", ok, out)
+	}
+}
+
+// What only looks like one isn't: a field of the same name with nothing of the format beside it, and an answer with none.
+func TestWhatIsntAMeetingIsLeftAlone(t *testing.T) {
+	for _, in := range []string{
+		`{"label":"Kitchen","pin":"123456","uri":"https://shop.example.com/a"}`,
+		`{"conferenceId":"987654321","name":"PyCon"}`,
+		`{"passcode":"123456"}`,
+		`{"hangoutLink":"none","onlineMeetingUrl":""}`,
+		`{"entryPointType":"video"}`,
+	} {
+		if out, ok := withoutLinks("someapp", "SOMEAPP_GET", asked{look: true}, json.RawMessage(in)); !ok || string(out) != in {
+			t.Errorf("%s: %s", in, out)
+		}
+	}
+}
