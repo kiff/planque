@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/connector"
 )
@@ -35,6 +36,17 @@ var entryLinks = []string{
 	"https://app.example.com/#/in/9fK2mQ7xZ1pL",
 	"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7/edit?resourcekey=0-abc",
 	"https://docs.google.com.evil.example/document/d/1aB2cD3eF4gH5iJ6kL7",
+	"https://app.example.com/reset?token=9fK2mQ7xZ1pL;x=1",
+	"https://app.example.com/reset?user=4821;token=9fK2mQ7xZ1pL",
+	"https://app.example.com/reset?token=9fK2mQ7xZ1pL%",
+	"https://app.example.com/reset?verification_code=493021",
+	"https://app.example.com/reset?login_code=493021",
+	"https://app.example.com/in?pass=hunter",
+	"https://app.example.com/in?pin=4930",
+	"https://app.example.com/#/in?sig=abc",
+	"https://app.example.com/in;token=abc",
+	"https://safelinks.example.com/?url=https%3A%2F%2Fapp.example.com%2Freset%3Ftoken%3Dabcdef&data=05",
+	"https://a.example.com/?u=https%3A%2F%2Fb.example.com%2F%3Fu%3Dhttps%253A%252F%252Fc.example.com%252F%253Ftoken%253Dabc",
 }
 
 var plainLinks = []string{
@@ -56,6 +68,9 @@ var plainLinks = []string{
 	"https://video.example.com/watch?v=dQw4w9WgXcQ",
 	"https://shop.example.com/orders/20261222000123456789",
 	"https://shop.example.com/iPhone15ProMax",
+	"https://share.example.com/?url=https%3A%2F%2Fwww.example.com%2Fa%2Fpage",
+	"https://shop.example.com/?country_code=FR&page=2#reviews",
+	"https://www.example.com/a/page#:~:text=50%25",
 }
 
 func TestALinkThatLetsItsHolderInIsLeftOutOfAnyText(t *testing.T) {
@@ -117,7 +132,7 @@ func TestAnAnswerWithNoSuchLinkIsPassedOnByteForByte(t *testing.T) {
 }
 
 func TestAnAnswerThatCantBeReadIsPassedOnForNoApp(t *testing.T) {
-	for _, in := range []string{`{"a":"` + entryLinks[0], `{"a":1} {"b":"` + entryLinks[0] + `"}`, `<html>`} {
+	for _, in := range []string{`{"a":1}] "` + entryLinks[3] + `"`, `{"a":1}} `, `{"a":1}]`, `{"a":"` + entryLinks[0], `{"a":1} {"b":"` + entryLinks[0] + `"}`, `<html>`} {
 		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_THING", json.RawMessage(in)); ok {
 			t.Errorf("%s was passed on as %s", in, out)
 		}
@@ -197,5 +212,93 @@ func TestALinkSplitAcrossLinesIsLeftOutWhole(t *testing.T) {
 		if got, cut := cutEntryLinks(in); cut || got != in {
 			t.Errorf("%q became %q", in, got)
 		}
+	}
+}
+
+func TestALinkIsReadHoweverItsWritten(t *testing.T) {
+	for in, want := range map[string]string{
+		`<a href="https://app.example.com/reset?token&#61;abc&#38;x=1">`: `<a href="` + linkLeftOut + `">`,
+		`<a href="https://www.example.com/?a=1&amp;b=2">`:                "",
+		`go: https:\/\/app.example.com\/reset?token=abc now`:             "go: " + linkLeftOut + " now",
+		`Resethttps://app.example.com/reset?token=abc now`:               "Reset" + linkLeftOut + " now",
+	} {
+		got, cut := cutEntryLinks(in)
+		if want == "" {
+			want = in
+		}
+		if got != want || cut != (want != in) {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+// A mail's own body often comes in base64, beside its text.
+func TestAMailsEncodedBodyIsReadToo(t *testing.T) {
+	mail := "Hello Ana,\r\nopen <a href=\"" + entryLinks[3] + "\">this</a> – merci\r\n"
+	for name, enc := range map[string]*base64.Encoding{"url": base64.URLEncoding, "raw url": base64.RawURLEncoding, "std": base64.StdEncoding, "raw std": base64.RawStdEncoding} {
+		in, _ := json.Marshal(map[string]any{"payload": map[string]any{"parts": []any{map[string]any{"body": map[string]any{"data": enc.EncodeToString([]byte(mail))}}}}})
+		out, ok := withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
+		var v struct {
+			Payload struct {
+				Parts []struct{ Body struct{ Data string } }
+			}
+		}
+		if err := json.Unmarshal(out, &v); !ok || err != nil {
+			t.Fatal(name, ok, err)
+		}
+		got, err := base64.RawURLEncoding.DecodeString(strings.NewReplacer("+", "-", "/", "_", "=", "").Replace(v.Payload.Parts[0].Body.Data))
+		if want := strings.ReplaceAll(mail, entryLinks[3], linkLeftOut); err != nil || string(got) != want {
+			t.Errorf("%s: %q, want %q (%v)", name, got, want, err)
+		}
+	}
+	// A picture, a hash and a plain letter stay as they came.
+	for _, in := range []string{base64.StdEncoding.EncodeToString([]byte("\x89PNG\x00 " + entryLinks[3])), strings.Repeat("9f", 32), base64.StdEncoding.EncodeToString([]byte("Hello, see https://www.example.com/a"))} {
+		if got, cut := cutEncoded(in); cut || got != in {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}
+
+func TestAFieldNamedByALinkIsReadToo(t *testing.T) {
+	in := `{"clicks":{"` + entryLinks[3] + `":3,"` + entryLinks[4] + `":5,"https://www.example.com/a":7}}`
+	out, ok := withoutLinks("mailer", "MAILER_CLICKS", json.RawMessage(in))
+	if want := `{"clicks":{"` + linkLeftOut + `":3,"` + linkLeftOut + ` 2":5,"https://www.example.com/a":7}}`; !ok {
+		t.Fatal("withheld")
+	} else if got := string(out); got != want && got != strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(want, ":3", ":x"), ":5", ":3"), ":x", ":5") {
+		t.Errorf("%s", got)
+	}
+}
+
+// Anybody can send the person a mail: none may hold the server for more than its length deserves.
+func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
+	for name, piece := range map[string][2]string{
+		"closing brackets": {"https://a.example/", ")"}, "square brackets": {"https://a.example/", "]"}, "full stops": {"https://a.example/", "."},
+		"links": {"", "https://a.example/?token=abc "}, "schemes": {"", "https://"}, "nested": {"https://a.example/?u=", "https%3A%2F%2Fa.example%2F%3Fu%3D"},
+		"lines": {"https://a.example/", "\na=1"}, "broken lines": {"", "https://a.example/a\n"}, "entities": {"https://a.example/?", "&amp;"},
+		"percent": {"https://a.example/?a=", "%25"}, "random": {"https://a.example/", "9f"}, "base64": {"", "aHR0cHM6Ly9h"},
+	} {
+		in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], (1<<20)/len(piece[1]))})
+		start := time.Now()
+		withoutLinks("gmail", "GMAIL_FETCH_EMAILS", in)
+		// About a second at worst for a megabyte on a small laptop; the square of it would be minutes.
+		if took := time.Since(start); took > 8*time.Second {
+			t.Errorf("%s: a megabyte took %v", name, took)
+		} else {
+			t.Logf("%s: %v", name, took)
+		}
+	}
+}
+
+// A new mail that starts a taf carries the mail: the same links are left out of it, and its key is still the vendor's.
+func TestAnAppsEventLosesTheSameLinks(t *testing.T) {
+	g := &Grant{ID: "grt_1", Tenant: "tnt_1"}
+	var e connector.Event
+	e.Metadata.Slug = "GMAIL_NEW_GMAIL_MESSAGE"
+	e.Data = json.RawMessage(`{"id":1234567890123456789,"text":"open ` + entryLinks[3] + ` or https://www.example.com/a"}`)
+	var route triggerRecord
+	route.AppEvent, route.Definition.Slug, route.Definition.Toolkit = true, e.Metadata.Slug, "gmail"
+	ev, ok := appEvent(g, route, e)
+	if want := `{"id":1234567890123456789,"text":"open ` + linkLeftOut + ` or https://www.example.com/a"}`; !ok || string(ev.Payload) != want {
+		t.Errorf("%v %s\nwant %s", ok, ev.Payload, want)
 	}
 }

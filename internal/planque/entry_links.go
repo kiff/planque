@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -19,10 +21,13 @@ const linkLeftOut = "(link left out: anyone who has it could get in)"
 // X-Amz-Signature, Google Storage's X-Goog-Signature, Azure's sig), a token, a one-time code, a password.
 // Compared without case, "-", "_" or ".", the whole name or its end, so reset_token and authToken are tokens
 // and "tokenised" isn't.
-var credentialParams = []string{"signature", "token", "secret", "password", "passwd", "passcode", "apikey", "resourcekey", "jwt", "otp", "sessionid"}
+var credentialParams = []string{"signature", "token", "secret", "password", "passwd", "passcode", "apikey", "accesskey", "authkey", "resourcekey", "jwt", "otp", "sessionid"}
 
 // credentialNames are short names that are a pass only as the whole name.
-var credentialNames = map[string]bool{"sig": true, "pwd": true, "auth": true, "key": true, "code": true, "ticket": true, "session": true, "sid": true}
+var credentialNames = map[string]bool{"sig": true, "pwd": true, "pass": true, "pin": true}
+
+// drawnNames name plain things as well (a promotion, a column, a talk): there a pass is drawn at random.
+var drawnNames = map[string]bool{"auth": true, "key": true, "ticket": true, "session": true, "sid": true}
 
 // pagingParams name the place a list goes on from: they open nothing without the sign-in the call itself needs.
 var pagingParams = map[string]bool{"pagetoken": true, "nextpagetoken": true, "nexttoken": true, "$skiptoken": true, "skiptoken": true,
@@ -31,24 +36,51 @@ var pagingParams = map[string]bool{"pagetoken": true, "nextpagetoken": true, "ne
 // letsItsHolderIn says a link carries the pass that opens what's behind it: whoever holds it gets in with no
 // sign-in of their own. It's read from the link alone, never from the app, the page or a word around it. A link
 // that only names something ("?id=4821", "?promo=SPRING") carries none.
-func letsItsHolderIn(u *url.URL) bool {
-	if u.User != nil {
+func letsItsHolderIn(u *url.URL) bool { return letsIn(u, 0) }
+
+// linksInside is how deep a link may carry another (a mail filter's, a tracker's): past it, it isn't read, and goes.
+const linksInside = 3
+
+func letsIn(u *url.URL, depth int) bool {
+	if u.User != nil || depth > linksInside {
 		return true
 	}
-	// A fragment holds parameters too: OAuth's implicit answer is #access_token=….
-	fragment, _ := url.ParseQuery(strings.TrimLeft(u.Fragment, "/?!"))
 	asks := asksWhoYouAre[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
-	for _, params := range []url.Values{u.Query(), fragment} {
+	// A fragment holds parameters too: OAuth's implicit answer is #access_token=…, a page's own route #/in?token=….
+	fragment := u.EscapedFragment()
+	_, after, _ := strings.Cut(fragment, "?")
+	for _, written := range []string{u.RawQuery, fragment, after} {
+		if !strings.Contains(written, "=") {
+			continue
+		}
+		params, err := url.ParseQuery(written)
+		// Parameters that can't all be read could hold a pass.
+		if err != nil {
+			return true
+		}
 		for name, values := range params {
 			for _, v := range values {
-				if v != "" && (carriesPass(name, v) || isJWT(v) || (!asks && !paging(name) && holdsADrawnPiece(v))) {
+				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth) || (!asks && !paging(name) && holdsADrawnPiece(v))) {
 					return true
 				}
 			}
 		}
 	}
-	for _, piece := range strings.Split(u.Path+"/"+u.Fragment, "/") {
+	for _, piece := range strings.FieldsFunc(u.Path+"/"+u.Fragment, func(r rune) bool { return r == '/' || r == ';' }) {
+		if name, v, ok := strings.Cut(piece, "="); ok && v != "" && carriesPass(name, v) {
+			return true
+		}
 		if isJWT(piece) || (!asks && holdsADrawnPiece(piece)) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsEntryLink says a parameter's value is itself a link that lets its holder in.
+func holdsEntryLink(v string, depth int) bool {
+	for _, link := range linkInText.FindAllString(v, -1) {
+		if opensAt(link, depth+1) {
 			return true
 		}
 	}
@@ -107,11 +139,10 @@ func carriesPass(name, value string) bool {
 			return true
 		}
 	}
-	// "code", "key" and "session" name plain things as well (a promotion, a column, a talk): a pass is drawn at random.
-	if n == "sig" || n == "pwd" {
+	if credentialNames[n] {
 		return true
 	}
-	return credentialNames[n] && drawnAtRandom(value)
+	return (drawnNames[n] || strings.HasSuffix(n, "code")) && drawnAtRandom(value)
 }
 
 // drawnAtRandom says a value reads as one a machine drew: eight characters or more with no space, letters and
@@ -147,9 +178,9 @@ func isJWT(s string) bool {
 	return json.Unmarshal(head, &h) == nil && h.Alg != ""
 }
 
-// linkInText finds a link in words, a mail's or a note's, HTML included: it ends at a space, a quote or a bracket
-// that isn't the link's.
-var linkInText = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"'\x60\\\x{00a0}]+`)
+// linkInText finds a link in words, a mail's or a note's, HTML included, and with its "/" written "\/" as JSON may: it
+// ends at a space, a quote or a bracket that isn't the link's.
+var linkInText = regexp.MustCompile(`(?i)https?:(?:\\?/){2}(?:\\/|[^\s<>"'\x60\\\x{00a0}])+`)
 
 // nextLinePiece is what the next line opens with, where a mail broke a long link: at the line's end, or with the "="
 // quoted-printable puts there.
@@ -214,33 +245,80 @@ func goesOn(piece string) bool {
 	return len(piece) >= 6 && strings.IndexFunc(piece, unicode.IsDigit) >= 0 && strings.IndexFunc(piece, unicode.IsLetter) >= 0
 }
 
-// opensToItsHolder reads one link as it stands in a text. One that can't be read, and could hold a pass, counts as one.
-func opensToItsHolder(link string) bool {
-	// HTML writes & as &amp; inside an attribute: read as the browser would.
-	u, err := url.Parse(strings.ReplaceAll(link, "&amp;", "&"))
+// longestLink is far past any page's address: a longer one isn't read, and goes.
+const longestLink = 16 << 10
+
+// entity is a character as HTML may write it inside an attribute (&amp;, &#61;).
+var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+[0-9]*);`)
+
+// opensToItsHolder reads one link as it stands in a text, as a browser would. One that can't be read, and could hold a
+// pass, counts as one.
+func opensToItsHolder(link string) bool { return opensAt(link, 0) }
+
+func opensAt(link string, depth int) bool {
+	if len(link) > longestLink {
+		return true
+	}
+	link = entity.ReplaceAllStringFunc(strings.ReplaceAll(link, `\/`, "/"), html.UnescapeString)
+	u, err := url.Parse(link)
 	if err != nil {
 		return strings.ContainsAny(link, "?#@")
 	}
-	return letsItsHolderIn(u)
+	return letsIn(u, depth)
 }
 
 // trimAfter parts a link from the sentence's own marks after it: a full stop, a comma, a bracket opened before it.
 func trimAfter(s string) (link, after string) {
-	link = s
-	for link != "" {
-		last := link[len(link)-1]
-		if strings.IndexByte(".,;:!?*", last) >= 0 ||
-			(last == ')' && strings.Count(link, "(") < strings.Count(link, ")")) ||
-			(last == ']' && strings.Count(link, "[") < strings.Count(link, "]")) {
-			link = link[:len(link)-1]
+	end := len(s)
+	round := strings.Count(s, ")") - strings.Count(s, "(")
+	square := strings.Count(s, "]") - strings.Count(s, "[")
+	for ; end > 0; end-- {
+		switch s[end-1] {
+		case '.', ',', ';', ':', '!', '?', '*':
 			continue
+		case ')':
+			if round > 0 {
+				round--
+				continue
+			}
+		case ']':
+			if square > 0 {
+				square--
+				continue
+			}
 		}
 		break
 	}
-	return link, s[len(link):]
+	return s[:end], s[end:]
 }
 
-var errTrailing = errors.New("more than one JSON value")
+// cutEncoded is cutEntryLinks for a text written in base64, as a mail's body may be: read, cut, and written back the
+// same way. What isn't base64, or isn't text once read (a picture, a file), is left as it came.
+func cutEncoded(s string) (string, bool) {
+	// No link that carries a pass is shorter, once encoded.
+	if len(s) < 24 || strings.ContainsAny(s, " :<") {
+		return s, false
+	}
+	packed := strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	enc := base64.StdEncoding
+	if strings.ContainsAny(packed, "-_") {
+		enc = base64.URLEncoding
+	}
+	if !strings.HasSuffix(packed, "=") {
+		enc = enc.WithPadding(base64.NoPadding)
+	}
+	text, err := enc.DecodeString(packed)
+	if err != nil || bytes.ContainsFunc(text, func(r rune) bool { return r < ' ' && r != '\t' && r != '\n' && r != '\r' && r != '\f' }) {
+		return s, false
+	}
+	out, cut := cutEntryLinks(string(text))
+	if !cut {
+		return s, false
+	}
+	return enc.EncodeToString([]byte(out)), true
+}
+
+var errTrailing = errors.New("more than one JSON value, or something after it")
 
 // readAnswer reads an answer's JSON with every number as it was written: a long record number read as a float
 // comes back as another record's.
@@ -251,7 +329,8 @@ func readAnswer(data []byte) (any, error) {
 	if err := d.Decode(&v); err != nil {
 		return nil, err
 	}
-	if d.More() {
+	// Anything at all after it, a stray bracket too, is something this didn't read.
+	if _, err := d.Token(); err != io.EOF {
 		return nil, errTrailing
 	}
 	return v, nil

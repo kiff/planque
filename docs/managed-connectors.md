@@ -475,7 +475,8 @@ of the answer, wherever it sits, and the taf reads "(link left out: anyone who h
 from the link alone, for every app, and never from a word around it or the app's name:
 
 - a signature, a token, a password or a one-time code in its parameters, a name and password before its host, or a signed
-  token (JWT) anywhere in it;
+  token (JWT) anywhere in it, or in a link it carries inside (a mail filter's, a tracker's);
+- parameters that can't all be read, or an address longer than 16 KB;
 - a piece a machine drew at random in its path or parameters, twelve letters and digits or more. At sixteen random bytes,
   the usual size, about one in 200 reads as a plain address; a test holds that under one in 100. Shorter ones get by more
   often.
@@ -485,7 +486,9 @@ few hosts, read by hand, that ask whoever opens a page to sign in (`asksWhoYouAr
 person's own connection. The rest of the answer is as the vendor wrote it, every number included, and an answer with nothing
 to take out is passed on byte for byte. One that can't be read isn't passed on, for any app. The vendor's words about a call
 it refused are read the same way. A link a mail
-broke across lines is read whole. A code in plain words, with no link, isn't seen here.
+broke across lines is read whole, and a mail's body in base64 is read, cut and written back the same way. An app's event
+(a new mail that starts a taf) goes through the same rule. A code in plain words, with no link, isn't seen here, nor an
+address written with no `https://`.
 
 When unsure, it's a write. Some reads come out writes too ("custom
 properties", raw file content, a discount `code` to look up): that only costs

@@ -191,13 +191,18 @@ func appEvent(g *Grant, route triggerRecord, e connector.Event) (door.AppEvent, 
 	if !route.AppEvent || len(e.Data) > maxEventPayload || !json.Valid(e.Data) || route.Definition.Slug != e.Metadata.Slug {
 		return door.AppEvent{}, false
 	}
+	// A new mail's event carries the mail: a link in it that lets its holder in is left out, as from a tool's answer.
+	payload, ok := withoutLinks(route.Definition.Toolkit, route.Definition.Slug, e.Data)
+	if !ok {
+		return door.AppEvent{}, false
+	}
 	sum := sha256.Sum256([]byte("app_event\n" + route.Provider + "\n" + g.Tenant + "\n" + g.ID + "\n" + route.ID + "\n" + e.ID))
 	at := e.Timestamp
 	if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
 		at = ""
 	}
 	return door.AppEvent{V: "planque.event.v1", ID: "evt_" + hex.EncodeToString(sum[:]), Tenant: g.Tenant, Agent: g.Request.Agent, Grant: g.ID,
-		Provider: route.Provider, Account: route.Account, Subscription: route.ID, Event: route.Definition.Slug, Payload: e.Data, Timestamp: at,
+		Provider: route.Provider, Account: route.Account, Subscription: route.ID, Event: route.Definition.Slug, Payload: payload, Timestamp: at,
 		Key: eventKey(g, route.Definition.Slug, e.Data)}, true
 }
 

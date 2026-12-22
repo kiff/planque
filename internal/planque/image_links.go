@@ -3,7 +3,10 @@ package planque
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
@@ -249,12 +252,26 @@ func (c *cutter) drops(k string, v any) bool {
 func (c *cutter) cut(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
-		for k, e := range x {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			e := x[k]
 			if c.drops(k, e) {
 				delete(x, k)
 				continue
 			}
-			x[k] = c.cut(e)
+			kept := c.cut(e)
+			x[k] = kept
+			// A field's own name can be a link (a page's links, each with its count).
+			if name, cut := cutEntryLinks(k); c.text && cut {
+				c.changed = true
+				delete(x, k)
+				for n := 2; ; n++ {
+					if _, taken := x[name]; !taken {
+						break
+					}
+					name = linkLeftOut + " " + strconv.Itoa(n)
+				}
+				x[name] = kept
+			}
 		}
 		return x
 	case []any:
@@ -288,6 +305,9 @@ func (c *cutter) cut(v any) any {
 			return x
 		}
 		out, cut := cutEntryLinks(x)
+		if !cut {
+			out, cut = cutEncoded(x)
+		}
 		c.changed = c.changed || cut
 		return out
 	}
