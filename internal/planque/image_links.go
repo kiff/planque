@@ -213,7 +213,9 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 // depth: in objects, in arrays, and in a string that itself holds JSON (a provider may answer the vendor's body as
 // text). An answer with none is passed on as it came, byte for byte. ok is false when the answer can't be read as
 // JSON: it then isn't passed on, since a link in it couldn't be taken out.
-func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, bool) {
+// look is KIFF's word that the call only read (looked). A link alone in a field is a change's own result, and stays; of a
+// look, it stays when it's the address of a thing the answer gives the id of. A pass by a published format goes anywhere.
+func withoutLinks(toolkit, slug string, look bool, data json.RawMessage) (json.RawMessage, bool) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return data, true
 	}
@@ -223,6 +225,9 @@ func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, 
 	}
 	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
 	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
+	if look {
+		c.alone = passes{drawn: true, given: idsIn(v)}
+	}
 	v = c.cut(v)
 	if !c.changed {
 		return data, true
@@ -236,8 +241,10 @@ func withoutLinks(toolkit, slug string, data json.RawMessage) (json.RawMessage, 
 
 // cutter takes the links out of one answer, and knows whether it took any.
 type cutter struct {
-	drop    func(string, any) bool
-	text    bool
+	drop func(string, any) bool
+	text bool
+	// alone is what counts as a pass in a link that is a field by itself.
+	alone   passes
 	changed bool
 }
 
@@ -288,7 +295,10 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, text: c.text}
+				in := cutter{drop: c.drop, text: c.text, alone: c.alone}
+				if in.alone.drawn {
+					in.alone.given = idsIn(inner)
+				}
 				inner = in.cut(inner)
 				if !in.changed {
 					return x
@@ -304,6 +314,11 @@ func (c *cutter) cut(v any) any {
 		if !c.text {
 			return x
 		}
+		if aLinkAlone(x) {
+			out, cut := cutAlone(x, c.alone)
+			c.changed = c.changed || cut
+			return out
+		}
 		out, cut := cutLinks(x)
 		if !cut {
 			out, cut = cutEncoded(x)
@@ -312,4 +327,25 @@ func (c *cutter) cut(v any) any {
 		return out
 	}
 	return v
+}
+
+// withoutLinksIn is withoutLinks for an answer already in a tool result's form: a vendor's own server's, or an API's.
+// One that can't be read is said, and not passed on.
+func withoutLinksIn(vendor string, look bool, res any) any {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return unreadAnswer(vendor)
+	}
+	out, ok := withoutLinks("", "", look, raw)
+	if !ok {
+		return unreadAnswer(vendor)
+	}
+	if bytes.Equal(out, raw) {
+		return res
+	}
+	return out
+}
+
+func unreadAnswer(vendor string) map[string]any {
+	return toolResult(vendor+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. It isn't sent again: check "+vendor+" before you make a new call.", true)
 }

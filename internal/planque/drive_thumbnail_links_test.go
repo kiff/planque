@@ -40,7 +40,7 @@ func noThumbnailLink(t *testing.T, tool string, out json.RawMessage) {
 
 func withoutThumbnails(t *testing.T, toolkit, slug, answer string) string {
 	t.Helper()
-	out, ok := withoutLinks(toolkit, slug, json.RawMessage(answer))
+	out, ok := withoutLinks(toolkit, slug, true, json.RawMessage(answer))
 	if !ok {
 		t.Fatalf("%s: a JSON answer withheld", slug)
 	}
@@ -89,7 +89,7 @@ func TestAGoogleSuperDriveReadAnswersNoThumbnailLink(t *testing.T) {
 func TestADriveAnswerWithNoThumbnailLinkPassesAsItCame(t *testing.T) {
 	plain := `{"data": {"files": [{"id": "f5", "name": "Notes.txt", "webViewLink": "https://drive.google.com/file/d/f5/view"}]}, "successful": true}`
 	for _, tool := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"googlesuper", "GOOGLESUPER_FIND_FILE"}} {
-		out, ok := withoutLinks(tool[0], tool[1], json.RawMessage(plain))
+		out, ok := withoutLinks(tool[0], tool[1], true, json.RawMessage(plain))
 		if !ok || string(out) != plain {
 			t.Fatalf("%s: changed or withheld: %s", tool[1], out)
 		}
@@ -120,13 +120,13 @@ func TestAHeldThumbnailToolAndOtherAppsPassAsTheyCame(t *testing.T) {
 		if !connector.KIFFHandsOut(tool[0], tool[1]) {
 			t.Fatalf("%s: not marked as handing out its picture in the pinned table", tool[1])
 		}
-		out, ok := withoutLinks(tool[0], tool[1], json.RawMessage(driveFilesAnswer))
+		out, ok := withoutLinks(tool[0], tool[1], true, json.RawMessage(driveFilesAnswer))
 		if !ok || string(out) != driveFilesAnswer {
 			t.Fatalf("%s: changed or withheld: %s", tool[1], out)
 		}
 	}
 	for _, other := range [][2]string{{"dropbox", "DROPBOX_LIST_FOLDER"}, {"box", "BOX_LIST_ITEMS_IN_FOLDER"}} {
-		out, ok := withoutLinks(other[0], other[1], json.RawMessage(driveFilesAnswer))
+		out, ok := withoutLinks(other[0], other[1], true, json.RawMessage(driveFilesAnswer))
 		if !ok || string(out) != driveFilesAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)
 		}

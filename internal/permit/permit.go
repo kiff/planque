@@ -51,6 +51,9 @@ type Permit struct {
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
 	Run string
+	// Class is what KIFF decided this call is (its claim "class": "read" for one that only reads); "" from a KIFF that
+	// doesn't say.
+	Class string
 	// Pins are the values KIFF signed for the relay to set in the vendor's body (its claim "pins": a dotted
 	// path to a string or a boolean; a marker's value is the permit's op), and PinsSigned whether the claim
 	// was there at all: a tenant KIFF doesn't sign pins for sends none.
@@ -123,6 +126,7 @@ type claims struct {
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
 		Run        string `json:"run"`
+		Class      string `json:"class"`
 		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
 		Pins map[string]json.RawMessage `json:"pins"`
 	} `json:"authorization_details"`
@@ -189,7 +193,7 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 		return Permit{}, ErrLifetime
 	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, Run: runOf(d.Run),
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, Run: runOf(d.Run), Class: d.Class,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
 }
 

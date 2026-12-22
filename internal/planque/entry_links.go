@@ -18,7 +18,11 @@ import (
 
 // linkLeftOut stands in free text for a link that lets its holder in, so the taf knows one was there and
 // never what it was.
-const linkLeftOut = "(link left out: anyone who has it could get in)"
+const linkLeftOut = holeOpens + "link left out: anyone who has it could get in" + holeCloses
+
+// holeOpens and holeCloses mark planque's words where a link was, in any language: nobody types them, so a write that
+// holds one holds the hole.
+const holeOpens, holeCloses = "⟦", "⟧"
 
 // publishedPasses are the parameters a published format names for the pass a link carries, exactly as it writes them,
 // without case. No other name counts: a name is anybody's to choose, in any language, so everywhere else a pass is seen
@@ -40,12 +44,69 @@ var pagingParams = map[string]bool{"pagetoken": true, "nextpagetoken": true, "ne
 // letsItsHolderIn says a link carries the pass that opens what's behind it: whoever holds it gets in with no
 // sign-in of their own. It's read from the link alone, never from the app, the page or a word around it. A link
 // that only names something ("?id=4821", "?promo=SPRING") carries none.
-func letsItsHolderIn(u *url.URL) bool { return letsIn(u, 0) }
+func letsItsHolderIn(u *url.URL) bool { return letsIn(u, 0, everyPass) }
 
 // linksInside is how deep a link may carry another (a mail filter's, a tracker's): past it, it isn't read, and goes.
 const linksInside = 3
 
-func letsIn(u *url.URL, depth int) bool {
+// passes is what counts as a pass in a link.
+type passes struct {
+	// drawn: a piece a machine drew at random. Without it, only a pass a published format says is one counts: a
+	// signature, a signed token, OAuth's, a password.
+	drawn bool
+	// given are the ids the same answer gives beside the link: what the taf holds already is no secret.
+	given map[string]bool
+}
+
+var everyPass, publishedPass = passes{drawn: true}, passes{}
+
+// secret says a part of a link holds a piece drawn at random that the answer doesn't give as an id.
+func (p passes) secret(part string) bool {
+	return p.drawn && holdsADrawnPiece(part) && !p.gives(part)
+}
+
+func (p passes) gives(part string) bool {
+	if len(p.given) == 0 {
+		return false
+	}
+	if p.given[idOf(part)] {
+		return true
+	}
+	// An address may write the id in base64, with more beside it (a calendar's event and its owner).
+	if text, ok := unpack(part); ok {
+		if words := strings.Fields(text); len(words) > 0 && p.given[idOf(words[0])] {
+			return true
+		}
+	}
+	// Or after the page's title (Plan-3f2a9c…): then each drawn run is one the answer gives.
+	runs := strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return len(runs) > 1 && !slices.ContainsFunc(runs, func(run string) bool { return holdsADrawnPiece(run) && !p.given[idOf(run)] }) &&
+		slices.ContainsFunc(runs, func(run string) bool { return p.given[idOf(run)] })
+}
+
+// idOf is an id without the marks that change from a field to an address (a UUID's dashes, base64's "=").
+func idOf(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// idsIn are the ids an answer gives: a field that is one piece, with no space, and no address.
+func idsIn(v any) map[string]bool {
+	ids := map[string]bool{}
+	anyText(v, func(s string) bool {
+		if len(s) >= 8 && len(s) <= 512 && !strings.ContainsAny(s, " \t\r\n") && !strings.Contains(s, "://") {
+			ids[idOf(s)] = true
+		}
+		return false
+	})
+	return ids
+}
+
+func letsIn(u *url.URL, depth int, count passes) bool {
 	if u.User != nil || depth > linksInside {
 		return true
 	}
@@ -65,11 +126,11 @@ func letsIn(u *url.URL, depth int) bool {
 		}
 		for name, values := range params {
 			// The query can be the pass itself, with nothing beside it: ?9fK2…, or ?9fK2…=1.
-			if isJWT(name) || holdsEntryLink(name, depth) || holdsADrawnPiece(name) {
+			if isJWT(name) || holdsEntryLink(name, depth, count) || count.secret(name) {
 				return true
 			}
 			for _, v := range values {
-				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth) || (!paging(name) && holdsADrawnPiece(v))) {
+				if v != "" && (carriesPass(name, v) || isJWT(v) || holdsEntryLink(v, depth, count) || (!paging(name) && count.secret(v))) {
 					return true
 				}
 			}
@@ -79,7 +140,7 @@ func letsIn(u *url.URL, depth int) bool {
 		if name, v, ok := strings.Cut(piece, "="); ok && v != "" && carriesPass(name, v) {
 			return true
 		}
-		if isJWT(piece) || (!asks && holdsADrawnPiece(piece)) {
+		if isJWT(piece) || (!asks && count.secret(piece)) {
 			return true
 		}
 	}
@@ -87,9 +148,9 @@ func letsIn(u *url.URL, depth int) bool {
 }
 
 // holdsEntryLink says a parameter's value is itself a link that lets its holder in.
-func holdsEntryLink(v string, depth int) bool {
+func holdsEntryLink(v string, depth int, count passes) bool {
 	for _, link := range linkInText.FindAllString(v, -1) {
-		if opensAt(link, depth+1) {
+		if opensAt(link, depth+1, count) {
 			return true
 		}
 	}
@@ -270,7 +331,7 @@ func entryLinks(s string) []span {
 		if after == "" || after == "?" {
 			// It may go on, line after line, after its "?" too: the whole of it is read, and the whole of it goes.
 			whole, left := found, rest
-			for range 64 {
+			for range 8 {
 				m := nextLinePiece.FindStringSubmatchIndex(s[left:])
 				if m == nil {
 					break
@@ -394,15 +455,15 @@ var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+[0-9]*);
 
 // opensToItsHolder reads one link as it stands in a text, as a browser would. One that can't be read, and could hold a
 // pass, counts as one.
-func opensToItsHolder(link string) bool { return opensAt(link, 0) }
+func opensToItsHolder(link string) bool { return opensAt(link, 0, everyPass) }
 
-func opensAt(link string, depth int) bool {
+func opensAt(link string, depth int, count passes) bool {
 	if len(link) > longestLink {
 		return true
 	}
 	link = entity.ReplaceAllStringFunc(escapedSlash.ReplaceAllString(dropped.Replace(link), "/"), html.UnescapeString)
 	u, err := url.Parse(link)
-	return err != nil || letsIn(u, depth)
+	return err != nil || letsIn(u, depth, count)
 }
 
 // trimAfter parts a link from the sentence's own marks after it: a full stop, a comma, a bracket opened before it.
@@ -459,30 +520,18 @@ func cutEncoded(s string) (string, bool) { return cutEncodedAt(s, 0) }
 const layersRead = 3
 
 func cutEncodedAt(s string, depth int) (string, bool) {
-	// No link that carries a pass is shorter, once encoded.
-	if len(s) < 24 || strings.ContainsAny(s, " :<") {
-		return s, false
-	}
-	packed := strings.NewReplacer("\r", "", "\n", "").Replace(s)
-	enc := base64.StdEncoding
-	if strings.ContainsAny(packed, "-_") {
-		enc = base64.URLEncoding
-	}
-	// Full fours with no "=" are the same either way: written back with it, any reader takes them.
-	if !strings.HasSuffix(packed, "=") && len(packed)%4 != 0 {
-		enc = enc.WithPadding(base64.NoPadding)
-	}
-	text, err := enc.DecodeString(packed)
-	if err != nil || !readsAsText(text) {
+	text, ok := unpack(s)
+	if !ok {
 		return s, false
 	}
 	if depth >= layersRead {
 		return linkLeftOut, true
 	}
-	out, cut := cutLinksAt(string(text), depth+1)
+	out, cut := cutLinksAt(text, depth+1)
 	if !cut {
 		return s, false
 	}
+	_, enc := packing(s)
 	out = enc.EncodeToString([]byte(out))
 	if !strings.Contains(s, "\n") {
 		return out, true
@@ -498,6 +547,31 @@ func cutEncodedAt(s string, depth int) (string, bool) {
 	return strings.Join(lines, end), true
 }
 
+// packing is a base64 text on one line, and how it's written.
+func packing(s string) (string, *base64.Encoding) {
+	packed := strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	enc := base64.StdEncoding
+	if strings.ContainsAny(packed, "-_") {
+		enc = base64.URLEncoding
+	}
+	// Full fours with no "=" are the same either way: written back with it, any reader takes them.
+	if !strings.HasSuffix(packed, "=") && len(packed)%4 != 0 {
+		enc = enc.WithPadding(base64.NoPadding)
+	}
+	return packed, enc
+}
+
+// unpack reads a text written in base64. Not ok for what isn't, or isn't text once read (a picture, a file).
+func unpack(s string) (string, bool) {
+	// No link that carries a pass is shorter, once encoded.
+	if len(s) < 24 || strings.ContainsAny(s, " :<") {
+		return "", false
+	}
+	packed, enc := packing(s)
+	text, err := enc.DecodeString(packed)
+	return string(text), err == nil && readsAsText(text)
+}
+
 // readsAsText says bytes are a letter and not a picture or a file: none is zero, and few are a machine's own.
 func readsAsText(b []byte) bool {
 	odd := 0
@@ -510,6 +584,56 @@ func readsAsText(b []byte) bool {
 		}
 	}
 	return odd*50 <= len(b)
+}
+
+// cutAlone is a link alone in a field, left out when it holds one of the passes that count there.
+func cutAlone(s string, count passes) (string, bool) {
+	if opensAt(strings.TrimSpace(s), 0, count) {
+		return linkLeftOut, true
+	}
+	return s, false
+}
+
+// withoutEntryLinks is a vendor's words about a call with such links left out.
+func withoutEntryLinks(s string) string {
+	s, _ = cutLinks(s)
+	return s
+}
+
+// aLinkAlone says a field holds one address and nothing else.
+func aLinkAlone(s string) bool {
+	t := strings.TrimSpace(s)
+	return t != "" && linkInText.FindString(t) == t
+}
+
+// holdsTheHole says a call's arguments hold the words planque put where a link was, in base64 too: written back, they
+// would stand for the person's link for good.
+func holdsTheHole(args json.RawMessage) bool {
+	v, err := readAnswer(args)
+	return err == nil && anyText(v, func(s string) bool {
+		if strings.Contains(s, holeOpens) {
+			return true
+		}
+		text, ok := unpack(s)
+		return ok && strings.Contains(text, holeOpens)
+	})
+}
+
+// anyText says `is` holds for a text in v, at any depth, or in a field's name.
+func anyText(v any, is func(string) bool) bool {
+	switch x := v.(type) {
+	case string:
+		return is(x)
+	case []any:
+		return slices.ContainsFunc(x, func(e any) bool { return anyText(e, is) })
+	case map[string]any:
+		for k, e := range x {
+			if is(k) || anyText(e, is) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var errTrailing = errors.New("more than one JSON value, or something after it")
