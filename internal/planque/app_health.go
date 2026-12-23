@@ -40,6 +40,7 @@ type ending struct {
 	signedOut   bool                 // the app refused the sign-in itself
 	withheld    bool                 // the app answered and planque couldn't pass it on
 	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
+	out         wayOut               // whose words the answer holds, once the tool is known
 }
 
 type endingKey struct{}

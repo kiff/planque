@@ -522,6 +522,10 @@ refusal. The app is told by its name or by the vendor's address. `client_secret`
 go from every app's answers, since a shop's server can pass on a payment of its Stripe; a file or a mail somebody keeps with
 such a word in it stays as it is. A tool whose job is the field keeps it, and KIFF holds that one.
 
+**All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
+planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks
+it too. What builds an answer cuts nothing itself, and a test fails when something does.
+
 **Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
 
 **A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the
