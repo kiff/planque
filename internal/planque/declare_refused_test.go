@@ -15,7 +15,7 @@ func TestAKeyToolsAmountKIFFWouldRefuseIsRefusedAtTheRequest(t *testing.T) {
 	e.enrol()
 	v.mu.Lock()
 	v.desc = strings.Replace(restDesc, `"properties": {"amount": {"type": "integer"}}`, `"properties": {"amount": {"type": "number"}}`, 1)
-	// With the charge's read and its currency named (unitLookupMissing), so the amount's type is what's refused.
+	// With the charge's read and its currency named (currencyRefusal), so the amount's type is what's refused.
 	v.desc = strings.Replace(v.desc, `"/charges/{charge}/refunds":`, `"/charges/{charge}": {"get": {"operationId": "getCharge", "summary": "Read a charge", "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}]}},
   "/charges/{charge}/refunds":`, 1)
 	v.mu.Unlock()
