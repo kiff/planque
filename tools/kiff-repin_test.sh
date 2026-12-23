@@ -66,15 +66,15 @@ run || { fail "same: the run failed"; cat "$t/out"; }
 git -C "$t/origin.git" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null && fail "same: a branch pushed"
 grep -q "pulls -f" "$t/gh.log" && fail "same: a pull request opened"
 
-# 2. A new table: one commit on the branch, only the copy and the CHANGELOG, a pull request, CI started.
+# 2. A new table: one commit on the branch, only the copy and its entry, a pull request, CI started.
 cloud "a new table" new-app.json '{"app":"new-app","tools":[{"name":"NEW_APP_GET_LINK","hands_out":"link"}]}'
 : > "$t/gh.log"
 run || { fail "new: the run failed"; cat "$t/out"; }
 first=$(git -C "$t/origin.git" rev-parse "refs/heads/$branch")
 changed=$(git -C "$t/origin.git" diff --name-only main "$first" | sort | tr '\n' ' ')
-[ "$changed" = "CHANGELOG.md $copy/SOURCE $copy/new-app.json " ] || fail "new: changed $changed"
+[ "$changed" = "changes/repin-$(git -C "$t/cloud" rev-parse --short=7 HEAD).md $copy/SOURCE $copy/new-app.json " ] || fail "new: changed $changed"
 grep -q "at $(git -C "$t/cloud" rev-parse HEAD)" <(git -C "$t/origin.git" show "$first:$copy/SOURCE") || fail "new: SOURCE not the cloud commit"
-grep -q "1 tool now asks first (new-app)" <(git -C "$t/origin.git" show "$first:CHANGELOG.md") || fail "new: no CHANGELOG line"
+grep -q "1 tool now asks first (new-app)" <(git -C "$t/origin.git" show "$first:changes/repin-$(git -C "$t/cloud" rev-parse --short=7 HEAD).md") || fail "new: no entry"
 grep -q "pulls -f title=Fix: re-pin KIFF's class tables to cloud" "$t/gh.log" || fail "new: no pull request opened"
 grep -q "workflows/ci.yml/dispatches -f ref=$branch" "$t/gh.log" || fail "new: CI not started on the branch"
 grep -qE "/merge|approve|/reviews" "$t/gh.log" && fail "new: a merge or a review asked"
@@ -85,6 +85,12 @@ grep -q "t0ken" "$t/go.log" && fail "new: the connector tests saw the token"
 : > "$t/gh.log"
 run || { fail "again: the run failed"; cat "$t/out"; }
 [ "$(git -C "$t/origin.git" rev-parse "refs/heads/$branch")" = "$first" ] || fail "again: the branch moved"
+
+# A re-pin that merged and waits on main to be gathered.
+merged=changes/repin-0000000.md
+echo "- **An earlier one.**" > "$t/src/$merged"
+git -C "$t/src" add -A && git -C "$t/src" -c user.name=t -c user.email=t@t commit --quiet -m "an earlier re-pin"
+git -C "$t/src" push --quiet "$t/origin.git" main
 
 # 4. A person's fix on the branch, then KIFF moves again: a new commit on top, theirs kept, no force-push.
 git -C "$t/work" fetch --quiet origin && git -C "$t/work" checkout --quiet -B "$branch" "origin/$branch"
@@ -98,10 +104,9 @@ run || { fail "moved: the run failed"; cat "$t/out"; }
 now=$(git -C "$t/origin.git" rev-parse "refs/heads/$branch")
 git -C "$t/origin.git" merge-base --is-ancestor "$fix" "$now" || fail "moved: the person's fix rewritten"
 git -C "$t/origin.git" show "$now:$copy/other-app.json" >/dev/null 2>&1 || fail "moved: the new table not copied"
-# Its own line replaced, and a merged re-pin's line on main kept.
-repins() { git -C "$t/origin.git" show "$1:CHANGELOG.md" | grep "planque's copy of KIFF's class tables moves" || true; }
-[ "$(repins "$now" | wc -l)" = "$(($(repins main | wc -l) + 1))" ] || fail "moved: not one CHANGELOG line of its own"
-[ -z "$(comm -13 <(repins "$now" | sort) <(repins main | sort))" ] || fail "moved: a merged re-pin's CHANGELOG line dropped"
+# Its own entry replaced, and a merged re-pin's on main kept.
+entries=$(git -C "$t/origin.git" ls-tree --name-only "$now" changes/ | grep repin- | tr '\n' ' ')
+[ "$entries" = "$merged changes/repin-$(git -C "$t/cloud" rev-parse --short=7 HEAD).md " ] || fail "moved: entries $entries"
 grep -q "X PATCH repos/o/planque/pulls/7" "$t/gh.log" || fail "moved: the pull request not updated"
 
 # 5. Closed unmerged for this very commit: not opened again.

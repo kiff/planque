@@ -463,14 +463,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, r)
 		return
 	}
-	if r := unitLookupMissing(*req.Tools); r != nil && len(req.Profile) == 0 {
-		writeRefusal(w, r)
-		return
-	}
-	if r := fixedUnitsNotCurrency(*req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
 	if msg := oneOfWithoutKey(req.Kind, *req.Tools); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -695,10 +687,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// The money floor (money_floor.go), last, on the server the grant is for,
 	// once each tool is known to be well formed, and before planque names
 	// them: a refusal names the tool as it was asked for.
+	// Before a sign-in nothing lists the server's tools; a request that
+	// reuses another grant's sign-in has that grant's listing.
+	var listed []CatalogTool
 	if req.Kind != KindBrowser {
-		// Before a sign-in nothing lists the server's tools; a request that
-		// reuses another grant's sign-in has that grant's listing.
-		var listed []CatalogTool
 		switch {
 		case api != nil:
 			// Its description is read and kept by now (readAPI, or the one it reuses), so a tool that would be held is
@@ -715,6 +707,16 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		case reused != nil:
 			listed = reused.Catalog
 		}
+	}
+	var pinned []CatalogTool
+	if api != nil {
+		pinned = listed
+	}
+	if r := moneyUnitRefusal(*req.Tools, pinned, len(req.Profile) > 0); r != nil {
+		writeRefusal(w, r)
+		return
+	}
+	if req.Kind != KindBrowser {
 		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
 			writeRefusal(w, r)
 			return
@@ -1439,6 +1441,9 @@ func signInNeed(g *Grant) string {
 // grantView is a grant as planque shows it: never a secret.
 type grantView struct {
 	ID string `json:"id"`
+	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
+	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
+	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 	// Vendor is the vendor's name for people: what its server calls itself,
 	// else its host. The app shows it as it is.
 	Vendor string `json:"vendor"`
@@ -1658,6 +1663,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		v.Tools = append(v.Tools, t.Name)
 	}
 	v.Declared = (g.Declared || len(g.Pending) > 0) && g.Status == StatusPending
+	if c, ok := jobConnection(g); ok {
+		v.JobConnection = &c
+	}
 	if a := g.Approval; a != nil {
 		v.Approval = &approvalView{Fingerprint: a.Fingerprint, DeviceKey: a.DeviceKey, DeviceID: a.DeviceID, Message: a.Message,
 			Body: a.Body, Signature: a.Signature, SignedAt: a.SignedAt, ApprovedAt: a.ApprovedAt, Lang: a.Lang, Text: a.Text}
@@ -2161,11 +2169,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, r)
 		return
 	}
-	if r := unitLookupMissing(req.Tools); r != nil && len(req.Profile) == 0 {
-		writeRefusal(w, r)
-		return
-	}
-	if r := fixedUnitsNotCurrency(req.Tools); r != nil {
+	if r := moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0); r != nil {
 		writeRefusal(w, r)
 		return
 	}
@@ -3672,6 +3676,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		gt.VendorInputSchema = listed[i].InputSchema
 		gt.InputSchema = t.schemaOver(listed[i].InputSchema)
 		gt.Description = "Through planque: " + t.Tool + narrowingText(t) + "."
+		if pinnedAPI(g) && t.UnitLookup == nil {
+			gt.OwnCurrency = t.ownCurrency(CatalogTool{Name: t.Tool, InputSchema: listed[i].InputSchema, Path: listed[i].Path})
+		}
 	}
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()
@@ -3799,7 +3806,8 @@ func (s *Server) setupReads(ctx context.Context, key string, g *Grant) {
 			tools = append(tools, t.Name)
 		}
 	}
-	if len(tools) == 0 {
+	// A job's one yes sets up none: Coach has drafted the taf already, and its own first look reads for itself.
+	if len(tools) == 0 || g.Approval != nil && g.Approval.Draft != "" {
 		return
 	}
 	if g.Approval == nil || g.Approval.DeviceID == "" {
@@ -4669,12 +4677,17 @@ type setupGrant struct {
 	// (askedGrants' ?session=). Always sent, false too, so a reader can tell a
 	// listing that marks it from one made before it did.
 	AskedHere bool `json:"asked_here"`
+	// JobConnection is the connection as the taf's draft names it, as on its view (grantView).
+	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 }
 
 func setupGrantOf(g *Grant) setupGrant {
 	v := setupGrant{ID: g.ID, connection: connectionOf(g), Server: g.Request.Server, Account: g.Account, Created: g.Request.CreatedAt, Tools: []setupGrantTool{}}
 	for _, t := range g.Request.Tools {
 		v.Tools = append(v.Tools, setupGrantTool{Name: t.Name, Tool: t.Tool, Title: t.Title, ReadOnly: t.ReadOnly, SetupReads: t.SetupReads})
+	}
+	if c, ok := jobConnection(g); ok {
+		v.JobConnection = &c
 	}
 	return v
 }

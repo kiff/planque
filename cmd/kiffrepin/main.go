@@ -2,7 +2,7 @@
 // KIFF's own (internal/kiffrepin). Run by tools/kiff-repin.sh and
 // tools/kiff-pin.sh:
 //
-//	kiffrepin copy -from <cloud's classes dir> -to internal/connector/kiffclasses -base <main's kiffclasses> -commit <cloud sha> -changelog CHANGELOG.md
+//	kiffrepin copy -from <cloud's classes dir> -to internal/connector/kiffclasses -base <main's kiffclasses> -commit <cloud sha> -change changes/<name>.md
 //	kiffrepin body -from <cloud's classes dir> -base <main's kiffclasses> -commit <cloud sha> [-commits <file>] [-tests <file>]
 //	kiffrepin check -from <cloud's classes dir> -to internal/connector/kiffclasses
 //
@@ -30,8 +30,7 @@ func main() {
 	to := fs.String("to", "", "planque's kiffclasses directory")
 	base := fs.String("base", "", "main's kiffclasses directory, what the pull request is read against")
 	commit := fs.String("commit", "", "cloud's commit the tables are copied at")
-	changelog := fs.String("changelog", "", "CHANGELOG.md")
-	mergedLog := fs.String("base-changelog", "", "main's CHANGELOG.md, whose re-pin lines stay")
+	change := fs.String("change", "", "the file in changes/ that says what moves")
 	commits := fs.String("commits", "", "a file of KIFF's changes to the tables, one a line")
 	tests := fs.String("tests", "", "a file with what the connector tests said when they failed")
 	_ = fs.Parse(os.Args[2:])
@@ -66,19 +65,8 @@ func main() {
 		if err := kiffrepin.Copy(*to, src, *commit); err != nil {
 			fail(err.Error())
 		}
-		log, err := os.ReadFile(*changelog)
-		if err != nil {
-			fail(err.Error())
-		}
-		merged, err := os.ReadFile(*mergedLog)
-		if err != nil {
-			fail("main's CHANGELOG.md: " + err.Error())
-		}
-		out, err := kiffrepin.WithChangelog(string(log), string(merged), kiffrepin.Changelog(*commit, kiffrepin.Compare(was, src)))
-		if err != nil {
-			fail("CHANGELOG.md: " + err.Error())
-		}
-		if err := os.WriteFile(*changelog, []byte(out), 0o644); err != nil {
+		entry := kiffrepin.Changelog(*commit, kiffrepin.Compare(was, src)) + "\n"
+		if err := os.WriteFile(*change, []byte(entry), 0o644); err != nil {
 			fail(err.Error())
 		}
 		fmt.Println("changed")

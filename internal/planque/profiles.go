@@ -428,19 +428,33 @@ func (s *Server) applyProfile(ctx context.Context, key string, g *Grant) error {
 	if g.Approval == nil {
 		return errors.New("the profile has no signed approval")
 	}
+	a := g.Approval
 	var signed struct {
 		Profile *ProfileDigests `json:"kiff_profile"`
 	}
-	if json.Unmarshal([]byte(g.Approval.Body), &signed) != nil {
-		return errors.New("the profile approval is unreadable")
+	if a.Draft != "" {
+		// The job's own yes names this profile's digest (jobConnection), and KIFF holds the approval to it. What its
+		// person read of it is their Card.
+		sum, err := profile.Digest(g.Request.Profile)
+		if err != nil {
+			return errors.New("the profile is unreadable")
+		}
+		signed.Profile = &ProfileDigests{ProfileSHA256: sum}
+	} else {
+		if json.Unmarshal([]byte(a.Body), &signed) != nil {
+			return errors.New("the profile approval is unreadable")
+		}
+		if err := profileApproval(g.Request.Profile, signed.Profile); err != nil {
+			return err
+		}
 	}
-	if err := profileApproval(g.Request.Profile, signed.Profile); err != nil {
-		return err
+	grant := ""
+	if a.Draft != "" {
+		grant = g.ID
 	}
-	a := g.Approval
 	revision, err := s.KIFF.ApplyProfile(ctx, key, g.Request.Profile, kiff.ProfileApproval{
 		Message: base64.StdEncoding.EncodeToString([]byte(a.Message)), Body: base64.StdEncoding.EncodeToString([]byte(a.Body)), Signature: a.Signature, DeviceID: a.DeviceID,
-		Request: base64Of(a.Request)})
+		Request: base64Of(a.Request), Grant: grant})
 	if err != nil {
 		return err
 	}

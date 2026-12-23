@@ -32,7 +32,7 @@ references that an outside contributor can read.
 4. Add regression coverage for changed behavior, including relevant failure,
    retry, concurrency, and cross-account cases. For documentation-only edits,
    checking links and configuration syntax is sufficient.
-5. Add a short entry under Unreleased in [CHANGELOG.md](CHANGELOG.md) for
+5. Add a short entry as a new file in [changes/](changes/README.md) for
    user-visible behavior, security fixes safe to disclose, or compatibility
    changes. Pure refactors and routine documentation corrections need no entry.
 6. State exactly what was tested and what could not be tested. Describe any
