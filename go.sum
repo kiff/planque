@@ -1,11 +1,3 @@
-github.com/kiff/cloud/contract v0.0.0-20261213014225-b55e07b0cc88 h1:6qwx/0IPUsC0kR+p8g5YEadWc7tEGlSGoLcCZqYGmN4=
-github.com/kiff/cloud/contract v0.0.0-20261213014225-b55e07b0cc88/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
-github.com/kiff/cloud/contract v0.0.0-20261221013231-5bcbb5be7467 h1:gX+n8lUTn/07fFNmtll+ii3CXkTTEA8f7LqLVD/jd6Y=
-github.com/kiff/cloud/contract v0.0.0-20261221013231-5bcbb5be7467/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
-github.com/kiff/cloud/contract v0.0.0-20261221061532-806a9e585a56 h1:Y83F3CDwBxoa6Bq6bXpVXBv8TVdqg/N2WtGDZdz4kic=
-github.com/kiff/cloud/contract v0.0.0-20261221061532-806a9e585a56/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
-github.com/kiff/cloud/contract v0.0.0-20261223023517-c768cfed7fc3 h1:2VVc/0AQrfkZQG85s0PpwhQOhNfTVkB6Ihzwh/jdgFA=
-github.com/kiff/cloud/contract v0.0.0-20261223023517-c768cfed7fc3/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
 github.com/kiff/cloud/contract v0.0.0-20261223031112-21169afd8441 h1:Bo6dyRaNFOS66+30s5eLbqWFGj4yvcMWJR21JX0NRgM=
 github.com/kiff/cloud/contract v0.0.0-20261223031112-21169afd8441/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
