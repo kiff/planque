@@ -303,8 +303,20 @@ type Revocation struct {
 	Job      string `json:"job,omitempty"`
 }
 
+// File is a file a tool answered: its own name, its type read from its bytes, and the bytes. It goes to the agent that
+// asked, and planque keeps none of it.
+type File struct {
+	Name  string
+	Type  string
+	Bytes []byte
+}
+
 type Result struct {
 	Data json.RawMessage
+	// File is the one file the call answered, fetched by planque: its link is in Data no more.
+	File *File
+	// Withheld is an answer whose file's link couldn't be taken out of it, so it isn't passed on.
+	Withheld bool
 	// Refused is a provider error. It never establishes that no effect occurred.
 	Refused bool
 	Unknown bool

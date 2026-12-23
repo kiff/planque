@@ -42,6 +42,8 @@ type Client struct {
 	// apps reads one item instead of walking the provider's catalog. nil
 	// keeps it in this instance only.
 	Pages store.KV
+	// Files is where the provider keeps the files its tools answer (file.go).
+	Files Files
 
 	mu         sync.Mutex
 	configured map[string]authConfig // enabled sign-in selected for each toolkit
