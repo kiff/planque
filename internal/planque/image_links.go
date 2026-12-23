@@ -209,7 +209,8 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 }
 
 // withoutLinks is a tool's answer with every link that lets its holder in taken out, for every app: a field an app
-// is known to put one in (linkKey) goes whole, and one inside any text is left out in words (cutEntryLinks). At any
+// is known to put one in (linkKey) goes whole, a field KIFF's row names for the tool holds words in its place whatever its
+// value looks like (linkPlaces), and one inside any text is left out in words (cutEntryLinks). At any
 // depth: in objects, in arrays, and in a string that itself holds JSON (a provider may answer the vendor's body as
 // text). An answer with none is passed on as it came, byte for byte. ok is false when the answer can't be read as
 // JSON: it then isn't passed on, since a link in it couldn't be taken out.
@@ -224,7 +225,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 		return nil, false
 	}
 	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
-	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
+	c := cutter{drop: linkKey(toolkit, slug), named: linkFields(connector.KIFFLinkFields(toolkit, slug)), text: !connector.KIFFHandsOut(toolkit, slug)}
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
@@ -232,6 +233,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 			c.ways = waysInto(v)
 		}
 	}
+	c.gone = c.named.linksIn(v)
 	v = c.cut(v)
 	if !c.changed {
 		return data, true
@@ -246,6 +248,11 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 // cutter takes the links out of one answer, and knows whether it took any.
 type cutter struct {
 	drop func(string, any) bool
+	// named are the fields KIFF's row for the tool says hold the way in (link_fields.go), and under the ones cut is inside.
+	named linkPlaces
+	under []string
+	// gone are the links those fields held, left out wherever else the answer repeats them.
+	gone []string
 	text bool
 	// alone is what counts as a pass in a link that is a field by itself.
 	alone passes
@@ -278,7 +285,14 @@ func (c *cutter) cut(v any) any {
 				delete(x, k)
 				continue
 			}
+			if c.named.hold(c.under, k) {
+				left, cut := emptied(e)
+				x[k], c.changed = left, c.changed || cut
+				continue
+			}
+			c.under = append(c.under, linkFieldName(k))
 			kept := c.cut(e)
+			c.under = c.under[:len(c.under)-1]
 			x[k] = kept
 			// A field's own name can be a link (a page's links, each with its count).
 			if name, cut := cutEntryLinks(k); c.text && cut {
@@ -308,10 +322,11 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				in := cutter{drop: c.drop, named: c.named, under: c.under, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
+				in.gone = append(in.named.linksIn(inner), c.gone...)
 				inner = in.cut(inner)
 				if !in.changed {
 					return x
@@ -322,6 +337,11 @@ func (c *cutter) cut(v any) any {
 				}
 				c.changed = true
 				return string(b)
+			}
+		}
+		for _, link := range c.gone {
+			if strings.Contains(x, link) {
+				x, c.changed = strings.ReplaceAll(x, link, linkLeftOut), true
 			}
 		}
 		if !c.text {
@@ -390,7 +410,7 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	c := cutter{text: true}
+	c := cutter{named: linkFields(connector.KIFFLinkFields(app, tool)), text: true}
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
@@ -398,6 +418,7 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 			c.ways = waysInto(v)
 		}
 	}
+	c.gone = c.named.linksIn(v)
 	v = c.cut(v)
 	if !c.changed {
 		return res

@@ -1,0 +1,1 @@
+- A look at a file, an invitation or an attachment leaves out the link that lets its holder in by the field the app's own reference puts it in, whatever the link looks like, and wherever else the answer repeats it. A link was told by its look before, so one whose pass is the thing's own id, or reads like a word, could stay.

@@ -1,0 +1,126 @@
+package planque
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// linkPlaces are the fields of one tool's answer that hold a way in, as KIFF's reviewer read them in the vendor's reference
+// (connector.KIFFLinkFields). What's in them goes whatever it looks like: a pass can look like a word, and it can be the very
+// id the call gave (a booking's cancel link), so neither its shape nor what the taf holds already says anything of it.
+//
+// Each is a path of names: ["attachments", "url"] is a url anywhere inside attachments, since a task has a url too, and that
+// one is the page its person asked for.
+type linkPlaces [][]string
+
+func linkFields(rows []string) linkPlaces {
+	var places linkPlaces
+	for _, row := range rows {
+		// A vendor's own name can hold a dot (@microsoft.graph.downloadUrl), and is one name.
+		if strings.HasPrefix(row, "@") {
+			places = append(places, []string{linkFieldName(row)})
+			continue
+		}
+		var path []string
+		for _, name := range strings.Split(row, ".") {
+			path = append(path, linkFieldName(name))
+		}
+		places = append(places, path)
+	}
+	return places
+}
+
+// linkFieldName is a field's name by its letters and digits alone: a connection service may answer cancelUrl as cancel_url.
+func linkFieldName(k string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, k)
+}
+
+// hold says the field k, inside the fields under, is one of the places.
+func (p linkPlaces) hold(under []string, k string) bool {
+	if len(p) == 0 {
+		return false
+	}
+	name := linkFieldName(k)
+	return slices.ContainsFunc(p, func(path []string) bool {
+		if path[len(path)-1] != name {
+			return false
+		}
+		in := under
+		for _, outer := range path[:len(path)-1] {
+			at := slices.Index(in, outer)
+			if at < 0 {
+				return false
+			}
+			in = in[at+1:]
+		}
+		return true
+	})
+}
+
+// linksIn are the links the places hold in v, the longest first: one goes wherever else the answer repeats it, since an
+// event's words often hold its call's link again.
+func (p linkPlaces) linksIn(v any) []string {
+	if len(p) == 0 {
+		return nil
+	}
+	var links, under []string
+	var read func(v any, held bool)
+	read = func(v any, held bool) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				named := held || p.hold(under, k)
+				under = append(under, linkFieldName(k))
+				read(e, named)
+				under = under[:len(under)-1]
+			}
+		case []any:
+			for _, e := range x {
+				read(e, held)
+			}
+		case string:
+			if held && strings.Contains(x, "://") {
+				links = append(links, x)
+			}
+		}
+	}
+	read(v, false)
+	slices.SortFunc(links, func(a, b string) int { return len(b) - len(a) })
+	return links
+}
+
+// emptied is what a named field holds with planque's words in place of every text and number in it, at any depth, and
+// whether there was one. Its shape stays, so the taf sees that there were three files, and that each had a link.
+func emptied(v any) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		if x == "" {
+			return x, false
+		}
+		return linkLeftOut, true
+	case json.Number: // a meeting's code or pin
+		return linkLeftOut, true
+	case map[string]any:
+		cut := false
+		for k, e := range x {
+			left, was := emptied(e)
+			x[k], cut = left, cut || was
+		}
+		return x, cut
+	case []any:
+		cut := false
+		for i, e := range x {
+			left, was := emptied(e)
+			x[i], cut = left, cut || was
+		}
+		return x, cut
+	}
+	return v, false
+}

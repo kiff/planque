@@ -27,13 +27,17 @@ type kiffRow struct {
 	Class    string `json:"class"`
 	HandsOut string `json:"hands_out"`
 	Draft    bool   `json:"draft"`
+	// LinkIn and LinkSigned are where the link it hands out is in its answer, as KIFF's reviewer read it in the vendor's
+	// reference: the fields that hold it, or a link signed the way a published format says (publishedPasses).
+	LinkIn     []string `json:"link_in"`
+	LinkSigned bool     `json:"link_signed"`
 	// onlyLooks: the table's only_looks names the tool.
 	onlyLooks bool
 }
 
 // kiffTable is one app's table. OnlyLooks are its tools somebody at KIFF read
 // one by one and found to only look: a link such a tool's row says it hands
-// out is left out of its answer, as any look's is, so nobody is asked about it.
+// out, and where in its answer, is left out there, so nobody is asked about it.
 // A key it hands out holds it still.
 type kiffTable struct {
 	App       string    `json:"app"`
@@ -112,7 +116,8 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 		for _, name := range t.OnlyLooks.Tools {
 			if r, ok := byName[name]; ok && !r.Draft {
 				r.onlyLooks = true
-				if r.HandsOut == kiffLink {
+				// Only where the row says where that link is: with no place said, nothing here could be sure to take it out.
+				if r.HandsOut == kiffLink && (len(r.LinkIn) > 0 || r.LinkSigned) {
 					r.HandsOut = ""
 				}
 				byName[name] = r
@@ -139,6 +144,17 @@ func kiffHandsOut(toolkit, slug string) bool {
 // whose job is the link (a share, a sign-in), which planque holds, never
 // strips. One KIFF's table says only looks hands no link out.
 func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug) }
+
+// KIFFLinkFields are the fields of the tool's answer that hold a link letting whoever holds it in, by KIFF's row for a tool
+// that only looks: each a name, or a name inside another (attachments.url). None for any other tool.
+func KIFFLinkFields(toolkit, slug string) []string {
+	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
+		if strings.EqualFold(name, slug) && r.onlyLooks && r.HandsOut == "" {
+			return r.LinkIn
+		}
+	}
+	return nil
+}
 
 // KIFFLinkUnlessSelected lists the reads a pinned table names in
 // hands_out_unless: those KIFF holds unless the call's own select leaves the

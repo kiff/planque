@@ -471,7 +471,7 @@ func TestWhatAPersonAskedForIsWholeInTheAnswer(t *testing.T) {
 		{"send the invoice when the job is done", "stripe", "STRIPE_FINALIZE_INVOICE", change, `{"id":"in_1","hosted_invoice_url":"https://invoice.stripe.com/i/acct_1A2b3C/test_YWNjdF8xQTJiM0M?s=ap"}`, ""},
 		{"set up a call", "zoom", "ZOOM_CREATE_A_MEETING", change, `{"id":84512345678,"join_url":"https://us02web.zoom.us/j/84512345678?pwd=UzVkQ2pLbTdYd1RzNG5B"}`, ""},
 		{"put it in the calendar", "googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", change, `{"id":"7a9f4k3j8l2m6p1qr5t0","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t"}`, ""},
-		{"what's on this week", "googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", look, `{"items":[{"id":"7a9f4k3j8l2m6p1qr5t0","summary":"Dentist","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t","hangoutLink":"https://meet.google.com/abc-defg-hij"}]}`, ""},
+		{"what's on this week", "googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", look, `{"items":[{"id":"7a9f4k3j8l2m6p1qr5t0","summary":"Dentist","htmlLink":"https://www.google.com/calendar/event?eid=N2E5ZjRrM2o4bDJtNnAxcXI1dDAgYW5hQGV4YW1wbGUuY29t"}]}`, ""},
 		{"a booking link for Ana", "calendly", "CALENDLY_CREATE_SINGLE_USE_SCHEDULING_LINK", change, `{"booking_url":"https://calendly.com/d/ckx9-2fm-7hq/30min"}`, ""},
 		{"share this file with the team", "dropbox", "DROPBOX_CREATE_SHARED_LINK", change, `{"url":"https://www.dropbox.com/scl/fi/9fk2mq7xz1plw8rt/a.pdf?rlkey=k2j3h4g5f6d7s8a9"}`, ""},
 		{"write it up in a doc", "googledocs", "GOOGLEDOCS_CREATE_DOCUMENT", change, `{"document_id":"1aB2cD3eF4gH5iJ6kL7mN8","display_url":"https://docs.google.com/document/d/1aB2cD3eF4gH5iJ6kL7mN8/edit"}`, ""},

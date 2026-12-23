@@ -139,10 +139,12 @@ func TestADraftThatHandsOutAccessHolds(t *testing.T) {
 }
 
 // A tool KIFF's table says only looks hands no link out here: it's left out of its answer as any look's. A key it hands
-// out holds it still, and so does a draft nobody reviewed.
+// out holds it still, and so do a draft nobody reviewed and a row that doesn't say where in the answer its link is.
 func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
-	table := `{"app": "acme-files", "only_looks": {"read": "Read on a day.", "tools": ["ACME_GET_FILE", "ACME_GET_KEY", "ACME_DRAFT"]}, "tools": [
-		{"name": "ACME_GET_FILE", "class": "irreversible", "hands_out": "link"},
+	table := `{"app": "acme-files", "only_looks": {"read": "Read on a day.", "tools": ["ACME_GET_FILE", "ACME_GET_PDF", "ACME_GET_KEY", "ACME_DRAFT", "ACME_GET_PAGE"]}, "tools": [
+		{"name": "ACME_GET_FILE", "class": "irreversible", "hands_out": "link", "link_in": ["download_url"]},
+		{"name": "ACME_GET_PDF", "class": "irreversible", "hands_out": "link", "link_signed": true},
+		{"name": "ACME_GET_PAGE", "class": "irreversible", "hands_out": "link"},
 		{"name": "ACME_GET_KEY", "class": "irreversible", "hands_out": "credential"},
 		{"name": "ACME_DRAFT", "class": "irreversible", "hands_out": "link", "draft": true},
 		{"name": "ACME_SHARE_FILE", "class": "irreversible", "hands_out": "link"}
@@ -151,7 +153,7 @@ func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"ACME_GET_FILE": "", "ACME_GET_KEY": "credential", "ACME_DRAFT": "link", "ACME_SHARE_FILE": "link"} {
+	for name, want := range map[string]string{"ACME_GET_FILE": "", "ACME_GET_PDF": "", "ACME_GET_PAGE": "link", "ACME_GET_KEY": "credential", "ACME_DRAFT": "link", "ACME_SHARE_FILE": "link"} {
 		if got := rows["acme_files"][name].HandsOut; got != want {
 			t.Errorf("%s: hands_out %q, want %q", name, got, want)
 		}
