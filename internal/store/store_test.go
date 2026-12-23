@@ -290,4 +290,10 @@ func TestDynamoLiveKeyAndIndexQuery(t *testing.T) {
 	if got["IndexName"] != "live" || got["KeyConditionExpression"] != "live = :l" || got["ConsistentRead"] != nil {
 		t.Fatalf("queried with %v", got)
 	}
+	if _, err := d.QueryLiveKeys(context.Background(), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if got["IndexName"] != "live" || got["KeyConditionExpression"] != "live = :l" || got["ProjectionExpression"] != "pk, sk, #ttl" {
+		t.Fatalf("queried its keys with %v", got)
+	}
 }

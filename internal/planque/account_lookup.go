@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"sync"
+	"slices"
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
@@ -36,26 +36,19 @@ var accountLookupWithin = 3 * time.Second
 
 func skAccountLookup(account string) string { return "LOOKUP#" + account }
 
-// lookUpAccounts is the owner's read of tenant's grants checking their
-// provider accounts, read only: it asks the provider for each connected
-// managed account it hasn't asked about in the last hour, and only an answer
-// of "this account is gone or isn't active" (connector.ErrAccount, as at a
-// call) signs the connections on it out. An answer that fails, times out or
-// isn't about the account leaves every grant as it was. Best effort, never
-// an error for the read. It reads only the grants that still count
-// (liveGrants): a lookup is only for a connected one, and an account's
-// finished grants are read once, by the list itself.
-func (s *Server) lookUpAccounts(ctx context.Context, tenant string) {
-	items, err := s.liveGrants(ctx, tenant)
-	if err != nil {
-		return
-	}
+// lookUpAccounts is the owner's read of its list checking the provider
+// accounts of the grants it read, read only: it asks the provider for each
+// connected managed account it hasn't asked about in the last hour, and only
+// an answer of "this account is gone or isn't active" (connector.ErrAccount,
+// as at a call) signs the connections on it out; it then answers true, since
+// what was read isn't so any more. An answer that fails, times out or isn't
+// about the account leaves every grant as it was. Best effort, never an error
+// for the read. Which accounts were asked about this hour is one read, however
+// many there are.
+func (s *Server) lookUpAccounts(ctx context.Context, tenant string, items []store.Item) (changed bool) {
 	var due []*Grant
 	taken := map[string]bool{}
 	for _, it := range items {
-		if len(due) >= accountLookupMax {
-			break
-		}
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil || g.Status != StatusConnected || g.Connector == nil || g.Connector.Account == "" ||
 			g.Request.Connector == nil || g.Reconnect || g.renewing() || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
@@ -65,36 +58,41 @@ func (s *Server) lookUpAccounts(ctx context.Context, tenant string) {
 			continue
 		}
 		taken[g.Connector.Account] = true
-		// The claim: this account isn't looked up again for an hour, by this
-		// planque or another's. A claim that can't be made is a lookup not made.
-		claim := store.Item{PK: tenantPK(tenant), SK: skAccountLookup(g.Connector.Account), Ver: 1, Doc: []byte("{}"), TTL: s.now().Add(accountLookupEvery).Unix()}
-		if err := s.KV.Put(ctx, claim, store.Cond{NotExists: true}); err != nil {
-			if !errors.Is(err, store.ErrCondition) {
-				s.log().WarnContext(ctx, "account lookup: the claim wasn't made", slog.String("grant", g.ID), logerr.Err(err))
-			}
-			continue
-		}
 		due = append(due, &g)
 	}
 	if len(due) == 0 {
-		return
+		return false
 	}
+	asked, err := s.KV.Query(ctx, tenantPK(tenant), skAccountLookup(""))
+	if err != nil {
+		return false
+	}
+	due = slices.DeleteFunc(due, func(g *Grant) bool {
+		return slices.ContainsFunc(asked, func(it store.Item) bool { return it.SK == skAccountLookup(g.Connector.Account) })
+	})
+	due = slices.DeleteFunc(due[:min(len(due), accountLookupMax)], func(g *Grant) bool {
+		// The claim: this account isn't looked up again for an hour, by this
+		// planque or another's. A claim that can't be made is a lookup not made.
+		claim := store.Item{PK: tenantPK(tenant), SK: skAccountLookup(g.Connector.Account), Ver: 1, Doc: []byte("{}"), TTL: s.now().Add(accountLookupEvery).Unix()}
+		err := s.KV.Put(ctx, claim, store.Cond{NotExists: true})
+		if err != nil && !errors.Is(err, store.ErrCondition) {
+			s.log().WarnContext(ctx, "account lookup: the claim wasn't made", slog.String("grant", g.ID), logerr.Err(err))
+		}
+		return err != nil
+	})
 	lctx, cancel := context.WithTimeout(ctx, accountLookupWithin)
 	defer cancel()
 	gone := make([]bool, len(due))
-	var wg sync.WaitGroup
-	for i, g := range due {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			gone[i] = errors.Is(s.checkConnector(lctx, g), connector.ErrAccount)
-		}()
-	}
-	wg.Wait()
+	_ = sideBySide(len(due), func(i int) error {
+		gone[i] = errors.Is(s.checkConnector(lctx, due[i]), connector.ErrAccount)
+		return nil
+	})
 	for i, g := range due {
 		if gone[i] {
 			s.log().InfoContext(ctx, "account lookup: the provider no longer has the account", slog.String("grant", g.ID))
 			s.signInRefused(ctx, g, vendorName(g)+" no longer accepts this sign-in")
+			changed = true
 		}
 	}
+	return changed
 }

@@ -4393,11 +4393,16 @@ func (s *Server) endGrant(ctx context.Context, g *Grant, said, by string) error 
 var errGrantRepeated = apiCoded{apiError{http.StatusInternalServerError, "the account's grants can't be listed each once; nothing is listed"}, "grant_repeated", ""}
 
 func (s *Server) grants(r *http.Request, tenant string) ([]grantView, error) {
-	ctx := r.Context()
-	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
+	items, err := s.KV.Query(r.Context(), tenantPK(tenant), "GRANT#")
 	if err != nil {
 		return nil, err
 	}
+	return s.grantViews(r, tenant, items)
+}
+
+// grantViews are the records of an account's grants as the owner reads them.
+func (s *Server) grantViews(r *http.Request, tenant string, items []store.Item) ([]grantView, error) {
+	ctx := r.Context()
 	out := []grantView{}
 	uses := s.lastUses(ctx, tenant)
 	seen := map[string]bool{}
@@ -4896,17 +4901,37 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 // account ends (its vendor tokens are gone at disconnect), and
 // ?include=disconnected lists it too, as the export does.
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
-	s.lookUpAccounts(r.Context(), sr.tenant)
-	gs, err := s.grants(r, sr.tenant)
+	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
+	ended := q.Get("include") == "disconnected"
+	read := func() ([]store.Item, error) {
+		if ended {
+			return s.KV.Query(ctx, tenantPK(sr.tenant), "GRANT#")
+		}
+		return s.listRecords(ctx, sr.tenant)
+	}
+	items, err := read()
+	took := time.Since(began)
+	if err == nil && s.lookUpAccounts(ctx, sr.tenant, items) {
+		items, err = read()
+	}
+	lookups := time.Since(began) - took
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if q := r.URL.Query(); q.Has("grant") || q.Has("digest") {
+	gs, err := s.grantViews(r, sr.tenant, items)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// What a person waits on, in its parts: counts and times, and nobody's id.
+	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(items)), slog.Bool("ended", ended),
+		slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
+	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
 		return
 	}
-	if r.URL.Query().Get("include") != "disconnected" {
+	if !ended {
 		gs = slices.DeleteFunc(gs, func(g grantView) bool { return g.Status == StatusDisconnected })
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grants": gs})
