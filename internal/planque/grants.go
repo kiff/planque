@@ -1361,6 +1361,26 @@ func (g *Grant) signed(sum string) (lang, text string, ok bool) {
 	return "", "", false
 }
 
+// wordsOf is the language of g's words, as they stand, that sum is the digest_v 2 of. A digest over the request alone is of
+// no words, nor is one over words g had before.
+func (g *Grant) wordsOf(sum string) (string, bool) {
+	lang, _, ok := g.signed(sum)
+	if !ok || lang == "" {
+		return "", false
+	}
+	now, err := g.digestIn(lang)
+	return lang, err == nil && now == sum
+}
+
+// takesApproval says a grant in this status can be approved with a digest.
+func takesApproval(status string) bool {
+	switch status {
+	case StatusPending, StatusApproved, StatusSignedIn, StatusNeedsReconnect, StatusConnected:
+		return true
+	}
+	return false
+}
+
 // namesAccount is g's words in lang as they name the account it signed in
 // to: what an approval must have signed, exactly, for the approving device
 // to resume a sign-in it never confirmed. An account's name inside other
@@ -1433,6 +1453,7 @@ func signInNeed(g *Grant) string {
 
 // grantView is a grant as planque shows it: never a secret.
 type grantView struct {
+	of *Grant // the grant this row is of, from the same read
 	ID string `json:"id"`
 	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
 	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
@@ -1607,7 +1628,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
 	lang, text := g.shown(asked)
-	v := grantView{ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
+	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
@@ -2767,7 +2788,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 			writeWorded(w, http.StatusConflict, code, "this grant is "+g.Status, worded)
 			return
 		}
-	} else if g.Status != StatusPending && g.Status != StatusApproved && g.Status != StatusSignedIn && g.Status != StatusNeedsReconnect {
+	} else if !takesApproval(g.Status) {
 		code, worded := statusRefused(g.Status, said)
 		writeWorded(w, http.StatusConflict, code, "this grant is "+g.Status, worded)
 		return
@@ -4864,10 +4885,38 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
+	if q := r.URL.Query(); q.Has("grant") || q.Has("digest") {
+		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
+		return
+	}
 	if r.URL.Query().Get("include") != "disconnected" {
 		gs = slices.DeleteFunc(gs, func(g grantView) bool { return g.Status == StatusDisconnected })
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grants": gs})
+}
+
+// CodeDigestNotThis: the digest is of no words this grant shows for an approval.
+const CodeDigestNotThis = "digest_not_this"
+
+// grantByDigest answers the one grant an app was asked to approve, in the words the digest it was asked with is of: a
+// computer in French asks a phone in German, and the phone shows, and signs, what the computer asked. The words are
+// planque's own for this grant, found by working their digest out again, never the asker's; the rest of the row is in the
+// reader's language, as in the list. Every other digest is refused in one way, so nothing is shown in its place and the
+// answer tells nobody which part didn't fit.
+func (s *Server) grantByDigest(w http.ResponseWriter, gs []grantView, id, sum string) {
+	if i := slices.IndexFunc(gs, func(v grantView) bool { return v.ID == id && takesApproval(v.of.Status) }); i >= 0 {
+		v := gs[i]
+		lang, ok := v.of.wordsOf(sum)
+		if ok = ok && s.DigestV2; ok {
+			v.Lang, v.Text = v.of.shown(lang)
+			v.Digest, v.DigestV = sum, 2
+		}
+		if ok || sum != "" && sum == v.Digest {
+			writeJSON(w, http.StatusOK, map[string]any{"grants": []grantView{v}})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "that digest is of no words of this grant waiting for an approval", "code": CodeDigestNotThis})
 }
 
 // export is the human-oversight record as a file: each grant, what the
