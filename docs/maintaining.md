@@ -117,6 +117,23 @@ parallel calls on several instances refresh the token once (the
 rotated refresh token is kept), disconnecting revokes the token at the provider
 (which then answers it with 401), and the export's signature verifies.
 
+## The live index
+
+The table's `live` index (`deploy/aws.sh` adds it) holds each connection that
+an owner's list shows, so the list and what reads live ones alone don't read
+the ended ones. It's used with `PLANQUE_LIVE_GSI=on`, set by hand once the
+index is active; without it, every read is of the table.
+
+- **A record gets its key with each save,** whether the switch is on or not.
+  An account's older records get theirs once, at its first read with the
+  switch on. Two marks then say it's done: `LIVEGSI` and `LISTGSI`.
+- **Back, by the switch:** turn it off. Nothing else, and it can go on again.
+- **Back, to a version from before the list used the index:** that version
+  gives a failed connection no key. Before the switch goes on again, delete
+  each account's `LISTGSI` record: the next read then gives every record its
+  key once more. Left there, a connection that failed in between would be
+  missing from the list.
+
 ## The first end-to-end
 
 What the first end-to-end had to do.

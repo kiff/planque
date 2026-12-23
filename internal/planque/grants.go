@@ -4938,6 +4938,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 	// What a person waits on, in its parts: counts and times, and nobody's id.
 	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(items)), slog.Bool("ended", ended),
 		slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
+	s.countWordsMade(ctx, gs)
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
 		return
