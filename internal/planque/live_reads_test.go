@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kiff/planque/internal/store"
@@ -14,18 +15,25 @@ import (
 // would be billed for, whatever the caller then keeps.
 type countingKV struct {
 	store.KV
+	mu   sync.Mutex // some reads and writes are side by side
 	read int
 	puts int
 }
 
+func (c *countingKV) count(n *int, by int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*n += by
+}
+
 func (c *countingKV) Put(ctx context.Context, it store.Item, cond store.Cond) error {
-	c.puts++
+	c.count(&c.puts, 1)
 	return c.KV.Put(ctx, it, cond)
 }
 
 func (c *countingKV) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
 	items, err := c.KV.Query(ctx, pk, prefix)
-	c.read += len(items)
+	c.count(&c.read, len(items))
 	return items, err
 }
 
@@ -346,7 +354,7 @@ type countingLive struct{ *countingKV }
 
 func (c countingLive) QueryLive(ctx context.Context, live string) ([]store.Item, error) {
 	items, err := c.countingKV.KV.QueryLive(ctx, live)
-	c.read += len(items)
+	c.count(&c.read, len(items))
 	return items, err
 }
 
