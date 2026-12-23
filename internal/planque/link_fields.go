@@ -84,7 +84,8 @@ func tellsIn(v any, around map[string]bool) map[string]bool {
 		switch x := v.(type) {
 		case map[string]any:
 			for k, e := range x {
-				add(k, 8)
+				// A record filed under its id has it as its key: eventsById.
+				add(k, map[bool]int{true: 3, false: 8}[deep == own])
 				if saysID(k) {
 					read(e, own)
 				} else {
