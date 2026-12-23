@@ -168,7 +168,8 @@ var uuid = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // holdsADrawnPiece says a part of an address holds a piece a machine drew at random, long enough to be the pass
 // itself (…/reset/9fK2mQ7xZ1pL, a tracked link's, a UUID): twelve letters and digits or more, with three scraps or
 // more of one or two among them, each stuck to another kind (9·f·K·2·m·Q), or in one run that goes from letters to
-// digits or back three times (JBSW2Y3DPEHPK3PX). A word, a title in an address, a product's name (iPhone15ProMax), a
+// digits or back three times (JBSW2Y3DPEHPK3PX), or in one of twenty or more in capitals and digits alone, however few
+// the digits (allCapitals). A word, a title in an address, a product's name (iPhone15ProMax), a
 // date, a number and a short code aren't made that way.
 func holdsADrawnPiece(part string) bool {
 	if uuid.MatchString(part) {
@@ -176,7 +177,7 @@ func holdsADrawnPiece(part string) bool {
 	}
 	long, scraps := 0, 0
 	for _, run := range strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if len(run) >= 12 && turns(run) >= 3 {
+		if len(run) >= 12 && turns(run) >= 3 || len(run) >= 20 && allCapitals(run) {
 			return true
 		}
 		pieces := wordPiece.FindAllString(run, -1)
@@ -191,6 +192,20 @@ func holdsADrawnPiece(part string) bool {
 		}
 	}
 	return long >= 12 && scraps >= 3
+}
+
+// allCapitals says a run is written in capitals and digits, with a letter among them: base32's alphabet (RFC 4648), and
+// the one a private file's link on GitHub is drawn in. Digits are a fifth of it, so some passes hold hardly any.
+func allCapitals(run string) bool {
+	letter := false
+	for _, r := range run {
+		if r >= 'A' && r <= 'Z' {
+			letter = true
+		} else if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return letter
 }
 
 // turns is how often a run goes from letters to digits, or back.
