@@ -383,6 +383,42 @@ func (t ToolRequest) kiffFixedJSON() json.RawMessage {
 	return b
 }
 
+// sendsAsNamed says that what a call of t names is what its vendor gets, name
+// for name, and all of it: KIFF then reads a call by its own arguments (an event
+// with no guest). A managed app's tool, whose request renames no argument, puts
+// none inside another and fixes none but the operation KIFF is told of
+// (kiffFixed), whose vendor names no argument the agent's model couldn't take
+// (argNames), and whose body planque sets nothing in (toolPins). Anything else
+// is false: KIFF then holds each call for the worst the tool can do.
+func sendsAsNamed(g *Grant, t GrantedTool) bool {
+	if g.Request.Connector == nil || len(toolPins(g, t)) > 0 {
+		return false
+	}
+	told := t.kiffFixed()
+	for path := range t.Fixed {
+		if _, ok := told[path]; !ok {
+			return false
+		}
+	}
+	for name, a := range t.Arguments {
+		if a.Path != name {
+			return false
+		}
+	}
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+	}
+	if json.Unmarshal(t.InputSchema, &schema) != nil {
+		return false
+	}
+	for vendor, agent := range argNames(schema.Properties) {
+		if vendor != agent {
+			return false
+		}
+	}
+	return true
+}
+
 // takeKIFFFixed takes the fixed arguments KIFF sends with a call out of args,
 // each only at the value t pins: one KIFF holds at another value (a pin that
 // changed after the tool was registered) is refused, so the operation KIFF
