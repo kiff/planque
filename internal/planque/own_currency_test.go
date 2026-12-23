@@ -18,7 +18,10 @@ const moneyDesc = `{
  "paths": {
   "/deposits": {"post": {"operationId": "takeDeposit", "summary": "Take a deposit", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
    "amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}, "payment_method": {"type": "string"}, "confirm": {"type": "boolean"}, "handling_fee": {"type": "string"}, "extra": {"type": "integer"},
+   "invoice_number": {"type": "string"}, "source": {"type": "object", "properties": {"charge": {"type": "object", "properties": {"id": {"type": "string"}}}}},
    "lines": {"type": "array", "items": {"type": "object"}}, "charge": {"type": "string"}}}}}}}},
+  "/refunds": {"post": {"operationId": "refundOrder", "summary": "Refund an order", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
+   "amount": {"type": "integer"}, "currency": {"type": "string"}, "order_id": {"type": "string"}}}}}}}},
   "/charges": {"post": {"operationId": "makeCharge", "summary": "Take a payment", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}}}}}}}},
   "/charges/{charge}": {"get": {"operationId": "getCharge", "summary": "Read a charge", "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}]}},
@@ -79,12 +82,19 @@ func TestANewPaymentSaysItsOwnCurrency(t *testing.T) {
 			m["fixed_arguments"] = fields{"confirm": true}
 			m["arguments"].(fields)["currency"] = arg("currency", "string")
 		}, "names no unit_lookup"},
-		"a currency the API doesn't require":       {func(m fields) { m["tool"] = "makeCharge"; delete(m["arguments"].(fields), "payment_method") }, "use the operation that requires its currency"},
-		"a refund, though its API requires one":    {refund, "names no unit_lookup"},
-		"a refund with its charge's read":          {func(m fields) { refund(m); m["unit_lookup"] = read }, ""},
-		"on a charge that's there, by its id":      {set1("arguments", "charge", arg("charge", "string")), "names no unit_lookup"},
-		"on one, under another name":               {set1("arguments", "about", arg("charge", "string")), "names no unit_lookup"},
-		"on one, fixed":                            {set1("fixed_arguments", "charge", "ch_1"), "names no unit_lookup"},
+		"a currency the API doesn't require":        {func(m fields) { m["tool"] = "makeCharge"; delete(m["arguments"].(fields), "payment_method") }, "use the operation that requires its currency"},
+		"a refund, though its API requires one":     {refund, "names no unit_lookup"},
+		"a refund with its charge's read":           {func(m fields) { refund(m); m["unit_lookup"] = read }, ""},
+		"on a charge that's there, by its id":       {set1("arguments", "charge", arg("charge", "string")), "names no unit_lookup"},
+		"on one, under another name":                {set1("arguments", "about", arg("charge", "string")), "names no unit_lookup"},
+		"on one, fixed":                             {set1("fixed_arguments", "charge", "ch_1"), "names no unit_lookup"},
+		"on an invoice that's there, by its number": {set1("arguments", "number", arg("invoice_number", "string")), "names no unit_lookup"},
+		"on one, by an id inside another":           {set1("arguments", "id", arg("source.charge.id", "string")), "names no unit_lookup"},
+		"on one, inside a fixed list":               {set1("fixed_arguments", "lines", []any{fields{"charge_id": "ch_1"}}), "names no unit_lookup"},
+		"a refund by what it's for, not its charge": {func(m fields) {
+			m["tool"], m["name"], m["resource_argument"] = "refundOrder", "refund_order", "order"
+			m["arguments"] = fields{"amount": arg("amount", "integer"), "order": arg("order_id", "string")}
+		}, "names no unit_lookup"},
 		"a second amount, in words":                {set1("arguments", "handling", arg("handling_fee", "string")), "names no unit_lookup"},
 		"a second amount, a number":                {set1("arguments", "more", arg("extra", "integer")), "names no unit_lookup"},
 		"a second amount, fixed":                   {set1("fixed_arguments", "extra", 100), "names no unit_lookup"},

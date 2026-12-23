@@ -16,7 +16,11 @@ import (
 
 // moneyItems are what holds money already: a call that names one by its id, or is made at one's address, acts on it.
 var moneyItems = map[string]bool{"charge": true, "payment": true, "invoice": true, "intent": true, "refund": true, "transaction": true,
-	"capture": true, "dispute": true}
+	"capture": true, "dispute": true, "reversal": true, "payout": true, "transfer": true}
+
+// moneyBack are what an address says when a call is made on money that's there, with no id of it in the address.
+var moneyBack = map[string]bool{"refund": true, "refunds": true, "reversal": true, "reversals": true, "reverse": true, "capture": true,
+	"captures": true, "dispute": true, "disputes": true, "void": true, "cancel": true}
 
 // moneyWords are in the name of an amount: one beside the counted amount is in a currency nobody named.
 var moneyWords = map[string]bool{"amount": true, "fee": true, "price": true, "tax": true, "tip": true, "total": true, "discount": true,
@@ -68,37 +72,71 @@ func (t ToolRequest) ownCurrency(op CatalogTool) string {
 	return found
 }
 
-// onMoneyThere says t acts on money that's there: it's made at one's address (/charges/{id}/refunds), or sends one's id.
+// onMoneyThere says t acts on money that's there: its address says so (/refunds, /charges/{id}), or it sends something
+// named after such money, wherever in its arguments.
 func (t ToolRequest) onMoneyThere(address string) bool {
 	parts := strings.Split(address, "/")
 	for i, p := range parts {
 		if !strings.Contains(p, "{") {
+			if anyWord(p, moneyBack) {
+				return true
+			}
 			continue
 		}
-		if moneyItem(strings.Trim(p, "{}")) || i > 0 && moneyItem(strings.TrimSuffix(parts[i-1], "s")) {
+		if namesMoney(strings.Trim(p, "{}")) || i > 0 && namesMoney(parts[i-1]) {
 			return true
 		}
 	}
-	for path := range t.Fixed {
-		if moneyItem(lastPart(path)) {
+	for path, pin := range t.Fixed {
+		if namesMoney(path) || holdsName(pin, namesMoney) {
 			return true
 		}
 	}
 	for name, a := range t.Arguments {
-		if moneyItem(name) || moneyItem(lastPart(a.Path)) {
+		if namesMoney(name) || namesMoney(a.Path) || holdsName(a.Schema, namesMoney) {
 			return true
 		}
 	}
 	return false
 }
 
-// moneyItem says a name is a money item's, or its id's: charge, charge_id, paymentIntent; never payment_method.
-func moneyItem(name string) bool {
+// namesMoney says a name, or any part of a path, is after money that's there: charge_id, invoice_number, payment.id. How a
+// payment is made isn't (payment_method, capture_method).
+func namesMoney(name string) bool {
 	words := nameWords(name)
-	if n := len(words); n > 1 && (words[n-1] == "id" || words[n-1] == "ids") {
-		words = words[:n-1]
+	for i, w := range words {
+		how := i+1 < len(words) && strings.TrimSuffix(words[i+1], "s") == "method"
+		if moneyItems[strings.TrimSuffix(w, "s")] && !how {
+			return true
+		}
 	}
-	return len(words) > 0 && moneyItems[strings.TrimSuffix(words[len(words)-1], "s")]
+	return false
+}
+
+// holdsName says some object in raw, a fixed value or a schema, has a field whose name is so. What can't be read is.
+func holdsName(raw json.RawMessage, so func(string) bool) bool {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return false
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return true
+	}
+	var in func(v any) bool
+	in = func(v any) bool {
+		switch v := v.(type) {
+		case []any:
+			return slices.ContainsFunc(v, in)
+		case map[string]any:
+			for name, x := range v {
+				if so(name) || in(x) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return in(v)
 }
 
 // otherAmount says t sends something beside its amount that may be one: a number, by itself or inside a list or an
