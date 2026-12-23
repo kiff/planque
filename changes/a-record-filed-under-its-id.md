@@ -1,1 +1,0 @@
-- **A link that holds the id a record is filed under goes.** In a field such as `eventsById` a short number that is a key is now read as the id it is, as the same number is in a field of its own.

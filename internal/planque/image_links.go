@@ -236,7 +236,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 	}
 	c.read(v, was)
 	v = c.cut(v)
-	c.sayMoved()
+	c.sayWhere()
 	if !c.changed {
 		return data, true
 	}
@@ -444,7 +444,7 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	}
 	c.read(v, was)
 	v = c.cut(v)
-	c.sayMoved()
+	c.sayWhere()
 	if !c.changed {
 		return res
 	}
