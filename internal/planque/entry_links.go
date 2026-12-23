@@ -57,12 +57,18 @@ type passes struct {
 	drawn bool
 	// given are the ids the same answer gives beside the link: what the taf holds already is no secret.
 	given map[string]bool
+	// tells are the ids of the answer and the call (tellsIn), where one in a link counts as its pass and no longer clears it:
+	// a link in a field nobody read, since a booking's cancel link is told by the booking's own id.
+	tells map[string]bool
 }
 
 var everyPass, publishedPass = passes{drawn: true}, passes{}
 
 // secret says a part of a link holds a piece drawn at random that the answer doesn't give as an id.
 func (p passes) secret(part string) bool {
+	if p.told(part) {
+		return true
+	}
 	return p.drawn && holdsADrawnPiece(part) && !p.gives(part)
 }
 

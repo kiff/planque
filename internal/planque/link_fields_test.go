@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"log/slog"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -82,12 +83,17 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 					links[field] = append(links[field], passesThatLookPlain(id)...)
 				}
 			}
+			const theirs = "https://venue.example.org/how-to-get-there?lang=es"
+			if out, ok := withoutLinks(app, r.Name, asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}, json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{map[string]any{"what_a_person_wrote": theirs}}}))); !ok || !strings.Contains(string(out), "how-to-get-there") {
+				t.Errorf("%s: an ordinary link a person wrote alone in a field was taken from them: %s", r.Name, out)
+			}
 			for field, ways := range links {
 				for _, link := range ways {
 					was := asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}
 					answer := json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{answerWith(field, link)}, "note": "see " + link + " again",
-						// And a field nobody read: an app that renames the one above, or adds another.
-						"renamed": []any{map[string]any{"brand_new_url": link}}}))
+						// And a field nobody read: an app that renames the one above, or adds another. A pass that is a plain word
+						// there looks like any address a person writes, and theirs stays (below).
+						"renamed": []any{map[string]any{"brand_new_url": strings.Replace(link, "/f/welcome", "/f/"+id, 1)}}}))
 					if !r.LinkSigned || field != "file.anything" {
 						out, ok := withoutLinks(app, r.Name, was, answer)
 						if !ok {
@@ -130,11 +136,12 @@ func TestALinkGoesByItsField(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := cutter{named: linkFields(fields), kept: linkFields([]string{"url", "_links"}), listed: fields != nil, text: true, alone: passes{drawn: true, given: map[string]bool{"4821": true}}}
-		c.gone = c.named.linksIn(read)
+		c := cutter{named: linkFields(fields), kept: linkFields([]string{"url", "_links", "subtasks.url"}), keeps: []string{"url", "_links", "subtasks.url"}, gives: fields, listed: fields != nil, text: true, alone: passes{drawn: true}}
+		c.read(read, asked{look: true, args: json.RawMessage(`{"ticket_id":4821}`)})
 		return mustJSONString(c.cut(read))
 	}
 	const page, link = "https://app.example.com/t/4821", "https://files.example.com/cancel/4821"
+	const theirs, twoParts = "https://venue.example.org/how-to-get-there?lang=es", "https://files.example.com/cancel?of=4821&by=mail"
 	for name, c := range map[string]struct {
 		fields    []string
 		v, wanted any
@@ -148,12 +155,70 @@ func TestALinkGoesByItsField(t *testing.T) {
 		"said again":        {[]string{"hangoutLink"}, map[string]any{"hangoutLink": link, "description": "Join at " + link + ", or see " + page}, map[string]any{"hangoutLink": linkLeftOut, "description": "Join at " + linkLeftOut + ", or see " + page}},
 		"a body as text":    {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link})}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut})}},
 		"nobody read it":    {[]string{"cancel_url"}, map[string]any{"call_off": link, "text": "Off at " + page}, map[string]any{"call_off": linkLeftOut, "text": "Off at " + page}},
-		"kept, whole":       {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
-		"nothing named":     {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
+		// What a person wrote alone in a field is theirs, in any field and any app.
+		"a person's own": {[]string{"cancel_url"}, map[string]any{"url": page, "location": theirs, "fields": map[string]any{"Our site": theirs}}, map[string]any{"url": page, "location": theirs, "fields": map[string]any{"Our site": theirs}}},
+		// An id as apps write it: a number, a short one, one inside a longer piece. A day isn't one, nor a number that's no id.
+		"by a number":       {[]string{"cancel_url"}, map[string]any{"id": json.Number("482133771"), "call_off": "https://files.example.com/cancel/482133771"}, map[string]any{"id": json.Number("482133771"), "call_off": linkLeftOut}},
+		"by a short one":    {[]string{"cancel_url"}, map[string]any{"eventId": json.Number("935"), "call_off": "https://files.example.com/cancel?of=935"}, map[string]any{"eventId": json.Number("935"), "call_off": linkLeftOut}},
+		"by the call's":     {[]string{"cancel_url"}, map[string]any{"call_off": "https://files.example.com/cancel-4821"}, map[string]any{"call_off": linkLeftOut}},
+		"in a longer piece": {[]string{"cancel_url"}, map[string]any{"no": "INV-77031", "id": "INV-77031", "a": "https://files.example.com/INV-77031.ics", "b": "https://files.example.com/cancelINV77031"}, map[string]any{"no": "INV-77031", "id": "INV-77031", "a": linkLeftOut, "b": linkLeftOut}},
+		"a day, a price":    {[]string{"cancel_url"}, map[string]any{"start": "2026-12-23T09:00:00Z", "day": "2026-12-23", "price": json.Number("1200"), "agenda": "https://venue.example.org/agenda-2026-12-23", "site": "https://venue.example.org/rooms/1200"}, map[string]any{"start": "2026-12-23T09:00:00Z", "day": "2026-12-23", "price": json.Number("1200"), "agenda": "https://venue.example.org/agenda-2026-12-23", "site": "https://venue.example.org/rooms/1200"}},
+		"the way named":     {[]string{"cancel_url"}, map[string]any{"url": page, "subtasks": []any{map[string]any{"url": page, "preview": map[string]any{"url": link}}}}, map[string]any{"url": page, "subtasks": []any{map[string]any{"url": page, "preview": map[string]any{"url": linkLeftOut}}}}},
+		// A kept name is the record's own address, and says nothing of one inside it.
+		"one level down":   {[]string{"cancel_url"}, map[string]any{"items": []any{map[string]any{"url": page, "preview": map[string]any{"url": link}}, map[string]any{"url": page}}}, map[string]any{"items": []any{map[string]any{"url": page, "preview": map[string]any{"url": linkLeftOut}}, map[string]any{"url": page}}}},
+		"down, in a text":  {[]string{"cancel_url"}, map[string]any{"url": page, "body": mustJSONString(map[string]any{"url": link})}, map[string]any{"url": page, "body": mustJSONString(map[string]any{"url": linkLeftOut})}},
+		"again, beside it": {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link}), "note": "Off at " + link + "."}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut}), "note": "Off at " + linkLeftOut + "."}},
+		"again, in a page": {[]string{"cancel_url"}, map[string]any{"cancel_url": twoParts, "html": "<a href='" + strings.ReplaceAll(twoParts, "&", "&amp;") + "'>Off</a>"}, map[string]any{"cancel_url": linkLeftOut, "html": "<a href='" + linkLeftOut + "'>Off</a>"}},
+		"kept, whole":      {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
+		"nothing named":    {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
 	} {
 		var got, want any
 		if json.Unmarshal([]byte(cut(c.fields, c.v)), &got) != nil || json.Unmarshal([]byte(mustJSONString(c.wanted)), &want) != nil || mustJSONString(got) != mustJSONString(want) {
 			t.Errorf("%s:\n got %s\nwant %s", name, mustJSONString(got), mustJSONString(want))
+		}
+	}
+}
+
+// Invariant: when an app moves a link to a field its row doesn't name, somebody hears of it
+// Category: audit
+// Attack: the app renames its cancel link, or the pass in it is a plain word that nothing tells from an address
+// Refused: a silence. The log says the app, the tool and the row's field that's missing, and no word of the answer
+func TestAnAppThatMovesItsLinkIsHeard(t *testing.T) {
+	const id, theirs = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome"
+	said := func(answer map[string]any) string {
+		var log strings.Builder
+		was := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		defer slog.SetDefault(was)
+		c := cutter{listed: true, app: "bookings", tool: "BOOKINGS_GET", gives: []string{"cancel_url", "files.url"}, named: linkFields([]string{"cancel_url", "files.url"}), keeps: []string{"uri"}, kept: linkFields([]string{"uri"}), text: true, alone: passes{drawn: true}}
+		c.read(answer, asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)})
+		c.cut(answer)
+		c.sayMoved()
+		return log.String()
+	}
+	for name, c := range map[string]struct {
+		answer map[string]any
+		wanted []string
+	}{
+		"renamed, by its id":        {map[string]any{"Ana's link": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}}, []string{"left_out=true", "app=bookings", "tool=BOOKINGS_GET", `missing="[cancel_url uri]"`}},
+		"renamed, and a plain word": {map[string]any{"Ana's link": theirs, "files": []any{map[string]any{"url": nil}}}, []string{"left_out=false", "app=bookings", "tool=BOOKINGS_GET", `missing="[cancel_url uri]"`}},
+		"nothing moved":             {map[string]any{"uri": nil, "cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}, "Ana's link": theirs}, nil},
+		"nothing missing":           {map[string]any{"uri": nil, "cancel_url": nil, "files": []any{map[string]any{"url": nil}}, "Ana's link": "https://files.example.com/c/" + id}, nil},
+		"no link at all":            {map[string]any{"title": "Lunch"}, nil},
+	} {
+		got := said(c.answer)
+		if len(c.wanted) == 0 && got != "" {
+			t.Errorf("%s: said %q", name, got)
+		}
+		for _, w := range c.wanted {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q isn't in %q", name, w, got)
+			}
+		}
+		for _, private := range []string{"Ana", "example.com", id, "welcome"} {
+			if strings.Contains(got, private) {
+				t.Errorf("%s: the log holds %q of the answer: %q", name, private, got)
+			}
 		}
 	}
 }
