@@ -45,6 +45,10 @@ type ToolClass struct {
 	Conditioned bool            `json:"conditioned"`
 	Unknown     bool            `json:"unknown"`
 	Floor       string          `json:"floor"`
+	// RunsWith are the arguments a call may send and run without asking,
+	// where another the tool takes is what it's held for (a sheet's folder, an
+	// event's guests); none for any other tool, or from a KIFF that doesn't say.
+	RunsWith []string `json:"runs_with,omitempty"`
 }
 
 // Reads is whether KIFF lets the tool be signed as a read: its floor, the

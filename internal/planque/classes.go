@@ -154,9 +154,10 @@ func classifyOf(t connector.Tool) kiff.ClassifyTool {
 
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
 // classes it one. tools hold the provider's tags when called, and planque's
-// marks after. False when KIFF didn't answer for them all: the caller then
-// serves none of them (errNoKIFFClasses).
-func (s *Server) markReads(ctx context.Context, tenant string, tools []connector.Tool) bool {
+// marks after. It answers KIFF's classes, in tools' order; false when KIFF
+// didn't answer for them all: the caller then serves none of them
+// (errNoKIFFClasses).
+func (s *Server) markReads(ctx context.Context, tenant string, tools []connector.Tool) ([]kiff.ToolClass, bool) {
 	in := make([]kiff.ClassifyTool, len(tools))
 	for i, t := range tools {
 		in[i] = classifyOf(t)
@@ -165,7 +166,7 @@ func (s *Server) markReads(ctx context.Context, tenant string, tools []connector
 	for i, c := range classes {
 		tools[i].ReadOnly = c.Reads()
 	}
-	return answered
+	return classes, answered
 }
 
 // MarkReadsWith marks tools as markReads does, asking k's classing with key,

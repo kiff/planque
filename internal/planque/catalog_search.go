@@ -184,7 +184,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Read-only only where KIFF classes it a read (markReads); no managed tool offered without its answer.
-	if !s.markReads(r.Context(), tenant, found.Tools) {
+	if _, answered := s.markReads(r.Context(), tenant, found.Tools); !answered {
 		s.fail(w, r, errNoKIFFClasses)
 		return
 	}

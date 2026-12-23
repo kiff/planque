@@ -199,7 +199,7 @@ func TestEveryClassPlanqueHeldIsKIFFsToDecide(t *testing.T) {
 		{Slug: "DESK_REFUND_PAYMENT", Toolkit: "desk", ReadOnly: true},      // money
 		{Slug: "DESK_ARCHIVE_ALL_TICKETS", Toolkit: "desk", ReadOnly: true}, // bulk
 	}
-	if !e.s.markReads(ctx, tenant, acts) {
+	if _, answered := e.s.markReads(ctx, tenant, acts); !answered {
 		t.Fatal("KIFF didn't answer")
 	}
 	for _, tl := range acts {
@@ -267,7 +267,7 @@ func TestNoKIFFClientServesNoManagedTool(t *testing.T) {
 	e.s.classes = classCache{}
 	e.s.KIFF = nil
 	tools := []connector.Tool{{Slug: "DESK_DEMO_SEARCH", Toolkit: "desk_demo", ReadOnly: true}}
-	if e.s.markReads(context.Background(), tenant, tools) || tools[0].ReadOnly {
+	if _, answered := e.s.markReads(context.Background(), tenant, tools); answered || tools[0].ReadOnly {
 		t.Fatalf("no KIFF: answered or a read: %+v", tools[0])
 	}
 	if _, err := e.s.toolDefinitions(context.Background(), tenant, "composio", "desk_demo", []string{"DESK_DEMO_SEARCH"}); err != errNoKIFFClasses {
