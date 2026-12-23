@@ -144,7 +144,7 @@ func TestWhatIsntAMeetingIsLeftAlone(t *testing.T) {
 	}
 }
 
-// Whoever sends an invitation writes its fields: whatever they hold, the event is read once, its own words stay, and it grows by no more than what's left out.
+// Whoever sends an invitation writes its fields: whatever they hold, the event is read once, what isn't the way in stays, and it grows by no more than what's left out.
 func TestAnInvitationCantUndoTheEventItsIn(t *testing.T) {
 	event := func(uri, passcode, text string) string {
 		b, _ := json.Marshal(map[string]any{"summary": "Piano lesson", "description": text, "conferenceData": map[string]any{
@@ -156,8 +156,8 @@ func TestAnInvitationCantUndoTheEventItsIn(t *testing.T) {
 		answer      string
 		gone, stays []string
 	}{
-		"a passcode that's a word of the notice": {event(room, "anyone", "Bring anyone you like"), []string{"99887766554"}, []string{"Bring anyone you like"}},
-		"a passcode that's a word of the title":  {event(room, "lesson", "See you at the lesson"), []string{"99887766554"}, []string{"Piano lesson", "See you at the lesson"}},
+		"a passcode that's a word of the notice": {event(room, "anyone", "Bring anyone you like"), []string{"99887766554", "Bring anyone"}, []string{"you like"}},
+		"a passcode that's a word of the title":  {event(room, "lesson", "See you at the lesson"), []string{"99887766554", "lesson"}, []string{"Piano ", "See you at the "}},
 		"a link with nothing in it":              {event("https://", "ab12cd34", "See https://example.com/menu"), []string{"ab12cd34"}, []string{"Piano lesson", "See https://example.com/menu"}},
 		"a link of one letter":                   {event("https://e", "ab12cd34", "Everyone is welcome"), nil, []string{"Piano lesson", "Everyone is welcome"}},
 		"a host alone":                           {event("https://zoom.us", "ab12cd34", "Get the app at zoom.us first"), nil, []string{"Get the app at zoom.us first"}},

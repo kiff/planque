@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 // A meeting's way in lets whoever has it into the call: its link, its code, its passcode, its phone line's PIN. A link's
@@ -133,7 +132,7 @@ func waysInto(v any) *meetingWays {
 			}
 			continue
 		}
-		if s = strings.TrimSpace(s); strings.HasPrefix(s, "tel:") || len(s) < shortestWay || anOrdinaryWord(s) {
+		if s = strings.TrimSpace(s); strings.HasPrefix(s, "tel:") || len(s) < shortestWay {
 			continue
 		}
 		// A number is written in groups for people: "123 456 789".
@@ -150,24 +149,13 @@ func waysInto(v any) *meetingWays {
 	return w
 }
 
-// anOrdinaryWord says a code reads as a word of its text ("lesson"): it's left out of its own field alone, or the event
-// would lose its title.
-func anOrdinaryWord(s string) bool {
-	for i, r := range s {
-		if !unicode.IsLower(r) && !(i == 0 && unicode.IsUpper(r)) {
-			return false
-		}
-	}
-	return true
-}
-
 // leftOut is s without the ways in, and whether it held one. Every place one stands is found in the text as it came,
 // and each stretch of them written once: what's written in their place is never read again.
 func (w *meetingWays) leftOut(s string) (string, bool) {
 	type stretch struct{ from, to int }
 	var out []stretch
 	for _, l := range w.links {
-		for at := 0; ; {
+		for at := 0; l != ""; {
 			k := strings.Index(s[at:], l)
 			if k < 0 {
 				break
@@ -184,6 +172,9 @@ func (w *meetingWays) leftOut(s string) (string, bool) {
 				break
 			}
 			from, to := at+m[0], at+m[1]
+			if from == to {
+				break // a way with nothing in it stands nowhere
+			}
 			at = from + 1 // the next may begin inside one that was part of a longer number
 			if (from == 0 || !inWord(s[from-1])) && (to == len(s) || !inWord(s[to])) {
 				out = append(out, stretch{from, to})
