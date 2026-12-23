@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -50,6 +51,10 @@ func TestAKeyWritesTextFieldsArePlanquesReadingOfItsSchema(t *testing.T) {
 		{Tool: names["Read-only: only reads, never sends anything"]},
 		// The asking agent's own list is never kept.
 		{Tool: names["Set a ticket's status"], TextFields: []string{"status"}},
+		// Narrowed: the words its taf can set, by the taf's name, and none when it sets none.
+		{Tool: names["Reply to a ticket"], Arguments: map[string]Argument{"id": {Path: "id", Type: "string", Required: true}, "words": {Path: "body", Type: "string"}}},
+		{Tool: names["Reply to a ticket"], Arguments: map[string]Argument{"id": {Path: "id", Type: "string", Required: true}},
+			Fixed: map[string]json.RawMessage{"body": json.RawMessage(`"Thank you."`)}},
 	}
 	if r := apiToolsCheck(snap, tools); r != nil {
 		t.Fatalf("refused: %+v", r)
@@ -57,7 +62,7 @@ func TestAKeyWritesTextFieldsArePlanquesReadingOfItsSchema(t *testing.T) {
 	if r := markTextFields(snap, tools); r != nil {
 		t.Fatalf("refused: %+v", r)
 	}
-	want := [][]string{{"body", "meta.note", "subject"}, nil, nil, {"text"}, nil}
+	want := [][]string{{"body", "meta.note", "subject"}, nil, nil, {"text"}, nil, {"words"}, nil}
 	for i, w := range want {
 		if !slices.Equal(tools[i].TextFields, w) {
 			t.Errorf("%s: %v, want %v", tools[i].Tool, tools[i].TextFields, w)
@@ -88,16 +93,16 @@ func TestTextFieldsReadOnlyTheSchema(t *testing.T) {
 		// One that reaches no one and says nothing: a status and an id.
 		`{"properties": {"ticket_id": {"type": "string"}, "status": {"type": "string", "enum": ["open", "closed"]}}}`: nil,
 	} {
-		if got, ok := textFields([]byte(schema)); !ok || !slices.Equal(got, want) {
+		if got, ok := textFields([]byte(schema), ToolRequest{}.settable); !ok || !slices.Equal(got, want) {
 			t.Errorf("%s: %v (%v), want %v", schema, got, ok, want)
 		}
 	}
 	// More free strings than disclose takes, on a write that reaches someone: it can't be told.
-	if got, ok := textFields([]byte(`{"properties": {"phone": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}, "e": {"type": "string"}}}`)); ok {
+	if got, ok := textFields([]byte(`{"properties": {"phone": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}, "e": {"type": "string"}}}`), ToolRequest{}.settable); ok {
 		t.Errorf("five free strings to a phone: %v", got)
 	}
 	// At most four, the longest first.
-	got, ok := textFields([]byte(`{"properties": {"email": {"type": "string", "format": "email"}, "a": {"type": "string", "maxLength": 10}, "b": {"type": "string", "maxLength": 5000}, "c": {"type": "string"}}}`))
+	got, ok := textFields([]byte(`{"properties": {"email": {"type": "string", "format": "email"}, "a": {"type": "string", "maxLength": 10}, "b": {"type": "string", "maxLength": 5000}, "c": {"type": "string"}}}`), ToolRequest{}.settable)
 	if !ok || !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Errorf("three free strings to an email: %v %v", got, ok)
 	}
@@ -150,5 +155,43 @@ func TestToolsSetAfterListingHaveTheirTextFieldsRead(t *testing.T) {
 	// An operation the description doesn't have is refused, as on a first request.
 	if st, _ := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{map[string]any{"tool": "no_such_operation", "name": "x", "title": "X"}}}, nil, "k_setup"); st == 200 {
 		t.Fatal("an operation the description doesn't have was taken")
+	}
+}
+
+// A narrowed tool's text fields are those its taf can set, by the taf's own names. A deposit whose amount is all the
+// taf gives has none, though the vendor's operation takes a description: the AI disclosure was named for it, and KIFF
+// refused every call for an argument the tool doesn't list.
+func TestANarrowedToolsTextFieldsAreThoseItsTafCanSet(t *testing.T) {
+	const charge = `{"properties": {"amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"},
+	  "metadata": {"type": "object", "properties": {"note": {"type": "string"}, "comment": {"type": "string"}}},
+	  "lines": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "title": {"type": "string"}}}},
+	  "tags_text": {"type": "array", "items": {"type": "string"}}}}`
+	const send = `{"properties": {"to": {"type": "string"}, "body": {"type": "string"}, "payload": {"type": "string"},
+	  "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}}}`
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	amount := Argument{Path: "amount", Type: "integer"}
+	for name, c := range map[string]struct {
+		schema string
+		tool   ToolRequest
+		want   []string
+		unsure bool
+	}{
+		"only an amount":        {charge, ToolRequest{Arguments: map[string]Argument{"amount": amount}}, nil, false},
+		"everything fixed":      {charge, ToolRequest{Fixed: map[string]json.RawMessage{"amount": raw("100")}}, nil, false},
+		"a fixed description":   {charge, ToolRequest{Arguments: map[string]Argument{"amount": amount}, Fixed: map[string]json.RawMessage{"description": raw(`"Deposit"`)}}, nil, false},
+		"by the taf's name":     {charge, ToolRequest{Arguments: map[string]Argument{"amount": amount, "why": {Path: "description", Type: "string"}}}, []string{"why"}, false},
+		"inside an object":      {charge, ToolRequest{Arguments: map[string]Argument{"n": {Path: "metadata.note", Type: "string"}}}, []string{"n"}, false},
+		"an object's own":       {charge, ToolRequest{Arguments: map[string]Argument{"m": {Path: "metadata", Type: "object", Schema: raw(`{"type":"object","properties":{"note":{"type":"string"}}}`)}}}, []string{"m.note"}, false},
+		"a list's own":          {charge, ToolRequest{Arguments: map[string]Argument{"l": {Path: "lines", Type: "array", Schema: raw(`{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"}}}}`)}}}, []string{"l[].text"}, false},
+		"a list of words":       {charge, ToolRequest{Arguments: map[string]Argument{"t": {Path: "tags_text", Type: "array", Schema: raw(`{"type":"array","items":{"type":"string"}}`)}}}, []string{"t[]"}, false},
+		"a name that starts so": {charge, ToolRequest{Arguments: map[string]Argument{"d": {Path: "descr", Type: "string"}}}, nil, false},
+		// The body can't be set, and the payload is then what it says, to a recipient the grant fixes.
+		"the words left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}}, Fixed: map[string]json.RawMessage{"to": raw(`"x"`)}}, []string{"p"}, false},
+		"too many left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}, "a": {Path: "a", Type: "string"}, "b": {Path: "b", Type: "string"},
+			"c": {Path: "c", Type: "string"}, "d": {Path: "d", Type: "string"}}}, nil, true},
+	} {
+		if got, ok := textFields([]byte(c.schema), c.tool.settable); ok == c.unsure || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v (%v), want %v", name, got, ok, c.want)
+		}
 	}
 }

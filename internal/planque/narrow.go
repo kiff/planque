@@ -338,6 +338,46 @@ func resolveLookups(tools []ToolRequest) {
 // (a read of fulfilled orders, its status fixed), so the taf sets nothing.
 func (t ToolRequest) narrowed() bool { return len(t.Arguments) > 0 || len(t.Fixed) > 0 }
 
+// settable is the name a call of t gives the vendor's field at path (as
+// textFields writes one, "[]" after a list), and whether a call can set it: any
+// field of a tool that isn't narrowed, by the vendor's own name; else only one
+// that is an argument's, or inside an object or a list argument whose schema
+// names it. A fixed one never is.
+func (t ToolRequest) settable(path string) (string, bool) {
+	if !t.narrowed() {
+		return path, true
+	}
+	for name, a := range t.Arguments {
+		rest, in := strings.CutPrefix(path, a.Path)
+		if in && (rest == "" || rest[0] == '.' || rest[0] == '[') && shapeNames(a.Schema, rest) {
+			return name + rest, true
+		}
+	}
+	return "", false
+}
+
+// shapeNames says whether a call can set the field at rest ("[].text",
+// ".note") of an argument with this schema: false only when the schema lists
+// its fields and leaves that one out.
+func shapeNames(schema json.RawMessage, rest string) bool {
+	for _, part := range strings.FieldsFunc(strings.ReplaceAll(rest, "[]", ".[]"), func(r rune) bool { return r == '.' }) {
+		var s shape
+		if len(schema) == 0 || json.Unmarshal(schema, &s) != nil {
+			return true
+		}
+		if part == "[]" {
+			schema = s.Items
+			continue
+		}
+		next, named := s.Properties[part]
+		if !named {
+			return len(s.Properties) == 0
+		}
+		schema = next
+	}
+	return true
+}
+
 // kiffFixed is what KIFF holds as t's fixed arguments: the operation a broad
 // tool is narrowed to (stripe_api_read's GetInvoices), by its top-level name,
 // as t pins it. KIFF classes the call by it (a read pinned to a read is a
