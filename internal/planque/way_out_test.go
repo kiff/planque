@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/store"
 )
 
 // Each secret is written as an app or a connection provider writes one: in JSON, in a sentence, in Python's quotes, escaped twice.
@@ -22,6 +24,7 @@ const (
 	theSecret   = "pi_1_secret"
 	theToken    = "AAABBBCCC"
 	whyItEnded  = "declined"
+	theWayIn    = "https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt"
 )
 
 // Invariant: however a call ends and whichever way its app is connected, what lets its holder act is in neither the answer, planque's record of it, nor its log
@@ -76,6 +79,13 @@ func TestEveryEndOfACallLeavesByOneWay(t *testing.T) {
 			return map[string]any{"content": []any{}, "structuredContent": json.RawMessage(asJSON)}, ""
 		}), "pi_1"},
 		{"server", "refused", server(func(string) (any, string) { return toolResult(asPython, true), "" }), whyItEnded},
+		{"server", "refused, with a link in", server(func(string) (any, string) {
+			return toolResult(`{"error":"expired, so declined","reset_url":"`+theWayIn+`"}`, true), ""
+		}), whyItEnded},
+		{"server", "refused with a link alone", server(func(string) (any, string) { return toolResult(theWayIn, true), "" }), "left out"},
+		{"server", "done, with Stripe's way back", server(func(string) (any, string) {
+			return toolResult(`{"id":"pi_1","next":"https://shop.example.com/back?payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_AbCdEfGhIjKlMnOp&redirect_status=failed","setup_intent_client_secret":"pi_1_secret_AbCdEfGhIjKlMnOp"}`, false), ""
+		}), "pi_1"},
 		{"server", "an error of the protocol", server(func(string) (any, string) { return nil, inASentence }), whyItEnded},
 		{"key", "done", key(497), "pi_2"},
 		{"key", "refused", key(498), whyItEnded},
@@ -83,7 +93,7 @@ func TestEveryEndOfACallLeavesByOneWay(t *testing.T) {
 	for _, c := range ends {
 		t.Run(c.way+", "+c.how, func(t *testing.T) {
 			got := c.call(t, newEnv(t))
-			for _, secret := range []string{theSecret, "pi_2_secret", theToken} {
+			for _, secret := range []string{theSecret, "pi_2_secret", theToken, "9fK2mQ7x"} {
 				if strings.Contains(got, secret) {
 					t.Errorf("%s is handed over: %s", secret, got)
 				}
@@ -109,6 +119,30 @@ func ended(t *testing.T, e *env, call func() string) string {
 		out += "\n" + string(it.Doc)
 	}
 	return out + "\n" + logged.String()
+}
+
+// An answer planque kept before a rule was written is asked for again: it leaves by the rule as it stands.
+func TestAKeptAnswerLeavesByTheSameWay(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	e.vendor.Answers = func(string) (any, string) { return toolResult(asJSON, false), "" }
+	call := func() string {
+		return callOf(e, g, "create_refund", map[string]any{"charge": "ch_1", "amount": 10})(nil, "op_1", "look")
+	}
+	call()
+	key := skOp(g.ID, "op_1")
+	var op operation
+	it, err := getDoc(t.Context(), e.s.KV, tenantPK(tenant), key, &op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.Result, op.SealedResult = json.RawMessage(mustJSONString(toolResult(asJSON, false))), nil
+	if err := putDoc(t.Context(), e.s.KV, it, op, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if again := call(); strings.Contains(again, theSecret) || !strings.Contains(again, "pi_1") {
+		t.Fatalf("asked again: %s", again)
+	}
 }
 
 // The rule the test above rests on, held by the code itself: once a call is claimed it ends by finish or completed alone, finish
