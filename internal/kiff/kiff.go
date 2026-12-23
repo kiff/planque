@@ -356,6 +356,10 @@ type Connection struct {
 	// permit (Qonto's draft status, Stripe's account, a profile's marker), so
 	// KIFF signs them into the permit. Left out when there are none.
 	VendorPins []Pin `json:"vendor_pins,omitempty"`
+	// VendorArgs says the arguments the agent sends are the vendor's own, under
+	// the vendor's names, and all that's sent beside FixedArgs: KIFF then holds a
+	// call for what it sends (a guest, a folder), not for what the tool could.
+	VendorArgs bool `json:"vendor_args,omitempty"`
 }
 
 // Update is what a relay may change on a tool it registered (PATCH): only
@@ -369,6 +373,9 @@ type Update struct {
 	// registered before planque sent it (kiffFixed). KIFF keeps it only on a
 	// tool with none, and never changes it after. Left out when there's none.
 	FixedArgs json.RawMessage `json:"fixed_arguments,omitempty"`
+	// VendorArgs is Connection.VendorArgs, for a tool registered before planque
+	// said it. Left out, KIFF takes it as false.
+	VendorArgs bool `json:"vendor_args,omitempty"`
 }
 
 // UpdateConnection updates a registered tool's relay-owned fields in place,
