@@ -228,14 +228,35 @@ func TestAPassDrawnAtRandomIsSeen(t *testing.T) {
 				}
 			}
 			t.Logf("%s of %d bytes: %d of %d", name, bytes, by, tries)
-			// base32 has fewer digits to be seen by.
-			most := 100
-			if name == "base32" {
-				most = 20
+			// base32 is seen by its alphabet, however few its digits: none gets by.
+			if by*100 > tries || name == "base32" && by > 0 {
+				t.Errorf("%s of %d bytes: %d of %d read as a plain address", name, bytes, by, tries)
 			}
-			if by*most > tries {
-				t.Errorf("%s of %d bytes: %d of %d read as a plain address, more than one in %d", name, bytes, by, tries, most)
-			}
+		}
+	}
+}
+
+// A private file's link on GitHub: 29 capitals and digits after "?token=", and nothing else says it's a pass. One drawn with
+// a digit or none was read as a plain address, about one in forty. A title in capitals, a number and an id the answer
+// gives stay.
+func TestAPassInCapitalsIsSeenHoweverFewItsDigits(t *testing.T) {
+	const file = "https://raw.githubusercontent.com/o/r/main/a.md"
+	for _, token := range []string{"APPWJCIMIZF6XVNWQUCLRDCGMOMFO", "GHSAT0AAAAAACAMBAKLIBQOHESEEVIFBPGBMR", "HQQFXLTSLXXECEKXMVFKMSTRYUTMH"} {
+		in := `{"name":"a.md","download_url":"` + file + `?token=` + token + `"}`
+		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_FILE", asked{look: true}, json.RawMessage(in)); !ok || strings.Contains(string(out), token) {
+			t.Errorf("%s stays: %s", token, out)
+		}
+	}
+	for _, in := range []string{
+		`{"u":"` + file + `"}`,
+		`{"u":"https://shop.example.com/WINTER-SALE-2026-EVERYTHING-MUST-GO"}`,
+		`{"u":"https://shop.example.com/p?ref=10000000000000000000000042"}`,
+		`{"u":"https://ja.example.org/wiki/週次の請求書まとめ2026年度"}`,
+		`{"u":"https://ja.example.org/wiki/%E9%80%B1%E6%AC%A1%E3%81%AE%E8%AB%8B%E6%B1%82%E6%9B%B8%E3%81%BE%E3%81%A8%E3%82%81"}`,
+		`{"u":"https://shop.example.com/p?q=DONAUDAMPFSCHIFFFAHRT","id":"DONAUDAMPFSCHIFFFAHRT"}`,
+	} {
+		if out, ok := withoutLinks("an_app_nobody_knows", "AN_APP_GET_FILE", asked{look: true}, json.RawMessage(in)); !ok || string(out) != in {
+			t.Errorf("%s became %s", in, out)
 		}
 	}
 }
