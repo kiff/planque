@@ -57,6 +57,9 @@ type KV interface {
 	// eventually consistent, so an item written a moment ago may be
 	// missing, or read as it was.
 	QueryLive(ctx context.Context, live string) ([]Item, error)
+	// QueryLiveKeys is QueryLive with each item's key alone and no Doc, for a
+	// reader that takes the items themselves from the table.
+	QueryLiveKeys(ctx context.Context, live string) ([]Item, error)
 	// QueryTo lists the items under pk whose SK is at most maxSK, in SK
 	// order: reading a range never costs more than the range.
 	QueryTo(ctx context.Context, pk, maxSK string) ([]Item, error)
@@ -141,6 +144,14 @@ func (m *Memory) QueryLive(_ context.Context, live string) ([]Item, error) {
 	}
 	slices.SortFunc(out, func(a, b Item) int { return strings.Compare(a.PK+"\x00"+a.SK, b.PK+"\x00"+b.SK) })
 	return out, nil
+}
+
+func (m *Memory) QueryLiveKeys(ctx context.Context, live string) ([]Item, error) {
+	items, err := m.QueryLive(ctx, live)
+	for i, it := range items {
+		items[i] = Item{PK: it.PK, SK: it.SK}
+	}
+	return items, err
 }
 
 func (m *Memory) QueryTo(_ context.Context, pk, maxSK string) ([]Item, error) {
@@ -396,6 +407,15 @@ func (d *Dynamo) QueryLive(ctx context.Context, live string) ([]Item, error) {
 	// A global secondary index can't be read consistently.
 	return d.pages(ctx, "Query", av{"TableName": d.Table, "IndexName": LiveIndex,
 		"KeyConditionExpression": "live = :l", "ExpressionAttributeValues": av{":l": av{"S": live}}})
+}
+
+func (d *Dynamo) QueryLiveKeys(ctx context.Context, live string) ([]Item, error) {
+	if live == "" {
+		return nil, nil
+	}
+	return d.pages(ctx, "Query", av{"TableName": d.Table, "IndexName": LiveIndex,
+		"KeyConditionExpression": "live = :l", "ExpressionAttributeValues": av{":l": av{"S": live}},
+		"ProjectionExpression": "pk, sk, #ttl", "ExpressionAttributeNames": map[string]string{"#ttl": "ttl"}})
 }
 
 func (d *Dynamo) QueryTo(ctx context.Context, pk, maxSK string) ([]Item, error) {

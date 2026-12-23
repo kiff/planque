@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
@@ -850,14 +853,26 @@ func (s *Server) ensureLive(ctx context.Context, tenant string) error {
 	return nil
 }
 
+// inList says the owner's list has g: every grant that isn't ended, one that
+// failed (its card says why), and an ending one (its tools still in KIFF).
+func (g *Grant) inList() bool { return g.Status != StatusDisconnected || len(g.KIFFKept) > 0 }
+
 // liveKey is a grant record's key in the live index: its tenant while it
-// counts, and none once it's finished, so the index holds live grants only.
+// counts, a key of its own (doneKey) when it's finished and still in the
+// owner's list, and none once it's out of it.
 func liveKey(g *Grant) string {
-	if g.live() {
+	switch {
+	case g.live():
 		return g.Tenant
+	case g.inList():
+		return doneKey(g.Tenant)
 	}
 	return ""
 }
+
+// doneKey is apart from the live grants' key, so what reads those alone
+// (liveGrants) never reads a failed one.
+func doneKey(tenant string) string { return "DONE#" + tenant }
 
 // skLiveIndexedGSI marks an account whose live grant records all carry
 // their live index key.
@@ -873,7 +888,8 @@ func (s *Server) liveFromIndex(ctx context.Context, tenant string) ([]store.Item
 	if _, ok, err := s.KV.Get(ctx, tenantPK(tenant), skLiveIndexedGSI); err != nil {
 		return nil, err
 	} else if !ok {
-		return s.indexLive(ctx, tenant)
+		items, err := s.indexGrants(ctx, tenant)
+		return slices.DeleteFunc(items, func(it store.Item) bool { return it.Live != tenant }), err
 	}
 	items, err := s.KV.QueryLive(ctx, tenant)
 	if err != nil {
@@ -890,36 +906,114 @@ func (s *Server) liveFromIndex(ctx context.Context, tenant string) ([]store.Item
 	return out, nil
 }
 
-// indexLive gives each of the account's live grant records its live index
-// key, once: written under the version read, so a save in between (which
-// writes the key itself) is never overwritten; then the account is marked.
-// It answers the live grants from the records it read.
-func (s *Server) indexLive(ctx context.Context, tenant string) ([]store.Item, error) {
+// skListIndexed marks an account whose grant records all carry their index
+// key, the finished ones still in the owner's list included.
+const skListIndexed = "LISTGSI"
+
+// indexGrants gives each of the account's grant records its live index key,
+// once: written under the version read, so a save in between (which writes
+// the key itself) is never overwritten; then the account is marked. It
+// answers the records of the owner's list, each with its key.
+func (s *Server) indexGrants(ctx context.Context, tenant string) ([]store.Item, error) {
 	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
 	if err != nil {
 		return nil, err
 	}
-	var out []store.Item
+	var out, unkeyed []store.Item
 	for _, it := range items {
 		var g Grant
-		if json.Unmarshal(it.Doc, &g) != nil || !g.live() || g.ID == "" || skGrant(g.ID) != it.SK {
+		if json.Unmarshal(it.Doc, &g) != nil || !g.inList() || g.ID == "" || skGrant(g.ID) != it.SK {
 			continue
+		}
+		g.Tenant = tenant
+		was := it.Live
+		if it.Live = liveKey(&g); it.Live != was {
+			unkeyed = append(unkeyed, it)
 		}
 		out = append(out, it)
-		if it.Live == tenant {
-			continue
+	}
+	if err := sideBySide(len(unkeyed), func(i int) error {
+		it := unkeyed[i]
+		if err := s.KV.Put(ctx, it, store.Cond{Ver: &it.Ver}); err != nil && !errors.Is(err, store.ErrCondition) {
+			return err
 		}
-		keyed := it
-		keyed.Live = tenant
-		if err := s.KV.Put(ctx, keyed, store.Cond{Ver: &it.Ver}); err != nil && !errors.Is(err, store.ErrCondition) {
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for _, sk := range []string{skLiveIndexedGSI, skListIndexed} {
+		err := s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: sk, Doc: []byte("{}"), Ver: 1}, store.Cond{NotExists: true})
+		if err != nil && !errors.Is(err, store.ErrCondition) {
 			return nil, err
 		}
 	}
-	err = s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skLiveIndexedGSI, Doc: []byte("{}"), Ver: 1}, store.Cond{NotExists: true})
-	if err != nil && !errors.Is(err, store.ErrCondition) {
+	return out, nil
+}
+
+// listRecords are the records of the owner's list (inList), in key order: a
+// read of what the list shows, that stays flat as ended grants grow. The
+// index says which they are, and each is read from the table itself, so a
+// grant just signed never reads as it was. One asked for a moment ago may
+// not be in the index yet: the next read has it. Without the index, the
+// account's records are all read, the ended ones too, and it's the caller
+// that leaves those out.
+func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, error) {
+	if !s.LiveIndex {
+		return s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
+	}
+	if _, ok, err := s.KV.Get(ctx, tenantPK(tenant), skListIndexed); err != nil {
+		return nil, err
+	} else if !ok {
+		return s.indexGrants(ctx, tenant)
+	}
+	which := []string{tenant, doneKey(tenant)}
+	found := make([][]store.Item, len(which))
+	if err := sideBySide(len(which), func(i int) (err error) {
+		found[i], err = s.KV.QueryLiveKeys(ctx, which[i])
+		return err
+	}); err != nil {
 		return nil, err
 	}
-	return out, nil
+	keys := map[string]bool{}
+	for _, it := range slices.Concat(found...) {
+		if it.PK == tenantPK(tenant) && strings.HasPrefix(it.SK, "GRANT#") {
+			keys[it.SK] = true // a grant that just failed may be under both keys
+		}
+	}
+	sks := slices.Sorted(maps.Keys(keys))
+	items := make([]store.Item, len(sks))
+	if err := sideBySide(len(sks), func(i int) (err error) {
+		items[i], _, err = s.KV.Get(ctx, tenantPK(tenant), sks[i])
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(items, func(it store.Item) bool { return it.SK == "" }), nil // deleted since
+}
+
+// sideBySideMax is how many of a list's reads or writes are under way at once.
+const sideBySideMax = 16
+
+// sideBySide does n things, a few at a time, and answers their first error
+// once none is under way.
+func sideBySide(n int, do func(i int) error) error {
+	errs := make([]error, n)
+	free := make(chan struct{}, sideBySideMax)
+	var wg sync.WaitGroup
+	for i := range n {
+		free <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-free }()
+			errs[i] = do(i)
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // liveGrants are the account's grants that still count, as their records: it
