@@ -99,8 +99,13 @@ func TestEachActsMarkThroughTheRead(t *testing.T) {
 		actsMark{Name: "a type=button Show more outside a form submits nothing", HTML: `<button type="button">Show more</button>`, Control: "Show more", Submits: &no},
 		actsMark{Name: "a tel field by its type alone", HTML: `<label for="p">Phone</label><input id="p" type="tel">`, Field: "Phone", Personal: &yes},
 	)
-	w := worker(t)
 	ctx := context.Background()
+	// One browser for every mark: each opens a page of its own.
+	sess, err := worker(t).Start(ctx, browser.Start{Grant: "grt_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
 	for _, m := range v.Marks {
 		t.Run(m.Name, func(t *testing.T) {
 			page := "<!doctype html><html><head><title>Mark</title></head><body>" + m.HTML + "</body></html>"
@@ -109,11 +114,6 @@ func TestEachActsMarkThroughTheRead(t *testing.T) {
 				fmt.Fprint(w, page)
 			}))
 			defer srv.Close()
-			sess, err := w.Start(ctx, startFor(srv))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer sess.Close(ctx)
 			p, err := sess.Open(ctx, srv.URL+"/")
 			if err != nil {
 				t.Fatal(err)
