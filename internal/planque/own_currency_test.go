@@ -17,13 +17,17 @@ const moneyDesc = `{
  "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
  "paths": {
   "/deposits": {"post": {"operationId": "takeDeposit", "summary": "Take a deposit", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
-   "amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}, "payment_method": {"type": "string"}, "confirm": {"type": "boolean"}, "handling_fee": {"type": "string"}, "extra": {"type": "integer"},
+   "amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}, "payment_method": {"type": "string"}, "confirm": {"type": "boolean"}, "handling_fee": {"type": "string"}, "extra": {"type": "integer"}, "unsaid": {}, "presentment_currency": {"type": "string"}, "rounds": {"type": "array", "items": {"type": "integer"}}, "options": {"type": "object", "properties": {"settlement_currency": {"type": "string"}, "label": {"type": "string"}}},
    "invoice_number": {"type": "string"}, "source": {"type": "object", "properties": {"charge": {"type": "object", "properties": {"id": {"type": "string"}}}}},
    "lines": {"type": "array", "items": {"type": "object"}}, "charge": {"type": "string"}}}}}}}},
   "/refunds": {"post": {"operationId": "refundOrder", "summary": "Refund an order", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
    "amount": {"type": "integer"}, "currency": {"type": "string"}, "order_id": {"type": "string"}}}}}}}},
   "/charges": {"post": {"operationId": "makeCharge", "summary": "Take a payment", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}}}}}}}},
+  "/charges/{id}/increase": {"post": {"operationId": "increaseCharge", "summary": "Take more", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+   "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {"amount": {"type": "integer"}, "currency": {"type": "string"}}}}}}}},
+  "/accounts/{id}/payments": {"post": {"operationId": "payFromAccount", "summary": "Pay", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+   "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {"amount": {"type": "integer"}, "currency": {"type": "string"}}}}}}}},
   "/charges/{charge}": {"get": {"operationId": "getCharge", "summary": "Read a charge", "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}]}},
   "/charges/{charge}/refunds": {"post": {"operationId": "refundCharge", "summary": "Refund a charge", "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}],
    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {"amount": {"type": "integer"}, "currency": {"type": "string"}}}}}}}}
@@ -58,6 +62,12 @@ func TestANewPaymentSaysItsOwnCurrency(t *testing.T) {
 	refund := func(m fields) {
 		m["tool"], m["name"], m["resource_argument"] = "refundCharge", "refund_charge", "charge"
 		m["arguments"] = fields{"amount": arg("amount", "integer"), "charge": arg("charge", "string")}
+	}
+	byID := func(tool string) func(fields) {
+		return func(m fields) {
+			m["tool"], m["resource_argument"] = tool, "id"
+			m["arguments"] = fields{"amount": arg("amount", "integer"), "id": arg("id", "string")}
+		}
 	}
 	for name, c := range map[string]struct {
 		change func(fields)
@@ -98,6 +108,22 @@ func TestANewPaymentSaysItsOwnCurrency(t *testing.T) {
 		"a second amount, in words":                {set1("arguments", "handling", arg("handling_fee", "string")), "names no unit_lookup"},
 		"a second amount, a number":                {set1("arguments", "more", arg("extra", "integer")), "names no unit_lookup"},
 		"a second amount, fixed":                   {set1("fixed_arguments", "extra", 100), "names no unit_lookup"},
+		"one written as text, fixed":               {set1("fixed_arguments", "extra", "100"), "names no unit_lookup"},
+		"one written as text, by the taf":          {set1("arguments", "more", arg("extra", "string")), "extra is integer"},
+		"one written as text, in a list":           {set1("fixed_arguments", "rounds", []any{"100"}), "names no unit_lookup"},
+		"one the vendor's schema doesn't type":     {set1("fixed_arguments", "unsaid", "100"), "names no unit_lookup"},
+		"text the vendor takes as text":            {set1("fixed_arguments", "options", fields{"label": "100"}), ""},
+		"a second currency, by the taf":            {set1("arguments", "shown", arg("presentment_currency", "string")), "names no unit_lookup"},
+		"a second currency, fixed":                 {set1("fixed_arguments", "presentment_currency", "usd"), "names no unit_lookup"},
+		"a second currency, inside a fixed one":    {set1("fixed_arguments", "options", fields{"settlement_currency": "usd"}), "names no unit_lookup"},
+		"on a charge that's there, by its address": {byID("increaseCharge"), "names no unit_lookup"},
+		"from an account, which holds no payment":  {byID("payFromAccount"), ""},
+		"its currency the taf's, on nothing named": {func(m fields) {
+			m["fixed_arguments"] = fields{"confirm": true}
+			m["arguments"].(fields)["currency"] = arg("currency", "string")
+			delete(m, "resource_argument")
+		}, "never leave it to the taf"},
+		"fixed with a space the vendor would get":  {set1("fixed_arguments", "currency", " eur"), "make them the same currency"},
 		"a second amount, as text in a fixed one":  {set1("fixed_arguments", "lines", []any{fields{"fee": "5"}}), "names no unit_lookup"},
 		"a list that may hold amounts, of its own": {set1("fixed_arguments", "lines", []any{fields{"cost": 5}}), "names no unit_lookup"},
 	} {
@@ -199,5 +225,26 @@ func TestAServersOwnListTakesNoReadAway(t *testing.T) {
 	}
 	if pinnedOperations(&Grant{Catalog: list, Request: Request{API: &APIRequest{}}}) == nil {
 		t.Error("a pinned description's operations are left out")
+	}
+}
+
+// The same where a taf's connection is asked for: one that reuses a person's sign-in has that server's list by then, and
+// it still takes no read away.
+func TestAReusedSignInsListTakesNoReadAway(t *testing.T) {
+	e := newEnv(t)
+	e.vendor.ChangeTools = func(tools []map[string]any) []map[string]any {
+		text := fields{"type": "string"}
+		return append(tools, fields{"name": "take_deposit", "description": "Take a deposit.", "inputSchema": fields{"type": "object", "required": []string{"amount", "currency"},
+			"properties": fields{"amount": fields{"type": "integer"}, "currency": text, "description": text, "payment_method": text}}})
+	}
+	first := e.connect()
+	first.Catalog = []CatalogTool{{Name: "take_deposit", InputSchema: json.RawMessage(`{"type":"object","required":["amount","currency"],"properties":{"amount":{"type":"integer"},"currency":{"type":"string"},"description":{"type":"string"},"payment_method":{"type":"string"}}}`)}}
+	if err := e.s.saveGrant(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", fields{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+		"tools": []any{takeDeposit(func(m fields) { m["tool"] = "take_deposit" })}}, nil, "k_setup")
+	if st != 400 || !strings.Contains(mustJSONString(out), "names no unit_lookup") {
+		t.Fatalf("%d %v", st, out)
 	}
 }

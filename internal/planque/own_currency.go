@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -32,6 +33,9 @@ func currencyName(name string) bool {
 	return n == "currency" || n == "currencycode"
 }
 
+// saysCurrency says a name has a currency in it: presentment_currency, settlement.currencyCode.
+func saysCurrency(name string) bool { return strings.Contains(strings.ToLower(name), "currenc") }
+
 func lastPart(path string) string { return path[strings.LastIndex(path, ".")+1:] }
 
 // vendorAmountPath is where t's amount goes in the vendor's own arguments.
@@ -54,9 +58,9 @@ func (t ToolRequest) currencyBesideAmount(path string) bool {
 
 // ownCurrency is the top-level argument in which every call of t says the currency it is in: op, the operation as the
 // grant's pinned description has it, makes a new payment and requires a currency on the call, t fixes that to its
-// amount_unit, and nothing else it sends is an amount. "" for any other tool.
+// amount_unit, and nothing else it sends is an amount or a currency. "" for any other tool.
 func (t ToolRequest) ownCurrency(op CatalogTool) string {
-	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil || t.onMoneyThere(op.Path) || t.otherAmount() {
+	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil || t.onMoneyThere(op.Path) || t.otherAmount(op.InputSchema) {
 		return ""
 	}
 	found := ""
@@ -69,7 +73,21 @@ func (t ToolRequest) ownCurrency(op CatalogTool) string {
 		}
 		found = name
 	}
+	if t.otherCurrency(found) {
+		return ""
+	}
 	return found
+}
+
+// otherCurrency says t sends a currency beside the one in the argument own: which of the two the person's money is in,
+// nobody said.
+func (t ToolRequest) otherCurrency(own string) bool {
+	for path, pin := range t.Fixed {
+		if path != own && saysCurrency(path) || holdsName(pin, saysCurrency) {
+			return true
+		}
+	}
+	return t.setsCurrency()
 }
 
 // onMoneyThere says t acts on money that's there: its address says so (/refunds, /charges/{id}), or it sends something
@@ -139,11 +157,12 @@ func holdsName(raw json.RawMessage, so func(string) bool) bool {
 	return in(v)
 }
 
-// otherAmount says t sends something beside its amount that may be one: a number, by itself or inside a list or an
-// object, or a field named as an amount.
-func (t ToolRequest) otherAmount() bool {
+// otherAmount says t sends something beside its amount that may be one: a field named as an amount, or one that takes a
+// number in the vendor's own schema, by itself or inside a list or an object. The schema says it, never how the request
+// writes a value: "100" sent to a whole-number field is a number there.
+func (t ToolRequest) otherAmount(schema json.RawMessage) bool {
 	for path, pin := range t.Fixed {
-		if anyWord(lastPart(path), moneyWords) || holdsNumber(pin) {
+		if anyWord(lastPart(path), moneyWords) || holdsNumber(pin, schemaAt(schema, path)) {
 			return true
 		}
 	}
@@ -151,76 +170,111 @@ func (t ToolRequest) otherAmount() bool {
 		if name == t.AmountArg {
 			continue
 		}
-		if anyWord(name, moneyWords) || anyWord(lastPart(a.Path), moneyWords) || a.Type == "number" || a.Type == "integer" ||
-			(a.Type == "array" || a.Type == "object") && takesNumber(a.Schema) {
+		if anyWord(name, moneyWords) || anyWord(lastPart(a.Path), moneyWords) || a.Type == "number" || a.Type == "integer" {
+			return true
+		}
+		if a.Type != "boolean" && (takesNumber(schemaAt(schema, cmp.Or(a.Path, name))) || (a.Type == "array" || a.Type == "object") && takesNumber(a.Schema)) {
 			return true
 		}
 	}
 	return false
 }
 
-// holdsNumber says a fixed value is a number, or has one or an amount's name in it.
-func holdsNumber(raw json.RawMessage) bool {
+// schemaField is what a schema says of one value: its type or types, and what's inside it.
+type schemaField struct {
+	Type       json.RawMessage            `json:"type"`
+	Properties map[string]json.RawMessage `json:"properties"`
+	Items      json.RawMessage            `json:"items"`
+}
+
+// fieldOf reads one, with its types; none when it doesn't say, or can't be read.
+func fieldOf(schema json.RawMessage) (f schemaField, types []string) {
+	if json.Unmarshal(schema, &f) != nil {
+		return schemaField{}, nil
+	}
+	var one string
+	if json.Unmarshal(f.Type, &one) == nil {
+		return f, []string{one}
+	}
+	_ = json.Unmarshal(f.Type, &types)
+	return f, types
+}
+
+// schemaAt is what schema says at a dotted path, nil when it doesn't.
+func schemaAt(schema json.RawMessage, path string) json.RawMessage {
+	for _, name := range strings.Split(path, ".") {
+		f, _ := fieldOf(schema)
+		schema = f.Properties[name]
+	}
+	return schema
+}
+
+// holdsNumber says a fixed value is a number where schema has it, or holds one, or an amount's name.
+func holdsNumber(raw, schema json.RawMessage) bool {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
 		return true
 	}
-	var in func(v any) bool
-	in = func(v any) bool {
+	var in func(v any, schema json.RawMessage) bool
+	in = func(v any, schema json.RawMessage) bool {
+		f, _ := fieldOf(schema)
 		switch v := v.(type) {
 		case float64:
 			return true
+		case string:
+			return takesNumber(schema)
 		case []any:
-			return slices.ContainsFunc(v, in)
+			return slices.ContainsFunc(v, func(x any) bool { return in(x, f.Items) })
 		case map[string]any:
 			for name, x := range v {
-				if anyWord(name, moneyWords) || in(x) {
+				if anyWord(name, moneyWords) || in(x, f.Properties[name]) {
 					return true
 				}
 			}
 		}
 		return false
 	}
-	return in(v)
+	return in(v, schema)
 }
 
-// takesNumber says a list's or an object's schema lets a number in: it names one, or leaves some field's type unsaid.
+// takesNumber says a field's schema lets a number in: it says so, names one inside, or leaves some field's type unsaid.
 func takesNumber(schema json.RawMessage) bool {
-	var s struct {
-		Type       string                     `json:"type"`
-		Properties map[string]json.RawMessage `json:"properties"`
-		Items      json.RawMessage            `json:"items"`
-	}
-	if len(bytes.TrimSpace(schema)) == 0 || json.Unmarshal(schema, &s) != nil {
-		return true
-	}
-	switch s.Type {
-	case "string", "boolean":
-		return false
-	case "array":
-		return takesNumber(s.Items)
-	case "object":
-		for name, p := range s.Properties {
-			if anyWord(name, moneyWords) || takesNumber(p) {
-				return true
+	f, types := fieldOf(schema)
+	return len(types) == 0 || slices.ContainsFunc(types, func(kind string) bool {
+		switch kind {
+		case "string", "boolean", "null":
+			return false
+		case "array":
+			return takesNumber(f.Items)
+		case "object":
+			for name, p := range f.Properties {
+				if anyWord(name, moneyWords) || takesNumber(p) {
+					return true
+				}
 			}
+			return len(f.Properties) == 0
 		}
-		return len(s.Properties) == 0
-	}
-	return true
+		return true
+	})
 }
 
+// isCurrency says a fixed value is the currency an amount is counted in. A space in the value isn't left out: the vendor
+// would get it.
 func isCurrency(pin json.RawMessage, unit string) bool {
 	var s string
-	return json.Unmarshal(pin, &s) == nil && strings.EqualFold(s, unit)
+	return json.Unmarshal(pin, &s) == nil && strings.EqualFold(s, strings.TrimSpace(unit))
 }
 
 // moneyUnitRefusal is what a request's money tools must change for KIFF to know the currency each call is in, or nil.
 // pinned are the operations of the description the grant is pinned to, nil for a server a person signs in to: nothing
-// says there which currency a call is in, and the read is asked for. byProfile: a profile sets its tools' money itself.
+// says there which currency a call is in, and the read is asked for. byProfile: a profile says itself which of its tools need
+// the read, and only a currency fixed to another than the amount's is refused here.
 func moneyUnitRefusal(tools []ToolRequest, pinned []CatalogTool, byProfile bool) *toolRefusal {
-	if !byProfile {
-		for _, t := range tools {
+	for _, t := range tools {
+		if r := fixedToAnother(t); r != nil {
+			return r
+		}
+		if !byProfile {
 			var op CatalogTool
 			if i := slices.IndexFunc(pinned, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 				op = pinned[i]
@@ -233,7 +287,18 @@ func moneyUnitRefusal(tools []ToolRequest, pinned []CatalogTool, byProfile bool)
 	return fixedUnitsNotCurrency(tools)
 }
 
-func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
+// setsCurrency says the taf itself says a currency on each call.
+func (t ToolRequest) setsCurrency() bool {
+	for name, a := range t.Arguments {
+		if saysCurrency(name) || saysCurrency(a.Path) || holdsName(a.Schema, saysCurrency) {
+			return true
+		}
+	}
+	return false
+}
+
+// fixedToAnother refuses a call whose currency is fixed to another than the one its amount is counted in.
+func fixedToAnother(t ToolRequest) *toolRefusal {
 	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil {
 		return nil
 	}
@@ -242,6 +307,13 @@ func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
 			return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: "the currency the call is fixed to",
 				Msg: t.Tool + " fixes " + path + " to " + string(pin) + " and counts its amount in " + t.AmountUnit + ": make them the same currency"}
 		}
+	}
+	return nil
+}
+
+func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
+	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil {
+		return nil
 	}
 	own := t.ownCurrency(op) != ""
 	switch {
@@ -253,7 +325,11 @@ func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
 			Msg: t.Tool + " moves money on a " + t.ResourceArg + " in " + t.AmountUnit + " but names no unit_lookup: add the read that takes the " + t.ResourceArg +
 				" (one read of it, in this request) and name it in unit_lookup with the path of its currency, so KIFF refuses a payment in another currency. " +
 				"A new payment has nothing to read yet: on an API with a key, use the operation that requires its currency, fix that to " + t.AmountUnit +
-				" in fixed_arguments, send no other amount, and leave out unit_lookup"}
+				" in fixed_arguments, send no other amount or currency, and leave out unit_lookup"}
+	case !own && t.UnitLookup == nil && t.setsCurrency():
+		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "fixed_arguments", Want: "the currency, fixed to " + t.AmountUnit,
+			Msg: t.Tool + " counts its amount in " + t.AmountUnit + " and lets the taf say which currency it is in: fix currency in fixed_arguments, to " + t.AmountUnit +
+				", and never leave it to the taf"}
 	}
 	return nil
 }

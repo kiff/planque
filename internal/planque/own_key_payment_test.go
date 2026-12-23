@@ -108,7 +108,7 @@ func TestAPaymentIsServedOnlyAsItsRowTakesIt(t *testing.T) {
 		"the currency left to the taf": {func(m map[string]any) {
 			m["fixed_arguments"] = map[string]any{"confirm": false}
 			arg("currency", "string")(m)
-		}, "never leave them to the taf: currency"},
+		}, "never leave it to the taf"},
 		"confirming left to the taf":       {arg("confirm", "boolean"), "never leave them to the taf: confirm"},
 		"to another account, by the taf":   {arg("transfer_data.destination", "string"), "leave out transfer_data"},
 		"to another account, fixed":        {fix("transfer_data.destination", "acct_2"), "leave out transfer_data"},
