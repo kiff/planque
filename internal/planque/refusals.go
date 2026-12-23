@@ -27,8 +27,11 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 			Field string `json:"field"`
 			Shape string `json:"shape"`
 		}
-		_ = json.Unmarshal(rec.body.Bytes(), &got)
-		attrs := []any{slog.String("path", loggedPath(r.URL.Path)), slog.Int("status", rec.status), slog.String("error", got.Error)}
+		unread := json.Unmarshal(rec.body.Bytes(), &got) != nil
+		attrs := []any{slog.String("path", loggedPath(r.URL.Path)), slog.Int("status", rec.status), slog.String("error", cut(got.Error, loggedReason))}
+		if unread {
+			attrs = append(attrs, slog.Bool("answer_unread", true)) // never a refusal logged as if it had no reason
+		}
 		if entry := r.PathValue("entry"); entry != "" {
 			attrs = append(attrs, slog.String("entry", entry))
 		}
@@ -48,8 +51,13 @@ func (s *Server) refusalsLogged(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// answerKept passes an answer on and keeps its status, and the start of a
-// refusal's body to log.
+// loggedReason is how much of a refusal's words one log line holds. It's the
+// words that are cut, never the answer they're read from: an answer cut short
+// is no JSON, and its reason, its code and its field are lost with it.
+const loggedReason = 2 << 10
+
+// answerKept passes an answer on and keeps its status, and a refusal's body
+// to log: planque's own answer, which it has just written whole.
 type answerKept struct {
 	http.ResponseWriter
 	status int
@@ -67,8 +75,8 @@ func (a *answerKept) Write(b []byte) (int, error) {
 	if a.status == 0 {
 		a.status = http.StatusOK
 	}
-	if a.status >= 400 && a.body.Len() < 2<<10 {
-		a.body.Write(b[:min(len(b), 2<<10-a.body.Len())])
+	if a.status >= 400 {
+		a.body.Write(b)
 	}
 	return a.ResponseWriter.Write(b)
 }
