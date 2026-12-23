@@ -894,7 +894,7 @@ func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 		}
 		c.FixedArgs = u.FixedArgs
 	}
-	c.App, c.DestructiveHint, c.VendorPins = u.App, u.DestructiveHint, u.VendorPins
+	c.App, c.DestructiveHint, c.VendorPins, c.VendorArgs = u.App, u.DestructiveHint, u.VendorPins, u.VendorArgs
 	k.conns[key] = c
 	k.Patched++
 	w.WriteHeader(204)

@@ -30,7 +30,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
 		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource(), t.replyRecord()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, RecipientLookup: t.RecipientLookup, VendorTool: vendorToolOf(t),
-		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed}
+		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed, VendorArgs: sendsAsNamed(g, t)}
 }
 
 // schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named
@@ -181,12 +181,15 @@ func vendorToolOf(t GrantedTool) string {
 	return t.Tool
 }
 
+// evalPaymentsName is a table of KIFF's for a fake payments server that's gone: it classes a charge read a read, and
+// nothing cuts that answer. No grant is called so while the table is here (kiffclasses/kiff-eval-payments.json).
+const evalPaymentsName = "kiff-eval-payments"
+
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):
 // Qonto's or Stripe's own server, or one of their entries, by its name; a
 // managed app by its toolkit; a reviewed catalog entry by its vendor; the
-// Eval's fake desk by EvalDeskApp (evalDesk), its fake managed connector's
-// desk by EvalConnectDeskApp (evalConnectDesk), and its fake payments server
-// by EvalPaymentsApp (evalPayments). A lowercase slug, or "" when
+// Eval's fake desk by EvalDeskApp (evalDesk) and its fake managed connector's
+// desk by EvalConnectDeskApp (evalConnectDesk). A lowercase slug, or "" when
 // planque can't name the app.
 func (s *Server) appSlug(g *Grant) string {
 	if s.evalDesk(g) {
@@ -195,9 +198,6 @@ func (s *Server) appSlug(g *Grant) string {
 	if s.evalConnectDesk(g) {
 		return EvalConnectDeskApp
 	}
-	if s.evalPayments(g) {
-		return EvalPaymentsApp
-	}
 	name := grantVendor(g, entryOf(g))
 	if name == "" && g.Request.Connector != nil {
 		name = g.Request.Connector.Toolkit
@@ -205,9 +205,9 @@ func (s *Server) appSlug(g *Grant) string {
 	if name == "" {
 		name = s.entryVendor(entryOf(g))
 	}
-	// The Eval's apps are evalDesk's, evalConnectDesk's and evalPayments'
-	// alone: a toolkit or vendor that spells one is no app.
-	if slug := slugOf(name); slug != EvalDeskApp && slug != EvalConnectDeskApp && slug != EvalPaymentsApp {
+	// The Eval's apps are evalDesk's and evalConnectDesk's alone: a toolkit or
+	// vendor that spells one is no app. Nothing is evalPaymentsName any more.
+	if slug := slugOf(name); slug != EvalDeskApp && slug != EvalConnectDeskApp && slug != evalPaymentsName {
 		return slug
 	}
 	return ""

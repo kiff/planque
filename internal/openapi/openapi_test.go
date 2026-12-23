@@ -275,9 +275,9 @@ func TestADescriptionNamingNoSchemeTakesTheKeyAsAsked(t *testing.T) {
 	}
 }
 
-// A body that's a form (Stripe's kind) is the tool's fields, written as a
-// form: strings, numbers and lists of them, never nested; JSON is taken
-// when the operation takes both.
+// A body that's a form is the tool's fields, written as a form: strings,
+// numbers and lists of them, and nested only as the description says
+// (nested_test.go); JSON is taken when the operation takes both.
 func TestAFormBodyIsWrittenAsAForm(t *testing.T) {
 	form := strings.Replace(desc, `"post": {"operationId": "create-refund", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refund"}}}}}`,
 		`"post": {"operationId": "create-refund", "requestBody": {"required": true, "content": {"application/x-www-form-urlencoded": {"schema": {"type": "object", "required": ["amount"], "properties": {"amount": {"type": "integer"}, "reason": {"type": "string"}, "expand": {"type": "array", "items": {"type": "string"}}, "metadata": {"type": "object"}}}}}}}`, 1)
@@ -292,7 +292,7 @@ func TestAFormBodyIsWrittenAsAForm(t *testing.T) {
 	if err != nil || method != "POST" || !strings.HasSuffix(target, "/orders/o%201/refunds") || string(body) != "amount=500&expand=charge&expand=customer&reason=a+%26+b" {
 		t.Fatalf("%s %s %q %v", method, target, body, err)
 	}
-	if _, _, _, err := refund.Request("https://eu.shop.example/v1", map[string]any{"order": "o1", "amount": 5, "metadata": map[string]any{"k": "v"}}); !errors.Is(err, ErrArguments) || !strings.Contains(err.Error(), "no nested fields") {
+	if _, _, _, err := refund.Request("https://eu.shop.example/v1", map[string]any{"order": "o1", "amount": json.Number("5"), "metadata": map[string]any{"k": "v"}}); !errors.Is(err, ErrArguments) || !strings.Contains(err.Error(), "metadata must be") || !strings.Contains(err.Error(), "doesn't say how its nested fields are written") {
 		t.Fatalf("a nested field: %v", err)
 	}
 	// A JSON operation is still written as JSON.

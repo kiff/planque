@@ -5,60 +5,104 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 )
 
-// lenientBodies are the functions where a request body's bytes are read
-// otherwise than by a strict reader (decodeStrict, plainKeys, decodeSwitch),
-// each with why. Anywhere else, a field planque doesn't read is refused, by
-// name. A new place chooses: a strict reader, or a line here with its reason.
+// lenientBodies are the functions that hold a request's body and call no
+// strict reader (decodeStrict, plainKeys, decodeSwitch), each with why.
+// Anywhere else, a field planque doesn't read is refused, by name. A new place
+// chooses: a strict reader, or a line here with its reason.
 var lenientBodies = map[string]string{
 	"relay":            "an MCP client's JSON-RPC: the protocol's envelope, its params forwarded as they came",
 	"telegramWebhook":  "Telegram's update: Telegram's fields, which grow without notice",
 	"connectorWebhook": "the provider's event, parsed by its own package after its signature over the raw bytes is checked",
 	"signedKindOf":     "a kindOf passed in: a fixed kind, or decodeSwitch's, which refuses all but its one key (signedAs, signedSwitch)",
-
-	// The pay worker's three routes: the pay task image and planque are
-	// deployed apart, so a field one side doesn't know yet must not refuse
-	// the other; a body that can be read two ways is refused (plainKeys).
-	"decodeKnown": "the pay worker's: deployed apart from planque (version skew); a body read two ways refused",
-
-	// Not yet read: what each caller sends, before it can be made strict
-	// without refusing a client already deployed.
+	"readBody":         "gives the bytes alone: whoever calls it holds them",
+	"readSmall":        "gives the bytes alone: whoever calls it holds them",
 }
 
-// Every place a request body's bytes land (bodyLandings: followed from the
-// request through planque's own functions, a re-bound request, a body
-// reader, a signed request's body) is a strict reader, a step that passes
-// the bytes on, a check over them as bytes, or a function named in
-// lenientBodies; and every name there still is one, so the list never keeps
-// a place that went strict or went away.
-func TestEveryBodyIsDecodedStrictlyOrNamed(t *testing.T) {
-	landings, err := bodyLandings(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := map[string]bool{}
-	var unnamed []string
-	for _, l := range landings {
-		found[l.fn] = true
-		if lenientBodies[l.fn] == "" {
-			unnamed = append(unnamed, l.fn+" ("+l.at.String()+", "+l.callee+")")
+// strictReaders read a body and refuse what they don't read.
+var strictReaders = map[string]bool{"decodeStrict": true, "plainKeys": true, "decodeSwitch": true}
+
+// A function holds a request's body when it names one: an *http.Request's
+// Body or its form's parsers, a signedRequest's body, or what readBody and
+// readSmall give.
+func holdsBody(fn *ast.FuncDecl) (holds, strict bool) {
+	requests := map[string]bool{}
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if f, ok := n.(*ast.Field); ok {
+			if star, ok := f.Type.(*ast.StarExpr); ok {
+				if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Request" {
+					for _, name := range f.Names {
+						requests[name.Name] = true
+					}
+				}
+			}
 		}
-	}
-	sort.Strings(unnamed)
-	for _, u := range unnamed {
-		t.Errorf("%s reads a request body leniently: use decodeStrict, or name it in lenientBodies with why", u)
+		return true
+	})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := n.X.(*ast.Ident); ok {
+				switch n.Sel.Name {
+				case "Body", "ParseForm", "ParseMultipartForm", "FormValue", "PostFormValue", "FormFile", "MultipartReader":
+					holds = holds || requests[x.Name]
+				case "body":
+					holds = holds || x.Name == "sr"
+				}
+			}
+		case *ast.CallExpr:
+			if f, ok := n.Fun.(*ast.Ident); ok {
+				holds = holds || f.Name == "readBody" || f.Name == "readSmall"
+				strict = strict || strictReaders[f.Name]
+			}
+		}
+		return true
+	})
+	return holds, strict
+}
+
+// Every function that holds a request's body reads it strictly, or is named
+// in lenientBodies; and every name there still is one, so the list never keeps
+// a place that went strict or went away.
+func TestEveryBodyIsReadStrictlyOrNamed(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	fset, found, strictly := token.NewFileSet(), map[string]bool{}, 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			holds, strict := holdsBody(fn)
+			if holds && strict {
+				strictly++
+			}
+			if !holds || strict {
+				continue
+			}
+			found[fn.Name.Name] = true
+			if lenientBodies[fn.Name.Name] == "" {
+				t.Errorf("%s (%s) holds a request's body and calls no strict reader: use decodeStrict, or name it in lenientBodies with why", fn.Name.Name, fset.Position(fn.Pos()))
+			}
+		}
 	}
 	for name := range lenientBodies {
 		if !found[name] {
-			t.Errorf("lenientBodies names %s, where no body is read leniently any more: take it off", name)
+			t.Errorf("lenientBodies names %s, which reads strictly now or is gone: take it off", name)
 		}
 	}
-	if len(landings) == 0 || !strings.Contains(landings[0].at.Filename, ".go") {
-		t.Fatal("no landing found: the tracer reads nothing")
+	if strictly < 20 {
+		t.Fatalf("%d functions read a body strictly: the check reads nothing", strictly)
 	}
 }
 

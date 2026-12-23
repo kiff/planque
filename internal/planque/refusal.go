@@ -66,6 +66,7 @@ const (
 	refNotARead         = "not_a_read"        // a read-only tool on an operation that isn't GET or HEAD
 	refPinUnknown       = "pin_unknown"       // a pin isn't one of the operation's arguments; field = the pin
 	refArgumentUnknown  = "argument_unknown"  // an argument's path isn't one of the operation's arguments
+	refUnwritable       = "unwritable"        // the description doesn't say how a nested argument is written in its form or query; field = it
 	refRequiredArgument = "required_argument" // a narrowed tool leaves out an argument the operation requires
 	refTextUnclear      = "text_unclear"      // a write that reaches someone, with no text-named argument and more free strings than disclose takes; tool = it
 
