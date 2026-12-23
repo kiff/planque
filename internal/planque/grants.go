@@ -3203,7 +3203,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// The token is kept but not used: nothing is connected until the phone
 	// that approved confirms with the code only this browser receives.
 	if err := s.storeToken(r.Context(), g, tok, nil); err != nil {
-		s.callbackRefused(r, g.ID, "token_not_kept")
+		s.log().ErrorContext(r.Context(), "sign-in callback refused", slog.String("grant", g.ID), slog.String("reason", "token_not_kept"), logerr.Err(err))
 		s.failGrant(r.Context(), g, "the token could not be stored")
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept)
 		return

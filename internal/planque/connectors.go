@@ -1187,7 +1187,7 @@ func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 	return err
 }
 
-func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was asked, args json.RawMessage, live func() bool) (string, map[string]any) {
+func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, args json.RawMessage, live func() bool) (string, map[string]any) {
 	p, err := s.provider(g)
 	if err != nil || t.Connector == nil || g.Connector == nil || g.Request.Connector.Account != g.Connector.Account || g.Connector.User != s.connectorIdentity(g).User || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: the approved connector definition or account is unavailable.")
@@ -1210,17 +1210,15 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was
 		return OpNotSent, refusal(CodeToolNotServed, "Not sent: planque never serves "+t.Connector.Slug+", since it moves money or closes a bill for good.")
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
-	// The vendor's own words about a call can hold a link as well as its answer can: cut before they're logged or told.
-	result.Reason, _ = cutLinks(result.Reason)
+	end := endingOf(ctx)
 	if err == nil && result.Refused && result.Status == http.StatusUnauthorized {
 		// The vendor refused the access while the provider still calls the sign-in active. A 401 ran nothing, and
 		// the provider holds and renews that access, so the call is made once more, the account read again first,
 		// before every connection on the sign-in ends for good. Outlook, 17 Dec: renewed two hours after its
 		// sign-in, then refused four hours later with Graph's generic "AuthenticationException", which an expired
 		// token also gets. Refused again, it ends, as before. The vendor's words are logged both times.
-		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", result.Reason))
+		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", end.out.words(result.Reason)))
 		result, err = p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
-		result.Reason, _ = cutLinks(result.Reason)
 	}
 	if errors.Is(err, connector.ErrChanged) {
 		// The provider's definition of an approved tool was read and changed:
@@ -1251,14 +1249,13 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was
 		return OpNotSent, refusal(code, "Not sent: "+err.Error())
 	}
 	s.noteAccount(ctx, g, result)
-	end := endingOf(ctx)
 	end.status = result.Status
 	end.signedOut = result.Refused && result.Status == http.StatusUnauthorized
 	if result.Refused && result.Status == http.StatusUnauthorized {
 		// The vendor refused the sign-in itself (401) behind a status the provider still calls active: an
 		// access its refresh can't renew. Every connection on that sign-in signs in again, and it's never reused.
 		// The person reads plain words; the vendor's own body stays in the log.
-		s.log().WarnContext(ctx, "vendor refused the sign-in", slog.String("grant", g.ID), slog.String("vendor_said", result.Reason))
+		s.log().WarnContext(ctx, "vendor refused the sign-in", slog.String("grant", g.ID), slog.String("vendor_said", end.out.words(result.Reason)))
 		s.signInRefused(ctx, g, vendorName(g)+" no longer accepts this sign-in")
 		return OpDone, toolResult(signInExpiredWords(vendorName(g)), true)
 	}
@@ -1277,22 +1274,14 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was
 		s.log().WarnContext(ctx, "answer withheld: its file's link couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
 		return OpDone, unreadAnswer(vendorName(g))
 	}
-	// A Docs or Slides read answers each picture with a 30-minute link that opens it as the owner, and a OneDrive
-	// read each file's hour-long download link: taken out here, before the answer reaches the taf or is kept, so
-	// the read stays a read (image_links.go).
-	was.args = args
-	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, was, result.Data)
-	if !ok {
+	// What an answer holds that lets its reader in leaves it on its way out (way_out.go), so one that can't be read isn't passed on.
+	end.out.was.args = args
+	if !end.out.reads(result.Data) {
 		end.withheld = true
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)
 	}
-	if f := result.File; f != nil && f.Type == "text/plain" {
-		// A saved mail holds links as an answer's own text does. A PDF, a picture or a Word file can't be read for them
-		// here: that's weighed where KIFF decides whether such a read asks.
-		f.Bytes = []byte(withoutEntryLinks(string(f.Bytes)))
-	}
-	return OpDone, withFile(toolResult(string(data), false), result.File)
+	return OpDone, withFile(toolResult(string(result.Data), false), result.File)
 }
 
 // refusedWords says who refused a connector call and why, so the taf can

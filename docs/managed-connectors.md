@@ -515,6 +515,17 @@ until KIFF signs the word for it too.
 phone line's PIN, found where Google Calendar's and Microsoft Graph's published formats put them, in either spelling of a field's
 name, and left out wherever the same answer repeats them. A passcode somebody typed, in no such field, stays.
 
+**A field that lets whoever holds it act goes too, by its app and not by its form** (`neverHandedOver`, `image_links.go`):
+Stripe's `client_secret`, GitHub's `temp_clone_token`, the end of a ClickUp task's public link and of a Sentry issue's. It goes
+whichever way the app is connected: a managed connection, the vendor's own server, an API key, an event, and the words of a
+refusal. The app is told by its name or by the vendor's address. `client_secret` and `temp_clone_token` tell by themselves, and
+go from every app's answers, since a shop's server can pass on a payment of its Stripe; a file or a mail somebody keeps with
+such a word in it stays as it is. A tool whose job is the field keeps it, and KIFF holds that one.
+
+**All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
+planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks
+it too. What builds an answer cuts nothing itself, and a test fails when something does.
+
 **Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
 
 **A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the

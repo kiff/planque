@@ -96,6 +96,12 @@ func newRESTVendor(t *testing.T) *restVendor {
 			// An app that says it was read whole, in an answer that isn't.
 			w.WriteHeader(400)
 			_, _ = io.WriteString(w, `{"structuredContent":{"refused_by":"app","status":400,"whole":true,"one":true}`)
+		case c.Body["amount"] == float64(498):
+			// A refused card, with the payment it was for.
+			w.WriteHeader(402)
+			_, _ = io.WriteString(w, `{"error":{"message":"Your card was declined.","payment_intent":{"id":"pi_1","client_secret":"pi_1_secret_AbC"}}}`)
+		case c.Body["amount"] == float64(497):
+			_, _ = io.WriteString(w, `{"id":"pi_2","client_secret":"pi_2_secret_DeF"}`)
 		case c.Body["amount"] == float64(499):
 			// Some vendors echo the key back in a refusal.
 			w.WriteHeader(402)

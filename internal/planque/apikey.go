@@ -997,7 +997,7 @@ func keyRead(g *Grant, snap *openapi.Snapshot) (op openapi.Operation, method, ta
 // makes, with the key where the grant says. A 2xx is the result; a 4xx the
 // vendor's refusal, done; a 5xx or a lost answer unknown, never sent again;
 // a call that never reached the vendor, not sent.
-func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was asked, key string, args map[string]any) (state string, res any) {
+func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key string, args map[string]any) (state string, res any) {
 	if isTelegram(g) {
 		return s.callTelegram(ctx, g, tool, key, args)
 	}
@@ -1060,16 +1060,14 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	}
 	text := rest.HideKey(answerText(ans), key)
 	if ans.Status >= 400 {
-		text = withoutEntryLinks(text)
 		// A status alone never says nothing happened (a batch can answer 400
 		// after part of it ran): KIFF is told what planque saw, and decides
 		// whether the call stays counted (contract.AppRefused).
 		endingOf(ctx).refused = &contract.AppRefused{Status: ans.Status, Whole: !ans.Cut && json.Valid(ans.Body), One: oneThing(args)}
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
-	sent, _ := json.Marshal(args)
-	was.args = sent
-	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, was, toolResult(text, false))
+	endingOf(ctx).out.was.args, _ = json.Marshal(args)
+	return OpDone, toolResult(text, false)
 }
 
 // oneThing says whether a call's arguments ask for one thing: no list in them names more than one, or holds an object or

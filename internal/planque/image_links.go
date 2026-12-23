@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/kiff/planque/internal/connector"
 )
@@ -174,16 +176,64 @@ func stripsThumbnailLinks(toolkit, slug string) bool {
 	return driveFileApps[strings.ToLower(toolkit)] && !connector.KIFFHandsOut(toolkit, slug)
 }
 
-// neverHandedOver are the fields an app's own reference says let whoever holds them act, wherever in an answer they stand:
-// they go from every tool of the app but those whose job is the field, which KIFF's pinned rows hold instead.
+// heldField is a field that lets whoever holds it act, by its app's own reference. alone says that the name tells by itself:
+// it goes from every app's answers, since a shop's own server can pass on a payment of its Stripe.
+type heldField struct {
+	app, name string
+	alone     bool
+}
+
+// neverHandedOver are those fields, wherever in an answer they stand. They go by whatever door the answer came: a managed
+// connection, a vendor's own server, an API key, an app's event, a refusal's words (way_out.go). Only a tool whose job is
+// the field keeps it, which KIFF's pinned rows hold instead.
 //   - Stripe's client_secret, on a payment, a setup or an invoice's own: with the account's publishable key it completes the
 //     payment, and "should not be stored, logged, or exposed to anyone other than the customer". Any read that takes expand
-//     can bring one.
+//     can bring one, and so does a refused card.
+//   - GitHub's temp_clone_token, on a repository: "a temporary credential for read-only Git access".
 //   - ClickUp's token, in a task's sharing: the end of its public link, which opens the task with no sign-in once shared.
-var neverHandedOver = map[string]map[string]bool{
-	"stripe":  {"clientsecret": true},
-	"clickup": {"token": true},
+//   - Sentry's shareId, on an issue: the end of its public link, the same.
+var neverHandedOver = []heldField{
+	{app: "stripe", name: "client_secret", alone: true},
+	{app: "github", name: "temp_clone_token", alone: true},
+	{app: "clickup", name: "token"},
+	{app: "sentry", name: "share_id"},
 }
+
+// heldFields are those of one app, or of one planque doesn't know. The app is told by KIFF's name for it or by the vendor's own address, so a
+// connection somebody made by hand to an app's address is that app's too.
+func heldFields(app, host string) []heldField {
+	app, labels := linkFieldName(app), strings.Split(strings.ToLower(host), ".")
+	return slices.DeleteFunc(slices.Clone(neverHandedOver), func(f heldField) bool {
+		return f.app != app && !slices.Contains(labels, f.app) && !(f.alone && app == "")
+	})
+}
+
+// heldKeys are the fields that tell by themselves, whichever app answers. They go from what the app says, and not from a
+// text inside it: a file or a mail somebody keeps with such a word in it is their own.
+var heldKeys = slices.DeleteFunc(slices.Clone(neverHandedOver), func(f heldField) bool { return !f.alone })
+
+// is says that k is the field. One that tells by itself is the same after a prefix: Stripe sends a buyer back with
+// payment_intent_client_secret and setup_intent_client_secret.
+func (f heldField) is(k string) bool {
+	k, name := linkFieldName(k), linkFieldName(f.name)
+	return k == name || f.alone && strings.HasSuffix(k, name)
+}
+
+// inText is the field with its value in words that aren't JSON: an answer cut short, a body quoted in a sentence, a JSON
+// held in a text with its quotes escaped. The value goes, and what names it stays.
+func (f heldField) inText() *regexp.Regexp { return heldInText()[f.name] }
+
+var heldInText = sync.OnceValue(func() map[string]*regexp.Regexp {
+	out := map[string]*regexp.Regexp{}
+	for _, f := range neverHandedOver {
+		name := strings.ReplaceAll(regexp.QuoteMeta(f.name), "_", "[_-]?")
+		if f.alone {
+			name = "[a-z0-9_-]*" + name
+		}
+		out[f.name] = regexp.MustCompile(`(?i)((?:^|[^a-z0-9_-])` + name + `\\*["']?\s*[:=]\s*\\*["']?)[^\s"'\\,;&}\]]+`)
+	}
+	return out
+})
 
 // linkKey is what a tool's answer has taken out, by key and value, or nil for
 // an answer passed on as it came. A tool may have more than one kind taken
@@ -202,9 +252,6 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 	}
 	if stripsThumbnailLinks(toolkit, slug) {
 		drops = append(drops, func(k string, _ any) bool { return thumbnailLinkKeys[strings.ToLower(k)] })
-	}
-	if gone := neverHandedOver[strings.ToLower(toolkit)]; gone != nil && !connector.KIFFHandsOut(toolkit, slug) {
-		drops = append(drops, func(k string, _ any) bool { return gone[linkFieldName(k)] })
 	}
 	switch len(drops) {
 	case 0:
@@ -238,17 +285,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 	if err != nil {
 		return nil, false
 	}
-	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
-	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
-	c.byRow(toolkit, slug)
-	if was.look {
-		c.held = was.ids()
-		c.alone = passes{drawn: true, given: c.holds(v)}
-		if c.text {
-			c.ways = waysInto(v)
-		}
-	}
-	c.read(v, was)
+	c := newCutter("", toolkit, slug, was, v)
 	v = c.cut(v)
 	c.sayWhere()
 	if !c.changed {
@@ -261,9 +298,33 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 	return out, true
 }
 
+// newCutter is the one place that says what leaves an app's answer v, whichever door it came in by: host is the vendor's
+// address, "" on a managed connection.
+func newCutter(host, app, tool string, was asked, v any) *cutter {
+	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
+	c := &cutter{drop: linkKey(app, tool), text: !connector.KIFFHandsOut(app, tool)}
+	if c.text {
+		c.never, c.keys = heldFields(app, host), heldKeys
+	}
+	c.byRow(app, tool)
+	if was.look {
+		c.held = was.ids()
+		c.alone = passes{drawn: true, given: c.holds(v)}
+		if c.text {
+			c.ways = waysInto(v)
+		}
+	}
+	c.read(v, was)
+	return c
+}
+
 // cutter takes the links out of one answer, and knows whether it took any.
 type cutter struct {
 	drop func(string, any) bool
+	// never are the fields of the app that no answer hands over, and keys those of any app, which go from the answer alone.
+	// said is that a text here is the app's own answer, as a tool's result holds it, and refused that it's why it said no.
+	never, keys   []heldField
+	said, refused bool
 	// named are the fields KIFF's row for the tool says hold the way in (link_fields.go), and under the ones cut is inside.
 	// kept are the record's own addresses, and listed says that there's such a row: in any other field, a link that holds an
 	// id of the answer goes too (unread). beside are, for each field in under, the fields next to it that hold a link.
@@ -291,7 +352,8 @@ type cutter struct {
 }
 
 func (c *cutter) drops(k string, v any) bool {
-	if c.drop == nil || !c.drop(k, v) {
+	is := func(f heldField) bool { return f.is(k) }
+	if !slices.ContainsFunc(c.never, is) && !slices.ContainsFunc(c.keys, is) && (c.drop == nil || !c.drop(k, v)) {
 		return false
 	}
 	c.changed = true
@@ -350,7 +412,10 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, beside: c.beside, tells: c.tells, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				in := cutter{drop: c.drop, never: c.never, named: c.named, kept: c.kept, listed: c.listed, under: c.under, beside: c.beside, tells: c.tells, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				if c.said {
+					in.keys = c.keys
+				}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
@@ -366,6 +431,16 @@ func (c *cutter) cut(v any) any {
 				}
 				c.changed = true
 				return string(b)
+			}
+		}
+		held := c.never
+		// An answer cut short isn't JSON any more, and a refusal quotes one in a sentence.
+		if t := strings.TrimSpace(x); c.said && (c.refused || strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")) {
+			held = slices.Concat(held, c.keys)
+		}
+		for _, f := range held {
+			if out := f.inText().ReplaceAllString(x, "${1}"+linkLeftOut); out != x {
+				x, c.changed = out, true
 			}
 		}
 		for _, link := range c.gone {
@@ -436,6 +511,9 @@ func (c *cutter) holds(v any) map[string]bool {
 //
 // app and tool are what KIFF's rows know them by: a tool whose job is the link hands it over here as on a managed app.
 func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
+	if isErrorResult(res) {
+		return refusalWithout(vendor, app, res)
+	}
 	if was.handsOver || connector.KIFFHandsOut(app, tool) {
 		return res
 	}
@@ -447,16 +525,8 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	c := cutter{text: true}
-	c.byRow(app, tool)
-	if was.look {
-		c.held = was.ids()
-		c.alone = passes{drawn: true, given: c.holds(v)}
-		if c.text {
-			c.ways = waysInto(v)
-		}
-	}
-	c.read(v, was)
+	c := newCutter(vendor, app, tool, was, v)
+	c.said = true
 	v = c.cut(v)
 	c.sayWhere()
 	if !c.changed {
@@ -465,6 +535,36 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	out, err := writeAnswer(v)
 	if err != nil {
 		return unreadAnswer(vendor)
+	}
+	return out
+}
+
+// refusalCutter takes out of a refusal, v, what lets its reader in: a link alone in a field too, which is a change's own
+// result only where the change was made.
+func refusalCutter(host, app string, v any) *cutter {
+	c := &cutter{never: heldFields(app, host), keys: heldKeys, text: true, said: true, refused: true}
+	c.alone = passes{drawn: true, given: c.holds(v)}
+	return c
+}
+
+// refusalWithout is an app's refusal, in a tool result's form, with what would let its reader in left out. A refusal is no
+// tool's job, so nothing is handed over in one.
+func refusalWithout(host, app string, res any) any {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return unreadAnswer(host)
+	}
+	v, err := readAnswer(raw)
+	if err != nil {
+		return unreadAnswer(host)
+	}
+	c := refusalCutter(host, app, v)
+	if v = c.cut(v); !c.changed {
+		return res
+	}
+	out, err := writeAnswer(v)
+	if err != nil {
+		return unreadAnswer(host)
 	}
 	return out
 }

@@ -184,6 +184,11 @@ func sealContext(kind, id string) map[string]string {
 	return map[string]string{"kind": "door_event", "id": id}
 }
 
+// eventOut is whose words an event holds (way_out.go).
+func eventOut(route triggerRecord) wayOut {
+	return wayOut{managed: true, app: route.Definition.Toolkit, tool: route.Definition.Slug}
+}
+
 // appEvent is a connected app's event for the taf whose agent the grant
 // names (planque.event.v1). Its id is the same for the provider's
 // redelivery of the same event, so tafs starts nothing twice.
@@ -192,7 +197,7 @@ func appEvent(g *Grant, route triggerRecord, e connector.Event) (door.AppEvent, 
 		return door.AppEvent{}, false
 	}
 	// A new mail's event carries the mail: a link in it that lets its holder in is left out, as from a tool's answer.
-	payload, ok := withoutLinks(route.Definition.Toolkit, route.Definition.Slug, asked{look: true}, e.Data)
+	payload, ok := eventOut(route).event(e.Data)
 	if !ok {
 		return door.AppEvent{}, false
 	}
@@ -226,7 +231,7 @@ func slackDoorMessage(g *Grant, route triggerRecord, e connector.Event) (door.Me
 		return door.Message{}, false
 	}
 	// The same links are left out of a channel's message, which anyone in it may write.
-	text, _ := cutLinks(p.Text)
+	text := eventOut(route).message(p.Text)
 	sum := sha256.Sum256([]byte(route.Provider + "\n" + g.Tenant + "\n" + g.ID + "\n" + route.Account + "\n" + p.Channel + "\n" + p.TS))
 	seconds, fraction, _ := strings.Cut(p.TS, ".")
 	sec, _ := strconv.ParseInt(seconds, 10, 64)

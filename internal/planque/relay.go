@@ -258,6 +258,9 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 // call runs one tools/call: the permit first, then the operation's
 // record, then the vendor, at most once per op.
 func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMessage, token string) any {
+	if _, ok := ctx.Value(endingKey{}).(*ending); !ok {
+		ctx, _ = withEnding(ctx) // finish reads from it whose words the answer holds
+	}
 	refused := func(code, why string) any {
 		s.log().InfoContext(ctx, "call refused", slog.String("grant", g.ID), slog.String("tool", name), slog.String("code", code), slog.String("why", why))
 		return refusal(code, "Refused by planque: "+why+". Nothing was sent to "+sentTo(g)+".")
@@ -311,6 +314,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	end := endingOf(ctx)
 	end.look, end.known = p.Looks(), true
+	end.out = s.wayOutOf(g, tool, asked{look: p.Looks(), handsOver: p.HandsOver(), args: raw})
 	// A tool the owner approved changed at the vendor: the grant is paused,
 	// and nothing is sent until the owner approves it again (kiff/planque#71).
 	if code, why := pausedRefusal(g); why != "" {
@@ -455,13 +459,13 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 	}
 
-	was := asked{look: p.Looks(), handsOver: p.HandsOver(), args: vendorArgs}
+	end.out.was.args = vendorArgs
 	// What planque took a link out of is never written back over it.
 	if holdsTheHole(vendorArgs) {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: the arguments hold \""+linkLeftOut+"\", which stands where a link was. Written back, it would replace that link for good. Change only the part you mean to, or leave those words out. Nothing was sent."))
 	}
 	if g.Request.Connector != nil {
-		state, res := s.callConnector(ctx, g, tool, was, vendorArgs, func() bool { return p.Live(s.now()) })
+		state, res := s.callConnector(ctx, g, tool, vendorArgs, func() bool { return p.Live(s.now()) })
 		return s.completed(ctx, g, name, claim, op, state, res)
 	}
 	if g.Request.Kind == KindBrowser {
@@ -486,7 +490,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		if !p.Live(s.now()) {
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
-		state, res := s.callAPI(ctx, g, tool, was, access, callArgs)
+		state, res := s.callAPI(ctx, g, tool, access, callArgs)
 		return s.completed(ctx, g, name, claim, op, state, res)
 	}
 	var res json.RawMessage
@@ -511,10 +515,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case err == nil && chargeRead:
 		return s.completed(ctx, g, name, claim, op, OpDone, stripeChargeAnswer(res))
 	case err == nil:
-		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), s.appSlug(g), tool.Tool, was, res))
+		return s.completed(ctx, g, name, claim, op, OpDone, res)
 	case errors.As(err, &rpc):
 		end.status = rpc.HTTPStatus
-		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+withoutEntryLinks(rpc.Message), true))
+		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
 		code := CodeVendorUnreachable
 		if errors.Is(err, mcp.ErrUnauthorized) {
@@ -548,6 +552,7 @@ const maxKeptResult = 256 << 10
 func (s *Server) finish(ctx context.Context, claim store.Item, op operation, state string, res any) any {
 	end := endingOf(ctx)
 	end.ended, end.state = true, state
+	res = end.out.leaves(res)
 	op.State = state
 	op.Result, _ = json.Marshal(keptWithoutFile(res))
 	if len(op.Result) > maxKeptResult {
@@ -581,7 +586,8 @@ func (s *Server) recorded(ctx context.Context, g *Grant, it store.Item, op opera
 		if s.answerExpired(op) {
 			dropAnswer(&op)
 		}
-		return s.openAnswer(ctx, it, op)
+		// One kept before a rule of the way out was written leaves by it as well.
+		return endingOf(ctx).out.leaves(s.openAnswer(ctx, it, op))
 	}
 	if it.Lease > s.now().UnixMilli() {
 		return toolResult("This call is in progress. Nothing new was sent; ask again shortly.", true)
