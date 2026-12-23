@@ -33,6 +33,13 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed, VendorArgs: sendsAsNamed(g, t)}
 }
 
+// kiffConnection is kiffConnection with g's app, and its name for people.
+func (s *Server) kiffConnection(g *Grant, t GrantedTool, transport string) kiff.Connection {
+	c := kiffConnection(g, t, transport, s.appSlug(g))
+	c.AppName = s.signedAppName(g)
+	return c
+}
+
 // schemaResource is the argument a money tool acts on, read from the vendor's own schema, for a request that named
 // none: the tool's one required string argument, other than its amount and planque's idempotency key, that the
 // schema marks as a reference to a record (idLike; Stripe's create_refund: charge, "the id of the charge"). A
@@ -213,6 +220,18 @@ func (s *Server) appSlug(g *Grant) string {
 	return ""
 }
 
+// signedAppName is the app g's tools belong to as its people know it, for the
+// lines somebody signs: the reviewed name of the vendor's own server, the name the
+// connection provider lists the app by, or the catalog entry's. "" when none of
+// them says one: never a server's own word (appName), nor the asking agent's.
+func (s *Server) signedAppName(g *Grant) string {
+	name := grantVendor(g, entryOf(g))
+	if name == "" && g.Request.Connector != nil {
+		name = g.Request.Connector.Title
+	}
+	return safeLine(cmp.Or(name, s.entryVendor(entryOf(g))))
+}
+
 // slugOf is name as a lowercase slug ("Google Sheets" is "google-sheets"),
 // or "" when it holds anything but letters, digits, spaces, dashes and
 // underscores.
@@ -291,7 +310,7 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 	}
 	var done, titles []string
 	for _, t := range tools {
-		if err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g))); err != nil {
+		if err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport)); err != nil {
 			for _, name := range done {
 				_ = s.KIFF.Disconnect(ctx, key, name)
 			}
@@ -414,7 +433,7 @@ func (s *Server) declareAddition(ctx context.Context, g *Grant) {
 	}
 	var done, titles []string
 	for _, t := range added {
-		if err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g))); err != nil {
+		if err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport)); err != nil {
 			for _, name := range done {
 				_ = s.KIFF.Disconnect(ctx, key, name)
 			}
@@ -577,7 +596,7 @@ func (s *Server) declareFirst(ctx context.Context, g *Grant) {
 	}
 	var done, titles []string
 	for _, t := range tools {
-		if err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g))); err != nil {
+		if err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport)); err != nil {
 			for _, name := range done {
 				_ = s.KIFF.Disconnect(ctx, key, name)
 			}

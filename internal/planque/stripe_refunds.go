@@ -75,38 +75,39 @@ const stripeAccountsTool = "list_available_accounts_or_orgs"
 // signedInAccount is the account a sign-in covers, read with the vendor's
 // own accounts tool (oauth.Metadata.AccountsTool), once, by planque itself,
 // right after the owner signed in, with the new token: never a caller's
-// word. It returns the account and its mode only when the list has exactly
+// word. It returns the account, its name and its mode only when the list has exactly
 // one account; with none, several, or a failed read it returns "", and a
 // refund connection then asks the owner to sign in to one account. The read
 // is on the grant's record.
-func (s *Server) signedInAccount(ctx context.Context, g *Grant, access string) (string, *bool) {
+func (s *Server) signedInAccount(ctx context.Context, g *Grant, access string) (account, name string, live *bool) {
 	if s.MCP == nil {
-		return "", nil
+		return "", "", nil
 	}
 	res, err := s.callServed(ctx, g.Tenant, g.Request.Server, access, g.Vendor.AccountsTool, json.RawMessage(`{}`))
 	if err != nil {
 		s.log().WarnContext(ctx, "the sign-in's accounts couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		g.event(s.now(), "couldn't read which account the sign-in covers")
-		return "", nil
+		return "", "", nil
 	}
 	accounts, ok := sessionAccounts(res)
 	switch {
 	case !ok:
 		g.event(s.now(), "read which account the sign-in covers; the answer named none")
-		return "", nil
+		return "", "", nil
 	case len(accounts) != 1:
 		g.event(s.now(), fmt.Sprintf("read which account the sign-in covers: %d accounts, so none is kept", len(accounts)))
-		return "", nil
+		return "", "", nil
 	}
-	live := accounts[0].Live
 	g.event(s.now(), "read which account the sign-in covers: one, kept as the connection's account")
-	return accounts[0].Context, &live
+	return accounts[0].Context, accounts[0].Name, &accounts[0].Live
 }
 
 // sessionAccount is one account a sign-in covers, as Stripe lists it.
 type sessionAccount struct {
 	Context string `json:"stripe_context"`
 	Live    bool   `json:"livemode"`
+	// Name is what its owner calls it, one safe line, "" when unsaid.
+	Name string `json:"name"`
 }
 
 // sessionAccounts reads an accounts tool's result: its structuredContent,
@@ -117,6 +118,7 @@ func sessionAccounts(res json.RawMessage) ([]sessionAccount, bool) {
 		Accounts *[]struct {
 			Context string `json:"stripe_context"`
 			Live    *bool  `json:"livemode"`
+			Name    string `json:"name"`
 		} `json:"accounts"`
 	}
 	var out struct {
@@ -148,7 +150,7 @@ func sessionAccounts(res json.RawMessage) ([]sessionAccount, bool) {
 		if !strings.HasPrefix(a.Context, "acct_") || !oauth.ValidAccount(a.Context) || a.Live == nil {
 			return nil, false
 		}
-		accounts = append(accounts, sessionAccount{Context: a.Context, Live: *a.Live})
+		accounts = append(accounts, sessionAccount{Context: a.Context, Live: *a.Live, Name: safeLine(a.Name)})
 	}
 	return accounts, true
 }

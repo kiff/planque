@@ -80,7 +80,7 @@ func TestAOneDriveToolHeldForItsLinkAndOtherAppsPassAsTheyCame(t *testing.T) {
 			t.Fatalf("%s: changed or withheld: %s", slug, out)
 		}
 	}
-	for _, other := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"dropbox", "DROPBOX_LIST_FOLDER"}, {"gmail", "GMAIL_GET_ATTACHMENT"}} {
+	for _, other := range [][2]string{{"googledrive", "GOOGLEDRIVE_LIST_FILES"}, {"dropbox", "DROPBOX_LIST_FOLDER"}, {"gmail", "GMAIL_LIST_LABELS"}} {
 		out, ok := withoutLinks(other[0], other[1], asked{look: true}, json.RawMessage(oneDriveAnswer))
 		if !ok || string(out) != oneDriveAnswer {
 			t.Fatalf("%s: changed or withheld: %s", other[1], out)

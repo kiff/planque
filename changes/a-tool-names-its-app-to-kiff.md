@@ -1,0 +1,1 @@
+- **What a person signs in KIFF names the app: "Add or change something in Google Calendar".** planque sends KIFF each app's name, from its reviewed lists or the connection provider's catalog, never from what a server calls itself. A connection made before learns it at its next call.

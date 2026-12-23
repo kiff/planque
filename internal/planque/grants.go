@@ -1541,7 +1541,9 @@ type grantView struct {
 	// AccountName and Mode are what a managed connection has shown of its
 	// vendor account: the provider's name for it, and "live", "test" or
 	// "unknown" (treated as live) until a permitted call returned an object
-	// that says. Only on a managed connection.
+	// that says. On the vendor's own sign-in, only where the vendor lists the
+	// sign-in's account with its mode (signedInAccount): then both are known
+	// from the sign-in on.
 	AccountName string `json:"account_name,omitempty"`
 	Mode        string `json:"mode,omitempty"`
 	// ModeWords is Mode in the owner's words, so every app says the same,
@@ -1625,6 +1627,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		if st := g.Connector; st != nil {
 			v.AccountName = st.AccountName
 		}
+		v.ModeWords = modeWords[v.Mode]
+	} else if g.SignedIn && g.AccountLive != nil {
+		v.AccountName, v.Mode = g.AccountName, signInMode(g)
 		v.ModeWords = modeWords[v.Mode]
 	}
 	if g.Request.Kind == KindBrowser {
@@ -3129,7 +3134,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// account the sign-in covers, once, itself, with the new token, never
 	// from a caller's word (signedInAccount).
 	if tok.Account == "" && g.Vendor.AccountsTool != "" {
-		tok.Account, g.AccountLive = s.signedInAccount(r.Context(), g, tok.Access)
+		tok.Account, g.AccountName, g.AccountLive = s.signedInAccount(r.Context(), g, tok.Access)
 	}
 	// Qonto: the organisation's country, read the same way, decides the
 	// fields only an Italian organisation sends (qontoDraftOnly).
@@ -3605,7 +3610,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	var done, titles []string
 	for _, t := range g.Tools {
-		err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g)))
+		err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport))
 		if err != nil {
 			return s.undo(ctx, g, done, "KIFF did not register "+t.Name+": "+err.Error())
 		}
@@ -3769,7 +3774,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 	}
 	var done, titles []string
 	for _, t := range added {
-		err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g)))
+		err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport))
 		if err != nil {
 			return back(done, "KIFF did not register "+t.Name+": "+err.Error())
 		}
@@ -4467,6 +4472,18 @@ func connectorMode(g *Grant) string {
 	return ModeUnknown
 }
 
+// signInMode is the mode of the account a vendor's own sign-in covers, "live"
+// or "test", as the vendor lists it; "" when it never said.
+func signInMode(g *Grant) string {
+	switch {
+	case g.AccountLive == nil:
+		return ""
+	case *g.AccountLive:
+		return "live"
+	}
+	return "test"
+}
+
 // agentGrants are the grants the asking agent asked for a taf's agent, by
 // its key: so Setup, improving a taf, finds the connection it already has
 // to a vendor and adds to it, instead of asking for another (kiff/tafs#138).
@@ -4552,9 +4569,9 @@ type grantAPI struct {
 // connection is how a grant reaches its vendor, so Setup offers a new taf
 // the kind the account already uses for that vendor: its Kind, and what
 // asks for the same again (Server for the vendor's own sign-in, Entry for a
-// provider's app, API for a key). Mode and ModeWords: a provider's
-// connection only, as the grant's own view says them; a vendor's own
-// sign-in has no mode planque knows.
+// provider's app, API for a key). Mode and ModeWords: as the grant's own view
+// says them, for a provider's connection, and a vendor's own sign-in whose
+// vendor says its account's mode.
 type connection struct {
 	// Grant is the connection's grant id, for the account's own Settings →
 	// Buying, where whoever manages billing picks the app the shop's
@@ -4627,7 +4644,8 @@ func connectionOf(g *Grant) connection {
 	c.Custody = custodyOf(g)
 	switch c.Kind {
 	case KindVendorSignIn:
-		c.Server = g.Request.Server
+		c.Server, c.Mode = g.Request.Server, signInMode(g)
+		c.ModeWords = modeWords[c.Mode]
 	case KindProvider:
 		p := g.Request.Connector
 		c.Entry, c.Mode = g.Request.CatalogEntry, connectorMode(g)
