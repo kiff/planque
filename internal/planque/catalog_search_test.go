@@ -272,6 +272,20 @@ func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
 			t.Errorf("%q: first %s, not %s", q, got[0], want)
 		}
 	}
+	// The same in any language: what an entry does names nothing, and its name does.
+	for q, want := range map[string]string{"leer mis correos": "connector:fake:mail_demo", "enviar una factura": "connector:fake:mail_demo", "lees mijn e-mail": "connector:fake:mail_demo",
+		"stuur een factuur": "connector:fake:mail_demo", "leer mis facturas de bexio": "bexio-key@1", "mijn facturen uit Moneybird": "moneybird-key@1"} {
+		if got := search(q); got[0] != want {
+			t.Errorf("%q: first %s, not %s", q, got[0], want)
+		}
+	}
+	// A name that's also a word ("slack") brings its app first, and it alone: the app that does the job comes right after it.
+	got := search("find some slack in my week")
+	for i, e := range got[:slices.Index(got, "connector:fake:mail_demo")] {
+		if e != "slack-key@1" {
+			t.Errorf("a name in another sense: %s at %d, before the app that does the job", e, i)
+		}
+	}
 	// One word of a longer name isn't the name: Google's calendar isn't its sheets.
 	if got := search("google calendar"); got[0] != "connector:fake:mail_demo" {
 		t.Errorf("google calendar: first %s", got[0])
