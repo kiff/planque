@@ -68,7 +68,7 @@ type RPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	// HTTPStatus is the HTTP status it came with, when the server refused the
-	// request at the transport (4xx); 0 for an error in a 2xx answer.
+	// request at the transport (4xx) or failed (5xx); 0 for an error in a 2xx answer.
 	HTTPStatus int `json:"-"`
 }
 
@@ -389,6 +389,9 @@ func (s *session) post(ctx context.Context, body map[string]any, into *message) 
 	m, err := readMessage(resp, string(want))
 	if err != nil {
 		return fmt.Errorf("status %d: %w", resp.StatusCode, err)
+	}
+	if m.Error != nil && resp.StatusCode >= 500 {
+		m.Error.HTTPStatus = resp.StatusCode
 	}
 	*into = m
 	return nil

@@ -1017,7 +1017,7 @@ health_alarm() {
   aws cloudwatch put-metric-alarm --alarm-name "$NAME-app-health" --namespace "$NAME" --metric-name "$NAME-app-health" \
     --statistic Sum --period 60 --evaluation-periods 1 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
     --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
-    --alarm-description "An app began to fail for people, or works again: planque's log names it (an app is failing, an app works again)"
+    --alarm-description "An app began to fail for people, or works again. Read planque's log for every such line since the last alarm, not one: a second app within the minute sends nothing of its own"
 }
 
 down() {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 	"github.com/kiff/planque/internal/trace"
@@ -103,8 +105,121 @@ func TestEachCallSaysItsAppAndHowItEnded(t *testing.T) {
 	f.accountDown = true
 	step("op_down", endNoAnswer, map[string]any{"code": CodeVendorUnreachable, "sent": false})
 	f.accountDown = false
+	f.executeBody = `{"data":{"status_code":401},"successful":false,"error":"the access expired"}`
+	step("op_401", endSignedOut, map[string]any{"sent": true})
+	f.executeBody = ""
 	f.accountStatus = "EXPIRED"
 	step("op_out", endSignedOut, map[string]any{"sent": false})
+}
+
+// endedLines is what e's log says of its calls from now on.
+func endedLines(e *env) func() []map[string]any {
+	var l logs
+	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+	return func() (out []map[string]any) {
+		for _, b := range strings.Split(l.String(), "\n") {
+			var m map[string]any
+			if json.Unmarshal([]byte(b), &m) == nil && m["msg"] == "call ended" {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+}
+
+// An app reached with a key, and one on its own server, say their status too: without it their 5xx would read as a plain
+// refusal, and an app that's down for everybody would never count.
+func TestEveryWayToAnAppSaysItsStatus(t *testing.T) {
+	last := func(t *testing.T, lines []map[string]any, end string, status any) {
+		t.Helper()
+		if len(lines) == 0 {
+			t.Fatal("no line")
+		}
+		if l := lines[len(lines)-1]; l["end"] != end || l["status"] != status || l["app"] != anotherApp {
+			t.Errorf("%v, want %s and %v", l, end, status)
+		}
+	}
+	t.Run("with a key", func(t *testing.T) {
+		e := newEnv(t)
+		e.connectAPI(newRESTVendor(t))
+		lines := endedLines(e)
+		for _, c := range []struct {
+			charge string
+			amount int
+			end    string
+			status any
+		}{{"ch_1", 5, endRight, nil}, {"ch_boom", 5, endByApp, float64(503)}, {"ch_1", 499, endByApp, float64(402)}} {
+			if _, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": c.charge, "amount": c.amount}); err != nil {
+				t.Fatal(err)
+			}
+			last(t, lines(), c.end, c.status)
+		}
+	})
+	t.Run("on its own server", func(t *testing.T) {
+		e := newEnv(t)
+		e.connect()
+		answer := ""
+		e.s.MCP = &mcp.Client{HTTP: &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var m struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			if _ = json.Unmarshal(b, &m); m.Method != "tools/call" || answer == "" {
+				return http.DefaultTransport.RoundTrip(r)
+			}
+			return &http.Response{StatusCode: 503, Header: http.Header{"Content-Type": {"application/json"}}, Request: r,
+				Body: io.NopCloser(strings.NewReader(strings.Replace(answer, "ID", string(m.ID), 1)))}, nil
+		})}}
+		lines := endedLines(e)
+		for _, c := range []struct {
+			answer, end string
+			status      any
+		}{{"", endRight, nil}, {`{"jsonrpc":"2.0","id":ID,"error":{"code":-32603,"message":"down"}}`, endByApp, float64(503)}, {"<html>down", endNoAnswer, nil}} {
+			answer = c.answer
+			if _, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 5}); err != nil {
+				t.Fatal(err)
+			}
+			last(t, lines(), c.end, c.status)
+		}
+	})
+}
+
+// An answer planque couldn't pass on isn't right: the person got none.
+func TestAnAnswerWithheldIsNotRight(t *testing.T) {
+	e := &ending{ended: true, state: OpDone, withheld: true}
+	if end, code := e.how(toolResult("not passed on", true)); end != endByUs || code != "answer_withheld" {
+		t.Errorf("%s %s", end, code)
+	}
+}
+
+// racing is a table where another call's row lands between this one's read and its write, once.
+type racing struct {
+	store.KV
+	other func()
+}
+
+func (r *racing) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	it, ok, err := r.KV.Get(ctx, pk, sk)
+	if pk == healthPK && r.other != nil {
+		f := r.other
+		r.other = nil
+		f()
+	}
+	return it, ok, err
+}
+
+// Two calls that end at once are both counted.
+func TestTwoCallsThatEndAtOnceAreBothCounted(t *testing.T) {
+	ctx, kv := context.Background(), &store.Memory{}
+	(&Server{KV: kv}).noteApp(ctx, "desk", true)
+	r := &racing{KV: kv, other: func() { (&Server{KV: kv}).noteApp(ctx, "desk", true) }}
+	(&Server{KV: r}).noteApp(ctx, "desk", true)
+	var h appHealth
+	if _, err := getDoc(ctx, kv, healthPK, "desk", &h); err != nil || h.Bad != 3 {
+		t.Errorf("%+v %v, want 3 bad endings", h, err)
+	}
 }
 
 // A call planque refuses before it reads the permit has its line too.
