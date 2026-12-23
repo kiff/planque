@@ -654,6 +654,8 @@ func TestSearchFindsToolsAcrossAppsAndSaysHowEachAppStands(t *testing.T) {
 				`{"slug":"MAIL_SEND","name":"Send an email","toolkit":{"slug":"mail"},"version":"20300101_00","input_parameters":{"type":"object","properties":{"to":{"type":"string"}}},"tags":[]},`+
 				`{"slug":"COMPOSIO_SEARCH_TOOLS","name":"Search tools","toolkit":{"slug":"composio"},"version":"20300101_00","input_parameters":{"type":"object","properties":{}},"tags":[]},`+
 				`{"slug":"OWN_READ","name":"Read","toolkit":{"slug":"own"},"version":"20300101_00","input_parameters":{"type":"object","properties":{}},"tags":["readOnlyHint"]}],"next_cursor":"p2"}`), nil
+		case r.URL.Path == "/api/v3.1/toolkits":
+			return response(503, `{}`), nil // its order of use, away: the provider's order stands
 		case strings.HasPrefix(r.URL.Path, "/api/v3.1/toolkits/"):
 			slug := strings.TrimPrefix(r.URL.Path, "/api/v3.1/toolkits/")
 			appReads[slug]++
@@ -671,7 +673,7 @@ func TestSearchFindsToolsAcrossAppsAndSaysHowEachAppStands(t *testing.T) {
 	if err != nil || found.Next != "p2" || found.Skipped != 1 {
 		t.Fatalf("search: %+v err=%v", found, err)
 	}
-	if seen.Get("query") != "reply ticket" || seen.Get("limit") != "50" || seen.Has("toolkit_slug") {
+	if seen.Get("query") != "reply ticket" || seen.Get("limit") != "1000" || seen.Has("toolkit_slug") {
 		t.Fatalf("asked with %v", seen)
 	}
 	slugs := []string{}
@@ -689,7 +691,7 @@ func TestSearchFindsToolsAcrossAppsAndSaysHowEachAppStands(t *testing.T) {
 	}
 	// One app narrows upstream; several narrow here.
 	one, err := c.Search(context.Background(), "reply", []string{"desk"}, "")
-	if err != nil || seen.Get("toolkit_slug") != "desk" || len(one.Tools) != 1 || one.Tools[0].Slug != "DESK_REPLY" {
+	if err != nil || seen.Get("toolkit_slug") != "desk" || seen.Get("limit") != "50" || len(one.Tools) != 1 || one.Tools[0].Slug != "DESK_REPLY" {
 		t.Fatalf("one app: %+v %v err=%v", one.Tools, seen, err)
 	}
 	two, err := c.Search(context.Background(), "reply", []string{"desk", "own"}, "")
@@ -704,6 +706,102 @@ func TestSearchFindsToolsAcrossAppsAndSaysHowEachAppStands(t *testing.T) {
 	if _, err := c.Search(context.Background(), "  ", nil, ""); !errors.Is(err, connector.ErrDefinition) {
 		t.Fatalf("no words: %v", err)
 	}
+}
+
+// The provider answers a search by the alphabet: the apps people use most come first, whatever their names, a few tools of
+// each, and only the apps kept are read. The order is the provider's own, read once an hour.
+func TestASearchPutsTheAppsPeopleUseMostFirst(t *testing.T) {
+	now := time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
+	uses, away, appReads := 0, false, map[string]int{}
+	tool := func(app string, n int) string {
+		return fmt.Sprintf(`{"slug":"%s_%03d","name":"Read an email","toolkit":{"slug":"%s"},"version":"20300101_00","input_parameters":{"type":"object","properties":{}},"tags":[]}`, strings.ToUpper(app), n, app)
+	}
+	c := testClient(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.URL.Path == "/api/v3.1/auth_configs":
+			return response(200, `{"items":[]}`), nil
+		case r.URL.Path == "/api/v3.1/tools":
+			var items []string
+			for i := range 70 { // by the alphabet, seventy apps nobody named, then the two people use
+				items = append(items, tool(fmt.Sprintf("aaa%02d", i), 1))
+			}
+			for i := range 100 {
+				items = append(items, tool("gone", i))
+			}
+			for i := range 12 {
+				items = append(items, tool("mail_one", i))
+			}
+			items = append(items, tool("mail_two", 1))
+			return response(200, `{"items":[`+strings.Join(items, ",")+`]}`), nil
+		case r.URL.Path == "/api/v3.1/toolkits":
+			if r.URL.Query().Get("sort_by") != "usage" {
+				t.Fatalf("asked with %v", r.URL.Query())
+			}
+			uses++
+			if away {
+				return response(503, `{}`), nil
+			}
+			return response(200, `{"items":[{"slug":"mail_one"},{"slug":"calendar"},{"slug":"GONE"},{"slug":"mail_two"}]}`), nil
+		case strings.HasPrefix(r.URL.Path, "/api/v3.1/toolkits/"):
+			slug := strings.TrimPrefix(r.URL.Path, "/api/v3.1/toolkits/")
+			appReads[slug]++
+			if slug == "gone" {
+				return response(404, `{}`), nil
+			}
+			return response(200, `{"slug":"`+slug+`","name":"`+slug+`"}`), nil
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+		return nil, nil
+	})
+	c.Now = func() time.Time { return now }
+	order := func() (apps []string, found connector.Search) {
+		t.Helper()
+		found, err := c.Search(context.Background(), "read email", nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tl := range found.Tools {
+			if len(apps) == 0 || apps[len(apps)-1] != tl.Toolkit {
+				apps = append(apps, tl.Toolkit)
+			}
+		}
+		return apps, found
+	}
+	apps, found := order()
+	if strings.Join(apps[:3], " ") != "mail_one mail_two aaa00" || len(found.Tools) != 50 {
+		t.Fatalf("first %v of %d tools", apps[:3], len(found.Tools))
+	}
+	if n := strings.Count(strings.Join(slugsOf(found.Tools), " "), "MAIL_ONE_"); n != 10 {
+		t.Errorf("%d tools of one app", n)
+	}
+	// Two of the first app's, and the thirty-one apps the answer has no room for.
+	if found.More != 2+31 || found.Skipped != 100 {
+		t.Errorf("more %d, skipped %d", found.More, found.Skipped)
+	}
+	if appReads["gone"] != 1 || len(appReads) != 2+39+1 {
+		t.Errorf("read %d apps, the missing one %d times", len(appReads), appReads["gone"])
+	}
+	// Kept for an hour, and past it the last order read stands when the provider is away.
+	order()
+	if uses != 1 {
+		t.Errorf("its order was read %d times", uses)
+	}
+	now, away = now.Add(2*time.Hour), true
+	if apps, _ := order(); uses != 2 || apps[0] != "mail_one" {
+		t.Errorf("away: read %d times, first %s", uses, apps[0])
+	}
+	// Never read at all: the provider's own order, and the search still answers.
+	c.useOrder = nil
+	if apps, _ := order(); apps[0] != "aaa00" {
+		t.Errorf("no order: first %s", apps[0])
+	}
+}
+
+func slugsOf(tools []connector.Tool) (out []string) {
+	for _, tl := range tools {
+		out = append(out, tl.Slug)
+	}
+	return out
 }
 
 // An app's events are listed a page at a time, each pinned to a version;
