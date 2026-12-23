@@ -19,6 +19,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/trace"
 )
 
 // relayed is one tools/call through the relay's own handler, as KIFF's gateway makes it.
@@ -31,7 +32,7 @@ func relayed(t *testing.T, s *Server, g *Grant, transport, tool, args, permitTok
 	r.Header.Set("Authorization", "Bearer "+transport)
 	r.Header.Set(permit.Header, permitToken)
 	w := httptest.NewRecorder()
-	s.relay(w, r)
+	s.relay(w, r.WithContext(trace.With(r.Context(), trace.New())))
 	if w.Code != http.StatusOK {
 		t.Fatalf("relay: %d %s", w.Code, w.Body)
 	}
@@ -49,7 +50,7 @@ func appHealthEnv(t *testing.T) (e *env, f *connectorFixture, call func(op strin
 		t.Fatal(err)
 	}
 	var l logs
-	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+	e.s.Logger = slog.New(trace.Handler{Next: slog.NewJSONHandler(&l, nil)}) // as cmd/planque makes it
 	call = func(op string) string {
 		args := `{"ticket":"ticket_of_somebody","text":"words of somebody","planque_op":"` + op + `"}`
 		return relayed(t, e.s, g, transport, "reply_ticket", args, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: op, Args: json.RawMessage(args)}))
@@ -119,18 +120,21 @@ func TestACallRefusedBeforeItsPermitHasItsLine(t *testing.T) {
 	}
 }
 
-// The line holds these fields and no other, and nothing of anyone is in it or in the app's row.
+// The line, as production writes it with its request's trace, holds these fields and no other, and nothing of anyone is in it or in the app's row.
 func TestACallsLineHoldsNothingOfAnyone(t *testing.T) {
 	e, f, call, lines := appHealthEnv(t)
 	call("op_1")
 	f.executeStatus, f.executeBody = 500, `{"message":"words of somebody"}`
 	call("op_2")
-	fields := []string{"time", "level", "msg", "app", "does", "end", "ms", "sent", "code", "status"}
+	fields := []string{"time", "level", "msg", "app", "does", "end", "ms", "sent", "code", "status", "trace", "span"}
 	for _, l := range lines() {
 		for k := range l {
 			if !slices.Contains(fields, k) {
 				t.Errorf("a call's line has %q", k)
 			}
+		}
+		if l["trace"] == nil {
+			t.Error("the line isn't as production writes it: it has no trace")
 		}
 	}
 	rows, _ := e.kv.Query(context.Background(), healthPK, "")
