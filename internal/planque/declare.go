@@ -188,10 +188,6 @@ func vendorToolOf(t GrantedTool) string {
 	return t.Tool
 }
 
-// evalPaymentsName is a table of KIFF's for a fake payments server that's gone: it classes a charge read a read, and
-// nothing cuts that answer. No grant is called so while the table is here (kiffclasses/kiff-eval-payments.json).
-const evalPaymentsName = "kiff-eval-payments"
-
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):
 // Qonto's or Stripe's own server, or one of their entries, by its name; a
 // managed app by its toolkit; a reviewed catalog entry by its vendor; the
@@ -213,8 +209,8 @@ func (s *Server) appSlug(g *Grant) string {
 		name = s.entryVendor(entryOf(g))
 	}
 	// The Eval's apps are evalDesk's and evalConnectDesk's alone: a toolkit or
-	// vendor that spells one is no app. Nothing is evalPaymentsName any more.
-	if slug := slugOf(name); slug != EvalDeskApp && slug != EvalConnectDeskApp && slug != evalPaymentsName {
+	// vendor that spells one is no app.
+	if slug := slugOf(name); slug != EvalDeskApp && slug != EvalConnectDeskApp {
 		return slug
 	}
 	return ""

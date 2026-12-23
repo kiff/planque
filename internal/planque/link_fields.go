@@ -76,35 +76,41 @@ func tellsIn(v any, around map[string]bool) map[string]bool {
 			ids[id] = true
 		}
 	}
-	var read func(v any, isID bool)
-	read = func(v any, isID bool) {
+	// deep is how far inside a field that says it's an id we are: at its own value, or at one in the record it holds,
+	// "id": {"value": 4821}. What's further in is a whole record filed under its id, as in eventsById, with names of its own.
+	const own, inside, no = 2, 1, 0
+	var read func(v any, deep int)
+	read = func(v any, deep int) {
 		switch x := v.(type) {
 		case map[string]any:
 			for k, e := range x {
 				add(k, 8)
-				// What's inside a field that says it's an id is one too: "id": {"value": 4821}.
-				read(e, isID || saysID(k))
+				if saysID(k) {
+					read(e, own)
+				} else {
+					read(e, max(deep-1, no))
+				}
 			}
 		case []any:
 			for _, e := range x {
-				read(e, isID)
+				read(e, deep)
 			}
 		case string:
 			// A body sent as text gives its ids like any other part of the answer.
 			if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 				if inner, err := readAnswer([]byte(t)); err == nil {
-					read(inner, isID)
+					read(inner, deep)
 					return
 				}
 			}
-			add(x, map[bool]int{true: 3, false: 8}[isID])
+			add(x, map[bool]int{true: 3, false: 8}[deep >= inside])
 		case json.Number:
 			if !strings.ContainsAny(x.String(), ".eE-") {
-				add(x.String(), map[bool]int{true: 3, false: 5}[isID])
+				add(x.String(), map[bool]int{true: 3, false: 5}[deep >= inside])
 			}
 		}
 	}
-	read(v, false)
+	read(v, no)
 	return ids
 }
 
