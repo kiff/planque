@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"log/slog"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -167,6 +168,49 @@ func TestALinkGoesByItsField(t *testing.T) {
 		var got, want any
 		if json.Unmarshal([]byte(cut(c.fields, c.v)), &got) != nil || json.Unmarshal([]byte(mustJSONString(c.wanted)), &want) != nil || mustJSONString(got) != mustJSONString(want) {
 			t.Errorf("%s:\n got %s\nwant %s", name, mustJSONString(got), mustJSONString(want))
+		}
+	}
+}
+
+// Invariant: when an app moves a link to a field its row doesn't name, somebody hears of it
+// Category: audit
+// Attack: the app renames its cancel link, or the pass in it is a plain word that nothing tells from an address
+// Refused: a silence. The log says the app, the tool and the row's field that's missing, and no word of the answer
+func TestAnAppThatMovesItsLinkIsHeard(t *testing.T) {
+	const id, theirs = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome"
+	said := func(answer map[string]any) string {
+		var log strings.Builder
+		was := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		defer slog.SetDefault(was)
+		c := cutter{listed: true, app: "bookings", tool: "BOOKINGS_GET", row: []string{"cancel_url", "files.url"}, named: linkFields([]string{"cancel_url", "files.url"}), text: true, alone: passes{drawn: true, given: map[string]bool{idOf(id): true}}}
+		c.gone, c.missing = c.named.linksIn(answer), c.notIn(answer)
+		c.cut(answer)
+		c.sayUnnamed()
+		return log.String()
+	}
+	for name, c := range map[string]struct {
+		answer map[string]any
+		wanted []string
+	}{
+		"renamed, by its id":        {map[string]any{"Ana's link": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}}, []string{"level=WARN", "app=bookings", "tool=BOOKINGS_GET", "missing=[cancel_url]"}},
+		"renamed, and a plain word": {map[string]any{"Ana's link": theirs, "files": []any{map[string]any{"url": nil}}}, []string{"level=INFO", "app=bookings", "tool=BOOKINGS_GET", "missing=[cancel_url]"}},
+		"nothing moved":             {map[string]any{"cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}, "Ana's link": theirs}, nil},
+		"no link at all":            {map[string]any{"title": "Lunch"}, nil},
+	} {
+		got := said(c.answer)
+		if len(c.wanted) == 0 && got != "" {
+			t.Errorf("%s: said %q", name, got)
+		}
+		for _, w := range c.wanted {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q isn't in %q", name, w, got)
+			}
+		}
+		for _, private := range []string{"Ana", "example.com", id, "welcome"} {
+			if strings.Contains(got, private) {
+				t.Errorf("%s: the log holds %q of the answer: %q", name, private, got)
+			}
 		}
 	}
 }

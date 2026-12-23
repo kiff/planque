@@ -21,15 +21,52 @@ type linkPlaces [][]string
 // byRow has KIFF's row for the tool say which fields' links go, and which stay.
 func (c *cutter) byRow(app, tool string) {
 	gone, kept, listed := connector.KIFFLookLinks(app, tool)
-	c.named, c.kept, c.listed, c.tool = linkFields(gone), linkFields(kept), listed, tool
+	c.named, c.kept, c.listed, c.app, c.tool, c.row = linkFields(gone), linkFields(kept), listed, app, tool, gone
 }
 
-// sayUnnamed names the tool, and nothing of its answer, when a link stood in a field its row names neither way, with an id of the answer or a pass in it: the app has
-// changed what it answers, or its reviewer missed one, and the row wants reading again.
+// sayUnnamed has a person hear that an app changed what it answers: a link stood in a field its row names neither way, and
+// went, or was let by as an ordinary one while a field the row names wasn't there. It says the app, the tool and the row's own
+// names of the fields that are missing. Nothing of the answer: a field's name can be a person's own words.
 func (c *cutter) sayUnnamed() {
-	if c.unnamed {
-		slog.Warn("a look answered a link in a field its row doesn't name: left out", slog.String("tool", c.tool))
+	about := []any{slog.String("app", c.app), slog.String("tool", c.tool), slog.Any("missing", c.missing)}
+	switch {
+	case c.unnamed:
+		slog.Warn("a look answered a way in outside the fields its row names: left out", about...)
+	case c.letBy && len(c.missing) > 0:
+		slog.Info("a look answered an ordinary link, and not each field its row names: let by", about...)
 	}
+}
+
+// notIn are the row's names of the fields that aren't in v, by the names the row gives them.
+func (c *cutter) notIn(v any) []string {
+	var missing []string
+	for i, place := range c.named {
+		if !(linkPlaces{place}).anywhere(v, nil) {
+			missing = append(missing, c.row[i])
+		}
+	}
+	return missing
+}
+
+// anywhere says v has a field at one of the places, with or without a link in it.
+func (p linkPlaces) anywhere(v any, under []string) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if p.hold(under, k) || p.anywhere(e, append(slices.Clone(under), linkFieldName(k))) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(x, func(e any) bool { return p.anywhere(e, under) })
+	case string:
+		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			if inner, err := readAnswer([]byte(t)); err == nil {
+				return p.anywhere(inner, under)
+			}
+		}
+	}
+	return false
 }
 
 func linkFields(rows []string) linkPlaces {

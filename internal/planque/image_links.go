@@ -234,7 +234,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 			c.ways = waysInto(v)
 		}
 	}
-	c.gone = c.named.linksIn(v)
+	c.gone, c.missing = c.named.linksIn(v), c.notIn(v)
 	v = c.cut(v)
 	c.sayUnnamed()
 	if !c.changed {
@@ -255,10 +255,13 @@ type cutter struct {
 	// id of the answer goes too (unread). beside are, for each field in under, the fields next to it that hold a link.
 	named, kept linkPlaces
 	listed      bool
-	tool        string
-	unnamed     bool
-	under       []string
-	beside      []map[string]bool
+	app, tool   string
+	// row are named's fields as the row writes them, missing those this answer hasn't got, unnamed that a way in stood in a
+	// field no row names, and letBy that an ordinary link did.
+	row, missing   []string
+	unnamed, letBy bool
+	under          []string
+	beside         []map[string]bool
 	// gone are the links those fields held, left out wherever else the answer repeats them.
 	gone []string
 	text bool
@@ -339,7 +342,7 @@ func (c *cutter) cut(v any) any {
 				}
 				in.gone = append(in.named.linksIn(inner), c.gone...)
 				inner = in.cut(inner)
-				c.unnamed = c.unnamed || in.unnamed
+				c.unnamed, c.letBy = c.unnamed || in.unnamed, c.letBy || in.letBy
 				if !in.changed {
 					return x
 				}
@@ -369,7 +372,7 @@ func (c *cutter) cut(v any) any {
 		}
 		if c.listed && aLinkAlone(x) && !c.own() {
 			out, cut := cutAlone(x, passes{drawn: true, tells: c.ids()})
-			c.changed, c.unnamed = c.changed || cut, c.unnamed || cut
+			c.changed, c.unnamed, c.letBy = c.changed || cut, c.unnamed || cut, c.letBy || !cut
 			return out
 		}
 		if aLinkAlone(x) {
@@ -449,7 +452,7 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 			c.ways = waysInto(v)
 		}
 	}
-	c.gone = c.named.linksIn(v)
+	c.gone, c.missing = c.named.linksIn(v), c.notIn(v)
 	v = c.cut(v)
 	c.sayUnnamed()
 	if !c.changed {
