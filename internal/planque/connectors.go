@@ -1285,7 +1285,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, was
 	if f := result.File; f != nil && f.Type == "text/plain" {
 		// A saved mail holds links as an answer's own text does. A PDF, a picture or a Word file can't be read for them
 		// here: that's weighed where KIFF decides whether such a read asks.
-		f.Bytes = []byte(withoutEntryLinks(string(f.Bytes)))
+		f.Bytes = []byte(refusalWords("", t.Connector.Toolkit, string(f.Bytes)))
 	}
 	return OpDone, withFile(toolResult(string(data), false), result.File)
 }

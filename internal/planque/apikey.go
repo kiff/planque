@@ -1060,7 +1060,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	}
 	text := rest.HideKey(answerText(ans), key)
 	if ans.Status >= 400 {
-		text = withoutEntryLinks(text)
+		text = refusalWords(host, s.appSlug(g), text)
 		// A status alone never says nothing happened (a batch can answer 400
 		// after part of it ran): KIFF is told what planque saw, and decides
 		// whether the call stays counted (contract.AppRefused).
