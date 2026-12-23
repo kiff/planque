@@ -143,3 +143,45 @@ func TestWhatIsntAMeetingIsLeftAlone(t *testing.T) {
 		}
 	}
 }
+
+// Whoever sends an invitation writes its fields: whatever they hold, the event is read once, its own words stay, and it grows by no more than what's left out.
+func TestAnInvitationCantUndoTheEventItsIn(t *testing.T) {
+	event := func(uri, passcode, text string) string {
+		b, _ := json.Marshal(map[string]any{"summary": "Piano lesson", "description": text, "conferenceData": map[string]any{
+			"entryPoints": []any{map[string]any{"entryPointType": "video", "uri": uri, "passcode": passcode}}}})
+		return string(b)
+	}
+	const room = "https://zoom.us/j/99887766554"
+	for name, c := range map[string]struct {
+		answer      string
+		gone, stays []string
+	}{
+		"a passcode that's a word of the notice": {event(room, "anyone", "Bring anyone you like"), []string{"99887766554"}, []string{"Bring anyone you like"}},
+		"a passcode that's a word of the title":  {event(room, "lesson", "See you at the lesson"), []string{"99887766554"}, []string{"Piano lesson", "See you at the lesson"}},
+		"a link with nothing in it":              {event("https://", "ab12cd34", "See https://example.com/menu"), []string{"ab12cd34"}, []string{"Piano lesson", "See https://example.com/menu"}},
+		"a link of one letter":                   {event("https://e", "ab12cd34", "Everyone is welcome"), nil, []string{"Piano lesson", "Everyone is welcome"}},
+		"a host alone":                           {event("https://zoom.us", "ab12cd34", "Get the app at zoom.us first"), nil, []string{"Get the app at zoom.us first"}},
+		"the way in, twice and touching":         {event(room, "ab12cd34", room+room+" ab12cd34,ab12cd34 xab12cd34"), []string{"99887766554", " ab12cd34"}, []string{"xab12cd34"}},
+	} {
+		out, ok := withoutLinks("googlecalendar", "GOOGLECALENDAR_FIND_EVENT", asked{look: true}, json.RawMessage(c.answer))
+		if !ok {
+			t.Fatalf("%s: unreadable", name)
+		}
+		var read map[string]any
+		if json.Unmarshal(out, &read) != nil || len(out) > len(c.answer)+10*len(linkLeftOut) {
+			t.Errorf("%s: %d bytes in, %d out: %s", name, len(c.answer), len(out), out)
+			continue
+		}
+		plain, _ := json.Marshal(read)
+		for _, s := range c.gone {
+			if strings.Contains(string(plain), s) {
+				t.Errorf("%s: %q is still there: %s", name, s, plain)
+			}
+		}
+		for _, s := range c.stays {
+			if !strings.Contains(string(plain), s) {
+				t.Errorf("%s: %q went: %s", name, s, plain)
+			}
+		}
+	}
+}

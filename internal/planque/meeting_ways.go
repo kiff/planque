@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // A meeting's way in lets whoever has it into the call: its link, its code, its passcode, its phone line's PIN. A link's
@@ -126,10 +127,13 @@ func waysInto(v any) *meetingWays {
 	w := &meetingWays{}
 	for s := range found {
 		if _, after, isLink := strings.Cut(s, "://"); isLink {
-			w.links = append(w.links, s, after)
+			// A host by itself lets nobody in, and a text may name it.
+			if k := strings.IndexAny(after, "/?#"); k > 0 && strings.Trim(after[k:], "/?#") != "" {
+				w.links = append(w.links, s, after)
+			}
 			continue
 		}
-		if s = strings.TrimSpace(s); strings.HasPrefix(s, "tel:") || len(s) < shortestWay {
+		if s = strings.TrimSpace(s); strings.HasPrefix(s, "tel:") || len(s) < shortestWay || anOrdinaryWord(s) {
 			continue
 		}
 		// A number is written in groups for people: "123 456 789".
@@ -141,24 +145,67 @@ func waysInto(v any) *meetingWays {
 		if !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
 			between = `[ \x{a0}\-]?`
 		}
-		w.codes = append(w.codes, regexp.MustCompile(`(^|[^0-9A-Za-z])`+strings.Join(each, between)+`($|[^0-9A-Za-z])`))
+		w.codes = append(w.codes, regexp.MustCompile(strings.Join(each, between)))
 	}
-	// The longest first, so a link goes whole and not by the piece another one shares.
-	slices.SortFunc(w.links, func(a, b string) int { return len(b) - len(a) })
 	return w
 }
 
-// leftOut is s without the ways in, and whether it held one.
-func (w *meetingWays) leftOut(s string) (string, bool) {
-	out := s
-	for _, l := range w.links {
-		out = strings.ReplaceAll(out, l, linkLeftOut)
-	}
-	for _, c := range w.codes {
-		// Again until none is left: a match takes the character after it, which may be the next one's own edge ("123456,123456").
-		for c.MatchString(out) {
-			out = c.ReplaceAllString(out, "${1}"+linkLeftOut+"${2}")
+// anOrdinaryWord says a code reads as a word of its text ("lesson"): it's left out of its own field alone, or the event
+// would lose its title.
+func anOrdinaryWord(s string) bool {
+	for i, r := range s {
+		if !unicode.IsLower(r) && !(i == 0 && unicode.IsUpper(r)) {
+			return false
 		}
 	}
-	return out, out != s
+	return true
+}
+
+// leftOut is s without the ways in, and whether it held one. Every place one stands is found in the text as it came,
+// and each stretch of them written once: what's written in their place is never read again.
+func (w *meetingWays) leftOut(s string) (string, bool) {
+	type stretch struct{ from, to int }
+	var out []stretch
+	for _, l := range w.links {
+		for at := 0; ; {
+			k := strings.Index(s[at:], l)
+			if k < 0 {
+				break
+			}
+			out = append(out, stretch{at + k, at + k + len(l)})
+			at += k + len(l)
+		}
+	}
+	inWord := func(b byte) bool { return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' }
+	for _, c := range w.codes {
+		for at := 0; at < len(s); {
+			m := c.FindStringIndex(s[at:])
+			if m == nil {
+				break
+			}
+			from, to := at+m[0], at+m[1]
+			at = from + 1 // the next may begin inside one that was part of a longer number
+			if (from == 0 || !inWord(s[from-1])) && (to == len(s) || !inWord(s[to])) {
+				out = append(out, stretch{from, to})
+				at = to
+			}
+		}
+	}
+	if len(out) == 0 {
+		return s, false
+	}
+	slices.SortFunc(out, func(a, b stretch) int { return a.from - b.from })
+	var b strings.Builder
+	at := 0
+	for i := 0; i < len(out); {
+		from, to := out[i].from, out[i].to
+		for i++; i < len(out) && out[i].from <= to; i++ {
+			to = max(to, out[i].to)
+		}
+		b.WriteString(s[at:from])
+		b.WriteString(linkLeftOut)
+		at = to
+	}
+	b.WriteString(s[at:])
+	return b.String(), true
 }
