@@ -161,9 +161,13 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 			rpcError(w, http.StatusOK, req.ID, -32602, "invalid params")
 			return
 		}
-		res := s.call(withCheckoutHeader(withSealedHeaders(r.Context(), r.Header), r.Header), g, p.Name, p.Arguments, r.Header.Get(permit.Header))
+		start := s.now()
+		ctx, end := withEnding(r.Context())
+		res := s.call(withCheckoutHeader(withSealedHeaders(ctx, r.Header), r.Header), g, p.Name, p.Arguments, r.Header.Get(permit.Header))
+		took := s.now().Sub(start)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
+		s.noteCall(r.Context(), g, end, res, took)
 	case "planque/purchase_result":
 		// KIFF's pull of a Thune pay's outcome (thune_pay.go): not a tool, so
 		// no taf, Card or catalog sees it; the transport credential above is
@@ -305,6 +309,8 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if err != nil {
 		return refused(CodePermitInvalid, err.Error())
 	}
+	end := endingOf(ctx)
+	end.look, end.known = p.Looks(), true
 	// A tool the owner approved changed at the vendor: the grant is paused,
 	// and nothing is sent until the owner approves it again (kiff/planque#71).
 	if code, why := pausedRefusal(g); why != "" {
@@ -501,6 +507,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	case err == nil:
 		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), s.appSlug(g), tool.Tool, was, res))
 	case errors.As(err, &rpc):
+		end.status = rpc.HTTPStatus
 		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+withoutEntryLinks(rpc.Message), true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
 		code := CodeVendorUnreachable
@@ -533,6 +540,8 @@ const maxKeptResult = 256 << 10
 
 // finish records how an operation ended and returns the result.
 func (s *Server) finish(ctx context.Context, claim store.Item, op operation, state string, res any) any {
+	end := endingOf(ctx)
+	end.ended, end.state = true, state
 	op.State = state
 	op.Result, _ = json.Marshal(res)
 	if len(op.Result) > maxKeptResult {
@@ -557,6 +566,7 @@ func (s *Server) finish(ctx context.Context, claim store.Item, op operation, sta
 
 // recorded answers for an op already claimed: never by sending again.
 func (s *Server) recorded(ctx context.Context, g *Grant, it store.Item, op operation, p permit.Permit) any {
+	endingOf(ctx).repeated = true
 	if op.ArgsHash != p.ArgsHash {
 		return refusal(CodeOperationReused, "Refused by planque: this operation was used for other arguments. Nothing was sent.")
 	}

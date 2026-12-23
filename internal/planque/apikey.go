@@ -943,6 +943,9 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: planque couldn't read this app's credentials.")
 	}
 	ans, err := s.REST.CallAs(ctx, method, target, snap.Operations[i].ContentType(), body, g.Request.API.Auth, key, g.Request.API.VersionPin)
+	if err == nil {
+		endingOf(ctx).status = ans.Status
+	}
 	var ce *rest.CallError
 	switch {
 	case errors.As(err, &ce) && !ce.Sent:
