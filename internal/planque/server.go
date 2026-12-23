@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/appconfig"
 	"github.com/kiff/planque/internal/appcredentials"
@@ -980,15 +979,6 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 				slog.String("kind", kind), slog.String("key", v.Key), slog.String("window", sg.Window))
 			return Approval{}, err
 		}
-		// A routine call the device key signed with no window, taken only
-		// because the window isn't required yet: counted by route and
-		// platform, so whether every app signs its routine calls in a window
-		// (or with the approval key) is read from live calls before
-		// PLANQUE_WINDOW_REQUIRED goes on. No tenant, device or signature.
-		if kind == kindRoutine && sg.Window == "" && v.Key == kiff.KeyDevice {
-			s.log().InfoContext(r.Context(), "routine call without a window", slog.String("route", r.Pattern),
-				slog.String("platform", v.Platform), slog.String("agent", clip(r.UserAgent(), 64)))
-		}
 		a.DeviceID, a.Subject, a.DeviceName, a.Fingerprint, a.Key, a.Platform = v.DeviceID, v.Subject, strings.TrimSpace(v.Name), v.DeviceID, v.Key, v.Platform
 		if v.Key == kiff.KeyDevice && window != "" {
 			a.Window = window
@@ -1393,16 +1383,4 @@ func (s *Server) connectorStands(ctx context.Context, tenant string, e Enrolment
 func (s *Server) openConnector(ctx context.Context, e Enrolment) (string, error) {
 	k, err := s.Sealer.Open(ctx, e.Connector, map[string]string{"tenant": e.Tenant, "kind": "connector"})
 	return string(k), err
-}
-
-// clip is s cut to at most n bytes, on a rune boundary: a header kept in a
-// log line no longer than it needs.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

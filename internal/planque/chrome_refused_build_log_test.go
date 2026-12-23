@@ -51,9 +51,7 @@ func TestARefusedChromeBuildLogsWhatItSaidOfItself(t *testing.T) {
 	// starts a line of its own.
 	var kept []string
 	for _, l := range strings.SplitAfter(logs.String(), "\n") {
-		// The request's own line, and the readiness count of a routine call
-		// signed with no window (the pairing's open), are set aside.
-		if !strings.Contains(l, " msg=request ") && !strings.Contains(l, `msg="routine call without a window"`) {
+		if !strings.Contains(l, " msg=request ") {
 			kept = append(kept, l)
 		}
 	}
