@@ -30,10 +30,12 @@ import (
 // and execution permits, minted only for a call the agent's
 // Card allows.
 type KIFF struct {
-	Issuer string // the base URL, also the permit issuer
-	Key    ed25519.PrivateKey
-	KID    string
-	Keys   map[string]kiff.Me // KIFF key → who it speaks for
+	// JobYeses are the confirmed drafts' approvals, by "tenant draft".
+	JobYeses map[string]kiff.JobYes
+	Issuer   string // the base URL, also the permit issuer
+	Key      ed25519.PrivateKey
+	KID      string
+	Keys     map[string]kiff.Me // KIFF key → who it speaks for
 	// Cards: agent key → action → the most one call may move. An action
 	// missing from a Card is refused.
 	Cards map[string]map[string]int64
@@ -395,7 +397,8 @@ func (k *KIFF) haltHTTP(w http.ResponseWriter, r *http.Request) {
 
 // connectorRoutes are the routes of KIFF's API a connector key reaches, as
 // KIFF's auth middleware lists them (its connectorRoutes, plus PUT
-// /v1/me/domains/{name} and GET /v1/agents/{id}/halt): KIFF refuses a
+// /v1/me/domains/{name}, GET /v1/agents/{id}/halt and GET
+// /v1/me/agent-drafts/{id}/approval): KIFF refuses a
 // connector key anywhere else with 403 connector_key_forbidden, before the
 // route's own handler runs. A KIFF route planque starts calling with a
 // connector key goes here only once KIFF's list has it, or planque's call is
@@ -432,6 +435,11 @@ func connectorAllowed(r *http.Request) bool {
 				return true
 			}
 		}
+		if rest, ok := strings.CutPrefix(path, "/v1/me/agent-drafts/"); ok {
+			if draft, ok := strings.CutSuffix(rest, "/approval"); ok && draft != "" && !strings.Contains(draft, "/") {
+				return true
+			}
+		}
 	}
 	return slices.Contains(connectorRoutes, r.Method+" "+path)
 }
@@ -465,6 +473,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/me", k.me)
 	mux.HandleFunc("POST /v1/devices/verify", k.verifyDevice)
+	mux.HandleFunc("GET /v1/me/agent-drafts/{id}/approval", k.jobYes)
 	mux.HandleFunc("POST /v1/devices/by-key", k.chromeDevice)
 	mux.HandleFunc("POST /v1/account-deletions/status", k.deletionStatus)
 	mux.HandleFunc("GET /v1/deletion-steps/{tenant}", k.deletionState)
@@ -670,7 +679,7 @@ func (k *KIFF) verifyDevice(w http.ResponseWriter, r *http.Request) {
 		k.mu.Unlock()
 	}
 	msg, err := base64.StdEncoding.DecodeString(req.Message)
-	if err != nil || len(msg) == 0 || (strings.HasPrefix(string(msg), "kiff.") && !strings.HasPrefix(string(msg), "kiff.requests.v1\n")) || !slices.Contains([]string{"tools.connect", "holds.answer", "account.export", "account.delete", "account.settings"}, req.Capability) {
+	if err != nil || len(msg) == 0 || (strings.HasPrefix(string(msg), "kiff.") && !strings.HasPrefix(string(msg), "kiff.requests.v1\n") && !draftsConfirm(string(msg), me.TenantID)) || !slices.Contains([]string{"tools.connect", "holds.answer", "account.export", "account.delete", "account.settings"}, req.Capability) {
 		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
@@ -1567,4 +1576,50 @@ func acts(name string) bool {
 		}
 	}
 	return false
+}
+
+// draftsConfirm says msg is tenant's own confirm of a draft, the one request of its own KIFF verifies for planque.
+func draftsConfirm(msg, tenant string) bool {
+	l := strings.Split(msg, "\n")
+	return len(l) == 6 && l[0] == "kiff.request.v1" && l[1] == tenant && l[2] == http.MethodPost &&
+		strings.HasPrefix(l[3], "/v1/me/agent-drafts/") && strings.HasSuffix(l[3], "/confirm")
+}
+
+// jobYes answers GET /v1/me/agent-drafts/{id}/approval as KIFF does: a confirmed draft's approval as signed, to the
+// account's connector key alone.
+func (k *KIFF) jobYes(w http.ResponseWriter, r *http.Request) {
+	me, ok := k.who(r)
+	if !ok || !slices.Contains(me.Roles, "connector") {
+		writeJSON(w, 403, map[string]string{"error": "connector_key_required"})
+		return
+	}
+	k.mu.Lock()
+	y, ok := k.JobYeses[me.TenantID+" "+r.PathValue("id")]
+	k.mu.Unlock()
+	if !ok {
+		writeJSON(w, 404, map[string]string{"error": "no such draft"})
+		return
+	}
+	writeJSON(w, 200, y)
+}
+
+// ApproveJob is a person approving draft with p: the version over cs, signed as their app signs KIFF's confirm.
+func (k *KIFF) ApproveJob(tenant, agent, draft string, cs []kiff.JobConnection, p *Phone, at time.Time) kiff.JobYes {
+	y := kiff.JobYes{Draft: draft, Agent: agent, Inner: strings.Repeat("d", 64), ConfirmedAt: at, Connections: cs}
+	y.Approval.DeviceID, y.Approval.Method, y.Approval.URI = p.DeviceID, http.MethodPost, "/v1/me/agent-drafts/"+draft+"/confirm"
+	y.Approval.Body = `{"version":"` + kiff.VersionConnecting(y.Inner, cs) + `"}`
+	y.Approval.SignedAt = at.UTC().Format(time.RFC3339)
+	y.Approval.Signature = p.SignBytes(y.Message(tenant))
+	k.SetJobYes(tenant, y)
+	return y
+}
+
+// SetJobYes has KIFF answer y for its draft.
+func (k *KIFF) SetJobYes(tenant string, y kiff.JobYes) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.JobYeses == nil {
+		k.JobYeses = map[string]kiff.JobYes{}
+	}
+	k.JobYeses[tenant+" "+y.Draft] = y
 }

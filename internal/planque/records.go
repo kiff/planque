@@ -209,6 +209,9 @@ type Approval struct {
 	// that covers the request alone.
 	Lang string `json:"lang,omitempty"`
 	Text string `json:"text,omitempty"`
+	// Draft is the taf's draft in KIFF whose approval this is (job_yes.go): Message is then KIFF's own request message,
+	// over the version that names this connection. Empty for an approval given to planque.
+	Draft string `json:"draft,omitempty"`
 }
 
 // Who names who signed, for the grant's events: the person and their
@@ -529,6 +532,8 @@ type Grant struct {
 	// is usable: the relay refuses every call until the grant is connected.
 	// Its Tools and Transport are what was registered.
 	Declared bool `json:"declared,omitempty"`
+	// JobYeses are the drafts whose approval connected this grant, or tools of it: each does so once.
+	JobYeses []string `json:"job_yeses,omitempty"`
 	// Pending are a connected grant's added tools, declared in KIFF while the
 	// addition waits for the owner's approval, so the taf's Card can be
 	// drafted over them and signed with that approval (tools_and_cards). The

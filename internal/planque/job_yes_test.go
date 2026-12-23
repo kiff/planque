@@ -1,0 +1,305 @@
+package planque
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/oauth"
+	"github.com/kiff/planque/internal/profile"
+)
+
+// jobRig is a taf's job over two apps, both signed in, their tools set: a managed one with its profile, and a vendor's
+// own server. Neither has been approved.
+type jobRig struct {
+	*env
+	t         *testing.T
+	approval  *fakes.Phone // the phone's approval key, behind its fingerprint
+	desk      string
+	shop      string
+	noProfile bool // KIFF's gateway takes no profile
+}
+
+func newJobRig(t *testing.T) *jobRig {
+	t.Helper()
+	e, f := newConnectorFixture(t)
+	r := &jobRig{env: e, t: t, approval: fakes.NewPhone()}
+	// Beside the managed app, a vendor's own server, as newEnv has it.
+	e.vendor = fakes.NewVendor()
+	t.Cleanup(e.vendor.Close)
+	e.s.OAuth, e.s.stripeAt = &oauth.Client{AllowHTTP: true}, e.vendor.MCPURL()
+	e.kiff.Cards["k_taf"]["list_charges"] = 0
+	base := e.client.Transport
+	e.client.Transport = applicationTransport(func(q *http.Request) (*http.Response, error) {
+		switch {
+		case q.URL.Hostname() == "127.0.0.1":
+			return http.DefaultTransport.RoundTrip(q)
+		case q.URL.Host == "kiff.example" && q.URL.Path == "/v1/profiles":
+			// KIFF's gateway takes the profile on the very message the person's fingerprint signed.
+			var in struct {
+				Profile  json.RawMessage      `json:"profile"`
+				Approval kiff.ProfileApproval `json:"approval"`
+			}
+			_ = json.NewDecoder(q.Body).Decode(&in)
+			message, _ := base64.StdEncoding.DecodeString(in.Approval.Message)
+			if r.noProfile || !r.approval.Verifies(message, in.Approval.Signature) || in.Approval.DeviceID != r.approval.DeviceID || in.Approval.Grant == "" {
+				return profileResponse(403, `{"error":"not_an_approval"}`), nil
+			}
+			sum, _ := profile.Digest(in.Profile)
+			return profileResponse(200, `{"revision":1,"profile_sha256":"`+sum+`","words_sha256":""}`), nil
+		}
+		return base.RoundTrip(q)
+	})
+	r.approval.DeviceID = e.phone.DeviceID
+	d := e.kiff.Devices[e.phone.DeviceID]
+	d.Approval = r.approval
+	e.kiff.Devices[e.phone.DeviceID] = d
+	r.desk = listConnector(t, e, f)
+	path := "/v1/accounts/" + tenant + "/grants/" + r.desk
+	_, catalog := e.do("GET", path+"/catalog", nil, nil, "k_setup")
+	alias := catalog["tools"].([]any)[0].(map[string]any)["name"].(string)
+	p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{{Tool: "reply_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: alias, Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup"); st != 200 {
+		t.Fatalf("the desk's tools: %d %v", st, out)
+	}
+	r.shop = e.listedGrant()
+	r.set(r.shop, "list_charges")
+	return r
+}
+
+// set asks for one read of the shop's.
+func (r *jobRig) set(id, tool string) {
+	r.t.Helper()
+	if st, out := r.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{
+		map[string]any{"tool": tool, "title": "Read", "name": tool, "read_only": true}}}, nil, "k_setup"); st != 200 {
+		r.t.Fatalf("%s's tools: %d %v", id, st, out)
+	}
+}
+
+// named is the grant as planque serves it for a draft to name.
+func (r *jobRig) named(id string) (kiff.JobConnection, bool) {
+	r.t.Helper()
+	_, out := r.do("GET", "/v1/accounts/"+tenant+"/grants/"+id, nil, nil, "k_setup")
+	raw, ok := out["job_connection"]
+	if !ok {
+		return kiff.JobConnection{}, false
+	}
+	b, _ := json.Marshal(raw)
+	var c kiff.JobConnection
+	if err := json.Unmarshal(b, &c); err != nil {
+		r.t.Fatal(err)
+	}
+	return c, true
+}
+
+func (r *jobRig) both() []kiff.JobConnection {
+	r.t.Helper()
+	desk, ok1 := r.named(r.desk)
+	shop, ok2 := r.named(r.shop)
+	if !ok1 || !ok2 {
+		r.t.Fatalf("a connection isn't served for its draft: %v %v", ok1, ok2)
+	}
+	return []kiff.JobConnection{desk, shop}
+}
+
+func (r *jobRig) connect(draft string) (int, map[string]string) {
+	r.t.Helper()
+	st, out := r.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_setup")
+	got := map[string]string{}
+	cs, _ := out["connections"].([]any)
+	for _, c := range cs {
+		m := c.(map[string]any)
+		got[m["grant"].(string)] = m["status"].(string)
+	}
+	return st, got
+}
+
+// Invariant: a job's one yes connects every app it names, and planque checks that yes itself
+// Category: authority
+// Attack: none here: the person's own fingerprint over the version that names both
+// Refused: before it, neither app takes a call; after it both do, with nothing signed to planque; asked again, it changes nothing
+func TestOneYesConnectsEveryAppOfTheJob(t *testing.T) {
+	r := newJobRig(t)
+	cs := r.both()
+	if cs[0].App == "" || cs[0].Profile == "" || !slices.Equal(cs[0].Tools, []string{"reply_ticket"}) || cs[1].Profile != "" || !slices.Equal(cs[1].Tools, []string{"list_charges"}) {
+		t.Fatalf("as served: %+v", cs)
+	}
+	if st, _ := r.connect("drf_1"); st != http.StatusNotFound {
+		t.Fatalf("before anybody approved: %d", st)
+	}
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", cs, r.approval, r.s.now())
+	for range 2 {
+		st, got := r.connect("drf_1")
+		if st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+			t.Fatalf("%d %v", st, got)
+		}
+	}
+	for _, id := range []string{r.desk, r.shop} {
+		g, _ := r.s.loadGrant(context.Background(), tenant, id)
+		if g.Status != StatusConnected || g.Approval == nil || g.Approval.Draft != "drf_1" || g.Approval.Key != kiff.KeyCritical || len(g.JobYeses) != 1 {
+			t.Fatalf("%s: %s %+v %v", id, g.Status, g.Approval, g.JobYeses)
+		}
+		if _, ok := r.named(id); ok {
+			t.Fatalf("%s is still served to be approved", id)
+		}
+	}
+	res, err := r.kiff.Call(context.Background(), "k_taf", "list_charges", map[string]any{})
+	if err != nil || res.Decision != "allowed" {
+		t.Fatalf("a call after the yes: %+v %v", res, err)
+	}
+	if text, isErr := resultText(t, res.Result); isErr {
+		t.Fatalf("a call after the yes: %s", text)
+	}
+}
+
+// Invariant: a connection that isn't as it was read stays closed, alone
+// Category: authority
+// Attack: its tools change between the reading and the tap, or the draft says another account, app or tool than planque's
+// Refused: that one is said changed and stays waiting; the other connects
+func TestAConnectionThatChangedStaysClosedAlone(t *testing.T) {
+	for name, change := range map[string]func(r *jobRig, cs []kiff.JobConnection){
+		"its tools since":     func(r *jobRig, _ []kiff.JobConnection) { r.set(r.shop, "stripe_api_read") },
+		"another account":     func(_ *jobRig, cs []kiff.JobConnection) { cs[1].Account = "bob@example.com" },
+		"another app's name":  func(_ *jobRig, cs []kiff.JobConnection) { cs[1].App = "Bank" },
+		"fewer tools said":    func(_ *jobRig, cs []kiff.JobConnection) { cs[1].Tools = []string{"reply_ticket"} },
+		"no such connection":  func(_ *jobRig, cs []kiff.JobConnection) { cs[1].Grant = "grt_none" },
+		"a digest of its own": func(_ *jobRig, cs []kiff.JobConnection) { cs[1].Digest = strings.Repeat("0", 64) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newJobRig(t)
+			cs := r.both()
+			change(r, cs)
+			r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", cs, r.approval, r.s.now())
+			if st, got := r.connect("drf_1"); st != 200 || got[r.desk] != jobConnected || got[cs[1].Grant] != jobChanged {
+				t.Fatalf("%d %v", st, got)
+			}
+			if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); g.Status != StatusPending || g.Approval != nil && g.Approval.Draft != "" {
+				t.Fatalf("the changed one: %s %+v", g.Status, g.Approval)
+			}
+		})
+	}
+}
+
+// Invariant: planque connects nothing on KIFF's word
+// Category: authority
+// Attack: a KIFF that's wrong, or taken over, answers an approval nobody signed so: by a tap's key, for another draft, another version, another taf or account, changed after it was signed, or days old
+// Refused: nothing connects
+func TestAnApprovalThatDoesntCheckConnectsNothing(t *testing.T) {
+	for name, forge := range map[string]func(r *jobRig, y *kiff.JobYes){
+		"the device key, no fingerprint": func(r *jobRig, y *kiff.JobYes) { y.Approval.Signature = r.phone.SignBytes(y.Message(tenant)) },
+		"a stranger's key":               func(_ *jobRig, y *kiff.JobYes) { y.Approval.Signature = fakes.NewPhone().SignBytes(y.Message(tenant)) },
+		"another account's message":      func(r *jobRig, y *kiff.JobYes) { y.Approval.Signature = r.approval.SignBytes(y.Message("tnt_other")) },
+		"another draft's confirm": func(r *jobRig, y *kiff.JobYes) {
+			y.Approval.URI = "/v1/me/agent-drafts/drf_2/confirm"
+			y.Approval.Signature = r.approval.SignBytes(y.Message(tenant))
+		},
+		"another request": func(r *jobRig, y *kiff.JobYes) {
+			y.Approval.URI = "/v1/me/mandates"
+			y.Approval.Signature = r.approval.SignBytes(y.Message(tenant))
+		},
+		"a connection added after":  func(_ *jobRig, y *kiff.JobYes) { y.Connections = append(y.Connections, y.Connections[0]) },
+		"an account changed after":  func(_ *jobRig, y *kiff.JobYes) { y.Connections[1].Account = "bob@example.com" },
+		"a body changed after":      func(_ *jobRig, y *kiff.JobYes) { y.Approval.Body += " " },
+		"a taf that isn't the one":  func(_ *jobRig, y *kiff.JobYes) { y.Agent = "agt_other" },
+		"a device that was removed": func(_ *jobRig, y *kiff.JobYes) { y.Approval.DeviceID = "dev_gone" },
+		"a yes given days ago": func(r *jobRig, y *kiff.JobYes) {
+			y.Approval.SignedAt = r.s.now().Add(-jobYesLasts - time.Hour).UTC().Format(time.RFC3339)
+			y.Approval.Signature = r.approval.SignBytes(y.Message(tenant))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newJobRig(t)
+			y := r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+			forge(r, &y)
+			r.kiff.SetJobYes(tenant, y)
+			st, got := r.connect("drf_1")
+			for _, id := range []string{r.desk, r.shop} {
+				if g, _ := r.s.loadGrant(context.Background(), tenant, id); g.Status != StatusPending || got[id] == jobConnected {
+					t.Fatalf("%d %v: %s is %s", st, got, id, g.Status)
+				}
+			}
+		})
+	}
+}
+
+// One yes connects once: tools taken away since, or added again just the same, wait for another.
+func TestAYesDoesntConnectASecondTime(t *testing.T) {
+	r := newJobRig(t)
+	shop, _ := r.named(r.shop)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{shop}, r.approval, r.s.now())
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobConnected {
+		t.Fatalf("%d %v", st, got)
+	}
+	r.set(r.shop, "stripe_api_read")
+	more, ok := r.named(r.shop)
+	if !ok || !slices.Equal(more.Tools, []string{"stripe_api_read"}) {
+		t.Fatalf("tools added to a connected app: %+v %v", more, ok)
+	}
+	if _, got := r.connect("drf_1"); got[r.shop] == jobConnected {
+		t.Fatal("the first yes connected the tools added since")
+	}
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{more}, r.approval, r.s.now())
+	if st, got := r.connect("drf_2"); st != 200 || got[r.shop] != jobConnected {
+		t.Fatalf("their own yes: %d %v", st, got)
+	}
+	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); len(g.Tools) != 2 || !slices.Equal(g.JobYeses, []string{"drf_1", "drf_2"}) {
+		t.Fatalf("%d tools, %v", len(g.Tools), g.JobYeses)
+	}
+}
+
+// Asked by another account's key, or none, it says nothing of the draft.
+func TestAnotherAccountsKeyConnectsNothing(t *testing.T) {
+	r := newJobRig(t)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+	for _, key := range []string{"k_other", ""} {
+		if st, out := r.do("POST", "/v1/accounts/"+tenant+"/drafts/drf_1/connect", nil, nil, key); st/100 == 2 || out["connections"] != nil {
+			t.Fatalf("%q: %d %v", key, st, out)
+		}
+	}
+}
+
+// A yes that couldn't connect the tools added isn't used up, and is never answered as if it had: what the app had stays.
+func TestAYesThatFailsIsntSaidToHaveConnected(t *testing.T) {
+	r := newJobRig(t)
+	// The shop's one tool, with its profile.
+	read := func(tool string) {
+		t.Helper()
+		p := profile.Profile{V: profile.Version, Vendor: "Shop", Transport: "mcp", Pin: profile.Pin{Kind: "none"}, Source: "drafted",
+			Operations: []profile.Operation{{Tool: tool, Title: "Read", Kind: "read", Shape: "single"}}}
+		if st, out := r.do("POST", "/v1/accounts/"+tenant+"/grants/"+r.shop+"/tools", map[string]any{"profile": p, "tools": []any{
+			map[string]any{"tool": tool, "title": "Read", "name": tool, "read_only": true}}}, nil, "k_setup"); st != 200 {
+			t.Fatalf("%s: %d %v", tool, st, out)
+		}
+	}
+	yes := func(draft string) {
+		t.Helper()
+		c, ok := r.named(r.shop)
+		if !ok || c.Profile == "" {
+			t.Fatalf("not served to be named: %+v", c)
+		}
+		r.kiff.ApproveJob(tenant, "agt_taf", draft, []kiff.JobConnection{c}, r.approval, r.s.now())
+	}
+	read("list_charges")
+	yes("drf_1")
+	if _, got := r.connect("drf_1"); got[r.shop] != jobConnected {
+		t.Fatalf("%v", got)
+	}
+	read("stripe_api_read")
+	yes("drf_2")
+	r.noProfile = true
+	for range 2 {
+		if st, got := r.connect("drf_2"); st != 200 || got[r.shop] == jobConnected {
+			t.Fatalf("it says it connected: %d %v", st, got)
+		}
+	}
+	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); g.Status != StatusConnected || len(g.Tools) != 1 || !slices.Equal(g.JobYeses, []string{"drf_1"}) {
+		t.Fatalf("%s, %d tools, %v", g.Status, len(g.Tools), g.JobYeses)
+	}
+}
