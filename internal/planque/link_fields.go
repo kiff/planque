@@ -82,13 +82,21 @@ func tellsIn(v any, around map[string]bool) map[string]bool {
 		case map[string]any:
 			for k, e := range x {
 				add(k, 8)
-				read(e, saysID(k))
+				// What's inside a field that says it's an id is one too: "id": {"value": 4821}.
+				read(e, isID || saysID(k))
 			}
 		case []any:
 			for _, e := range x {
 				read(e, isID)
 			}
 		case string:
+			// A body sent as text gives its ids like any other part of the answer.
+			if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+				if inner, err := readAnswer([]byte(t)); err == nil {
+					read(inner, isID)
+					return
+				}
+			}
 			add(x, map[bool]int{true: 3, false: 8}[isID])
 		case json.Number:
 			if !strings.ContainsAny(x.String(), ".eE-") {
