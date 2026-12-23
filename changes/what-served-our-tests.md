@@ -1,0 +1,1 @@
+- **What served only our own tests is out.** The fake apps' reviewed rows, which opened nothing any more, and two of the fake apps themselves; and `tool_kinds` on a grant, which nothing reads.

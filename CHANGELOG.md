@@ -5,7 +5,6 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
-- **What served only our own tests is out.** The fake apps' reviewed rows, which opened nothing any more, and two of the fake apps themselves; and `tool_kinds` on a grant, which nothing reads.
 - **"Read email" finds the mail apps.** In the search Coach finds apps by, an entry of planque's reviewed catalog came before every other app when any word matched its title, which says what it does ("bexio: read invoices…"). So "read email" was answered with 60 tools of accounting, support and code apps, and no mail app. An entry comes first now only when the search says its app's name, whole: "bexio", "Google Sheets" ([managed connectors](docs/managed-connectors.md)).
 - **The page after an app's sign-in looks like tafs, and goes back to it.** It had no name on it but planque's, and a computer waited for a click. It carries tafs' mark, mascot and colours, light and dark, and tries tafs' link once when it opens, on every computer as on Android. A browser may ask first, so **Open tafs** stays. A sign-in that didn't finish has the same button, with nothing in its link, and says to start again from tafs. The page still asks no other server for anything.
 - **planque's pages are laid out right to left in Arabic, Dhivehi and Hebrew.** They were laid out left to right, so two sentences on a line swapped places.
