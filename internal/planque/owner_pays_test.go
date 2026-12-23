@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -47,7 +46,7 @@ func (e *browserEnv) signedInView(g *Grant) string {
 // taf's next session starts signed out. The log says so, with no secret.
 func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	// No timestamps: a nanosecond reading holds "4242" now and then
 	// (13:50:19.842426562), and the log is searched for any "4242" below.
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime}))
@@ -132,7 +131,7 @@ func TestTheOwnerPaysInTheirOwnViewAndTheSiteIsForgotten(t *testing.T) {
 // sealed sign-ins, there and once: the view's start doesn't check its page.
 func TestAPaymentPageFirstSeenAtDoneForgetsTheSignInsThere(t *testing.T) {
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime}))
 	g := e.connect()
 	checkout := e.b.PageOf(fakes.ShopCheckout)

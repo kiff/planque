@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"os"
@@ -29,7 +28,7 @@ func TestANewRequestEndsTheSameAgentsEarlierPendingOne(t *testing.T) {
 		}
 	}
 	e.s.ApplicationCredentials = credentials
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	raw, err := os.ReadFile("../../deploy/catalog.json")
 	if err != nil {
