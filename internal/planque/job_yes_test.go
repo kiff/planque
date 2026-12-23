@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/seal"
 )
 
 // jobRig is a taf's job over two apps, both signed in, their tools set: a managed one with its profile, and a vendor's
@@ -350,4 +352,57 @@ func TestTwoAsksAtOnceConnectOnce(t *testing.T) {
 			t.Fatalf("%s: %s %v", id, g.Status, g.JobYeses)
 		}
 	}
+}
+
+// An app whose tools are still going into KIFF isn't connected yet, whoever asks: the ask that's at it may still take it
+// back. One left half done ends, and the yes doesn't open it again.
+func TestAnAppStillGoingInIsntSaidToBeConnected(t *testing.T) {
+	r := newJobRig(t)
+	shop, _ := r.named(r.shop)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{shop}, r.approval, r.s.now())
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobConnected {
+		t.Fatalf("%d %v", st, got)
+	}
+	registering := func(by time.Time) {
+		t.Helper()
+		g, err := r.s.loadGrant(context.Background(), tenant, r.shop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Registering, g.RegisterBy = true, by
+		if err := r.s.saveGrant(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registering(r.s.now().Add(time.Minute))
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobFailed {
+		t.Fatalf("still going in: %d %v", st, got)
+	}
+	registering(r.s.now().Add(-time.Minute))
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobChanged {
+		t.Fatalf("left half done: %d %v", st, got)
+	}
+}
+
+// planque not reaching the account's own key isn't "nobody approved it": that answer has each app asked for again.
+func TestAKeyThatCantBeOpenedIsntANo(t *testing.T) {
+	r := newJobRig(t)
+	shop, _ := r.named(r.shop)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{shop}, r.approval, r.s.now())
+	sealer := r.s.Sealer
+	r.s.Sealer = noSealer{sealer}
+	if st, _ := r.connect("drf_1"); st != http.StatusBadGateway {
+		t.Fatalf("%d, want %d: ask again", st, http.StatusBadGateway)
+	}
+	r.s.Sealer = sealer
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobConnected {
+		t.Fatalf("asked again: %d %v", st, got)
+	}
+}
+
+// noSealer opens nothing.
+type noSealer struct{ seal.Sealer }
+
+func (noSealer) Open(context.Context, []byte, map[string]string) ([]byte, error) {
+	return nil, errors.New("the key service is down")
 }

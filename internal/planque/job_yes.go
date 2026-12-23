@@ -73,7 +73,7 @@ func sameJobConnection(a, b kiff.JobConnection) bool {
 const (
 	jobConnected = "connected"
 	jobChanged   = "changed" // it isn't as it was read: it stays closed, alone
-	jobFailed    = "failed"  // it is, and couldn't be connected now
+	jobFailed    = "failed"  // it is, and isn't connected now: ask again
 )
 
 type jobConnectionView struct {
@@ -95,9 +95,11 @@ func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Whoever asked may stop waiting: an app half in KIFF would then be taken back, and its sign-in with it.
+	ctx := context.WithoutCancel(r.Context())
 	out := make([]jobConnectionView, 0, len(yes.Connections))
 	for _, c := range yes.Connections {
-		out = append(out, jobConnectionView{Grant: c.Grant, App: c.App, Status: s.connectNamed(r.Context(), tenant, yes, c, a)})
+		out = append(out, jobConnectionView{Grant: c.Grant, App: c.App, Status: s.connectNamed(ctx, tenant, yes, c, a)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
 }
@@ -106,8 +108,13 @@ func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) jobYes(ctx context.Context, tenant, draft string) (kiff.JobYes, Approval, error) {
 	none := apiError{http.StatusNotFound, "no approval of that draft connects anything"}
 	key, err := s.connectorKey(ctx, tenant)
-	if err != nil {
+	if errors.Is(err, errNotFound) {
 		return kiff.JobYes{}, Approval{}, none
+	}
+	if err != nil {
+		// Not a no: whoever hears one shows the person each app's approval again, over a yes they gave.
+		s.log().WarnContext(ctx, "a draft's approval wasn't read", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "the account's key for KIFF couldn't be opened; ask again"}
 	}
 	yes, err := s.KIFF.JobYes(ctx, key, draft)
 	if errors.Is(err, kiff.ErrNoJobYes) {
@@ -161,16 +168,20 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 	if g.Request.Agent != yes.Agent {
 		return jobChanged
 	}
-	// Connected by this very approval: asked again, it's done. One it connected and that has changed since isn't
-	// connected by it a second time.
+	if _, err := s.expire(ctx, g); err != nil {
+		return jobFailed
+	}
+	// Connected by this very approval: asked again, it's done, once every tool of it is in KIFF. Until then another ask
+	// is still at it, and may take it back, so nobody is told it's connected. One it connected and that has changed since
+	// isn't connected by it a second time.
 	if slices.Contains(g.JobYeses, a.Draft) {
-		if g.Status == StatusConnected {
+		switch {
+		case g.registering():
+			return jobFailed
+		case g.Status == StatusConnected:
 			return jobConnected
 		}
 		return jobChanged
-	}
-	if _, err := s.expire(ctx, g); err != nil {
-		return jobFailed
 	}
 	if now, ok := jobConnection(g); !ok || !sameJobConnection(now, c) || s.managedClosed(g) || s.overdue(g) {
 		return jobChanged
