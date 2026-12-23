@@ -213,6 +213,9 @@ type Approval struct {
 	// Draft is the taf's draft in KIFF whose approval this is (job_yes.go): Message is then KIFF's own request message,
 	// over the version that names this connection. Empty for an approval given to planque.
 	Draft string `json:"draft,omitempty"`
+	// Tap says nobody signed: the person's own session opened a sign-in that gives nothing by itself (sign_in_tap.go). It
+	// connects no tool, and is never taken for an approval of one.
+	Tap bool `json:"tap,omitempty"`
 }
 
 // Who names who signed, for the grant's events: the person and their
@@ -223,6 +226,8 @@ type Approval struct {
 // Those stay in the approval's own fields, as the evidence.
 func (a Approval) Who() string {
 	switch {
+	case a.Tap:
+		return "by a tap, in the person's own session"
 	case a.DeviceName != "":
 		return "on " + a.DeviceName
 	case a.DeviceID != "":
