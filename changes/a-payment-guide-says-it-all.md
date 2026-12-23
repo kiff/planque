@@ -1,0 +1,1 @@
+- **A deposit set up from Stripe's guide is one Stripe takes.** The guide said to charge the saved card at once, and left out the two values Stripe can't do without when nobody is at a browser, so it depended on the day whether a new taf's first payment was refused.

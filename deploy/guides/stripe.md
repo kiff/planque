@@ -1,6 +1,6 @@
 # Stripe
 
-Checked: 2026-11-14 · Sources: planque's direct Stripe connection and its
+Checked: 2026-11-14 · API: api.stripe.com · Sources: planque's direct Stripe connection and its
 reviewed refund entry (`docs/managed-connectors.md`), Stripe's API
 reference and operation ids, invoicing docs and published server tools.
 
@@ -36,7 +36,7 @@ KIFF's Card caps refunds in euros; a refund in another currency is refused.
 
 ## Taking a payment from a customer
 
-Checked: 2026-12-22, against planque's reviewed payment call.
+Checked: 2026-12-23, against planque's reviewed payment call.
 
 **Ask how their customers pay, unless they said, before asking for any key:**
 
@@ -50,7 +50,10 @@ instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
-  to true: without `confirm`, nobody is charged. No `unit_lookup`.
+  to true: without `confirm`, nobody is charged. With them, fix
+  `automatic_payment_methods.enabled` to true and
+  `automatic_payment_methods.allow_redirects` to `never`, or Stripe refuses the
+  payment for want of a return address. No `unit_lookup`.
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.
@@ -89,7 +92,6 @@ each waits for their yes.
   customers.
 - Cancelling subscriptions, closing disputes, or payouts: each needs its own
   review.
-- A refund in live mode, until the live entry is reviewed.
 - Charging, settling, voiding, writing off, deleting or finalizing an
   invoice, or voiding a credit note: planque refuses each.
 
@@ -109,9 +111,8 @@ Errors arrive as "… returned an error: …".
 | Refused: a live object | The refund entry is test mode only | "This taf only works with test payments for now. Nothing was refunded." |
 | Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros, so this taf can't refund it. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That payment was already refunded, or the amount is more than what's left. Nothing new was refunded." |
-| Not found | A wrong id, or a payment in the other mode | "I can't find that payment in this Stripe account. Is it a test payment?" |
+| Not found | A wrong id, or one in the other mode | "I can't find that payment (or invoice) in this Stripe account. Is it a test one?" |
 | Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf will try again in a moment." |
-| An invoice isn't found | A wrong id, or an invoice in the other mode | "I can't find that invoice in this Stripe account. Is it a test invoice?" |
 | The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is already paid or closed, so no reminder went out." |
 | Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card automatically, so I didn't send a reminder for it." |
 | Sent, but no email arrived | A test-mode invoice | "That's a test invoice, so Stripe didn't email anyone." |
