@@ -176,8 +176,8 @@ func stripsThumbnailLinks(toolkit, slug string) bool {
 	return driveFileApps[strings.ToLower(toolkit)] && !connector.KIFFHandsOut(toolkit, slug)
 }
 
-// heldField is a field that lets whoever holds it act, by its app's own reference. alone says that the name tells by itself,
-// so it goes too where planque doesn't know which app answers; another app's field of that name is its own.
+// heldField is a field that lets whoever holds it act, by its app's own reference. alone says that the name tells by itself:
+// it goes from every app's answers, since a shop's own server can pass on a payment of its Stripe.
 type heldField struct {
 	app, name string
 	alone     bool
@@ -204,8 +204,14 @@ var neverHandedOver = []heldField{
 func heldFields(app, host string) []heldField {
 	app, labels := linkFieldName(app), strings.Split(strings.ToLower(host), ".")
 	return slices.DeleteFunc(slices.Clone(neverHandedOver), func(f heldField) bool {
-		return f.app != app && !slices.Contains(labels, f.app) && !(f.alone && app == "")
+		return f.app != app && !slices.Contains(labels, f.app) && !(f.alone && (app == "" || host != ""))
 	})
+}
+
+// heldKeys are the fields that tell by themselves, on a managed connection to another app than theirs. They go from what the
+// app answers, and not from the texts in it: a file or a mail somebody keeps with such a word in it is their own.
+func heldKeys() []heldField {
+	return slices.DeleteFunc(slices.Clone(neverHandedOver), func(f heldField) bool { return !f.alone })
 }
 
 func (f heldField) is(k string) bool { return linkFieldName(k) == linkFieldName(f.name) }
@@ -292,7 +298,7 @@ func newCutter(host, app, tool string, was asked, v any) *cutter {
 	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
 	c := &cutter{drop: linkKey(app, tool), text: !connector.KIFFHandsOut(app, tool)}
 	if c.text {
-		c.never = heldFields(app, host)
+		c.never, c.keys = heldFields(app, host), heldKeys()
 	}
 	c.byRow(app, tool)
 	if was.look {
@@ -317,8 +323,9 @@ func refusalWords(host, app, said string) string {
 // cutter takes the links out of one answer, and knows whether it took any.
 type cutter struct {
 	drop func(string, any) bool
-	// never are the fields of the app that no answer hands over.
-	never []heldField
+	// never are the fields of the app that no answer hands over, and keys those that go from the answer itself, never from a
+	// text it holds.
+	never, keys []heldField
 	// named are the fields KIFF's row for the tool says hold the way in (link_fields.go), and under the ones cut is inside.
 	// kept are the record's own addresses, and listed says that there's such a row: in any other field, a link that holds an
 	// id of the answer goes too (unread). beside are, for each field in under, the fields next to it that hold a link.
@@ -346,7 +353,8 @@ type cutter struct {
 }
 
 func (c *cutter) drops(k string, v any) bool {
-	if !slices.ContainsFunc(c.never, func(f heldField) bool { return f.is(k) }) && (c.drop == nil || !c.drop(k, v)) {
+	is := func(f heldField) bool { return f.is(k) }
+	if !slices.ContainsFunc(c.never, is) && !slices.ContainsFunc(c.keys, is) && (c.drop == nil || !c.drop(k, v)) {
 		return false
 	}
 	c.changed = true

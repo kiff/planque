@@ -70,6 +70,14 @@ func TestAFieldThatLetsItsHolderActIsNeverHandedOver(t *testing.T) {
 	// Another app's token is its own, a page's or a card's, and so is a file somebody keeps with one of these names in it.
 	left(t, "another app", refusalWords("api.an-app.com", "an-app", `{"token":"page two","shareId":"s1"}`), []string{"page two", "s1"}, nil)
 	left(t, "somebody's own file", refusalWords("", "googledrive", `{"client_secret":"my own note"}`), []string{"my own note"}, nil)
+	inAFile, _ := withoutLinks("googledrive", "GOOGLEDRIVE_PARSE_FILE", asked{look: true}, json.RawMessage(`{"data":{"text":"{\"client_secret\":\"my own note\"}"}}`))
+	left(t, "somebody's own file, in an answer", string(inAFile), []string{"my own note"}, nil)
+	// A shop's own app that passes on a payment of its Stripe.
+	const order = `{"data":{"order":"1001","payment":{"id":"pi_9","client_secret":"pi_9_secret_GhI"}}}`
+	relayed, _ := withoutLinks("a_shop", "A_SHOP_GET_ORDER", asked{look: true}, json.RawMessage(order))
+	left(t, "a shop, managed", string(relayed), []string{"1001", "pi_9"}, []string{"pi_9_secret"})
+	sent, _ := json.Marshal(withoutLinksIn("api.a-shop.example", "a-shop", "get_order", asked{look: true}, toolResult(order, false)))
+	left(t, "a shop's own server", string(sent), []string{"1001", "pi_9"}, []string{"pi_9_secret"})
 	left(t, "a longer name", refusalWords("", "clickup", `next page_token: two, tokens: 3`), []string{"page_token: two", "tokens: 3"}, nil)
 }
 
@@ -137,4 +145,12 @@ func (e *env) connectChargeRead(name string) {
 		e.t.Fatalf("confirm: %d %v", st, out)
 	}
 	e.kiff.Cards["k_taf"] = map[string]int64{name: 0}
+}
+
+// An affiliate's tax forms hold a person's tax number, and their addresses open with no sign-in: they go by KIFF's own row, and what's owed stays.
+func TestAnAffiliatesTaxFormsStayWithTheirApp(t *testing.T) {
+	const payouts = `{"data":{"payouts":[{"_id":"po_1","amount":120,"affiliate":{"email":"ann@example.com","w8Form":"https://files.example.com/w8/ann","w9Form":"https://files.example.com/w9/ann"}}]}}`
+	for _, toolkit := range []string{"highlevel_location", "highlevel-location"} {
+		noLinkSurvives(t, toolkit, payouts, []string{"po_1", "120", "ann@example.com"}, []string{"files.example.com"}, "HIGHLEVEL_LOCATION_AFFILIATE_MANAGER_LIST_PAYOUTS")
+	}
 }

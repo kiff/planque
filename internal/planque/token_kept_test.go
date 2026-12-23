@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/store"
 )
@@ -95,6 +96,7 @@ func TestASignInThatCantBeKeptIsDoneAgain(t *testing.T) {
 	if err != nil || g.Status != StatusApproved {
 		t.Fatalf("the connection is %v, %v", g.Status, err)
 	}
+	e.phone.Now = func() time.Time { return time.Now().Add(time.Second) } // a signature of its own
 	code := e.signIn(approve())
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/confirm", map[string]string{"confirm": code}, e.phone, ""); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("done again: %d %v", st, out)

@@ -1,0 +1,5 @@
+- **The list of connections no longer takes longer with every connection an account has ended, and a sign-in isn't lost to one dropped answer.**
+  - The list read every connection there ever was, whole, and threw the ended ones away, so a card in a chat could wait for it longer than an app does. With the live index on (`PLANQUE_LIVE_GSI=on`), it reads what it shows and nothing else. What it shows is the same: one that failed, and one whose tools are still being taken away, stay in it. The log says how long each part took.
+  - A sign-in whose record didn't get the store's answer is looked for, and written again if it isn't there. If it can't be kept at all, what the app gave is given back, the page says to start again from tafs, and the connection waits for it, where before it had ended.
+  - Stripe's `client_secret` and GitHub's `temp_clone_token` go from every app's answers, since a shop's own server can pass on a payment of its Stripe.
+  - planque's copy of KIFF's class tables moves to cloud 7427f3e, with 15 apps more. An affiliate's tax forms are left out of HighLevel's answers, and one tool now asks first (highlevel-location).
