@@ -345,6 +345,9 @@ type Connection struct {
 	// KIFF classes its calls by that app's reviewed table (K4). Empty when
 	// planque can't name it, and then it isn't sent.
 	App string `json:"app,omitempty"`
+	// AppName is App as its people know it ("Google Calendar"): the lines
+	// somebody approves in KIFF name the app by it.
+	AppName string `json:"app_name,omitempty"`
 	// DestructiveHint is the vendor's own destructiveHint for the tool, as
 	// its server listed it. KIFF only ever raises a tool's class on it.
 	DestructiveHint bool `json:"destructive_hint,omitempty"`
@@ -373,6 +376,9 @@ type Update struct {
 	// registered before planque sent it (kiffFixed). KIFF keeps it only on a
 	// tool with none, and never changes it after. Left out when there's none.
 	FixedArgs json.RawMessage `json:"fixed_arguments,omitempty"`
+	// AppName is Connection.AppName, for a tool registered before planque
+	// said it. Left out, KIFF keeps the one it has.
+	AppName string `json:"app_name,omitempty"`
 	// VendorArgs is Connection.VendorArgs, for a tool registered before planque
 	// said it. Left out, KIFF takes it as false.
 	VendorArgs bool `json:"vendor_args,omitempty"`

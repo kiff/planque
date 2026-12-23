@@ -2,6 +2,7 @@ package fakes
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -894,6 +895,7 @@ func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 		}
 		c.FixedArgs = u.FixedArgs
 	}
+	c.AppName = cmp.Or(u.AppName, c.AppName) // left out, kept, as the gateway's
 	c.App, c.DestructiveHint, c.VendorPins, c.VendorArgs = u.App, u.DestructiveHint, u.VendorPins, u.VendorArgs
 	k.conns[key] = c
 	k.Patched++

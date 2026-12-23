@@ -14,12 +14,12 @@ import (
 )
 
 // kiffRegistration names the relay-owned fields planque registers each tool
-// with: its app (K4) and its vendor's destructive hint, its vendor pins
+// with: its app (K4), the name its people know it by, its vendor's destructive hint, its vendor pins
 // (step 3), the operation a broad tool is narrowed to (kiffFixed), and whether
 // its arguments are the vendor's own (sendsAsNamed). A
 // grant whose tools were registered before them carries an older stamp, and
 // is updated in place (refreshRegistration).
-const kiffRegistration = "app-pins-fixed-args-3"
+const kiffRegistration = "app-pins-fixed-args-4"
 
 // skRegistration keeps, beside a grant, the version its tools were last
 // updated with in KIFF. It's its own item, never the grant's record, so the
@@ -70,11 +70,11 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 		s.log().WarnContext(ctx, "registration not updated: no connector key", slog.String("grant", g.ID))
 		return
 	}
-	app, done := s.appSlug(g), true
+	app, name, done := s.appSlug(g), s.signedAppName(g), true
 	for _, t := range g.Tools {
 		// The operation is the grant's own, as the owner approved it (t.Fixed), never anything a call sent: the
 		// refresh runs beside a call, and reads only the stored grant.
-		err := s.KIFF.UpdateConnection(ctx, key, t.Name, kiff.Update{App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t),
+		err := s.KIFF.UpdateConnection(ctx, key, t.Name, kiff.Update{App: app, AppName: name, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t),
 			FixedArgs: t.kiffFixedJSON(), VendorArgs: sendsAsNamed(g, t)})
 		var a *kiff.Answered
 		switch {

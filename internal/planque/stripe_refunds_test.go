@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -402,9 +403,9 @@ func TestTheSessionsAccountsAreReadAsStripeAnswers(t *testing.T) {
 		want []sessionAccount
 		ok   bool
 	}{
-		"structured":             {`{"content":[{"type":"text","text":"x"}],"structuredContent":` + one + `}`, []sessionAccount{{"acct_1", false}}, true},
-		"text only":              {`{"content":[{"type":"text","text":` + strconvQuote(one) + `}]}`, []sessionAccount{{"acct_1", false}}, true},
-		"two":                    {`{"structuredContent":{"accounts":[{"stripe_context":"acct_1","livemode":false},{"stripe_context":"acct_2","livemode":true}]}}`, []sessionAccount{{"acct_1", false}, {"acct_2", true}}, true},
+		"structured":             {`{"content":[{"type":"text","text":"x"}],"structuredContent":` + one + `}`, []sessionAccount{{"acct_1", false, "Shop"}}, true},
+		"text only":              {`{"content":[{"type":"text","text":` + strconvQuote(one) + `}]}`, []sessionAccount{{"acct_1", false, "Shop"}}, true},
+		"two":                    {`{"structuredContent":{"accounts":[{"stripe_context":"acct_1","livemode":false},{"stripe_context":"acct_2","livemode":true}]}}`, []sessionAccount{{"acct_1", false, ""}, {"acct_2", true, ""}}, true},
 		"none":                   {`{"structuredContent":{"accounts":[]}}`, []sessionAccount{}, true},
 		"an error":               {`{"isError":true,"structuredContent":` + one + `}`, nil, false},
 		"another shape":          {`{"structuredContent":{"data":[]}}`, nil, false},
@@ -448,6 +449,24 @@ func TestASignInWithNoAccountKeepsTheOneItsAccountsToolLists(t *testing.T) {
 	}
 	if g.Account != "acct_fake123" || g.AccountLive == nil || *g.AccountLive {
 		t.Fatalf("the grant's account: %q %v", g.Account, g.AccountLive)
+	}
+	// Its owner is told whose account it is and that it's a test one, before any tool of it is approved; a live one says so.
+	if v := e.s.view(httptest.NewRequest("GET", "/", nil), g); v.AccountName != "Test shop" || v.Mode != "test" || v.ModeWords != "Test" {
+		t.Fatalf("what its owner reads: %q %q %q", v.AccountName, v.Mode, v.ModeWords)
+	}
+	inLive := *g
+	inLive.AccountLive = new(bool)
+	*inLive.AccountLive = true
+	if v := e.s.view(httptest.NewRequest("GET", "/", nil), &inLive); v.Mode != "live" || v.ModeWords != "Live" {
+		t.Fatalf("a live account: %q %q", v.Mode, v.ModeWords)
+	}
+	if c := connectionOf(g); c.Mode != "test" || c.ModeWords != "Test" {
+		t.Fatalf("its row: %q %q", c.Mode, c.ModeWords)
+	}
+	never := *g
+	never.AccountLive = nil
+	if v := e.s.view(httptest.NewRequest("GET", "/", nil), &never); v.Mode != "" || v.ModeWords != "" {
+		t.Fatalf("an account whose mode nobody said: %q %q", v.Mode, v.ModeWords)
 	}
 	if !strings.Contains(string(mustJSON(g.Events)), "read which account the sign-in covers: one, kept") {
 		t.Fatalf("the read isn't on the record: %s", mustJSON(g.Events))
