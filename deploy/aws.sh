@@ -5,6 +5,10 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
+#   deploy/aws.sh health-alarm  set the alarm that says an app began to fail,
+#                         or works again, to PLANQUE_ALERT_TOPIC (an SNS
+#                         topic's ARN), and nothing else; up sets it too when
+#                         that's given
 #   deploy/aws.sh hand-key  make the hand-note key (once); prints its public half
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
@@ -1001,12 +1005,27 @@ up() {
   aws logs create-log-group --log-group-name "/aws/lambda/$FN" >/dev/null 2>&1 || true
   aws logs put-retention-policy --log-group-name "/aws/lambda/$FN" --retention-in-days 30
   if [[ -z "$FAKE" ]]; then schedule; fi
+  if [[ -z "$FAKE" && -n "${PLANQUE_ALERT_TOPIC:-}" ]]; then health_alarm; fi
   echo "$url"
   if [[ -n "$ws" ]]; then echo "wss://$ws"; fi
 }
 
+# health_alarm fires on one line of planque's log: it says each once, so an alarm on a count would never see it. The
+# line names the app; the alarm only says there's one to read (internal/planque/app_health.go).
+health_alarm() {
+  [[ "${PLANQUE_ALERT_TOPIC:-}" == arn:aws:sns:* ]] || { echo "health-alarm needs PLANQUE_ALERT_TOPIC, the SNS topic it goes to" >&2; exit 2; }
+  aws logs put-metric-filter --log-group-name "/aws/lambda/$FN" --filter-name "$NAME-app-health" \
+    --filter-pattern '{ ($.msg = "an app is failing") || ($.msg = "an app works again") }' \
+    --metric-transformations "metricName=$NAME-app-health,metricNamespace=$NAME,metricValue=1"
+  aws cloudwatch put-metric-alarm --alarm-name "$NAME-app-health" --namespace "$NAME" --metric-name "$NAME-app-health" \
+    --statistic Sum --period 60 --evaluation-periods 1 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
+    --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
+    --alarm-description "An app began to fail for people, or works again. Read planque's log for every such line since the last alarm, not one: a second app within the minute sends nothing of its own"
+}
+
 down() {
   if [[ -z "$FAKE" ]]; then
+    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true
@@ -1049,5 +1068,6 @@ case "${1:-}" in
   down) down ;;
   rollback) shift; rollback "$@" ;;
   hand-key) hand_key ;;
-  *) echo "usage: $0 up|down|hand-key|rollback [version] [--with-config]" >&2; exit 2 ;;
+  health-alarm) health_alarm ;;
+  *) echo "usage: $0 up|down|hand-key|health-alarm|rollback [version] [--with-config]" >&2; exit 2 ;;
 esac

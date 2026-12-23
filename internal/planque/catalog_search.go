@@ -205,13 +205,36 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more})
+	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More})
 }
 
-// reviewedTools is each tool of the reviewed entries a word of q names:
-// byApp, every tool of an entry whose vendor or title a word names; byTool,
-// the tools of the others whose name or title a word names. Words shorter
-// than three letters name nothing. Entries in id order, tools in the entry's.
+// namesApp reports whether q says the entry's app by its name: its vendor's
+// ("Google Sheets", every word of it), or the one its id carries
+// ("lexoffice"). Whole words only, and never the title's, which says what the
+// entry does ("bexio: read invoices…"): by that, "read email" named every
+// reviewed entry, and they filled the answer before any mail app (23 Dec).
+func namesApp(q, id, vendor string) bool {
+	said := map[string]bool{}
+	for _, w := range strings.Fields(strings.ToLower(q)) {
+		said[vendorWord(w)] = true
+	}
+	all := func(name string) bool {
+		words := strings.Fields(strings.ToLower(name))
+		for _, w := range words {
+			if !said[vendorWord(w)] {
+				return false
+			}
+		}
+		return len(words) > 0
+	}
+	name, _, _ := strings.Cut(id, "@")
+	return all(vendor) || all(strings.TrimSuffix(name, "-key"))
+}
+
+// reviewedTools is each tool of the reviewed entries q finds: byApp, every
+// tool of an entry whose app q names (namesApp); byTool, the tools of the
+// others whose name or title a word names. Words shorter than three letters
+// name no tool. Entries in id order, tools in the entry's.
 func (s *Server) reviewedTools(tenant, q string, states map[string]catalogEntryView) (byApp, byTool []foundTool) {
 	var words []string
 	for _, w := range strings.Fields(strings.ToLower(q)) {
@@ -239,7 +262,7 @@ func (s *Server) reviewedTools(tenant, q string, states map[string]catalogEntryV
 		if !s.entryOffered(tenant, e) {
 			continue
 		}
-		app := names(e.Vendor + " " + e.Title)
+		app := namesApp(q, id, e.Vendor)
 		state := "available"
 		if st, ok := states[id]; ok {
 			state = st.State

@@ -252,6 +252,8 @@ type GrantedTool struct {
 	// checks the vendor's arguments themselves: a Qonto client invoice's
 	// draft pin (qontoDraftOnly), and the money floor (vendorSchema).
 	VendorInputSchema json.RawMessage `json:"vendor_input_schema,omitempty"`
+	// OwnCurrency is the argument a new payment says its currency in, fixed by the grant and held by KIFF (ownCurrency).
+	OwnCurrency string `json:"own_currency,omitempty"`
 	// FieldsChecked says planque read this narrowed write's operation and
 	// found every field it names there: set at its first call once checked,
 	// so a tool defined before the check (kiff/planque#61) is checked too.

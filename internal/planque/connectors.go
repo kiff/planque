@@ -1245,6 +1245,9 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, loo
 		return OpNotSent, refusal(code, "Not sent: "+err.Error())
 	}
 	s.noteAccount(ctx, g, result)
+	end := endingOf(ctx)
+	end.status = result.Status
+	end.signedOut = result.Refused && result.Status == http.StatusUnauthorized
 	if result.Refused && result.Status == http.StatusUnauthorized {
 		// The vendor refused the sign-in itself (401) behind a status the provider still calls active: an
 		// access its refresh can't renew. Every connection on that sign-in signs in again, and it's never reused.
@@ -1273,6 +1276,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, loo
 	// the read stays a read (image_links.go).
 	data, ok := withoutLinks(t.Connector.Toolkit, t.Connector.Slug, asked{look, args}, result.Data)
 	if !ok {
+		end.withheld = true
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)
 	}

@@ -52,6 +52,8 @@ type Client struct {
 	firstPage  connector.Page[connector.App] // the unsearched first page, for firstKey's sign-ins
 	firstKey   string                        // the sign-ins firstPage was filtered with (signInsKey)
 	firstAt    time.Time                     // when firstPage was read from the provider
+	useOrder   map[string]int                // each app's place in the provider's order of use (byUse)
+	useAt      time.Time                     // when useOrder was read
 }
 
 // configuredFor is how long the project's auth configs are trusted before

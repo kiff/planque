@@ -267,6 +267,8 @@ type Search struct {
 	Apps    map[string]App `json:"apps"`
 	Next    string         `json:"next_cursor,omitempty"`
 	Skipped int            `json:"skipped,omitempty"`
+	// More is how many tools matched and aren't in Tools: naming apps finds them.
+	More int `json:"more,omitempty"`
 }
 
 type Account struct {
