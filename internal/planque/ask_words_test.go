@@ -102,3 +102,23 @@ func TestAnAsksGrantIsReadOverTheRequestAloneUntilTheSwitch(t *testing.T) {
 		t.Fatalf("lang %v digest %v digest_v %v", v["lang"], v["digest"], v["digest_v"])
 	}
 }
+
+// Words a grant had before its sign-in named the account are taken by /approve alone, for a new link. A phone asked with
+// their digest is shown nothing: they don't say whose account it is.
+func TestAnAsksGrantIsNeverReadInWordsItHadBefore(t *testing.T) {
+	before, now := "Shop pourra lire vos messages", "Vous êtes connecté en tant que Ana. Shop pourra lire vos messages"
+	g := &Grant{Status: StatusSignedIn, Request: Request{Agent: "agt_taf"}, Text: "now", Texts: map[string]string{"fr": now},
+		AskedText: "before", AskedTexts: map[string]string{"fr": before}}
+	request, _ := json.Marshal(g.Request)
+	old, _ := digestV2(request, "fr", before)
+	if _, text, ok := g.signed(old); !ok || text != before {
+		t.Fatalf("the words as asked aren't known: %q %v", text, ok)
+	}
+	if lang, ok := g.wordsOf(old); ok {
+		t.Fatalf("read in the words it had before, in %q", lang)
+	}
+	stands, _ := g.digestIn("fr")
+	if lang, ok := g.wordsOf(stands); !ok || lang != "fr" {
+		t.Fatalf("its words as they stand: %q %v", lang, ok)
+	}
+}
