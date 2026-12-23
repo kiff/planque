@@ -382,6 +382,9 @@ type Grant struct {
 	// AccountLive is the account's mode, where the vendor's own list of
 	// the sign-in's accounts said it (Stripe's livemode); nil when unsaid.
 	AccountLive *bool `json:"account_live,omitempty"`
+	// AccountName is that account's name as the same list gives it, "" when
+	// it gave none.
+	AccountName string `json:"account_name,omitempty"`
 	// Country is the organisation's country (ISO 3166 alpha-2) as the
 	// vendor names it, read by planque itself right after the owner signed
 	// in (Qonto's get_organization, signedInOrganization); "" when unread. It
