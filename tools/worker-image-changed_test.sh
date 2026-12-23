@@ -43,13 +43,31 @@ change() {
 	git -C "$wt" -c user.name=t -c user.email=t@example.invalid commit --quiet --no-verify -m "case: $1"
 }
 
+# module <sed expression>: go.mod was otherwise in the commit before ($old), and is as it stands in the worktree, so
+# `go list` only ever reads the real one.
+module() {
+	git -C "$wt" checkout --quiet --detach "$start"
+	sed -i.bak "$1" "$wt/go.mod" && rm "$wt/go.mod.bak"
+	git -C "$wt" -c user.name=t -c user.email=t@example.invalid commit --quiet --no-verify -am "before: go.mod"
+	old=$(git -C "$wt" rev-parse HEAD)
+	git -C "$wt" checkout --quiet "$start" -- go.mod
+	git -C "$wt" -c user.name=t -c user.email=t@example.invalid commit --quiet --no-verify -am "case: go.mod"
+}
+
 change README.md;                                 want no  "a change the worker isn't built from"        push "$start"
 change internal/browserworker/zz_case.go;         want yes "a new file in a worker package"               push "$start"
 change internal/browserworker/zz_case_test.go;    want no  "a test file in a worker package"              push "$start"
 change internal/browser/browser.go;               want yes "a package the worker imports"                 push "$start"
 change deploy/browserworker/Dockerfile;           want yes "the image's Dockerfile"                       push "$start"
-change go.sum;                                    want yes "go.sum"                                       push "$start"
+change go.sum;                                    want no  "go.sum alone"                                   push "$start"
+module 's#^\(.*golang.org/x/net\) v.*#\1 v0.1.0#';  want yes "a module in the worker's program"            push "$old"
+module 's#^\(.*kiff/cloud/contract\) v.*#\1 v0.0.1#'; want no  "a module that is in planque alone"           push "$old"
+module 's#^go 1.*#go 1.25.1#';                    want yes "the Go version"                               push "$old"
 change internal/browserworker/tree.go delete;     want yes "a worker file deleted"                        push "$start"
+broken="$tmp/broken"; mkdir "$broken"; printf '#!/bin/sh\nexit 1\n' >"$broken/go"; chmod +x "$broken/go"
+change README.md;  PATH="$broken:$PATH"            want yes "a package list that can't be read"            push "$start"
+halfway="$tmp/halfway"; mkdir "$halfway"; printf '#!/bin/sh\ncase "$*" in *.Module*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v go)" >"$halfway/go"; chmod +x "$halfway/go"
+module 's#^\(.*kiff/cloud/contract\) v.*#\1 v0.0.1#'; PATH="$halfway:$PATH" want yes "a module list that can't be read" push "$old"
 change .github/workflows/ci.yml;                  want yes "the workflow itself"                          push "$start"
 change tools/worker-image-changed.sh;             want yes "this script"                                  push "$start"
 change tools/parts.sh;                            want yes "the script that lists what the worker is built from" push "$start"

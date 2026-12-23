@@ -1,0 +1,1 @@
+- **A tool that only looks hands no link out.** KIFF's tables can say of a tool whose answer carries a link that somebody read it and that it only looks: a file's download, a calendar's events. planque leaves the link out of its answer, as out of any look's, instead of passing it on after a question. A tool whose job is the link is asked about, and passes whole, as before.

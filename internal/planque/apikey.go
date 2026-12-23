@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
@@ -1042,13 +1043,38 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	if ans.Status >= 400 {
 		text = withoutEntryLinks(text)
 		// A status alone never says nothing happened (a batch can answer 400
-		// after part of it ran): the refusal carries no evidence, and the
-		// call stays counted in KIFF until something established says so.
+		// after part of it ran): KIFF is told what planque saw, and decides
+		// whether the call stays counted (contract.AppRefused).
+		endingOf(ctx).refused = &contract.AppRefused{Status: ans.Status, Whole: !ans.Cut && json.Valid(ans.Body), One: oneThing(args)}
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
 	sent, _ := json.Marshal(args)
 	was.args = sent
 	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, was, toolResult(text, false))
+}
+
+// oneThing says whether a call's arguments ask for one thing: no list in them names more than one, or holds an object or
+// a list. Each could be a thing of its own ("ids": two payments to refund), done before the rest was refused.
+func oneThing(v any) bool {
+	switch t := v.(type) {
+	case map[string]any:
+		for _, x := range t {
+			if !oneThing(x) {
+				return false
+			}
+		}
+	case []any:
+		if len(t) > 1 {
+			return false
+		}
+		for _, x := range t {
+			switch x.(type) {
+			case map[string]any, []any:
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // answerText is a vendor's answer as the tool's text: its JSON as it is,

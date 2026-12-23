@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
@@ -31,13 +32,14 @@ const anotherApp = "another app"
 
 // ending is what one call leaves of how it ended, noted as it goes.
 type ending struct {
-	look, known bool   // whether it only looked, once its permit is read
-	ended       bool   // it ended here: not an answer repeated from the record
-	repeated    bool   // the record answered: no call was made
-	state       string // as finish recorded it
-	status      int    // the app's own HTTP status, when it gave one
-	signedOut   bool   // the app refused the sign-in itself
-	withheld    bool   // the app answered and planque couldn't pass it on
+	look, known bool                 // whether it only looked, once its permit is read
+	ended       bool                 // it ended here: not an answer repeated from the record
+	repeated    bool                 // the record answered: no call was made
+	state       string               // as finish recorded it
+	status      int                  // the app's own HTTP status, when it gave one
+	signedOut   bool                 // the app refused the sign-in itself
+	withheld    bool                 // the app answered and planque couldn't pass it on
+	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
 }
 
 type endingKey struct{}

@@ -67,14 +67,11 @@ func TestAnyOtherOneDriveReadAnswersNoDownloadLink(t *testing.T) {
 	}
 }
 
-// A tool whose job is the link (a download, a share, a version list), which
+// A tool whose job is the link (a share, a preview, who may get in), which
 // KIFF's pinned rows mark as handing it out, is held instead: its answer, if
 // the owner lets it run, is passed on whole. No other app's answer is touched.
 func TestAOneDriveToolHeldForItsLinkAndOtherAppsPassAsTheyCame(t *testing.T) {
-	for _, slug := range []string{"ONE_DRIVE_DOWNLOAD_FILE", "ONE_DRIVE_CREATE_LINK", "ONE_DRIVE_GET_ITEM_VERSIONS",
-		// Held on every call since cloud 1d8c361: a followed item, a share
-		// and a found file answer the link whatever the select says.
-		"ONE_DRIVE_GET_FOLLOWED_ITEM", "ONE_DRIVE_GET_SHARE", "ONE_DRIVE_ONEDRIVE_FIND_FILE"} {
+	for _, slug := range []string{"ONE_DRIVE_CREATE_LINK", "ONE_DRIVE_PREVIEW_DRIVE_ITEM", "ONE_DRIVE_GET_ITEM_PERMISSIONS"} {
 		if !connector.KIFFHandsOut("one_drive", slug) {
 			t.Fatalf("%s: not marked as handing out its link in the pinned table", slug)
 		}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/store"
 )
@@ -209,10 +210,24 @@ func (s *Server) completed(ctx context.Context, g *Grant, name string, claim sto
 		} else {
 			res = unpending(res)
 		}
+		if no := endingOf(ctx).refused; no != nil {
+			res = refusedByApp(res, *no)
+		}
 		// A vendor whose amounts are minor: each also in its own unit, so the agent never divides (amounts.go).
 		res = withMajorAmounts(g, res)
 	}
 	return s.finish(ctx, claim, op, state, res)
+}
+
+// refusedByApp is an app's refusal with what planque saw of it, for KIFF alone to weigh: written after an app's own
+// answer has lost the reserved keys (unpending), so no app says it of itself.
+func refusedByApp(res any, no contract.AppRefused) any {
+	m, ok := res.(map[string]any)
+	if !ok {
+		return res
+	}
+	m["structuredContent"] = map[string]any{"refused_by": contract.RefusedByApp, "status": no.Status, "whole": no.Whole, "one": no.One}
+	return m
 }
 
 // reservedKeys are the structured content's keys only planque writes.

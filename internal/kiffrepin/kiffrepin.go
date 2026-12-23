@@ -103,6 +103,9 @@ type table struct {
 	Unless []struct {
 		Tools []string `json:"tools"`
 	} `json:"hands_out_unless"`
+	OnlyLooks struct {
+		Tools []string `json:"tools"`
+	} `json:"only_looks"`
 }
 
 func read(raw []byte) (table, error) {
@@ -143,7 +146,8 @@ func Same(a, b map[string][]byte) (bool, []string) {
 type Change struct {
 	// Raises are tools held now that weren't, as app/TOOL.
 	Raises []string
-	// Lowers are tools no longer held: a row's hands_out taken away, a row or
+	// Lowers are tools no longer held: a row's hands_out taken away, one that
+	// hands out a link now said to only look (its link is left out), a row or
 	// a table gone. Each needs a full security read.
 	Lowers []string
 	// Unless are apps whose hands_out_unless list changed.
@@ -162,7 +166,7 @@ func Compare(old, new map[string][]byte) Change {
 				continue
 			}
 			for _, r := range *t.Tools {
-				if r.HandsOut != "" {
+				if r.HandsOut != "" && (r.HandsOut != "link" || !slices.Contains(t.OnlyLooks.Tools, r.Name)) {
 					h[*t.App+"/"+r.Name] = true
 				}
 			}
