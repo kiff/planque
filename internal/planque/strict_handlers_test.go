@@ -18,6 +18,7 @@ var lenientBodies = map[string]string{
 	"telegramWebhook":  "Telegram's update: Telegram's fields, which grow without notice",
 	"connectorWebhook": "the provider's event, parsed by its own package after its signature over the raw bytes is checked",
 	"signedKindOf":     "a kindOf passed in: a fixed kind, or decodeSwitch's, which refuses all but its one key (signedAs, signedSwitch)",
+	"tapped":           "hands it whole to the step it opens, which reads it strictly (approve, confirm)",
 	"readBody":         "gives the bytes alone: whoever calls it holds them",
 	"readSmall":        "gives the bytes alone: whoever calls it holds them",
 }

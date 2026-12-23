@@ -1530,8 +1530,11 @@ type grantView struct {
 	// vendor ("needed") or none ("none"): worked out from the same state its
 	// words are, and what the approve answers agrees with it ("none" never
 	// answers a sign_in_url). Left out for a key's or a browser's grant.
-	SignIn   string        `json:"sign_in,omitempty"`
-	Approval *approvalView `json:"approval,omitempty"`
+	SignIn string `json:"sign_in,omitempty"`
+	// SignInTap: signing in here gives nothing by itself, so the person's own tap opens it, with no signature
+	// (POST …/sign-in/open). Left out where it needs one.
+	SignInTap bool          `json:"sign_in_tap,omitempty"`
+	Approval  *approvalView `json:"approval,omitempty"`
 	// SignedIn: planque holds a confirmed sign-in for this grant, so
 	// approving its tools needs no second sign-in.
 	SignedIn  bool      `json:"signed_in,omitempty"`
@@ -1629,7 +1632,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	}
 	lang, text := g.shown(asked)
 	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
-		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), Events: ownerEvents(g),
+		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
 	if g.registering() {
@@ -1763,6 +1766,9 @@ func statusIn(w words.Approval, g *Grant) string {
 		}
 		return w.SignedOut
 	case StatusApproved:
+		if g.Approval != nil && g.Approval.Tap {
+			return w.WaitingForYou // a page opened by a tap: nobody approved anything
+		}
 		return fmt.Sprintf(w.ApprovedWaitF, vendorName(g))
 	case StatusSignedIn:
 		return w.WaitingToConfirm
@@ -2725,6 +2731,10 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, err)
 		return
 	}
+	if sr.approval.Tap && !g.opensByATap() {
+		s.fail(w, r, errNeedsSignature)
+		return
+	}
 	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
 	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
 		writeQontoUnavailable(w)
@@ -3263,6 +3273,10 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
+	if sr.approval.Tap && !g.opensByATap() {
+		s.fail(w, r, errNeedsSignature)
+		return
+	}
 	if g.renewing() {
 		s.confirmRenewal(w, r, sr, g, req.Confirm)
 		return
@@ -3584,6 +3598,9 @@ func noneServed(server string, all int) string {
 // and registers them in KIFF's gateway with the connector key. If any
 // step fails, nothing stays connected and the token is revoked.
 func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
+	if g.Approval != nil && g.Approval.Tap {
+		return errors.New("nobody approved these tools: the sign-in was opened by a tap") // each caller signs first; this is the last to look
+	}
 	if g.Declared {
 		return s.connectDeclared(ctx, g)
 	}

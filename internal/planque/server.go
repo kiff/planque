@@ -549,6 +549,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/key", s.signed(s.giveKey))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-fresh", s.signed(s.connectFresh))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.refusalsLoggedSigned(s.confirm)))
+	// The same two steps by the person's own tap, for a sign-in that gives nothing by itself (sign_in_tap.go).
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/open", s.tapped(s.refusalsLoggedSigned(s.approve)))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/confirm", s.tapped(s.refusalsLoggedSigned(s.confirm)))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}", s.signedSafe(s.disconnect))
 	// The live sign-in view of a browser grant (kiff/planque#86, step 4).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in", webCORS(s.signed(s.startBrowserSignIn)))
