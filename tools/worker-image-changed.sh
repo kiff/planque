@@ -4,7 +4,7 @@
 #
 # The base: a pull request's merge base with its target (BASE_REF), a push's previous main (BEFORE), or,
 # for a run by hand, the merge base with BASE_REF. It builds when the change touches a path the worker is
-# built from (tools/parts.sh worker: its packages, go.mod, go.sum, deploy/browserworker/), this script, or
+# built from (tools/parts.sh worker: its packages, the modules in its program, deploy/browserworker/), this script, or
 # the workflow that runs it. It fails closed: no base, a base it can't read, or a diff that fails, builds.
 # REMOTE names where the target is fetched from (origin; the tests fetch a ref of this repository, ".").
 set -uo pipefail
