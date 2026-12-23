@@ -191,7 +191,7 @@ func TestALinkGoesByItsField(t *testing.T) {
 // Refused: a silence, and a false alarm: the log says each of the row's fields as there or missing, and whether a link stood
 // elsewhere, so an ordinary answer with an optional field left out counts for its app, and never against it. No word of the answer
 func TestAnAppThatMovesItsLinkIsToldFromOneWithNone(t *testing.T) {
-	const id, theirs = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome"
+	const id, theirs, page = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome", "https://files.example.com/bookings"
 	said := func(answer map[string]any) string {
 		var log strings.Builder
 		was := slog.Default()
@@ -207,10 +207,11 @@ func TestAnAppThatMovesItsLinkIsToldFromOneWithNone(t *testing.T) {
 		answer map[string]any
 		wanted []string
 	}{
-		"renamed, by its id":        {map[string]any{"Ana's link": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}}, []string{"app=bookings", "tool=BOOKINGS_GET", "there=[files.url]", `missing="[cancel_url uri]"`, "left_out_elsewhere=true"}},
+		"renamed, by its id":        {map[string]any{"uri": page, "Ana's link": "https://files.example.com/c/" + id}, []string{"app=bookings", "tool=BOOKINGS_GET", "there=[uri]", `missing="[cancel_url files.url]"`, "left_out_elsewhere=true"}},
 		"renamed, and a plain word": {map[string]any{"Ana's link": theirs}, []string{"app=bookings", "tool=BOOKINGS_GET", "there=[]", `missing="[cancel_url files.url uri]"`, "left_out_elsewhere=false let_by_elsewhere=true"}},
-		"an ordinary day":           {map[string]any{"uri": nil, "cancel_url": "https://files.example.com/c/" + id, "Ana's link": theirs}, []string{`there="[cancel_url uri]"`, "missing=[files.url]", "left_out_elsewhere=false let_by_elsewhere=true"}},
-		"where it should be":        {map[string]any{"uri": nil, "cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}}, []string{`there="[cancel_url files.url uri]"`, "missing=[]", "left_out_elsewhere=false let_by_elsewhere=false"}},
+		"the old field left empty":  {map[string]any{"uri": page, "cancel_url": nil, "files": []any{map[string]any{"url": " "}}, "Ana's link": "https://files.example.com/c/" + id}, []string{"there=[uri]", `missing="[cancel_url files.url]"`, "left_out_elsewhere=true"}},
+		"an ordinary day":           {map[string]any{"uri": page, "cancel_url": "https://files.example.com/c/" + id, "Ana's link": theirs}, []string{`there="[cancel_url uri]"`, "missing=[files.url]", "left_out_elsewhere=false let_by_elsewhere=true"}},
+		"where it should be":        {map[string]any{"uri": page, "cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": theirs}}}, []string{`there="[cancel_url files.url uri]"`, "missing=[]", "left_out_elsewhere=false let_by_elsewhere=false"}},
 		"no link at all":            {map[string]any{"title": "Lunch"}, nil},
 	} {
 		got := said(c.answer)

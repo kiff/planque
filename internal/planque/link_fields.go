@@ -26,7 +26,7 @@ func (c *cutter) byRow(app, tool string) {
 	c.named, c.kept, c.listed, c.app, c.tool, c.gives, c.keeps = linkFields(gone), linkFields(kept), listed, app, tool, gone, kept
 }
 
-// sayWhere says, for a listed look that answered a link, which of the fields its row names were there and which weren't, and
+// sayWhere says, for a listed look that answered a link, which of the fields its row names were there, with something in them, and which weren't, and
 // whether a link stood alone elsewhere: left out, or let by as an ordinary one. One answer can't tell a field that moved from
 // one its app leaves out when there's nothing to put in it, as a calendar does for an event with no call. A day of them can:
 // a field that was in none, while links stood elsewhere, has moved or never matched. Nothing of the answer is said: the
@@ -61,7 +61,7 @@ func (c *cutter) read(v any, was asked) {
 	c.tells = tellsIn(v, tellsIn(call, nil))
 }
 
-// notIn are the row's names of the places that aren't in v.
+// notIn are the row's names of the places that aren't in v, or are empty in it.
 func notIn(v any, places linkPlaces, names []string) []string {
 	var missing []string
 	for i, place := range places {
@@ -157,12 +157,13 @@ func (p passes) told(part string) bool {
 	return false
 }
 
-// anywhere says v has a field at one of the places, with or without a link in it.
+// anywhere says v has a field at one of the places with something in it. An app that moves its link can leave the old field
+// behind, empty.
 func (p linkPlaces) anywhere(v any, under []string) bool {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			if p.hold(under, k) || p.anywhere(e, append(slices.Clone(under), linkFieldName(k))) {
+			if p.hold(under, k) && !holdsNothing(e) || p.anywhere(e, append(slices.Clone(under), linkFieldName(k))) {
 				return true
 			}
 		}
@@ -174,6 +175,21 @@ func (p linkPlaces) anywhere(v any, under []string) bool {
 				return p.anywhere(inner, under)
 			}
 		}
+	}
+	return false
+}
+
+// holdsNothing says a field is there in name only: null, blank, or an empty list or record.
+func holdsNothing(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(x) == ""
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
 	}
 	return false
 }
