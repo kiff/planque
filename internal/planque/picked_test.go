@@ -519,8 +519,8 @@ func TestApprovingAgainBeforeThePickHandsNoCode(t *testing.T) {
 		t.Fatal("no words name the account")
 	}
 	if g.Text != named {
-		g.AskedText, g.AskedTexts = g.Text, g.Texts
-		g.Text, g.Texts = named, map[string]string{"en": named}
+		g.SaidBefore = g.saying()
+		g.says(saidNamed)
 	}
 	if err := sh.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)

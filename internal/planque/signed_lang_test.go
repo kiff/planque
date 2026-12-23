@@ -70,7 +70,7 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 	g, v := browserGrant(t, e)
 
 	fr := words.Approve("fr")
-	if v["lang"] != "fr" || v["text"] != g.Texts["fr"] || !strings.Contains(g.Texts["fr"], strings.SplitN(fmt.Sprintf(fr.TheseSitesF, "Shop", "shop.example"), "\n", 2)[0]) {
+	if v["lang"] != "fr" || v["text"] != wordsIn(g, "fr") || !strings.Contains(wordsIn(g, "fr"), strings.SplitN(fmt.Sprintf(fr.TheseSitesF, "Shop", "shop.example"), "\n", 2)[0]) {
 		t.Fatalf("the view: lang %v, text %q", v["lang"], v["text"])
 	}
 	if v["status_words"] != fr.WaitingForYou {
@@ -88,8 +88,8 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 
 	// Words the phone didn't show, or another language's: nothing is approved.
 	request, _ = json.Marshal(g.Request)
-	changed, _ := digestV2(request, "fr", strings.Replace(g.Texts["fr"], "Shop", "Shoq", 1))
-	relabeled, _ := digestV2(request, "de", g.Texts["fr"])
+	changed, _ := digestV2(request, "fr", strings.Replace(wordsIn(g, "fr"), "Shop", "Shoq", 1))
+	relabeled, _ := digestV2(request, "de", wordsIn(g, "fr"))
 	for _, sum := range []string{changed, relabeled} {
 		if st, out := approveWith(e, g, sum); st != 409 {
 			t.Fatalf("a digest over other words was taken: %d %v", st, out)
@@ -100,7 +100,7 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 		t.Fatalf("approve: %d %v", st, out)
 	}
 	g, _ = e.s.loadGrant(context.Background(), tenant, g.ID)
-	if a := g.Approval; a == nil || a.Lang != "fr" || a.Text != g.Texts["fr"] {
+	if a := g.Approval; a == nil || a.Lang != "fr" || a.Text != wordsIn(g, "fr") {
 		t.Fatalf("the receipt: %+v", g.Approval)
 	}
 }
@@ -124,13 +124,14 @@ func TestDigestV1UntilTheSwitchAndEnglishForAnUnknownLanguage(t *testing.T) {
 	}
 }
 
-// A grant made before it wrote its words in each language reads, and is
-// signed, in English: the only words it has.
-func TestAnOlderGrantIsShownInEnglish(t *testing.T) {
+// A grant made before its words were made when they're read is read, and
+// signed, in its reader's language, whatever its record kept.
+func TestAnOlderGrantIsShownInItsReadersLanguage(t *testing.T) {
 	g := &Grant{Text: "Connect your account", Request: Request{Agent: "a"}}
-	if lang, text := g.shown("fr"); lang != "en" || text != g.Text {
+	if lang, text := g.shown("fr"); lang != "fr" || text == g.Text || text != requestText(words.Approve("fr"), g.Request, false, "") {
 		t.Fatalf("shown: %s %q", lang, text)
 	}
+	g.says(g.saying())
 	en, _ := g.digestIn("en")
 	if lang, text, ok := g.signed(en); !ok || lang != "en" || text != g.Text {
 		t.Fatalf("signed: %s %q %v", lang, text, ok)
@@ -146,7 +147,7 @@ func TestEveryLanguagesTextIsWritten(t *testing.T) {
 	e := newBrowserEnv(t)
 	g, _ := browserGrant(t, e)
 	for _, lang := range words.Languages {
-		text := g.Texts[lang]
+		text := wordsIn(g, lang)
 		if text == "" || (lang != "en" && text == g.Text) {
 			t.Errorf("%s: %q", lang, text)
 		}

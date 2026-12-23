@@ -1,62 +1,170 @@
 package planque
 
 import (
-	"bytes"
-	"log/slog"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
-// Invariant: an owner's list says how many approvals' words its records make again, and is the same list whatever they make
+// wordsIn is g's words in lang, as somebody reads them.
+func wordsIn(g *Grant, lang string) string {
+	_, text := g.shown(lang)
+	return text
+}
+
+// storedAs is what the store keeps of a grant, field by field.
+func storedAs(t *testing.T, s *Server, id string) (map[string]json.RawMessage, int) {
+	t.Helper()
+	it, ok, err := s.KV.Get(t.Context(), tenantPK(tenant), skGrant(id))
+	if err != nil || !ok {
+		t.Fatalf("%s: %v %v", id, ok, err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(it.Doc, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc, len(it.Doc)
+}
+
+// Invariant: a connection's record doesn't grow with the languages planque speaks, and an app with many tools can be connected
 // Category: reliability
-// Attack: a connection at each of its steps, one whose kept words are none of ours, and one no words can be made from
-// Refused: each is counted by the sentence it is, the odd two by name, with nobody's id or words, and the list comes whole
-func TestAnOwnersListCountsTheWordsItsRecordsMake(t *testing.T) {
-	var logged bytes.Buffer
+// Attack: 90 tools asked at once, signed in, the account named: the record held its words in 44 languages twice, past what the
+// store takes for one, and a list of forty was megabytes
+// Refused: the record says which sentence its words are, and has them once, in English
+func TestAConnectionsRecordHoldsNoLanguages(t *testing.T) {
 	e := newEnv(t)
-	e.s.Logger = slog.New(slog.NewTextHandler(&logged, nil))
-	says := func(when, want string, n int) {
-		t.Helper()
-		logged.Reset()
-		if got := listed(t, e, ""); len(got) != n {
-			t.Fatalf("%s: %d listed: %v", when, len(got), got)
-		}
-		_, line, _ := strings.Cut(logged.String(), `msg="an owner's list, its words made again" `)
-		line, _, _ = strings.Cut(line, "\n")
-		if line != want {
-			t.Fatalf("%s:\n%s\nwant\n%s", when, line, want)
-		}
-	}
-	id := e.connectedRefunds()
-	acct := "/v1/accounts/" + tenant + "/grants/" + id
-	says("tools chosen", "asked=0 named=1 chosen=0 added=0 decided=0 translated=0 none=0 unmade=0", 1)
-
-	list := map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true}
-	st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{list}}, nil, "k_setup")
-	if st != 200 {
-		t.Fatalf("add: %d %v", st, out)
-	}
-	says("a tool added, not decided", "asked=0 named=0 chosen=0 added=1 decided=0 translated=0 none=0 unmade=0", 1)
-	if st, out := e.do("POST", acct+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, ""); st != 200 {
-		t.Fatalf("approve: %d %v", st, out)
-	}
-	says("and decided", "asked=0 named=0 chosen=0 added=0 decided=1 translated=0 none=0 unmade=0", 1)
-
+	e.enrol()
+	id, _ := e.request()
 	g, err := e.s.loadGrant(t.Context(), tenant, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	was := g.Texts["de"]
-	g.Text, g.Texts["en"], g.Texts["de"] = chosenText(english, g), chosenText(english, g), was+" Und mehr."
-	if as := wordsMadeAs(g, "de"); as != "translated" {
-		t.Fatalf("a sentence changed in one language: %s", as)
+	for len(g.Request.Tools) < 90 {
+		one := g.Request.Tools[0]
+		one.Name = fmt.Sprintf("tool_%d", len(g.Request.Tools))
+		one.Title = strings.Repeat("a long title ", 6)
+		g.Request.Tools = append(g.Request.Tools, one)
 	}
-
-	for id, q := range map[string]Request{"grt_other": g.Request, "grt_odd": {Kind: KindAPIKey, Tenant: tenant, CatalogEntry: "gmail-key@1", Tools: g.Request.Tools}} {
-		odd := &Grant{ID: id, Tenant: tenant, Status: StatusConnected, SignedIn: true, Request: q, Text: "words from long ago"}
-		if err := e.s.saveGrant(t.Context(), odd); err != nil {
-			t.Fatal(err)
+	g.Account, g.Status, g.SignedIn = "ana@example.com", StatusSignedIn, true
+	nameAccountInWords(g)
+	if err := e.s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	doc, size := storedAs(t, e.s, id)
+	if size > 64<<10 || doc["texts"] != nil || doc["asked_texts"] != nil || string(doc["said"]) != `"named"` || string(doc["said_before"]) != `"asked"` {
+		t.Fatalf("the record is %d bytes, said %s, before %s", size, doc["said"], doc["said_before"])
+	}
+	g, _ = e.s.loadGrant(t.Context(), tenant, id)
+	for _, lang := range words.Languages {
+		if l, text := g.shown(lang); l != lang || text != accountWords(words.Approve(lang), g.Request, "ana@example.com") {
+			t.Fatalf("%s: read in %s %q", lang, l, text)
 		}
 	}
-	says("two odd ones", "asked=0 named=0 chosen=0 added=0 decided=1 translated=0 none=1 unmade=1", 3)
+}
+
+// Invariant: a record from before leaves its kept words at the next list, and says what it said, under the same digests
+// Category: evidence
+// Attack: a connection made before, at each of its steps, waits for a yes as planque's version changes
+// Refused: its words and its digest in each language are the ones it kept, and what was signed isn't touched
+func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
+	e := newEnv(t)
+	e.s.DigestV2 = true
+	id := e.connectedRefunds()
+	list := map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{list}}, nil, "k_setup"); st != 200 {
+		t.Fatalf("add: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
+	if err != nil || g.Said != saidAdded {
+		t.Fatalf("%v %q", err, g.Said)
+	}
+	kept, digests := map[string]string{}, map[string]string{}
+	for _, lang := range words.Languages {
+		kept[lang] = wordsIn(g, lang)
+		digests[lang], _ = g.digestIn(lang)
+	}
+	signed := *g.Approval
+	// As the version before wrote it.
+	it, _, _ := e.s.KV.Get(t.Context(), tenantPK(tenant), skGrant(id))
+	var doc map[string]any
+	_ = json.Unmarshal(it.Doc, &doc)
+	delete(doc, "said")
+	doc["texts"] = kept
+	it.Doc, _ = json.Marshal(doc)
+	if err := e.s.KV.Put(t.Context(), it, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := listed(t, e, ""); len(got) != 1 {
+			t.Fatalf("listed: %v", got)
+		}
+	}
+	after, _ := storedAs(t, e.s, id)
+	if after["texts"] != nil || string(after["said"]) != `"added"` {
+		t.Fatalf("after a list: said %s, texts %.40s", after["said"], after["texts"])
+	}
+	if g, err = e.s.loadGrant(t.Context(), tenant, id); err != nil {
+		t.Fatal(err)
+	}
+	if g.ver != it.Ver+1 {
+		t.Errorf("written %d times, want once", g.ver-it.Ver)
+	}
+	for lang, text := range kept {
+		if d, _ := g.digestIn(lang); wordsIn(g, lang) != text || d != digests[lang] {
+			t.Fatalf("%s: %q, want %q", lang, wordsIn(g, lang), text)
+		}
+	}
+	if g.Approval.Text != signed.Text || g.Approval.Lang != signed.Lang || g.Approval.Signature != signed.Signature {
+		t.Fatalf("what was signed changed: %+v", g.Approval)
+	}
+}
+
+// Invariant: a digest is taken only over the words the record makes as it stands
+// Category: authority
+// Attack: the account's name, or a tool, changes between what a person read and their yes
+// Refused: the digest they read is none of the connection's any more, and approves nothing
+func TestADigestOfWordsTheRecordNoLongerMakesIsRefused(t *testing.T) {
+	g := &Grant{Status: StatusSignedIn, SignedIn: true, Account: "ana@example.com", Request: Request{Agent: "agt_taf", Server: "https://mcp.example.com/mcp",
+		Tools: []ToolRequest{{Tool: "read_mail", Title: "Read mail", ReadOnly: true}}}}
+	g.says(saidNamed)
+	read, _ := g.digestIn("de")
+	if lang, _, ok := g.signed(read); !ok || lang != "de" {
+		t.Fatalf("its own words: %q %v", lang, ok)
+	}
+	for what, change := range map[string]func(*Grant){
+		"the account": func(g *Grant) { g.Account = "ben@example.com" },
+		"a tool":      func(g *Grant) { g.Request.Tools = []ToolRequest{{Tool: "send_mail", Title: "Send mail"}} },
+	} {
+		now := *g
+		change(&now)
+		if lang, _, ok := now.signed(read); ok {
+			t.Errorf("%s changed, and what was read in %s is taken", what, lang)
+		}
+	}
+}
+
+// Invariant: one record nobody can make words from doesn't take an owner's list down
+// Category: reliability
+// Attack: a record of a shape planque no longer writes, among others
+// Refused: the list comes whole, and that one reads in the English words it keeps
+func TestAListComesWithARecordNoWordsAreMadeFrom(t *testing.T) {
+	e := newEnv(t)
+	id := e.connectedRefunds()
+	odd := &Grant{ID: "grt_odd", Tenant: tenant, Status: StatusConnected, SignedIn: true, Text: "words from long ago",
+		Request: Request{Kind: KindAPIKey, Tenant: tenant, CatalogEntry: "gmail-key@1", Tools: []ToolRequest{{Tool: "a", Name: "a"}}}}
+	if err := e.s.saveGrant(t.Context(), odd); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := listed(t, e, ""); got[id] != StatusConnected || got["grt_odd"] != StatusConnected {
+			t.Fatalf("listed: %v", got)
+		}
+	}
+	if g, _ := e.s.loadGrant(t.Context(), tenant, "grt_odd"); wordsIn(g, "fr") != "words from long ago" {
+		t.Fatalf("it reads: %q", wordsIn(g, "fr"))
+	}
 }

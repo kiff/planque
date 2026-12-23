@@ -372,19 +372,21 @@ type Grant struct {
 	// reads it (sessionAgents) to end what that chat asked for. Cleared when
 	// the grant is saved ended (saveGrant).
 	AskedIn string `json:"asked_in,omitempty"`
-	Text    string `json:"text"`
-	// Texts are Text in every language planque speaks, by language, written
-	// with it: what the owner's phone shows, and signs with digest_v 2. A
-	// grant made before has none, and is shown in English.
-	Texts map[string]string `json:"texts,omitempty"`
-	// AskedText and AskedTexts are Text and Texts as they were before a
-	// sign-in's callback named its account in them: kept while it waits for
-	// its confirm, so a phone that approves again with the digest it signed
-	// first is still answered (a revoke and a new link, never a dead end),
-	// and put back when that sign-in is revoked.
-	AskedText  string            `json:"asked_text,omitempty"`
-	AskedTexts map[string]string `json:"asked_texts,omitempty"`
-	Digest     string            `json:"digest"`
+	// Said is which of planque's sentences g's words are (saidAs): the words
+	// themselves are made from the record when somebody reads them, in their
+	// language, and what a person signed is kept in the approval. Empty on a
+	// record from before, which kept them all: its Text says which (saying).
+	Said string `json:"said,omitempty"`
+	// SaidBefore is Said as it was before a sign-in's callback named its
+	// account in the words: kept while it waits for its confirm, so a phone
+	// that approves again with the digest it signed first is still answered (a
+	// revoke and a new link, never a dead end), and put back when that sign-in
+	// is revoked.
+	SaidBefore string `json:"said_before,omitempty"`
+	// Text is the words in English as they were when Said was set: what the
+	// version before this one shows in every language, if planque goes back.
+	Text   string `json:"text"`
+	Digest string `json:"digest"`
 	// Proposer is the agent that proposed the tools of a grant an account
 	// key asked (its taf, or the account's Setup); empty otherwise.
 	Proposer string         `json:"proposer,omitempty"`

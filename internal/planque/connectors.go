@@ -626,7 +626,7 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 	if g.Request.AskedBy == "" {
 		g.Request.AskedBy = askedByAccountKey
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	g.Digest, err = digest(g.Request)
 	if err != nil {
 		s.fail(w, r, err)

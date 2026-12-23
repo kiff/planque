@@ -715,7 +715,7 @@ func TestAManagedSignInThatNeverCameBackFinishesOrStartsAgain(t *testing.T) {
 			t.Fatalf("asked words again: %d %v, %d links, revoked %v", st, out, f.links, f.revoked)
 		}
 		g, _ := e.s.loadGrant(context.Background(), tenant, v["id"].(string))
-		if g.Status != StatusApproved || strings.Contains(g.Text, "Demo Shop") || g.AskedTexts != nil {
+		if g.Status != StatusApproved || strings.Contains(g.Text, "Demo Shop") || g.SaidBefore != "" {
 			t.Fatalf("after the new link: %s %q", g.Status, g.Text)
 		}
 	})

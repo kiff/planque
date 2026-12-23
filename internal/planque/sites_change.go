@@ -119,7 +119,7 @@ func withSites(g *Grant, sites []string, acts ...map[string][]string) *Grant {
 		b.PageHosts = pageHostsOf(b.Sites)
 	}
 	c.Request.Browser = &b
-	c.Text, c.Texts = texts(func(w words.Approval) string { return requestText(w, c.Request, false, "") })
+	c.says(saidAsked)
 	c.Digest, _ = digest(c.Request)
 	return &c
 }
@@ -282,7 +282,8 @@ func (s *Server) approveSites(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 	diff := sitesDiff(b.Sites, c.Request.Browser.Sites)
-	g.Request, g.Text, g.Texts, g.Digest = c.Request, c.Text, c.Texts, c.Digest
+	g.Request, g.Digest = c.Request, c.Digest
+	g.says(saidAsked)
 	// The name people read for it lists its sites (browserVendorName). The
 	// profile KIFF holds, signed with KIFF's own digests, is kept as approved.
 	g.VendorName = browserVendorName(g.Request.Browser)

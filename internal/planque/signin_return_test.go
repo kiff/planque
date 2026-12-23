@@ -250,8 +250,8 @@ func TestApprovingAgainWithTheFirstDigestGetsANewLink(t *testing.T) {
 	}
 	e.signIn(out["sign_in_url"].(string))
 	g, _ := e.s.loadGrant(context.Background(), tenant, id)
-	if g.Status != StatusSignedIn || g.Account == "" || g.Text == g0.Text || g.AskedText != g0.Text {
-		t.Fatalf("signed in: %s %q, words %q, asked %q", g.Status, g.Account, g.Text, g.AskedText)
+	if g.Status != StatusSignedIn || g.Account == "" || g.Text == g0.Text || g.SaidBefore != saidAsked {
+		t.Fatalf("signed in: %s %q, words %q, asked %q", g.Status, g.Account, g.Text, g.SaidBefore)
 	}
 	time.Sleep(1100 * time.Millisecond) // past the replay window for the same body
 	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": first}, e.phone, "")
@@ -259,7 +259,7 @@ func TestApprovingAgainWithTheFirstDigestGetsANewLink(t *testing.T) {
 		t.Fatalf("the first digest again: %d %v", st, out)
 	}
 	g, _ = e.s.loadGrant(context.Background(), tenant, id)
-	if g.Status != StatusApproved || g.Text != g0.Text || g.AskedTexts != nil {
+	if g.Status != StatusApproved || g.Text != g0.Text || g.SaidBefore != "" {
 		t.Fatalf("after the new link: %s, words %q", g.Status, g.Text)
 	}
 	// The digest of the words as asked is the grant's again.
@@ -277,14 +277,16 @@ func TestApprovingAgainWithTheFirstDigestGetsANewLink(t *testing.T) {
 // Words as asked are taken only while a sign-in waits for its confirm: once
 // connected, the first digest is no longer this grant's.
 func TestTheAskedWordsAreTakenOnlyWhileASignInWaits(t *testing.T) {
-	g := &Grant{Status: StatusConnected, AskedText: "asked", AskedTexts: map[string]string{"en": "asked"}, Text: "now", Texts: map[string]string{"en": "now"}}
+	g := &Grant{Status: StatusConnected, Account: "ana@example.com", Request: Request{Server: "https://mcp.example.com/mcp", Tools: []ToolRequest{{Tool: "read_mail", Title: "Read mail", ReadOnly: true}}}, SaidBefore: saidAsked}
+	g.says(saidNamed)
+	_, asked := g.sayingIn(saidAsked, "en")
 	request, _ := json.Marshal(g.Request)
-	sum, _ := digestV2(request, "en", "asked")
+	sum, _ := digestV2(request, "en", asked)
 	if _, _, ok := g.signed(sum); ok {
 		t.Fatal("the asked words were taken on a connected grant")
 	}
 	g.Status = StatusSignedIn
-	if lang, text, ok := g.signed(sum); !ok || lang != "en" || text != "asked" {
+	if lang, text, ok := g.signed(sum); !ok || lang != "en" || text != asked {
 		t.Fatalf("signed in: %q %q %v", lang, text, ok)
 	}
 }
