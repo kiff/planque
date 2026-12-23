@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -66,6 +67,46 @@ func TestALookLeavesTheWaysIntoAMeetingOut(t *testing.T) {
 			}
 			if !holdsTheHole(out) {
 				t.Errorf("%s, %s: it isn't said", c.name, way)
+			}
+		}
+	}
+}
+
+// Invariant: no answer to a look holds a way into a call, or a payment's secret, however what has it is written
+// Category: authority, and one contract read on both sides
+// Attack: an entry point whose type is missing, null or empty, or whose password is a number, or holds it further in: KIFF runs
+// the look by its format, and the answer let it through
+// Refused: testdata/ways-in.json is KIFF's own file of cases (kiff/cloud, gateway/internal/gateway/testdata), byte for byte, and
+// KIFF's tests hold that it runs only those; meeting-ways.json has the ways in that no format calls a key, each repeated in the
+// event's own text
+func TestALookLeavesOutWhatKIFFRunsItOn(t *testing.T) {
+	for _, file := range []string{"ways-in.json", "meeting-ways.json"} {
+		raw, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f struct {
+			Cases []struct {
+				Name, App, Tool string
+				Answer          json.RawMessage
+				Gone            []string
+			}
+		}
+		if err := json.Unmarshal(raw, &f); err != nil || len(f.Cases) == 0 {
+			t.Fatalf("%s: no cases: %v", file, err)
+		}
+		for _, c := range f.Cases {
+			text, _ := json.Marshal(string(c.Answer))
+			for way, answer := range map[string]string{"as it is": string(c.Answer), "as a text": `{"content":[{"type":"text","text":` + string(text) + `}]}`} {
+				out, ok := withoutLinks(c.App, c.Tool, asked{look: true}, json.RawMessage(answer))
+				if !ok || len(c.Gone) == 0 {
+					t.Errorf("%s, %s, %s: read %v, and it names %d that go", file, c.Name, way, ok, len(c.Gone))
+				}
+				for _, s := range c.Gone {
+					if strings.Contains(string(out), s) {
+						t.Errorf("%s, %s, %s: %q is still there: %s", file, c.Name, way, s, out)
+					}
+				}
 			}
 		}
 	}

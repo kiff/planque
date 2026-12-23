@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,11 +28,16 @@ var (
 
 // fieldName is a field's name without its case or its separators: a connection service may answer hangoutLink as hangout_link.
 func fieldName(k string) string {
-	return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(k))
+	return strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(k))
 }
 
-// meetingFields are the fields of x that are a meeting's way in, by the formats above, as x names them.
-func meetingFields(x map[string]any) []string {
+// entryList is the event's own list of the ways into its call. What's in it is one, whatever it says of itself: an entry can
+// come with its type missing, null or empty, and its password lets somebody in all the same.
+const entryList = "entryPoints"
+
+// meetingFields are the fields of x that are a meeting's way in, by the formats above, as x names them. in is the field x
+// stands in, "" for none.
+func meetingFields(x map[string]any, in string) []string {
 	named := map[string][]string{}
 	for k := range x {
 		named[fieldName(k)] = append(named[fieldName(k)], k)
@@ -45,9 +51,9 @@ func meetingFields(x map[string]any) []string {
 	asksPasscode := len(named[fieldName("isPasscodeRequired")]) > 0
 	var ways []string
 	switch {
-	case text("entryPointType"):
+	case fieldName(in) == fieldName(entryList), len(named[fieldName("entryPointType")]) > 0:
 		ways = entryWays
-	case list("entryPoints"):
+	case list(entryList):
 		ways = conferenceWays
 	case text("joinWebUrl"):
 		ways = resourceWays
@@ -59,7 +65,7 @@ func meetingFields(x map[string]any) []string {
 	var out []string
 	for _, k := range ways {
 		for _, n := range named[fieldName(k)] {
-			if isText(x[n]) {
+			if len(waysIn(x[n])) > 0 {
 				out = append(out, n)
 			}
 		}
@@ -83,6 +89,28 @@ func meetingFields(x map[string]any) []string {
 	return out
 }
 
+// waysIn are what a field that's a way in holds, whatever it's sent as: a text, a number, or either of them further in.
+func waysIn(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case string:
+		if x != "" {
+			out = append(out, x)
+		}
+	case json.Number:
+		out = append(out, x.String())
+	case map[string]any:
+		for _, e := range x {
+			out = append(out, waysIn(e)...)
+		}
+	case []any:
+		for _, e := range x {
+			out = append(out, waysIn(e)...)
+		}
+	}
+	return out
+}
+
 // meetingWays are the ways in an answer holds, to leave out of its texts; nil when it holds none.
 type meetingWays struct {
 	links []string
@@ -94,32 +122,32 @@ const shortestWay = 6
 
 func waysInto(v any) *meetingWays {
 	found := map[string]bool{}
-	var read func(v any, depth int)
-	read = func(v any, depth int) {
+	var read func(v any, in string, depth int)
+	read = func(v any, in string, depth int) {
 		switch x := v.(type) {
 		case map[string]any:
-			for _, k := range meetingFields(x) {
-				if s, ok := x[k].(string); ok {
+			for _, k := range meetingFields(x, in) {
+				for _, s := range waysIn(x[k]) {
 					found[s] = true
 				}
 			}
-			for _, e := range x {
-				read(e, depth)
+			for k, e := range x {
+				read(e, k, depth)
 			}
 		case []any:
 			for _, e := range x {
-				read(e, depth)
+				read(e, in, depth)
 			}
 		case string:
 			// A body answered as text, as cut reads it.
 			if t := strings.TrimSpace(x); depth < layersRead && (strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")) {
 				if inner, err := readAnswer([]byte(t)); err == nil {
-					read(inner, depth+1)
+					read(inner, in, depth+1)
 				}
 			}
 		}
 	}
-	read(v, 0)
+	read(v, "", 0)
 	if len(found) == 0 {
 		return nil
 	}
