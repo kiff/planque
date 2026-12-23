@@ -1,9 +1,12 @@
 package planque
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/profile"
 )
 
@@ -22,13 +25,18 @@ const fixedWordsWhy = "every word it writes is fixed, so the line that says an A
 // asks for it on, never by a name: on an API-key connection (byKey), any write
 // with text fields; on an app signed in to, one whose signed profile says it
 // sends to people outside, or drafts what will be sent to them unless it says
-// it stays inside.
-func lineDue(byKey bool, signed json.RawMessage, t ToolRequest) bool {
+// it stays inside. A signed profile that can't be read says nothing, and the
+// log says so: until it's read, what the tool writes goes without the line.
+func (s *Server) lineDue(ctx context.Context, byKey bool, signed json.RawMessage, t ToolRequest) bool {
 	if byKey {
 		return true
 	}
+	if len(signed) == 0 {
+		return false
+	}
 	p, err := profile.Parse(signed)
 	if err != nil {
+		s.log().WarnContext(ctx, "a signed profile can't be read: the AI line is taken as not due", slog.String("tool", t.Tool), logerr.Err(err))
 		return false
 	}
 	for _, o := range p.Operations {
@@ -60,6 +68,12 @@ func (t ToolRequest) fixedWhole(schema json.RawMessage) bool {
 	}
 	fixed, sure := textFields(schema, func(path string) (string, bool) { return path, t.fixes(path) })
 	return !sure || len(fixed) > 0
+}
+
+// wordsFixed logs a call refused for that: a taf at work was stopped. At setup
+// the refusal is logged with its code already (writeRefusal).
+func (s *Server) wordsFixed(ctx context.Context, grant, tool string) {
+	s.log().InfoContext(ctx, "call refused", slog.String("grant", grant), slog.String("tool", tool), slog.String("code", refWordsFixed), slog.String("why", fixedWordsWhy))
 }
 
 // fixedWordsListed refuses the first of tools that's fixed whole where the line

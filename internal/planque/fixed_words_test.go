@@ -3,6 +3,8 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,16 +29,17 @@ func TestAToolFixedWholeLeavesItsTafNoWords(t *testing.T) {
 		tool   ToolRequest
 		whole  bool
 	}{
-		"a mail, the taf says to whom": {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, true},
-		"a mail, fixed whole":          {mail, ToolRequest{Fixed: fixed{"recipient.id": raw(`"u1"`), "body": raw(`"Thank you."`)}}, true},
-		"the taf writes the subject":   {mail, ToolRequest{Arguments: args{"about": str("subject")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
-		"the taf writes it all":        {mail, ToolRequest{}, false},
-		"no words in it":               {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"template_id": raw(`"t1"`)}}, false},
-		"a comment":                    {comment, ToolRequest{Arguments: args{"issue": str("issue")}, Fixed: fixed{"body": raw(`"Done."`)}}, true},
-		"a payment, its note fixed":    {pay, ToolRequest{AmountArg: "amount", Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, false},
-		"the same, no amount declared": {pay, ToolRequest{Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, true},
-		"a read":                       {mail, ToolRequest{ReadOnly: true, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
-		"no schema":                    {``, ToolRequest{Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"a mail, the taf says to whom":               {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, true},
+		"a mail, fixed whole":                        {mail, ToolRequest{Fixed: fixed{"recipient.id": raw(`"u1"`), "body": raw(`"Thank you."`)}}, true},
+		"the taf writes the subject":                 {mail, ToolRequest{Arguments: args{"about": str("subject")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"the taf writes it all":                      {mail, ToolRequest{}, false},
+		"no words in it":                             {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"template_id": raw(`"t1"`)}}, false},
+		"a comment":                                  {comment, ToolRequest{Arguments: args{"issue": str("issue")}, Fixed: fixed{"body": raw(`"Done."`)}}, true},
+		"a payment, its note fixed":                  {pay, ToolRequest{AmountArg: "amount", Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, false},
+		"a payment, its amount read from the answer": {pay, ToolRequest{AmountPath: "amount", Arguments: args{"customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, false},
+		"the same, no amount declared":               {pay, ToolRequest{Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, true},
+		"a read":                                     {mail, ToolRequest{ReadOnly: true, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"no schema":                                  {``, ToolRequest{Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
 	} {
 		if got := c.tool.fixedWhole(raw(c.schema)); got != c.whole {
 			t.Errorf("%s: %v, want %v", name, got, c.whole)
@@ -45,6 +48,22 @@ func TestAToolFixedWholeLeavesItsTafNoWords(t *testing.T) {
 }
 
 const entryProfile = `{"v":"kiff.profile.v1","vendor":"X","transport":"rest","pin":{"kind":"none"},"source":"catalog","catalog_entry":"x@1","operations":[OPERATION]}`
+
+// refusedLogged is, for each line e logs from now on with the code of a tool fixed whole, what was refused: a connection's
+// setup or a taf's call.
+func refusedLogged(e *env) func() []string {
+	var l logLines
+	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+	return func() (out []string) {
+		for _, b := range strings.Split(l.String(), "\n") {
+			var m map[string]any
+			if json.Unmarshal([]byte(b), &m) == nil && m["code"] == refWordsFixed {
+				out = append(out, m["msg"].(string))
+			}
+		}
+		return out
+	}
+}
 
 // signedProfile is a connection's profile whose one operation, by its name in KIFF, has this effect.
 func signedProfile(tool, effect, outside string) json.RawMessage {
@@ -75,8 +94,13 @@ func TestTheLineIsDueByTheSignedProfileAlone(t *testing.T) {
 		"writes a row":                  {false, signedProfile("say_thanks", "writes", ""), false},
 		"another tool is the one it is": {false, signedProfile("vendor_send", "sends", "true"), false},
 	} {
-		if got := lineDue(c.byKey, c.signed, tool); got != c.due {
+		var l logLines
+		s := &Server{Logger: slog.New(slog.NewJSONHandler(&l, nil))}
+		if got := s.lineDue(context.Background(), c.byKey, c.signed, tool); got != c.due {
 			t.Errorf("%s: %v, want %v", name, got, c.due)
+		}
+		if said := strings.Contains(l.String(), "can't be read"); said != (name == "signed in, one it can't read") {
+			t.Errorf("%s: the log says it can't be read: %v", name, said)
 		}
 	}
 }
@@ -101,6 +125,7 @@ func TestAReplyFixedWholeIsRefusedAtSetupAndAtTheCall(t *testing.T) {
 	}
 	id := map[string]any{"path": "id", "type": "string", "required": true}
 	e.enrol()
+	logged := refusedLogged(e)
 	st, out := e.askAPIGrant(v, []map[string]any{{"tool": reply, "name": "say_thanks", "title": "Say thank you",
 		"fixed_arguments": map[string]any{"body": "Thank you."}, "arguments": map[string]any{"id": id}}}, nil)
 	if st != 400 || out["code"] != refWordsFixed || !strings.Contains(out["error"].(string), "leave its text open") {
@@ -159,6 +184,9 @@ func TestAReplyFixedWholeIsRefusedAtSetupAndAtTheCall(t *testing.T) {
 	if text, isErr := call(map[string]any{"id": "t1"}); !isErr || !strings.Contains(text, "leave its text open") || !strings.Contains(text, "Nothing was sent") || sent() != 1 {
 		t.Fatalf("fixed whole, approved before: %s (%d sent)", text, sent())
 	}
+	if got := logged(); !slices.Equal(got, []string{"connection refused", "connection refused", "call refused"}) {
+		t.Fatalf("the refusals logged: %v", got)
+	}
 }
 
 // On an app signed in to, a call fixed whole is refused only where its signed profile says it goes outside: a calendar
@@ -198,12 +226,16 @@ func TestOnASignedInAppOnlyWhatGoesOutsideIsHeldToTheLine(t *testing.T) {
 		if err := e.s.saveGrant(ctx, g); err != nil {
 			t.Fatal(err)
 		}
+		logged := refusedLogged(e)
 		res, err := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 100})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if text, _ := resultText(t, res.Result); strings.Contains(text, "leave its text open") != refused {
 			t.Errorf("%s: %s, want refused %v", effect, text, refused)
+		}
+		if got := logged(); refused != slices.Equal(got, []string{"call refused"}) || !refused && len(got) > 0 {
+			t.Errorf("%s: the refusals logged: %v", effect, got)
 		}
 	}
 }

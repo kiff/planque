@@ -1,0 +1,1 @@
+- **planque's log says when a taf's call is refused because every word of its message is fixed.** The line has the code `words_fixed`, the connection and the tool, and nothing of the message; a refusal at setup was logged with that code already. And a signed profile that can't be read is said: until it's read, planque takes the AI line as not due.
