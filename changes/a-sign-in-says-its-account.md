@@ -1,0 +1,1 @@
+- **A connection to Stripe says whose account it is, and whether it's live or a test one,** as soon as it's signed in. Stripe names both, and planque kept them and told nobody.
