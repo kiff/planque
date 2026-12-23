@@ -1,6 +1,6 @@
 # Stripe
 
-Checked: 2026-11-14 · Sources: planque's direct Stripe connection and its
+Checked: 2026-11-14 · API: api.stripe.com · Sources: planque's direct Stripe connection and its
 reviewed refund entry (`docs/managed-connectors.md`), Stripe's API
 reference and operation ids, invoicing docs and published server tools.
 
