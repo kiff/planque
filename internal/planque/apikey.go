@@ -446,8 +446,72 @@ func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 				}
 			}
 		}
+		if r := unwritable(op, t); r != nil {
+			return r
+		}
 	}
 	return nil
+}
+
+// unwritable refuses a tool whose every call planque would refuse, since its operation's description doesn't say how
+// one of its nested arguments is written: the fixed values as they are, and an example of each argument the taf sets,
+// or of each the operation requires when the tool isn't narrowed.
+func unwritable(op openapi.Operation, t ToolRequest) *toolRefusal {
+	call := map[string]any{}
+	if t.narrowed() {
+		for _, a := range t.Arguments {
+			if parts, ok := pathParts(a.Path); ok {
+				set(call, parts, example(json.RawMessage(`{"type": "`+a.Type+`"}`), a.Schema, 0))
+			}
+		}
+		for p, raw := range t.Fixed {
+			var v any
+			_ = json.Unmarshal(raw, &v)
+			if parts, ok := pathParts(p); ok {
+				set(call, parts, v)
+			}
+		}
+	} else {
+		var s schemaNode
+		_ = json.Unmarshal(op.InputSchema, &s)
+		for _, name := range s.Required {
+			call[name] = example(s.Properties[name], nil, 0)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(call)) {
+		if err := op.Takes(name, call[name]); err != nil {
+			return &toolRefusal{Code: refUnwritable, Tool: refTool(t), Field: name, Want: "leave " + name + " out, or ask for another operation",
+				Msg: t.Tool + " can't be sent with " + name + ": " + err.Error()}
+		}
+	}
+	return nil
+}
+
+// example is a value of raw's shape, or of schema's when it's given: an object with each field it names, and a list of
+// one. What it can't tell is text, which any form can hold.
+func example(raw, schema json.RawMessage, depth int) any {
+	if len(schema) > 0 {
+		raw = schema
+	}
+	var n schemaNode
+	if json.Unmarshal(raw, &n) != nil || depth > maxPathParts {
+		return "x"
+	}
+	typ, _ := n.Type.(string)
+	switch {
+	case typ == "object" || len(n.Properties) > 0:
+		out := map[string]any{}
+		for k, p := range n.Properties {
+			out[k] = example(p, nil, depth+1)
+		}
+		if len(out) == 0 {
+			out["x"] = "x"
+		}
+		return out
+	case typ == "array":
+		return []any{example(n.Items, nil, depth+1)}
+	}
+	return "x"
 }
 
 // requiredArgs are the top-level arguments an operation requires, sorted.

@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -127,6 +128,8 @@ type Param struct {
 	Name     string `json:"name"`
 	In       string `json:"in"` // "path" or "query"
 	Required bool   `json:"required,omitempty"`
+	// Nested: the description writes this query parameter as a deepObject (writeField).
+	Nested bool `json:"nested,omitempty"`
 }
 
 // Operation is one tool an API-key grant offers: the vendor's operation and
@@ -143,8 +146,10 @@ type Operation struct {
 	// body is an object whose properties are the tool's other arguments,
 	// "body" when the whole JSON body is the tool's "body" argument, "form"
 	// when the body is a form of the tool's other arguments, each a string,
-	// a number or a list of them.
-	Body        string          `json:"body,omitempty"`
+	// a number or a list of them, and those in Nested also objects.
+	Body string `json:"body,omitempty"`
+	// Nested are the form's fields the description writes as a deepObject (writeField), sorted.
+	Nested      []string        `json:"nested,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
@@ -732,6 +737,7 @@ func (r *resolver) params(v any) ([]rawParam, error) {
 		if p.In == "path" {
 			p.Required = true
 		}
+		p.Nested = p.In == "query" && deepObject(m)
 		schema := m["schema"]
 		if schema == nil {
 			schema = map[string]any{"type": "string"}
@@ -856,6 +862,7 @@ func (r *resolver) operation(path, method string, o map[string]any, shared []raw
 		content, _ := body["content"].(map[string]any)
 		var schema any
 		found, form := false, false
+		var encoding map[string]any
 		for ct, media := range content {
 			if base := strings.TrimSpace(strings.Split(ct, ";")[0]); base == "application/json" || strings.HasSuffix(base, "+json") {
 				m, _ := media.(map[string]any)
@@ -867,6 +874,7 @@ func (r *resolver) operation(path, method string, o map[string]any, shared []raw
 			// A form-encoded body (Stripe's kind), when that's all it takes.
 			if media, ok := content["application/x-www-form-urlencoded"].(map[string]any); ok {
 				schema, found, form = media["schema"], true, true
+				encoding, _ = media["encoding"].(map[string]any)
 			}
 		}
 		if !found {
@@ -895,7 +903,11 @@ func (r *resolver) operation(path, method string, o map[string]any, shared []raw
 			}
 			for k, v := range bprops {
 				props[k] = v
+				if form && deepObject(encoding[k]) {
+					op.Nested = append(op.Nested, k)
+				}
 			}
+			sort.Strings(op.Nested)
 			for _, req := range list(bs["required"]) {
 				if s, ok := req.(string); ok && bodyRequired {
 					required = append(required, s)
@@ -1039,21 +1051,9 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 			}
 			path = strings.ReplaceAll(path, "{"+p.Name+"}", url.PathEscape(s))
 		case "query":
-			if l, isList := v.([]any); isList {
-				for _, e := range l {
-					s, ok := scalar(e)
-					if !ok {
-						return "", "", nil, fmt.Errorf("%w: %s must hold strings or numbers", ErrArguments, p.Name)
-					}
-					q.Add(p.Name, s)
-				}
-				continue
+			if err := writeField(q, p.Name, v, p.Nested); err != nil {
+				return "", "", nil, err
 			}
-			s, ok := scalar(v)
-			if !ok {
-				return "", "", nil, fmt.Errorf("%w: %s must be a string, a number or a list of them", ErrArguments, p.Name)
-			}
-			q.Set(p.Name, s)
 		}
 	}
 	if strings.ContainsAny(path, "{}") {
@@ -1067,24 +1067,9 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 	case "form":
 		form := url.Values{}
 		for _, k := range sortedKeys(rest) {
-			if l, isList := rest[k].([]any); isList {
-				for _, e := range l {
-					s, ok := scalar(e)
-					if !ok {
-						return "", "", nil, fmt.Errorf("%w: %s must hold strings or numbers", ErrArguments, k)
-					}
-					form.Add(k, s)
-				}
-				continue
+			if err := writeField(form, k, rest[k], slices.Contains(op.Nested, k)); err != nil {
+				return "", "", nil, err
 			}
-			if rest[k] == nil {
-				continue
-			}
-			s, ok := scalar(rest[k])
-			if !ok {
-				return "", "", nil, fmt.Errorf("%w: %s must be a string, a number or a list of them: a form has no nested fields", ErrArguments, k)
-			}
-			form.Set(k, s)
 		}
 		if len(form) > 0 {
 			body = []byte(form.Encode())
@@ -1114,6 +1099,84 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 	u.Path, u.RawPath = unescaped, escaped
 	u.RawQuery = q.Encode()
 	return op.Method, u.String(), body, nil
+}
+
+// deepObject says how v, a query parameter or a form field's encoding, is written: style deepObject, the one way
+// OpenAPI has to write an object's fields by their names in a query or a form.
+func deepObject(v any) bool {
+	m, _ := v.(map[string]any)
+	style, _ := m["style"].(string)
+	return style == "deepObject"
+}
+
+// writeField writes one argument in a query or a form as the description says: a string or a number as it is, a list of
+// them as the name again for each, and, for one it writes as a deepObject, what an object or a list holds by its place,
+// at any depth: a[b]=1, a[0][b]=1. A list's place is its number, since each row of a list has fields of its own. Null is
+// left out. An object the description doesn't say how to write is refused, never guessed at.
+func writeField(out url.Values, name string, v any, nested bool) error {
+	if v == nil {
+		return nil
+	}
+	if s, ok := scalar(v); ok {
+		if out.Has(name) {
+			return fmt.Errorf("%w: %s is given twice", ErrArguments, name)
+		}
+		out.Set(name, s)
+		return nil
+	}
+	if nested {
+		switch t := v.(type) {
+		case map[string]any:
+			for _, k := range sortedKeys(t) {
+				if k == "" || strings.ContainsAny(k, "[]") {
+					return fmt.Errorf("%w: a field of %s can't be named %q: a form writes its fields' names between brackets", ErrArguments, name, k)
+				}
+				if err := writeField(out, name+"["+k+"]", t[k], true); err != nil {
+					return err
+				}
+			}
+			return nil
+		case []any:
+			for i, e := range t {
+				if err := writeField(out, name+"["+strconv.Itoa(i)+"]", e, true); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	l, ok := v.([]any)
+	if !ok {
+		return fmt.Errorf("%w: %s must be a string, a number or a list of them: the API's description doesn't say how its nested fields are written", ErrArguments, name)
+	}
+	for _, e := range l {
+		s, ok := scalar(e)
+		if !ok {
+			return fmt.Errorf("%w: %s must hold strings or numbers: the API's description doesn't say how its nested fields are written", ErrArguments, name)
+		}
+		out.Add(name, s)
+	}
+	return nil
+}
+
+// Takes says why a call of op could never send v as its argument name, or nil: for a connection's fixed values, tried
+// when it's asked for and not at its first call.
+func (op Operation) Takes(name string, v any) error {
+	for _, p := range op.Params {
+		if p.Name != name {
+			continue
+		}
+		if _, ok := scalar(v); p.In == "path" && !ok && v != nil {
+			return fmt.Errorf("%w: %s must be a string or a number", ErrArguments, name)
+		} else if p.In == "path" {
+			return nil
+		}
+		return writeField(url.Values{}, name, v, p.Nested)
+	}
+	if op.Body != "form" {
+		return nil
+	}
+	return writeField(url.Values{}, name, v, slices.Contains(op.Nested, name))
 }
 
 // ContentType is how op's body is written: a form, or JSON.
