@@ -3,7 +3,9 @@ package planque
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,5 +221,59 @@ func TestTheToolSearchFindsAVendorsOwnSignInFirst(t *testing.T) {
 		if tools := search(query); own(tools, QontoEntry) != -1 || own(tools, StripeEntry) != -1 {
 			t.Fatalf("%s: %v", query, tools)
 		}
+	}
+}
+
+// mailSearch is a provider whose search answers one mail app, whatever is asked.
+type mailSearch struct{ fakeCatalogProvider }
+
+func (mailSearch) Search(context.Context, string, []string, string) (connector.Search, error) {
+	return connector.Search{
+		Tools: []connector.Tool{{Slug: "MAIL_DEMO_FETCH_EMAILS", Name: "Fetch emails", Description: "Fetches emails from the mailbox.", Toolkit: "mail_demo", ReadOnly: true}},
+		Apps:  map[string]connector.App{"mail_demo": {Slug: "mail_demo", Name: "Mail demo"}},
+	}, nil
+}
+
+// A job's own words name no app: "read email" isn't asking for the entries whose title says what they read ("bexio: read
+// invoices…"). With the whole shipped catalog, they came first, and filled the answer before any mail app (23 Dec: a
+// parent who asked for their email was shown an accounting app's guide). An app is named by its name alone.
+func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
+	conf, err := os.ReadFile("../../deploy/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newInProcessEnv(t)
+	e.enrol()
+	if e.s.CatalogEntries, err = decodeOffered(conf, shippedApps(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Connectors = map[string]connector.Provider{"fake": mailSearch{}}
+	search := func(q string) (entries []string) {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q="+url.QueryEscape(q), nil, nil, "k_setup")
+		list, _ := out["tools"].([]any)
+		if st != 200 || len(list) == 0 {
+			t.Fatalf("%s: %d %v", q, st, out)
+		}
+		for _, x := range list {
+			entries = append(entries, x.(map[string]any)["entry"].(string))
+		}
+		return entries
+	}
+	for _, q := range []string{"read email", "read my mail", "send an invoice", "list orders", "add a row", "find a person", "a note for the team"} {
+		if got := search(q); got[0] != "connector:fake:mail_demo" {
+			t.Errorf("%q: %d found, first %s, the app that does it at %d", q, len(got), got[0], slices.Index(got, "connector:fake:mail_demo"))
+		}
+	}
+	// Its name still puts an entry first, said alone or among a job's words, with punctuation or a possessive.
+	for q, want := range map[string]string{"bexio": "bexio-key@1", "read my bexio invoices": "bexio-key@1", "Zendesk's tickets": "zendesk-key@1", "add a row in Google Sheets.": "googlesheets@1",
+		"lexoffice invoices": "lexoffice-key@1", "Lexware Office": "lexoffice-key@1", "slack": "slack-key@1"} {
+		if got := search(q); got[0] != want {
+			t.Errorf("%q: first %s, not %s", q, got[0], want)
+		}
+	}
+	// One word of a longer name isn't the name: Google's calendar isn't its sheets.
+	if got := search("google calendar"); got[0] != "connector:fake:mail_demo" {
+		t.Errorf("google calendar: first %s", got[0])
 	}
 }
