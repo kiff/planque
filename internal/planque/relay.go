@@ -406,7 +406,8 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	// A message fixed whole, on a connection approved before setup refused it. An API-key call's is read in callAPI,
 	// from its own description.
-	if !byKey(g) && lineDue(false, activeProfile(g), tool.ToolRequest) && tool.fixedWhole(vendorSchema(g, tool)) {
+	if !byKey(g) && s.lineDue(ctx, false, activeProfile(g), tool.ToolRequest) && tool.fixedWhole(vendorSchema(g, tool)) {
+		s.wordsFixed(ctx, g.ID, tool.Name)
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent."))
 	}
 	vendorArgs, err := tool.vendorArgs(args)
