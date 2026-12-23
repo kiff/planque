@@ -1022,7 +1022,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	// A message fixed whole, on a connection approved before setup refused it.
-	if !snap.Operations[i].ReadOnly && tool.fixedWordsReachSomebody(snap.Operations[i].InputSchema) {
+	if !snap.Operations[i].ReadOnly && tool.fixedWhole(snap.Operations[i].InputSchema) {
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)

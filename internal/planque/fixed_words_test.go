@@ -6,48 +6,77 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/openapi"
+	"github.com/kiff/planque/internal/profile"
 )
 
-// A message whose every word the request fixes has no field for the line that says an AI agent wrote it: refused when
-// it reaches somebody, whoever set the recipient. Words the taf writes, a call that reaches nobody, and one that
-// carries no words aren't.
-func TestAMessageFixedWholeIsRefusedWhenItReachesSomebody(t *testing.T) {
-	const mail = `{"properties": {"to": {"type": "string", "format": "email"}, "subject": {"type": "string"}, "body": {"type": "string"}, "template_id": {"type": "string"}}}`
-	const pay = `{"properties": {"amount": {"type": "integer"}, "currency": {"type": "string"}, "description": {"type": "string"}, "receipt_email": {"type": "string"}}}`
-	const event = `{"properties": {"summary": {"type": "string"}, "start": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "object", "properties": {"email": {"type": "string"}}}}}}`
-	const chat = `{"properties": {"channel": {"type": "string"}, "text": {"type": "string"}}}`
-	const reply = `{"properties": {"id": {"type": "string"}, "body": {"type": "string"}}}`
+// What a request fixes whole, by the vendor's schema: its words fixed and none left to the taf. A tool that declares the
+// amount it moves is a payment, and may fix its description.
+func TestAToolFixedWholeLeavesItsTafNoWords(t *testing.T) {
+	const mail = `{"properties": {"recipient": {"type": "object", "properties": {"id": {"type": "string"}}}, "subject": {"type": "string"}, "body": {"type": "string"}, "template_id": {"type": "string"}}}`
+	const pay = `{"properties": {"amount": {"type": "integer"}, "customer": {"type": "string"}, "description": {"type": "string"}, "receipt_email": {"type": "string"}}}`
+	const comment = `{"properties": {"issue": {"type": "string"}, "body": {"type": "string"}}}`
 	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
 	str := func(path string) Argument { return Argument{Path: path, Type: "string"} }
 	type fixed = map[string]json.RawMessage
 	type args = map[string]Argument
+	amount := Argument{Path: "amount", Type: "integer"}
 	for name, c := range map[string]struct {
-		schema  string
-		tool    ToolRequest
-		refused bool
+		schema string
+		tool   ToolRequest
+		whole  bool
 	}{
-		"words fixed, the taf says to whom": {mail, ToolRequest{Tool: "send", Arguments: args{"to": str("to")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, true},
-		"words and recipient fixed":         {mail, ToolRequest{Tool: "send", Fixed: fixed{"to": raw(`"x"`), "body": raw(`"Thank you."`)}}, true},
-		"the taf writes the subject":        {mail, ToolRequest{Tool: "send", Arguments: args{"about": str("subject")}, Fixed: fixed{"to": raw(`"x"`), "body": raw(`"Thank you."`)}}, false},
-		"the taf writes it all":             {mail, ToolRequest{Tool: "send"}, false},
-		"a recipient and no words":          {mail, ToolRequest{Tool: "add_contact", Arguments: args{"to": str("to")}, Fixed: fixed{"template_id": raw(`"t1"`)}}, false},
-		"a channel's post, fixed":           {chat, ToolRequest{Tool: "post", Fixed: fixed{"channel": raw(`"c1"`), "text": raw(`"Done."`)}}, true},
-		"a reply to a record, fixed":        {reply, ToolRequest{Tool: "replyToTicket", Arguments: args{"id": str("id")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, true},
-		"a deposit":                         {pay, ToolRequest{Tool: "charge", Arguments: args{"amount": {Path: "amount", Type: "integer"}}, Fixed: fixed{"currency": raw(`"eur"`)}}, false},
-		"a deposit with a fixed note":       {pay, ToolRequest{Tool: "charge", Arguments: args{"amount": {Path: "amount", Type: "integer"}}, Fixed: fixed{"description": raw(`"Deposit"`)}}, false},
-		"a deposit whose receipt is mailed": {pay, ToolRequest{Tool: "charge", Arguments: args{"amount": {Path: "amount", Type: "integer"}, "mail": str("receipt_email")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, true},
-		"an event with nobody invited":      {event, ToolRequest{Tool: "add", Arguments: args{"start": str("start")}, Fixed: fixed{"summary": raw(`"Delivery"`)}}, false},
-		"an event with fixed guests":        {event, ToolRequest{Tool: "add", Arguments: args{"start": str("start")}, Fixed: fixed{"summary": raw(`"Delivery"`), "attendees": raw(`[{"email":"x"}]`)}}, true},
-		"a read":                            {mail, ToolRequest{Tool: "find", ReadOnly: true, Fixed: fixed{"to": raw(`"x"`), "body": raw(`"Thank you."`)}}, false},
-		"no schema":                         {``, ToolRequest{Tool: "send", Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"a mail, the taf says to whom": {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, true},
+		"a mail, fixed whole":          {mail, ToolRequest{Fixed: fixed{"recipient.id": raw(`"u1"`), "body": raw(`"Thank you."`)}}, true},
+		"the taf writes the subject":   {mail, ToolRequest{Arguments: args{"about": str("subject")}, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"the taf writes it all":        {mail, ToolRequest{}, false},
+		"no words in it":               {mail, ToolRequest{Arguments: args{"who": str("recipient.id")}, Fixed: fixed{"template_id": raw(`"t1"`)}}, false},
+		"a comment":                    {comment, ToolRequest{Arguments: args{"issue": str("issue")}, Fixed: fixed{"body": raw(`"Done."`)}}, true},
+		"a payment, its note fixed":    {pay, ToolRequest{AmountArg: "amount", Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, false},
+		"the same, no amount declared": {pay, ToolRequest{Arguments: args{"amount": amount, "customer": str("customer")}, Fixed: fixed{"description": raw(`"Deposit"`)}}, true},
+		"a read":                       {mail, ToolRequest{ReadOnly: true, Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
+		"no schema":                    {``, ToolRequest{Fixed: fixed{"body": raw(`"Thank you."`)}}, false},
 	} {
-		r := fixedWordsRefusal(c.tool, raw(c.schema))
-		if (r != nil) != c.refused || r != nil && (r.Code != refWordsFixed || !strings.Contains(r.Msg, "leave the message's text open")) {
-			t.Errorf("%s: %+v, want refused %v", name, r, c.refused)
+		if got := c.tool.fixedWhole(raw(c.schema)); got != c.whole {
+			t.Errorf("%s: %v, want %v", name, got, c.whole)
 		}
-		if listed := fixedWordsListed([]ToolRequest{c.tool}, []CatalogTool{{Name: c.tool.Tool, InputSchema: raw(c.schema)}}); (listed != nil) != c.refused {
-			t.Errorf("%s, as listed: %+v, want refused %v", name, listed, c.refused)
+	}
+}
+
+const entryProfile = `{"v":"kiff.profile.v1","vendor":"X","transport":"rest","pin":{"kind":"none"},"source":"catalog","catalog_entry":"x@1","operations":[OPERATION]}`
+
+// signedProfile is a connection's profile whose one operation, by its name in KIFF, has this effect.
+func signedProfile(tool, effect, outside string) json.RawMessage {
+	resource := `{"arg":"id","noun":"message"`
+	if outside != "" {
+		resource += `,"outside":` + outside
+	}
+	return json.RawMessage(strings.Replace(entryProfile, `OPERATION`, `{"tool":"`+tool+`","title":"Write","kind":"write","effect":"`+effect+`","shape":"single","resource":`+resource+`}}`, 1))
+}
+
+// The line is due where tafs cloud asks for it: any write by a key; on an app signed in to, one its signed profile says
+// goes to people outside. Nothing else is stopped, whatever its words.
+func TestTheLineIsDueByTheSignedProfileAlone(t *testing.T) {
+	tool := ToolRequest{Tool: "vendor_send", Name: "say_thanks"}
+	for name, c := range map[string]struct {
+		byKey  bool
+		signed json.RawMessage
+		due    bool
+	}{
+		"by a key":                      {true, nil, true},
+		"signed in, no profile":         {false, nil, false},
+		"signed in, one it can't read":  {false, json.RawMessage(`{"operations":`), false},
+		"sends outside":                 {false, signedProfile("say_thanks", "sends", "true"), true},
+		"sends inside":                  {false, signedProfile("say_thanks", "sends", "false"), false},
+		"sends, and doesn't say where":  {false, signedProfile("say_thanks", "sends", ""), false},
+		"drafts":                        {false, signedProfile("say_thanks", "none_until_approved", ""), true},
+		"drafts, and says it's inside":  {false, signedProfile("say_thanks", "none_until_approved", "false"), false},
+		"writes a row":                  {false, signedProfile("say_thanks", "writes", ""), false},
+		"another tool is the one it is": {false, signedProfile("vendor_send", "sends", "true"), false},
+	} {
+		if got := lineDue(c.byKey, c.signed, tool); got != c.due {
+			t.Errorf("%s: %v, want %v", name, got, c.due)
 		}
 	}
 }
@@ -74,7 +103,7 @@ func TestAReplyFixedWholeIsRefusedAtSetupAndAtTheCall(t *testing.T) {
 	e.enrol()
 	st, out := e.askAPIGrant(v, []map[string]any{{"tool": reply, "name": "say_thanks", "title": "Say thank you",
 		"fixed_arguments": map[string]any{"body": "Thank you."}, "arguments": map[string]any{"id": id}}}, nil)
-	if st != 400 || out["code"] != refWordsFixed || !strings.Contains(out["error"].(string), "leave the message's text open") {
+	if st != 400 || out["code"] != refWordsFixed || !strings.Contains(out["error"].(string), "leave its text open") {
 		t.Fatalf("a reply fixed whole: %d %v", st, out)
 	}
 	// The same when the tools are set once the app is listed.
@@ -127,37 +156,54 @@ func TestAReplyFixedWholeIsRefusedAtSetupAndAtTheCall(t *testing.T) {
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
-	if text, isErr := call(map[string]any{"id": "t1"}); !isErr || !strings.Contains(text, "leave the message's text open") || !strings.Contains(text, "Nothing was sent") || sent() != 1 {
+	if text, isErr := call(map[string]any{"id": "t1"}); !isErr || !strings.Contains(text, "leave its text open") || !strings.Contains(text, "Nothing was sent") || sent() != 1 {
 		t.Fatalf("fixed whole, approved before: %s (%d sent)", text, sent())
 	}
 }
 
-// The same on an app signed in to, whose schema is the one its server listed.
-func TestAMessageFixedWholeIsRefusedAtTheCallOfASignedInApp(t *testing.T) {
-	e := newEnv(t)
-	g := e.connect()
-	ctx := context.Background()
-	const mail = `{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"},"n":{"type":"integer"}}}`
-	for i := range g.Tools {
-		if g.Tools[i].Name != "create_refund" {
-			continue
+// On an app signed in to, a call fixed whole is refused only where its signed profile says it goes outside: a calendar
+// entry always called "Delivery" goes on.
+func TestOnASignedInAppOnlyWhatGoesOutsideIsHeldToTheLine(t *testing.T) {
+	const mail = `{"type":"object","properties":{"charge":{"type":"string"},"amount":{"type":"integer"},"body":{"type":"string"}}}`
+	for effect, refused := range map[string]bool{"sends": true, "writes": false} {
+		e := newEnv(t)
+		g := e.connect()
+		ctx := context.Background()
+		outside := ""
+		if refused {
+			outside = "true"
 		}
-		g.Tools[i].Fixed = map[string]json.RawMessage{"to": json.RawMessage(`"x"`), "body": json.RawMessage(`"Thank you."`)}
-		g.Tools[i].VendorInputSchema = json.RawMessage(mail)
-		for j := range g.Catalog {
-			if g.Catalog[j].Name == g.Tools[i].Tool {
-				g.Catalog[j].InputSchema = json.RawMessage(mail)
+		signed := signedProfile("create_refund", effect, outside)
+		digest, err := profile.Digest(signed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Request.Profile, g.ConnectedProfile = signed, signed
+		g.ProfileRevision = &kiff.ProfileRevision{ProfileSHA256: digest}
+		for i := range g.Tools {
+			if g.Tools[i].Name != "create_refund" {
+				continue
+			}
+			// As a tool that declares no amount, its words the grant's.
+			g.Tools[i].AmountArg, g.Tools[i].AmountPath, g.Tools[i].AmountLookup = "", "", nil
+			g.Tools[i].Arguments = map[string]Argument{"charge": {Path: "charge", Type: "string"}, "amount": {Path: "amount", Type: "integer"}}
+			g.Tools[i].Fixed = map[string]json.RawMessage{"body": json.RawMessage(`"Delivery"`)}
+			g.Tools[i].VendorInputSchema = json.RawMessage(mail)
+			for j := range g.Catalog {
+				if g.Catalog[j].Name == g.Tools[i].Tool {
+					g.Catalog[j].InputSchema = json.RawMessage(mail)
+				}
 			}
 		}
-	}
-	if err := e.s.saveGrant(ctx, g); err != nil {
-		t.Fatal(err)
-	}
-	res, err := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "leave the message's text open") {
-		t.Fatalf("fixed whole on a signed-in app: %s", text)
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, _ := resultText(t, res.Result); strings.Contains(text, "leave its text open") != refused {
+			t.Errorf("%s: %s, want refused %v", effect, text, refused)
+		}
 	}
 }

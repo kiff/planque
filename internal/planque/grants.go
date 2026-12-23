@@ -712,7 +712,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 	}
-	if r := fixedWordsListed(*req.Tools, listed); r != nil {
+	if r := fixedWordsListed(*req.Tools, listed, func(t ToolRequest) bool { return lineDue(api != nil, req.Profile, t) }); r != nil {
 		writeRefusal(w, r)
 		return
 	}
@@ -2231,7 +2231,11 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r := fixedWordsListed(req.Tools, g.Catalog); r != nil {
+	signed := req.Profile
+	if len(signed) == 0 {
+		signed = g.Request.Profile
+	}
+	if r := fixedWordsListed(req.Tools, g.Catalog, func(t ToolRequest) bool { return lineDue(byKey(g), signed, t) }); r != nil {
 		writeRefusal(w, r)
 		return
 	}
