@@ -1,0 +1,1 @@
+- **What an app can't do without reaches whoever sets it up.** When an app has a guide for its API, planque sends it with the API's operations and with the answer to a request made without it, together with anything else wrong in the request. Nobody is asked for a key or a yes before that. An app with no guide is set up as before.

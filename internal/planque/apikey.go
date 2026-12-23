@@ -132,6 +132,9 @@ type apiAsk struct {
 	Bases      []string     `json:"bases,omitempty"`
 	Auth       openapi.Auth `json:"auth"`
 	Operations []string     `json:"operations,omitempty"`
+	// Guide is the mark of the app's guide as the asking agent was sent it
+	// (appGuide): the request is taken only with the guide in force.
+	Guide string `json:"guide,omitempty"`
 }
 
 // readAPI reads the description an API-key grant names, checks the tools
@@ -202,7 +205,14 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		// An account's address stays on the vendor's own server, or the key could go wherever a request names.
 		return nil, nil, "api.base is an account's own address, as " + snap.Accounts[0] + " with each part one word of letters, digits or dashes", nil
 	}
-	if r := apiToolsCheck(snap, tools); r != nil {
+	fault := apiToolsCheck(snap, tools)
+	if len(expectedDigest) == 0 || expectedDigest[0] == "" {
+		// An entry reviewed whole needs no guide: nobody writes its values here.
+		if r := guideUnread(a.Base, a.Guide, fault); r != nil {
+			return nil, nil, "", r
+		}
+	}
+	if r := fault; r != nil {
 		// A refusal of the tools goes as an error, so it's answered with its code.
 		return nil, nil, "", r
 	}

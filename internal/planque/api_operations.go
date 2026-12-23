@@ -167,6 +167,9 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	}
 	all := slices.Clone(snap.Operations)
 	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}
+	if g, ok := guideAt(base); ok {
+		answer["guide"] = g
+	}
 	if req.Operations != nil {
 		// Exactly the named, in the order named, each with its arguments'
 		// inner fields; a name not in the description comes back under
