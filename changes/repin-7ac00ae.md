@@ -1,0 +1,1 @@
+- **planque's copy of KIFF's class tables moves to cloud 7ac00ae.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 4 tools now ask first (highlevel-location).
