@@ -186,7 +186,7 @@ func (s *Server) pickPage(w http.ResponseWriter, r *http.Request) {
 		"style-src 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://docs.google.com https://accounts.google.com; "+
 		"connect-src 'self' https://accounts.google.com/gsi/; img-src https://ssl.gstatic.com https://*.googleusercontent.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(http.StatusOK)
-	_ = pickTmpl.Execute(w, map[string]any{"Lang": lang, "Nonce": nonce, "L": l, "APIKey": s.Picker.APIKey, "AppID": s.Picker.AppID})
+	_ = pickTmpl.Execute(w, map[string]any{"Lang": lang, "Dir": words.Dir(lang), "Nonce": nonce, "L": l, "APIKey": s.Picker.APIKey, "AppID": s.Picker.AppID})
 }
 
 // pickAsk is what the picker page sends: its key and the ids picked.

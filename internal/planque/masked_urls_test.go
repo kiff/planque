@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -19,7 +18,7 @@ import (
 // grant and within the hour. The real value reaches no answer and no log.
 func TestAMaskedCheckoutAddressIsReopenedWithItsSession(t *testing.T) {
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	g := e.connect()
 	e.s.BrowserPay, e.s.BrowserPaySites = true, []string{"shop.example"}

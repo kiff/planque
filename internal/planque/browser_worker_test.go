@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -18,7 +17,7 @@ import (
 // redeploying; /healthz says the worker's state for planque's deploy.
 func TestABrowserThatCantStartIsSaidAndAnOlderWorkerNamed(t *testing.T) {
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	g := e.connect()
 

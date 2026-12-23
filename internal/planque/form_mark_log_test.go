@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
 	"testing"
@@ -16,7 +15,7 @@ import (
 func TestAFormMarkIsLoggedAsNamesAlone(t *testing.T) {
 	const page = "https://shop.example/find"
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	g := e.connect()
 	mark := &browser.FormMark{Method: "get", Action: "https://shop.example/account-7731/search?ref=hidden-ref",
