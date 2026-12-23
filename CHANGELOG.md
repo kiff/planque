@@ -5,7 +5,6 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
-- **An app that breaks is known before a person says so.** planque logs one line for each call: the app, whether it looked or changed something, how it ended and how long it took, with nothing of the account, the connection, the arguments or the answer. It keeps one row an app with the last hour it worked, and logs once when an app fails three times in a row over ten minutes or more, and once when it works again. `deploy/aws.sh health-alarm` sets the alarm on those two lines.
 - **The page after an app's sign-in looks like tafs, and goes back to it.** It had no name on it but planque's, and a computer waited for a click. It carries tafs' mark, mascot and colours, light and dark, and tries tafs' link once when it opens, on every computer as on Android. A browser may ask first, so **Open tafs** stays. A sign-in that didn't finish has the same button, with nothing in its link, and says to start again from tafs. The page still asks no other server for anything.
 - **planque's pages are laid out right to left in Arabic, Dhivehi and Hebrew.** They were laid out left to right, so two sentences on a line swapped places.
 - **`PLANQUE_APP_RETURN` is a `tafs:` or an `https:` address with a host.** planque writes it into its pages as a link, so it doesn't start with any other.
