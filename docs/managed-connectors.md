@@ -513,7 +513,10 @@ until KIFF signs the word for it too.
 
 **A meeting's ways in** go from a look too, though they're too short to look like a pass: the link, the code, the passcode and the
 phone line's PIN, found where Google Calendar's and Microsoft Graph's published formats put them, in either spelling of a field's
-name, and left out wherever the same answer repeats them. A passcode somebody typed, in no such field, stays.
+name, and left out wherever the same answer repeats them. An entry point is known by the event's own list (`entryPoints`), or by
+naming its type at all, whatever the type holds, and its fields go whatever they're sent as: a text, a number, or either further
+in. A passcode somebody typed, in no such field, stays. KIFF runs such a look unasked because of this, so both read one file of
+cases (`testdata/ways-in.json`).
 
 **A field that lets whoever holds it act goes too, by its app and not by its form** (`neverHandedOver`, `image_links.go`):
 Stripe's `client_secret`, GitHub's `temp_clone_token`, the end of a ClickUp task's public link and of a Sentry issue's. It goes
