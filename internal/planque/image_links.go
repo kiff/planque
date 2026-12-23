@@ -225,7 +225,8 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 		return nil, false
 	}
 	// A tool whose job is the link (a download, a share) hands it over: KIFF holds it, and the person said yes to it.
-	c := cutter{drop: linkKey(toolkit, slug), named: linkFields(connector.KIFFLinkFields(toolkit, slug)), text: !connector.KIFFHandsOut(toolkit, slug)}
+	c := cutter{drop: linkKey(toolkit, slug), text: !connector.KIFFHandsOut(toolkit, slug)}
+	c.byRow(toolkit, slug)
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
@@ -235,6 +236,7 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 	}
 	c.gone = c.named.linksIn(v)
 	v = c.cut(v)
+	c.sayUnnamed()
 	if !c.changed {
 		return data, true
 	}
@@ -249,8 +251,12 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 type cutter struct {
 	drop func(string, any) bool
 	// named are the fields KIFF's row for the tool says hold the way in (link_fields.go), and under the ones cut is inside.
-	named linkPlaces
-	under []string
+	// kept are those whose link stays, and listed says that there's such a row: a link alone in any other field goes.
+	named, kept linkPlaces
+	listed      bool
+	tool        string
+	unnamed     bool
+	under       []string
 	// gone are the links those fields held, left out wherever else the answer repeats them.
 	gone []string
 	text bool
@@ -322,12 +328,13 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, named: c.named, under: c.under, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
 				in.gone = append(in.named.linksIn(inner), c.gone...)
 				inner = in.cut(inner)
+				c.unnamed = c.unnamed || in.unnamed
 				if !in.changed {
 					return x
 				}
@@ -351,6 +358,10 @@ func (c *cutter) cut(v any) any {
 			var cut bool
 			x, cut = c.ways.leftOut(x)
 			c.changed = c.changed || cut
+		}
+		if c.listed && aLinkAlone(x) && !c.kept.around(c.under) {
+			c.changed, c.unnamed = true, true
+			return linkLeftOut
 		}
 		if aLinkAlone(x) {
 			out, cut := cutAlone(x, c.alone)
@@ -410,7 +421,8 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	if err != nil {
 		return unreadAnswer(vendor)
 	}
-	c := cutter{named: linkFields(connector.KIFFLinkFields(app, tool)), text: true}
+	c := cutter{text: true}
+	c.byRow(app, tool)
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
@@ -420,6 +432,7 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	}
 	c.gone = c.named.linksIn(v)
 	v = c.cut(v)
+	c.sayUnnamed()
 	if !c.changed {
 		return res
 	}

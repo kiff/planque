@@ -85,7 +85,9 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 			for field, ways := range links {
 				for _, link := range ways {
 					was := asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}
-					answer := json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{answerWith(field, link)}, "note": "see " + link + " again"}))
+					answer := json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{answerWith(field, link)}, "note": "see " + link + " again",
+						// And a field nobody read: an app that renames the one above, or adds another.
+						"renamed": []any{map[string]any{"brand_new_url": link}}}))
 					if !r.LinkSigned || field != "file.anything" {
 						out, ok := withoutLinks(app, r.Name, was, answer)
 						if !ok {
@@ -95,6 +97,10 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 						leftIn(t, r.Name+" "+field+", the vendor's own server", withoutLinksIn(app, app, r.Name, was, toolResult(string(answer), false)), link)
 						continue
 					}
+					// A file staged some other way tomorrow, with nothing of that format in its link, goes too.
+					other := passesThatLookPlain(id)[0]
+					plain, _ := withoutLinks(app, r.Name, was, json.RawMessage(mustJSONString(map[string]any{"id": id, "file": map[string]any{"s3url": other}})))
+					leftIn(t, r.Name+" staged another way", plain, other)
 					out, _ := withoutLinks(app, r.Name, was, answer)
 					leftIn(t, r.Name+" signed", out, "X-Amz-Signature")
 				}
@@ -124,7 +130,7 @@ func TestALinkGoesByItsField(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := cutter{named: linkFields(fields), text: true, alone: passes{drawn: true, given: map[string]bool{"4821": true}}}
+		c := cutter{named: linkFields(fields), kept: linkFields([]string{"url", "_links"}), listed: fields != nil, text: true, alone: passes{drawn: true, given: map[string]bool{"4821": true}}}
 		c.gone = c.named.linksIn(read)
 		return mustJSONString(c.cut(read))
 	}
@@ -136,11 +142,13 @@ func TestALinkGoesByItsField(t *testing.T) {
 		"by name":           {[]string{"cancel_url"}, map[string]any{"cancel_url": link, "url": page}, map[string]any{"cancel_url": linkLeftOut, "url": page}},
 		"another spelling":  {[]string{"cancel_url"}, map[string]any{"cancelUrl": link, "Cancel-URL": link}, map[string]any{"cancelUrl": linkLeftOut, "Cancel-URL": linkLeftOut}},
 		"one inside only":   {[]string{"attachments.url"}, map[string]any{"url": page, "attachments": []any{map[string]any{"url": link, "title": "Plan"}}}, map[string]any{"url": page, "attachments": []any{map[string]any{"url": linkLeftOut, "title": "Plan"}}}},
-		"a dot in its name": {[]string{"@microsoft.graph.downloadUrl"}, map[string]any{"@microsoft.graph.downloadUrl": link, "webUrl": page}, map[string]any{"@microsoft.graph.downloadUrl": linkLeftOut, "webUrl": page}},
+		"a dot in its name": {[]string{"@microsoft.graph.downloadUrl"}, map[string]any{"@microsoft.graph.downloadUrl": link, "url": page}, map[string]any{"@microsoft.graph.downloadUrl": linkLeftOut, "url": page}},
 		"a map of them":     {[]string{"images"}, map[string]any{"images": map[string]any{"1:2": link, "1:3": nil}}, map[string]any{"images": map[string]any{"1:2": linkLeftOut, "1:3": nil}}},
 		"a code and a pin":  {[]string{"entryPoints"}, map[string]any{"entryPoints": []any{map[string]any{"pin": 123456, "uri": link}}}, map[string]any{"entryPoints": []any{map[string]any{"pin": linkLeftOut, "uri": linkLeftOut}}}},
 		"said again":        {[]string{"hangoutLink"}, map[string]any{"hangoutLink": link, "description": "Join at " + link + ", or see " + page}, map[string]any{"hangoutLink": linkLeftOut, "description": "Join at " + linkLeftOut + ", or see " + page}},
 		"a body as text":    {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link})}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut})}},
+		"nobody read it":    {[]string{"cancel_url"}, map[string]any{"call_off": link, "text": "Off at " + page}, map[string]any{"call_off": linkLeftOut, "text": "Off at " + page}},
+		"kept, whole":       {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
 		"nothing named":     {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
 	} {
 		var got, want any

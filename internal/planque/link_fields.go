@@ -2,9 +2,12 @@ package planque
 
 import (
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/kiff/planque/internal/connector"
 )
 
 // linkPlaces are the fields of one tool's answer that hold a way in, as KIFF's reviewer read them in the vendor's reference
@@ -14,6 +17,20 @@ import (
 // Each is a path of names: ["attachments", "url"] is a url anywhere inside attachments, since a task has a url too, and that
 // one is the page its person asked for.
 type linkPlaces [][]string
+
+// byRow has KIFF's row for the tool say which fields' links go, and which stay.
+func (c *cutter) byRow(app, tool string) {
+	gone, kept, listed := connector.KIFFLookLinks(app, tool)
+	c.named, c.kept, c.listed, c.tool = linkFields(gone), linkFields(kept), listed, tool
+}
+
+// sayUnnamed names the tool, and nothing of its answer, when a link stood in a field its row names neither way: the app has
+// changed what it answers, or its reviewer missed one, and the row wants reading again.
+func (c *cutter) sayUnnamed() {
+	if c.unnamed {
+		slog.Warn("a look answered a link in a field its row doesn't name: left out", slog.String("tool", c.tool))
+	}
+}
 
 func linkFields(rows []string) linkPlaces {
 	var places linkPlaces
@@ -62,6 +79,16 @@ func (p linkPlaces) hold(under []string, k string) bool {
 		}
 		return true
 	})
+}
+
+// around says one of the places is the field these names lead to, or one it's inside.
+func (p linkPlaces) around(under []string) bool {
+	for i, name := range under {
+		if p.hold(under[:i], name) {
+			return true
+		}
+	}
+	return false
 }
 
 // linksIn are the links the places hold in v, the longest first: one goes wherever else the answer repeats it, since an
