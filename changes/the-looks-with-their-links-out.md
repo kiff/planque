@@ -1,0 +1,2 @@
+- **212 looks at a file, a calendar, an invoice or a message no longer have to be asked about first.** Each app's own reference says where in its answer a link stands that lets anybody in, and planque leaves that link out. A copy reference in Dropbox now asks first. KIFF still asks for the 212 until its own half is out.
+- A link in a field nobody read is told by the record's id wherever the answer holds it, inside another field or in a body sent as text.
