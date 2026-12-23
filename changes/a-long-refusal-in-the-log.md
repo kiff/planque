@@ -1,0 +1,1 @@
+- **A refusal with a long answer keeps its reason in the log.** The log kept the first 2 KB of the answer and read nothing from what was cut, so its words, its code and its field were missing. Now only the words are cut.

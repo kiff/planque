@@ -1,7 +1,10 @@
 package planque
 
 import (
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -110,5 +113,45 @@ func TestARefusedApprovalIsLogged(t *testing.T) {
 	}
 	if got := logs.String(); !strings.Contains(got, `"msg":"connection refused"`) || !strings.Contains(got, "/approve") {
 		t.Fatalf("logs: %s", got)
+	}
+}
+
+// A refusal whose answer is long, with every fault of the request in it or a
+// guide beside it, is logged with its reason, code and field like any other.
+// Only the words are cut, to one log line. An answer that isn't JSON says so.
+func TestALongRefusalKeepsItsReasonInTheLog(t *testing.T) {
+	refuse := func(answer string) string {
+		var logs logLines
+		s := &Server{Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+		w := httptest.NewRecorder()
+		s.refusalsLogged(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, answer[:len(answer)/2]) // an answer may come in pieces
+			_, _ = io.WriteString(w, answer[len(answer)/2:])
+		})(w, httptest.NewRequest(http.MethodPost, "/v1/accounts/ten_a/grants", nil))
+		if w.Body.String() != answer {
+			t.Fatalf("the answer was changed on its way: %d bytes of %d", w.Body.Len(), len(answer))
+		}
+		return logs.String()
+	}
+	long := strings.Repeat("g", 9000)
+
+	got := refuse(mustJSONString(map[string]any{"code": "guide_unread", "error": "read the guide first", "field": "tools", "guide": long, "shape": "tools: a list"}))
+	for _, want := range []string{`"error":"read the guide first"`, `"code":"guide_unread"`, `"field":"tools"`, `"shape":"tools: a list"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("a long guide beside it: no %s in the log: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "gggg") || strings.Contains(got, "answer_unread") {
+		t.Errorf("the guide reached the log, or the answer counts as unread: %s", got)
+	}
+
+	got = refuse(mustJSONString(map[string]any{"code": "several", "error": "the first fault; " + long, "field": "tools"}))
+	if !strings.Contains(got, "the first fault") || !strings.Contains(got, `"code":"several"`) || !strings.Contains(got, `"field":"tools"`) || len(got) > 3000 {
+		t.Errorf("long words: %d bytes logged: %.300s", len(got), got)
+	}
+
+	if got = refuse("not what planque writes"); !strings.Contains(got, `"answer_unread":true`) || strings.Contains(got, "not what planque writes") {
+		t.Errorf("an answer that isn't JSON: %s", got)
 	}
 }

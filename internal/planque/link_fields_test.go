@@ -1,0 +1,159 @@
+package planque
+
+import (
+	"encoding/json"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+)
+
+// passesThatLookPlain are ways in that nothing in how they look gives away: one that is the very id the call gave, one like a
+// word, and a token in one case with few digits, as GitHub draws them.
+func passesThatLookPlain(id string) []string {
+	const drawn = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	token := make([]byte, 29)
+	for i := range token {
+		token[i] = drawn[rand.IntN(len(drawn))]
+	}
+	return []string{"https://files.example.com/cancellations/" + id, "https://files.example.com/f/welcome", "https://files.example.com/raw/a.txt?token=" + string(token), "https://files.example.com/raw/a.txt?token=ABCDEFGHIJKLMNOPQRSTUVWXYZABC"}
+}
+
+func leftIn(t *testing.T, where string, out any, link string) {
+	t.Helper()
+	if s := mustJSONString(out); strings.Contains(s, strings.ReplaceAll(link, "&", `\\u0026`)) || strings.Contains(s, link) {
+		t.Errorf("%s: the way in is still there: %s", where, s)
+	}
+}
+
+// Invariant: a tool KIFF lets look without asking hands its person's taf no way in
+// Category: authority
+// Attack: the link's pass is the id the call gave, or reads like a word, so nothing in how it looks says what it opens
+// Refused: the field KIFF's row names is emptied whatever it holds, and a signed link goes by its signature; each tool on
+// KIFF's lists is tried here through this cut, so the list rests on what planque does with the answer
+func TestEachListedLookKeepsNoWayIn(t *testing.T) {
+	files, err := filepath.Glob("../connector/kiffclasses/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatal(err, "no tables")
+	}
+	const id = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c"
+	const signed = "https://staged.s3.example.com/a/b?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=aaaaaaaaaaaaaaaa"
+	tried := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var table struct {
+			App   string `json:"app"`
+			Tools []struct {
+				Name       string   `json:"name"`
+				HandsOut   string   `json:"hands_out"`
+				LinkIn     []string `json:"link_in"`
+				LinkSigned bool     `json:"link_signed"`
+			} `json:"tools"`
+			OnlyLooks struct {
+				Tools []string `json:"tools"`
+			} `json:"only_looks"`
+		}
+		if err := json.Unmarshal(raw, &table); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range table.Tools {
+			if r.HandsOut != "link" || !slices.Contains(table.OnlyLooks.Tools, r.Name) {
+				continue
+			}
+			tried++
+			app := strings.ReplaceAll(table.App, "-", "_")
+			if connector.KIFFHandsOut(app, r.Name) {
+				t.Errorf("%s is on the list, and its answer is passed on whole", r.Name)
+				continue
+			}
+			links := map[string][]string{}
+			if r.LinkSigned {
+				links["file.anything"] = []string{signed}
+			}
+			for _, field := range r.LinkIn {
+				for range 50 {
+					links[field] = append(links[field], passesThatLookPlain(id)...)
+				}
+			}
+			for field, ways := range links {
+				for _, link := range ways {
+					was := asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}
+					answer := json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{answerWith(field, link)}, "note": "see " + link + " again",
+						// And a field nobody read: an app that renames the one above, or adds another.
+						"renamed": []any{map[string]any{"brand_new_url": link}}}))
+					if !r.LinkSigned || field != "file.anything" {
+						out, ok := withoutLinks(app, r.Name, was, answer)
+						if !ok {
+							t.Fatalf("%s: unread", r.Name)
+						}
+						leftIn(t, r.Name+" "+field, out, link)
+						leftIn(t, r.Name+" "+field+", the vendor's own server", withoutLinksIn(app, app, r.Name, was, toolResult(string(answer), false)), link)
+						continue
+					}
+					// A file staged some other way tomorrow, with nothing of that format in its link, goes too.
+					other := passesThatLookPlain(id)[0]
+					plain, _ := withoutLinks(app, r.Name, was, json.RawMessage(mustJSONString(map[string]any{"id": id, "file": map[string]any{"s3url": other}})))
+					leftIn(t, r.Name+" staged another way", plain, other)
+					out, _ := withoutLinks(app, r.Name, was, answer)
+					leftIn(t, r.Name+" signed", out, "X-Amz-Signature")
+				}
+			}
+		}
+	}
+	t.Logf("%d looks tried", tried)
+}
+
+// answerWith puts link in the field a row names: in a list, inside the field it's in, under the first name's own spelling.
+func answerWith(field, link string) any {
+	if strings.HasPrefix(field, "@") {
+		return map[string]any{field: link}
+	}
+	names := strings.Split(field, ".")
+	var v any = map[string]any{names[len(names)-1]: []any{link}}
+	for _, name := range slices.Backward(names[:len(names)-1]) {
+		v = map[string]any{name: map[string]any{"data": []any{v}}}
+	}
+	return v
+}
+
+// What's in a named field goes whatever it looks like, in any spelling of its name, and nothing beside it does.
+func TestALinkGoesByItsField(t *testing.T) {
+	cut := func(fields []string, v any) string {
+		read, err := readAnswer([]byte(mustJSONString(v)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := cutter{named: linkFields(fields), kept: linkFields([]string{"url", "_links"}), listed: fields != nil, text: true, alone: passes{drawn: true, given: map[string]bool{"4821": true}}}
+		c.gone = c.named.linksIn(read)
+		return mustJSONString(c.cut(read))
+	}
+	const page, link = "https://app.example.com/t/4821", "https://files.example.com/cancel/4821"
+	for name, c := range map[string]struct {
+		fields    []string
+		v, wanted any
+	}{
+		"by name":           {[]string{"cancel_url"}, map[string]any{"cancel_url": link, "url": page}, map[string]any{"cancel_url": linkLeftOut, "url": page}},
+		"another spelling":  {[]string{"cancel_url"}, map[string]any{"cancelUrl": link, "Cancel-URL": link}, map[string]any{"cancelUrl": linkLeftOut, "Cancel-URL": linkLeftOut}},
+		"one inside only":   {[]string{"attachments.url"}, map[string]any{"url": page, "attachments": []any{map[string]any{"url": link, "title": "Plan"}}}, map[string]any{"url": page, "attachments": []any{map[string]any{"url": linkLeftOut, "title": "Plan"}}}},
+		"a dot in its name": {[]string{"@microsoft.graph.downloadUrl"}, map[string]any{"@microsoft.graph.downloadUrl": link, "url": page}, map[string]any{"@microsoft.graph.downloadUrl": linkLeftOut, "url": page}},
+		"a map of them":     {[]string{"images"}, map[string]any{"images": map[string]any{"1:2": link, "1:3": nil}}, map[string]any{"images": map[string]any{"1:2": linkLeftOut, "1:3": nil}}},
+		"a code and a pin":  {[]string{"entryPoints"}, map[string]any{"entryPoints": []any{map[string]any{"pin": 123456, "uri": link}}}, map[string]any{"entryPoints": []any{map[string]any{"pin": linkLeftOut, "uri": linkLeftOut}}}},
+		"said again":        {[]string{"hangoutLink"}, map[string]any{"hangoutLink": link, "description": "Join at " + link + ", or see " + page}, map[string]any{"hangoutLink": linkLeftOut, "description": "Join at " + linkLeftOut + ", or see " + page}},
+		"a body as text":    {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link})}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut})}},
+		"nobody read it":    {[]string{"cancel_url"}, map[string]any{"call_off": link, "text": "Off at " + page}, map[string]any{"call_off": linkLeftOut, "text": "Off at " + page}},
+		"kept, whole":       {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
+		"nothing named":     {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
+	} {
+		var got, want any
+		if json.Unmarshal([]byte(cut(c.fields, c.v)), &got) != nil || json.Unmarshal([]byte(mustJSONString(c.wanted)), &want) != nil || mustJSONString(got) != mustJSONString(want) {
+			t.Errorf("%s:\n got %s\nwant %s", name, mustJSONString(got), mustJSONString(want))
+		}
+	}
+}
