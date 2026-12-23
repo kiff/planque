@@ -376,10 +376,6 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, op CatalogT
 		why := s.moneyRow(tenant, t, money)
 		return why, why != ""
 	}
-	if reviewed, money := s.evalAppRow(evalAppKeys, tenant, server, t); reviewed {
-		why := s.moneyRow(tenant, t, money) // the Eval's own fake app, for a named test account (eval_apps.go)
-		return why, why != ""
-	}
 	if op.Method != "" {
 		if row, whole, ok := describedRowOf(server, op); ok {
 			why := row.why(t, whole)
