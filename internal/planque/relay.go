@@ -404,6 +404,11 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 		}
 	}
+	// A message fixed whole, on a connection approved before setup refused it. An API-key call's is read in callAPI,
+	// from its own description.
+	if !byKey(g) && lineDue(false, activeProfile(g), tool.ToolRequest) && tool.fixedWhole(vendorSchema(g, tool)) {
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent."))
+	}
 	vendorArgs, err := tool.vendorArgs(args)
 	if err != nil {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
