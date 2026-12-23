@@ -175,14 +175,20 @@ The account-authenticated catalog endpoints include upstream discovery:
    opening Connect apps again reads nothing upstream.
    **Finding tools by words.** `GET /v1/accounts/{tenant}/catalog/tools?q=…`
    is the provider's text search over tool names and descriptions
-   (`GET /tools?query=`), at most 50 a page, narrowed upstream to one app when
-   `apps` names one and here when it names several; each tool comes with its
+   (`GET /tools?query=`), narrowed upstream to one app when `apps` names one
+   and here when it names several. The provider answers by the alphabet, so
+   planque reads every match at once and puts the apps people use most first,
+   in the provider's own order of use (`GET /toolkits?sort_by=usage`, kept an
+   hour; when it can't be read, the provider's order stands): at most 10 tools
+   of an app and 50 in all, and `more` counts the rest. One app named is
+   answered in its own order, 50 a page. Each tool comes with its
    app as it stands, read once per app, so Coach can propose apps before any
    connection exists. The reviewed catalog's entries are in it, on the
    first page and when `apps` names none, with the entry's id and state:
-   every tool of an entry whose app a word of `q` names (three letters or
-   more) first, and a tool a word names only by its own words after the
-   provider's apps. Coach finds apps only this way. With the provider
+   every tool of an entry whose app `q` names first (its name, in whole words:
+   "bexio", "Google Sheets", never what its title says it does), and a tool a
+   word names (three letters or more) by its own words after the provider's
+   apps. Coach finds apps only this way. With the provider
    down, the entries found still come back, with `partial: true`. Platform
    meta tools never come back. An app's events
    are listed the same way (`…/catalog/{entry}/events`, and

@@ -5,6 +5,8 @@ version headings refer to releases, not merely to merged pull requests.
 
 ## Unreleased
 
+- **The apps people use most come first in Coach's search.** The provider answers by the alphabet: of 740 tools for "read email", none of the first 60 was Gmail's or Outlook's. planque reads them all and orders their apps by the provider's own order of use, with at most 10 tools of each ([managed connectors](docs/managed-connectors.md)).
+- **"Read email" finds the mail apps.** In the search Coach finds apps by, an entry of planque's reviewed catalog came before every other app when any word matched its title, which says what it does ("bexio: read invoices…"). So "read email" was answered with 60 tools of accounting, support and code apps, and no mail app. An entry comes first now only when the search says its app's name, whole: "bexio", "Google Sheets" ([managed connectors](docs/managed-connectors.md)).
 - **The page after an app's sign-in looks like tafs, and goes back to it.** It had no name on it but planque's, and a computer waited for a click. It carries tafs' mark, mascot and colours, light and dark, and tries tafs' link once when it opens, on every computer as on Android. A browser may ask first, so **Open tafs** stays. A sign-in that didn't finish has the same button, with nothing in its link, and says to start again from tafs. The page still asks no other server for anything.
 - **planque's pages are laid out right to left in Arabic, Dhivehi and Hebrew.** They were laid out left to right, so two sentences on a line swapped places.
 - **`PLANQUE_APP_RETURN` is a `tafs:` or an `https:` address with a host.** planque writes it into its pages as a link, so it doesn't start with any other.
