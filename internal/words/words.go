@@ -28,6 +28,9 @@ type Lines struct {
 	SignInWentThroughF    string // the app's name
 	SignedInOpenF         string // the app's name: a computer's sign-in, finished with the Open tafs link
 	OpenTafs              string // that link's words
+	BrowserMayAsk         string // under that link: the browser's own question before it opens an app
+	StartAgainInTafs      string // under a sign-in that didn't finish
+	MadeByKIFF            string // every page's foot, before kiff.dev
 	LinkUsedStartAgain    string
 	NotCompletedF         string // the vendor's host
 	NotCompletedRenewF    string // the vendor's host
@@ -192,6 +195,15 @@ func For(lang string) Lines {
 		return l
 	}
 	return catalog["en"]
+}
+
+// Dir is the direction a page in lang is laid out in, for its dir.
+func Dir(lang string) string {
+	switch lang {
+	case "ar", "dv", "he":
+		return "rtl"
+	}
+	return "ltr"
 }
 
 // Pick is the language a page speaks: stored (the language the app that

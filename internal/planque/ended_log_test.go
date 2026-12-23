@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -16,7 +15,7 @@ import (
 func TestAGrantThatEndsIsLoggedWithWhoEndedIt(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	ended := func(id string) map[string]any {
 		t.Helper()

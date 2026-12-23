@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
@@ -48,7 +47,7 @@ func runHeldSend(t *testing.T, holds, setter, warm, unsaid bool) {
 	if setter {
 		e.s.BrowserSetter = &fakeSetter{}
 	}
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	opened := time.Now()
 	if out, sc := e.callAt(g, "run_a", opened, browseOpen, map[string]any{"url": fakes.ShopItem}); code(sc) != "" {
@@ -76,7 +75,7 @@ func TestAnOpenHoldOfAnotherSendIsNeverHandedForTheStep(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, g := sendEnv(t)
-			var logs bytes.Buffer
+			var logs logLines
 			e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 			e.b.HoldUnsaid, e.b.HoldUnsaidMethod, e.b.HoldUnsaidOrigin = true, c.method, c.origin
 			out, sc := e.actSend(g)

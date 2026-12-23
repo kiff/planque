@@ -409,7 +409,7 @@ func (s *Server) browserView(w http.ResponseWriter, r *http.Request) {
 	if rec.Hand != "" {
 		title, note = rec.Site, "“"+rec.Words+"”"
 	}
-	_ = viewTmpl.Execute(w, map[string]any{"Lang": lang, "Title": title, "Note": note, "URLHint": hint, "L": l})
+	_ = viewTmpl.Execute(w, map[string]any{"Lang": lang, "Dir": words.Dir(lang), "Title": title, "Note": note, "URLHint": hint, "L": l})
 }
 
 // browserViewFrame is the browser as shown now, JPEG. Never kept.
@@ -630,7 +630,7 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 
 // viewTmpl is the view: the browser as frames, the owner's input sent
 // back. Its words are planque's; the app only opens the URL.
-var viewTmpl = template.Must(template.New("view").Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8">
+var viewTmpl = template.Must(template.New("view").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title>
 <style>
 body{margin:0;font:15px system-ui,sans-serif;background:#111;color:#eee}
@@ -642,7 +642,7 @@ button.k{background:#555}
 #frame{display:block;width:100%;height:auto;background:#000;touch-action:manipulation}
 #note{padding:8px;color:#bbb;font-size:13px}
 </style></head><body>
-<div class="bar"><input id="url" placeholder="{{.URLHint}}" autocapitalize="off" autocorrect="off"><button id="go">{{.L.Go}}</button></div>
+<div class="bar"><input id="url" dir="ltr" placeholder="{{.URLHint}}" autocapitalize="off" autocorrect="off"><button id="go">{{.L.Go}}</button></div>
 <img id="frame" alt="{{.L.FrameAlt}}">
 <div class="bar"><input id="text" placeholder="{{.L.TypeHere}}" autocapitalize="off" autocorrect="off"><button id="send">{{.L.Send}}</button>
 <button class="k" data-key="Enter">{{.L.Enter}}</button><button class="k" data-key="Backspace">⌫</button><button class="k" data-key="Tab">{{.L.Tab}}</button>
