@@ -163,6 +163,7 @@ func TestALinkGoesByItsField(t *testing.T) {
 		"inside its field":  {[]string{"cancel_url"}, map[string]any{"id": map[string]any{"value": "935"}, "call_off": "https://files.example.com/cancel/935"}, map[string]any{"id": map[string]any{"value": "935"}, "call_off": linkLeftOut}},
 		"filed under one":   {[]string{"cancel_url"}, map[string]any{"eventsById": map[string]any{"evt": map[string]any{"price": json.Number("120"), "venue_page": "https://venue.example.org/rooms/120"}}}, map[string]any{"eventsById": map[string]any{"evt": map[string]any{"price": json.Number("120"), "venue_page": "https://venue.example.org/rooms/120"}}}},
 		"its own, filed so": {[]string{"cancel_url"}, map[string]any{"eventsById": map[string]any{"evt": map[string]any{"id": json.Number("935"), "call_off": "https://files.example.com/cancel/935"}}}, map[string]any{"eventsById": map[string]any{"evt": map[string]any{"id": json.Number("935"), "call_off": linkLeftOut}}}},
+		"its key, its id":   {[]string{"cancel_url"}, map[string]any{"eventsById": map[string]any{"935": map[string]any{"call_off": "https://files.example.com/cancel/935", "site": theirs}}}, map[string]any{"eventsById": map[string]any{"935": map[string]any{"call_off": linkLeftOut, "site": theirs}}}},
 		"a list of them":    {[]string{"cancel_url"}, map[string]any{"ids": []any{map[string]any{"value": "935"}}, "call_off": "https://files.example.com/cancel/935"}, map[string]any{"ids": []any{map[string]any{"value": "935"}}, "call_off": linkLeftOut}},
 		"in a text beside":  {[]string{"cancel_url"}, map[string]any{"body": `{"id":935}`, "call_off": "https://files.example.com/cancel/935"}, map[string]any{"body": `{"id":935}`, "call_off": linkLeftOut}},
 		"by the call's":     {[]string{"cancel_url"}, map[string]any{"call_off": "https://files.example.com/cancel-4821"}, map[string]any{"call_off": linkLeftOut}},
@@ -184,12 +185,13 @@ func TestALinkGoesByItsField(t *testing.T) {
 	}
 }
 
-// Invariant: when an app moves a link to a field its row doesn't name, somebody hears of it
+// Invariant: an app that moves a link to a field its row doesn't name is told from one that has no link to give
 // Category: audit
 // Attack: the app renames its cancel link, or the pass in it is a plain word that nothing tells from an address
-// Refused: a silence. The log says the app, the tool and the row's field that's missing, and no word of the answer
-func TestAnAppThatMovesItsLinkIsHeard(t *testing.T) {
-	const id, theirs = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome"
+// Refused: a silence, and a false alarm: the log says each of the row's fields as there or missing, and whether a link stood
+// elsewhere, so an ordinary answer with an optional field left out counts for its app, and never against it. No word of the answer
+func TestAnAppThatMovesItsLinkIsToldFromOneWithNone(t *testing.T) {
+	const id, theirs, page = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c", "https://files.example.com/f/welcome", "https://files.example.com/bookings"
 	said := func(answer map[string]any) string {
 		var log strings.Builder
 		was := slog.Default()
@@ -198,17 +200,18 @@ func TestAnAppThatMovesItsLinkIsHeard(t *testing.T) {
 		c := cutter{listed: true, app: "bookings", tool: "BOOKINGS_GET", gives: []string{"cancel_url", "files.url"}, named: linkFields([]string{"cancel_url", "files.url"}), keeps: []string{"uri"}, kept: linkFields([]string{"uri"}), text: true, alone: passes{drawn: true}}
 		c.read(answer, asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)})
 		c.cut(answer)
-		c.sayMoved()
+		c.sayWhere()
 		return log.String()
 	}
 	for name, c := range map[string]struct {
 		answer map[string]any
 		wanted []string
 	}{
-		"renamed, by its id":        {map[string]any{"Ana's link": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}}, []string{"left_out=true", "app=bookings", "tool=BOOKINGS_GET", `missing="[cancel_url uri]"`}},
-		"renamed, and a plain word": {map[string]any{"Ana's link": theirs, "files": []any{map[string]any{"url": nil}}}, []string{"left_out=false", "app=bookings", "tool=BOOKINGS_GET", `missing="[cancel_url uri]"`}},
-		"nothing moved":             {map[string]any{"uri": nil, "cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": nil}}, "Ana's link": theirs}, nil},
-		"nothing missing":           {map[string]any{"uri": nil, "cancel_url": nil, "files": []any{map[string]any{"url": nil}}, "Ana's link": "https://files.example.com/c/" + id}, nil},
+		"renamed, by its id":        {map[string]any{"uri": page, "Ana's link": "https://files.example.com/c/" + id}, []string{"app=bookings", "tool=BOOKINGS_GET", "there=[uri]", `missing="[cancel_url files.url]"`, "left_out_elsewhere=true"}},
+		"renamed, and a plain word": {map[string]any{"Ana's link": theirs}, []string{"app=bookings", "tool=BOOKINGS_GET", "there=[]", `missing="[cancel_url files.url uri]"`, "left_out_elsewhere=false let_by_elsewhere=true"}},
+		"the old field left empty":  {map[string]any{"uri": page, "cancel_url": nil, "files": []any{map[string]any{"url": " "}}, "Ana's link": "https://files.example.com/c/" + id}, []string{"there=[uri]", `missing="[cancel_url files.url]"`, "left_out_elsewhere=true"}},
+		"an ordinary day":           {map[string]any{"uri": page, "cancel_url": "https://files.example.com/c/" + id, "Ana's link": theirs}, []string{`there="[cancel_url uri]"`, "missing=[files.url]", "left_out_elsewhere=false let_by_elsewhere=true"}},
+		"where it should be":        {map[string]any{"uri": page, "cancel_url": "https://files.example.com/c/" + id, "files": []any{map[string]any{"url": theirs}}}, []string{`there="[cancel_url files.url uri]"`, "missing=[]", "left_out_elsewhere=false let_by_elsewhere=false"}},
 		"no link at all":            {map[string]any{"title": "Lunch"}, nil},
 	} {
 		got := said(c.answer)
