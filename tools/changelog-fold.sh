@@ -13,6 +13,6 @@ done <<< "$files" | sort -k1,1nr -k2 | cut -d' ' -f2- | while read -r f; do
   sed -e '/^[[:space:]]*$/d' "$f"
 done > "$new"
 awk -v new="$new" '{ print } $0 == "## Unreleased" && !done { print ""; while ((getline l < new) > 0) print l; getline; if ($0 != "") print; done = 1 }' CHANGELOG.md > "$new.log"
+while read -r f; do git rm -q -- "$f"; done <<< "$files"
 mv "$new.log" CHANGELOG.md
-xargs -d '\n' git rm -q -- <<< "$files"
 echo "gathered $(wc -l <<< "$files")"
