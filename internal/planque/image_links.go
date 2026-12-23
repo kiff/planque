@@ -364,8 +364,13 @@ func (c *cutter) cut(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		if c.ways != nil {
-			for _, k := range meetingFields(x) {
-				x[k], c.changed = linkLeftOut, true
+			in := ""
+			if n := len(c.under); n > 0 {
+				in = c.under[n-1]
+			}
+			for _, k := range meetingFields(x, in) {
+				x[k], _ = emptied(x[k])
+				c.changed = true
 			}
 		}
 		links := c.linkedIn(x)

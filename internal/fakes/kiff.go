@@ -1507,6 +1507,10 @@ func (k *KIFF) classify(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stale", http.StatusUnauthorized)
 		return
 	}
+	if len(raw) > 4<<20 { // KIFF's maxClassifyBody
+		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	var tools []kiff.ClassifyTool
 	if json.Unmarshal(raw, &tools) != nil || len(tools) == 0 || len(tools) > kiff.ClassifyMax {
 		http.Error(w, "1 to 1000 tools", http.StatusUnprocessableEntity)
