@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -23,7 +22,7 @@ import (
 // Refused: nothing (a count only)
 func TestARoutineCallWithoutAWindowIsCountedBeforeItsRequired(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	phone := e.device("dev_phone")
 	approval := fakes.NewPhone()
@@ -95,7 +94,7 @@ func TestARoutineCallWithoutAWindowIsCountedBeforeItsRequired(t *testing.T) {
 // with no window, is.
 func TestARefusedComputerCallIsNotCountedButAPhonesIs(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	phone := e.device("dev_phone")
 	if st, _ := e.enrolAs(phone); st != 201 {
 		t.Fatal("enrol")

@@ -152,10 +152,12 @@ device.
 browser back to planque, which keeps the token unused and sends that
 browser on to the owner's app (`PLANQUE_APP_RETURN`, set by the operator)
 with a one-time code: an iPhone or iPad by a redirect, an Android phone
-by a page with an Open tafs button that also tries the app once at load
-(Chrome drops a redirect to an app with no tap behind it, after a bank's
-own app), a computer by the same page without the try. The page can't be
-framed. The device that approved signs
+or a computer by a page with an Open tafs button that also tries the app
+once at load (their browsers drop a redirect to an app with no tap behind
+it; a computer's may ask the person first). A sign-in that didn't finish
+ends on the same page, whose button opens the app with no code, account
+or grant in its link, and is never tried by itself. The page can't be
+framed, and loads nothing from another server. The device that approved signs
 `POST …/grants/{id}/confirm` with that code within 60 minutes; only then
 are the tools registered. When the bank names the account signed in to
 (Qonto: the organisation's legal name, its country and the last four

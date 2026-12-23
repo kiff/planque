@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
 	"testing"
@@ -16,7 +15,7 @@ import (
 // or the proof.
 func TestARefusedChromeBuildLogsWhatItSaidOfItself(t *testing.T) {
 	e := chromeEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	base, n := time.Now(), 0
 	e.phone.Now = func() time.Time { n++; return base.Add(time.Duration(n) * time.Second) }

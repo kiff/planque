@@ -37,7 +37,7 @@ func (s *Server) spentLink(w http.ResponseWriter, r *http.Request, state string)
 		if g, err := s.loadGrant(r.Context(), u.Tenant, u.Grant); err == nil {
 			lang, l := speech(r, g)
 			if g.SignedIn || g.Status == StatusSignedIn || g.Status == StatusConnected {
-				s.page(w, lang, http.StatusOK, l.SignedIn, l.SignInWentThrough(s.appName(g)))
+				s.pageWith(w, lang, http.StatusOK, l.SignedIn, l.SignInWentThrough(s.appName(g)), successPic)
 				return
 			}
 			s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsedStartAgain)

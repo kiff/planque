@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -293,7 +292,7 @@ func TestTheViewShowsWhatWouldBeSent(t *testing.T) {
 // Plant: the body (or a field) written to the event.
 func TestAHeldSendsRecordKeepsTheDigestAndOriginOnly(t *testing.T) {
 	e, g := sendEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	hand := e.handed(g)
 	u, v := e.sendView(g, hand)
