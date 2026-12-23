@@ -342,9 +342,9 @@ table() {
     aws dynamodb update-table --table-name "$TABLE" --deletion-protection-enabled --query TableDescription.TableName >/dev/null
   fi
   # The live index (store.LiveIndex): a grant record carries "live" only while
-  # it counts, so the index holds live grants alone, kept by DynamoDB in the
-  # same write. Added once; reads use it only with PLANQUE_LIVE_GSI=on, set
-  # after it's active.
+  # an owner's list shows it, so the index holds no ended one, kept by DynamoDB
+  # in the same write. Added once; reads use it only with PLANQUE_LIVE_GSI=on,
+  # set after it's active (docs/maintaining.md, "The live index").
   if [[ -z "$FAKE" ]] && [[ "$(aws dynamodb describe-table --table-name "$TABLE" --query "length(Table.GlobalSecondaryIndexes[?IndexName=='live'] || \`[]\`)")" == 0 ]]; then
     aws dynamodb update-table --table-name "$TABLE" --attribute-definitions AttributeName=live,AttributeType=S \
       --global-secondary-index-updates '[{"Create":{"IndexName":"live","KeySchema":[{"AttributeName":"live","KeyType":"HASH"}],"Projection":{"ProjectionType":"ALL"}}}]' \

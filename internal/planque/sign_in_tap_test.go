@@ -205,3 +205,82 @@ func TestATapSignsInAtAVendorsOwnServer(t *testing.T) {
 		t.Fatalf("confirm: %d %v", st, out)
 	}
 }
+
+// Invariant: a person who begins a sign-in on one device goes on with it on another of theirs, and nobody else takes it over
+// Category: authority
+// Attack: another person's tap takes a sign-in over, or a tap takes the place of a signature; or the sign-in left behind is
+// finished from the first device, or stays live at the provider
+// Refused: 403 and the grant is as it was; the first link's sign-in is revoked, and the first device finishes nothing
+func TestASignInGoesOnFromAnotherDeviceOfTheirs(t *testing.T) {
+	for _, came := range []bool{false, true} { // whether the first device's sign-in had come back, waiting for its confirm
+		e, f := newConnectorFixture(t)
+		f.distinct = true
+		e.tappers()
+		e.kiff.Keys["s_colleague"] = kiff.Me{TenantID: tenant, Subject: "u_cy", DeviceID: "dev_cy", Capabilities: []string{"read", "tools.connect"}}
+		v := requestConnector(t, e)
+		id, digest := v["id"].(string), map[string]any{"digest": v["digest"]}
+		if st, out := e.tap(id, "open", "s_computer", digest); st != 200 {
+			t.Fatalf("open: %d %v", st, out)
+		}
+		first := map[string]string{"confirm": "x"}
+		if came {
+			first["confirm"] = e.codeOnThePage(f.callback + "&connected_account_id=untrusted&status=ACTIVE")
+		}
+		g, _ := e.s.loadGrant(context.Background(), tenant, id)
+		left := g.Connector.Account
+		again := func(session string) (int, map[string]any) {
+			g, _ := e.s.loadGrant(context.Background(), tenant, id)
+			return e.tap(id, "open", session, map[string]any{"digest": g.Digest})
+		}
+		if st, _ := again("s_colleague"); st != 403 {
+			t.Fatalf("somebody else took the sign-in over: %d", st)
+		}
+		if st, out := again("s_other_computer"); st != 200 || out["sign_in_url"] == nil {
+			t.Fatalf("the same person, on another device (came back: %v): %d %v", came, st, out)
+		}
+		if !slices.Contains(f.revoked, left) {
+			t.Fatalf("the sign-in left behind (%s) is live: revoked %v", left, f.revoked)
+		}
+		code := map[string]string{"confirm": e.codeOnThePage(f.callback + "&connected_account_id=untrusted&status=ACTIVE")}
+		for _, body := range []map[string]string{first, code} {
+			if st, _ := e.tap(id, "confirm", "s_computer", body); st != 403 {
+				t.Fatalf("the first device finished it: %d", st)
+			}
+		}
+		if st, out := e.tap(id, "confirm", "s_other_computer", code); st != 200 || out["status"] != StatusListed {
+			t.Fatalf("confirm: %d %v", st, out)
+		}
+	}
+
+	// A signature holds its sign-in to the device that made it, as before.
+	signed := &Grant{Approval: &Approval{Subject: "u_ana", DeviceID: "dev_phone"}}
+	if signed.goesOnElsewhere(Approval{Tap: true, Subject: "u_ana", DeviceID: "dev_mac"}) {
+		t.Error("a tap took the place of a signature")
+	}
+	if nobody := (&Grant{Approval: &Approval{Tap: true, DeviceID: "dev_a"}}); nobody.goesOnElsewhere(Approval{Tap: true, DeviceID: "dev_b"}) {
+		t.Error("a tap with no person named was taken over")
+	}
+}
+
+func TestASignInAtAVendorsOwnServerGoesOnFromAnotherDevice(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	e.tappers()
+	e.s.stripeAt = "https://another.example/mcp"
+	_, v := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "tools": []any{}}, nil, "k_setup")
+	id, digest := v["id"].(string), map[string]any{"digest": v["digest"]}
+	if st, out := e.tap(id, "open", "s_computer", digest); st != 200 {
+		t.Fatalf("open: %d %v", st, out)
+	}
+	st, out := e.tap(id, "open", "s_other_computer", digest)
+	if st != 200 {
+		t.Fatalf("open on another device: %d %v", st, out)
+	}
+	code := map[string]string{"confirm": e.codeOnThePage(out["sign_in_url"].(string))}
+	if st, _ := e.tap(id, "confirm", "s_computer", code); st != 403 {
+		t.Fatalf("the first device finished it: %d", st)
+	}
+	if st, out := e.tap(id, "confirm", "s_other_computer", code); st != 200 || out["status"] != StatusListed {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+}

@@ -776,8 +776,13 @@ func (s *Server) startConnectorSignIn(w http.ResponseWriter, r *http.Request, a 
 //     provider): the unfinished sign-in is revoked at the provider and a
 //     new link given for this same grant.
 //
-// Another device is refused, and nothing changes.
+// Another device is refused, and nothing changes, but where the sign-in was opened by a tap of the same person's: it starts
+// again on the device they're on (goesOnElsewhere).
 func (s *Server) resumeConnectorSignIn(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant, p connector.Provider) {
+	if g.goesOnElsewhere(sr.approval) {
+		s.restartConnectorSignIn(w, r, sr, g, p, "sign-in started again "+sr.approval.Who()+", on another device of theirs")
+		return
+	}
 	if g.Approval == nil || !g.Approval.SameSigner(sr.approval) {
 		writeErr(w, http.StatusForbidden, "only the device that approved this connection may finish its sign-in")
 		return

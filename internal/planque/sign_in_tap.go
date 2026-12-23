@@ -46,6 +46,13 @@ func tapsOnTheirDevice(me kiff.Me) bool {
 	return !me.APIKey && me.AgentID == "" && me.DeviceID != "" && slices.Contains(me.Capabilities, capConnect)
 }
 
+// goesOnElsewhere says a is the same person's as the tap that opened g's sign-in, from another device of theirs. The rule
+// that only the approving device finishes a sign-in protects a signature. A tap gave nothing, so whoever began on their
+// computer and goes on with their phone starts it again there, and what the first left unfinished is revoked.
+func (g *Grant) goesOnElsewhere(a Approval) bool {
+	return g.Approval != nil && g.Approval.Tap && g.Approval.Subject != "" && g.Approval.Subject == a.Subject && !g.Approval.SameSigner(a)
+}
+
 // tapped admits a person's own session where signed asks for a signature, for the two steps of a sign-in that gives nothing
 // yet. next checks the grant (opensByATap).
 func (s *Server) tapped(next func(http.ResponseWriter, *http.Request, signedRequest)) http.HandlerFunc {
