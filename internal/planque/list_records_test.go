@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/store"
@@ -192,5 +193,34 @@ func TestAnAccountKeyedBeforeGetsItsWholeList(t *testing.T) {
 	}
 	if items, _ := s.liveGrants(t.Context(), tenant); len(items) != 1 {
 		t.Fatalf("live: %d", len(items))
+	}
+}
+
+// claims counts the tries to claim a vendor account's lookup.
+type claims struct {
+	store.KV
+	tries *int
+}
+
+func (k claims) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, skAccountLookup("")) {
+		*k.tries++
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// Which vendor accounts were looked up this hour is one read: a list inside the hour tries no claim, however many there are.
+func TestAListInsideTheHourClaimsNothing(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	connectConnector(t, e, f)
+	tries := 0
+	e.s.KV = claims{KV: e.s.KV, tries: &tries}
+	readGrants(t, e, 0)
+	if tries != 1 {
+		t.Fatalf("the first list tried %d claims, want the one account's", tries)
+	}
+	readGrants(t, e, 0)
+	if tries != 1 {
+		t.Fatalf("a list inside the hour tried %d claims more", tries-1)
 	}
 }
