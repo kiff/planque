@@ -1710,6 +1710,18 @@ what the owner read. A digest over words planque didn't write, or over a
 grant's words relabelled with another language, approves nothing (409).
 Views carry v2 only with `PLANQUE_DIGEST=v2`, once both apps check it.
 
+A digest is in the language of whoever read the grant, so a computer in
+French and a phone in German have two, and both are the grant's. A phone
+that's asked to approve what a computer read asks for it by the ask's own
+digest: `GET /v1/accounts/{tenant}/grants?grant=<id>&digest=<digest>`, signed
+like the list. It answers that one grant in the words the digest is of
+(`lang`, `text`), found by working it out again over planque's own words,
+with the rest of the row in the phone's language. The phone works it out
+once more, says which language the words are in, shows them whole and signs
+that digest. Any other digest, over the request alone included, or a grant
+that takes no approval, is 404 `digest_not_this`, and nothing comes in its
+place.
+
 The shared vector, which both apps pin: the request
 `{"agent":"books","asked_by":"setup-agent","created_at":"2026-11-11T16:00:00Z","grant":"g_02","server":"https://mcp.qonto.com/mcp","tenant":"t_01","tools":[{"read_only":true,"tool":"list_invoices"}],"v":"planque.grant.v1"}`,
 `lang` `fr` and `text` `books pourra lire vos factures sur mcp.qonto.com`
