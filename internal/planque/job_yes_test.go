@@ -131,6 +131,18 @@ func TestOneYesConnectsEveryAppOfTheJob(t *testing.T) {
 	if cs[0].App == "" || cs[0].Profile == "" || !slices.Equal(cs[0].Tools, []string{"reply_ticket"}) || cs[1].Profile != "" || !slices.Equal(cs[1].Tools, []string{"list_charges"}) {
 		t.Fatalf("as served: %+v", cs)
 	}
+	// Whoever drafts the taf reads them in one list, the same words.
+	_, listed := r.do("GET", "/v1/accounts/"+tenant+"/agents/agt_taf/grants", nil, nil, "k_setup")
+	var read []kiff.JobConnection
+	for _, g := range listed["grants"].([]any) {
+		b, _ := json.Marshal(g.(map[string]any)["job_connection"])
+		var c kiff.JobConnection
+		_ = json.Unmarshal(b, &c)
+		read = append(read, c)
+	}
+	if len(read) != 2 || !slices.ContainsFunc(read, func(c kiff.JobConnection) bool { return sameJobConnection(c, cs[0]) }) || !slices.ContainsFunc(read, func(c kiff.JobConnection) bool { return sameJobConnection(c, cs[1]) }) {
+		t.Fatalf("in the taf's list: %+v", read)
+	}
 	if st, _ := r.connect("drf_1"); st != http.StatusNotFound {
 		t.Fatalf("before anybody approved: %d", st)
 	}

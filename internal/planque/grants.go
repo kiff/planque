@@ -4676,12 +4676,17 @@ type setupGrant struct {
 	// (askedGrants' ?session=). Always sent, false too, so a reader can tell a
 	// listing that marks it from one made before it did.
 	AskedHere bool `json:"asked_here"`
+	// JobConnection is the connection as the taf's draft names it, as on its view (grantView).
+	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 }
 
 func setupGrantOf(g *Grant) setupGrant {
 	v := setupGrant{ID: g.ID, connection: connectionOf(g), Server: g.Request.Server, Account: g.Account, Created: g.Request.CreatedAt, Tools: []setupGrantTool{}}
 	for _, t := range g.Request.Tools {
 		v.Tools = append(v.Tools, setupGrantTool{Name: t.Name, Tool: t.Tool, Title: t.Title, ReadOnly: t.ReadOnly, SetupReads: t.SetupReads})
+	}
+	if c, ok := jobConnection(g); ok {
+		v.JobConnection = &c
 	}
 	return v
 }
