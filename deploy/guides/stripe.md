@@ -43,14 +43,14 @@ Checked: 2026-12-22, against planque's reviewed payment call.
 | How the customer pays | Can a taf do it? |
 |---|---|
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
-| A link or a page they pay on | Not on their own key. By a sign-in, it is untried: never promise it |
+| A link or a page they pay on | Not on their own key. By a sign-in, it's untried: never promise it |
 
 If it's a link, say so then, in one sentence. Never set up the saved card
 instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
-  to true: without `confirm`, nobody is charged.
+  to true: without `confirm`, nobody is charged. No `unit_lookup`.
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.

@@ -201,22 +201,6 @@ func unitInvalid(tools []ToolRequest) *toolRefusal {
 	return nil
 }
 
-// unitLookupMissing is the refusal of a request's tool that moves money in a currency it names, on an item it names,
-// without saying which read gives that item's currency (unit_lookup): KIFF can't refuse a payment in another currency
-// then, and counts it against the agreed limits as if it were this one (an Eval run: create_refund in EUR
-// on a charge, with no unit_lookup and no read of one charge, was connected and signed). For a request without a
-// profile: a profile sets a tool's money fields itself (its nominal unit), and the vendor catalog's are reviewed.
-func unitLookupMissing(tools []ToolRequest) *toolRefusal {
-	for _, t := range tools {
-		if t.AmountArg != "" && t.AmountUnit != "" && t.ResourceArg != "" && t.AmountLookup == nil && t.UnitLookup == nil {
-			return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "the read that says the " + t.ResourceArg + "'s currency",
-				Msg: t.Tool + " moves money on a " + t.ResourceArg + " in " + t.AmountUnit + " but names no unit_lookup: add the read that takes the " + t.ResourceArg +
-					" (one read of it, in this request) and name it in unit_lookup with the path of its currency, so KIFF refuses a payment in another currency"}
-		}
-	}
-	return nil
-}
-
 // checkLookups says what is wrong with the tools' unit and amount lookups,
 // or nil: each names a read of the same request, by its name or its vendor
 // tool, and the read's string argument that takes the resource.
@@ -363,18 +347,29 @@ func (t ToolRequest) narrowed() bool { return len(t.Arguments) > 0 || len(t.Fixe
 // read), signs it into the permit, sends it on every call and refuses an
 // agent that sets it; the relay takes it back only at this same value
 // (takeKIFFFixed), and planque sets its own pin into the vendor's body as
-// before. A dotted pin, or any other, stays planque's alone. nil when there
-// is none.
-func (t ToolRequest) kiffFixed() map[string]json.RawMessage {
-	d, _, _, ok := narrowedTo(t)
-	if !ok || strings.Contains(d.OpArg, ".") {
-		return nil
+// before. With it goes the currency a new payment is fixed to (OwnCurrency),
+// so KIFF knows what the amount is in: never a refund's, which is paid in its
+// charge's currency whatever the grant fixes. A dotted pin, or any other,
+// stays planque's alone. nil when there is none.
+func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
+	var f map[string]json.RawMessage
+	hold := func(name string) {
+		if f == nil {
+			f = map[string]json.RawMessage{}
+		}
+		f[name] = t.Fixed[name]
 	}
-	return map[string]json.RawMessage{d.OpArg: t.Fixed[d.OpArg]}
+	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
+		hold(d.OpArg)
+	}
+	if t.OwnCurrency != "" {
+		hold(t.OwnCurrency)
+	}
+	return f
 }
 
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.
-func (t ToolRequest) kiffFixedJSON() json.RawMessage {
+func (t GrantedTool) kiffFixedJSON() json.RawMessage {
 	f := t.kiffFixed()
 	if f == nil {
 		return nil
@@ -387,7 +382,7 @@ func (t ToolRequest) kiffFixedJSON() json.RawMessage {
 // each only at the value t pins: one KIFF holds at another value (a pin that
 // changed after the tool was registered) is refused, so the operation KIFF
 // classed and the one the vendor runs are always the same.
-func (t ToolRequest) takeKIFFFixed(args map[string]any) error {
+func (t GrantedTool) takeKIFFFixed(args map[string]any) error {
 	for name, pin := range t.kiffFixed() {
 		v, sent := args[name]
 		if !sent {

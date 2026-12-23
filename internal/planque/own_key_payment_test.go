@@ -17,7 +17,7 @@ const shopDesc = `{
  "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
  "paths": {
   "/payment_intents": {"post": {"operationId": "PostPaymentIntents", "summary": "Take a payment", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount", "currency"], "properties": {
-   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "receipt_email": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
+   "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "description": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "receipt_email": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
   "/invoices": {"post": {"operationId": "PostInvoices", "summary": "Make an invoice", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "customer": {"type": "string"}, "collection_method": {"type": "string"}, "from_invoice": {"type": "object", "properties": {"action": {"type": "string"}, "invoice": {"type": "string"}}}}}}}}}},
   "/checkout/sessions": {"post": {"operationId": "PostCheckoutSessions", "summary": "Open a checkout", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
@@ -108,7 +108,7 @@ func TestAPaymentIsServedOnlyAsItsRowTakesIt(t *testing.T) {
 		"the currency left to the taf": {func(m map[string]any) {
 			m["fixed_arguments"] = map[string]any{"confirm": false}
 			arg("currency", "string")(m)
-		}, "never leave them to the taf: currency"},
+		}, "never leave it to the taf"},
 		"confirming left to the taf":       {arg("confirm", "boolean"), "never leave them to the taf: confirm"},
 		"to another account, by the taf":   {arg("transfer_data.destination", "string"), "leave out transfer_data"},
 		"to another account, fixed":        {fix("transfer_data.destination", "acct_2"), "leave out transfer_data"},

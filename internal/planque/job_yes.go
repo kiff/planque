@@ -1,0 +1,207 @@
+package planque
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/logerr"
+	"github.com/kiff/planque/internal/profile"
+)
+
+// One job, one yes. A person approves a taf's rules in KIFF with one signature, over a draft that names the sign-ins the
+// job uses, each as planque states it (jobConnection). planque takes nobody's word that they did: it reads the approval
+// as it was signed, rebuilds what was signed from its parts, has KIFF's record of the device check the signature, and
+// connects each sign-in that still stands exactly as it was named. Whoever asks it to look gives it nothing to believe.
+
+// jobYesLasts is how long after it was given an approval may still connect: the day a sign-in is held for its tools.
+const jobYesLasts = holdTTL
+
+// jobConnection is g as a taf's draft may name it: signed in, its tools set and in KIFF, waiting for the owner's yes.
+// Setup's own reads aren't the taf's and no Card of its draft names them, so they aren't said here. The digest holds
+// them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
+// (setupReads). ok is false for any other grant.
+func jobConnection(g *Grant) (kiff.JobConnection, bool) {
+	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) {
+		return kiff.JobConnection{}, false
+	}
+	waiting := g.Tools
+	if g.Connected != nil {
+		waiting = g.Pending
+	}
+	c := kiff.JobConnection{Grant: g.ID, Digest: g.Digest, App: plainWords(vendorName(g), 100), Account: plainWords(accountLabel(g), 320)}
+	for _, t := range waiting {
+		if !t.SetupReads {
+			c.Tools = append(c.Tools, t.Name)
+		}
+	}
+	if len(g.Request.Profile) > 0 {
+		sum, err := profile.Digest(g.Request.Profile)
+		if err != nil {
+			return kiff.JobConnection{}, false
+		}
+		c.Profile = sum
+	}
+	return c, len(c.Tools) > 0 && c.App != "" && c.Digest != ""
+}
+
+// plainWords is s as a person sees it: its printable characters, at most n of them.
+func plainWords(s string, n int) string {
+	r := []rune(strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, s)))
+	return strings.TrimSpace(string(r[:min(len(r), n)]))
+}
+
+func sameJobConnection(a, b kiff.JobConnection) bool {
+	return a.Grant == b.Grant && a.Digest == b.Digest && a.App == b.App && a.Account == b.Account && a.Profile == b.Profile && slices.Equal(a.Tools, b.Tools)
+}
+
+// What came of each connection an approval names.
+const (
+	jobConnected = "connected"
+	jobChanged   = "changed" // it isn't as it was read: it stays closed, alone
+	jobFailed    = "failed"  // it is, and couldn't be connected now
+)
+
+type jobConnectionView struct {
+	Grant  string `json:"grant"`
+	App    string `json:"app"`
+	Status string `json:"status"`
+}
+
+// connectJob connects what a draft's approval names. Anyone with a key of the account may ask: a draft nobody approved
+// is a 404 that changes nothing, and asking again is safe.
+func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
+	tenant, draft := r.PathValue("tenant"), r.PathValue("draft")
+	if _, err := s.agentKey(r, tenant); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	yes, a, err := s.jobYes(r.Context(), tenant, draft)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]jobConnectionView, 0, len(yes.Connections))
+	for _, c := range yes.Connections {
+		out = append(out, jobConnectionView{Grant: c.Grant, App: c.App, Status: s.connectNamed(r.Context(), tenant, yes, c, a)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
+}
+
+// jobYes reads a draft's approval and checks it, or says why it connects nothing.
+func (s *Server) jobYes(ctx context.Context, tenant, draft string) (kiff.JobYes, Approval, error) {
+	none := apiError{http.StatusNotFound, "no approval of that draft connects anything"}
+	key, err := s.connectorKey(ctx, tenant)
+	if err != nil {
+		return kiff.JobYes{}, Approval{}, none
+	}
+	yes, err := s.KIFF.JobYes(ctx, key, draft)
+	if errors.Is(err, kiff.ErrNoJobYes) {
+		return kiff.JobYes{}, Approval{}, none
+	}
+	if err != nil {
+		s.log().WarnContext(ctx, "a draft's approval wasn't read", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "KIFF couldn't say what was approved; ask again"}
+	}
+	refused := func(why string) (kiff.JobYes, Approval, error) {
+		s.log().WarnContext(ctx, "a draft's approval refused", slog.String("tenant", tenant), slog.String("draft", draft), slog.String("reason", why))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusForbidden, "that draft's approval doesn't check: nothing was connected"}
+	}
+	var signed struct {
+		Version string `json:"version"`
+	}
+	signedAt, terr := time.Parse(time.RFC3339, yes.Approval.SignedAt)
+	switch {
+	case yes.Approval.Method != http.MethodPost || yes.Approval.URI != "/v1/me/agent-drafts/"+url.PathEscape(draft)+"/confirm":
+		return refused("not_this_drafts_confirm")
+	case json.Unmarshal([]byte(yes.Approval.Body), &signed) != nil || signed.Version == "" || signed.Version != kiff.VersionConnecting(yes.Inner, yes.Connections):
+		return refused("another_version")
+	case terr != nil || signedAt.After(s.now().Add(5*time.Minute)) || s.now().Sub(signedAt) > jobYesLasts:
+		return refused("too_old")
+	}
+	msg := yes.Message(tenant)
+	v, err := s.KIFF.VerifyDevice(ctx, key, yes.Approval.DeviceID, msg, yes.Approval.Signature, "tools.connect", "")
+	if err != nil {
+		s.log().WarnContext(ctx, "a draft's approval wasn't checked", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "KIFF could not check the device that signed"}
+	}
+	if !v.Valid || v.Key != kiff.KeyCritical { // the approval key, behind the fingerprint: never the device's alone
+		return refused(cmp.Or(v.Reason, "not_the_approval_key"))
+	}
+	return yes, Approval{DeviceID: v.DeviceID, Subject: v.Subject, DeviceName: strings.TrimSpace(v.Name), Fingerprint: v.DeviceID, Key: v.Key,
+		Platform: v.Platform, Message: string(msg), Body: yes.Approval.Body, Signature: yes.Approval.Signature, SignedAt: yes.Approval.SignedAt,
+		ApprovedAt: s.now().UTC(), Draft: draft}, nil
+}
+
+// connectNamed connects one connection yes names, once for the draft whose confirm was checked (a.Draft, never the id KIFF
+// answers with), if it's still as named: for this account and this taf, waiting, its
+// request, its app and its account as they were read.
+func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYes, c kiff.JobConnection, a Approval) string {
+	g, err := s.loadGrant(ctx, tenant, c.Grant)
+	if errors.Is(err, errNotFound) {
+		return jobChanged
+	}
+	if err != nil {
+		return jobFailed
+	}
+	if g.Request.Agent != yes.Agent {
+		return jobChanged
+	}
+	// Connected by this very approval: asked again, it's done. One it connected and that has changed since isn't
+	// connected by it a second time.
+	if slices.Contains(g.JobYeses, a.Draft) {
+		if g.Status == StatusConnected {
+			return jobConnected
+		}
+		return jobChanged
+	}
+	if _, err := s.expire(ctx, g); err != nil {
+		return jobFailed
+	}
+	if now, ok := jobConnection(g); !ok || !sameJobConnection(now, c) || s.managedClosed(g) || s.overdue(g) {
+		return jobChanged
+	}
+	if g.Request.Connector != nil {
+		if err := s.checkConnector(ctx, g); err != nil {
+			s.log().WarnContext(ctx, "a job's connection wasn't checked", slog.String("grant", g.ID), logerr.Err(err))
+			return jobFailed
+		}
+		if g.Request.Connector.Account != g.Connector.Account {
+			return jobChanged
+		}
+	}
+	// Written with what connects it, in the same save, and taken back if that fails: a yes that connected nothing isn't
+	// used, and is never answered as if it had.
+	had := g.JobYeses
+	g.JobYeses = append(slices.Clone(had), a.Draft)
+	if g.Connected != nil {
+		err = s.addTools(ctx, g, a)
+	} else {
+		g.Approval = &a
+		g.event(s.now(), "tools approved with the job's rules "+a.Who())
+		err = s.connect(ctx, g, "")
+	}
+	if err != nil {
+		s.log().WarnContext(ctx, "a job's connection failed", slog.String("grant", g.ID), logerr.Err(err))
+		g.JobYeses = had
+		if err := s.saveGrant(ctx, g); err != nil {
+			s.log().WarnContext(ctx, "a job's connection: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
+		}
+		return jobFailed
+	}
+	return jobConnected
+}
