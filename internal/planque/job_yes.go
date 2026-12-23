@@ -27,8 +27,9 @@ import (
 const jobYesLasts = holdTTL
 
 // jobConnection is g as a taf's draft may name it: signed in, its tools set and in KIFF, waiting for the owner's yes.
-// Setup's own reads aren't the taf's, and no Card of its draft names them, so they aren't said here; the digest holds
-// them. ok is false for any other grant.
+// Setup's own reads aren't the taf's and no Card of its draft names them, so they aren't said here. The digest holds
+// them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
+// (setupReads). ok is false for any other grant.
 func jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) {
 		return kiff.JobConnection{}, false
@@ -146,7 +147,8 @@ func (s *Server) jobYes(ctx context.Context, tenant, draft string) (kiff.JobYes,
 		ApprovedAt: s.now().UTC(), Draft: draft}, nil
 }
 
-// connectNamed connects one connection yes names, if it's still as named: for this account and this taf, waiting, its
+// connectNamed connects one connection yes names, once for the draft whose confirm was checked (a.Draft, never the id KIFF
+// answers with), if it's still as named: for this account and this taf, waiting, its
 // request, its app and its account as they were read.
 func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYes, c kiff.JobConnection, a Approval) string {
 	g, err := s.loadGrant(ctx, tenant, c.Grant)
@@ -161,7 +163,7 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 	}
 	// Connected by this very approval: asked again, it's done. One it connected and that has changed since isn't
 	// connected by it a second time.
-	if slices.Contains(g.JobYeses, yes.Draft) {
+	if slices.Contains(g.JobYeses, a.Draft) {
 		if g.Status == StatusConnected {
 			return jobConnected
 		}
@@ -185,7 +187,7 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 	// Written with what connects it, in the same save, and taken back if that fails: a yes that connected nothing isn't
 	// used, and is never answered as if it had.
 	had := g.JobYeses
-	g.JobYeses = append(slices.Clone(had), yes.Draft)
+	g.JobYeses = append(slices.Clone(had), a.Draft)
 	if g.Connected != nil {
 		err = s.addTools(ctx, g, a)
 	} else {
@@ -198,9 +200,6 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 		g.JobYeses = had
 		if err := s.saveGrant(ctx, g); err != nil {
 			s.log().WarnContext(ctx, "a job's connection: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
-		}
-		if g.Status == StatusConnected && g.Connected == nil {
-			return jobChanged // what it had stays; the tools added are to be asked for again
 		}
 		return jobFailed
 	}

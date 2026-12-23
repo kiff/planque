@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -257,11 +258,27 @@ func TestAYesDoesntConnectASecondTime(t *testing.T) {
 	if _, got := r.connect("drf_1"); got[r.shop] == jobConnected {
 		t.Fatal("the first yes connected the tools added since")
 	}
-	r.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{more}, r.approval, r.s.now())
+	// The same yes over tools that are again what it named, whatever id KIFF answers it under.
+	again := r.kiff.ApproveJob(tenant, "agt_taf", "drf_3", []kiff.JobConnection{more}, r.approval, r.s.now())
+	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); g != nil {
+		g.JobYeses = append(g.JobYeses, "drf_3")
+		if err := r.s.saveGrant(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again.Draft = "drf_unused"
+	r.kiff.SetJobYesFor(tenant, "drf_3", again)
+	if _, got := r.connect("drf_3"); got[r.shop] == jobConnected {
+		t.Fatal("a yes already used connected again under another id")
+	}
+	// Their own yes, and what's kept as used is the draft that was checked, not the id KIFF answers with.
+	own := r.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{more}, r.approval, r.s.now())
+	own.Draft = "drf_other"
+	r.kiff.SetJobYesFor(tenant, "drf_2", own)
 	if st, got := r.connect("drf_2"); st != 200 || got[r.shop] != jobConnected {
 		t.Fatalf("their own yes: %d %v", st, got)
 	}
-	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); len(g.Tools) != 2 || !slices.Equal(g.JobYeses, []string{"drf_1", "drf_2"}) {
+	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); len(g.Tools) != 2 || !slices.Equal(g.JobYeses, []string{"drf_1", "drf_3", "drf_2"}) {
 		t.Fatalf("%d tools, %v", len(g.Tools), g.JobYeses)
 	}
 }
@@ -306,12 +323,31 @@ func TestAYesThatFailsIsntSaidToHaveConnected(t *testing.T) {
 	read("stripe_api_read")
 	yes("drf_2")
 	r.noProfile = true
-	for range 2 {
-		if st, got := r.connect("drf_2"); st != 200 || got[r.shop] == jobConnected {
+	for i := range 2 {
+		if st, got := r.connect("drf_2"); st != 200 || got[r.shop] == jobConnected || i == 0 && got[r.shop] != jobFailed {
 			t.Fatalf("it says it connected: %d %v", st, got)
 		}
 	}
 	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); g.Status != StatusConnected || len(g.Tools) != 1 || !slices.Equal(g.JobYeses, []string{"drf_1"}) {
 		t.Fatalf("%s, %d tools, %v", g.Status, len(g.Tools), g.JobYeses)
+	}
+}
+
+// Asked twice at the same moment, one yes connects each app once.
+func TestTwoAsksAtOnceConnectOnce(t *testing.T) {
+	r := newJobRig(t)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() { r.connect("drf_1") })
+	}
+	wg.Wait()
+	if st, got := r.connect("drf_1"); st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+		t.Fatalf("%d %v", st, got)
+	}
+	for _, id := range []string{r.desk, r.shop} {
+		if g, _ := r.s.loadGrant(context.Background(), tenant, id); g.Status != StatusConnected || !slices.Equal(g.JobYeses, []string{"drf_1"}) {
+			t.Fatalf("%s: %s %v", id, g.Status, g.JobYeses)
+		}
 	}
 }

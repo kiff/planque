@@ -1615,11 +1615,14 @@ func (k *KIFF) ApproveJob(tenant, agent, draft string, cs []kiff.JobConnection, 
 }
 
 // SetJobYes has KIFF answer y for its draft.
-func (k *KIFF) SetJobYes(tenant string, y kiff.JobYes) {
+func (k *KIFF) SetJobYes(tenant string, y kiff.JobYes) { k.SetJobYesFor(tenant, y.Draft, y) }
+
+// SetJobYesFor has KIFF answer y when draft is asked for, whatever draft y says it is.
+func (k *KIFF) SetJobYesFor(tenant, draft string, y kiff.JobYes) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.JobYeses == nil {
 		k.JobYeses = map[string]kiff.JobYes{}
 	}
-	k.JobYeses[tenant+" "+y.Draft] = y
+	k.JobYeses[tenant+" "+draft] = y
 }
