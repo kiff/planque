@@ -1037,8 +1037,8 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	return OpDone, withoutLinksIn(host, s.appSlug(g), tool.Tool, was, toolResult(text, false))
 }
 
-// oneThing says whether a call's arguments ask for one thing: no list in them holds an object or another list, any of
-// which could be a thing of its own that was done before the rest was refused.
+// oneThing says whether a call's arguments ask for one thing: no list in them names more than one, or holds an object or
+// a list. Each could be a thing of its own ("ids": two payments to refund), done before the rest was refused.
 func oneThing(v any) bool {
 	switch t := v.(type) {
 	case map[string]any:
@@ -1048,13 +1048,15 @@ func oneThing(v any) bool {
 			}
 		}
 	case []any:
-		return !slices.ContainsFunc(t, func(x any) bool {
+		if len(t) > 1 {
+			return false
+		}
+		for _, x := range t {
 			switch x.(type) {
 			case map[string]any, []any:
-				return true
+				return false
 			}
-			return false
-		})
+		}
 	}
 	return true
 }

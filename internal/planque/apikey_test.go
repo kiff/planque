@@ -624,11 +624,13 @@ func TestWhatAnAppsRefusalWasIsSaid(t *testing.T) {
 func TestOneThingIsAskedForUnlessAListHoldsThings(t *testing.T) {
 	for args, one := range map[string]bool{
 		`{"amount": 12000, "metadata": {"job": "boiler"}}`:    true,
-		`{"amount": 12000, "expand": ["charge", "customer"]}`: true,
-		`{}`: true,
-		`{"payments": [{"amount": 1}, {"amount": 2}]}`: false,
-		`{"batch": {"rows": [["a", 1], ["b", 2]]}}`:    false,
-		`{"payments": [{"amount": 1}]}`:                false,
+		`{"amount": 12000, "payment_method_types": ["card"]}`: true,
+		`{"invoice_ids": ["in_1", "in_2"]}`:                   false,
+		`{"refund": {"ids": ["re_1", "re_2"]}}`:               false,
+		`{}`:                                                  true,
+		`{"payments": [{"amount": 1}, {"amount": 2}]}`:        false,
+		`{"batch": {"rows": [["a", 1], ["b", 2]]}}`:           false,
+		`{"payments": [{"amount": 1}]}`:                       false,
 	} {
 		var v map[string]any
 		if json.Unmarshal([]byte(args), &v) != nil || oneThing(v) != one {
