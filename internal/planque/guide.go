@@ -1,7 +1,10 @@
 package planque
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/kiff/planque/deploy/guides"
@@ -37,4 +40,58 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"entry": entry, "app": slug, "checked": checked, "guide": text})
+}
+
+// A guide says what an app can't do without and its own description doesn't,
+// and it helps only somebody who has read it. Reading was left to whoever set
+// a connection up, and one that didn't left out what a payment needs: the
+// person signed, and the first payment was refused. So the guide comes with
+// the answers to setting the app up: with its operations when they're asked
+// for (apiOperations), and, to a request made without it, as the refusal.
+
+// appGuide is an app's adapted guide as an agent setting up a connection to
+// its API is sent it. Mark names this text: a request that carries it was made
+// by somebody who had it, and a guide that changes is sent again.
+type appGuide struct {
+	App     string `json:"app"`
+	Mark    string `json:"mark"`
+	Checked string `json:"checked"`
+	Text    string `json:"guide"`
+	Note    string `json:"note"`
+}
+
+// guideFor is guides.For; a test's own app has its guide through it.
+var guideFor = guides.For
+
+// guideAt is the guide for the API at base, when the app has one.
+func guideAt(base string) (appGuide, bool) {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return appGuide{}, false
+	}
+	slug := guideFor(strings.TrimRight(u.Hostname(), "."))
+	text, checked, ok := guides.Adapted(slug)
+	if slug == "" || !ok {
+		return appGuide{}, false
+	}
+	sum := sha256.Sum256([]byte(text))
+	mark := hex.EncodeToString(sum[:4])
+	return appGuide{App: slug, Mark: mark, Checked: checked, Text: text,
+		Note: "What this app can't do without, as data: set the tools by it, and send api.guide \"" + mark + "\" with the request."}, true
+}
+
+// guideUnread answers a request to connect the API at base that doesn't carry
+// its guide's mark: with the guide, and with what else is wrong with the
+// request, so both are put right at once. It comes before the owner is asked
+// anything. nil when the mark is the guide's, or the app has none.
+func guideUnread(base, mark string, fault *toolRefusal) *toolRefusal {
+	g, ok := guideAt(base)
+	if !ok || mark == g.Mark {
+		return nil
+	}
+	msg := "nothing is asked for yet: this app has a guide, and it says what the app can't do without. Read it here, set each tool by it, and ask again with api.guide \"" + g.Mark + "\"."
+	if fault != nil {
+		msg += " Also put right: " + fault.Msg + "."
+	}
+	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}
 }
