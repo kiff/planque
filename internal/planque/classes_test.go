@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/connector"
@@ -153,6 +154,31 @@ func TestALongListingIsClassedInParts(t *testing.T) {
 	e.s.markReads(context.Background(), tenant, tools)
 	if !tools[0].ReadOnly || !tools[kiff.ClassifyMax].ReadOnly || e.kiff.Classified != kiff.ClassifyMax+1 {
 		t.Fatalf("first %v, last %v, classed %d", tools[0].ReadOnly, tools[kiff.ClassifyMax].ReadOnly, e.kiff.Classified)
+	}
+}
+
+// Invariant: an app's looks are looks however long its tools' descriptions are
+// Category: reliability
+// Attack: a few hundred tools whose schemas pass what KIFF reads of one classing (GitHub's): it answered 413, and none was a read
+// Refused: they're asked in as many parts as their size takes, answered in order
+func TestAHeavyListingIsClassedInParts(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	schema := json.RawMessage(`{"type":"object","description":"` + strings.Repeat("a", 60<<10) + `"}`)
+	tools := make([]connector.Tool, 120) // 7 MB
+	for i := range tools {
+		tools[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ROWS_%d", i), Toolkit: "sheets", ReadOnly: true, InputSchema: schema}
+	}
+	if _, answered := e.s.markReads(context.Background(), tenant, tools); !answered {
+		t.Fatal("KIFF didn't answer for them")
+	}
+	for i := range tools {
+		if !tools[i].ReadOnly {
+			t.Fatalf("tool %d isn't a read", i)
+		}
+	}
+	if e.kiff.Classified != len(tools) {
+		t.Fatalf("classed %d of %d", e.kiff.Classified, len(tools))
 	}
 }
 
