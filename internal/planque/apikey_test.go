@@ -33,7 +33,9 @@ type restVendor struct {
 
 type restCall struct {
 	Method, Path, Query, Key string
-	Body                     map[string]any
+	// Sent is the body as it came, a form's too.
+	Sent string
+	Body map[string]any
 }
 
 const restDesc = `{
@@ -71,6 +73,7 @@ func newRESTVendor(t *testing.T) *restVendor {
 		c := restCall{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Key: r.Header.Get("X-API-Key")}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &c.Body)
+		c.Sent = string(b)
 		v.calls = append(v.calls, c)
 		if c.Key != v.key {
 			w.WriteHeader(401)
