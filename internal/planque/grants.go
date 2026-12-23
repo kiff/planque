@@ -3598,7 +3598,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	var done, titles []string
 	for _, t := range g.Tools {
-		err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g)))
+		err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport))
 		if err != nil {
 			return s.undo(ctx, g, done, "KIFF did not register "+t.Name+": "+err.Error())
 		}
@@ -3762,7 +3762,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 	}
 	var done, titles []string
 	for _, t := range added {
-		err := s.KIFF.Connect(ctx, key, kiffConnection(g, t, transport, s.appSlug(g)))
+		err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport))
 		if err != nil {
 			return back(done, "KIFF did not register "+t.Name+": "+err.Error())
 		}

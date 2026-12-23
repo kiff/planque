@@ -361,6 +361,9 @@ The account-authenticated catalog endpoints include upstream discovery:
    planque never calls the vendor outside a permit to find out, and an
    empty list says nothing. Live wins: any live object read makes it
    `live` for good, and `test` only stands while no live one was seen.
+   A sign-in to the vendor's own server says both from the sign-in on, where
+   the vendor lists the sign-in's account with its mode (Stripe); elsewhere it
+   says neither.
 
 Provider-managed key apps use the same hosted path as OAuth. The catalog's
 existing `how: "oauth"` value selects that path; it does not ask the phone for
