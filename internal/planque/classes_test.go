@@ -156,6 +156,31 @@ func TestALongListingIsClassedInParts(t *testing.T) {
 	}
 }
 
+// Invariant: an app's looks are looks however long its tools' descriptions are
+// Category: reliability
+// Attack: a few hundred tools whose schemas pass what KIFF reads of one classing (GitHub's): it answered 413, and none was a read
+// Refused: they're asked in as many parts as their size takes, answered in order
+func TestAHeavyListingIsClassedInParts(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	schema := json.RawMessage(`{"type":"object","description":"` + strings.Repeat("a", 60<<10) + `"}`)
+	tools := make([]connector.Tool, 120) // 7 MB
+	for i := range tools {
+		tools[i] = connector.Tool{Slug: fmt.Sprintf("LIST_ROWS_%d", i), Toolkit: "sheets", ReadOnly: true, InputSchema: schema}
+	}
+	if _, answered := e.s.markReads(context.Background(), tenant, tools); !answered {
+		t.Fatal("KIFF didn't answer for them")
+	}
+	for i := range tools {
+		if !tools[i].ReadOnly {
+			t.Fatalf("tool %d isn't a read", i)
+		}
+	}
+	if e.kiff.Classified != len(tools) {
+		t.Fatalf("classed %d of %d", e.kiff.Classified, len(tools))
+	}
+}
+
 // A tool is read-only only on KIFF's answer for that tool, under one set of
 // tables: answers in another order, or a listing whose parts were answered
 // under different tables, mark nothing.

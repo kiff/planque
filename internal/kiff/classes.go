@@ -83,16 +83,35 @@ func SignClassify(secret, id, ts string, body []byte) string {
 	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// ClassifyMax is the most tools one classing takes: KIFF answers 422 past it.
-const ClassifyMax = 1000
+// ClassifyMax is the most tools one classing takes (KIFF answers 422 past it), and ClassifyMaxBytes the most its body may
+// weigh: KIFF reads 4 MB of one, and answers 413 past it. An app's tools, each with its schemas, can pass that long before
+// they're a thousand.
+const (
+	ClassifyMax      = 1000
+	ClassifyMaxBytes = 3 << 20
+)
 
 // Classify asks KIFF to class tools as it would at connect
-// (POST /v1/classify), signed with ClassifySecret, in requests of at most
-// ClassifyMax tools; all under one version of KIFF's tables, or an error.
+// (POST /v1/classify), signed with ClassifySecret, in as many requests as
+// their number and their size ask for; all under one version of KIFF's
+// tables, or an error.
 func (c *Client) Classify(ctx context.Context, tools []ClassifyTool) (Classes, error) {
+	sent := make([]json.RawMessage, len(tools))
+	for i, t := range tools {
+		one, err := json.Marshal(t)
+		if err != nil {
+			return Classes{}, err
+		}
+		sent[i] = one
+	}
 	var out Classes
-	for start := 0; start < len(tools); start += ClassifyMax {
-		part, err := c.classify(ctx, tools[start:min(start+ClassifyMax, len(tools))])
+	for start := 0; start < len(tools); {
+		end, size := start, 0
+		for end < len(tools) && end-start < ClassifyMax && (end == start || size+len(sent[end]) <= ClassifyMaxBytes) {
+			size += len(sent[end]) + 1
+			end++
+		}
+		part, err := c.classify(ctx, tools[start:end], sent[start:end])
 		if err != nil {
 			return Classes{}, err
 		}
@@ -100,12 +119,13 @@ func (c *Client) Classify(ctx context.Context, tools []ClassifyTool) (Classes, e
 			return Classes{}, ErrClassesShape
 		}
 		out.Version, out.Tools = part.Version, append(out.Tools, part.Tools...)
+		start = end
 	}
 	return out, nil
 }
 
-// classify is one classing of at most ClassifyMax tools.
-func (c *Client) classify(ctx context.Context, tools []ClassifyTool) (Classes, error) {
+// classify is one classing, of tools, sent as sent.
+func (c *Client) classify(ctx context.Context, tools []ClassifyTool, sent []json.RawMessage) (Classes, error) {
 	if c.ClassifySecret == nil {
 		return Classes{}, ErrNoClassifySecret
 	}
@@ -113,7 +133,7 @@ func (c *Client) classify(ctx context.Context, tools []ClassifyTool) (Classes, e
 	if err != nil || secret == "" {
 		return Classes{}, ErrNoClassifySecret
 	}
-	body, err := json.Marshal(tools)
+	body, err := json.Marshal(sent)
 	if err != nil {
 		return Classes{}, err
 	}
