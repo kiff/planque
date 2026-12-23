@@ -12,7 +12,7 @@ import (
 // setting alone, and says nothing when every one reads.
 func TestTheSweepNamesASecretThatCantBeRead(t *testing.T) {
 	ctx := context.Background()
-	var l logs
+	var l logLines
 	s := &Server{Logger: slog.New(slog.NewTextHandler(&l, nil))}
 	if s.checkSecrets(ctx) != 0 || l.String() != "" {
 		t.Fatal("an alert with no secrets named")

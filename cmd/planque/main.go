@@ -7,7 +7,7 @@
 //	PLANQUE_BASE_URL   planque's public URL, e.g. its function URL (required)
 //	PLANQUE_APP_RETURN where a finished vendor sign-in sends the owner's
 //	                   browser with its confirmation code: the owner's app,
-//	                   e.g. tafs://planque/signed-in (required)
+//	                   e.g. tafs://planque/signed-in (required; tafs: or https:)
 //	PLANQUE_TABLE      DynamoDB table; without it records stay in memory
 //	PLANQUE_KMS_KEY    KMS key id or alias for envelope encryption, or
 //	PLANQUE_LOCAL_KEY  a base64 32-byte AES key (self-hosted)
@@ -142,6 +142,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -203,14 +204,22 @@ func main() {
 	fatal("server ended", srv.ListenAndServe())
 }
 
+// validAppReturn says whether v can be PLANQUE_APP_RETURN: an address of the
+// tafs app, or an https one. planque writes it into its pages as a link, so
+// one that runs in the page (javascript:, data:) is refused at start.
+func validAppReturn(v string) bool {
+	u, err := url.Parse(v)
+	return err == nil && u.Host != "" && u.User == nil && slices.Contains([]string{"tafs", "https"}, u.Scheme)
+}
+
 func build(logger *slog.Logger) (*planque.Server, error) {
 	base := strings.TrimRight(os.Getenv("PLANQUE_BASE_URL"), "/")
 	if base == "" {
 		return nil, errors.New("PLANQUE_BASE_URL is required")
 	}
 	appReturn := os.Getenv("PLANQUE_APP_RETURN")
-	if u, err := url.Parse(appReturn); appReturn == "" || err != nil || u.Scheme == "" {
-		return nil, errors.New("PLANQUE_APP_RETURN is required: the owner's app, which confirms each sign-in")
+	if !validAppReturn(appReturn) {
+		return nil, errors.New("PLANQUE_APP_RETURN is required: the owner's app, which confirms each sign-in, at a tafs: or https: address")
 	}
 	browserSessions, err := browserSessionsFrom(os.Getenv("PLANQUE_BROWSER_SESSIONS"))
 	if err != nil {

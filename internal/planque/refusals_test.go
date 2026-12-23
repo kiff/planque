@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
 	"testing"
@@ -13,7 +12,7 @@ import (
 // 2026: Coach said "can't be set up right now" and no one could say why).
 func TestARefusedConnectionIsLoggedWithItsReason(t *testing.T) {
 	e, f := newConnectorFixture(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 
 	// An app that waits for an operator.
@@ -63,7 +62,7 @@ func TestARefusedDescriptionAddressKeepsItsQueryOut(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
 	e.enrol()
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	for _, u := range []string{v.URL + "/missing?token=s3cret-in-query#also-s3cret", "http://127.0.0.1:1/openapi.json?token=s3cret-in-query"} {
 		logs.Reset()
@@ -84,7 +83,7 @@ func TestARefusedDescriptionAddressKeepsItsQueryOut(t *testing.T) {
 // 400s on a grant's tools, with no code in the log).
 func TestARefusedToolsRequestIsLoggedWithItsCodeAndField(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	id := e.listedGrant()
 	bad := map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true,
@@ -103,7 +102,7 @@ func TestARefusedToolsRequestIsLoggedWithItsCodeAndField(t *testing.T) {
 // is one log read.
 func TestARefusedApprovalIsLogged(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	id := e.listedGrant()
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": "sha256:" + strings.Repeat("0", 64)}, e.phone, ""); st < 400 || st == 500 {

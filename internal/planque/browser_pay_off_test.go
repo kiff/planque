@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
 	"testing"
@@ -161,7 +160,7 @@ func TestAPayThatRedirectsToAShopNotListedPaysNothing(t *testing.T) {
 // A refused list pays nowhere and stops nothing else: planque runs, says
 // browser: {pay: false}, and refuses every pay, and the log names the entry.
 func TestARefusedPaySitesListPaysNowhere(t *testing.T) {
-	var logs bytes.Buffer
+	var logs logLines
 	sites := PaySitesOrNone("shop.example,co.uk", slog.New(slog.NewJSONHandler(&logs, nil)))
 	if sites != nil || !strings.Contains(logs.String(), "co.uk") || !strings.Contains(logs.String(), "pays nowhere") {
 		t.Fatalf("a refused list: %v, log %s", sites, logs.String())

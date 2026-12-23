@@ -51,14 +51,21 @@ func TestTheSweepCancelsAHandedOverCardPastItsWindow(t *testing.T) {
 	}
 }
 
-// logs is a Server's log, kept to read back.
-type logs struct {
+// logLines is a Server's log, kept to read back while a request may still be
+// writing its last line: that one comes after its answer.
+type logLines struct {
 	mu sync.Mutex
 	b  bytes.Buffer
 }
 
-func (l *logs) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
-func (l *logs) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *logLines) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+func (l *logLines) Reset()         { l.mu.Lock(); defer l.mu.Unlock(); l.b.Reset() }
+func (l *logLines) Len() int       { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Len() }
 
 // failingSweepRecord is a store whose write of the cards' sweep record fails
 // (not on its condition), and every other call is the store's own.
@@ -79,7 +86,7 @@ func TestTheCardsSweepSaysWhenItDoesntRun(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 3, 23, 24, 0, 0, time.UTC)
 	s := payServer(&now)
-	var l logs
+	var l logLines
 	s.Logger = slog.New(slog.NewTextHandler(&l, nil))
 	took := func() string { out := l.String(); l.mu.Lock(); l.b.Reset(); l.mu.Unlock(); return out }
 
