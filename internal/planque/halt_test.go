@@ -165,7 +165,7 @@ func TestATrialPermitIsHeldByItsAgentsHalt(t *testing.T) {
 func TestAnUnreadableConnectorKeyIsLoggedWithItsReason(t *testing.T) {
 	e := newEnv(t)
 	g := e.connect()
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	if _, _, err := e.kv.Delete(context.Background(), tenantPK(tenant), skEnrolment); err != nil {
 		t.Fatal(err)

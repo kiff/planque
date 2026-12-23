@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ import (
 // browser at all is still down.
 func TestABusyWorkerIsAWaitNotABrowserDown(t *testing.T) {
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	g := e.connect()
 	wait := int(workerBusyWait.Seconds())

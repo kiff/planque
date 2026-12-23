@@ -31,7 +31,7 @@ func TestTheHourlySweepRunsWhatEndsSomethingFirst(t *testing.T) {
 // of one. With time, it runs them all and names none.
 func TestTheHourlySweepStopsCleanlyWhenItsRunIsOutOfTime(t *testing.T) {
 	e := newEnv(t)
-	var l logs
+	var l logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&l, nil))
 	run := func(left time.Duration) int {
 		var ev lambda.Event
@@ -82,7 +82,7 @@ func TestTheHourlySweepStopsCleanlyWhenItsRunIsOutOfTime(t *testing.T) {
 // that hides it. The run's last line names each phase and the time it took.
 func TestEndingGrantsThatNeverEndsLeavesTheOtherPhasesTheirTime(t *testing.T) {
 	e := newEnv(t)
-	var l logs
+	var l logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&l, nil))
 	e.s.KV = dueWaits{e.s.KV}
 	var ev lambda.Event
@@ -127,7 +127,7 @@ func TestEndingGrantsThatNeverEndsLeavesTheOtherPhasesTheirTime(t *testing.T) {
 // the same run, and only the tokens are left for the next.
 func TestASlowPhaseBeforeSignOutsStillLetsThemRun(t *testing.T) {
 	e := newEnv(t)
-	var l logs
+	var l logLines
 	e.s.Logger = slog.New(slog.NewTextHandler(&l, nil))
 	e.s.Tokens = &spt.Client{}
 	// A sign-out note whose grant is gone: telling it again drops it.

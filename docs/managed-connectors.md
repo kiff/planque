@@ -180,9 +180,10 @@ The account-authenticated catalog endpoints include upstream discovery:
    app as it stands, read once per app, so Coach can propose apps before any
    connection exists. The reviewed catalog's entries are in it, on the
    first page and when `apps` names none, with the entry's id and state:
-   every tool of an entry whose app a word of `q` names (three letters or
-   more) first, and a tool a word names only by its own words after the
-   provider's apps. Coach finds apps only this way. With the provider
+   every tool of an entry whose app `q` names first (its name, in whole words:
+   "bexio", "Google Sheets", never what its title says it does), and a tool a
+   word names (three letters or more) by its own words after the provider's
+   apps. Coach finds apps only this way. With the provider
    down, the entries found still come back, with `partial: true`. Platform
    meta tools never come back. An app's events
    are listed the same way (`…/catalog/{entry}/events`, and

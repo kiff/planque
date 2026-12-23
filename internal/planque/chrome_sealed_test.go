@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -593,7 +592,7 @@ func TestAnOverlongReleaseHeaderIsRefusedUnread(t *testing.T) {
 // Refused: the seals appear only in the step sent to the Chrome; the logs, every answer and every stored item have neither a seal's base64url nor its first 16 bytes in hex, on a fill that works and on one refused
 func TestSealsAreCarriedOnlyToTheChrome(t *testing.T) {
 	c, g, read := sealedRig(t)
-	var logs bytes.Buffer
+	var logs logLines
 	c.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	block, _ := c.describe(t, g, "op_fill", read)
 	traces := func(seal string) []string {

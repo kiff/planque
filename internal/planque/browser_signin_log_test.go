@@ -18,7 +18,7 @@ import (
 func TestTheOwnersTypingInTheLiveViewIsNeverLoggedOrKept(t *testing.T) {
 	const secret = "correct-horse-battery-staple-7731"
 	e := newBrowserEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	g := e.connect()
 	st, out := e.startView(g.ID, map[string]any{"url": fakes.ShopLogin})

@@ -238,7 +238,7 @@ func TestAnUnnamedDeviceReadsWithoutItsID(t *testing.T) {
 // phone switched accounts and kept its old id.
 func TestARefusedDeviceIsLoggedWithItsReason(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	other := e.device("dev_other")
 	d := e.kiff.Devices["dev_other"]

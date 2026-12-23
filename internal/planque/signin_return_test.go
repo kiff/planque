@@ -65,7 +65,7 @@ func TestAnAndroidSignInEndsOnAButtonThatOpensTafs(t *testing.T) {
 		h.Get("Cache-Control") != "no-store" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("headers: %v", h)
 	}
-	if !strings.Contains(string(page), "<script>"+openScript+"</script>") || strings.Contains(string(page), "http://") && strings.Contains(string(page), "<link") {
+	if !strings.Contains(string(page), "<script>"+openScript+"</script>") || strings.Count(string(page), "<link") != strings.Count(string(page), `<link rel="icon" href="data:image/png;base64,`) {
 		t.Fatalf("the page: %s", page)
 	}
 	m := regexp.MustCompile(`<a id="open" href="([^"]+)">`).FindStringSubmatch(string(page))

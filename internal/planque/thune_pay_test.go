@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1188,7 +1187,7 @@ func TestTheEndedStepReachesThePullFromTheListOnly(t *testing.T) {
 	report := func(t *testing.T, r payjob.PayResult) (map[string]string, string) {
 		t.Helper()
 		s := payServer(&now)
-		var l logs
+		var l logLines
 		s.Logger = slog.New(slog.NewTextHandler(&l, nil))
 		id, _ := s.mintAssignment(ctx, "g1", testAssignment())
 		_, token, err := s.claimAssignment(ctx, id, task)
@@ -1269,7 +1268,7 @@ func TestAPayReportReadTwoWaysKeepsNothing(t *testing.T) {
 	now := time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC)
 	s := payServer(&now)
 	s.PayRole = payRole
-	var logs bytes.Buffer
+	var logs logLines
 	s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	task := "arn:aws:sts::123456789012:assumed-role/planque-pay-task/0f1e2d3c"
 	id, _ := s.mintAssignment(ctx, "g1", testAssignment())

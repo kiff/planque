@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -18,7 +17,7 @@ import (
 // line a handler logs with the request's context name it, and the handler
 // sees it on its context to send onward.
 func TestEveryRequestCarriesOneTraceID(t *testing.T) {
-	var logs bytes.Buffer
+	var logs logLines
 	s := &Server{Logger: slog.New(trace.Handler{Next: slog.NewJSONHandler(&logs, nil)})}
 	var seen string
 	mux := http.NewServeMux()
