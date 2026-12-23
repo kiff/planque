@@ -51,7 +51,7 @@ func appHealthEnv(t *testing.T) (e *env, f *connectorFixture, call func(op strin
 	if err := putDoc(context.Background(), e.kv, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: g.ver + 1}, g, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
-	var l logs
+	var l logLines
 	e.s.Logger = slog.New(trace.Handler{Next: slog.NewJSONHandler(&l, nil)}) // as cmd/planque makes it
 	call = func(op string) string {
 		args := `{"ticket":"ticket_of_somebody","text":"words of somebody","planque_op":"` + op + `"}`
@@ -114,7 +114,7 @@ func TestEachCallSaysItsAppAndHowItEnded(t *testing.T) {
 
 // endedLines is what e's log says of its calls from now on.
 func endedLines(e *env) func() []map[string]any {
-	var l logs
+	var l logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
 	return func() (out []map[string]any) {
 		for _, b := range strings.Split(l.String(), "\n") {
