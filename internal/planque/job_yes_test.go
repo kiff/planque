@@ -16,7 +16,6 @@ import (
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
 	"github.com/kiff/planque/internal/profile"
-	"github.com/kiff/planque/internal/seal"
 )
 
 // jobRig is a taf's job over two apps, both signed in, their tools set: a managed one with its profile, and a vendor's
@@ -202,6 +201,37 @@ func TestAConnectionThatChangedStaysClosedAlone(t *testing.T) {
 	}
 }
 
+// Invariant: a yes is lost to nothing but its own fault
+// Category: availability
+// Attack: the account's key can't be read for a moment, just as the approved job is connected
+// Refused: "ask again" (502), never "no such approval" (404), which closes the job for good; asked again, both apps are in
+func TestAKeyThatCantBeReadIsAskedAgainAndNeverTheEndOfAJob(t *testing.T) {
+	r := newJobRig(t)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+	f := r.faulty()
+	f.set(func(_, sk string) bool { return sk == skEnrolment }, nil)
+	if _, _, err := r.s.jobYes(t.Context(), tenant, "drf_1"); !saysAskAgain(err) {
+		t.Fatalf("the key unread: %v, want a 502", err)
+	}
+	if st, got := r.connect("drf_1"); st < 500 || len(got) != 0 {
+		t.Fatalf("the route, the key unread: %d %v", st, got)
+	}
+	f.set(nil, nil)
+	if st, got := r.connect("drf_1"); st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+		t.Fatalf("asked again: %d %v", st, got)
+	}
+	// An account planque holds no key for has approved nothing here.
+	var e apiError
+	if _, _, err := r.s.jobYes(t.Context(), "t_nobody", "drf_1"); !errors.As(err, &e) || e.status != http.StatusNotFound {
+		t.Fatalf("no such account: %v, want a 404", err)
+	}
+}
+
+func saysAskAgain(err error) bool {
+	var e apiError
+	return errors.As(err, &e) && e.status == http.StatusBadGateway
+}
+
 // Invariant: planque connects nothing on KIFF's word
 // Category: authority
 // Attack: a KIFF that's wrong, or taken over, answers an approval nobody signed so: by a tap's key, for another draft, another version, another taf or account, changed after it was signed, or days old
@@ -382,27 +412,4 @@ func TestAnAppStillGoingInIsntSaidToBeConnected(t *testing.T) {
 	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobChanged {
 		t.Fatalf("left half done: %d %v", st, got)
 	}
-}
-
-// planque not reaching the account's own key isn't "nobody approved it": that answer has each app asked for again.
-func TestAKeyThatCantBeOpenedIsntANo(t *testing.T) {
-	r := newJobRig(t)
-	shop, _ := r.named(r.shop)
-	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{shop}, r.approval, r.s.now())
-	sealer := r.s.Sealer
-	r.s.Sealer = noSealer{sealer}
-	if st, _ := r.connect("drf_1"); st != http.StatusBadGateway {
-		t.Fatalf("%d, want %d: ask again", st, http.StatusBadGateway)
-	}
-	r.s.Sealer = sealer
-	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobConnected {
-		t.Fatalf("asked again: %d %v", st, got)
-	}
-}
-
-// noSealer opens nothing.
-type noSealer struct{ seal.Sealer }
-
-func (noSealer) Open(context.Context, []byte, map[string]string) ([]byte, error) {
-	return nil, errors.New("the key service is down")
 }

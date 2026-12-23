@@ -112,9 +112,9 @@ func (s *Server) jobYes(ctx context.Context, tenant, draft string) (kiff.JobYes,
 		return kiff.JobYes{}, Approval{}, none
 	}
 	if err != nil {
-		// Not a no: whoever hears one shows the person each app's approval again, over a yes they gave.
-		s.log().WarnContext(ctx, "a draft's approval wasn't read", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
-		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "the account's key for KIFF couldn't be opened; ask again"}
+		// The account's key wasn't read: nothing is known of the draft, and a 404 would close its apps for good.
+		s.log().WarnContext(ctx, "a draft's approval wasn't read: the account's key wasn't", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "the account's key couldn't be read; ask again"}
 	}
 	yes, err := s.KIFF.JobYes(ctx, key, draft)
 	if errors.Is(err, kiff.ErrNoJobYes) {

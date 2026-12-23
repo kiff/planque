@@ -1,1 +1,1 @@
-- **An app is said to be connected only once all its tools are in.** Asked twice at the same moment, the second answer said "connected" while the first was still at it. And when the account's key can't be opened, the answer is "ask again", never that nobody approved.
+- **An app is said to be connected only once all its tools are in.** Asked twice at the same moment, the second answer said "connected" while the first was still at it.
