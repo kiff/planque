@@ -32,9 +32,7 @@ var stripeChargeFields = map[string]bool{
 // pinned it or the taf chose it on a broad read, in any case or form Stripe
 // might take it as (a list holding it included). It holds wherever KIFF
 // would see a Stripe read of that name: the app KIFF is sent is stripe
-// (appSlug), the server is on Stripe's host, whatever its path, or it's the
-// Eval's fake payments server (evalPayments), which KIFF's table classes as
-// Stripe's own (EvalPaymentsApp). A grant
+// (appSlug), or the server is on Stripe's host, whatever its path. A grant
 // that isn't a direct connection can't have its answer cut, so the call
 // there is never sent (stripeChargeUncut). Holding more often only ever
 // passes on less.
@@ -42,7 +40,7 @@ func (s *Server) stripeChargeCall(g *Grant, tool string, vendorArgs json.RawMess
 	if tool != stripeRead {
 		return false
 	}
-	if !s.isStripeServer(g.Request.Server) && !rowMatches(stripeServer, g.Request.Server) && s.appSlug(g) != slugOf(stripeVendor) && !s.evalPayments(g) {
+	if !s.isStripeServer(g.Request.Server) && !rowMatches(stripeServer, g.Request.Server) && s.appSlug(g) != slugOf(stripeVendor) {
 		return false
 	}
 	var a map[string]json.RawMessage

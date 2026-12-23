@@ -18,7 +18,7 @@ func readCharge(path string) map[string]any {
 // charge at parameters.charge is refused before the owner sees anything, naming id, as the app describes it; at
 // parameters.id it's taken.
 func TestTheBuilderPathChecksTheChargeReadThroughItsSignIn(t *testing.T) {
-	e := livePayments(t)
+	e := newEnv(t)
 	acct := "/v1/accounts/" + tenant + "/grants/" + e.listedGrant()
 	st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{readCharge("parameters.charge")}}, nil, "k_setup")
 	if msg, _ := out["error"].(string); st != 400 || !strings.Contains(msg, "GetChargesCharge takes no field charge: stripe_api_details lists expand, id; each goes at parameters.<field>, as parameters.id") {
