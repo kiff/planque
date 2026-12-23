@@ -712,6 +712,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 	}
+	if r := fixedWordsListed(*req.Tools, listed, func(t ToolRequest) bool { return lineDue(api != nil, req.Profile, t) }); r != nil {
+		writeRefusal(w, r)
+		return
+	}
 	tools := *req.Tools
 	originalNames := toolNames(tools)
 	for i := range tools {
@@ -2231,6 +2235,14 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			writeRefusal(w, r)
 			return
 		}
+	}
+	signed := req.Profile
+	if len(signed) == 0 {
+		signed = g.Request.Profile
+	}
+	if r := fixedWordsListed(req.Tools, g.Catalog, func(t ToolRequest) bool { return lineDue(byKey(g), signed, t) }); r != nil {
+		writeRefusal(w, r)
+		return
 	}
 	if err := s.freeNames(r.Context(), tenant, g.ID, g.Tools, req.Tools); err != nil {
 		s.fail(w, r, err)

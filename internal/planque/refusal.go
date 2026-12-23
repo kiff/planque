@@ -127,6 +127,7 @@ const (
 	refUnwritable       = "unwritable"        // the description doesn't say how a nested argument is written in its form or query; field = it
 	refRequiredArgument = "required_argument" // a narrowed tool leaves out an argument the operation requires
 	refTextUnclear      = "text_unclear"      // a write that reaches someone, with no text-named argument and more free strings than disclose takes; tool = it
+	refWordsFixed       = "words_fixed"       // a write whose every word the request fixes, where the AI disclosure is due: it has no field
 
 	// serverToolsCheck: the tools against a reused MCP server's list now
 	refNotListed = "not_listed" // the server lists no tool by the tool's name; want = the names it lists
