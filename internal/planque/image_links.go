@@ -174,6 +174,17 @@ func stripsThumbnailLinks(toolkit, slug string) bool {
 	return driveFileApps[strings.ToLower(toolkit)] && !connector.KIFFHandsOut(toolkit, slug)
 }
 
+// neverHandedOver are the fields an app's own reference says let whoever holds them act, wherever in an answer they stand:
+// they go from every tool of the app but those whose job is the field, which KIFF's pinned rows hold instead.
+//   - Stripe's client_secret, on a payment, a setup or an invoice's own: with the account's publishable key it completes the
+//     payment, and "should not be stored, logged, or exposed to anyone other than the customer". Any read that takes expand
+//     can bring one.
+//   - ClickUp's token, in a task's sharing: the end of its public link, which opens the task with no sign-in once shared.
+var neverHandedOver = map[string]map[string]bool{
+	"stripe":  {"clientsecret": true},
+	"clickup": {"token": true},
+}
+
 // linkKey is what a tool's answer has taken out, by key and value, or nil for
 // an answer passed on as it came. A tool may have more than one kind taken
 // out: a Docs or Slides read on Google Drive or Google Super loses its
@@ -191,6 +202,9 @@ func linkKey(toolkit, slug string) func(string, any) bool {
 	}
 	if stripsThumbnailLinks(toolkit, slug) {
 		drops = append(drops, func(k string, _ any) bool { return thumbnailLinkKeys[strings.ToLower(k)] })
+	}
+	if gone := neverHandedOver[strings.ToLower(toolkit)]; gone != nil && !connector.KIFFHandsOut(toolkit, slug) {
+		drops = append(drops, func(k string, _ any) bool { return gone[linkFieldName(k)] })
 	}
 	switch len(drops) {
 	case 0:
