@@ -534,6 +534,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants", s.refusalsLogged(s.requestGrant))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/api/operations", s.refusalsLogged(s.apiOperations))
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}", s.getGrant)
+	mux.HandleFunc("POST /v1/accounts/{tenant}/drafts/{draft}/connect", s.connectJob)
 	mux.HandleFunc("GET /v1/accounts/{tenant}/grants/{id}/catalog", s.catalog)
 	// Reading what a sign-in covers, before its tools were approved, could
 	// read business data no approval named (kiff/planque#23): it's gone.

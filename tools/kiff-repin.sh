@@ -4,7 +4,7 @@
 # opened or brought up to date. It never merges, approves or deploys: the pull
 # request is read and merged as any other.
 #
-# It changes only internal/connector/kiffclasses/ and CHANGELOG.md, pushes
+# It changes only internal/connector/kiffclasses/ and its file in changes/, pushes
 # only to repin/kiff-classes, and never force-pushes: on an open pull request
 # it merges main in and adds its commit, keeping any a person pushed there.
 #
@@ -36,7 +36,6 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch --quiet origin main
 mkdir -p "$work/base"
 git archive origin/main "$copy" | tar -x -C "$work/base"
-git show origin/main:CHANGELOG.md > "$work/base/CHANGELOG.md"
 base=$work/base/$copy
 
 open=$(gh api "repos/$repo/pulls?head=${repo%%/*}:$branch&state=open" --jq '.[0].number // empty')
@@ -63,14 +62,21 @@ else
   git checkout --quiet -B "$branch" origin/main
 fi
 
-state=$("$work/kiffrepin" copy -from "$from" -to "$copy" -base "$base" -commit "$commit" -changelog CHANGELOG.md -base-changelog "$work/base/CHANGELOG.md")
+state=$("$work/kiffrepin" copy -from "$from" -to "$copy" -base "$base" -commit "$commit" -change "changes/repin-$short.md")
 if [ "$state" = same ] && [ -z "$open" ]; then
   echo "planque's copy is KIFF's tables at cloud $short"
   exit 0
 fi
 
-# Only the copy and its CHANGELOG line, ever.
-if other=$(git status --porcelain | grep -vE "^.. ($copy/[a-z0-9-]+\.json|$copy/SOURCE|CHANGELOG\.md)$"); then
+# One entry for this pull request: an earlier commit's goes, and one main has is a re-pin that merged, and stays.
+if [ "$state" = changed ]; then
+  for f in changes/repin-*.md; do
+    [ "$f" = "changes/repin-$short.md" ] || git cat-file -e "origin/main:$f" 2>/dev/null || rm "$f"
+  done
+fi
+
+# Only the copy and its entry, ever.
+if other=$(git status --porcelain | grep -vE "^.. ($copy/[a-z0-9-]+\.json|$copy/SOURCE|changes/repin-[0-9a-f]{7}\.md)$"); then
   echo "::error::the re-pin changed more than the copy: $other"
   exit 1
 fi
@@ -88,7 +94,7 @@ gh api "repos/kiff/cloud/commits?path=gateway/internal/gateway/classes&sha=$comm
 "$work/kiffrepin" body -from "$from" -base "$base" -commit "$commit" -commits "$work/commits" -tests "$work/tests" > "$work/body"
 
 if [ "$state" = changed ]; then
-  git add -A "$copy" CHANGELOG.md
+  git add -A "$copy" changes
   git commit --quiet -m "Fix: re-pin KIFF's class tables to cloud $short"
 fi
 if [ -n "$open" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ]; then

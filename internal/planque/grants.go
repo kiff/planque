@@ -1441,6 +1441,9 @@ func signInNeed(g *Grant) string {
 // grantView is a grant as planque shows it: never a secret.
 type grantView struct {
 	ID string `json:"id"`
+	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
+	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
+	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 	// Vendor is the vendor's name for people: what its server calls itself,
 	// else its host. The app shows it as it is.
 	Vendor string `json:"vendor"`
@@ -1660,6 +1663,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		v.Tools = append(v.Tools, t.Name)
 	}
 	v.Declared = (g.Declared || len(g.Pending) > 0) && g.Status == StatusPending
+	if c, ok := jobConnection(g); ok {
+		v.JobConnection = &c
+	}
 	if a := g.Approval; a != nil {
 		v.Approval = &approvalView{Fingerprint: a.Fingerprint, DeviceKey: a.DeviceKey, DeviceID: a.DeviceID, Message: a.Message,
 			Body: a.Body, Signature: a.Signature, SignedAt: a.SignedAt, ApprovedAt: a.ApprovedAt, Lang: a.Lang, Text: a.Text}
@@ -3800,7 +3806,8 @@ func (s *Server) setupReads(ctx context.Context, key string, g *Grant) {
 			tools = append(tools, t.Name)
 		}
 	}
-	if len(tools) == 0 {
+	// A job's one yes sets up none: Coach has drafted the taf already, and its own first look reads for itself.
+	if len(tools) == 0 || g.Approval != nil && g.Approval.Draft != "" {
 		return
 	}
 	if g.Approval == nil || g.Approval.DeviceID == "" {
@@ -4670,12 +4677,17 @@ type setupGrant struct {
 	// (askedGrants' ?session=). Always sent, false too, so a reader can tell a
 	// listing that marks it from one made before it did.
 	AskedHere bool `json:"asked_here"`
+	// JobConnection is the connection as the taf's draft names it, as on its view (grantView).
+	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 }
 
 func setupGrantOf(g *Grant) setupGrant {
 	v := setupGrant{ID: g.ID, connection: connectionOf(g), Server: g.Request.Server, Account: g.Account, Created: g.Request.CreatedAt, Tools: []setupGrantTool{}}
 	for _, t := range g.Request.Tools {
 		v.Tools = append(v.Tools, setupGrantTool{Name: t.Name, Tool: t.Tool, Title: t.Title, ReadOnly: t.ReadOnly, SetupReads: t.SetupReads})
+	}
+	if c, ok := jobConnection(g); ok {
+		v.JobConnection = &c
 	}
 	return v
 }
