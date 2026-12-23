@@ -101,20 +101,6 @@ func TestOnlyStripesChargeReadIsCut(t *testing.T) {
 	if stripeChargeUncut(direct) {
 		t.Fatal("a direct connection: its answer is cut, so the read is sent")
 	}
-	// The Eval's fake payments server is Stripe's stand-in (EvalPaymentsApp): its charge read is cut too, for its
-	// own test accounts only; the same server from another account isn't.
-	was := evalPaymentsServer
-	evalPaymentsServer = serverKey("https://fake.example/mcp")
-	t.Cleanup(func() { evalPaymentsServer = was })
-	eval := &Server{ManagedTestTenants: map[string]bool{tenant: true}}
-	fake := &Grant{Tenant: tenant, Request: Request{Server: "https://fake.example/mcp"}}
-	if !eval.stripeChargeCall(fake, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge"}`)) {
-		t.Error("the Eval's payments server: its charge read isn't cut")
-	}
-	other := &Grant{Tenant: "ten_other", Request: Request{Server: "https://fake.example/mcp"}}
-	if eval.stripeChargeCall(other, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge"}`)) {
-		t.Error("another account on the Eval's payments server: cut as Stripe's")
-	}
 }
 
 // Invariant: an answer that isn't one charge planque can read is withheld, never passed on whole; Stripe's own error
@@ -241,47 +227,5 @@ func TestAChargeReadWhoseAnswerCantBeCutSendsNothing(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// Invariant: the Eval's fake payments server, Stripe's stand-in (EvalPaymentsApp), answers its charge read with the
-// same allow-list as Stripe's own server: no receipt link, payer or metadata (the fake's metadata carries a link with a
-// key), for its own test accounts, with planque playing no Stripe of its own (no stripeAt)
-// Category: data out
-// Attack: KIFF classes the Eval's narrowed charge read a read by its reviewed row (planque_cut), so it goes ahead
-// unasked, and the uncut answer hands its receipt and metadata links to the model
-func TestTheEvalsPaymentsChargeReadAnswersNoLink(t *testing.T) {
-	e := newEnv(t)
-	e.s.stripeAt = ""
-	e.s.ManagedTestTenants = map[string]bool{tenant: true}
-	was := evalPaymentsServer
-	evalPaymentsServer = serverKey(e.vendor.MCPURL())
-	t.Cleanup(func() { evalPaymentsServer = was })
-	e.enrol()
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
-		"tools": []any{chargeRead("charge_lookup")}}, nil, "k_setup")
-	if st != 201 {
-		t.Fatalf("request: %d %v", st, out)
-	}
-	g, err := e.s.loadGrant(context.Background(), tenant, out["id"].(string))
-	if err != nil || e.s.appSlug(g) != EvalPaymentsApp {
-		t.Fatalf("the grant isn't the Eval's payments app: %v", err)
-	}
-	if st, out := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 {
-		t.Fatalf("confirm: %d %v", st, out)
-	}
-	e.kiff.Cards["k_taf"] = map[string]int64{"charge_lookup": 0}
-	res, err := e.kiff.Call(context.Background(), "k_taf", "charge_lookup", map[string]any{"charge": "ch_1"})
-	if err != nil || res.Decision != "allowed" {
-		t.Fatalf("call: %+v %v", res, err)
-	}
-	got := string(res.Result)
-	for _, leak := range []string{"receipt", "pay.stripe.com", "customer@example.com", "4242", "metadata", "secret", "shop.example"} {
-		if strings.Contains(got, leak) {
-			t.Fatalf("the Eval's charge answer carries %q: %s", leak, got)
-		}
-	}
-	if !strings.Contains(strings.ReplaceAll(got, " ", ""), `"amount_captured":100000`) {
-		t.Fatalf("the answer lacks what the refund case reads: %s", got)
 	}
 }

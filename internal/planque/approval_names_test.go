@@ -182,26 +182,25 @@ func TestApprovalWordsNameNoToolOrArgument(t *testing.T) {
 	}
 }
 
-// Across the Eval's five apps and every language: each tool, named by KIFF
-// with a name of its own and its amount in an argument, is read by its title
-// alone; neither that name nor the argument's reaches the words or Details.
-func TestEvalAppsToolsAreReadByTitle(t *testing.T) {
-	for _, app := range evalAppKeys {
-		for tool, how := range app {
-			q := Request{Tools: []ToolRequest{{Tool: tool, Name: "kiffname_" + tool, Title: "Title of " + tool, ReadOnly: !how.money && !how.draft}}}
-			if how.money {
-				q.Tools[0].AmountArg = "amountarg_x"
+// In every language: a tool, named by KIFF with a name of its own and its
+// amount in an argument, is read by its title alone; neither that name nor the
+// argument's reaches the words or Details.
+func TestAToolIsReadByItsTitleInEveryLanguage(t *testing.T) {
+	for _, q := range []ToolRequest{
+		{Tool: "list_orders", Name: "kiffname_list", Title: "Title of it", ReadOnly: true},
+		{Tool: "post_reply", Name: "kiffname_reply", Title: "Title of it"},
+		{Tool: "create_refund", Name: "kiffname_refund", Title: "Title of it", AmountArg: "amountarg_x"},
+	} {
+		r := Request{Tools: []ToolRequest{q}}
+		for _, lang := range append([]string{"en"}, words.Languages...) {
+			text := toolLines(words.Approve(lang), r, true, "")
+			if strings.Contains(text, "kiffname_") || strings.Contains(text, "amountarg_x") || !strings.Contains(text, "Title of it") {
+				t.Fatalf("%s in %s:\n%s", q.Tool, lang, text)
 			}
-			for _, lang := range append([]string{"en"}, words.Languages...) {
-				text := toolLines(words.Approve(lang), q, true, "")
-				if strings.Contains(text, "kiffname_") || strings.Contains(text, "amountarg_x") || !strings.Contains(text, "Title of "+tool) {
-					t.Fatalf("%s in %s:\n%s", tool, lang, text)
-				}
-			}
-			terms := requestTerms(q)
-			if len(terms) != 1 || !strings.HasPrefix(terms[0], "Title of "+tool) || strings.Contains(terms[0], "kiffname_") {
-				t.Fatalf("%s's Details: %q", tool, terms)
-			}
+		}
+		terms := requestTerms(r)
+		if len(terms) != 1 || !strings.HasPrefix(terms[0], "Title of it") || strings.Contains(terms[0], "kiffname_") {
+			t.Fatalf("%s's Details: %q", q.Tool, terms)
 		}
 	}
 }

@@ -10,7 +10,7 @@ import (
 // answer, with api.base set when base isn't empty.
 func (e *env) describeNames(tenant, key, description, base, q string) ([]string, map[string]any) {
 	e.t.Helper()
-	api := map[string]any{"url": description, "auth": map[string]any{"in": "header", "name": "X-Sheets-Key"}}
+	api := map[string]any{"url": description, "auth": map[string]any{"in": "header", "name": "X-Billing-Key"}}
 	if base != "" {
 		api["base"] = base
 	}
@@ -35,12 +35,11 @@ func (e *env) describeNames(tenant, key, description, base, q string) ([]string,
 func TestDescribeListsEveryOperationWhereKIFFAsks(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
-	v := evalAppsAt(t, e.vendor.Server.URL)
-	names, out := e.describeNames(tenant, "k_setup", v.SheetsDescription(), "", "")
-	if want := []string{"appendRow", "getSheet", "listRows", "updateRow"}; !slices.Equal(names, want) {
+	names, out := e.describeNames(tenant, "k_setup", e.vendor.BillingDescription(), "", "")
+	if want := []string{"create_invoice", "list_orders", "send_invoice"}; !slices.Equal(names, want) {
 		t.Fatalf("listed %v, want %v", names, want)
 	}
-	if _, ok := out["held"]; ok || out["total"] != float64(4) {
+	if _, ok := out["held"]; ok || out["total"] != float64(3) {
 		t.Fatalf("held %v, total %v (%v)", out["held"], out["total"], slices.Sorted(maps.Keys(out)))
 	}
 }
