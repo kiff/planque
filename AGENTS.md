@@ -39,8 +39,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for scope and checks,
 - State what checks actually ran, their results, and any limitations. Do not
   substitute prompt wording tests for measured agent behavior or a happy-path
   test for approval, failure, retry, concurrency, and account-isolation checks.
-- Update Unreleased in [CHANGELOG.md](CHANGELOG.md) for user-visible or
-  compatibility changes. Do not claim a deployment, release, or security fix
+- Add a file in [changes/](changes/README.md) for user-visible or compatibility
+  changes, never a line in CHANGELOG.md. Do not claim a deployment, release, or security fix
   is complete solely because code merged.
 
 ## Before removing or renaming code

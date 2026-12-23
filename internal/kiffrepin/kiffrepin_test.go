@@ -169,36 +169,14 @@ func TestSameNamesWhatDiffers(t *testing.T) {
 	}
 }
 
-func TestAMergedRepinsChangelogLineStays(t *testing.T) {
-	merged, _ := WithChangelog("# Changelog\n\n## Unreleased\n\n- **Something else.** Kept.\n\n## 1.0\n\n- Old.\n", "", Changelog(commit, Change{Raises: []string{"zoom/Z"}}))
-	once, err := WithChangelog(merged, merged, Changelog("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Change{Raises: []string{"ashby/A"}}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	twice, _ := WithChangelog(once, merged, Changelog("cccccccccccccccccccccccccccccccccccccccc", Change{Raises: []string{"ashby/A", "excel/E"}}))
-	if strings.Count(twice, ChangelogPrefix) != 2 || !strings.Contains(twice, "cloud "+commit[:7]+".") || !strings.Contains(twice, "cloud ccccccc.") || strings.Contains(twice, "cloud bbbbbbb.") {
-		t.Errorf("changelog:\n%s", twice)
-	}
-	if !strings.HasPrefix(twice[strings.Index(twice, "## Unreleased\n\n")+len("## Unreleased\n\n"):], ChangelogPrefix+"ccccccc.") {
-		t.Errorf("this pull request's line isn't first:\n%s", twice)
-	}
-}
-
-func TestTheChangelogLineIsReplacedNotAdded(t *testing.T) {
-	log := "# Changelog\n\n## Unreleased\n\n- **Something else.** Kept.\n\n## 1.0\n\n- Old.\n"
-	c := Change{Raises: []string{"zoho-books/A", "zoho-books/B", "ashby/C"}}
-	once, err := WithChangelog(log, log, Changelog(commit, c))
-	if err != nil {
-		t.Fatal(err)
-	}
-	twice, _ := WithChangelog(once, log, Changelog(commit, Change{Lowers: []string{"slack/S"}}))
-	if strings.Count(twice, ChangelogPrefix) != 1 || !strings.Contains(twice, "1 tool no longer asks first (slack).") || !strings.Contains(twice, "- **Something else.** Kept.") || !strings.HasSuffix(twice, "## 1.0\n\n- Old.\n") {
-		t.Errorf("changelog:\n%s", twice)
-	}
-	if !strings.Contains(once, "3 tools now ask first (ashby, zoho-books).") {
-		t.Errorf("changelog:\n%s", once)
-	}
-	if _, err := WithChangelog("# Changelog\n", "", "x"); err == nil {
-		t.Error("a changelog with no Unreleased section taken")
+func TestTheEntrySaysWhatMoves(t *testing.T) {
+	for want, c := range map[string]Change{
+		"3 tools now ask first (ashby, zoho-books).": {Raises: []string{"zoho-books/A", "zoho-books/B", "ashby/C"}},
+		"1 tool no longer asks first (slack).":       {Lowers: []string{"slack/S"}},
+		"No tool's hold changes.":                    {},
+	} {
+		if got := Changelog(commit, c); !strings.Contains(got, "cloud "+commit[:7]+".") || !strings.HasSuffix(got, want) {
+			t.Errorf("%s, not %q", got, want)
+		}
 	}
 }
