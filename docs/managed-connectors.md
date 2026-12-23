@@ -515,6 +515,12 @@ until KIFF signs the word for it too.
 phone line's PIN, found where Google Calendar's and Microsoft Graph's published formats put them, in either spelling of a field's
 name, and left out wherever the same answer repeats them. A passcode somebody typed, in no such field, stays.
 
+**A field that lets whoever holds it act goes too, by its app and not by its form** (`neverHandedOver`, `image_links.go`):
+Stripe's `client_secret`, GitHub's `temp_clone_token`, the end of a ClickUp task's public link and of a Sentry issue's. It goes
+whichever way the app is connected: a managed connection, the vendor's own server, an API key, an event, and the words of a
+refusal. The app is told by its name or by the vendor's address; where planque knows neither, a name that tells by itself is
+enough. A tool whose job is the field keeps it, and KIFF holds that one.
+
 **Not under this rule:** what a taf reads in the browser, and a business's own server that KIFF calls itself, without planque.
 
 **A tool whose job is the link** (a share, a booking link, an upload), by KIFF's own reviewed row, hands it over on each of the
