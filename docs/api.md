@@ -101,7 +101,10 @@ and, against an API's operations, `no_operation`, `not_a_read`,
 operation requires: pin it in `fixed_arguments`, or name it in
 `arguments`), and `unwritable` (`field` is a nested argument the API's
 description doesn't say how to write in its form or query, so no call could
-send it: leave it out); `qonto_unavailable` (403), Qonto asked for by an account it
+send it: leave it out), and `words_fixed` (the tool writes to somebody and
+`fixed_arguments` fixes every word of its message, so the line that says an AI
+agent wrote it has no field: leave the message's text open, in `arguments`);
+`qonto_unavailable` (403), Qonto asked for by an account it
 isn't available to (the owner's only, unless `PLANQUE_QONTO_ALL_ACCOUNTS`):
 by its catalog entry, its server or its sign-in, or approved;
 `tool_not_served`, a managed app's tool planque never serves,
