@@ -212,7 +212,12 @@ func heldFields(app, host string) []heldField {
 // text inside it: a file or a mail somebody keeps with such a word in it is their own.
 var heldKeys = slices.DeleteFunc(slices.Clone(neverHandedOver), func(f heldField) bool { return !f.alone })
 
-func (f heldField) is(k string) bool { return linkFieldName(k) == linkFieldName(f.name) }
+// is says that k is the field. One that tells by itself is the same after a prefix: Stripe sends a buyer back with
+// payment_intent_client_secret and setup_intent_client_secret.
+func (f heldField) is(k string) bool {
+	k, name := linkFieldName(k), linkFieldName(f.name)
+	return k == name || f.alone && strings.HasSuffix(k, name)
+}
 
 // inText is the field with its value in words that aren't JSON: an answer cut short, a body quoted in a sentence, a JSON
 // held in a text with its quotes escaped. The value goes, and what names it stays.
@@ -222,7 +227,10 @@ var heldInText = sync.OnceValue(func() map[string]*regexp.Regexp {
 	out := map[string]*regexp.Regexp{}
 	for _, f := range neverHandedOver {
 		name := strings.ReplaceAll(regexp.QuoteMeta(f.name), "_", "[_-]?")
-		out[f.name] = regexp.MustCompile(`(?i)((?:^|[^a-z0-9_-])` + name + `\\*["']?\s*[:=]\s*\\*["']?)[^\s"'\\,;}\]]+`)
+		if f.alone {
+			name = "[a-z0-9_-]*" + name
+		}
+		out[f.name] = regexp.MustCompile(`(?i)((?:^|[^a-z0-9_-])` + name + `\\*["']?\s*[:=]\s*\\*["']?)[^\s"'\\,;&}\]]+`)
 	}
 	return out
 })
@@ -531,6 +539,14 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 	return out
 }
 
+// refusalCutter takes out of a refusal, v, what lets its reader in: a link alone in a field too, which is a change's own
+// result only where the change was made.
+func refusalCutter(host, app string, v any) *cutter {
+	c := &cutter{never: heldFields(app, host), keys: heldKeys, text: true, said: true, refused: true}
+	c.alone = passes{drawn: true, given: c.holds(v)}
+	return c
+}
+
 // refusalWithout is an app's refusal, in a tool result's form, with what would let its reader in left out. A refusal is no
 // tool's job, so nothing is handed over in one.
 func refusalWithout(host, app string, res any) any {
@@ -542,7 +558,7 @@ func refusalWithout(host, app string, res any) any {
 	if err != nil {
 		return unreadAnswer(host)
 	}
-	c := &cutter{never: heldFields(app, host), keys: heldKeys, text: true, said: true, refused: true}
+	c := refusalCutter(host, app, v)
 	if v = c.cut(v); !c.changed {
 		return res
 	}

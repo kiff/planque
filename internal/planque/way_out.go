@@ -82,8 +82,7 @@ func (o wayOut) reads(data json.RawMessage) bool {
 
 // words is what an app said that isn't a tool's answer: why it refused, as planque's own log takes it.
 func (o wayOut) words(said string) string {
-	c := &cutter{never: heldFields(o.app, o.host), keys: heldKeys, text: true, said: true, refused: true}
-	out, _ := c.cut(said).(string)
+	out, _ := refusalCutter(o.host, o.app, said).cut(said).(string)
 	return withoutEntryLinks(out)
 }
 

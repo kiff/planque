@@ -586,7 +586,8 @@ func (s *Server) recorded(ctx context.Context, g *Grant, it store.Item, op opera
 		if s.answerExpired(op) {
 			dropAnswer(&op)
 		}
-		return s.openAnswer(ctx, it, op)
+		// One kept before a rule of the way out was written leaves by it as well.
+		return endingOf(ctx).out.leaves(s.openAnswer(ctx, it, op))
 	}
 	if it.Lease > s.now().UnixMilli() {
 		return toolResult("This call is in progress. Nothing new was sent; ask again shortly.", true)
