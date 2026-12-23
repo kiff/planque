@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/kiff/planque/internal/openapi"
 )
 
 // A call that makes a new payment says its own currency: there is no item yet to read one from. A call on money that's
@@ -270,21 +272,35 @@ func isCurrency(pin json.RawMessage, unit string) bool {
 // says there which currency a call is in, and the read is asked for. byProfile: a profile says itself which of its tools need
 // the read, and only a currency fixed to another than the amount's is refused here.
 func moneyUnitRefusal(tools []ToolRequest, pinned []CatalogTool, byProfile bool) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
-		if r := fixedToAnother(t); r != nil {
-			return r
-		}
+		refused.add(fixedToAnother(t))
 		if !byProfile {
 			var op CatalogTool
 			if i := slices.IndexFunc(pinned, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 				op = pinned[i]
 			}
-			if r := currencyRefusal(t, op); r != nil {
-				return r
-			}
+			refused.add(currencyRefusal(t, op))
 		}
 	}
-	return fixedUnitsNotCurrency(tools)
+	refused.add(fixedUnitsNotCurrency(tools))
+	return refused.refusal()
+}
+
+// listedOperations are an API description's operations as a server's tools are listed.
+func listedOperations(snap *openapi.Snapshot) []CatalogTool {
+	listed := make([]CatalogTool, 0, len(snap.Operations))
+	for _, op := range snap.Operations {
+		listed = append(listed, CatalogTool{Name: op.Name, Method: op.Method, Path: op.Path, InputSchema: op.InputSchema})
+	}
+	return listed
+}
+
+// ofOperations are the tools that name an operation of snap: nothing can be said of what another one's arguments mean.
+func ofOperations(tools []ToolRequest, snap *openapi.Snapshot) []ToolRequest {
+	return slices.DeleteFunc(slices.Clone(tools), func(t ToolRequest) bool {
+		return !slices.ContainsFunc(snap.Operations, func(op openapi.Operation) bool { return op.Name == t.Tool })
+	})
 }
 
 // setsCurrency says the taf itself says a currency on each call.

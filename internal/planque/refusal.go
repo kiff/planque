@@ -3,6 +3,8 @@ package planque
 import (
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // toolRefusal is why planque refused a connection's tools, for the agent that
@@ -11,7 +13,7 @@ import (
 // turns it into plain words.
 type toolRefusal struct {
 	Msg   string `json:"error"`
-	Code  string `json:"code"`
+	Code  string `json:"code,omitempty"`
 	Tool  string `json:"tool,omitempty"`
 	Field string `json:"field,omitempty"`
 	Want  string `json:"want,omitempty"`
@@ -19,6 +21,62 @@ type toolRefusal struct {
 	// (argShape), for planque's log: what was refused can be read without
 	// the request's body.
 	Shape string `json:"shape,omitempty"`
+	// Also are the request's other faults, each with its own code and field, when it has more than one. Msg says them too:
+	// it's all an agent may read.
+	Also []*toolRefusal `json:"also,omitempty"`
+	// each is every fault this refusal was put together from, itself first, or none.
+	each faults
+}
+
+// faults are what's wrong with a request, in the order found. A request is refused once, for all of them: an agent told
+// of one at a time asks again for each, and the person waits.
+type faults []*toolRefusal
+
+// add keeps r, when there's one.
+func (f *faults) add(r *toolRefusal) { *f = append(*f, r) }
+
+// maxFaultWords bounds what one refusal says, in bytes: an agent's engine cuts a longer answer, and what's cut is lost
+// in silence. The faults past it are counted.
+const maxFaultWords = 12 << 10
+
+// refusal is the one answer for all of them: the first as it is, and the others after it. Nil with none.
+func (f faults) refusal() *toolRefusal {
+	var each faults
+	for _, r := range f {
+		switch {
+		case r == nil:
+		case r.each != nil:
+			each = append(each, r.each...)
+		default:
+			each = append(each, r)
+		}
+	}
+	if len(each) == 0 {
+		return nil
+	}
+	one := *each[0]
+	if len(each) == 1 {
+		return &one
+	}
+	one.Also, one.each = each[1:], each
+	one.Msg = strings.TrimSuffix(one.Msg, ".") + ". Also put right, in the same request:"
+	for i, r := range one.Also {
+		if len(one.Msg)+len(r.Msg) > maxFaultWords {
+			one.Msg += " and " + strconv.Itoa(len(one.Also)-i) + " more."
+			one.Also = one.Also[:i]
+			break
+		}
+		one.Msg += " (" + strconv.Itoa(i+2) + ") " + strings.TrimSuffix(r.Msg, ".") + "."
+	}
+	return &one
+}
+
+// inWords is a fault that has no code of its own, or nil when msg says nothing.
+func inWords(msg string) *toolRefusal {
+	if msg == "" {
+		return nil
+	}
+	return &toolRefusal{Msg: msg}
 }
 
 func (r *toolRefusal) Error() string { return r.Msg }

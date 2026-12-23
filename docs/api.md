@@ -82,6 +82,9 @@ argument, pin or lookup), and `want`, the form planque wants there, each
 when there is one. Coach turns them into plain words; the person never
 reads planque's text. For example:
 `{"error": "linkedin_post: fixed argument \"author\"'s value isn't JSON: …", "code": "pin_shape", "tool": "linkedin_post", "field": "author", "want": "dotted path → JSON value"}`.
+A request with more than one fault is refused once, for all of them: `error` says the first and then every other, and
+`also` lists the others, each with its own code. For an app connected by its key, that's what its API description says
+too. Past 12 KB of words, `error` ends with how many more there are.
 The codes: `agent_required`, `too_many_tools`, `tool_name`, `tool_twice`,
 `tool_title`, `title_twice`, `read_only_moves_amount`,
 `idempotency_reserved`, `setup_reads_not_read`, `setup_reads_alone`

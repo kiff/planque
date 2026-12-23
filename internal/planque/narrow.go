@@ -68,6 +68,7 @@ func refTool(t ToolRequest) string { return cmp.Or(t.Name, t.Tool) }
 // checkNarrowing says what is wrong with a tool's fixed and lifted
 // arguments, or nil.
 func checkNarrowing(t ToolRequest) *toolRefusal {
+	var refused faults
 	tool := refTool(t)
 	arg := func(code, name, want, msg string) *toolRefusal {
 		r := &toolRefusal{Code: code, Tool: tool, Field: name, Want: want, Msg: msg}
@@ -80,38 +81,39 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 	// paying, writing off, deleting or finalizing a bill or a credit):
 	// refused before anything is asked, as a managed app's never-served tool.
 	if d, op, write, ok := narrowedTo(t); ok && write && neverSent(t.Tool, op) {
-		return &toolRefusal{Code: refToolNotServed, Tool: tool, Field: d.OpArg, Want: "another operation",
-			Msg: fmt.Sprintf("%s: planque never narrows %s to %s: it moves money or closes a bill for good (voiding, paying, writing off, deleting or finalizing a bill or a credit), so it is refused; leave it out", tool, t.Tool, strings.TrimSpace(op))}
+		refused.add(&toolRefusal{Code: refToolNotServed, Tool: tool, Field: d.OpArg, Want: "another operation",
+			Msg: fmt.Sprintf("%s: planque never narrows %s to %s: it moves money or closes a bill for good (voiding, paying, writing off, deleting or finalizing a bill or a credit), so it is refused; leave it out", tool, t.Tool, strings.TrimSpace(op))})
 	}
 	paths := map[string]bool{}
 	// In a set order, so a request names the same pin each time.
 	for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
-		if r := checkPin(t, p, t.Fixed[p]); r != nil {
-			return r
-		}
+		refused.add(checkPin(t, p, t.Fixed[p]))
 		paths[p] = true
 	}
-	for name, a := range t.Arguments {
+	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
+		a := t.Arguments[name]
 		switch {
 		case !toolName.MatchString(name) || name == IdempotencyArg:
-			return arg(refArgumentName, name, "letters, digits and underscores, starting with a letter", argumentNameMsg(name))
+			refused.add(arg(refArgumentName, name, "letters, digits and underscores, starting with a letter", argumentNameMsg(name)))
 		case !slices.Contains(argTypes, a.Type):
-			return arg(refArgumentType, name, argTypeWant, "argument "+name+" must be a "+argTypeWant)
+			refused.add(arg(refArgumentType, name, argTypeWant, "argument "+name+" must be a "+argTypeWant))
 		case a.Type == "array" && checkShape(a.Schema, true) != "":
-			return arg(refArgumentSchema, name, "an array of plain values, of rows of plain values, or of objects naming their fields", "argument "+name+"'s schema: "+checkShape(a.Schema, true))
+			refused.add(arg(refArgumentSchema, name, "an array of plain values, of rows of plain values, or of objects naming their fields", "argument "+name+"'s schema: "+checkShape(a.Schema, true)))
 		case a.Type == "object" && checkObject(a.Schema) != "":
-			return arg(refArgumentSchema, name, objectWant, "argument "+name+"'s schema: "+checkObject(a.Schema))
+			refused.add(arg(refArgumentSchema, name, objectWant, "argument "+name+"'s schema: "+checkObject(a.Schema)))
 		case a.Type != "array" && a.Type != "object" && len(a.Schema) > 0:
-			return arg(refArgumentSchema, name, "no schema", "argument "+name+" is a "+a.Type+": only an array or object argument has a schema")
+			refused.add(arg(refArgumentSchema, name, "no schema", "argument "+name+" is a "+a.Type+": only an array or object argument has a schema"))
 		case a.OneOf != nil && (a.Type != "string" || !toolName.MatchString(a.OneOf.Tool) || !pathExpr(a.OneOf.Path)):
-			return arg(refArgumentOneOf, name, "a string argument's {tool, path}", "argument "+name+"'s one_of is a string argument's read (a tool of the same request) and the dotted path of its values")
+			refused.add(arg(refArgumentOneOf, name, "a string argument's {tool, path}", "argument "+name+"'s one_of is a string argument's read (a tool of the same request) and the dotted path of its values"))
 		}
 		if _, ok := pathParts(a.Path); !ok {
-			return arg(refArgumentPath, name, "dotted path", "argument "+name+" needs a dotted path in the vendor's arguments")
+			refused.add(arg(refArgumentPath, name, "dotted path", "argument "+name+" needs a dotted path in the vendor's arguments"))
+			continue
 		}
-		for p := range paths {
+		for _, p := range slices.Sorted(maps.Keys(paths)) {
 			if p == a.Path || strings.HasPrefix(p, a.Path+".") || strings.HasPrefix(a.Path, p+".") {
-				return arg(refArgumentOverlap, name, "", "argument "+name+" overlaps another argument at "+p)
+				refused.add(arg(refArgumentOverlap, name, "", "argument "+name+" overlaps another argument at "+p))
+				break
 			}
 		}
 		paths[a.Path] = true
@@ -119,7 +121,7 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 	if t.AmountLookup != nil {
 		// KIFF reads the amount from the resource: the agent never sets it.
 		if _, set := t.Arguments[t.AmountArg]; set {
-			return arg(refAmountArgument, "amount_argument", "not one of the tool's arguments", "amount_argument "+t.AmountArg+" is read by amount_lookup, so it can't also be one of the tool's arguments")
+			refused.add(arg(refAmountArgument, "amount_argument", "not one of the tool's arguments", "amount_argument "+t.AmountArg+" is read by amount_lookup, so it can't also be one of the tool's arguments"))
 		}
 	} else if t.AmountArg != "" && t.narrowed() {
 		want := "integer"
@@ -127,24 +129,24 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 			want = "string"
 		}
 		if r := pathNotName(tool, "amount_argument", t.AmountArg, want); r != nil {
-			return r
-		}
-		if t.Arguments[t.AmountArg].Type != want {
-			return arg(refAmountArgument, "amount_argument", "one of the tool's "+want+" arguments", "amount_argument "+t.AmountArg+" must be one of the tool's "+want+" arguments")
+			refused.add(r)
+		} else if t.Arguments[t.AmountArg].Type != want {
+			refused.add(arg(refAmountArgument, "amount_argument", "one of the tool's "+want+" arguments", "amount_argument "+t.AmountArg+" must be one of the tool's "+want+" arguments"))
 		}
 	}
 	if r := t.ResourceArg; r != "" {
 		if refusal := pathNotName(tool, "resource_argument", r, "string"); refusal != nil {
-			return refusal
+			refused.add(refusal)
+			return refused.refusal()
 		}
 		switch {
 		case !toolName.MatchString(r) || r == t.AmountArg || r == IdempotencyArg:
-			return arg(refResourceArgument, "resource_argument", "", "resource_argument "+r+" is not a valid name")
+			refused.add(arg(refResourceArgument, "resource_argument", "", "resource_argument "+r+" is not a valid name"))
 		case t.narrowed() && t.Arguments[r].Type != "string":
-			return arg(refResourceArgument, "resource_argument", "one of the tool's string arguments", "resource_argument "+r+" must be one of the tool's string arguments")
+			refused.add(arg(refResourceArgument, "resource_argument", "one of the tool's string arguments", "resource_argument "+r+" must be one of the tool's string arguments"))
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // pathNotName is the refusal of a field that names one of the tool's arguments (resource_argument,
@@ -192,48 +194,43 @@ func refFieldOf(field string) string {
 // only at the owner's approval). Nothing is filled in: the unit is the
 // request's to name.
 func unitInvalid(tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		if _, why := contract.CheckUnit(t.AmountArg, t.AmountUnit, t.AmountScale); why != "" {
-			return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: "amount_unit and amount_scale as KIFF takes them",
-				Msg: t.Tool + ": " + why}
+			refused.add(&toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "amount_unit", Want: "amount_unit and amount_scale as KIFF takes them",
+				Msg: t.Tool + ": " + why})
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // checkLookups says what is wrong with the tools' unit and amount lookups,
 // or nil: each names a read of the same request, by its name or its vendor
 // tool, and the read's string argument that takes the resource.
 func checkLookups(tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for k, t := range tools {
 		if l := t.UnitLookup; l != nil {
 			if t.AmountArg == "" || t.AmountUnit == "" || t.ResourceArg == "" {
-				return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "amount_argument, amount_unit and resource_argument",
-					Msg: t.Tool + "'s unit_lookup needs its amount_argument, amount_unit and resource_argument"}
+				refused.add(&toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "amount_argument, amount_unit and resource_argument",
+					Msg: t.Tool + "'s unit_lookup needs its amount_argument, amount_unit and resource_argument"})
+			} else {
+				refused.add(unitNotCurrency(t))
 			}
-			if r := unitNotCurrency(t); r != nil {
-				return r
-			}
-			if r := checkLookup(tools, k, *l, "unit_lookup", "currency"); r != nil {
-				return r
-			}
+			refused.add(checkLookup(tools, k, *l, "unit_lookup", "currency"))
 		}
 		if l := t.AmountLookup; l != nil {
 			if t.AmountArg == "" || t.ResourceArg == "" {
-				return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "amount_lookup", Want: "amount_argument and resource_argument",
-					Msg: t.Tool + "'s amount_lookup needs its amount_argument (the name its Card counts) and resource_argument"}
+				refused.add(&toolRefusal{Code: refLookup, Tool: refTool(t), Field: "amount_lookup", Want: "amount_argument and resource_argument",
+					Msg: t.Tool + "'s amount_lookup needs its amount_argument (the name its Card counts) and resource_argument"})
 			}
-			if r := checkLookup(tools, k, *l, "amount_lookup", "amount"); r != nil {
-				return r
-			}
+			refused.add(checkLookup(tools, k, *l, "amount_lookup", "amount"))
 		}
 		if l := t.RecipientLookup; l != nil {
-			if r := checkRecipientLookup(tools, k, *l); r != nil {
-				return r
-			}
+			refused.add(checkRecipientLookup(tools, k, *l))
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // checkRecipientLookup checks tools[k]'s recipient lookup: a send of the
@@ -1138,6 +1135,7 @@ func pathExpr(p string) bool {
 // checkOneOf says what is wrong with the tools' one_of reads, or nil: each
 // names a read-only tool of the same request, by its vendor tool.
 func checkOneOf(tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 			o := t.Arguments[name].OneOf
@@ -1146,12 +1144,12 @@ func checkOneOf(tools []ToolRequest) *toolRefusal {
 			}
 			i := slices.IndexFunc(tools, func(r ToolRequest) bool { return r.Tool == o.Tool })
 			if i < 0 || !tools[i].ReadOnly {
-				return &toolRefusal{Code: refOneOf, Tool: refTool(t), Field: name, Want: "a read-only tool of the same request",
-					Msg: t.Tool + "'s argument " + name + ": one_of must name a read-only tool of the same request"}
+				refused.add(&toolRefusal{Code: refOneOf, Tool: refTool(t), Field: name, Want: "a read-only tool of the same request",
+					Msg: t.Tool + "'s argument " + name + ": one_of must name a read-only tool of the same request"})
 			}
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // valuesAt is every string at a dotted path in v, going through lists.

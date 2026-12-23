@@ -139,8 +139,9 @@ type apiAsk struct {
 
 // readAPI reads the description an API-key grant names, checks the tools
 // asked for against it and keeps it as the grant's snapshot. msg is the
-// refusal in words, for the agent; err is planque's own failure.
-func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, tools []ToolRequest, expectedDigest ...string) (*APIRequest, *openapi.Snapshot, string, error) {
+// refusal in words, for the agent; err is planque's own failure. asked is what's wrong with the
+// request already: it's refused with what the description says, all in one answer. byProfile is moneyUnitRefusal's.
+func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, tools []ToolRequest, asked *toolRefusal, byProfile bool, expectedDigest ...string) (*APIRequest, *openapi.Snapshot, string, error) {
 	a.URL, a.Base = strings.TrimSpace(a.URL), strings.TrimSpace(a.Base)
 	if len(a.Bases) > 0 || strings.Contains(a.Base, "{") {
 		// A template or a list of regions belongs to a reviewed entry, resolved to one address before this.
@@ -205,7 +206,7 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		// An account's address stays on the vendor's own server, or the key could go wherever a request names.
 		return nil, nil, "api.base is an account's own address, as " + snap.Accounts[0] + " with each part one word of letters, digits or dashes", nil
 	}
-	fault := apiToolsCheck(snap, tools)
+	fault := faults{asked, apiToolsCheck(snap, tools), moneyUnitRefusal(ofOperations(tools, snap), listedOperations(snap), byProfile)}.refusal()
 	if len(expectedDigest) == 0 || expectedDigest[0] == "" {
 		// An entry reviewed whole needs no guide: nobody writes its values here.
 		if r := guideUnread(a.Base, a.Guide, fault); r != nil {
@@ -381,26 +382,28 @@ func textFields(schema json.RawMessage) (fields []string, ok bool) {
 	return texts, true
 }
 
-// apiToolsCheck says why tools can't be asked for from snap, nil when they can.
+// apiToolsCheck says everything that keeps tools from being asked for from snap, nil when nothing does.
 func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		tool := refTool(t)
 		i := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == t.Tool })
 		if i < 0 {
-			return &toolRefusal{Code: refNoOperation, Tool: tool, Field: "tool", Want: "one of the API's operations",
-				Msg: "the API has no operation named " + t.Tool + "; its catalog lists them once the key is given"}
+			refused.add(&toolRefusal{Code: refNoOperation, Tool: tool, Field: "tool", Want: "one of the API's operations",
+				Msg: "the API has no operation named " + t.Tool + "; its catalog lists them once the key is given"})
+			continue
 		}
 		if t.ReadOnly && !snap.Operations[i].ReadOnly {
-			return &toolRefusal{Code: refNotARead, Tool: tool, Field: "read_only", Want: "a GET or HEAD operation",
-				Msg: t.Tool + " isn't a read: only GET and HEAD operations are read-only"}
+			refused.add(&toolRefusal{Code: refNotARead, Tool: tool, Field: "read_only", Want: "a GET or HEAD operation",
+				Msg: t.Tool + " isn't a read: only GET and HEAD operations are read-only"})
 		}
 		// A tool not narrowed takes the operation's own arguments: what KIFF scopes the Card on, and counts,
 		// must be one of them, of its type, or KIFF refuses the tool when it's declared.
 		if !t.narrowed() {
 			op := snap.Operations[i]
 			if r := t.ResourceArg; r != "" && argType(op.InputSchema, r) != "string" {
-				return &toolRefusal{Code: refResourceArgument, Tool: tool, Field: "resource_argument", Want: opArgNames(op.InputSchema, "string"),
-					Msg: "resource_argument " + r + " must be one of " + t.Tool + "'s string arguments (" + opArgNames(op.InputSchema, "string") + ")"}
+				refused.add(&toolRefusal{Code: refResourceArgument, Tool: tool, Field: "resource_argument", Want: opArgNames(op.InputSchema, "string"),
+					Msg: "resource_argument " + r + " must be one of " + t.Tool + "'s string arguments (" + opArgNames(op.InputSchema, "string") + ")"})
 			}
 			if a := t.AmountArg; a != "" && t.AmountLookup == nil {
 				want := "integer"
@@ -414,7 +417,7 @@ func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 					if got == "number" {
 						why += ": " + a + " is a number, and KIFF counts a whole number of minor units"
 					}
-					return &toolRefusal{Code: refAmountArgument, Tool: tool, Field: "amount_argument", Want: opArgNames(op.InputSchema, want), Msg: why}
+					refused.add(&toolRefusal{Code: refAmountArgument, Tool: tool, Field: "amount_argument", Want: opArgNames(op.InputSchema, want), Msg: why})
 				}
 			}
 		}
@@ -423,20 +426,21 @@ func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		op := snap.Operations[i]
 		for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
 			if top, _, _ := strings.Cut(p, "."); !hasArg(op.InputSchema, top) {
-				return &toolRefusal{Code: refPinUnknown, Tool: tool, Field: p, Want: opArgNames(op.InputSchema, ""),
-					Msg: "fixed argument " + p + " isn't one of " + t.Tool + "'s arguments (" + opArgNames(op.InputSchema, "") + ")"}
+				refused.add(&toolRefusal{Code: refPinUnknown, Tool: tool, Field: p, Want: opArgNames(op.InputSchema, ""),
+					Msg: "fixed argument " + p + " isn't one of " + t.Tool + "'s arguments (" + opArgNames(op.InputSchema, "") + ")"})
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 			a := t.Arguments[name]
 			top, _, nested := strings.Cut(a.Path, ".")
 			if !hasArg(op.InputSchema, top) {
-				return &toolRefusal{Code: refArgumentUnknown, Tool: tool, Field: name, Want: opArgNames(op.InputSchema, ""),
-					Msg: "argument " + name + "'s path " + a.Path + " isn't one of " + t.Tool + "'s arguments (" + opArgNames(op.InputSchema, "") + ")"}
+				refused.add(&toolRefusal{Code: refArgumentUnknown, Tool: tool, Field: name, Want: opArgNames(op.InputSchema, ""),
+					Msg: "argument " + name + "'s path " + a.Path + " isn't one of " + t.Tool + "'s arguments (" + opArgNames(op.InputSchema, "") + ")"})
+				continue
 			}
 			if got := argType(op.InputSchema, top); !nested && got != "" && got != a.Type && !(got == "number" && a.Type == "integer") {
-				return &toolRefusal{Code: refArgumentType, Tool: tool, Field: name, Want: got,
-					Msg: "argument " + name + "'s type is " + a.Type + ", but " + t.Tool + "'s " + top + " is " + got}
+				refused.add(&toolRefusal{Code: refArgumentType, Tool: tool, Field: name, Want: got,
+					Msg: "argument " + name + "'s type is " + a.Type + ", but " + t.Tool + "'s " + top + " is " + got})
 			}
 		}
 		// A narrowed tool sends only its pins and what the taf sets: each argument the operation requires must be one.
@@ -452,22 +456,21 @@ func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 			}
 			for _, req := range requiredArgs(op.InputSchema) {
 				if !set[req] {
-					return &toolRefusal{Code: refRequiredArgument, Tool: tool, Field: req, Want: "pin it in fixed_arguments, or name it in arguments",
-						Msg: t.Tool + " requires " + req + ": pin it in fixed_arguments, or name it in arguments for the taf to set"}
+					refused.add(&toolRefusal{Code: refRequiredArgument, Tool: tool, Field: req, Want: "pin it in fixed_arguments, or name it in arguments",
+						Msg: t.Tool + " requires " + req + ": pin it in fixed_arguments, or name it in arguments for the taf to set"})
 				}
 			}
 		}
-		if r := unwritable(op, t); r != nil {
-			return r
-		}
+		refused.add(unwritable(op, t))
 	}
-	return nil
+	return refused.refusal()
 }
 
 // unwritable refuses a tool whose every call planque would refuse, since its operation's description doesn't say how
 // one of its nested arguments is written: the fixed values as they are, and an example of each argument the taf sets,
 // or of each the operation requires when the tool isn't narrowed.
 func unwritable(op openapi.Operation, t ToolRequest) *toolRefusal {
+	var refused faults
 	call := map[string]any{}
 	if t.narrowed() {
 		for _, a := range t.Arguments {
@@ -490,12 +493,15 @@ func unwritable(op openapi.Operation, t ToolRequest) *toolRefusal {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(call)) {
+		if !hasArg(op.InputSchema, name) {
+			continue // said already: the operation has no such argument (apiToolsCheck)
+		}
 		if err := op.Takes(name, call[name]); err != nil {
-			return &toolRefusal{Code: refUnwritable, Tool: refTool(t), Field: name, Want: "leave " + name + " out, or ask for another operation",
-				Msg: t.Tool + " can't be sent with " + name + ": " + err.Error()}
+			refused.add(&toolRefusal{Code: refUnwritable, Tool: refTool(t), Field: name, Want: "leave " + name + " out, or ask for another operation",
+				Msg: t.Tool + " can't be sent with " + name + ": " + err.Error()})
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // example is a value of raw's shape, or of schema's when it's given: an object with each field it names, and a list of
