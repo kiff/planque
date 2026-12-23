@@ -44,6 +44,35 @@ func Adapted(slug string) (text, checked string, ok bool) {
 	return text, checked, true
 }
 
+// For is the slug of the adapted guide for the API at host, or "": the one
+// whose "Checked:" line says "API: <host>", the app's own API as a person's key
+// reaches it.
+func For(host string) string { return hosts()[strings.ToLower(host)] }
+
+var apiHost = regexp.MustCompile(`\bAPI: ([a-z0-9.-]+)`)
+
+// hosts are the guides by their API's host.
+var hosts = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	entries, _ := files.ReadDir(".")
+	for _, e := range entries {
+		slug := strings.TrimSuffix(e.Name(), ".md")
+		text, _, ok := Adapted(slug)
+		if !ok {
+			continue
+		}
+		for _, line := range strings.SplitN(text, "\n", 8) {
+			if strings.HasPrefix(line, "Checked: ") {
+				for _, m := range apiHost.FindAllStringSubmatch(line, -1) {
+					out[strings.TrimRight(m[1], ".")] = slug
+				}
+				break
+			}
+		}
+	}
+	return out
+})
+
 // Reads are the tools an app's adapted guide marks "read" in its tools
 // table's "Read or write" column, by their slugs as the guide writes them:
 // a person checked each one against the vendor's own reference. A tool the

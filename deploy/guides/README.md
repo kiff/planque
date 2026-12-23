@@ -44,6 +44,10 @@ owner's. Without the key it writes the reviewed entries only.
 
 - **Dated.** The first line under the title is `Checked: <date>`. A guide older
   than 90 days is checked again before Coach relies on it.
+- **Says where its API is**, when a person's own key reaches it: `API: <host>`
+  in the `Checked:` line. planque then sends the guide with the answer to
+  whoever sets a connection to that host up, and takes the connection only once
+  they've had it.
 - **Short.** Under 1,200 words each.
 - **Plain words for the owner.** The "Tell the owner" lines are what Coach
   says. They never name the connection service, a status code or a scope.

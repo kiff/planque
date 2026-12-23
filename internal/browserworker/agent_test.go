@@ -438,13 +438,13 @@ func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
 		return sess
 	}
 	// The first call's deadline falls mid-read: robots.txt is asked for
-	// within its first seconds (however slow the browser is to start) and
-	// answers 8 s after that. The window is wide on both sides, so a slow
+	// within its first seconds and answers 8 s after that. The window is wide on both sides, so a slow
 	// machine still ends the call while the read is running.
+	first := start() // its browser is up before the call's clock runs
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	began := time.Now()
-	_, _ = start().Open(short, s.URL+"/item/pen")
+	_, _ = first.Open(short, s.URL+"/item/pen")
 	seen := s.Seen("/robots.txt")
 	if len(seen) != 1 {
 		t.Fatalf("robots.txt asked for %d times in the first call", len(seen))
@@ -461,6 +461,25 @@ func TestACallEndingMidReadLeavesRobotsReadForTheNext(t *testing.T) {
 	if n := len(s.Seen("/robots.txt")); n != 1 {
 		t.Fatalf("robots.txt read %d times", n)
 	}
+}
+
+// lastSlot is the latest slot a call has taken on any site w keeps.
+func lastSlot(w *Local) time.Time {
+	w.paceMu.Lock()
+	hosts := make([]*hostRobots, 0, len(w.pace))
+	for _, h := range w.pace {
+		hosts = append(hosts, h)
+	}
+	w.paceMu.Unlock()
+	var last time.Time
+	for _, h := range hosts {
+		h.sem <- struct{}{}
+		if h.last.After(last) {
+			last = h.last
+		}
+		<-h.sem
+	}
+	return last
 }
 
 // A call waiting behind another on the same site keeps its own deadline:
@@ -482,13 +501,23 @@ func TestACallBehindAnotherKeepsItsOwnDeadline(t *testing.T) {
 	if _, err := start().Open(ctx, s.URL+"/item/pen"); err != nil {
 		t.Fatal(err)
 	}
+	// Both browsers are up, and the first call has its slot, before the second's clock runs: what's timed is the wait for a
+	// slot, never a browser's start.
+	ahead, behind := start(), start()
+	opened := lastSlot(w)
 	waiting := make(chan error, 1)
-	go func() { _, err := start().Open(ctx, s.URL+"/cart"); waiting <- err }() // takes the next slot, about 3 s on
-	time.Sleep(500 * time.Millisecond)
+	go func() { _, err := ahead.Open(ctx, s.URL+"/cart"); waiting <- err }() // takes the next slot, about 3 s on
+	for !lastSlot(w).After(opened) {
+		select {
+		case err := <-waiting:
+			t.Fatalf("the call ahead ended before it took its slot: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 	short, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	began := time.Now()
-	_, err := start().Open(short, s.URL+"/login")
+	_, err := behind.Open(short, s.URL+"/login")
 	var paced *browser.PacedError
 	if !errors.As(err, &paced) || paced.RetryAfter < 4 {
 		t.Fatalf("a call behind another, past its deadline: %v, want a PacedError of about 5 s", err)
