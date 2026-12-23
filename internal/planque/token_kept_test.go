@@ -19,6 +19,15 @@ type lostAnswers struct {
 	store.KV
 	next   *int
 	landed bool
+	unread *int // the next so many reads of a token, unanswered
+}
+
+func (k lostAnswers) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if k.unread != nil && *k.unread > 0 && strings.HasPrefix(sk, "TOKEN#") {
+		*k.unread--
+		return store.Item{}, false, io.EOF
+	}
+	return k.KV.Get(ctx, pk, sk)
 }
 
 func (k lostAnswers) Put(ctx context.Context, it store.Item, c store.Cond) error {
@@ -56,16 +65,25 @@ func TestASignInIsKeptWhenTheStoresAnswerIsLost(t *testing.T) {
 
 // Invariant: a sign-in planque can't keep says so, gives back what the app gave, and is done again from the same card
 // Category: reliability
-// Attack: the store is out as a person comes back from the app's page
-// Refused: they read what happened and where to start again; the connection isn't ended, and the log names the kind of error
+// Attack: the store is out as a person comes back from the app's page; or it took the write, and planque can't read it back
+// Refused: they read what happened and where to start again; the connection isn't ended, the log names the kind of error, and
+// what was given back isn't left in the next sign-in's place
 func TestASignInThatCantBeKeptIsDoneAgain(t *testing.T) {
+	t.Run("never written", func(t *testing.T) { notKeptThenAgain(t, false, "writing the token: EOF") })
+	t.Run("written, and never read back", func(t *testing.T) { notKeptThenAgain(t, true, "writing the token: ") })
+}
+
+func notKeptThenAgain(t *testing.T, landed bool, said string) {
 	var logged bytes.Buffer
 	e := newEnv(t)
 	e.s.Logger = slog.New(slog.NewTextHandler(&logged, nil))
 	e.enrol()
 	id, digest := e.request()
-	next := 2
-	e.s.KV = lostAnswers{KV: e.s.KV, next: &next}
+	next, unread := 2, 0
+	if landed {
+		unread = 2
+	}
+	e.s.KV = lostAnswers{KV: e.s.KV, next: &next, landed: landed, unread: &unread}
 	approve := func() string {
 		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": digest}, e.phone, "")
 		if st != 200 {
@@ -89,7 +107,7 @@ func TestASignInThatCantBeKeptIsDoneAgain(t *testing.T) {
 	if len(e.vendor.Revoked) == 0 {
 		t.Fatal("what the app gave wasn't given back")
 	}
-	if l := logged.String(); !strings.Contains(l, "token_not_kept") || !strings.Contains(l, "writing the token: EOF") {
+	if l := logged.String(); !strings.Contains(l, "token_not_kept") || !strings.Contains(l, said) {
 		t.Fatalf("the log doesn't say what failed: %s", l)
 	}
 	g, err := e.s.loadGrant(t.Context(), tenant, id)

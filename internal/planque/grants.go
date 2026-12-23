@@ -3204,9 +3204,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		// again from the same card.
 		s.log().ErrorContext(r.Context(), "sign-in callback refused", slog.String("grant", g.ID), slog.String("reason", "token_not_kept"), logerr.Err(err))
 		s.revokeTokenPair(r.Context(), g, tok)
-		if g, err := s.loadGrant(r.Context(), g.Tenant, g.ID); err == nil {
-			g.event(s.now(), "the sign-in couldn't be kept; it's to be done again")
-			_ = s.saveGrant(r.Context(), g)
+		if now, err := s.loadGrant(r.Context(), g.Tenant, g.ID); err == nil && now.Status == g.Status {
+			// The write may have landed all the same: what was given back must not stand where the next sign-in is kept.
+			s.dropToken(r.Context(), now)
+			now.event(s.now(), "the sign-in couldn't be kept; it's to be done again")
+			_ = s.saveGrant(r.Context(), now)
 		}
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept+" "+l.StartAgainInTafs)
 		return
