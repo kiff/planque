@@ -606,10 +606,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if entry != nil {
 			expected = entry.DescriptionSHA256
 		}
-		also := func(snap *openapi.Snapshot) *toolRefusal {
-			return faults{refused, moneyUnitRefusal(ofOperations(*req.Tools, snap), listedOperations(snap), len(req.Profile) > 0)}.refusal()
-		}
-		api, _, msg, err = s.readAPI(r.Context(), tenant, id, *req.API, *req.Tools, also, expected)
+		api, _, msg, err = s.readAPI(r.Context(), tenant, id, *req.API, *req.Tools, refused, len(req.Profile) > 0, expected)
 		if err != nil {
 			s.fail(w, r, err)
 			return

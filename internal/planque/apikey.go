@@ -138,9 +138,9 @@ type apiAsk struct {
 
 // readAPI reads the description an API-key grant names, checks the tools
 // asked for against it and keeps it as the grant's snapshot. msg is the
-// refusal in words, for the agent; err is planque's own failure. also says what else is wrong with
-// the request, by its description too: it's refused with what the operations say, all in one answer.
-func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, tools []ToolRequest, also func(*openapi.Snapshot) *toolRefusal, expectedDigest ...string) (*APIRequest, *openapi.Snapshot, string, error) {
+// refusal in words, for the agent; err is planque's own failure. asked is what's wrong with the
+// request already: it's refused with what the description says, all in one answer. byProfile is moneyUnitRefusal's.
+func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, tools []ToolRequest, asked *toolRefusal, byProfile bool, expectedDigest ...string) (*APIRequest, *openapi.Snapshot, string, error) {
 	a.URL, a.Base = strings.TrimSpace(a.URL), strings.TrimSpace(a.Base)
 	if len(a.Bases) > 0 || strings.Contains(a.Base, "{") {
 		// A template or a list of regions belongs to a reviewed entry, resolved to one address before this.
@@ -205,7 +205,7 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		// An account's address stays on the vendor's own server, or the key could go wherever a request names.
 		return nil, nil, "api.base is an account's own address, as " + snap.Accounts[0] + " with each part one word of letters, digits or dashes", nil
 	}
-	fault := faults{apiToolsCheck(snap, tools), also(snap)}.refusal()
+	fault := faults{asked, apiToolsCheck(snap, tools), moneyUnitRefusal(ofOperations(tools, snap), listedOperations(snap), byProfile)}.refusal()
 	if len(expectedDigest) == 0 || expectedDigest[0] == "" {
 		// An entry reviewed whole needs no guide: nobody writes its values here.
 		if r := guideUnread(a.Base, a.Guide, fault); r != nil {
