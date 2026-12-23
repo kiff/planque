@@ -4,6 +4,14 @@ planque adds this part to every guide. It says what a failed call returns,
 whatever the app, so Coach can tell the owner what actually went wrong. The
 app's own table above says what {app}'s answers mean.
 
+**A taf can't read inside a file {app} gives it yet** (a PDF, a photo, a
+Word or Excel file it downloads, or a mail's attachment): it gets the file's
+name and date, never what's in it. If the job needs what's in it, say so
+before you ask for any sign-in, in one plain sentence, with nothing of links
+or storage. Then say what works today: the owner attaches the file in the
+taf's chat, where it's read (Word and Excel up to 2 MB), or the job goes on with the names and dates. A
+Google Doc or a Google Sheet isn't a file here: its own app reads its text.
+
 **Five kinds of answer, told apart by their first words** (the app's name
 in them is the catalog's, which may differ a little from this guide's
 title):

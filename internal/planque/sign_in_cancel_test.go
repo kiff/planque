@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -54,7 +53,7 @@ func TestACancelledSignInConnectsNothing(t *testing.T) {
 // A link from before Cancel stays refused once the owner approves again; the new approval's link signs in and connects.
 func TestALinkFromBeforeCancelStaysRefusedOnceApprovedAgain(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.enrol()
 	id, digest := e.request()
@@ -129,7 +128,7 @@ func TestCancelNeverCutsAWorkingConnection(t *testing.T) {
 // Cancel is one log line (the grant, the step, its status), never the code or a token.
 func TestACancelIsOneLogLine(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.enrol()
 	id, digest := e.request()

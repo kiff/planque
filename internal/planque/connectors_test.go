@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -1705,7 +1704,7 @@ func TestAToolsReturnsNameWhatItsRelayedAnswerHas(t *testing.T) {
 func TestARefusedNarrowedSignInIsLoggedWithTheProvidersReason(t *testing.T) {
 	const g = "https://www.googleapis.com/auth/"
 	e, f := newConnectorFixture(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	f.managed, f.scopedFails = true, true
 	f.ceiling = []string{g + "gmail.modify", g + "user.birthday.read", g + "userinfo.email"}

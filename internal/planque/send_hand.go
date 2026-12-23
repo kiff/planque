@@ -611,7 +611,7 @@ func (s *Server) sendViewPage(w http.ResponseWriter, r *http.Request, g *Grant, 
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = sendTmpl.Execute(w, map[string]any{"Lang": lang, "Title": l.SendTitle(v.To), "Note": l.SendNote, "L": l,
+	_ = sendTmpl.Execute(w, map[string]any{"Lang": lang, "Dir": words.Dir(lang), "Title": l.SendTitle(v.To), "Note": l.SendNote, "L": l,
 		"Where": v.Method + " " + v.Origin + v.Path, "Fields": show(v.Fields), "Query": show(v.Query), "Digest": v.Digest})
 }
 
@@ -659,7 +659,7 @@ func (s *Server) browserViewDontSend(w http.ResponseWriter, r *http.Request) {
 
 // sendTmpl is a held send's view. Its words are planque's; the fields are
 // the request's own data, shown as data.
-var sendTmpl = template.Must(template.New("send").Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8">
+var sendTmpl = template.Must(template.New("send").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title>
 <style>
 body{margin:0;font:15px system-ui,sans-serif;background:#111;color:#eee}
@@ -680,8 +680,8 @@ dt{color:#9bd}
 <img id="frame" alt="{{.L.FrameAlt}}">
 <div class="bar"><button id="up">▲</button><button id="down">▼</button></div>
 <h2>{{.L.SendFields}}</h2>
-<p id="where">{{.Where}}</p>
-<dl>{{range .Fields}}<dt>{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}{{range .Query}}<dt>?{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
+<p id="where" dir="ltr">{{.Where}}</p>
+<dl dir="ltr">{{range .Fields}}<dt>{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}{{range .Query}}<dt>?{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
 <div class="bar"><button id="dont">{{.L.DontSend}}</button><button id="send" data-digest="{{.Digest}}">{{.L.SendIt}}</button></div>
 <script>
 (() => {

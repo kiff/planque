@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -20,7 +19,7 @@ import (
 // Nothing is connected, and the grant waits as it was.
 func TestAVendorThatRefusesPlanquesClientIsLoggedAndSaidSo(t *testing.T) {
 	e := newEnv(t)
-	var logs bytes.Buffer
+	var logs logLines
 	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	e.vendor.Redirects = []string{"https://another-client.example/oauth/callback"}
 	e.vendor.RefusalWords = "redirect_uri not in the allow-list for this client: write to the vendor's partners desk"
