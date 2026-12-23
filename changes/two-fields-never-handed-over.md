@@ -1,0 +1,1 @@
+- **Two fields that let whoever holds them act never reach a taf.** Stripe's `client_secret`, which a failed invoice carries and `expand` can bring into any read, and the end of a ClickUp task's public link (`sharing.token`) are left out of every answer of theirs. What's beside them stays.
