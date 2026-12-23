@@ -3200,9 +3200,15 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// The token is kept but not used: nothing is connected until the phone
 	// that approved confirms with the code only this browser receives.
 	if err := s.storeToken(r.Context(), g, tok, nil); err != nil {
-		s.callbackRefused(r, g.ID, "token_not_kept")
-		s.failGrant(r.Context(), g, "the token could not be stored")
-		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept)
+		// planque's own fault, so it doesn't end the connection: what the vendor gave is given back, and the person signs in
+		// again from the same card.
+		s.log().ErrorContext(r.Context(), "sign-in callback refused", slog.String("grant", g.ID), slog.String("reason", "token_not_kept"), logerr.Err(err))
+		s.revokeTokenPair(r.Context(), g, tok)
+		if g, err := s.loadGrant(r.Context(), g.Tenant, g.ID); err == nil {
+			g.event(s.now(), "the sign-in couldn't be kept; it's to be done again")
+			_ = s.saveGrant(r.Context(), g)
+		}
+		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.NotKept+" "+l.StartAgainInTafs)
 		return
 	}
 	if picked(g) != nil {

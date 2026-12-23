@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/planque/internal/awsapi"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
@@ -44,14 +46,40 @@ func (s *Server) storeToken(ctx context.Context, g *Grant, tok oauth.Token, prev
 	sealed, err := s.Sealer.Seal(ctx, b, tokenBinding(g))
 	clear(b)
 	if err != nil {
-		return err
+		return fmt.Errorf("sealing the token: %w", err)
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skToken(tokenOwner(g)), Ver: 1}
 	c := store.Cond{NotExists: true}
 	if prev != nil {
 		it.Ver, c = *prev+1, store.Cond{Ver: prev}
 	}
-	return putDoc(ctx, s.KV, it, tokenRecord{Sealed: sealed, Expiry: tok.Expiry}, c)
+	if err := s.putToken(ctx, it, tokenRecord{Sealed: sealed, Expiry: tok.Expiry}, c); err != nil {
+		return fmt.Errorf("writing the token: %w", err)
+	}
+	return nil
+}
+
+// putToken writes a token's record, and writes it again when the store's answer was lost: the store never resends a write,
+// which may have landed, and a sign-in lost so is one its person has to do again. Each sealed token is like no other, so
+// what's there tells whether the write landed.
+func (s *Server) putToken(ctx context.Context, it store.Item, rec tokenRecord, c store.Cond) error {
+	err := putDoc(ctx, s.KV, it, rec, c)
+	var answered *awsapi.Error
+	if err == nil || errors.Is(err, store.ErrCondition) || errors.As(err, &answered) && answered.Status < 500 || ctx.Err() != nil {
+		return err
+	}
+	landed := func() bool {
+		var there tokenRecord
+		_, err := getDoc(ctx, s.KV, it.PK, it.SK, &there)
+		return err == nil && bytes.Equal(there.Sealed, rec.Sealed)
+	}
+	if landed() {
+		return nil
+	}
+	if err := putDoc(ctx, s.KV, it, rec, c); err != nil && !landed() {
+		return err
+	}
+	return nil
 }
 
 func (s *Server) openToken(ctx context.Context, g *Grant) (oauth.Token, store.Item, error) {
