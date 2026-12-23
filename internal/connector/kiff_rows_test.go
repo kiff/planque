@@ -69,7 +69,7 @@ func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
 		rows := kiffRows()[app]
 		for _, slug := range guides.Reads(app) {
 			for name, r := range rows {
-				if strings.EqualFold(name, slug) && kiffAboveRead(r.Class) && r.HandsOut == "" {
+				if strings.EqualFold(name, slug) && kiffAboveRead(r.Class) && r.HandsOut == "" && !r.onlyLooks {
 					found = append(found, name)
 				}
 			}
@@ -77,6 +77,15 @@ func TestKIFFRowsAboveReadOnAGuideReadAreNamed(t *testing.T) {
 	}
 	slices.Sort(found)
 	named := slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(kiffRuleMirrors)), slices.Collect(maps.Keys(kiffHeldReads))...)))
+	// One KIFF's table says only looks is no longer held above read, whatever its row's class.
+	named = slices.DeleteFunc(named, func(name string) bool {
+		for _, rows := range kiffRows() {
+			if rows[name].onlyLooks {
+				return true
+			}
+		}
+		return false
+	})
 	if !slices.Equal(found, named) {
 		t.Errorf("KIFF rows above read on a guide read, without hands_out:\n got   %v\n named %v", found, named)
 	}
@@ -123,6 +132,26 @@ func TestADraftThatHandsOutAccessHolds(t *testing.T) {
 		"ACME_DRAFT_ONLY": "link", "ACME_REVIEWED_THEN_DRAFT": "link", "ACME_DRAFT_THEN_REVIEWED": "credential",
 		"ACME_REVIEWED_HOLDS": "link", "ACME_DRAFT_READ": "",
 	} {
+		if got := rows["acme_files"][name].HandsOut; got != want {
+			t.Errorf("%s: hands_out %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A tool KIFF's table says only looks hands no link out here: it's left out of its answer as any look's. A key it hands
+// out holds it still, and so does a draft nobody reviewed.
+func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
+	table := `{"app": "acme-files", "only_looks": {"read": "Read on a day.", "tools": ["ACME_GET_FILE", "ACME_GET_KEY", "ACME_DRAFT"]}, "tools": [
+		{"name": "ACME_GET_FILE", "class": "irreversible", "hands_out": "link"},
+		{"name": "ACME_GET_KEY", "class": "irreversible", "hands_out": "credential"},
+		{"name": "ACME_DRAFT", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_SHARE_FILE", "class": "irreversible", "hands_out": "link"}
+	]}`
+	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/acme-files.json": {Data: []byte(table)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"ACME_GET_FILE": "", "ACME_GET_KEY": "credential", "ACME_DRAFT": "link", "ACME_SHARE_FILE": "link"} {
 		if got := rows["acme_files"][name].HandsOut; got != want {
 			t.Errorf("%s: hands_out %q, want %q", name, got, want)
 		}

@@ -109,6 +109,13 @@ func TestCompareSaysWhatRaisesAndWhatLowers(t *testing.T) {
 	if b := Body(before, commit, Compare(old, map[string][]byte{"zoho-books.json": []byte(zohoNew), "slack.json": []byte(slackOld), "wrike.json": []byte(wrike), "one-drive.json": []byte(oneDrive)}), nil, ""); strings.Contains(b, "⚠") {
 		t.Errorf("a raise warned: %s", b)
 	}
+	// A row that hands out a link, now said to only look, is no longer held, and one that hands out a key is.
+	looks := func(only string) map[string][]byte {
+		return map[string][]byte{"slack.json": []byte(`{"app":"slack",` + only + `"tools":[{"name":"SLACK_GET_FILE","hands_out":"link"},{"name":"SLACK_GET_KEY","hands_out":"credential"}]}`)}
+	}
+	if c := Compare(looks(""), looks(`"only_looks":{"tools":["SLACK_GET_FILE","SLACK_GET_KEY"]},`)); !slices.Equal(c.Lowers, []string{"slack/SLACK_GET_FILE"}) {
+		t.Errorf("a look's link: lowers %v", c.Lowers)
+	}
 	// A draft row's hands_out holds as a reviewed one's: taking it away lowers.
 	draft := map[string][]byte{"slack.json": []byte(`{"app":"slack","tools":[{"name":"SLACK_DOWNLOAD_FILE","draft":true,"hands_out":"link"}]}`)}
 	if c := Compare(draft, map[string][]byte{"slack.json": []byte(`{"app":"slack","tools":[{"name":"SLACK_DOWNLOAD_FILE","draft":true}]}`)}); len(c.Lowers) != 1 {

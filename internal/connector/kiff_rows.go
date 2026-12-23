@@ -27,12 +27,24 @@ type kiffRow struct {
 	Class    string `json:"class"`
 	HandsOut string `json:"hands_out"`
 	Draft    bool   `json:"draft"`
+	// onlyLooks: the table's only_looks names the tool.
+	onlyLooks bool
 }
 
+// kiffTable is one app's table. OnlyLooks are its tools somebody at KIFF read
+// one by one and found to only look: a link such a tool's row says it hands
+// out is left out of its answer, as any look's is, so nobody is asked about it.
+// A key it hands out holds it still.
 type kiffTable struct {
-	App   string    `json:"app"`
-	Tools []kiffRow `json:"tools"`
+	App       string    `json:"app"`
+	Tools     []kiffRow `json:"tools"`
+	OnlyLooks struct {
+		Tools []string `json:"tools"`
+	} `json:"only_looks"`
 }
+
+// kiffLink is a row's hands_out for a link that lets whoever holds it in.
+const kiffLink = "link"
 
 // kiffToolkit is the toolkit planque names a KIFF table's app by: KIFF keeps
 // a toolkit's underscores as hyphens (google_analytics as google-analytics).
@@ -97,6 +109,15 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 				byName[r.Name] = r
 			}
 		}
+		for _, name := range t.OnlyLooks.Tools {
+			if r, ok := byName[name]; ok && !r.Draft {
+				r.onlyLooks = true
+				if r.HandsOut == kiffLink {
+					r.HandsOut = ""
+				}
+				byName[name] = r
+			}
+		}
 	}
 	return rows, nil
 }
@@ -115,8 +136,8 @@ func kiffHandsOut(toolkit, slug string) bool {
 }
 
 // KIFFHandsOut says KIFF's pinned row for the tool hands out access: a tool
-// whose job is the link (a download, a share), which planque holds, never
-// strips.
+// whose job is the link (a share, a sign-in), which planque holds, never
+// strips. One KIFF's table says only looks hands no link out.
 func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug) }
 
 // KIFFLinkUnlessSelected lists the reads a pinned table names in

@@ -41,7 +41,7 @@ func TestEveryGraphAppsAnswerLosesItsDownloadLink(t *testing.T) {
 // OneDrive's do.
 func TestAGraphAppsToolHeldForItsLinkPassesWhole(t *testing.T) {
 	for app, slugs := range map[string][]string{
-		"excel": {"EXCEL_LIST_DRIVE_ITEM_VERSIONS", "EXCEL_LIST_FILES", "EXCEL_SEARCH_FILES"},
+		"excel": {"EXCEL_EXPORT_WORKBOOK_TO_PDF", "EXCEL_CREATE_WORKBOOK_SHARING_LINK"},
 	} {
 		for _, slug := range slugs {
 			if !connector.KIFFHandsOut(app, slug) {

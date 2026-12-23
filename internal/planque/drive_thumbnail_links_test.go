@@ -116,7 +116,7 @@ func TestASlidesReadLosesItsPicturesAndItsThumbnailLinks(t *testing.T) {
 // owner lets it run, is passed on whole. Another app's thumbnailLink is
 // another app's field, and stays.
 func TestAHeldThumbnailToolAndOtherAppsPassAsTheyCame(t *testing.T) {
-	for _, tool := range [][2]string{{"googledrive", "GOOGLEDRIVE_GET_PRESENTATION_PAGE_THUMBNAIL"}, {"googlesuper", "GOOGLESUPER_GET_PAGE_THUMBNAIL2"}, {"googlesuper", "GOOGLESUPER_PRESENTATIONS_PAGES_GET_THUMBNAIL"}} {
+	for _, tool := range [][2]string{{"googlesuper", "GOOGLESUPER_PRESENTATIONS_PAGES_GET_THUMBNAIL"}} {
 		if !connector.KIFFHandsOut(tool[0], tool[1]) {
 			t.Fatalf("%s: not marked as handing out its picture in the pinned table", tool[1])
 		}
