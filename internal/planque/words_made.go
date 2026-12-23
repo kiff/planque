@@ -1,7 +1,9 @@
 package planque
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"slices"
 
@@ -38,26 +40,43 @@ func (g *Grant) says(said string) {
 	_, g.Text = g.sayingIn(said, "en")
 }
 
-// saying is which sentence g's words are now. Tools added and decided since are its tools. A record from before Said is the
-// sentence its English words are; when they're none of ours any more, it's what its steps say.
+// saying is which sentence g's words are now. Tools added and decided since are its tools.
 func (g *Grant) saying() string {
-	said := g.Said
-	if said == "" {
-		said = saidChosen
-		if len(g.Request.Tools) == 0 || !g.SignedIn {
-			said = saidAsked
-		}
-		for _, one := range []string{saidAsked, saidNamed, saidChosen, saidAdded} {
-			if _, text := g.sayingIn(one, "en"); text == g.Text {
-				said = one
-				break
-			}
+	if g.Said == saidAdded && g.Status != StatusPending {
+		return saidChosen
+	}
+	return cmp.Or(g.Said, saidAsked)
+}
+
+// UnmarshalJSON reads a record, and one from before Said as what it says: nothing past here meets a record without it.
+func (g *Grant) UnmarshalJSON(doc []byte) error {
+	type record Grant
+	if err := json.Unmarshal(doc, (*record)(g)); err != nil {
+		return err
+	}
+	if g.Said == "" {
+		g.before = true
+		g.Said = g.saidFrom()
+		// Its callback named the account, and it waits for its confirm: until then it was asked in the words of the ask.
+		if g.Status == StatusSignedIn && g.Said == saidNamed {
+			g.SaidBefore = saidAsked
 		}
 	}
-	if said == saidAdded && g.Status != StatusPending {
-		said = saidChosen
+	return nil
+}
+
+// saidFrom is the sentence that the English words of a record from before are; when they're none of ours any more, it's what
+// its steps say.
+func (g *Grant) saidFrom() string {
+	for _, one := range []string{saidAsked, saidNamed, saidChosen, saidAdded} {
+		if _, text := g.sayingIn(one, "en"); text == g.Text {
+			return one
+		}
 	}
-	return said
+	if len(g.Request.Tools) == 0 || !g.SignedIn {
+		return saidAsked
+	}
+	return saidChosen
 }
 
 // sayingIn is that sentence of g in lang, and the language it's in: English for one planque doesn't speak. A record no words
@@ -77,10 +96,11 @@ func (g *Grant) sayingIn(said, lang string) (in, text string) {
 // leaveKeptWords writes again each of gs from before Said, once: its record then has the sentence, and no longer the words in
 // every language. One that can't be written now is written at the next list.
 func (s *Server) leaveKeptWords(ctx context.Context, gs []*Grant) {
-	old := slices.DeleteFunc(slices.Clone(gs), func(g *Grant) bool { return g.Said != "" })
+	old := slices.DeleteFunc(slices.Clone(gs), func(g *Grant) bool { return !g.before })
 	_ = sideBySide(len(old), func(i int) error {
 		saved := *old[i]
 		saved.says(saved.saying())
+		saved.before = false
 		if err := s.saveGrant(ctx, &saved); err != nil {
 			s.log().InfoContext(ctx, "kept words not left yet", slog.String("grant", saved.ID), logerr.Err(err))
 			return nil

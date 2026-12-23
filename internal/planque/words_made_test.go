@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/store"
 	"github.com/kiff/planque/internal/words"
@@ -120,6 +121,52 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 	}
 	if g.Approval.Text != signed.Text || g.Approval.Lang != signed.Lang || g.Approval.Signature != signed.Signature {
 		t.Fatalf("what was signed changed: %+v", g.Approval)
+	}
+}
+
+// Invariant: a sign-in half way as planque's version changes ends in the words it was asked in
+// Category: authority
+// Attack: the callback named the account, a list is read, and the person cancels: the words went on naming the account whose
+// sign-in was just revoked, and the next yes would have signed them
+// Refused: what was asked comes back, and the digest signed first is taken, whether or not a list was read in between
+func TestASignInHalfWayAcrossAVersionGoesBackToWhatWasAsked(t *testing.T) {
+	for _, list := range []bool{true, false} {
+		e := newEnv(t)
+		e.s.DigestV2 = true
+		e.enrol()
+		id, _ := e.request()
+		g, err := e.s.loadGrant(t.Context(), tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked := wordsIn(g, "de")
+		first, _ := g.digestIn("de")
+		g.Account, g.Status, g.SignedIn, g.ConfirmBy = "ana@example.com", StatusSignedIn, true, e.s.now().Add(10*time.Minute)
+		nameAccountInWords(g)
+		named := wordsIn(g, "de")
+		// As the version before wrote it.
+		g.Said, g.SaidBefore = "", ""
+		if err := e.s.saveGrant(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if list {
+			if got := listed(t, e, ""); got[id] != StatusSignedIn {
+				t.Fatalf("listed: %v", got)
+			}
+		}
+		g, _ = e.s.loadGrant(t.Context(), tenant, id)
+		if named == asked || wordsIn(g, "de") != named {
+			t.Fatalf("list %v: it says %q, want %q", list, wordsIn(g, "de"), named)
+		}
+		if _, text, ok := g.signed(first); !ok || text != asked {
+			t.Fatalf("list %v: the digest signed first gives %q %v", list, text, ok)
+		}
+		if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/sign-in/cancel", map[string]any{}, e.phone, ""); st != 200 {
+			t.Fatalf("list %v: cancel %d %v", list, st, out)
+		}
+		if g, _ = e.s.loadGrant(t.Context(), tenant, id); g.Status == StatusSignedIn || wordsIn(g, "de") != asked {
+			t.Fatalf("list %v: cancelled, it is %s and says %q, want %q", list, g.Status, wordsIn(g, "de"), asked)
+		}
 	}
 }
 

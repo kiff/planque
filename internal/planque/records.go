@@ -383,6 +383,8 @@ type Grant struct {
 	// revoke and a new link, never a dead end), and put back when that sign-in
 	// is revoked.
 	SaidBefore string `json:"said_before,omitempty"`
+	// before is that the record was read without Said (UnmarshalJSON).
+	before bool
 	// Text is the words in English as they were when Said was set: what the
 	// version before this one shows in every language, if planque goes back.
 	Text   string `json:"text"`
