@@ -1,0 +1,1 @@
+- **Coach is told how to have a step run without asking.** Making a sheet, or an event with no guest, asks nobody. The Card still said "asks each time", since the same tool can put a sheet in a folder others share. Where the job doesn't need that, Coach can now ask for the tool without it.

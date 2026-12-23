@@ -291,6 +291,9 @@ type CatalogTool struct {
 	// its answer (data.id, data.spreadsheetUrl), when the vendor describes
 	// its answer: what a taf keeps to use next time, rather than search.
 	Returns []string `json:"returns,omitempty"`
+	// RunsWith is KIFF's word (kiff.ToolClass.RunsWith): asked for with these
+	// alone in its request's arguments, the tool runs without asking.
+	RunsWith []string `json:"runs_with,omitempty"`
 	// Method and Path are an API-key grant's operation: what a call sends.
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path,omitempty"`

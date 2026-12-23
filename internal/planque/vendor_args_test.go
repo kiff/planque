@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/profile"
 )
 
 // KIFF lets a call go by the arguments it names, so planque says a tool's arguments are its vendor's only where a call can't mean anything else: nothing renamed, nested, fixed out of sight, or set after the permit.
@@ -52,5 +55,46 @@ func TestAnOlderRegistrationLearnsWhoseArgumentsItsToolsTake(t *testing.T) {
 				t.Errorf("%s: KIFF holds %v", c.Name, c.VendorArgs)
 			}
 		}
+	}
+}
+
+// Where one argument is what KIFF holds a tool for, the catalog says which others it runs with. Asked for with those
+// alone, the tool takes nothing else, so it can't be sent the one that asks.
+func TestTheCatalogSaysWhatAToolRunsWith(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	id := listConnector(t, e, f)
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	row := func() map[string]any {
+		t.Helper()
+		e.s.classes = classCache{}
+		st, out := e.do("GET", path+"/catalog", nil, nil, "k_setup")
+		if st != 200 || len(out["tools"].([]any)) == 0 {
+			t.Fatalf("catalog: %d %v", st, out)
+		}
+		return out["tools"].([]any)[0].(map[string]any)
+	}
+	if with, has := row()["runs_with"]; has {
+		t.Fatalf("KIFF said nothing of it, and the catalog says %v", with)
+	}
+	slug := row()["slug"].(string)
+	e.kiff.Classes = map[string]kiff.ToolClass{slug: {Class: "irreversible", Floor: "irreversible", RunsWith: []string{"text"}}}
+	said := row()
+	if with, _ := said["runs_with"].([]any); len(with) != 1 || with[0] != "text" {
+		t.Fatalf("runs with %v", said["runs_with"])
+	}
+	asked := ToolRequest{Tool: said["name"].(string), Name: "write_down", Title: "Write it down", Arguments: map[string]Argument{"text": {Path: "text", Type: "string"}}}
+	p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted",
+		Operations: []profile.Operation{{Tool: "write_down", Title: "Write it down", Kind: "write", Effect: profile.EffectSends, Shape: "single", RequiredArguments: []string{"text"}}}}
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{asked}, "profile": p}, nil, "k_setup"); st != 200 {
+		t.Fatalf("asked for with that alone: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(context.Background(), tenant, id)
+	var takes struct {
+		Properties map[string]any `json:"properties"`
+		Additional *bool          `json:"additionalProperties"`
+	}
+	schema := g.Request.Tools[0].schemaOver(g.Request.Connector.Tools[0].InputSchema)
+	if err := json.Unmarshal(schema, &takes); err != nil || takes.Properties["text"] == nil || takes.Properties["ticket"] != nil || takes.Additional == nil || *takes.Additional {
+		t.Fatalf("the taf may send %s", schema)
 	}
 }

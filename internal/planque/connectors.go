@@ -1056,11 +1056,12 @@ func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Gra
 	unusables := []unusable{}
 	granted := grantedScopes(g)
 	// Read-only only where KIFF classes it a read (markReads), as listed and as kept; none listed without its answer.
-	if !s.markReads(r.Context(), g.Tenant, page.Items) {
+	classes, answered := s.markReads(r.Context(), g.Tenant, page.Items)
+	if !answered {
 		s.fail(w, r, errNoKIFFClasses)
 		return
 	}
-	for _, t := range page.Items {
+	for i, t := range page.Items {
 		if t.Validate() != nil || t.Toolkit != g.Request.Connector.Toolkit {
 			s.fail(w, r, connector.ErrDefinition)
 			return
@@ -1074,7 +1075,7 @@ func (s *Server) connectorCatalog(w http.ResponseWriter, r *http.Request, g *Gra
 			unusables = append(unusables, unusable{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Why: uncoveredWords(g, t)})
 			continue
 		}
-		tools = append(tools, CatalogTool{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, ReadOnly: t.ReadOnly, Returns: returnsOf(t.Output)})
+		tools = append(tools, CatalogTool{Name: t.Alias(), Slug: t.Slug, Title: label(t.Name), Description: t.Description, InputSchema: t.InputSchema, ReadOnly: t.ReadOnly, Returns: returnsOf(t.Output), RunsWith: classes[i].RunsWith})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools, "unusable": unusables, "next_cursor": page.Next, "skipped": page.Skipped})
 }
@@ -1647,7 +1648,7 @@ func (s *Server) toolDefinitions(ctx context.Context, tenant, providerID, toolki
 	}
 	// Read-only only where KIFF classes it a read (markReads); none served without its answer.
 	defs := slices.Collect(maps.Values(out))
-	if !s.markReads(ctx, tenant, defs) {
+	if _, answered := s.markReads(ctx, tenant, defs); !answered {
 		return nil, errNoKIFFClasses
 	}
 	for _, d := range defs {
