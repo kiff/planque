@@ -126,16 +126,17 @@ func TestTheRelayListsThePinAtItsOneValue(t *testing.T) {
 // No operation pinned, a dotted one, or a tool that isn't broad: nothing goes
 // to KIFF, and the relay takes nothing back.
 func TestOnlyABroadToolsOperationGoesToKIFF(t *testing.T) {
-	for name, tool := range map[string]ToolRequest{
+	for name, asked := range map[string]ToolRequest{
 		"the details tool":  {Tool: stripeDetails, Name: "details"},
 		"an unpinned read":  {Tool: stripeRead, Name: "read"},
 		"a pinned author":   {Tool: "create_post", Name: "post", Fixed: map[string]json.RawMessage{"author": json.RawMessage(`"urn:li:person:1"`)}},
 		"a dotted pin only": {Tool: "update_sheet", Name: "sheet", Fixed: map[string]json.RawMessage{"values.Status": json.RawMessage(`"done"`)}},
 	} {
+		tool := GrantedTool{ToolRequest: asked}
 		if f := tool.kiffFixed(); f != nil {
 			t.Errorf("%s: %v", name, f)
 		}
-		if c := kiffConnection(&Grant{}, GrantedTool{ToolRequest: tool}, "transport", ""); c.FixedArgs != nil {
+		if c := kiffConnection(&Grant{}, tool, "transport", ""); c.FixedArgs != nil {
 			t.Errorf("%s: fixed_arguments %s", name, c.FixedArgs)
 		}
 		args := map[string]any{"author": "urn:li:person:2"}
@@ -253,13 +254,13 @@ func TestADottedOperationPinStaysPlanques(t *testing.T) {
 	t.Cleanup(func() { describers = saved })
 	for opArg, toKIFF := range map[string]bool{"operation": true, "request.operation": false} {
 		describers = []describer{{Tool: "vendor_details", OpArg: opArg, Params: "parameters", Reads: []string{"vendor_read"}}}
-		tool := ToolRequest{Tool: "vendor_read", Name: "list_orders", ReadOnly: true,
-			Fixed: map[string]json.RawMessage{opArg: json.RawMessage(`"ListOrders"`)}}
+		tool := GrantedTool{ToolRequest: ToolRequest{Tool: "vendor_read", Name: "list_orders", ReadOnly: true,
+			Fixed: map[string]json.RawMessage{opArg: json.RawMessage(`"ListOrders"`)}}}
 		f := tool.kiffFixed()
 		if got := f != nil; got != toKIFF {
 			t.Errorf("%s: sent to KIFF %v, want %v (%s)", opArg, got, toKIFF, f)
 		}
-		if c := kiffConnection(&Grant{}, GrantedTool{ToolRequest: tool}, "transport", ""); (c.FixedArgs != nil) != toKIFF {
+		if c := kiffConnection(&Grant{}, tool, "transport", ""); (c.FixedArgs != nil) != toKIFF {
 			t.Errorf("%s: fixed_arguments %s", opArg, c.FixedArgs)
 		}
 		args := map[string]any{opArg: "DeleteOrders"}

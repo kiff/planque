@@ -251,14 +251,10 @@ func Copy(dir string, tables map[string][]byte, commit string) error {
 	return os.WriteFile(filepath.Join(dir, SourceFile), []byte(src), 0o644)
 }
 
-// ChangelogPrefix starts the CHANGELOG line a re-pin writes, so a later
-// re-pin on the same pull request replaces it (WithChangelog).
-const ChangelogPrefix = "- **planque's copy of KIFF's class tables moves to cloud "
-
-// Changelog is the CHANGELOG line for a copy at commit.
+// Changelog is the entry in changes/ for a copy at commit.
 func Changelog(commit string, c Change) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s%s.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access.", ChangelogPrefix, commit[:7])
+	fmt.Fprintf(&b, "- **planque's copy of KIFF's class tables moves to cloud %s.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access.", commit[:7])
 	if n := len(c.Raises); n > 0 {
 		fmt.Fprintf(&b, " %d %s now %s first (%s).", n, plural(n, "tool", "tools"), plural(n, "asks", "ask"), strings.Join(apps(c.Raises), ", "))
 	}
@@ -269,35 +265,6 @@ func Changelog(commit string, c Change) string {
 		b.WriteString(" No tool's hold changes.")
 	}
 	return b.String()
-}
-
-// WithChangelog puts line first under the changelog's "## Unreleased"
-// heading, in place of an earlier line of this pull request's: a re-pin line
-// main's changelog (merged) doesn't have. A line main has is a re-pin that
-// merged and isn't in a release yet, and it stays.
-func WithChangelog(log, merged, line string) (string, error) {
-	const head = "## Unreleased\n\n"
-	i := strings.Index(log, head)
-	if i < 0 {
-		return "", errors.New("no ## Unreleased section")
-	}
-	start := i + len(head)
-	end := len(log)
-	if j := strings.Index(log[start:], "\n## "); j >= 0 {
-		end = start + j
-	}
-	onMain := map[string]bool{}
-	for _, l := range strings.Split(merged, "\n") {
-		onMain[l] = true
-	}
-	var kept []string
-	for _, l := range strings.SplitAfter(log[start:end], "\n") {
-		ours := strings.HasPrefix(l, ChangelogPrefix) && !onMain[strings.TrimSuffix(l, "\n")]
-		if !ours && l != "" {
-			kept = append(kept, l)
-		}
-	}
-	return log[:start] + line + "\n" + strings.Join(kept, "") + log[end:], nil
 }
 
 // Body is the pull request's description for a copy at commit, from
@@ -338,7 +305,7 @@ func Body(previous, commit string, c Change, commits []string, tests string) str
 	if len(c.Raises)+len(c.Lowers)+len(c.Unless)+len(c.Added)+len(c.Removed) == 0 {
 		b.WriteString("No tool's hold changes: only rows' words or classes planque doesn't read.\n\n")
 	}
-	b.WriteString("Graph: none (automatic re-pin)\nDocs: CHANGELOG.md (Unreleased)\n")
+	b.WriteString("Graph: none (automatic re-pin)\nDocs: changes/\n")
 	return b.String()
 }
 

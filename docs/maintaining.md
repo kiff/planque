@@ -32,7 +32,8 @@ live check.
 ## Before a release
 
 1. Resolve release-blocking findings or document the evidence that rules them out.
-2. Review Unreleased in CHANGELOG.md; include behavior, compatibility changes,
+2. Gather the entries (`bash tools/changelog-fold.sh`) and review Unreleased in
+   CHANGELOG.md; include behavior, compatibility changes,
    migration or dependency order, and disclosed security fixes.
 3. Tag and describe the exact reviewed commit when making a versioned release.
    Keep build, source version, and deployed revision traceable. Do not label

@@ -17,6 +17,9 @@ type ProfileApproval struct {
 	// Request is base64 of the approve request's own message when Message
 	// is a kiff.requests.v1 one over it and the taf's Card.
 	Request string `json:"request,omitempty"`
+	// Grant is the connection the profile is for, when Message is the confirm of a taf's draft that names it: the
+	// person approved the draft, so no words of the profile are signed or answered.
+	Grant string `json:"grant,omitempty"`
 }
 
 type ProfileRevision struct {
@@ -34,7 +37,7 @@ func (c *Client) ApplyProfile(ctx context.Context, connector string, raw json.Ra
 	if err != nil {
 		return out, err
 	}
-	if status != http.StatusOK || out.Revision <= 0 || out.ProfileSHA256 == "" || out.WordsSHA256 == "" {
+	if status != http.StatusOK || out.Revision <= 0 || out.ProfileSHA256 == "" || (out.WordsSHA256 == "") != (approval.Grant != "") {
 		return ProfileRevision{}, errors.New("KIFF did not confirm applying the profile")
 	}
 	return out, nil
