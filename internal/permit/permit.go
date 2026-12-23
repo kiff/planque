@@ -51,8 +51,8 @@ type Permit struct {
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
 	Run string
-	// Does is what KIFF signed the call does (its claim "does"): "look" or "change", whether or not its person was
-	// asked; "" from a KIFF that doesn't say.
+	// Does is what KIFF signed the call does (its claim "does"): "look", "change", or "hand_over", a read whose answer
+	// comes with the links in it. Whether or not its person was asked; "" from a KIFF that doesn't say.
 	Does string
 	// Pins are the values KIFF signed for the relay to set in the vendor's body (its claim "pins": a dotted
 	// path to a string or a boolean; a marker's value is the permit's op), and PinsSigned whether the claim
@@ -66,6 +66,10 @@ type Permit struct {
 // Looks says the call only looked, so what it answers is somebody else's to have written: whatever KIFF doesn't sign as
 // a change, a permit that doesn't say included.
 func (p Permit) Looks() bool { return p.Does != "change" }
+
+// HandsOver says KIFF signed this one call to hand its links over: its person said yes to it, or their Card opens it.
+// That word alone, exactly: any other is a look or a change, and its answer is cut.
+func (p Permit) HandsOver() bool { return p.Does == "hand_over" }
 
 // Live reports whether the permit may start a new execution at now:
 // unexpired, with the clock tolerance (D5 step 6).

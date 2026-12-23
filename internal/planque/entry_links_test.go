@@ -376,7 +376,8 @@ func TestAMailMadeToBeSlowIsReadInTimeWithItsLength(t *testing.T) {
 	read := func(name string) {
 		for size, best := range map[int]map[string]time.Duration{1 << 16: quarter, 1 << 18: whole} {
 			piece := pieces[name]
-			in, _ := json.Marshal(map[string]string{"body": piece[0] + strings.Repeat(piece[1], size/len(piece[1]))})
+			// In words: a field that's one link alone is judged whole, and never read piece by piece.
+			in, _ := json.Marshal(map[string]string{"body": "see " + piece[0] + strings.Repeat(piece[1], size/len(piece[1]))})
 			start := time.Now()
 			withoutLinks("gmail", "GMAIL_FETCH_EMAILS", asked{look: true}, in)
 			if took := time.Since(start); best[name] == 0 || took < best[name] {
@@ -487,11 +488,11 @@ func TestWhatAPersonAskedForIsWholeInTheAnswer(t *testing.T) {
 		{"what does this ticket say", "zendesk", "ZENDESK_GET_TICKET", look, `{"id":4821,"url":"https://acme.zendesk.com/api/v2/tickets/4821.json","description":"The parcel 1Z999AA10123456784 never came"}`, ""},
 	} {
 		// As a managed app answers it, and as a vendor's own server does, in a text.
-		if out, ok := withoutLinks(c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
+		if out, ok := withoutLinks(c.app, c.tool, asked{look: c.look, args: json.RawMessage(c.args)}, json.RawMessage(c.answer)); !ok || string(out) != c.answer {
 			t.Errorf("%q lost some of it: %s", c.ask, out)
 		}
 		res := toolResult(c.answer, false)
-		if out := mustJSONString(withoutLinksIn(c.app, c.app, c.tool, asked{c.look, json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
+		if out := mustJSONString(withoutLinksIn(c.app, c.app, c.tool, asked{look: c.look, args: json.RawMessage(c.args)}, res)); out != mustJSONString(res) {
 			t.Errorf("%q lost some of it from the vendor's own server: %s", c.ask, out)
 		}
 	}
@@ -530,7 +531,51 @@ func TestWhatIsLeftOutByWhereTheLinkSits(t *testing.T) {
 			if strings.Contains(out, holeOpens) != c.cut {
 				t.Errorf("%s, %s: %s", c.what, way, out)
 			}
+			// Only the link goes from words: what's around it stays.
+			if strings.Contains(c.answer, `"open https`) && !strings.Contains(out, "open "+holeOpens) {
+				t.Errorf("%s, %s: the words around the link went too: %s", c.what, way, out)
+			}
 		}
+	}
+}
+
+// Each way of writing a link that one reading alone undoes: without that reading, the link comes through or leaves a piece.
+func TestEachReadingIsNeeded(t *testing.T) {
+	const pass = "https://app.example.com/reset?token=9fK2mQ7xZ1pLw8Rt"
+	// A tab or a line's end anywhere in the scheme, as a browser drops it.
+	for i := 1; i < len("https://"); i++ {
+		for _, gap := range []string{"\t", "\n", "\r\n"} {
+			in := "open " + pass[:i] + gap + pass[i:] + " now"
+			if got, cut := cutLinks(in); !cut || got != "open "+linkLeftOut+" now" {
+				t.Errorf("%q: %q", in, got)
+			}
+		}
+	}
+	// The link's last character in code: the whole code goes with it.
+	for _, last := range []string{"&#116;", "&#x74;"} {
+		in := "open " + strings.TrimSuffix(pass, "t") + last + " now"
+		if got, cut := cutLinks(in); !cut || got != "open "+linkLeftOut+" now" {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	// A body in base64 as Gmail's API writes one: on one line, with "-" and "_".
+	body := "Salut ça va ? ÿþ~~??>>\r\nopen " + pass + " now ~~??>>\r\n"
+	in := base64.URLEncoding.EncodeToString([]byte(body))
+	if !strings.ContainsAny(in, "-_") {
+		t.Fatal("this body doesn't need the other alphabet: change it")
+	}
+	raw, _ := json.Marshal(map[string]any{"payload": map[string]any{"body": map[string]any{"data": in}}})
+	out, ok := withoutLinks("gmail", "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", asked{look: true}, raw)
+	var back struct {
+		Payload struct {
+			Body struct{ Data string }
+		}
+	}
+	if !ok || json.Unmarshal(out, &back) != nil {
+		t.Fatalf("%v %s", ok, out)
+	}
+	if text, err := base64.URLEncoding.DecodeString(back.Payload.Body.Data); err != nil || string(text) != strings.Replace(body, pass, linkLeftOut, 1) {
+		t.Errorf("%v %q", err, text)
 	}
 }
 

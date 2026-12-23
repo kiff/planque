@@ -10,6 +10,7 @@ func TestWhetherACallOnlyLookedIsWhatKIFFSigned(t *testing.T) {
 	}{
 		{"a look, whether or not its person was asked", "look", true},
 		{"a change, whether or not its person was asked", "change", false},
+		{"a change that reached nobody, run without asking", "plain", true},
 		{"a permit that doesn't say", "", true},
 		{"a word nobody named", "peek", true},
 	} {
