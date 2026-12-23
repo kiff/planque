@@ -234,9 +234,9 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 			c.ways = waysInto(v)
 		}
 	}
-	c.gone, c.missing = c.named.linksIn(v), c.notIn(v)
+	c.read(v, was)
 	v = c.cut(v)
-	c.sayUnnamed()
+	c.sayMoved()
 	if !c.changed {
 		return data, true
 	}
@@ -256,18 +256,18 @@ type cutter struct {
 	named, kept linkPlaces
 	listed      bool
 	app, tool   string
-	// row are named's fields as the row writes them, missing those this answer hasn't got, unnamed that a way in stood in a
+	// missing are the fields the row names, as it writes them, that this answer hasn't got, unnamed that a way in stood in a
 	// field no row names, and letBy that an ordinary link did.
-	row, missing   []string
-	unnamed, letBy bool
-	under          []string
-	beside         []map[string]bool
+	gives, keeps, missing []string
+	unnamed, letBy        bool
+	under                 []string
+	beside                []map[string]bool
 	// gone are the links those fields held, left out wherever else the answer repeats them.
 	gone []string
 	text bool
 	// alone is what counts as a pass in a link that is a field by itself.
 	alone passes
-	// tells are the ids of the answer around a body sent as text: a link in that body can be told by them too (unread).
+	// tells are the ids of the call and of the whole answer, a body sent as text and what's around it alike (link_fields.go).
 	tells map[string]bool
 	// held are the ids the call itself gave: a base's, a table's.
 	held map[string]bool
@@ -336,11 +336,11 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, beside: c.beside, tells: c.ids(), text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, beside: c.beside, tells: c.tells, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
-				in.gone = append(in.named.linksIn(inner), c.gone...)
+				in.gone, in.tells = append(in.named.linksIn(inner), c.gone...), tellsIn(inner, c.tells)
 				inner = in.cut(inner)
 				c.unnamed, c.letBy = c.unnamed || in.unnamed, c.letBy || in.letBy
 				if !in.changed {
@@ -371,7 +371,7 @@ func (c *cutter) cut(v any) any {
 			c.changed = c.changed || cut
 		}
 		if c.listed && aLinkAlone(x) && !c.own() {
-			out, cut := cutAlone(x, passes{drawn: true, tells: c.ids()})
+			out, cut := cutAlone(x, passes{drawn: true, tells: c.tells})
 			c.changed, c.unnamed, c.letBy = c.changed || cut, c.unnamed || cut, c.letBy || !cut
 			return out
 		}
@@ -388,16 +388,6 @@ func (c *cutter) cut(v any) any {
 		return out
 	}
 	return v
-}
-
-// ids are those of the whole answer, the body cut is in and what's around it.
-func (c *cutter) ids() map[string]bool {
-	if len(c.tells) == 0 {
-		return c.alone.given
-	}
-	ids := maps.Clone(c.tells)
-	maps.Copy(ids, c.alone.given)
-	return ids
 }
 
 // asked is the call an answer is to.
@@ -452,9 +442,9 @@ func withoutLinksIn(vendor, app, tool string, was asked, res any) any {
 			c.ways = waysInto(v)
 		}
 	}
-	c.gone, c.missing = c.named.linksIn(v), c.notIn(v)
+	c.read(v, was)
 	v = c.cut(v)
-	c.sayUnnamed()
+	c.sayMoved()
 	if !c.changed {
 		return res
 	}

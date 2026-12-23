@@ -3,8 +3,10 @@ package planque
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/kiff/planque/internal/connector"
@@ -21,31 +23,113 @@ type linkPlaces [][]string
 // byRow has KIFF's row for the tool say which fields' links go, and which stay.
 func (c *cutter) byRow(app, tool string) {
 	gone, kept, listed := connector.KIFFLookLinks(app, tool)
-	c.named, c.kept, c.listed, c.app, c.tool, c.row = linkFields(gone), linkFields(kept), listed, app, tool, gone
+	c.named, c.kept, c.listed, c.app, c.tool, c.gives, c.keeps = linkFields(gone), linkFields(kept), listed, app, tool, gone, kept
 }
 
-// sayUnnamed has a person hear that an app changed what it answers: a link stood in a field its row names neither way, and
-// went, or was let by as an ordinary one while a field the row names wasn't there. It says the app, the tool and the row's own
-// names of the fields that are missing. Nothing of the answer: a field's name can be a person's own words.
-func (c *cutter) sayUnnamed() {
-	about := []any{slog.String("app", c.app), slog.String("tool", c.tool), slog.Any("missing", c.missing)}
-	switch {
-	case c.unnamed:
-		slog.Warn("a look answered a way in outside the fields its row names: left out", about...)
-	case c.letBy && len(c.missing) > 0:
-		slog.Info("a look answered an ordinary link, and not each field its row names: let by", about...)
+// sayMoved has a person hear that an app may have moved its link: a field the row names isn't there, and a link stands alone
+// in one no row names. It says the app, the tool, the row's own names of what's missing, and whether that link went or was let
+// by as an ordinary one. Nothing of the answer: a field's name can be a person's own words.
+func (c *cutter) sayMoved() {
+	if len(c.missing) > 0 && (c.unnamed || c.letBy) {
+		slog.Warn("a look answered a link outside the fields its row names, and not each of those", slog.String("app", c.app),
+			slog.String("tool", c.tool), slog.Any("missing", c.missing), slog.Bool("left_out", c.unnamed))
 	}
 }
 
-// notIn are the row's names of the fields that aren't in v, by the names the row gives them.
-func (c *cutter) notIn(v any) []string {
+// read has the cutter know the answer before it cuts it, for a tool whose row names fields: the links that go wherever else
+// they stand, the fields that are missing, and the ids that tell on a link.
+func (c *cutter) read(v any, was asked) {
+	if !c.listed {
+		return
+	}
+	c.gone = c.named.linksIn(v)
+	c.missing = append(notIn(v, c.named, c.gives), notIn(v, c.kept, c.keeps)...)
+	call, err := readAnswer(was.args)
+	if err != nil {
+		call = nil
+	}
+	c.tells = tellsIn(v, tellsIn(call, nil))
+}
+
+// notIn are the row's names of the places that aren't in v.
+func notIn(v any, places linkPlaces, names []string) []string {
 	var missing []string
-	for i, place := range c.named {
+	for i, place := range places {
 		if !(linkPlaces{place}).anywhere(v, nil) {
-			missing = append(missing, c.row[i])
+			missing = append(missing, names[i])
 		}
 	}
 	return missing
+}
+
+// tellsIn are the ids in v, and those of around: what an app would build this record's own links with. Apps number their
+// records as often as they draw an id, and send the number as one. So: a piece of text of 8 characters or more, a whole
+// number of 5 digits or more, and from 3 in a field that says it's an id, since a year, a price or a page has 4 too. Each has
+// a digit, and a date isn't one: a person's link to the agenda of the day has it as well.
+func tellsIn(v any, around map[string]bool) map[string]bool {
+	ids := maps.Clone(around)
+	if ids == nil {
+		ids = map[string]bool{}
+	}
+	add := func(s string, least int) {
+		if id := idOf(s); len(s) >= least && len(s) <= 512 && strings.IndexFunc(id, unicode.IsDigit) >= 0 && !strings.ContainsAny(s, " \t\r\n") && !strings.Contains(s, "://") && !isDate(s) {
+			ids[id] = true
+		}
+	}
+	var read func(v any, isID bool)
+	read = func(v any, isID bool) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				add(k, 8)
+				read(e, saysID(k))
+			}
+		case []any:
+			for _, e := range x {
+				read(e, isID)
+			}
+		case string:
+			add(x, map[bool]int{true: 3, false: 8}[isID])
+		case json.Number:
+			if !strings.ContainsAny(x.String(), ".eE-") {
+				add(x.String(), map[bool]int{true: 3, false: 5}[isID])
+			}
+		}
+	}
+	read(v, false)
+	return ids
+}
+
+// saysID says a field's name says it holds an id, as every API writes it: id, gid, event_id, eventId, eventIDs.
+func saysID(k string) bool {
+	k = strings.TrimSuffix(k, "s")
+	return strings.HasSuffix(k, "Id") || strings.HasSuffix(k, "ID") || strings.HasSuffix(k, "_id") || strings.HasSuffix(k, "-id") ||
+		slices.Contains([]string{"id", "gid", "uid", "uuid", "guid"}, strings.ToLower(k))
+}
+
+// isDate says a text is a day, or a moment of one, as RFC 3339 writes them.
+func isDate(s string) bool {
+	if len(s) < len(time.DateOnly) {
+		return false
+	}
+	_, err := time.Parse(time.DateOnly, s[:len(time.DateOnly)])
+	return err == nil && (len(s) == len(time.DateOnly) || s[len(time.DateOnly)] == 'T')
+}
+
+// told says a piece of a link is one of the ids that tell on it, or holds one: cancel-482133771, 482133771.ics, cancelINV77031. A
+// short one has to stand by itself between the piece's own marks, since any number has three digits somewhere.
+func (p passes) told(part string) bool {
+	if len(p.tells) == 0 {
+		return false
+	}
+	whole := idOf(part)
+	runs := strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	for id := range p.tells {
+		if whole == id || (len(id) >= 5 && strings.Contains(whole, id)) || slices.Contains(runs, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // anywhere says v has a field at one of the places, with or without a link in it.
@@ -118,6 +202,14 @@ func (p linkPlaces) hold(under []string, k string) bool {
 	})
 }
 
+// wayTo says a place that names the way to its field ends just here: each name inside the one before it, and nothing between.
+func (p linkPlaces) wayTo(under []string, k string) bool {
+	here := append(slices.Clone(under), linkFieldName(k))
+	return slices.ContainsFunc(p, func(path []string) bool {
+		return len(path) > 1 && len(path) <= len(here) && slices.Equal(here[len(here)-len(path):], path)
+	})
+}
+
 // linkedIn are x's fields that hold a link and nothing else.
 func (c *cutter) linkedIn(x map[string]any) map[string]bool {
 	if len(c.kept) == 0 {
@@ -136,6 +228,12 @@ func (c *cutter) linkedIn(x map[string]any) map[string]bool {
 // way down, at the outermost: where the thing around it has an address by that name, this one is of something inside it (a
 // file's preview.url), which the row says nothing of unless it names the way there (attachments.fileUrl).
 func (c *cutter) own() bool {
+	for i, name := range c.under {
+		// A row that names the way there means the one inside: a task's subtasks.url.
+		if c.kept.wayTo(c.under[:i], name) {
+			return true
+		}
+	}
 	for i, name := range c.under {
 		if c.kept.hold(c.under[:i], name) {
 			return !slices.ContainsFunc(c.beside[:i], func(links map[string]bool) bool { return links[name] })
