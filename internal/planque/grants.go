@@ -463,14 +463,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, r)
 		return
 	}
-	if r := unitLookupMissing(*req.Tools); r != nil && len(req.Profile) == 0 {
-		writeRefusal(w, r)
-		return
-	}
-	if r := fixedUnitsNotCurrency(*req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
 	if msg := oneOfWithoutKey(req.Kind, *req.Tools); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -695,10 +687,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// The money floor (money_floor.go), last, on the server the grant is for,
 	// once each tool is known to be well formed, and before planque names
 	// them: a refusal names the tool as it was asked for.
+	// Before a sign-in nothing lists the server's tools; a request that
+	// reuses another grant's sign-in has that grant's listing.
+	var listed []CatalogTool
 	if req.Kind != KindBrowser {
-		// Before a sign-in nothing lists the server's tools; a request that
-		// reuses another grant's sign-in has that grant's listing.
-		var listed []CatalogTool
 		switch {
 		case api != nil:
 			// Its description is read and kept by now (readAPI, or the one it reuses), so a tool that would be held is
@@ -715,6 +707,16 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		case reused != nil:
 			listed = reused.Catalog
 		}
+	}
+	var pinned []CatalogTool
+	if api != nil {
+		pinned = listed
+	}
+	if r := moneyUnitRefusal(*req.Tools, pinned, len(req.Profile) > 0); r != nil {
+		writeRefusal(w, r)
+		return
+	}
+	if req.Kind != KindBrowser {
 		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
 			writeRefusal(w, r)
 			return
@@ -2161,11 +2163,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, r)
 		return
 	}
-	if r := unitLookupMissing(req.Tools); r != nil && len(req.Profile) == 0 {
-		writeRefusal(w, r)
-		return
-	}
-	if r := fixedUnitsNotCurrency(req.Tools); r != nil {
+	if r := moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0); r != nil {
 		writeRefusal(w, r)
 		return
 	}
@@ -3672,6 +3670,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		gt.VendorInputSchema = listed[i].InputSchema
 		gt.InputSchema = t.schemaOver(listed[i].InputSchema)
 		gt.Description = "Through planque: " + t.Tool + narrowingText(t) + "."
+		if pinnedAPI(g) && t.UnitLookup == nil {
+			gt.OwnCurrency = t.ownCurrency(CatalogTool{Name: t.Tool, InputSchema: listed[i].InputSchema, Path: listed[i].Path})
+		}
 	}
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()

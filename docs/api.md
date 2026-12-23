@@ -222,6 +222,16 @@ tools before the owner approves them, so that tool is connected first (with
 broad write asked for any other way is refused. The read is on the grant's
 record.
 
+A tool that moves money names the read that says its currency
+(`unit_lookup`), so a refund in another currency is refused. A **new payment**
+has nothing to read yet, and takes no `unit_lookup`: its operation, in the API
+description the grant is pinned to, requires a currency on the call, and
+`fixed_arguments` fixes that to the tool's `amount_unit`. KIFF is told the
+currency with the registration, and a total its person signed can let it run.
+Whatever isn't surely one keeps the read: a call on a payment, charge or
+invoice that's there, one that sends another amount, one whose currency the
+taf sets, and any tool of a server a person signs in to, whose list is its own.
+
 A tool that moves money (one with an `amount_argument`) and names no
 `resource_argument` gets one from the vendor's own schema when it's
 registered in KIFF: its one required string argument, other than the
