@@ -451,35 +451,27 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if r := checkTools(req.Agent, *req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if r := s.toolsCheck(tenant, req.Server, *req.Tools, "tools"); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if r := unitInvalid(*req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if msg := oneOfWithoutKey(req.Kind, *req.Tools); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
+	wrong := faults{
+		checkTools(req.Agent, *req.Tools),
+		s.toolsCheck(tenant, req.Server, *req.Tools, "tools"),
+		unitInvalid(*req.Tools),
+		inWords(oneOfWithoutKey(req.Kind, *req.Tools)),
 	}
 	// An agent's own ask names each tool by what it does: the owner's approval,
 	// KIFF's Card and the record read the title, never the tool's name. A
 	// catalog entry's tools are planque's own, reviewed when it is installed.
 	if entry == nil {
-		if msg := untitledTools(*req.Tools); msg != "" {
-			writeErr(w, http.StatusBadRequest, msg)
-			return
-		}
+		wrong.add(inWords(untitledTools(*req.Tools)))
 	}
 	// Nothing is approved on a grant not made yet: a broad write narrowed
 	// to an operation waits for the vendor's describing tool.
-	if msg, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
+	waits, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools)
+	wrong.add(inWords(waits))
+	// An API's own description says more of the same tools: what's wrong by it goes in the same answer (readAPI), so a
+	// request isn't refused once for each fault.
+	refused := wrong.refusal()
+	if refused != nil && (req.Kind != KindAPIKey || req.API == nil || req.Reuse != "" || req.Application != "") {
+		writeRefusal(w, refused)
 		return
 	}
 	if req.Kind != "" && req.Kind != KindAPIKey && req.Kind != KindBrowser && req.Kind != appconfig.MCP && req.Kind != appconfig.REST {
@@ -614,13 +606,17 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if entry != nil {
 			expected = entry.DescriptionSHA256
 		}
-		api, _, msg, err = s.readAPI(r.Context(), tenant, id, *req.API, *req.Tools, expected)
+		also := func(snap *openapi.Snapshot) *toolRefusal {
+			return faults{refused, moneyUnitRefusal(ofOperations(*req.Tools, snap), listedOperations(snap), len(req.Profile) > 0)}.refusal()
+		}
+		api, _, msg, err = s.readAPI(r.Context(), tenant, id, *req.API, *req.Tools, also, expected)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		if msg != "" {
-			writeErr(w, http.StatusBadRequest, msg)
+			// The description couldn't be read: that, and what was wrong before it.
+			writeRefusal(w, faults{inWords(msg), refused}.refusal())
 			return
 		}
 		markReviewed(api, expected)
@@ -700,10 +696,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 				s.fail(w, r, err)
 				return
 			}
-			listed = make([]CatalogTool, 0, len(snap.Operations))
-			for _, op := range snap.Operations {
-				listed = append(listed, CatalogTool{Name: op.Name, Method: op.Method, Path: op.Path, InputSchema: op.InputSchema})
-			}
+			listed = listedOperations(snap)
 		case reused != nil:
 			listed = reused.Catalog
 		}
@@ -888,21 +881,23 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	writeJSON(w, http.StatusCreated, s.view(r, g))
 }
 
-// checkTools says what is wrong with a request's agent and tools, or nil.
+// checkTools says everything that's wrong with a request's agent and tools, or nil.
 // It first normalises each array argument's schema in place
 // (normaliseArguments), so the request stored, shown and signed after it
 // carries the schema checked.
 func checkTools(agent string, tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		normaliseArguments(t)
 	}
 	if strings.TrimSpace(agent) == "" {
-		return &toolRefusal{Code: refAgentRequired, Field: "agent", Want: "the KIFF agent's id",
-			Msg: "agent is required: the KIFF agent of the taf that will use the account"}
+		refused.add(&toolRefusal{Code: refAgentRequired, Field: "agent", Want: "the KIFF agent's id",
+			Msg: "agent is required: the KIFF agent of the taf that will use the account"})
 	}
 	if len(tools) > 20 {
-		return &toolRefusal{Code: refTooManyTools, Field: "tools", Want: "at most 20 tools",
-			Msg: "tools may name at most 20 of the server's tools"}
+		refused.add(&toolRefusal{Code: refTooManyTools, Field: "tools", Want: "at most 20 tools",
+			Msg: "tools may name at most 20 of the server's tools"})
+		return refused.refusal()
 	}
 	seen := map[string]bool{}
 	// A title names its tool on the owner's approval and Card: two alike
@@ -922,35 +917,32 @@ func checkTools(agent string, tools []ToolRequest) *toolRefusal {
 			if !toolName.MatchString(t.Tool) {
 				field = "tool"
 			}
-			return ref(refToolName, field, "letters, digits and underscores, starting with a letter",
-				"tool names must start with a letter and use letters, digits and underscores")
+			refused.add(ref(refToolName, field, "letters, digits and underscores, starting with a letter",
+				"tool names must start with a letter and use letters, digits and underscores"))
 		case seen[name]:
-			return ref(refToolTwice, "name", "each tool once", "tool "+name+" is asked for twice")
+			refused.add(ref(refToolTwice, "name", "each tool once", "tool "+name+" is asked for twice"))
 		case (t.AmountArg != "" || t.AmountPath != "" || t.AmountLookup != nil) && t.ReadOnly:
-			return ref(refReadOnlyMovesAmount, "read_only", "read_only false", "a tool that moves an amount is not read-only: "+t.Tool)
+			refused.add(ref(refReadOnlyMovesAmount, "read_only", "read_only false", "a tool that moves an amount is not read-only: "+t.Tool))
 		case t.AmountArg == IdempotencyArg:
-			return ref(refIdempotencyReserved, "amount_argument", "", IdempotencyArg+" is planque's own argument")
+			refused.add(ref(refIdempotencyReserved, "amount_argument", "", IdempotencyArg+" is planque's own argument"))
 		case t.Title != "" && label(t.Title) != t.Title:
-			return ref(refToolTitle, "title", "one line, at most 100 characters",
-				"a tool's title is what it does in the owner's words, on one line, at most 100 characters: "+name)
+			refused.add(ref(refToolTitle, "title", "one line, at most 100 characters",
+				"a tool's title is what it does in the owner's words, on one line, at most 100 characters: "+name))
 		case t.Title != "" && titled[strings.ToLower(t.Title)] != "":
-			return ref(refTitleTwice, "title", "a title of its own",
-				"tool "+name+" has the same title as "+titled[strings.ToLower(t.Title)]+": give each tool its own")
+			refused.add(ref(refTitleTwice, "title", "a title of its own",
+				"tool "+name+" has the same title as "+titled[strings.ToLower(t.Title)]+": give each tool its own"))
 		case t.SetupReads && !t.ReadOnly:
-			return ref(refSetupReadsNotRead, "setup_reads", "a read-only tool", "setup_reads is only for a read-only tool: "+name)
+			refused.add(ref(refSetupReadsNotRead, "setup_reads", "a read-only tool", "setup_reads is only for a read-only tool: "+name))
 		}
 		if t.Title != "" {
 			titled[strings.ToLower(t.Title)] = name
 		}
-		if r := checkNarrowing(t); r != nil {
-			return r
-		}
+		refused.add(checkNarrowing(t))
 		seen[name] = true
 	}
-	if r := checkOneOf(tools); r != nil {
-		return r
-	}
-	return checkLookups(tools)
+	refused.add(checkOneOf(tools))
+	refused.add(checkLookups(tools))
+	return refused.refusal()
 }
 
 // untitledTools is the refusal of an ask whose tools aren't all titled, in
@@ -2153,28 +2145,22 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	req.Tools = all[len(has):]
 	originalNames := toolNames(req.Tools)
 
-	if r := checkTools(g.Request.Agent, req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if r := s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if r := unitInvalid(req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if r := moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if msg := oneOfWithoutKey(g.Request.Kind, req.Tools); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
-	}
-	if msg := untitledTools(req.Tools); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
+	refused := faults{
+		checkTools(g.Request.Agent, req.Tools),
+		s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"),
+		unitInvalid(req.Tools),
+		moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0),
+		inWords(oneOfWithoutKey(g.Request.Kind, req.Tools)),
+		inWords(untitledTools(req.Tools)),
+	}.refusal()
+	if refused != nil {
+		if g.Request.API != nil && g.Request.Connector == nil {
+			// What its description says of the same tools, in the same answer, when it can be read.
+			if snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID); err == nil {
+				refused = faults{refused, apiToolsCheck(snap, req.Tools)}.refusal()
+			}
+		}
+		writeRefusal(w, refused)
 		return
 	}
 	for i := range req.Tools {

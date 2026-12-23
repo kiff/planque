@@ -1067,6 +1067,11 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 	case "form":
 		form := url.Values{}
 		for _, k := range sortedKeys(rest) {
+			// In a form a[b] is the field b of a: a caller's own name with a bracket would set a field inside another
+			// argument, one nobody was shown. Only a name the description lists may have one.
+			if strings.ContainsAny(k, "[]") && !op.lists(k) {
+				return "", "", nil, fmt.Errorf("%w: %s isn't one of its arguments: a field inside another goes in that argument, as an object", ErrArguments, k)
+			}
 			if err := writeField(form, k, rest[k], slices.Contains(op.Nested, k)); err != nil {
 				return "", "", nil, err
 			}
@@ -1099,6 +1104,16 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 	u.Path, u.RawPath = unescaped, escaped
 	u.RawQuery = q.Encode()
 	return op.Method, u.String(), body, nil
+}
+
+// lists says whether op's description names name as one of its arguments.
+func (op Operation) lists(name string) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	_ = json.Unmarshal(op.InputSchema, &s)
+	_, ok := s.Properties[name]
+	return ok
 }
 
 // deepObject says how v, a query parameter or a form field's encoding, is written: style deepObject, the one way
