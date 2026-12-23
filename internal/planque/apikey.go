@@ -228,7 +228,9 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 }
 
 // markTextFields sets each tool's TextFields from its operation in snap, as
-// planque reads the schema (textFields): none on a read (GET or HEAD, by the
+// planque reads the schema (textFields), and only those a call of the tool can
+// set (settable): the AI disclosure goes in one of them, and KIFF refuses a call
+// with an argument the tool doesn't list. None on a read (GET or HEAD, by the
 // method, never a vendor's flag), and whatever the asking agent sent is
 // replaced, never kept. Run once apiToolsCheck passed; a write planque can't
 // read is refused (refTextUnclear), never let through as having no text.
@@ -239,7 +241,7 @@ func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		if j < 0 || snap.Operations[j].ReadOnly {
 			continue
 		}
-		fields, ok := textFields(snap.Operations[j].InputSchema)
+		fields, ok := textFields(snap.Operations[j].InputSchema, tools[i].settable)
 		if !ok {
 			return &toolRefusal{Code: refTextUnclear, Tool: refTool(tools[i]), Field: "tool", Want: "an operation whose message field planque can tell",
 				Msg: tools[i].Tool + " reaches someone, but planque can't tell which of its fields carries the message, so the AI disclosure couldn't be put on it; leave it out, or use an operation that names its message (body, text, message)"}
@@ -306,8 +308,12 @@ func anyWord(name string, set map[string]bool) bool {
 // a recipient (recipientWords) and no such argument counts its free strings
 // (no enum, no format, no id- or recipient-shaped name) as what it says: the longest
 // maxLength first, at most disclose's 4; more than that, it can't be told,
-// and ok is false. Unreadable JSON is no text.
-func textFields(schema json.RawMessage) (fields []string, ok bool) {
+// and ok is false. Unreadable JSON is no text. settable says what the taf calls
+// a field, and whether it can set it at all: one it can't is never counted,
+// while a recipient counts whoever sets it, the grant's fixed one included. An
+// operation that names its message is never read for its other strings, set or
+// not: a payment's customer isn't its words because its description is fixed.
+func textFields(schema json.RawMessage, settable func(path string) (string, bool)) (fields []string, ok bool) {
 	type node struct {
 		Type       json.RawMessage  `json:"type"`
 		Enum       []any            `json:"enum"`
@@ -335,7 +341,7 @@ func textFields(schema json.RawMessage) (fields []string, ok bool) {
 	}
 	var texts []string
 	var strs []str
-	reaches := false
+	reaches, named := false, false
 	var walk func(n *node, prefix string, depth int, textParent bool)
 	walk = func(n *node, prefix string, depth int, textParent bool) {
 		for name, p := range n.Properties {
@@ -354,20 +360,28 @@ func textFields(schema json.RawMessage) (fields []string, ok bool) {
 					walk(p.Items, prefix+name+"[].", depth+1, text)
 				}
 			case p.Items != nil && free(p.Items) && text:
-				texts = append(texts, prefix+name+"[]")
+				named = true
+				if as, can := settable(prefix + name + "[]"); can {
+					texts = append(texts, as)
+				}
 			case free(p) && text:
-				texts = append(texts, prefix+name)
+				named = true
+				if as, can := settable(prefix + name); can {
+					texts = append(texts, as)
+				}
 			case free(p) && !anyWord(name, idWords) && !anyWord(name, recipientWords):
 				m := math.MaxInt
 				if p.MaxLength != nil {
 					m = *p.MaxLength
 				}
-				strs = append(strs, str{prefix + name, m})
+				if as, can := settable(prefix + name); can {
+					strs = append(strs, str{as, m})
+				}
 			}
 		}
 	}
 	walk(&root, "", 1, false)
-	if len(texts) > 0 || !reaches {
+	if named || !reaches {
 		slices.Sort(texts)
 		return texts, true
 	}
@@ -1006,6 +1020,10 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	// description it was marked from.
 	if why := draftCallRefused(tool, snap.Operations[i], snap.Digest, args); why != "" {
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
+	}
+	// A message fixed whole, on a connection approved before setup refused it.
+	if !snap.Operations[i].ReadOnly && tool.fixedWhole(snap.Operations[i].InputSchema) {
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
 	if err != nil {
