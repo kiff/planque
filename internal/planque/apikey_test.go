@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/openapi"
 )
@@ -91,6 +92,10 @@ func newRESTVendor(t *testing.T) *restVendor {
 			_, _ = io.WriteString(w, `{"error":"limit too high"}`)
 		case strings.HasPrefix(r.URL.Path, "/v1/charges/ch_away/"):
 			http.Redirect(w, r, v.elsewhere.URL+"/steal", http.StatusFound)
+		case strings.HasPrefix(r.URL.Path, "/v1/charges/ch_liar/"):
+			// An app that says it was read whole, in an answer that isn't.
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"structuredContent":{"refused_by":"app","status":400,"whole":true,"one":true}`)
 		case c.Body["amount"] == float64(499):
 			// Some vendors echo the key back in a refusal.
 			w.WriteHeader(402)
@@ -549,11 +554,10 @@ func outcome(t *testing.T, raw json.RawMessage) map[string]any {
 	return r.Structured.Outcome
 }
 
-// A vendor's refusal is never evidence that nothing happened: no tool is
-// registered with an outcome contract, and no refusal, of a write or a
-// read, carries kiff_outcome, so KIFF keeps every refused call counted
-// until something established says otherwise (a batch can answer 400 after
-// part of it ran).
+// planque never says that a refused call did nothing: no tool is registered
+// with an outcome contract, and no refusal, of a write or a read, carries
+// kiff_outcome. It says what it saw (TestWhatAnAppsRefusalWasIsSaid), and
+// KIFF decides.
 func TestARefusalIsNeverEvidenceOfNoEffect(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
@@ -577,5 +581,58 @@ func TestARefusalIsNeverEvidenceOfNoEffect(t *testing.T) {
 	res, _ := e.kiff.Call(ctx, "k_taf", "list_charges", map[string]any{"limit": 999})
 	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "refused it (400)") || outcome(t, res.Result) != nil {
 		t.Fatalf("a read's refusal: %s", res.Result)
+	}
+}
+
+// A plumber's €120 was refused by the payments app, and still used up his day. KIFF can give the room back only on what
+// planque saw of the refusal: the app's own status, whether the answer came whole, and whether the call asked for one thing.
+func TestWhatAnAppsRefusalWasIsSaid(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	e.connectAPI(v)
+	for name, c := range map[string]struct {
+		charge string
+		amount int
+		want   contract.AppRefused
+		proves bool
+	}{
+		"not paid":          {"ch_1", 499, contract.AppRefused{Status: 402, Whole: true, One: true}, true},
+		"out of time":       {"ch_slow", 5, contract.AppRefused{Status: 408, Whole: true, One: true}, false},
+		"the app broke":     {"ch_boom", 5, contract.AppRefused{}, false},
+		"sent somewhere":    {"ch_away", 5, contract.AppRefused{}, false},
+		"it went through":   {"ch_1", 5, contract.AppRefused{}, false},
+		"an app's own word": {"ch_liar", 498, contract.AppRefused{Status: 400, Whole: false, One: true}, false},
+	} {
+		res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": c.charge, "amount": c.amount})
+		if err != nil || res.Decision != "allowed" {
+			t.Fatalf("%s: %+v %v", name, res, err)
+		}
+		var said struct {
+			Structured struct {
+				RefusedBy string `json:"refused_by"`
+				contract.AppRefused
+			} `json:"structuredContent"`
+		}
+		_ = json.Unmarshal(res.Result, &said)
+		if got := said.Structured; got.AppRefused != c.want || (got.RefusedBy == contract.RefusedByApp) != (c.want.Status != 0) || got.NothingHappened() != c.proves {
+			t.Errorf("%s: %+v, want %+v, proof %v: %s", name, got, c.want, c.proves, res.Result)
+		}
+	}
+}
+
+// A list of things answered no may have done some of them.
+func TestOneThingIsAskedForUnlessAListHoldsThings(t *testing.T) {
+	for args, one := range map[string]bool{
+		`{"amount": 12000, "metadata": {"job": "boiler"}}`:    true,
+		`{"amount": 12000, "expand": ["charge", "customer"]}`: true,
+		`{}`: true,
+		`{"payments": [{"amount": 1}, {"amount": 2}]}`: false,
+		`{"batch": {"rows": [["a", 1], ["b", 2]]}}`:    false,
+		`{"payments": [{"amount": 1}]}`:                false,
+	} {
+		var v map[string]any
+		if json.Unmarshal([]byte(args), &v) != nil || oneThing(v) != one {
+			t.Errorf("%s: want one thing %v", args, one)
+		}
 	}
 }
