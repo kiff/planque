@@ -67,6 +67,7 @@ func TestEveryWayAnAppAnswersLeavesOutTheSameLinks(t *testing.T) {
 				cut              bool
 			}{
 				{"what the call made", pass, "change", false},
+				{"what a call that reached nobody made", pass, "plain", true}, // KIFF let it run without asking for what comes back
 				{"what the call only looked at", pass, "look", true},
 				{"KIFF doesn't say", pass, "", true},
 				{"what KIFF signed to hand over", pass, "hand_over", false},
