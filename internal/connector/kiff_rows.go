@@ -32,7 +32,7 @@ type kiffRow struct {
 	LinkIn     []string `json:"link_in"`
 	LinkSigned bool     `json:"link_signed"`
 	// LinksKept are the fields of the same answer whose link is an address that asks who opens it, or a list's next page: a
-	// record's own page. Any other link alone in a field goes (KIFFLookLinks).
+	// record's own page, which holds the record's id. In any other field, a link that holds an id of the answer goes.
 	LinksKept []string `json:"links_kept"`
 	// onlyLooks: the table's only_looks names the tool.
 	onlyLooks bool
@@ -152,8 +152,8 @@ func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug
 
 // KIFFLookLinks says how the answer of a tool that only looks, and whose row says it hands out a link, is cut: gone are the
 // fields that hold a way in, kept those whose link stays, each a name or a name inside another (attachments.url). listed is
-// false for any other tool. A link alone in a field that's in neither goes too: an app that renames a field, or adds one, then
-// hands out nothing that nobody read.
+// false for any other tool. In a field that's in neither, a link that holds an id of the answer goes too, so an app that renames
+// one hands nobody's booking out; what a person wrote there holds none, and stays.
 func KIFFLookLinks(toolkit, slug string) (gone, kept []string, listed bool) {
 	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
 		if strings.EqualFold(name, slug) && r.linkGoes {
