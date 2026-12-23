@@ -1,0 +1,1 @@
+- **A job somebody approved isn't lost because the account's key couldn't be read for a moment.** The route that connects a job's apps answered 404 ("no approval of that draft") when its own read of the key failed, and whoever asks takes a 404 for the end. It answers 502 now, "ask again". An account planque holds no key for is still a 404.

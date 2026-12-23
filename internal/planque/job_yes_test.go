@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -200,6 +201,37 @@ func TestAConnectionThatChangedStaysClosedAlone(t *testing.T) {
 	}
 }
 
+// Invariant: a yes is lost to nothing but its own fault
+// Category: availability
+// Attack: the account's key can't be read for a moment, just as the approved job is connected
+// Refused: "ask again" (502), never "no such approval" (404), which closes the job for good; asked again, both apps are in
+func TestAKeyThatCantBeReadIsAskedAgainAndNeverTheEndOfAJob(t *testing.T) {
+	r := newJobRig(t)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+	f := r.faulty()
+	f.set(func(_, sk string) bool { return sk == skEnrolment }, nil)
+	if _, _, err := r.s.jobYes(t.Context(), tenant, "drf_1"); !saysAskAgain(err) {
+		t.Fatalf("the key unread: %v, want a 502", err)
+	}
+	if st, got := r.connect("drf_1"); st < 500 || len(got) != 0 {
+		t.Fatalf("the route, the key unread: %d %v", st, got)
+	}
+	f.set(nil, nil)
+	if st, got := r.connect("drf_1"); st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+		t.Fatalf("asked again: %d %v", st, got)
+	}
+	// An account planque holds no key for has approved nothing here.
+	var e apiError
+	if _, _, err := r.s.jobYes(t.Context(), "t_nobody", "drf_1"); !errors.As(err, &e) || e.status != http.StatusNotFound {
+		t.Fatalf("no such account: %v, want a 404", err)
+	}
+}
+
+func saysAskAgain(err error) bool {
+	var e apiError
+	return errors.As(err, &e) && e.status == http.StatusBadGateway
+}
+
 // Invariant: planque connects nothing on KIFF's word
 // Category: authority
 // Attack: a KIFF that's wrong, or taken over, answers an approval nobody signed so: by a tap's key, for another draft, another version, another taf or account, changed after it was signed, or days old
@@ -349,5 +381,35 @@ func TestTwoAsksAtOnceConnectOnce(t *testing.T) {
 		if g, _ := r.s.loadGrant(context.Background(), tenant, id); g.Status != StatusConnected || !slices.Equal(g.JobYeses, []string{"drf_1"}) {
 			t.Fatalf("%s: %s %v", id, g.Status, g.JobYeses)
 		}
+	}
+}
+
+// An app whose tools are still going into KIFF isn't connected yet, whoever asks: the ask that's at it may still take it
+// back. One left half done ends, and the yes doesn't open it again.
+func TestAnAppStillGoingInIsntSaidToBeConnected(t *testing.T) {
+	r := newJobRig(t)
+	shop, _ := r.named(r.shop)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{shop}, r.approval, r.s.now())
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobConnected {
+		t.Fatalf("%d %v", st, got)
+	}
+	registering := func(by time.Time) {
+		t.Helper()
+		g, err := r.s.loadGrant(context.Background(), tenant, r.shop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Registering, g.RegisterBy = true, by
+		if err := r.s.saveGrant(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registering(r.s.now().Add(time.Minute))
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobFailed {
+		t.Fatalf("still going in: %d %v", st, got)
+	}
+	registering(r.s.now().Add(-time.Minute))
+	if st, got := r.connect("drf_1"); st != 200 || got[r.shop] != jobChanged {
+		t.Fatalf("left half done: %d %v", st, got)
 	}
 }

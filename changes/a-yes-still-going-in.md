@@ -1,0 +1,1 @@
+- **An app is said to be connected only once all its tools are in.** Asked twice at the same moment, the second answer said "connected" while the first was still at it.
