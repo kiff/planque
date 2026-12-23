@@ -356,6 +356,17 @@ func (t ToolRequest) settable(path string) (string, bool) {
 	return "", false
 }
 
+// fixes says whether t's request fixes the vendor's field at path (as
+// textFields writes one), itself or the whole object or list it's in.
+func (t ToolRequest) fixes(path string) bool {
+	for at := range t.Fixed {
+		if rest, in := strings.CutPrefix(path, at); in && (rest == "" || rest[0] == '.' || rest[0] == '[') {
+			return true
+		}
+	}
+	return false
+}
+
 // shapeNames says whether a call can set the field at rest ("[].text",
 // ".note") of an argument with this schema: false only when the schema lists
 // its fields and leaves that one out.

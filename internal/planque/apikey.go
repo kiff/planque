@@ -310,7 +310,9 @@ func anyWord(name string, set map[string]bool) bool {
 // maxLength first, at most disclose's 4; more than that, it can't be told,
 // and ok is false. Unreadable JSON is no text. settable says what the taf calls
 // a field, and whether it can set it at all: one it can't is never counted,
-// while a recipient counts whoever sets it, the grant's fixed one included.
+// while a recipient counts whoever sets it, the grant's fixed one included. An
+// operation that names its message is never read for its other strings, set or
+// not: a payment's customer isn't its words because its description is fixed.
 func textFields(schema json.RawMessage, settable func(path string) (string, bool)) (fields []string, ok bool) {
 	type node struct {
 		Type       json.RawMessage  `json:"type"`
@@ -339,7 +341,7 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 	}
 	var texts []string
 	var strs []str
-	reaches := false
+	reaches, named := false, false
 	var walk func(n *node, prefix string, depth int, textParent bool)
 	walk = func(n *node, prefix string, depth int, textParent bool) {
 		for name, p := range n.Properties {
@@ -358,10 +360,12 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 					walk(p.Items, prefix+name+"[].", depth+1, text)
 				}
 			case p.Items != nil && free(p.Items) && text:
+				named = true
 				if as, can := settable(prefix + name + "[]"); can {
 					texts = append(texts, as)
 				}
 			case free(p) && text:
+				named = true
 				if as, can := settable(prefix + name); can {
 					texts = append(texts, as)
 				}
@@ -377,7 +381,7 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 		}
 	}
 	walk(&root, "", 1, false)
-	if len(texts) > 0 || !reaches {
+	if named || !reaches {
 		slices.Sort(texts)
 		return texts, true
 	}
@@ -1016,6 +1020,10 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, was as
 	// description it was marked from.
 	if why := draftCallRefused(tool, snap.Operations[i], snap.Digest, args); why != "" {
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
+	}
+	// A message fixed whole, on a connection approved before setup refused it.
+	if !snap.Operations[i].ReadOnly && tool.fixedWordsReachSomebody(snap.Operations[i].InputSchema) {
+		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
 	if err != nil {

@@ -53,8 +53,7 @@ func TestAKeyWritesTextFieldsArePlanquesReadingOfItsSchema(t *testing.T) {
 		{Tool: names["Set a ticket's status"], TextFields: []string{"status"}},
 		// Narrowed: the words its taf can set, by the taf's name, and none when it sets none.
 		{Tool: names["Reply to a ticket"], Arguments: map[string]Argument{"id": {Path: "id", Type: "string", Required: true}, "words": {Path: "body", Type: "string"}}},
-		{Tool: names["Reply to a ticket"], Arguments: map[string]Argument{"id": {Path: "id", Type: "string", Required: true}},
-			Fixed: map[string]json.RawMessage{"body": json.RawMessage(`"Thank you."`)}},
+		{Tool: names["Reply to a ticket"], Arguments: map[string]Argument{"id": {Path: "id", Type: "string", Required: true}}},
 	}
 	if r := apiToolsCheck(snap, tools); r != nil {
 		t.Fatalf("refused: %+v", r)
@@ -166,7 +165,7 @@ func TestANarrowedToolsTextFieldsAreThoseItsTafCanSet(t *testing.T) {
 	  "metadata": {"type": "object", "properties": {"note": {"type": "string"}, "comment": {"type": "string"}}},
 	  "lines": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "title": {"type": "string"}}}},
 	  "tags_text": {"type": "array", "items": {"type": "string"}}}}`
-	const send = `{"properties": {"to": {"type": "string"}, "body": {"type": "string"}, "payload": {"type": "string"},
+	const send = `{"properties": {"to": {"type": "string"}, "payload": {"type": "string"},
 	  "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}}}`
 	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
 	amount := Argument{Path: "amount", Type: "integer"}
@@ -185,7 +184,10 @@ func TestANarrowedToolsTextFieldsAreThoseItsTafCanSet(t *testing.T) {
 		"a list's own":          {charge, ToolRequest{Arguments: map[string]Argument{"l": {Path: "lines", Type: "array", Schema: raw(`{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"}}}}`)}}}, []string{"l[].text"}, false},
 		"a list of words":       {charge, ToolRequest{Arguments: map[string]Argument{"t": {Path: "tags_text", Type: "array", Schema: raw(`{"type":"array","items":{"type":"string"}}`)}}}, []string{"t[]"}, false},
 		"a name that starts so": {charge, ToolRequest{Arguments: map[string]Argument{"d": {Path: "descr", Type: "string"}}}, nil, false},
-		// The body can't be set, and the payload is then what it says, to a recipient the grant fixes.
+		// It names its message, which the taf can't set: another string isn't the message.
+		"a payment's customer": {`{"properties": {"amount": {"type": "integer"}, "customer": {"type": "string"}, "description": {"type": "string"}, "receipt_email": {"type": "string"}}}`,
+			ToolRequest{Arguments: map[string]Argument{"amount": amount, "customer": {Path: "customer", Type: "string"}}}, nil, false},
+		// It names none: its strings are what it says, to a recipient the grant fixes.
 		"the words left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}}, Fixed: map[string]json.RawMessage{"to": raw(`"x"`)}}, []string{"p"}, false},
 		"too many left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}, "a": {Path: "a", Type: "string"}, "b": {Path: "b", Type: "string"},
 			"c": {Path: "c", Type: "string"}, "d": {Path: "d", Type: "string"}}}, nil, true},
