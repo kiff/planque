@@ -45,8 +45,8 @@ Checked: 2026-12-22, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | Not on their own key. By a sign-in, it is untried: never promise it |
 
-If it's a link, say so then, in one sentence. Never set up the saved card in
-its place unless the customer agrees.
+If it's a link, say so then, in one sentence. Never set up the saved card
+instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -54,8 +54,9 @@ its place unless the customer agrees.
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.
-- **Only `succeeded` is paid;** keep its id. `requires_action`: the bank asked
-  the customer to confirm, so nothing was paid. Say so, and don't try again.
+- **Only `succeeded` is paid;** keep its id. `processing` isn't yet: read that
+  payment again later, never make another. `authentication_required`: the bank
+  wants the customer there, so nothing was paid. Say so, and don't try again.
 
 ## Invoices: chasing overdue ones
 
@@ -77,9 +78,9 @@ Send only while it's still `open`.
 A draft gets finalized first, which locks its amount and customer: never
 send a draft.
 
-**What to keep:** each invoice's id and how many
-reminders it has sent, so it never reminds twice. Offer sending only when
-the owner asked for reminders, and say each one waits for their yes.
+**What to keep:** each invoice's id and its reminders sent, so it never
+reminds twice. Offer sending only when the owner asked for reminders, and say
+each waits for their yes.
 
 ## Don't offer
 
@@ -95,8 +96,7 @@ the owner asked for reminders, and say each one waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first:** every refund job starts on a test-mode sign-in with
-  test payments.
+- **Test mode first:** every refund job starts on a test-mode sign-in.
 - **A refund can't be undone by a taf:** treat every one as final.
 
 ## When it fails
