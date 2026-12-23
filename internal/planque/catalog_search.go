@@ -205,7 +205,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more})
+	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More})
 }
 
 // namesApp reports whether q says the entry's app by its name: its vendor's

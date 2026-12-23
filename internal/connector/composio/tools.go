@@ -1,6 +1,7 @@
 package composio
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -256,14 +257,48 @@ func vendorStatus(data json.RawMessage) int {
 	return int(n)
 }
 
-// searchLimit is how many tools one search answers at most.
-const searchLimit = 50
+// searchLimit is how many tools one search answers at most, and searchPerApp
+// how many of one app when no app is named: a job is offered several apps.
+const searchLimit, searchPerApp = 50, 10
+
+// byUse is each app's place in the provider's own order of use, the most used
+// first, kept for firstKept. nil when it can't be read: a search then keeps
+// the provider's order, and never fails for it.
+func (c *Client) byUse(ctx context.Context) map[string]int {
+	now := c.now()
+	c.mu.Lock()
+	order, at := c.useOrder, c.useAt
+	c.mu.Unlock()
+	if order != nil && fresh(at, now) {
+		return order
+	}
+	var page struct {
+		Items []struct {
+			Slug string `json:"slug"`
+		} `json:"items"`
+	}
+	q := url.Values{"limit": {strconv.Itoa(catalogLimit)}, "sort_by": {"usage"}, "include_deprecated": {"false"}}
+	if _, err := c.request(ctx, "GET", "/toolkits", q, nil, &page); err != nil || len(page.Items) == 0 {
+		return order // an older order is still the provider's
+	}
+	order = make(map[string]int, len(page.Items))
+	for i, a := range page.Items {
+		order[strings.ToLower(a.Slug)] = i
+	}
+	c.mu.Lock()
+	c.useOrder, c.useAt = order, now
+	c.mu.Unlock()
+	return order
+}
 
 // Search is the provider's text search over tools' names, slugs and
 // descriptions (kiff/planque#87), narrowed to one app when exactly one is
-// named and to the named apps here otherwise. Platform meta tools never come
-// back (Validate), and each tool's app comes with it as it stands, read once
-// per app, so a caller can say which apps are set up before connecting.
+// named and to the named apps here otherwise. The provider answers by the
+// alphabet, so every match is read at once and the apps people use most come
+// first (byUse): "read email" matched 740 tools, and none of the first 60 was
+// of a mail app anyone would name. Platform meta tools never come back
+// (Validate), and each tool's app comes with it as it stands, read once per
+// app kept, so a caller can say which apps are set up before connecting.
 func (c *Client) Search(ctx context.Context, query string, toolkits []string, cursor string) (connector.Search, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 200 || len(cursor) > 4096 || len(toolkits) > 20 {
@@ -276,10 +311,14 @@ func (c *Client) Search(ctx context.Context, query string, toolkits []string, cu
 		}
 		want[strings.ToLower(t)] = true
 	}
-	q := url.Values{"query": {query}, "limit": {strconv.Itoa(searchLimit)}, "include_deprecated": {"false"}}
+	limit := catalogLimit
+	q := url.Values{"query": {query}, "include_deprecated": {"false"}}
 	if len(toolkits) == 1 {
+		// One app's own tools, in its order, a page at a time.
+		limit = searchLimit
 		q.Set("toolkit_slug", toolkits[0])
 	}
+	q.Set("limit", strconv.Itoa(limit))
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
@@ -291,31 +330,52 @@ func (c *Client) Search(ctx context.Context, query string, toolkits []string, cu
 		return connector.Search{}, err
 	}
 	result := connector.Search{Tools: []connector.Tool{}, Apps: map[string]connector.App{}, Next: page.Next}
-	if len(page.Items) > searchLimit || len(page.Next) > 4096 || page.Next != "" && page.Next == cursor {
+	if len(page.Items) > limit || len(page.Next) > 4096 || page.Next != "" && page.Next == cursor {
 		return connector.Search{}, connector.ErrDefinition
 	}
+	var wires []wireTool
 	for _, raw := range page.Items {
 		var wire wireTool
 		if json.Unmarshal(raw, &wire) != nil {
 			result.Skipped++
 			continue
 		}
-		t, err := wire.tool()
-		if err != nil {
-			result.Skipped++
+		if len(want) == 0 || want[strings.ToLower(wire.Toolkit.Slug)] {
+			wires = append(wires, wire)
+		}
+	}
+	if len(toolkits) != 1 {
+		if order := c.byUse(ctx); order != nil {
+			place := func(w wireTool) int {
+				if i, ok := order[strings.ToLower(w.Toolkit.Slug)]; ok {
+					return i
+				}
+				return len(order)
+			}
+			slices.SortStableFunc(wires, func(a, b wireTool) int { return cmp.Compare(place(a), place(b)) })
+		}
+	}
+	perApp, unread := map[string]int{}, map[string]bool{}
+	for _, wire := range wires {
+		if len(result.Tools) == searchLimit || len(want) == 0 && perApp[wire.Toolkit.Slug] == searchPerApp {
+			result.More++
 			continue
 		}
-		if len(want) > 0 && !want[strings.ToLower(t.Toolkit)] {
+		t, err := wire.tool()
+		if err != nil || unread[t.Toolkit] {
+			result.Skipped++
 			continue
 		}
 		if _, seen := result.Apps[t.Toolkit]; !seen {
 			app, err := c.App(ctx, t.Toolkit)
 			if err != nil {
+				unread[t.Toolkit] = true // asked once, whatever number of its tools matched
 				result.Skipped++
 				continue
 			}
 			result.Apps[t.Toolkit] = app
 		}
+		perApp[t.Toolkit]++
 		result.Tools = append(result.Tools, t)
 	}
 	return result, nil

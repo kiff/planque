@@ -40,6 +40,8 @@ func TestStripesNeverServedToolsNeverComeBackNorRun(t *testing.T) {
 			return response(200, stripeTool("stripe", "STRIPE_PAY_INVOICE")), nil
 		case path == "/connected_accounts/account_one":
 			return response(200, `{"id":"account_one","user_id":"owner_one","status":"ACTIVE","toolkit":{"slug":"stripe"}}`), nil
+		case path == "/toolkits":
+			return response(200, `{"items":[{"slug":"stripe"}]}`), nil
 		case strings.HasPrefix(path, "/tools/execute/"):
 			sends++
 			return response(200, `{"data":{},"successful":true}`), nil
