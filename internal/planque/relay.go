@@ -509,12 +509,12 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	var rpc *mcp.RPCError
 	switch {
 	case err == nil && chargeRead:
-		return s.completed(ctx, g, name, claim, op, OpDone, stripeChargeAnswer(res))
+		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), s.appSlug(g), tool.Tool, was, stripeChargeAnswer(res)))
 	case err == nil:
 		return s.completed(ctx, g, name, claim, op, OpDone, withoutLinksIn(serverOf(g), s.appSlug(g), tool.Tool, was, res))
 	case errors.As(err, &rpc):
 		end.status = rpc.HTTPStatus
-		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+withoutEntryLinks(rpc.Message), true))
+		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+refusalWords(serverOf(g), s.appSlug(g), rpc.Message), true))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
 		code := CodeVendorUnreachable
 		if errors.Is(err, mcp.ErrUnauthorized) {

@@ -33,8 +33,11 @@ type Vendor struct {
 	// ChargeStructured answers a charge read in structuredContent too, as
 	// Stripe answers its accounts tool.
 	ChargeStructured bool
-	AdvertiseIss     bool   // authorization_response_iss_parameter_supported
-	Account          string // named in the token response
+	// Answers, when set, answers a tool call: a result, or with a non-empty word a JSON-RPC error that says it. With neither,
+	// the vendor answers as ever.
+	Answers      func(tool string) (result any, refusal string)
+	AdvertiseIss bool   // authorization_response_iss_parameter_supported
+	Account      string // named in the token response
 	// Scope, when set, is the scope the token response names as granted.
 	Scope string
 	// UnnamedAccount leaves the account out of the token response, as
@@ -484,6 +487,17 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 		}
 		result(map[string]any{"tools": tools})
 	case "tools/call":
+		if v.Answers != nil {
+			res, refusal := v.Answers(req.Params.Name)
+			if refusal != "" {
+				writeJSON(w, 200, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32000, "message": refusal}})
+				return
+			}
+			if res != nil {
+				result(res)
+				return
+			}
+		}
 		// A read changes nothing, so it isn't one of the vendor's calls.
 		if out, ok := v.read(r.Context(), req.Params.Name, req.Params.Arguments); ok {
 			v.mu.Lock()
