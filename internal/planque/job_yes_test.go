@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -198,6 +199,37 @@ func TestAConnectionThatChangedStaysClosedAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: a yes is lost to nothing but its own fault
+// Category: availability
+// Attack: the account's key can't be read for a moment, just as the approved job is connected
+// Refused: "ask again" (502), never "no such approval" (404), which closes the job for good; asked again, both apps are in
+func TestAKeyThatCantBeReadIsAskedAgainAndNeverTheEndOfAJob(t *testing.T) {
+	r := newJobRig(t)
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+	f := r.faulty()
+	f.set(func(_, sk string) bool { return sk == skEnrolment }, nil)
+	if _, _, err := r.s.jobYes(t.Context(), tenant, "drf_1"); !saysAskAgain(err) {
+		t.Fatalf("the key unread: %v, want a 502", err)
+	}
+	if st, got := r.connect("drf_1"); st < 500 || len(got) != 0 {
+		t.Fatalf("the route, the key unread: %d %v", st, got)
+	}
+	f.set(nil, nil)
+	if st, got := r.connect("drf_1"); st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+		t.Fatalf("asked again: %d %v", st, got)
+	}
+	// An account planque holds no key for has approved nothing here.
+	var e apiError
+	if _, _, err := r.s.jobYes(t.Context(), "t_nobody", "drf_1"); !errors.As(err, &e) || e.status != http.StatusNotFound {
+		t.Fatalf("no such account: %v, want a 404", err)
+	}
+}
+
+func saysAskAgain(err error) bool {
+	var e apiError
+	return errors.As(err, &e) && e.status == http.StatusBadGateway
 }
 
 // Invariant: planque connects nothing on KIFF's word

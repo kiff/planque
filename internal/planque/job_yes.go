@@ -106,8 +106,13 @@ func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) jobYes(ctx context.Context, tenant, draft string) (kiff.JobYes, Approval, error) {
 	none := apiError{http.StatusNotFound, "no approval of that draft connects anything"}
 	key, err := s.connectorKey(ctx, tenant)
-	if err != nil {
+	if errors.Is(err, errNotFound) {
 		return kiff.JobYes{}, Approval{}, none
+	}
+	if err != nil {
+		// The account's key wasn't read: nothing is known of the draft, and a 404 would close its apps for good.
+		s.log().WarnContext(ctx, "a draft's approval wasn't read: the account's key wasn't", slog.String("tenant", tenant), slog.String("draft", draft), logerr.Err(err))
+		return kiff.JobYes{}, Approval{}, apiError{http.StatusBadGateway, "the account's key couldn't be read; ask again"}
 	}
 	yes, err := s.KIFF.JobYes(ctx, key, draft)
 	if errors.Is(err, kiff.ErrNoJobYes) {
