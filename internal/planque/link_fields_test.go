@@ -82,12 +82,17 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 					links[field] = append(links[field], passesThatLookPlain(id)...)
 				}
 			}
+			const theirs = "https://venue.example.org/how-to-get-there?lang=es"
+			if out, ok := withoutLinks(app, r.Name, asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}, json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{map[string]any{"what_a_person_wrote": theirs}}}))); !ok || !strings.Contains(string(out), "how-to-get-there") {
+				t.Errorf("%s: an ordinary link a person wrote alone in a field was taken from them: %s", r.Name, out)
+			}
 			for field, ways := range links {
 				for _, link := range ways {
 					was := asked{look: true, args: json.RawMessage(`{"id":"` + id + `"}`)}
 					answer := json.RawMessage(mustJSONString(map[string]any{"id": id, "data": []any{answerWith(field, link)}, "note": "see " + link + " again",
-						// And a field nobody read: an app that renames the one above, or adds another.
-						"renamed": []any{map[string]any{"brand_new_url": link}}}))
+						// And a field nobody read: an app that renames the one above, or adds another. A pass that is a plain word
+						// there looks like any address a person writes, and theirs stays (below).
+						"renamed": []any{map[string]any{"brand_new_url": strings.Replace(link, "/f/welcome", "/f/"+id, 1)}}}))
 					if !r.LinkSigned || field != "file.anything" {
 						out, ok := withoutLinks(app, r.Name, was, answer)
 						if !ok {
@@ -135,6 +140,7 @@ func TestALinkGoesByItsField(t *testing.T) {
 		return mustJSONString(c.cut(read))
 	}
 	const page, link = "https://app.example.com/t/4821", "https://files.example.com/cancel/4821"
+	const theirs, twoParts = "https://venue.example.org/how-to-get-there?lang=es", "https://files.example.com/cancel?of=4821&by=mail"
 	for name, c := range map[string]struct {
 		fields    []string
 		v, wanted any
@@ -148,8 +154,15 @@ func TestALinkGoesByItsField(t *testing.T) {
 		"said again":        {[]string{"hangoutLink"}, map[string]any{"hangoutLink": link, "description": "Join at " + link + ", or see " + page}, map[string]any{"hangoutLink": linkLeftOut, "description": "Join at " + linkLeftOut + ", or see " + page}},
 		"a body as text":    {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link})}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut})}},
 		"nobody read it":    {[]string{"cancel_url"}, map[string]any{"call_off": link, "text": "Off at " + page}, map[string]any{"call_off": linkLeftOut, "text": "Off at " + page}},
-		"kept, whole":       {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
-		"nothing named":     {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
+		// What a person wrote alone in a field is theirs, in any field and any app.
+		"a person's own": {[]string{"cancel_url"}, map[string]any{"url": page, "location": theirs, "fields": map[string]any{"Our site": theirs}}, map[string]any{"url": page, "location": theirs, "fields": map[string]any{"Our site": theirs}}},
+		// A kept name is the record's own address, and says nothing of one inside it.
+		"one level down":   {[]string{"cancel_url"}, map[string]any{"items": []any{map[string]any{"url": page, "preview": map[string]any{"url": link}}, map[string]any{"url": page}}}, map[string]any{"items": []any{map[string]any{"url": page, "preview": map[string]any{"url": linkLeftOut}}, map[string]any{"url": page}}}},
+		"down, in a text":  {[]string{"cancel_url"}, map[string]any{"url": page, "body": mustJSONString(map[string]any{"url": link})}, map[string]any{"url": page, "body": mustJSONString(map[string]any{"url": linkLeftOut})}},
+		"again, beside it": {[]string{"cancel_url"}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": link}), "note": "Off at " + link + "."}, map[string]any{"body": mustJSONString(map[string]any{"cancel_url": linkLeftOut}), "note": "Off at " + linkLeftOut + "."}},
+		"again, in a page": {[]string{"cancel_url"}, map[string]any{"cancel_url": twoParts, "html": "<a href='" + strings.ReplaceAll(twoParts, "&", "&amp;") + "'>Off</a>"}, map[string]any{"cancel_url": linkLeftOut, "html": "<a href='" + linkLeftOut + "'>Off</a>"}},
+		"kept, whole":      {[]string{"cancel_url"}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}, map[string]any{"_links": map[string]any{"self": map[string]any{"href": page}}, "url": page}},
+		"nothing named":    {nil, map[string]any{"cancel_url": link}, map[string]any{"cancel_url": link}},
 	} {
 		var got, want any
 		if json.Unmarshal([]byte(cut(c.fields, c.v)), &got) != nil || json.Unmarshal([]byte(mustJSONString(c.wanted)), &want) != nil || mustJSONString(got) != mustJSONString(want) {

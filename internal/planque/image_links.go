@@ -251,17 +251,21 @@ func withoutLinks(toolkit, slug string, was asked, data json.RawMessage) (json.R
 type cutter struct {
 	drop func(string, any) bool
 	// named are the fields KIFF's row for the tool says hold the way in (link_fields.go), and under the ones cut is inside.
-	// kept are those whose link stays, and listed says that there's such a row: a link alone in any other field goes.
+	// kept are the record's own addresses, and listed says that there's such a row: in any other field, a link that holds an
+	// id of the answer goes too (unread). beside are, for each field in under, the fields next to it that hold a link.
 	named, kept linkPlaces
 	listed      bool
 	tool        string
 	unnamed     bool
 	under       []string
+	beside      []map[string]bool
 	// gone are the links those fields held, left out wherever else the answer repeats them.
 	gone []string
 	text bool
 	// alone is what counts as a pass in a link that is a field by itself.
 	alone passes
+	// tells are the ids of the answer around a body sent as text: a link in that body can be told by them too (unread).
+	tells map[string]bool
 	// held are the ids the call itself gave: a base's, a table's.
 	held map[string]bool
 	// ways are the ways into a meeting a look's answer holds (meeting_ways.go).
@@ -285,6 +289,7 @@ func (c *cutter) cut(v any) any {
 				x[k], c.changed = linkLeftOut, true
 			}
 		}
+		links := c.linkedIn(x)
 		for _, k := range slices.Sorted(maps.Keys(x)) {
 			e := x[k]
 			if c.drops(k, e) {
@@ -296,9 +301,9 @@ func (c *cutter) cut(v any) any {
 				x[k], c.changed = left, c.changed || cut
 				continue
 			}
-			c.under = append(c.under, linkFieldName(k))
+			c.under, c.beside = append(c.under, linkFieldName(k)), append(c.beside, links)
 			kept := c.cut(e)
-			c.under = c.under[:len(c.under)-1]
+			c.under, c.beside = c.under[:len(c.under)-1], c.beside[:len(c.beside)-1]
 			x[k] = kept
 			// A field's own name can be a link (a page's links, each with its count).
 			if name, cut := cutEntryLinks(k); c.text && cut {
@@ -328,7 +333,7 @@ func (c *cutter) cut(v any) any {
 		// A body answered as text: read it as JSON, and write it back without the links.
 		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
 			if inner, err := readAnswer([]byte(t)); err == nil {
-				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, text: c.text, alone: c.alone, held: c.held, ways: c.ways}
+				in := cutter{drop: c.drop, named: c.named, kept: c.kept, listed: c.listed, under: c.under, beside: c.beside, tells: c.ids(), text: c.text, alone: c.alone, held: c.held, ways: c.ways}
 				if in.alone.drawn {
 					in.alone.given = in.holds(inner)
 				}
@@ -347,8 +352,11 @@ func (c *cutter) cut(v any) any {
 			}
 		}
 		for _, link := range c.gone {
-			if strings.Contains(x, link) {
-				x, c.changed = strings.ReplaceAll(x, link, linkLeftOut), true
+			// As the field held it, and as a page's own code writes the same address.
+			for _, written := range []string{link, strings.ReplaceAll(link, "&", "&amp;"), strings.ReplaceAll(link, "&", "&#38;")} {
+				if strings.Contains(x, written) {
+					x, c.changed = strings.ReplaceAll(x, written, linkLeftOut), true
+				}
 			}
 		}
 		if !c.text {
@@ -359,9 +367,10 @@ func (c *cutter) cut(v any) any {
 			x, cut = c.ways.leftOut(x)
 			c.changed = c.changed || cut
 		}
-		if c.listed && aLinkAlone(x) && !c.kept.around(c.under) {
-			c.changed, c.unnamed = true, true
-			return linkLeftOut
+		if c.listed && aLinkAlone(x) && !c.own() {
+			out, cut := cutAlone(x, passes{drawn: true, tells: c.ids()})
+			c.changed, c.unnamed = c.changed || cut, c.unnamed || cut
+			return out
 		}
 		if aLinkAlone(x) {
 			out, cut := cutAlone(x, c.alone)
@@ -376,6 +385,16 @@ func (c *cutter) cut(v any) any {
 		return out
 	}
 	return v
+}
+
+// ids are those of the whole answer, the body cut is in and what's around it.
+func (c *cutter) ids() map[string]bool {
+	if len(c.tells) == 0 {
+		return c.alone.given
+	}
+	ids := maps.Clone(c.tells)
+	maps.Copy(ids, c.alone.given)
+	return ids
 }
 
 // asked is the call an answer is to.

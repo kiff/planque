@@ -1,0 +1,1 @@
+- A link a person wrote alone in a field stays in what their taf reads: an event's place, a customer's site. From an app whose answers can hand out a way in, a link in a field nobody read now goes when it holds an id of that answer or a pass, and an app's own page stays only at the record itself, not inside something it holds.

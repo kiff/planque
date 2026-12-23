@@ -24,7 +24,7 @@ func (c *cutter) byRow(app, tool string) {
 	c.named, c.kept, c.listed, c.tool = linkFields(gone), linkFields(kept), listed, tool
 }
 
-// sayUnnamed names the tool, and nothing of its answer, when a link stood in a field its row names neither way: the app has
+// sayUnnamed names the tool, and nothing of its answer, when a link stood in a field its row names neither way, with an id of the answer or a pass in it: the app has
 // changed what it answers, or its reviewer missed one, and the row wants reading again.
 func (c *cutter) sayUnnamed() {
 	if c.unnamed {
@@ -81,11 +81,27 @@ func (p linkPlaces) hold(under []string, k string) bool {
 	})
 }
 
-// around says one of the places is the field these names lead to, or one it's inside.
-func (p linkPlaces) around(under []string) bool {
-	for i, name := range under {
-		if p.hold(under[:i], name) {
-			return true
+// linkedIn are x's fields that hold a link and nothing else.
+func (c *cutter) linkedIn(x map[string]any) map[string]bool {
+	if len(c.kept) == 0 {
+		return nil
+	}
+	links := map[string]bool{}
+	for k, e := range x {
+		if s, ok := e.(string); ok && aLinkAlone(s) {
+			links[linkFieldName(k)] = true
+		}
+	}
+	return links
+}
+
+// own says the link cut is at is the record's own address: in a field its row keeps, or inside one. A name counts once on the
+// way down, at the outermost: where the thing around it has an address by that name, this one is of something inside it (a
+// file's preview.url), which the row says nothing of unless it names the way there (attachments.fileUrl).
+func (c *cutter) own() bool {
+	for i, name := range c.under {
+		if c.kept.hold(c.under[:i], name) {
+			return !slices.ContainsFunc(c.beside[:i], func(links map[string]bool) bool { return links[name] })
 		}
 	}
 	return false
@@ -115,6 +131,12 @@ func (p linkPlaces) linksIn(v any) []string {
 		case string:
 			if held && strings.Contains(x, "://") {
 				links = append(links, x)
+			}
+			// A body answered as text is read as the cut reads it.
+			if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+				if inner, err := readAnswer([]byte(t)); err == nil {
+					read(inner, held)
+				}
 			}
 		}
 	}
