@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"html"
 	"io"
 	"net/http"
@@ -74,8 +75,15 @@ func TestATapOpensASignInAndConnectsNothing(t *testing.T) {
 		if st, out := e.tap(id, "open", "s_computer", digest); st != 200 || out["sign_in_url"] == nil {
 			t.Fatalf("open: %d %v", st, out)
 		}
-		if _, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id, nil, nil, "k_setup"); strings.Contains(out["status_words"].(string), "Approved") {
-			t.Fatalf("a page opened by a tap reads as approved: %v", out["status_words"])
+		for _, path := range []string{"/grants/" + id, "/grants", "/agents/" + v["request"].(map[string]any)["agent"].(string) + "/grants"} {
+			signer, key := e.phone, ""
+			if path != "/grants" {
+				signer, key = nil, "k_setup"
+			}
+			_, out := e.do("GET", "/v1/accounts/"+tenant+path, nil, signer, key)
+			if said, _ := json.Marshal(out); !strings.Contains(string(said), `"status":"pending"`) || strings.Contains(strings.ToLower(string(said)), `:"approved`) {
+				t.Fatalf("a page opened by a tap, read at %s: %s", path, said)
+			}
 		}
 		code := map[string]string{"confirm": e.codeOnThePage(f.callback + "&connected_account_id=untrusted&status=ACTIVE")}
 		if st, _ := e.tap(id, "confirm", "s_other_computer", code); st != 403 {

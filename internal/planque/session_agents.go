@@ -62,7 +62,7 @@ func (s *Server) sessionAgents(w http.ResponseWriter, r *http.Request) {
 		if slices.ContainsFunc(out, func(a sessionAgent) bool { return a.Agent == g.Request.Agent }) {
 			continue
 		}
-		out = append(out, sessionAgent{Agent: g.Request.Agent, Status: g.Status, Since: sinceOf(&g)})
+		out = append(out, sessionAgent{Agent: g.Request.Agent, Status: g.statusSaid(), Since: sinceOf(&g)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
 }
