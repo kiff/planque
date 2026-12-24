@@ -742,6 +742,14 @@ wsapi_wire() {
   aws apigatewayv2 create-deployment --api-id "$id" --stage-name "$WS_STAGE" --query DeploymentId >/dev/null
 }
 
+# settings_alike says which settings aren't as deploy/settings.tsv has them, beside planque's other server as this computer
+# last deployed it. It writes names and never a value, and a deploy goes on whatever it says.
+settings_alike() {
+  aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json |
+    python3 "$ROOT/deploy/settings_alike.py" "$ROOT/deploy/settings.tsv" "${PLANQUE_SETTINGS_DIR:-$HOME/.planque-settings}" "$NAME" >&2 ||
+    echo "settings: they couldn't be compared" >&2
+}
+
 function_env() {
   if [[ "$FAKE" == vendor ]]; then
     # The desk's and billing's key (FAKEVENDOR_DESK_KEY) is set on the
@@ -999,6 +1007,7 @@ up() {
   aws lambda update-function-configuration --function-name "$FN" --environment "$(function_env "$url")" \
     --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
+  if [[ -z "$FAKE" ]]; then settings_alike; fi
   # This code and these settings go live as one published version.
   if [[ -n "$LIVE" ]]; then echo "$LIVE: version $(publish_live)" >&2; fi
   # Its logs are kept 30 days, as KIFF's privacy page and DPA (Annex 4) say

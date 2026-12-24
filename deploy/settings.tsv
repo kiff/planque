@@ -1,0 +1,97 @@
+# Every setting planque reads, and whether its two servers, the one people use and the one tries are made on, have it alike: a try
+# is worth what the two have in common. deploy/aws.sh up says which ones aren't as this file has them, by name.
+#   same  set to the same value on both, or set on neither
+#   each  set on both, each to its own
+#   own   one may have it without the other, and the third column says why
+KIFF_API	same
+KIFF_GATEWAY	same
+KIFF_ISSUER	same
+KIFF_JWKS_URL	same
+PLANQUE_AGENT_KEYS_SECRET	own	the name one planque signs a site's requests with
+PLANQUE_AGENT_ORIGIN	own	the name one planque signs a site's requests with
+PLANQUE_APPS_FILE	same
+PLANQUE_APP_RETURN	same
+PLANQUE_APP_SECRET_PREFIX	same
+PLANQUE_BASE_URL	each	its own address
+PLANQUE_BROWSER_DOWNLOADS	own	accounts, by name
+PLANQUE_BROWSER_HOLDS	same
+PLANQUE_BROWSER_KEY	each	its own browser worker's key
+PLANQUE_BROWSER_OFFER	same
+PLANQUE_BROWSER_PAY	own	a try pays in test mode, at a shop of ours
+PLANQUE_BROWSER_PAY_SITES	own	a try pays in test mode, at a shop of ours
+PLANQUE_BROWSER_PIN	each	its own browser worker's certificate
+PLANQUE_BROWSER_SESSIONS	own	how many browsers its worker holds
+PLANQUE_BROWSER_SETTER	own	how many browsers its worker holds
+PLANQUE_BROWSER_TENANTS	own	accounts, by name
+PLANQUE_BROWSER_URL	each	its own browser worker
+PLANQUE_BROWSER_WARM	own	how many browsers its worker holds
+PLANQUE_CATALOG_FILE	same
+PLANQUE_CATALOG_OPERATORS	own	who may publish in its catalog
+PLANQUE_CHROME_BUILDS_FILE	same
+PLANQUE_CHROME_FULL	own	a person's own Chrome is paired with one server
+PLANQUE_CHROME_HAND	same
+PLANQUE_CHROME_OFFER	own	a person's own Chrome is paired with one server
+PLANQUE_CHROME_SCREENSHOTS	own	no try needs pictures kept
+PLANQUE_CHROME_STEP_KEY	own	a person's own Chrome is paired with one server
+PLANQUE_CHROME_TENANTS	own	accounts, by name
+PLANQUE_CHROME_WS_ENDPOINT	own	a person's own Chrome is paired with one server
+PLANQUE_COMPOSIO_SECRET	own	its own keys, held in one secret or in several
+PLANQUE_COMPUTER_WINDOW_REQUIRED	same
+PLANQUE_DESCRIBER_SERVERS	own	a shop of ours, for tests
+PLANQUE_DIGEST	same
+PLANQUE_DOOR_SECRET	own	its own keys, held in one secret or in several
+PLANQUE_DOOR_URL	each	a message written to a taf goes to its own tafs cloud
+PLANQUE_ENFORCE_PINS	same
+PLANQUE_EVAL_CONNECTOR_SECRET	own	a shop of ours, for tests
+PLANQUE_EVAL_CONNECTOR_TENANTS	own	a shop of ours, for tests
+PLANQUE_EVAL_CONNECTOR_URL	own	a shop of ours, for tests
+PLANQUE_EVENT_URL	each	what happens in an app goes to its own tafs cloud
+PLANQUE_EVIDENCE	same
+PLANQUE_FILE_HOST	each	the host its own connection service keeps files on
+PLANQUE_FULL_SCOPES	own	for a bank alone, and none is connected: to be taken out
+PLANQUE_GOOGLE_PICKER_KEY	own	Google's picker is set up for one address
+PLANQUE_GOOGLE_PROJECT_NUMBER	own	Google's picker is set up for one address
+PLANQUE_GPC_URL	own	read with the same key as the pictures' yes
+PLANQUE_HANDS_URL	own	where its notes of a hand-over go
+PLANQUE_HAND_KEY	own	its own key for the notes of a hand-over
+PLANQUE_HOSTED_HAND	same
+PLANQUE_HOSTED_SCREENSHOTS	own	no try needs pictures kept
+PLANQUE_ISSUING	own	a try pays in test mode, at a shop of ours
+PLANQUE_ISSUING_ACCOUNTS	own	accounts, by name
+PLANQUE_ISSUING_CARDHOLDER	own	a try pays in test mode, at a shop of ours
+PLANQUE_ISSUING_SECRET	own	its own keys, held in one secret or in several
+PLANQUE_KIFF_CLASSIFY_SECRET	own	only a server that sends KIFF no events asks its classes with a key of their own
+PLANQUE_KIFF_EVENT_SECRET	own	its own keys, held in one secret or in several
+PLANQUE_KIFF_EVENT_URL	own	KIFF takes an app's events from one planque alone
+PLANQUE_KIFF_SWITCHES	own	the operators' switches stop the browser people use
+PLANQUE_KMS_KEY	each	its own key
+PLANQUE_LIVE_GSI	own	on once a table has its index
+PLANQUE_LIVE_LIST	own	for a bank alone, and none is connected: to be taken out
+PLANQUE_LOOK	same
+PLANQUE_MANAGED_TEST_TENANTS	own	accounts, by name
+PLANQUE_NEVER_USE	own	connections, by name
+PLANQUE_OWN_CLIENT_TENANTS	own	accounts, by name
+PLANQUE_PAY_CLUSTER	own	its own machines for paying
+PLANQUE_PAY_PROXY_ROLE	own	its own machines for paying
+PLANQUE_PAY_ROLE	own	its own machines for paying
+PLANQUE_PAY_SECURITY_GROUP	own	its own machines for paying
+PLANQUE_PAY_SUBNETS	own	its own machines for paying
+PLANQUE_PAY_TASK_DEF	own	its own machines for paying
+PLANQUE_PICKED_FILES	same
+PLANQUE_PICTURES_KEY	own	no try needs pictures kept
+PLANQUE_PICTURES_URL	own	no try needs pictures kept
+PLANQUE_PICTURE_HOSTS	own	a picture's host is told to KIFF by one planque
+PLANQUE_PRODUCT	same
+PLANQUE_PROOF_STATE_TOKEN	own	a check of ours reads one server
+PLANQUE_PROOF_STATE_URL	own	a check of ours reads one server
+PLANQUE_PROOF_TEST_TENANTS	own	accounts, by name
+PLANQUE_QONTO_ALL_ACCOUNTS	own	for a bank alone, and none is connected: to be taken out
+PLANQUE_SEALED_FILL	same
+PLANQUE_SECRET	own	its own keys, held in one secret or in several
+PLANQUE_SERVER_APPS_FILE	same
+PLANQUE_SIGNIN_READER_SHA256	own	a check of ours reads one server
+PLANQUE_STRIPE_PROFILE	own	on with the first try that needs a shop's profile
+PLANQUE_STRIPE_REFUNDS	own	accounts, by name
+PLANQUE_TABLE	each	its own table
+PLANQUE_WATCH	same
+PLANQUE_WINDOW_REQUIRED	same
