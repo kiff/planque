@@ -49,14 +49,18 @@ func moneyAccountAt(raw string) string {
 }
 
 // moneyAccountNamed is the service an app or an entry is named for, however it's written, or "".
-func moneyAccountNamed(app string) string {
+func moneyAccountNamed(app string) string { return moneyAccountNames[provedKey(app)] }
+
+// moneyAccountNames are the services by each of their names, folded once: every row of an owner's list asks several times.
+var moneyAccountNames = func() map[string]string {
+	names := map[string]string{}
 	for _, m := range moneyAccounts {
-		if slices.ContainsFunc(append([]string{m.Name}, m.Apps...), func(name string) bool { return provedKey(app) == provedKey(name) }) {
-			return m.Name
+		for _, name := range append([]string{m.Name}, m.Apps...) {
+			names[provedKey(name)] = m.Name
 		}
 	}
-	return ""
-}
+	return names
+}()
 
 // firstMoneyAccount is the first service any of the URLs is on, or "".
 func firstMoneyAccount(urls ...string) string {

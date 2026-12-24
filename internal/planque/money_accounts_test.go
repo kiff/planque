@@ -631,3 +631,20 @@ func TestWhoeverHoldsASignInIsJudged(t *testing.T) {
 		}
 	}
 }
+
+// Every row of an owner's list asks several times whether its app is a money account, so the names are folded once, and not at each ask.
+func TestAMoneyAccountIsAskedForAtNoCost(t *testing.T) {
+	for _, m := range moneyAccounts {
+		for _, name := range append([]string{m.Name, strings.ToUpper(m.Name)}, m.Apps...) {
+			if got := moneyAccountNamed(name); got != m.Name {
+				t.Errorf("%q is %q, not %q", name, got, m.Name)
+			}
+		}
+	}
+	if got := moneyAccountNamed(""); got != "" {
+		t.Errorf("no name at all is %q", got)
+	}
+	if n := testing.AllocsPerRun(100, func() { moneyAccountNamed("gmail") }); n > 0 {
+		t.Errorf("asking for one app's name makes %v things", n)
+	}
+}
