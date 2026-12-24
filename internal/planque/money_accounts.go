@@ -95,8 +95,13 @@ func refusedMoneyAccount(w http.ResponseWriter, name string) bool {
 	if name == "" {
 		return false
 	}
-	writeCoded(w, http.StatusForbidden, CodeAppClosed, name+" can't be connected through tafs: it's an account that holds its person's own money")
+	writeCoded(w, http.StatusForbidden, CodeAppClosed, moneyAccountRefusal(name))
 	return true
+}
+
+// moneyAccountRefusal is why the service named isn't connected, as a request and a search both say it.
+func moneyAccountRefusal(name string) string {
+	return name + " can't be connected through tafs: it's an account that holds its person's own money"
 }
 
 // errMoneyAccount answers whoever would use the sign-in of a grant from before (accessToken, checkConnector): nothing is asked of

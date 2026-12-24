@@ -27,6 +27,30 @@ type foundTool struct {
 	SignIn bool `json:"sign_in,omitempty"`
 }
 
+// closedApp is an app a search names that nobody can connect, and why, so whoever searched can say it in place of looking on.
+type closedApp struct {
+	App string `json:"app"`
+	Why string `json:"why"`
+}
+
+// closedApps are the money accounts that q names, by whole words, or that are among apps.
+func closedApps(q string, apps []string) (out []closedApp) {
+	for _, m := range moneyAccounts {
+		if namesApp(q, "", m.Name) || slices.ContainsFunc(apps, func(a string) bool { return moneyAccountNamed(a) == m.Name }) {
+			out = append(out, closedApp{App: m.Name, Why: moneyAccountRefusal(m.Name)})
+		}
+	}
+	return out
+}
+
+// withClosed is answer with the apps a search named that can't be connected, when there are any.
+func withClosed(answer map[string]any, closed []closedApp) map[string]any {
+	if len(closed) > 0 {
+		answer["closed"] = closed
+	}
+	return answer
+}
+
 // ownSignIns are planque's own entries for a vendor's MCP server, signed in
 // to directly (stripe_refunds.go). They list no tools before the
 // sign-in, so the search finds them by the vendor's name.
@@ -151,6 +175,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 			apps = append(apps, a)
 		}
 	}
+	closed := closedApps(q, apps)
 	tools, byTool := []foundTool{}, []foundTool{}
 	if r.URL.Query().Get("cursor") == "" {
 		states, err := s.entryStates(r.Context(), tenant)
@@ -173,9 +198,9 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The reviewed entries found are said, with the provider's part missing.
-		if tools = append(tools, byTool...); len(tools) > 0 {
+		if tools = append(tools, byTool...); len(tools) > 0 || len(closed) > 0 {
 			tools, more := capFound(tools)
-			writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "partial": true, "more": more})
+			writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "partial": true, "more": more}, closed))
 			return
 		}
 		writeErr(w, http.StatusServiceUnavailable, "the connection catalog is unavailable")
@@ -203,7 +228,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More})
+	writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More}, closed))
 }
 
 // namesApp reports whether q says the entry's app by its name: its vendor's

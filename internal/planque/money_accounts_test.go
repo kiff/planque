@@ -6,10 +6,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -120,6 +122,9 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				for _, app := range m.Apps {
 					asks["the connector, as "+app] = ask{catalog + "/connector:fake:" + app + "/grants", taf}
 				}
+				described := "/v1/accounts/" + tenant + "/api/operations"
+				asks["a look at its API's description"] = ask{described, map[string]any{"api": map[string]any{"url": "https://" + host + "/openapi.json"}}}
+				asks["a look at a description, for its API"] = ask{described, map[string]any{"api": map[string]any{"url": "https://specs.example/openapi.json", "base": api}}}
 				for way, ask := range asks {
 					if st, out := e.do("POST", ask.path, ask.body, nil, "k_setup"); !refusedAsMoneyAccount(st, out) {
 						t.Errorf("by %s: %d %v", way, st, out)
@@ -136,6 +141,17 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				if st, out := e.do("GET", catalog+"/tools?q="+strings.ToLower(m.Name[:4]), nil, nil, "k_setup"); st != 200 || len(out["tools"].([]any)) != 0 {
 					t.Errorf("found by a search of tools: %d %v", st, out)
 				}
+				// A search that names it says why it isn't there, in the words of the refusal, and one that doesn't says nothing.
+				for q, says := range map[string]bool{"q=" + url.QueryEscape("payments in "+m.Name+", please"): true, "q=payments&apps=" + slugged(m.Name): true, "q=payments": false} {
+					st, out := e.do("GET", catalog+"/tools?"+q, nil, nil, "k_setup")
+					want := any(nil)
+					if says {
+						want = []any{map[string]any{"app": m.Name, "why": moneyAccountRefusal(m.Name)}}
+					}
+					if st != 200 || !reflect.DeepEqual(out["closed"], want) {
+						t.Errorf("a search by %s: %d %v", q, st, out)
+					}
+				}
 				if len(reached) != 0 {
 					t.Errorf("planque reached %v", reached)
 				}
@@ -144,6 +160,21 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A description kept somewhere else that names a money account's server is refused once it's read, with the same reason.
+func TestADescriptionOfAMoneyAccountKeptElsewhereIsRefused(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.REST.HTTP = &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Request: r, Body: io.NopCloser(strings.NewReader(
+			`{"openapi":"3.0.0","info":{"title":"Transfers","version":"1"},"servers":[{"url":"https://api.wise.com"}],"paths":{"/v1/profiles":{"get":{"operationId":"listProfiles","responses":{"200":{"description":"ok"}}}}}}`))}, nil
+	})}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/api/operations", map[string]any{"api": map[string]any{"url": "https://specs.example/openapi.json",
+		"auth": map[string]any{"in": "header", "name": "Authorization"}}}, nil, "k_setup")
+	if !refusedAsMoneyAccount(st, out) {
+		t.Errorf("%d %v", st, out)
 	}
 }
 
