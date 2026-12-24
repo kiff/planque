@@ -592,7 +592,7 @@ func TestWhoeverHoldsASignInIsJudged(t *testing.T) {
 	judged := map[string]string{
 		"accessToken": refuses, "refresh": "reached from accessToken alone", "waitRefresh": "reached from accessToken alone",
 		"exchangeToken": refuses, "refreshToken": refuses,
-		"client": "its route goes by connects", "giveKey": "its route goes by connects", "replaceKey": "its route goes by connects",
+		"client": "its route goes by connects", "giveKey": "its route goes by connects", "replaceKey": "its route goes by connects", "realForTest": "it only compares the key held with one given",
 		"confirm": "its route goes by connects", "confirmRenewal": "its route goes by connects", "reusable": "its request is refused before", "requestGrantFrom": refuses,
 		"revokeUnused": givesBack, "revokeTokens": givesBack, "revokeLastOnShared": givesBack, "dropTelegramHook": givesBack, "dropRenewal": givesBack,
 		"saveGrant": refuses,

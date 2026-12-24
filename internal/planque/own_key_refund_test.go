@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -44,5 +45,18 @@ func TestARefundGoesOnThePersonsOwnKey(t *testing.T) {
 		if _, ok := e.kiff.Connection(tenant, name); !ok {
 			t.Errorf("%s isn't in KIFF", name)
 		}
+	}
+}
+
+// A refund with no amount isn't sent, also where whoever asked for the tool left its amount optional: to Stripe it's the whole
+// charge, and the Card counts what's given. Any tool whose amount is counted is held to it.
+func TestARefundWithNoAmountIsNotSent(t *testing.T) {
+	refund := ToolRequest{Tool: "PostRefunds", Name: "refund_payment", AmountArg: "amount", Arguments: map[string]Argument{
+		"charge": {Path: "charge", Type: "string", Required: true}, "amount": {Path: "amount", Type: "integer"}, "reason": {Path: "reason", Type: "string"}}}
+	if raw, err := refund.vendorArgs(map[string]any{"charge": "ch_1"}); err == nil || !strings.Contains(err.Error(), "amount is required") {
+		t.Fatalf("no amount: %s %v", raw, err)
+	}
+	if raw, err := refund.vendorArgs(map[string]any{"charge": "ch_1", "amount": json.Number("500")}); err != nil || string(raw) != `{"amount":500,"charge":"ch_1"}` {
+		t.Fatalf("with one, and no reason: %s %v", raw, err)
 	}
 }
