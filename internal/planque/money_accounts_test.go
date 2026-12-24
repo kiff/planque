@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -264,13 +266,15 @@ func TestNoStepConnectsAMoneyAccountFromBefore(t *testing.T) {
 			if st, out := e.giveKey(id, digest, v.key); !refusedAsMoneyAccount(st, out) {
 				t.Errorf("its key: %d %v", st, out)
 			}
-			for _, step := range []string{"approve", "connect-fresh", "confirm", "sign-in"} {
-				if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/"+step, map[string]string{"digest": digest}, e.phone, ""); !refusedAsMoneyAccount(st, out) {
-					t.Errorf("%s: %d %v", step, st, out)
+			for step, how := range stepsOfAGrant(t) {
+				if step == "key" || how == connectsNothing {
+					continue
 				}
-			}
-			for _, step := range []string{"sign-in/open", "sign-in/confirm"} {
-				if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/"+step, map[string]string{"digest": digest}, nil, "k_person"); !refusedAsMoneyAccount(st, out) {
+				signer, session := e.phone, ""
+				if how == connectsByAClick {
+					signer, session = nil, "k_person"
+				}
+				if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/"+step, map[string]string{"digest": digest}, signer, session); !refusedAsMoneyAccount(st, out) {
 					t.Errorf("%s: %d %v", step, st, out)
 				}
 			}
@@ -285,4 +289,39 @@ func TestNoStepConnectsAMoneyAccountFromBefore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What a step of a grant does for its connection.
+const (
+	connects         = "connects it, signed"
+	connectsByAClick = "opens or finishes its sign-in, by a click"
+	connectsNothing  = "reads it, takes from it, or sets what it does once it's connected"
+)
+
+// stepsOfAGrant is every route that changes a grant, as the server has them, with what each does for its connection. One that
+// nobody has judged here fails the test: a new way to connect goes by Server.connects, or it isn't one.
+func stepsOfAGrant(t *testing.T) map[string]string {
+	t.Helper()
+	judged := map[string]string{
+		"approve": connects, "key": connects, "connect-fresh": connects, "confirm": connects, "sign-in": connects,
+		"sign-in/open": connectsByAClick, "sign-in/confirm": connectsByAClick,
+		"chrome": connectsNothing, "describe": connectsNothing, "hands/{hand}/decline": connectsNothing, "hands/{hand}/send": connectsNothing,
+		"hands/{hand}/view": connectsNothing, "health": connectsNothing, "picked": connectsNothing, "picking": connectsNothing, "read": connectsNothing,
+		"setup-reads": connectsNothing, "sign-in/cancel": connectsNothing, "sites": connectsNothing, "sites/approve": connectsNothing,
+		"tools": connectsNothing, "triggers": connectsNothing, "triggers/{trigger}/confirm": connectsNothing, "watch": connectsNothing,
+	}
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]string{}
+	for _, m := range regexp.MustCompile(`"(?:POST|PUT|PATCH) /v1/accounts/\{tenant\}/grants/\{id\}/([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		if steps[m[1]] = judged[m[1]]; steps[m[1]] == "" {
+			t.Errorf("nobody has said whether %q connects a grant", m[1])
+		}
+	}
+	if len(steps) != len(judged) {
+		t.Errorf("%d steps in the server, %d judged", len(steps), len(judged))
+	}
+	return steps
 }
