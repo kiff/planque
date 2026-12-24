@@ -2092,10 +2092,12 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// A tool asked by its provider's slug is the one the catalog lists.
+		asked := make([]string, len(req.Tools))
 		for i := range req.Tools {
+			asked[i] = label(req.Tools[i].Tool)
 			req.Tools[i].Tool = connectorToolName(g.Request.Connector.Toolkit, req.Tools[i].Tool)
 		}
-		if err := s.selectConnectorTools(r.Context(), g, req.Tools); err != nil {
+		if err := s.selectConnectorTools(r.Context(), g, req.Tools, asked); err != nil {
 			s.fail(w, r, err)
 			return
 		}

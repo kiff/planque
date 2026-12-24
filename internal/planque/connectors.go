@@ -1091,21 +1091,90 @@ func connectorToolName(toolkit, name string) string {
 	return connector.Tool{Toolkit: toolkit, Slug: strings.ToUpper(name)}.Alias()
 }
 
-func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []ToolRequest) error {
+// chosenDefinitions are the app's definitions of the tools asked, by the name planque gives each: as its catalog kept them for
+// this connection, and for the rest as the provider lists them now, kept the same way. planque reads what it lacks by itself,
+// so whoever asks needs no look at the catalog first. asked is each tool as its asker named it, in the same order: one the app
+// doesn't list is refused by that name, with every other one like it.
+func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) (map[string]connector.Tool, error) {
+	toolkit := g.Request.Connector.Toolkit
+	out, missing := map[string]connector.Tool{}, map[string]bool{}
+	for _, ask := range tools {
+		var d connector.Tool
+		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &d)
+		if err != nil && !errors.Is(err, errNotFound) {
+			return nil, err
+		}
+		if err != nil || it.TTL <= s.now().Unix() || d.Alias() != ask.Tool || d.Toolkit != toolkit {
+			missing[ask.Tool] = true
+			continue
+		}
+		out[ask.Tool] = d
+	}
+	if len(missing) == 0 {
+		return out, nil
+	}
+	p, err := s.provider(g)
+	if err != nil {
+		return nil, err
+	}
+	var read []connector.Tool
+	for cursor, pages := "", 0; pages < definitionPages && len(read) < len(missing); pages++ {
+		page, err := p.Tools(ctx, toolkit, cursor)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range page.Items {
+			if missing[d.Alias()] && d.Toolkit == toolkit && d.Validate() == nil {
+				read = append(read, d)
+			}
+		}
+		if cursor = page.Next; cursor == "" {
+			break
+		}
+	}
+	// Read-only only where KIFF classes it a read (markReads), as the catalog lists and keeps it; none chosen without its answer.
+	if _, answered := s.markReads(ctx, g.Tenant, read); !answered {
+		return nil, errNoKIFFClasses
+	}
+	for _, d := range read {
+		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: connectorToolKey(g, d.Alias()), TTL: s.now().Add(holdTTL).Unix()}, d, store.Cond{}); err != nil {
+			return nil, err
+		}
+		out[d.Alias()] = d
+	}
+	var unknown []string
+	for i, ask := range tools {
+		if _, ok := out[ask.Tool]; !ok && !slices.Contains(unknown, asked[i]) {
+			unknown = append(unknown, asked[i])
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, apiCoded{apiError{http.StatusBadRequest, vendorName(g) + " lists no tool named " + strings.Join(unknown, ", ") +
+			": choose from its catalog, by a tool's name or slug as it stands there"}, CodeCoachRequest, ""}
+	}
+	return out, nil
+}
+
+// definitionPages is the most pages of an app's tools read for the definitions of the few a taf asks.
+const definitionPages = 10
+
+func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) error {
 	if err := s.checkConnector(ctx, g); err != nil {
+		return err
+	}
+	for _, ask := range tools {
+		if slug, ok := connector.NeverServedAlias(g.Request.Connector.Toolkit, ask.Tool); ok {
+			return notServed(slug, "tool")
+		}
+	}
+	definitions, err := s.chosenDefinitions(ctx, g, tools, asked)
+	if err != nil {
 		return err
 	}
 	g.Catalog = nil
 	g.Connector.Tools = nil
 	for _, ask := range tools {
-		if slug, ok := connector.NeverServedAlias(g.Request.Connector.Toolkit, ask.Tool); ok {
-			return notServed(slug, "tool")
-		}
-		var definition connector.Tool
-		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &definition)
-		if err != nil || it.TTL <= s.now().Unix() || definition.Alias() != ask.Tool || definition.Toolkit != g.Request.Connector.Toolkit {
-			return apiCoded{apiError{http.StatusBadRequest, "read the app's tool catalog before selecting this action"}, CodeCoachRequest, ""}
-		}
+		definition := definitions[ask.Tool]
 		if !definition.Covered(grantedScopes(g)) {
 			return apiError{http.StatusConflict, uncoveredWords(g, definition) + ": choose the tools its catalog offers"}
 		}
