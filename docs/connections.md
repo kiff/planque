@@ -49,8 +49,8 @@ description. The grant stays pending.
 (`scopes_supported`): the owner's Card alone decides what a taf may do.
 
 **Qonto, a bank, isn't connected,** on any account and by any way in. Asked for on
-its domain (`qonto.com` and its subdomains: its MCP server, its sign-in
-under another address, its API by a key, or a registered app there), by its old
+its domain (`qonto.com` and its subdomains: its MCP server, its API
+by a key, or a registered app there), by its old
 entry `qonto`, or through the managed connector, it's refused with 403
 `qonto_unavailable` before planque reaches the bank, so no sign-in starts and
 no token or key is kept. The catalog offers it nowhere. A connection from

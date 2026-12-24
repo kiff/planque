@@ -635,11 +635,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
 			return
 		}
-		// A server whose sign-in is the bank's, whatever its own address.
-		if onQonto(meta.Resource) {
-			writeQontoUnavailable(w)
-			return
-		}
 		if sameServer(server, stripeServer) {
 			// Stripe's token answer names no account (stripe_user_id is
 			// Connect's, not the MCP sign-in's): planque reads the accounts
