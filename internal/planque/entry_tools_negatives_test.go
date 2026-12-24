@@ -14,8 +14,8 @@ import (
 // accounts, read with get_organization: asked for alone it's refused and
 // nothing is declared; with that read it's asked for, and nothing else is.
 func TestTheDraftIsNeverAskedForWithoutTheReadItsIBANCheckNeeds(t *testing.T) {
-	e := qontoKeyEnv(t)
-	path := "/v1/accounts/" + tenant + "/catalog/qonto-key@2/grants"
+	e := ledgerKeyEnv(t)
+	path := "/v1/accounts/" + tenant + "/catalog/ledger-key@2/grants"
 	if st, out := e.do("POST", path, map[string]any{"agent": "agt_taf", "tools": []string{"create_client_invoice"}}, nil, "k_setup"); st != 400 {
 		t.Fatalf("the draft without the read its IBAN check needs: %d %v", st, out)
 	}
@@ -30,7 +30,7 @@ func TestTheDraftIsNeverAskedForWithoutTheReadItsIBANCheckNeeds(t *testing.T) {
 	for _, c := range e.kiff.Connections(tenant) {
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ",") != "qonto_organization,qonto_draft_client_invoice" && strings.Join(names, ",") != "qonto_draft_client_invoice,qonto_organization" {
+	if strings.Join(names, ",") != "ledger_organization,ledger_draft_client_invoice" && strings.Join(names, ",") != "ledger_draft_client_invoice,ledger_organization" {
 		t.Fatalf("declared in KIFF: %v; want the read and the draft only", names)
 	}
 }
@@ -38,13 +38,13 @@ func TestTheDraftIsNeverAskedForWithoutTheReadItsIBANCheckNeeds(t *testing.T) {
 // Reads only: no write is declared, so a Card can't be drafted over one and
 // a call to it reaches nothing.
 func TestAReadsOnlySelectionDeclaresNoWrite(t *testing.T) {
-	e := qontoKeyEnv(t)
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/catalog/qonto-key@2/grants",
+	e := ledgerKeyEnv(t)
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/catalog/ledger-key@2/grants",
 		map[string]any{"agent": "agt_taf", "tools": []string{"list_client_invoices", "get_client_invoice"}}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("ask: %d %v", st, out)
 	}
-	if _, ok := e.kiff.Connection(tenant, "qonto_draft_client_invoice"); ok {
+	if _, ok := e.kiff.Connection(tenant, "ledger_draft_client_invoice"); ok {
 		t.Fatal("the draft is declared for a taf that asked only to read")
 	}
 	if len(e.kiff.Connections(tenant)) != 2 {

@@ -10,8 +10,7 @@ import (
 
 // KIFF classes each call by the tool's app and its own name (K4), so a tool's
 // registration names its app as a lowercase slug, the one KIFF's class tables
-// use: Qonto's and Stripe's own servers by their name, a managed app by its
-// toolkit. A name planque can't make a slug of is left out, never guessed.
+// use: Stripe's own server by its name, a managed app by its toolkit. A name planque can't make a slug of is left out, never guessed.
 func TestEachRegistrationNamesItsAppAsKIFFsTablesDo(t *testing.T) {
 	e := newEnv(t)
 	cases := []struct {
@@ -19,9 +18,7 @@ func TestEachRegistrationNamesItsAppAsKIFFsTablesDo(t *testing.T) {
 		g    *Grant
 		want string
 	}{
-		{"Qonto's own server", &Grant{Request: Request{Server: qontoServer}}, "qonto"},
 		{"Stripe's own server", &Grant{Request: Request{Server: stripeServer}}, "stripe"},
-		{"Qonto's entry", &Grant{Request: Request{CatalogEntry: QontoEntry, Server: qontoServer}}, "qonto"},
 		{"a managed app", &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "GMAIL"}}}, "gmail"},
 		{"another server", &Grant{Request: Request{Server: "https://mcp.vendor.example/mcp"}}, ""},
 	}
@@ -46,7 +43,7 @@ func TestTheVendorsDestructiveHintReachesKIFFAsListed(t *testing.T) {
 		{Name: "list_clients", Annotations: json.RawMessage(`{"readOnlyHint":true,"destructiveHint":false}`)},
 		{Name: "update_client"},
 	}
-	g := &Grant{Request: Request{Server: qontoServer}, Audience: "https://relay.example/g1"}
+	g := &Grant{Request: Request{Server: "https://mcp.vendor.example/mcp"}, Audience: "https://relay.example/g1"}
 	want := map[string]bool{"delete_client": true, "list_clients": false, "update_client": false}
 	for _, l := range listed {
 		gt, why := granted(g, ToolRequest{Tool: l.Name, Name: l.Name}, listed, false)
@@ -56,8 +53,8 @@ func TestTheVendorsDestructiveHintReachesKIFFAsListed(t *testing.T) {
 		if gt.DestructiveHint != want[l.Name] {
 			t.Errorf("%s: destructive %v, want %v", l.Name, gt.DestructiveHint, want[l.Name])
 		}
-		conn := kiffConnection(g, gt, "cred", "qonto")
-		if conn.App != "qonto" || conn.DestructiveHint != want[l.Name] {
+		conn := kiffConnection(g, gt, "cred", "vendor")
+		if conn.App != "vendor" || conn.DestructiveHint != want[l.Name] {
 			t.Errorf("%s: registered as app %q, destructive %v", l.Name, conn.App, conn.DestructiveHint)
 		}
 	}
@@ -91,8 +88,8 @@ func TestAManagedAppsToolNamesItsProvidersToolToKIFF(t *testing.T) {
 	if conn.Name != "OUTLOOK_QUERY_EMAILS" || conn.Tool != "OUTLOOK_QUERY_EMAILS" {
 		t.Errorf("the name KIFF calls changed: name %q, tool %q", conn.Name, conn.Tool)
 	}
-	other := kiffConnection(&Grant{Request: Request{Server: qontoServer}, Audience: "https://relay.example/g2"},
-		GrantedTool{ToolRequest: ToolRequest{Tool: "list_clients", Name: "list_clients"}}, "cred", "qonto")
+	other := kiffConnection(&Grant{Request: Request{Server: "https://mcp.vendor.example/mcp"}, Audience: "https://relay.example/g2"},
+		GrantedTool{ToolRequest: ToolRequest{Tool: "list_clients", Name: "list_clients"}}, "cred", "vendor")
 	if other.VendorTool != "list_clients" {
 		t.Errorf("a vendor server's tool: vendor tool %q, want list_clients", other.VendorTool)
 	}

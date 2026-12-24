@@ -62,6 +62,12 @@ func eventRetryWait(attempts int) time.Duration {
 // the grant notes it: a cut payload would not be the app's event.
 const maxEventPayload = 64 << 10
 
+// takesNoEvents says that nothing its app sends reaches g's taf: it isn't connected now, or its app is one that planque sends no
+// call to (managedClosed), an account that holds its person's own money among them.
+func (s *Server) takesNoEvents(g *Grant) bool {
+	return g.Status == StatusDisconnected || g.Status == StatusFailed || g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g) || s.managedClosed(g)
+}
+
 func (s *Server) connectorWebhook(w http.ResponseWriter, r *http.Request) {
 	provider := r.PathValue("provider")
 	if s.Connectors[provider] == nil {
@@ -118,7 +124,7 @@ func (s *Server) connectorWebhook(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if g.Status == StatusDisconnected || g.Status == StatusFailed || g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g) {
+	if s.takesNoEvents(g) {
 		w.WriteHeader(202)
 		return
 	}
@@ -272,7 +278,7 @@ func (s *Server) deliverEvent(ctx context.Context, id string) (bool, error) {
 	} else if _, err := getDoc(ctx, s.KV, triggerPK(delivery.Provider, delivery.Trigger), "-", &route); err != nil {
 		return true, err
 	} else {
-		closed = !route.Active || !s.connectorOpenTo(delivery.Provider, g.Tenant) || route.Tenant != g.Tenant || route.Grant != g.ID || g.Status == StatusDisconnected || g.Status == StatusFailed || g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g)
+		closed = !route.Active || !s.connectorOpenTo(delivery.Provider, g.Tenant) || route.Tenant != g.Tenant || route.Grant != g.ID || s.takesNoEvents(g)
 	}
 	if closed {
 		delivery.State = "dropped"

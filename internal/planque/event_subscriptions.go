@@ -190,6 +190,10 @@ func (s *Server) createTrigger(w http.ResponseWriter, r *http.Request, sr signed
 		writeErr(w, 409, "confirm the exact connected account before enabling its events")
 		return
 	}
+	if s.managedClosed(g) {
+		writeCoded(w, http.StatusForbidden, CodeAppClosed, errAppClosed)
+		return
+	}
 	if _, err := s.expire(r.Context(), g); err != nil || s.overdue(g) || g.Status == StatusFailed {
 		writeErr(w, 409, "the connection deadline passed")
 		return
@@ -342,6 +346,10 @@ func (s *Server) confirmTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	if !record.Active || record.Removing {
 		writeErr(w, 409, "this subscription was removed before it was confirmed: approve it again")
+		return
+	}
+	if s.managedClosed(g) {
+		writeCoded(w, http.StatusForbidden, CodeAppClosed, errAppClosed)
 		return
 	}
 	next := store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1}

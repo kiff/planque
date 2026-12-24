@@ -128,11 +128,9 @@ Every app in [apps.md](apps.md) has its adapted guide, in the same order.
 | Telegram | [telegram.md](telegram.md) | [telegram](generated/telegram.md) |
 | Typeform | [typeform.md](typeform.md) | [typeform](generated/typeform.md) |
 | WhatsApp | [whatsapp.md](whatsapp.md) | [whatsapp](generated/whatsapp.md) |
-| Wise | [wise.md](wise.md) | [wise](generated/wise.md) |
 | Wrike | [wrike.md](wrike.md) | [wrike](generated/wrike.md) |
 | YouTube | [youtube.md](youtube.md) | [youtube](generated/youtube.md) |
 | Zendesk | [zendesk.md](zendesk.md) | [zendesk](generated/zendesk.md) |
 | Zoho | [zoho.md](zoho.md) | [zoho](generated/zoho.md) |
 | Zoho Books | [zoho_books.md](zoho_books.md) | [zoho_books](generated/zoho_books.md) |
 | Zoho Invoice | [zoho_invoice.md](zoho_invoice.md) | [zoho_invoice](generated/zoho_invoice.md) |
-| Qonto (key) | [qonto.md](qonto.md) | [qonto-key-1](generated/qonto-key-1.md), [qonto-key-2](generated/qonto-key-2.md) |

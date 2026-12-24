@@ -84,8 +84,6 @@ Checked: 2026-11-13 · Generated: 72 apps, 8 batches of at most 10. Each app's g
 | Odoo | `odoo` | sign-in | 12 |
 | OneDrive | `one_drive` | sign-in | 101 |
 | Pipedrive | `pipedrive` | sign-in | 403 |
-| Qonto | `qonto-key@1` | key | 4 |
-| Qonto | `qonto-key@2` | key | 8 |
 | QuickBooks | `quickbooks` | sign-in | 114 |
 | Reddit | `reddit` | sign-in | 48 |
 | Salesforce | `salesforce` | sign-in | 288 |
@@ -101,7 +99,6 @@ Checked: 2026-11-13 · Generated: 72 apps, 8 batches of at most 10. Each app's g
 | Telegram | `telegram` | sign-in | 18 |
 | Typeform | `typeform` | sign-in | 35 |
 | WhatsApp | `whatsapp` | sign-in | 127 |
-| Wise | `wise` | sign-in | 9 |
 | Wrike | `wrike` | sign-in | 144 |
 | YouTube | `youtube` | sign-in | 67 |
 | Zendesk | `zendesk` | sign-in | 480 |

@@ -100,7 +100,6 @@ func (e *env) server() *Server {
 		// The tests' account tries any app, as KIFF's test accounts do; the
 		// gate itself is tested in managed_apps_test.go.
 		ManagedTestTenants: map[string]bool{tenant: true},
-		QontoTenants:       map[string]bool{tenant: true},
 		// KIFF serves K4 to every account once its default is on; the
 		// money floor off K4 is tested in money_floor_test.go.
 		// And KIFF asks on every call of a tool without a reviewed row there,

@@ -14,7 +14,7 @@ var lines = json.RawMessage(`{"type":"array","maxItems":2,"items":{"type":"objec
 	"required":["title","quantity","unit_price","vat_rate"]}}`)
 
 func draftInvoice() ToolRequest {
-	return ToolRequest{Tool: "create_client_invoice", Name: "qonto_draft_invoice", Title: "Draft an invoice",
+	return ToolRequest{Tool: "create_client_invoice", Name: "ledger_draft_invoice", Title: "Draft an invoice",
 		Fixed: map[string]json.RawMessage{"status": json.RawMessage(`"draft"`)},
 		Arguments: map[string]Argument{
 			"quote_id": {Path: "quote_id", Type: "string", Required: true},

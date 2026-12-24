@@ -50,7 +50,7 @@ aws() {
   v=""; while [[ $# -gt 0 ]]; do if [[ "$1" == --qualifier ]]; then v=$2; fi; shift; done
   [[ "$v" != "$unread" ]] || return 1
   if [[ "$other_env" == bothnull ]]; then echo null; return; fi
-  if [[ "$v" == 7 || -z "$other_env" ]]; then echo '{"KIFF_API":"https://kiff.example","PLANQUE_FULL_SCOPES":"on","PLANQUE_SECRET":"sealed-value-1"}'
+  if [[ "$v" == 7 || -z "$other_env" ]]; then echo '{"KIFF_API":"https://kiff.example","PLANQUE_ENFORCE_PINS":"on","PLANQUE_SECRET":"sealed-value-1"}'
   elif [[ "$other_env" == none ]]; then echo null
   else echo '{"KIFF_API":"https://kiff.example","PLANQUE_SECRET":"sealed-value-0"}'; fi;;
  "lambda publish-version") echo 9;;
@@ -89,7 +89,7 @@ aws() {
 	}
 	// Settings that differ are named, never their values; --with-config goes back with them.
 	out, _ := run("other_env=1", "rollback ''")
-	if !strings.Contains(out, "PLANQUE_FULL_SCOPES") || !strings.Contains(out, "PLANQUE_SECRET") || strings.Contains(out, "KIFF_API") {
+	if !strings.Contains(out, "PLANQUE_ENFORCE_PINS") || !strings.Contains(out, "PLANQUE_SECRET") || strings.Contains(out, "KIFF_API") {
 		t.Errorf("the names that differ: %s", out)
 	}
 	if strings.Contains(out, "sealed-value") || strings.Contains(out, "\"on\"") {

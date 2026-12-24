@@ -125,6 +125,11 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "api.url is required: the vendor's OpenAPI description, in JSON or YAML")
 		return
 	}
+	// A money account's is refused here, with its reason, before anything is fetched: the person asked for it, and isn't sent
+	// to look for an address that would be refused too.
+	if refusedMoneyAccount(w, firstMoneyAccount(a.URL, a.Base)) {
+		return
+	}
 	// Each read fetches a description of up to 16 MB: counted per account a day, once the ask is one.
 	if err := s.countAPIRead(r.Context(), tenant); err != nil {
 		if errors.Is(err, errAPIReads) {
@@ -164,6 +169,10 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimSpace(a.Base)
 	if base == "" && len(snap.Servers) > 0 {
 		base = snap.Servers[0]
+	}
+	// Nor is one read from a description kept somewhere else.
+	if refusedMoneyAccount(w, moneyAccountAt(base)) {
+		return
 	}
 	all := slices.Clone(snap.Operations)
 	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}

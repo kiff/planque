@@ -11,7 +11,7 @@ import (
 	"github.com/kiff/planque/internal/oauth"
 )
 
-// A vendor that doesn't allow planque's client (Qonto allow-lists the
+// A vendor that doesn't allow planque's client (Ledger allow-lists the
 // redirect URIs of the MCP clients it lets register) refuses it at
 // registration. planque says so in one log line, with the vendor's host,
 // status and error code, and answers in words with a code the apps can

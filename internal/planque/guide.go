@@ -12,8 +12,8 @@ import (
 
 // guideSlug is the app a catalog entry connects, as its guide is named: a
 // provider's app by its toolkit (connector:composio:gmail → gmail), a
-// reviewed entry by its name without its version or kind (qonto-key@2 →
-// qonto, stripe → stripe).
+// reviewed entry by its name without its version or kind (pipedrive-key@1 →
+// pipedrive, stripe → stripe).
 func guideSlug(entry string) string {
 	if _, toolkit, ok := connectorEntry(entry); ok {
 		return strings.ToLower(toolkit)

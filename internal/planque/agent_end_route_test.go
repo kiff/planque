@@ -141,9 +141,9 @@ func TestEndingAnAgentNamesWhoKeepsASharedSignIn(t *testing.T) {
 // entry's title; else the vendor's own name; else a host.
 func TestAnAppIsNamedAsPeopleNameIt(t *testing.T) {
 	e := newEnv(t)
-	e.s.CatalogEntries = map[string]CatalogEntry{"qonto-key@2": {Vendor: "Qonto", Title: "Qonto Business API, invoicing subset (reviewed for planque)"}}
+	e.s.CatalogEntries = map[string]CatalogEntry{"ledger-key@2": {Vendor: "Ledger", Title: "Ledger Business API, invoicing subset (reviewed for planque)"}}
 	for want, g := range map[string]*Grant{
-		"Qonto":           {Request: Request{CatalogEntry: "qonto-key@2", API: &APIRequest{Base: "https://thirdparty.qonto.com/v2"}}, VendorName: "Qonto Business API, invoicing subset (reviewed for planque)"},
+		"Ledger":          {Request: Request{CatalogEntry: "ledger-key@2", API: &APIRequest{Base: "https://api.ledger.example/v2"}}, VendorName: "Ledger Business API, invoicing subset (reviewed for planque)"},
 		"Stripe":          {VendorName: "Stripe", Request: Request{Server: "https://mcp.stripe.com"}},
 		"mcp.example.com": {Request: Request{Server: "https://mcp.example.com/mcp"}},
 		"api.example.com": {Request: Request{Kind: KindAPIKey, API: &APIRequest{Base: "https://api.example.com/v1"}}},

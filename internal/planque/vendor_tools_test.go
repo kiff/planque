@@ -17,7 +17,7 @@ func TestTheVendorsOwnToolDefinitionsAreKeptAsListed(t *testing.T) {
 	e := newEnv(t)
 	e.vendor.ChangeTools = func(tools []map[string]any) []map[string]any {
 		return append(tools, map[string]any{
-			"name":         "list_bank_accounts",
+			"name":         "list_accounts",
 			"description":  "List the organization's bank accounts, with each one's balance.",
 			"inputSchema":  map[string]any{"type": "object", "properties": map[string]any{"per_page": map[string]any{"type": "integer"}}},
 			"annotations":  map[string]any{"readOnlyHint": true, "destructiveHint": false},
@@ -36,7 +36,7 @@ func TestTheVendorsOwnToolDefinitionsAreKeptAsListed(t *testing.T) {
 	}
 	var kept *mcpTool
 	for i := range rec.Tools {
-		if rec.Tools[i].Name == "list_bank_accounts" {
+		if rec.Tools[i].Name == "list_accounts" {
 			kept = &rec.Tools[i]
 		}
 	}
@@ -82,20 +82,19 @@ func TestAVendorListingPastItsBoundCountsWhatItLeftOut(t *testing.T) {
 	}
 }
 
-// Qonto's sign-in lists 61 tools whose definitions run 20 to 36 KB, mostly
-// output schemas: re-test 6 kept the first 31 whole and left 30 out, so
-// list_bank_accounts, the read step 0 checks, wasn't kept. Every tool's name,
+// A server can list 61 tools whose definitions run 20 to 36 KB, mostly
+// output schemas: keeping the first ones whole left out the rest. Every tool's name,
 // annotations and input schema is kept now; descriptions are cut at 2 KB and
 // output schemas fill what's left, and the record names what wasn't kept whole.
-func TestEveryToolOfAQontoSizedListingIsKeptByNameAnnotationsAndInputSchema(t *testing.T) {
+func TestEveryToolOfALargeListingIsKeptByNameAnnotationsAndInputSchema(t *testing.T) {
 	e := newEnv(t)
-	g := &Grant{ID: "grt_qonto", Tenant: tenant, Request: Request{Server: qontoServer}}
+	g := &Grant{ID: "grt_large", Tenant: tenant, Request: Request{Server: "https://mcp.vendor.example/mcp"}}
 	pad := func(n int) string { return strings.Repeat("y", n) }
 	var listed []mcpTool
 	for i := 0; i < 61; i++ {
 		name := fmt.Sprintf("tool_%02d", i)
 		if i == 45 {
-			name = "list_bank_accounts"
+			name = "list_accounts"
 		}
 		listed = append(listed, mcpTool{
 			Name:         name,
@@ -139,8 +138,8 @@ func TestEveryToolOfAQontoSizedListingIsKeptByNameAnnotationsAndInputSchema(t *t
 	if outputs == 0 || outputs == len(listed) {
 		t.Fatalf("output schemas kept: %d of %d, want what fits", outputs, len(listed))
 	}
-	if rec.Tools[45].Name != "list_bank_accounts" || string(rec.Tools[45].InputSchema) != string(listed[45].InputSchema) {
-		t.Fatal("list_bank_accounts isn't kept")
+	if rec.Tools[45].Name != "list_accounts" || string(rec.Tools[45].InputSchema) != string(listed[45].InputSchema) {
+		t.Fatal("list_accounts isn't kept")
 	}
 }
 

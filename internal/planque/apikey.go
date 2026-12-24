@@ -673,7 +673,7 @@ func (s *Server) signInWorks(ctx context.Context, g *Grant) ([]mcpTool, error) {
 			if err != nil {
 				return nil, nil
 			}
-			return s.servedFor(g.Tenant, g.Request.Server, listed), nil
+			return served(listed), nil
 		}
 		if attempt > 0 {
 			return nil, errSignInRefused
@@ -696,14 +696,13 @@ func (s *Server) vendorTools(ctx context.Context, g *Grant, access string) ([]mc
 // list says so when it serves none of them.
 func (s *Server) listedTools(ctx context.Context, g *Grant, access string) ([]mcpTool, int, mcp.Server, error) {
 	if g.Request.Connector == nil && g.Request.Kind != KindBrowser && g.Request.API == nil {
-		// The vendor's own list is kept as sent (vendor_tools.go); on
-		// Qonto's sign-in, only the tools planque serves go on
-		// (qonto_tools.go).
+		// The vendor's own list is kept as sent (vendor_tools.go); only
+		// the tools planque serves go on (served.go).
 		listed, server, err := s.MCP.ListTools(ctx, g.Request.Server, access)
 		if err == nil {
 			s.keepVendorTools(ctx, g, listed)
 		}
-		return s.servedFor(g.Tenant, g.Request.Server, listed), len(listed), server, err
+		return served(listed), len(listed), server, err
 	}
 	served, server, err := s.otherTools(ctx, g)
 	return served, len(served), server, err

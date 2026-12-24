@@ -32,12 +32,12 @@ a code.
 
 **The resource.** A server's metadata must name the server planque calls:
 the same URL, or the same scheme and host with a path made of the server's
-leading segments, as Qonto names `https://mcp.qonto.com` for its server at
-`/mcp`. The sign-in is bound to the resource the metadata names. Another
+leading segments, as a server at `https://mcp.example.com/mcp` may name
+`https://mcp.example.com`. The sign-in is bound to the resource the metadata names. Another
 host, a port, a query or a sibling path (`/mcpx` for `/mcp`) is refused.
 
 **A vendor that refuses planque's client.** Some authorization servers let
-only the clients they allow register (Qonto allow-lists the redirect URIs of
+only the clients they allow register (some allow-list the redirect URIs of
 MCP clients). When one refuses planque's registration with a 4xx, approving
 the grant answers 502 with `code: "vendor_refused_client"` and words the apps
 can show: the vendor doesn't allow tafs to sign in yet, and nothing was
@@ -45,51 +45,28 @@ connected. One log line says it too, `client registration refused`, with the
 grant, the vendor's host, its status and its OAuth error code, never its
 description. The grant stays pending.
 
-**The scopes.** planque asks for the scopes a server's metadata lists
-(`scopes_supported`), except at a server it reviewed. Qonto's sign-in asks
-only for reading the business, its clients, its invoices and their
-e-invoicing state, and writing clients and client invoices. It never asks
-for transfers, cards, bank accounts, direct debits, team or members. An
-account on `PLANQUE_FULL_SCOPES` (`tenants:a,b`, or `all`; none when unset)
-asks Qonto, as any server, for every scope it lists, and its grants get
-Qonto's whole live tool list: the owner's Card alone decides what a taf may
-do, with money, delete and irreversible actions closed until the owner opens
-them. An account goes on the list only once KIFF's K4 is on for it. Qonto's tools
-that approve or decline a request at the bank (`approve_request`,
-`decline_request`) are never served, on any account, the whole live list
-included: approving at the bank is the account holder's own act, under the
-bank's own authentication. tafs prepares a transfer or card request, and
-Qonto's own approval finishes it. Nor is Qonto's `create_payment_link`, a
-way to be paid, until its flow is mapped and cleared.
+**The scopes.** planque asks for every scope a server's metadata lists
+(`scopes_supported`): the owner's Card alone decides what a taf may do.
 
-**The owner's only, at launch.** Qonto is available only to the accounts
-`PLANQUE_FULL_SCOPES` names (the owner's), never to "all". For any other
-account:
-- the catalog doesn't offer it;
-- a grant asked for on Qonto's domain (`qonto.com` and its subdomains: its
-  catalog entry, its MCP server or sign-in, or its API by key on
-  `thirdparty.qonto.com`) is refused with 403 `qonto_unavailable` ("not
-  available yet") before planque reaches Qonto, so no sign-in starts and no
-  token or key is kept;
-- a Qonto grant asked for before can't be approved;
-- a call on a Qonto connection the account already has is refused with
-  `qonto_unavailable`, with nothing sent. KIFF's permit doesn't say whether
-  a run was scheduled, so every call is held the same.
+**An account that holds its person's own money isn't connected,** at a bank or
+a service like one, on any account and by any way in (`money_accounts.go` names
+them: Airwallex, Alpaca, Brex, Coinbase, Mastercard Open Finance, Mercury, Plaid,
+Qonto, Ramp and Wise). What it reads is their bank's data, and its key can move
+what's in it, whatever tools are offered over it. Asked for on its domain (its
+MCP server, its API by a key, a registered app or a published entry there), by
+an entry of its name, or through the managed connector, it's refused with 403
+`app_closed` before planque reaches it, so no sign-in starts and no token or key
+is kept. The catalog offers it nowhere. A connection from before is approved for
+nothing and has no call sent, read or write; it can be disconnected. Taking
+payments isn't this: Stripe is connected.
 
-Connections and their tokens are kept. `PLANQUE_QONTO_ALL_ACCOUNTS=on`
-opens Qonto to every account, and is set only on the owner's yes.
+And whatever server lists them, the tools that approve or decline a request at a
+bank (`approve_request`, `decline_request`) are never listed, granted or called:
+that's the account holder's own act.
 
 **What was granted.** A vendor's token answer may name the scope it granted.
 planque keeps those names (never the token) on the grant, as
-`granted_scopes`, read with the account's key. At Qonto, a token that holds
-anything beyond what this sign-in asked for (granted equals requested) is
-refused: at sign-in, and at every refresh, for the stored token and the
-refresh answer alike. The token is revoked where the vendor offers revocation and never
-kept, and the owner reads why, naming what was granted. Qonto names no
-revocation endpoint, so the reason asks the owner to remove the connection in
-Qonto too. A sign-in is then failed, and a refresh signs the grant out with the
-cause `scope_wider`, for the owner to sign in again. An answer that names no
-scope grants what was asked (RFC 6749 §5.1).
+`granted_scopes`, read with the account's key.
 
 Reference: [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 
@@ -125,85 +102,13 @@ locations, argument schema and request-body form. Descriptions and titles
 are excluded. Argument names, including an argument named `description`,
 and schema constants remain part of the fingerprint.
 
-## What Qonto's sign-in serves
-
-On Qonto's MCP host, planque serves the tools it names in `qontoServed` (`qonto_tools.go`) and no
-other: a tool it doesn't serve isn't listed, can't be asked for, and is never called. **The test
-accounts' grants get Qonto's whole live list** once `PLANQUE_LIVE_LIST=test` is set
-(`servesAll`). That's step 9 of the policy move, brought forward for the test accounts: KIFF's Card
-decides each call's class there, so it's set only once that's live for them. Off, or for any other
-account, nothing changes.
+## A catalog kept under an earlier rule
 
 A grant's catalog keeps the rule it was filtered by (`catalog_rule`). A catalog read that finds
-another, after `qontoServed` changed or the switch was turned, lists the tools again with the
+another, after what planque serves changed, lists the tools again with the
 grant's own sign-in before answering (`relistCatalog`), and refuses (503) if it can't, never
 answering a stale list. Only the catalog to choose from changes: the tools the owner approved stay
 as they are.
-
-## Qonto by key
-
-**Withdrawn.** Qonto connects only through its own sign-in, so both key entries, `qonto-key@1`
-and `qonto-key@2`, are `withdrawn` in `deploy/catalog.json`: offered to no account, the test
-accounts included. Neither is listed, found by the tool search or accepted for a new grant (404,
-as an entry that doesn't exist). Both stay in the catalog, so a grant made before keeps working
-until it's ended, and its checks below still apply. What follows describes them for those grants.
-
-Qonto's MCP server can't take planque's callback yet, so Qonto also connects
-by key through the reviewed catalog entry `qonto-key@1` (`deploy/catalog.json`):
-
-```json
-{"agent": "invoicing"}
-```
-
-posted to `POST /v1/accounts/{tenant}/catalog/qonto-key@1/grants`.
-
-- **The key** is the owner's own, from Qonto's settings: `<organisation login>:<secret key>`,
-  sent as is in `Authorization`, with no prefix. The owner gives it on the phone
-  (the signed `/key`); no agent sees it.
-- **The description** is planque's reviewed copy of Qonto's Business API for
-  these operations (`deploy/specs/qonto-invoicing-openapi.json`), taken from the
-  OpenAPI on Qonto's reference pages, with the prose left out and `/v2` moved
-  into the server. Qonto publishes no single file to fetch. The entry pins its
-  SHA-256, so a changed copy is refused, never used.
-- **Reads only:** the business and its bank accounts, clients, client invoices
-  and one client invoice. Creating an invoice isn't offered: Qonto's create makes
-  a real (`unpaid`) invoice unless `status: draft` is sent, and a draft-only tool
-  needs `status` fixed on the grant, with the invoice's lines still the agent's
-  to give. A later entry (`qonto-key@2`, below) adds it, approved anew.
-
-### `qonto-key@2`: reads, and invoice drafts from quotes
-
-`qonto-key@2` is `@1` plus the quotes and supplier invoices, as reads, and
-one write: an invoice drafted from an accepted quote. It's posted the same way,
-to `POST /v1/accounts/{tenant}/catalog/qonto-key@2/grants`, and the owner
-approves it anew: a grant from `@1` stays as it was.
-
-- **Its description** is `deploy/specs/qonto-invoicing-openapi-2.json`: `@1`'s
-  reviewed copy, with `GET /quotes`, `GET /quotes/{id}` and
-  `GET /supplier_invoices` added from Qonto's reference pages, their prose left
-  out. The entry pins its SHA-256. `@1`'s file is unchanged, since `@1`'s grants
-  pin it.
-- **The reads:** `qonto_list_quotes` (filter `approved`), `qonto_get_quote`
-  (its client, lines, prices, and `invoice_ids`, empty while no invoice comes
-  from it) and `qonto_list_supplier_invoices`, beside `@1`'s four.
-- **The one write, `qonto_draft_client_invoice`:** Qonto's
-  `POST /client_invoices` with `status: "draft"` fixed on the grant. A draft
-  goes to no one, and it's never finalised or sent: no operation that does
-  either is offered, nor any that pays, cancels or deletes.
-  - **Its arguments:** `quote_id` (required, the call's resource, so the Card
-    and the record name the quote), the client, the dates, the currency, the
-    IBAN the customer pays to, and `items`.
-  - **The IBAN** must be one of the business's own accounts: before each
-    call, planque reads `GET /organization` with the same key and refuses an
-    IBAN it doesn't list (spaces and case aside), so one planted in a quote or
-    a client's note never becomes the payee. A read that fails refuses the
-    call.
-  - **`items`** is an array argument with a reviewed schema: Qonto's own line
-    fields, without `discount`. A line with a field the schema doesn't name is
-    refused before anything reaches Qonto, and so is the invoice's own
-    `discount`, which isn't one of the arguments.
-  - **The write's effect** is `none_until_approved`, and `claim: invoice_draft`
-    means one taf at a time drafts from a given quote.
 
 **Array arguments** (`narrow.go`): a narrowed tool's argument may be
 `"type": "array"` with a `schema`, a JSON Schema of `type`, `properties`,

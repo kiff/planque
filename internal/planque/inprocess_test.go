@@ -54,8 +54,6 @@ func newInProcessEnv(t *testing.T) *env {
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json", HTTP: e.client}},
 		OAuth:   &oauth.Client{HTTP: vendorClient(t)}, MCP: &mcp.Client{}, REST: &rest.Client{},
 		ManagedTestTenants: map[string]bool{tenant: true},
-		// The test account is the owner's here: Qonto is available to it.
-		QontoTenants: map[string]bool{tenant: true},
 		// On K4, as every account once KIFF's default is on (money_floor.go;
 		// its own tests turn it off).
 		// And KIFF asks on every call of a tool without a reviewed row there,

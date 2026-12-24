@@ -7,7 +7,7 @@ import (
 )
 
 // An hour after its sign-in, a connected grant's access token has expired
-// at the vendor (Qonto's lasts less: 28 Nov, the owner's Version 2 step 3
+// at the vendor (Ledger's lasts less: 28 Nov, the owner's Version 2 step 3
 // asked for a second sign-in after "no second sign-in"). Adding a tool
 // lists the vendor's tools with a refreshed token, as a call would: the
 // addition is declared while it waits, and one approval connects it, with

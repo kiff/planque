@@ -14,8 +14,7 @@ import (
 	"github.com/kiff/planque/internal/openapi"
 )
 
-// Every key entry in the shipped catalog (deploy/catalog.json), the Qonto ones
-// included: it pins the description kept in deploy/specs as it is, what it
+// Every key entry in the shipped catalog (deploy/catalog.json): it pins the description kept in deploy/specs as it is, what it
 // calls a read is a read in that description and what it calls a write is held
 // for the owner's approval, and a grant from it asks for the key and offers
 // exactly its tools. Entries are written by cmd/catalogen from a vendor's own
@@ -25,7 +24,7 @@ func TestEveryShippedKeyEntryPinsItsDescriptionAndHoldsItsWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +164,7 @@ func TestNoShippedWriteCopiesAnAddressAndNoEntryClaimsProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +199,7 @@ func TestTheReplyAndNoteWritesDoWhatTheirTitlesSay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +278,7 @@ func TestThePipedriveNoteWriteTakesItsWordsAndItsLeadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +316,7 @@ func TestAZendeskGrantKeepsTheOwnersLoginAsItsUsername(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}

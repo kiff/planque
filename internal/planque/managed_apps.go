@@ -145,6 +145,10 @@ func (s *Server) managedAllowed(tenant, toolkit string) bool {
 // is one of the test accounts that may try any app: the list alone, without
 // the per-account choice of an app's own client (ownClientFor).
 func (s *Server) managedListed(tenant, toolkit string) bool {
+	// Before a mark and a test account's choice: neither opens somebody's own money.
+	if moneyAccountNamed(toolkit) != "" {
+		return false
+	}
 	if s.ManagedTestTenants[tenant] {
 		return true
 	}
@@ -170,7 +174,7 @@ func (s *Server) managedListed(tenant, toolkit string) bool {
 // in this repository) and a reviewed entry reaches toolkit through an app's
 // own client, so the managed connector's toolkit isn't offered to it: the
 // account is shown, and can connect, only the entry that records tafs's own
-// client (the way directEntryFor does for Stripe and Qonto, for every
+// client (as for Stripe, for every
 // account). It decides before the test accounts' widening. Connections made
 // before keep working: only a new managed connection, and the listings, ask.
 func (s *Server) ownClientFor(tenant, toolkit string) bool {

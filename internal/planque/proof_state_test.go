@@ -44,7 +44,7 @@ func kiffState(t *testing.T, answers map[string]string, calls *atomic.Int32) *ht
 func proofEntries() map[string]CatalogEntry {
 	return map[string]CatalogEntry{
 		"zendesk-key@1":   {Vendor: "Zendesk", Kind: KindAPIKey},
-		"qonto-key@1":     {Vendor: "Qonto", Kind: KindAPIKey},
+		"ledger-key@1":    {Vendor: "Ledger", Kind: KindAPIKey},
 		"pipedrive-key@1": {Vendor: "Pipedrive", Kind: KindAPIKey},
 	}
 }
@@ -55,7 +55,7 @@ func TestProvedComesFromKIFFAloneWhenItIsAsked(t *testing.T) {
 	var calls atomic.Int32
 	srv := kiffState(t, map[string]string{
 		"zendesk-key@1":   "green",
-		"qonto-key@1":     "unknown",
+		"ledger-key@1":    "unknown",
 		"pipedrive-key@1": "wrong-entry",
 	}, &calls)
 	defer srv.Close()
@@ -70,7 +70,7 @@ func TestProvedComesFromKIFFAloneWhenItIsAsked(t *testing.T) {
 	if p := proofOf(got, "zendesk-key@1", "key"); p == nil {
 		t.Fatal("the zendesk entry doesn't carry its proof")
 	}
-	if p := proofOf(got, "qonto-key@1", "key"); p != nil {
+	if p := proofOf(got, "ledger-key@1", "key"); p != nil {
 		t.Fatalf("an unknown answer proves: %+v", p)
 	}
 	// The public route says the same.
@@ -100,11 +100,11 @@ func TestProvedIsTheShippedFileWhenKIFFIsNotAsked(t *testing.T) {
 // catalog down; a failure is not asked again at once, a success is cached.
 func TestAFailingKIFFShowsNoProofAndIsNotHammered(t *testing.T) {
 	var calls atomic.Int32
-	srv := kiffState(t, map[string]string{"zendesk-key@1": "green", "qonto-key@1": "garbage"}, &calls)
+	srv := kiffState(t, map[string]string{"zendesk-key@1": "green", "ledger-key@1": "garbage"}, &calls)
 	p := NewProofState(srv.URL, "state-token")
 	now := time.Now()
 	p.now = func() time.Time { return now }
-	ids := []string{"zendesk-key@1", "qonto-key@1", "pipedrive-key@1", "not an entry", "connector:composio:gmail"}
+	ids := []string{"zendesk-key@1", "ledger-key@1", "pipedrive-key@1", "not an entry", "connector:composio:gmail"}
 	if g := p.Greens(t.Context(), ids); len(g) != 1 || g["zendesk-key@1"].State != "green" {
 		t.Fatalf("%+v", g)
 	}
@@ -178,14 +178,14 @@ func TestASlowKIFFIsWaitedOnOnceForTheWholeRead(t *testing.T) {
 // expired is a state KIFF now answers: it proves nothing, by name.
 func TestAnExpiredEntryProvesNothing(t *testing.T) {
 	var calls atomic.Int32
-	srv := kiffState(t, map[string]string{"zendesk-key@1": "expired", "qonto-key@1": "green"}, &calls)
+	srv := kiffState(t, map[string]string{"zendesk-key@1": "expired", "ledger-key@1": "green"}, &calls)
 	defer srv.Close()
 	s := &Server{CatalogEntries: map[string]CatalogEntry{
 		"zendesk-key@1": {Vendor: "Zendesk", Kind: KindAPIKey},
-		"qonto-key@1":   {Vendor: "Qonto", Kind: KindAPIKey},
+		"ledger-key@1":  {Vendor: "Ledger", Kind: KindAPIKey},
 	}, ProofState: NewProofState(srv.URL, "state-token")}
 	got := s.provedMap(t.Context())
-	if _, ok := got["zendesk"]; ok || len(got) != 1 || got["qonto"].How != "key" {
+	if _, ok := got["zendesk"]; ok || len(got) != 1 || got["ledger"].How != "key" {
 		t.Fatalf("%+v", got)
 	}
 }

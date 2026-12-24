@@ -11,21 +11,14 @@ import (
 )
 
 // What planque sets in a vendor's body after the permit is registered with KIFF as the tool's pins, read from
-// the same steps the relay runs: Qonto's draft pins by the organisation's country, a Stripe tool's account, and
-// none for any other tool.
+// the same steps the relay runs: a Stripe tool's account, and none for any other tool.
 func TestEachToolRegistersThePinsTheRelaySets(t *testing.T) {
-	invoice := GrantedTool{ToolRequest: ToolRequest{Tool: "create_client_invoice", Name: "create_client_invoice"},
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"client_id":{"type":"string"},"status":{"type":"string"},"report_einvoicing":{"type":"boolean"}}}`)}
-	qonto := func(country string) *Grant { return &Grant{Request: Request{Server: qontoServer}, Country: country} }
 	cases := []struct {
 		name string
 		g    *Grant
 		t    GrantedTool
 		want []kiff.Pin
 	}{
-		{"Qonto, country unread", qonto(""), invoice, []kiff.Pin{{Path: "report_einvoicing", Value: false}, {Path: "status", Value: "draft"}}},
-		{"Qonto, Italy", qonto("IT"), invoice, []kiff.Pin{{Path: "report_einvoicing", Value: false}, {Path: "status", Value: "draft"}}},
-		{"Qonto, France", qonto("FR"), invoice, []kiff.Pin{{Path: "status", Value: "draft"}}},
 		{"a Stripe read in one account", &Grant{Request: Request{Server: stripeServer}, Account: "acct_1"},
 			GrantedTool{ToolRequest: ToolRequest{Tool: "stripe_api_read", Name: "list_disputes"}}, []kiff.Pin{{Path: "stripe_context", Value: "acct_1"}}},
 		{"a Stripe read with no single account", &Grant{Request: Request{Server: stripeServer}},

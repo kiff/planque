@@ -25,7 +25,7 @@ import (
 
 // guidesFirst are the apps whose guides come first: what Explore shows and
 // what people connect first. Every other app follows, alphabetically.
-var guidesFirst = []string{"gmail", "googlesheets", "stripe", "github", "linkedin", "qonto",
+var guidesFirst = []string{"gmail", "googlesheets", "stripe", "github", "linkedin",
 	"googlecalendar", "googledrive", "googledocs", "outlook", "slack", "notion", "hubspot", "shopify", "calendly", "trello", "asana", "airtable"}
 
 var guideSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)

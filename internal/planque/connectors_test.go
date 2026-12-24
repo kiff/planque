@@ -486,27 +486,27 @@ func TestConnectorCatalogAndApprovalBoundary(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	path := "/v1/accounts/" + tenant + "/catalog"
 	// One read walks the provider's pages until it has enough apps that can
-	// be connected, or reaches the end, beside planque's own Stripe and Qonto:
+	// be connected, or reaches the end, beside planque's own Stripe:
 	// the two set up, and the 13 the provider manages, set up on the owner's
 	// pick (unset_demo, ondemand_1–12); not own_demo, which needs our own
 	// developer credentials first.
 	st, out := e.do("GET", path, nil, nil, "k_setup")
-	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 17 {
+	if st != 200 || out["next_cursor"] != "" || out["provider"] != "composio" || len(out["entries"].([]any)) != 16 {
 		t.Fatalf("catalog: %d %v", st, out)
 	}
 	st, out = e.do("GET", path+"?provider=composio&cursor=next", nil, nil, "k_setup")
 	if st != 200 || out["entries"].([]any)[0].(map[string]any)["vendor"] != "calendar_demo" {
 		t.Fatalf("from a cursor: %d %v", st, out)
 	}
-	// planque's own Stripe and Qonto are on that page too, as the reviewed
-	// entries are: a managed Stripe or Qonto a later page lists is never the
+	// planque's own Stripe is on that page too, as the reviewed
+	// entries are: a managed Stripe a later page lists is never the
 	// app's only route there.
 	own := map[string]bool{}
 	for _, x := range out["entries"].([]any) {
 		own[x.(map[string]any)["entry"].(string)] = true
 	}
-	if !own[StripeEntry] || !own[QontoEntry] {
-		t.Fatalf("a later page without planque's own Stripe and Qonto: %v", out)
+	if !own[StripeEntry] {
+		t.Fatalf("a later page without planque's own Stripe: %v", out)
 	}
 	v := requestConnector(t, e)
 	id := v["id"].(string)

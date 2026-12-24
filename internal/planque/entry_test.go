@@ -202,17 +202,14 @@ func TestTheCatalogCountsACoachStartedConnection(t *testing.T) {
 		t.Fatalf("catalog: %d %v", st, out)
 	}
 	entries := out["entries"].([]any)
-	if len(entries) != 3 || entries[0].(map[string]any)["entry"] != QontoEntry || entries[2].(map[string]any)["entry"] != StripeEntry {
+	if len(entries) != 2 || entries[1].(map[string]any)["entry"] != StripeEntry {
 		t.Fatalf("entries: %v", entries)
 	}
-	// planque's own Stripe and Qonto entries carry their logos, as the managed apps do.
-	if icon := entries[2].(map[string]any)["icon"]; icon != stripeIcon || !catalogHTTPS(stripeIcon) {
+	// planque's own Stripe entry carries its logo, as the managed apps do.
+	if icon := entries[1].(map[string]any)["icon"]; icon != stripeIcon || !catalogHTTPS(stripeIcon) {
 		t.Fatalf("Stripe's icon: %v", icon)
 	}
-	if icon := entries[0].(map[string]any)["icon"]; icon != qontoIcon || !catalogHTTPS(qontoIcon) {
-		t.Fatalf("Qonto's icon: %v", icon)
-	}
-	if v := entries[1].(map[string]any); v["entry"] != "refunds@1" || v["state"] != "connected" || v["grant"] != g.ID {
+	if v := entries[0].(map[string]any); v["entry"] != "refunds@1" || v["state"] != "connected" || v["grant"] != g.ID {
 		t.Fatalf("state: %v", v)
 	}
 }
@@ -341,7 +338,7 @@ func TestTheShippedServerListDecodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("deploy/server-apps.json would refuse planque's start: %v", err)
 	}
-	if rows["https://mcp.stripe.com"] != StripeEntry || rows["https://mcp.qonto.com/mcp"] != QontoEntry || rows["https://mcp.agentmail.to"] != "connector:composio:agent_mail" {
+	if rows["https://mcp.stripe.com"] != StripeEntry || rows["https://mcp.agentmail.to"] != "connector:composio:agent_mail" {
 		t.Fatalf("the shipped list's first rows: %v", rows)
 	}
 }
@@ -415,7 +412,7 @@ func TestAServersConnectionIsCalledByItsReviewedApp(t *testing.T) {
 		want   string
 	}{
 		{StripeEntry, stripe, "Stripe"},
-		{QontoEntry, mcp.Server{Name: "qonto-mcp-server"}, "Qonto"},
+		{"qonto", mcp.Server{Name: "qonto-mcp-server"}, "Qonto"},
 		{"", stripe, "stripe-mcp"},
 		{"connector:none:unknown", mcp.Server{Name: "x", Title: "Example Desk"}, "Example Desk"},
 	} {
@@ -459,11 +456,11 @@ func TestAnOlderStoredStripeConnectionIsCalledStripe(t *testing.T) {
 		{"entry recorded as planque's own", "https://mcp.stripe.com", StripeEntry, "stripe-mcp", "Stripe"},
 		{"no entry, Stripe's server", "https://mcp.stripe.com", "", "stripe-mcp", "Stripe"},
 		{"no entry, a path on Stripe's server", "https://mcp.stripe.com/v1/mcp", "", "stripe-mcp", "Stripe"},
-		{"no entry, Qonto's server", "https://mcp.qonto.com/mcp", "", "qonto-mcp-server", "Qonto"},
+		{"no entry, a bank's from before", "https://mcp.qonto.com/mcp", "", "qonto-mcp-server", "Qonto"},
 		// NEGATIVE: another server's own "-mcp" name is kept, nothing stripped.
 		{"another server named -mcp", "https://mcp.example.com/mcp", "", "example-mcp", "example-mcp"},
 		{"a look-alike of Stripe's host", "https://mcp.stripe.com.example.net", "", "stripe-mcp", "stripe-mcp"},
-		{"Qonto's host on another path", "https://mcp.qonto.com/other", "", "qonto-mcp-server", "qonto-mcp-server"},
+		{"a look-alike of the bank's host", "https://qonto.com.example.net/mcp", "", "qonto-mcp-server", "qonto-mcp-server"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
