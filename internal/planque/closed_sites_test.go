@@ -3,8 +3,10 @@ package planque
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/store"
 )
 
 // Invariant: planque's own browser never opens a sensitive site or one of ours, whoever listed it and whenever; the owner's
@@ -51,5 +53,41 @@ func TestPlanquesBrowserOpensNoClosedSite(t *testing.T) {
 	}
 	if c, _ := grantAllowed(&Grant{Request: Request{Browser: &BrowserRequest{Driver: DriverExtension, Sites: []string{"wise.com"}}}}, "https://wise.com/"); c != "" {
 		t.Errorf("the owner's Chrome: %q", c)
+	}
+	// Wherever a list is saved: none comes to hold one, and one from before is ended, and no more.
+	ctx, sites := t.Context(), func(g *Grant) []string { return g.Request.Browser.Sites }
+	fresh, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := sites(fresh)
+	fresh.Request.Browser.Sites = append(listed[:len(listed):len(listed)], "wise.com")
+	if err := e.s.saveGrant(ctx, fresh); err == nil {
+		t.Fatal("a list with a bank on it was saved")
+	}
+	fresh.Request.Browser.Sites, fresh.SitesChange = listed, &SitesChange{Sites: []string{"wise.com"}, By: e.s.now().Add(time.Hour)}
+	if err := e.s.saveGrant(ctx, fresh); err == nil {
+		t.Fatal("a change to one was saved")
+	}
+	old := *fresh
+	old.SitesChange, old.Request.Browser = nil, &BrowserRequest{Sites: append(listed[:len(listed):len(listed)], "wise.com")}
+	if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skGrant(g.ID), Ver: fresh.ver + 1}, old, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	was, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was.event(e.s.now(), "a note")
+	if err := e.s.saveGrant(ctx, was); err != nil {
+		t.Errorf("one from before isn't written to: %v", err)
+	}
+	was.Status = StatusSignedIn
+	if err := e.s.saveGrant(ctx, was); err == nil {
+		t.Error("one from before signs in again")
+	}
+	was.Status = StatusDisconnected
+	if err := e.s.saveGrant(ctx, was); err != nil {
+		t.Errorf("one from before can't be ended: %v", err)
 	}
 }
