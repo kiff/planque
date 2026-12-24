@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +20,10 @@ func holdsEnv(t *testing.T, credits int64) *browserEnv {
 	e := newBrowserEnv(t)
 	e.s.BrowserHolds = true
 	e.kiff.BrowserCredits = map[string]int64{tenant: credits}
+	// A session pays for the time between its start and its close. A test's is over within one tick of a coarse clock
+	// (Windows' is 15 ms), and would pay for nothing: here each reading is later than the one before.
+	var reads atomic.Int64
+	e.s.Now = func() time.Time { return time.Now().Add(time.Duration(reads.Add(1)) * time.Millisecond) }
 	return e
 }
 
