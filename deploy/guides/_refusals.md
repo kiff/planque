@@ -4,13 +4,18 @@ planque adds this part to every guide. It says what a failed call returns,
 whatever the app, so Coach can tell the owner what actually went wrong. The
 app's own table above says what {app}'s answers mean.
 
-**A taf can't read inside a file {app} gives it yet** (a PDF, a photo, a
-Word or Excel file it downloads, or a mail's attachment): it gets the file's
-name and date, never what's in it. If the job needs what's in it, say so
-before you ask for any sign-in, in one plain sentence, with nothing of links
-or storage. Then say what works today: the owner attaches the file in the
-taf's chat, where it's read (Word and Excel up to 2 MB), or the job goes on with the names and dates. A
-Google Doc or a Google Sheet isn't a file here: its own app reads its text.
+**A taf reads a file {app} gives it, one at a time:** a PDF, a photo (JPEG,
+PNG, GIF or WebP), plain text, a Word file (.docx) or an Excel file (.xlsx),
+up to about 3 MB, such as a mail's attachment or a file it downloads. The
+file comes with the answer of the call that gave it. A call that answers
+several files opens none of them: each is read by a call of its own. Any
+other kind, a bigger file, or one {app} keeps at its own address isn't
+opened, and the answer says why. If the job needs such a file, say so before
+you ask for any sign-in, in one plain sentence, with nothing of links or
+storage, and say what works: the owner attaches the file in the taf's chat,
+where it's read (Word and Excel up to 2 MB), or the job goes on with the
+file's name and date. A Google Doc or a Google Sheet isn't a file here: its
+own app reads its text.
 
 **Five kinds of answer, told apart by their first words** (the app's name
 in them is the catalog's, which may differ a little from this guide's
