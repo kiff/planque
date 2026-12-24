@@ -36,14 +36,13 @@ type kiffRow struct {
 	LinksKept []string `json:"links_kept"`
 	// onlyLooks: the table's only_looks names the tool.
 	onlyLooks bool
-	// linkGoes: and the link its row says it hands out is left out of its answer here.
+	// linkGoes: the link its row says it hands out, and where, is left out of its answer here, on KIFF's list of looks or
+	// not. A key it hands out holds it still.
 	linkGoes bool
 }
 
 // kiffTable is one app's table. OnlyLooks are its tools somebody at KIFF read
-// one by one and found to only look: a link such a tool's row says it hands
-// out, and where in its answer, is left out there, so nobody is asked about it.
-// A key it hands out holds it still.
+// one by one and found to only look.
 type kiffTable struct {
 	App       string    `json:"app"`
 	Tools     []kiffRow `json:"tools"`
@@ -121,10 +120,14 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 		for _, name := range t.OnlyLooks.Tools {
 			if r, ok := byName[name]; ok && !r.Draft {
 				r.onlyLooks = true
-				// Only where the row says where that link is: with no place said, nothing here could be sure to take it out.
-				if r.HandsOut == kiffLink && (len(r.LinkIn) > 0 || r.LinkSigned) {
-					r.HandsOut, r.linkGoes = "", true
-				}
+				byName[name] = r
+			}
+		}
+		for name, r := range byName {
+			// Only where the row says where that link is: with no place said, nothing here could be sure to take it out. Whether the
+			// tool is on KIFF's list of looks yet is no part of it: KIFF lists one only once its link is left out here.
+			if !r.Draft && r.HandsOut == kiffLink && (len(r.LinkIn) > 0 || r.LinkSigned) {
+				r.HandsOut, r.linkGoes = "", true
 				byName[name] = r
 			}
 		}

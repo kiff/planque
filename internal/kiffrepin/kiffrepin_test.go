@@ -109,12 +109,18 @@ func TestCompareSaysWhatRaisesAndWhatLowers(t *testing.T) {
 	if b := Body(before, commit, Compare(old, map[string][]byte{"zoho-books.json": []byte(zohoNew), "slack.json": []byte(slackOld), "wrike.json": []byte(wrike), "one-drive.json": []byte(oneDrive)}), nil, ""); strings.Contains(b, "⚠") {
 		t.Errorf("a raise warned: %s", b)
 	}
-	// A row that hands out a link, now said to only look, is no longer held, and one that hands out a key is.
-	looks := func(only string) map[string][]byte {
-		return map[string][]byte{"slack.json": []byte(`{"app":"slack",` + only + `"tools":[{"name":"SLACK_GET_FILE","hands_out":"link"},{"name":"SLACK_GET_KEY","hands_out":"credential"}]}`)}
+	// A row that hands out a link and now says where it is, is no longer held; one that's on the list of looks and says no
+	// place still is, and so is a draft's, and one that hands out a key.
+	at := func(only, place string) map[string][]byte {
+		return map[string][]byte{"slack.json": []byte(`{"app":"slack",` + only + `"tools":[{"name":"SLACK_GET_FILE","hands_out":"link"` + place + `},{"name":"SLACK_GET_DRAFT","draft":true,"hands_out":"link"` + place + `},{"name":"SLACK_GET_KEY","hands_out":"credential"` + place + `}]}`)}
 	}
-	if c := Compare(looks(""), looks(`"only_looks":{"tools":["SLACK_GET_FILE","SLACK_GET_KEY"]},`)); !slices.Equal(c.Lowers, []string{"slack/SLACK_GET_FILE"}) {
-		t.Errorf("a look's link: lowers %v", c.Lowers)
+	for _, place := range []string{`,"link_signed":true`, `,"link_in":["url"]`} {
+		if c := Compare(at("", ""), at("", place)); !slices.Equal(c.Lowers, []string{"slack/SLACK_GET_FILE"}) {
+			t.Errorf("a link whose place is said (%s): lowers %v", place, c.Lowers)
+		}
+	}
+	if c := Compare(at("", ""), at(`"only_looks":{"tools":["SLACK_GET_FILE"]},`, "")); len(c.Lowers) != 0 {
+		t.Errorf("a look whose link has no place said is passed on whole, and isn't said to be held: %v", c.Lowers)
 	}
 	// A draft row's hands_out holds as a reviewed one's: taking it away lowers.
 	draft := map[string][]byte{"slack.json": []byte(`{"app":"slack","tools":[{"name":"SLACK_DOWNLOAD_FILE","draft":true,"hands_out":"link"}]}`)}
