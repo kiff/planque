@@ -63,6 +63,27 @@ type appGuide struct {
 // guideFor is guides.For; a test's own app has its guide through it.
 var guideFor = guides.For
 
+// guideOf is the name of the guide of g's app, "" when it has none: by its catalog entry, or, for one connected by its person's
+// own key, by the address of its API. Coach reads the guides of an account's apps before it asks anything about a job.
+func (s *Server) guideOf(g *Grant) string {
+	if e := s.appEntry(g); e != "" {
+		if slug := guideSlug(e); hasGuide(slug) {
+			return slug
+		}
+	}
+	if a := g.Request.API; a != nil {
+		if at, ok := guideAt(a.Base); ok {
+			return at.App
+		}
+	}
+	return ""
+}
+
+func hasGuide(slug string) bool {
+	_, _, ok := guides.Adapted(slug)
+	return ok
+}
+
 // guideAt is the guide for the API at base, when the app has one.
 func guideAt(base string) (appGuide, bool) {
 	u, err := url.Parse(strings.TrimSpace(base))
