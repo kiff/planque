@@ -10,6 +10,7 @@ import (
 
 	"github.com/kiff/planque/internal/appconfig"
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
 )
 
@@ -230,5 +231,58 @@ func TestNoMoneyAccountBehindAnotherAddress(t *testing.T) {
 	}
 	if started, _, _ := e.kv.ScanPage(context.Background(), "SIGNIN#", "", 100); len(started) != 0 {
 		t.Fatalf("%d sign-ins started", len(started))
+	}
+}
+
+// Invariant: no step that connects takes a connection to a money account from before any further, whatever it waits for
+// Category: authority
+// Attack: a card from before asks for its key, or for a sign-in, and its person answers it: the first time, again once it
+// signed out, or in the place of the key it has
+// Refused: at each such step, with nothing kept and nothing sent; and no way that's left keeps a sign-in to one
+func TestNoStepConnectsAMoneyAccountFromBefore(t *testing.T) {
+	ctx := context.Background()
+	for _, status := range []string{StatusPending, StatusApproved, StatusSignedIn, StatusNeedsReconnect, StatusConnected} {
+		t.Run(status, func(t *testing.T) {
+			e := newEnv(t)
+			e.enrol()
+			v := newRESTVendor(t)
+			st, out := e.askAPIGrant(v, []map[string]any{}, nil)
+			if st != 201 {
+				t.Fatalf("ask: %d %v", st, out)
+			}
+			id, digest := out["id"].(string), out["digest"].(string)
+			g, err := e.s.loadGrant(ctx, tenant, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.Request.API.Base, g.Status = "https://api.wise.com/v1", status
+			if err := e.s.saveGrant(ctx, g); err != nil {
+				t.Fatal(err)
+			}
+			e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "macos", DeviceID: "dev_desk", Subject: "p", Capabilities: []string{capConnect}}
+			before := len(v.seen())
+			if st, out := e.giveKey(id, digest, v.key); !refusedAsMoneyAccount(st, out) {
+				t.Errorf("its key: %d %v", st, out)
+			}
+			for _, step := range []string{"approve", "connect-fresh", "confirm", "sign-in"} {
+				if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/"+step, map[string]string{"digest": digest}, e.phone, ""); !refusedAsMoneyAccount(st, out) {
+					t.Errorf("%s: %d %v", step, st, out)
+				}
+			}
+			for _, step := range []string{"sign-in/open", "sign-in/confirm"} {
+				if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/"+step, map[string]string{"digest": digest}, nil, "k_person"); !refusedAsMoneyAccount(st, out) {
+					t.Errorf("%s: %d %v", step, st, out)
+				}
+			}
+			if e.s.storeToken(ctx, g, oauth.Token{Access: "k"}, nil) == nil {
+				t.Error("a sign-in to it was kept")
+			}
+			if _, _, err := e.s.openToken(ctx, g); !errors.Is(err, errNotFound) {
+				t.Errorf("a key is there: %v", err)
+			}
+			if now, _ := e.s.loadGrant(ctx, tenant, id); now.Status != status || len(v.seen()) != before {
+				t.Errorf("it reads %s, and the service had %d calls", now.Status, len(v.seen())-before)
+			}
+		})
 	}
 }

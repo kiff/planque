@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -96,6 +97,22 @@ func refusedMoneyAccount(w http.ResponseWriter, name string) bool {
 	}
 	writeCoded(w, http.StatusForbidden, CodeAppClosed, name+" can't be connected through tafs: it's an account that holds its person's own money")
 	return true
+}
+
+// connects is a step that connects a grant asked for before: an approval, a key, a sign-in or its confirm, the first time or
+// again. Each of them goes by here, so one to a money account is refused with nothing kept, sent or changed.
+func (s *Server) connects(next func(http.ResponseWriter, *http.Request, signedRequest)) func(http.ResponseWriter, *http.Request, signedRequest) {
+	return func(w http.ResponseWriter, r *http.Request, sr signedRequest) {
+		g, err := s.loadGrant(r.Context(), sr.tenant, r.PathValue("id"))
+		if err != nil && !errors.Is(err, errNotFound) {
+			s.fail(w, r, err)
+			return
+		}
+		if err == nil && refusedMoneyAccount(w, moneyAccountOf(g)) {
+			return
+		}
+		next(w, r, sr)
+	}
 }
 
 // bankApprovals are the tools that approve or decline a request at a bank (a transfer, a card). Whatever server lists one,

@@ -2718,10 +2718,6 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, errNeedsSignature)
 		return
 	}
-	// One asked for before isn't connected: nothing is signed in.
-	if refusedMoneyAccount(w, moneyAccountOf(g)) {
-		return
-	}
 	if a := g.SetupReadsAsk; a != nil && req.Digest != "" && req.Digest == a.Digest {
 		if req.Profile != nil || req.ChromeSitesSig != "" || req.ChromeScope != "" || fresh {
 			writeErr(w, http.StatusBadRequest, "the approve of Setup's reads asked again is {digest, kinds?, kinds_said?}")

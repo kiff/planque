@@ -43,6 +43,9 @@ func tokenBinding(g *Grant) map[string]string {
 // storeToken seals tok for g. With prev, only if the record is still at
 // that version; without, only if there is none.
 func (s *Server) storeToken(ctx context.Context, g *Grant, tok oauth.Token, prev *int64) error {
+	if name := moneyAccountOf(g); name != "" {
+		return errors.New("no sign-in to " + name + " is kept: " + errAppClosed)
+	}
 	b, _ := json.Marshal(tok)
 	sealed, err := s.Sealer.Seal(ctx, b, tokenBinding(g))
 	clear(b)
