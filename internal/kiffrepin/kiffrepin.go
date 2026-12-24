@@ -97,15 +97,15 @@ func Tables(dir string) (map[string][]byte, error) {
 type table struct {
 	App   *string `json:"app"`
 	Tools *[]struct {
-		Name     string `json:"name"`
-		HandsOut string `json:"hands_out"`
+		Name       string   `json:"name"`
+		HandsOut   string   `json:"hands_out"`
+		Draft      bool     `json:"draft"`
+		LinkIn     []string `json:"link_in"`
+		LinkSigned bool     `json:"link_signed"`
 	} `json:"tools"`
 	Unless []struct {
 		Tools []string `json:"tools"`
 	} `json:"hands_out_unless"`
-	OnlyLooks struct {
-		Tools []string `json:"tools"`
-	} `json:"only_looks"`
 }
 
 func read(raw []byte) (table, error) {
@@ -147,7 +147,7 @@ type Change struct {
 	// Raises are tools held now that weren't, as app/TOOL.
 	Raises []string
 	// Lowers are tools no longer held: a row's hands_out taken away, one that
-	// hands out a link now said to only look (its link is left out), a row or
+	// hands out a link now saying where it is (its link is left out), a row or
 	// a table gone. Each needs a full security read.
 	Lowers []string
 	// Unless are apps whose hands_out_unless list changed.
@@ -166,7 +166,8 @@ func Compare(old, new map[string][]byte) Change {
 				continue
 			}
 			for _, r := range *t.Tools {
-				if r.HandsOut != "" && (r.HandsOut != "link" || !slices.Contains(t.OnlyLooks.Tools, r.Name)) {
+				// As planque's own reading of the rows (connector's readKiffTables): a link whose place the row says is left out.
+				if r.HandsOut != "" && (r.HandsOut != "link" || r.Draft || len(r.LinkIn) == 0 && !r.LinkSigned) {
 					h[*t.App+"/"+r.Name] = true
 				}
 			}
