@@ -336,7 +336,9 @@ func TestAClosedAppsEventsReachNobody(t *testing.T) {
 	ctx := context.Background()
 	for how, shut := range map[string]func(*env, *Grant){
 		"it holds its person's own money": func(_ *env, g *Grant) { g.Request.Connector.Toolkit = "wise" },
-		"it was taken off the list":       func(e *env, _ *Grant) { e.s.ManagedApps, e.s.ManagedExcept = nil, map[string]bool{"slackbot": true} },
+		"it was taken off the list": func(e *env, _ *Grant) {
+			e.s.ManagedApps, e.s.ManagedExcept, e.s.ManagedTestTenants = nil, map[string]bool{"slackbot": true}, nil
+		},
 	} {
 		t.Run(how, func(t *testing.T) {
 			e, f, g := newEventFixture(t)
@@ -354,7 +356,7 @@ func TestAClosedAppsEventsReachNobody(t *testing.T) {
 			if err := e.s.saveGrant(ctx, saved); err != nil {
 				t.Fatal(err)
 			}
-			f.status, f.now = 202, f.now.Add(time.Hour)
+			f.status, f.now = 202, f.now.Add(61*time.Second)
 			if again, err := e.s.deliverEvent(ctx, id); err != nil || again || f.sends != 1 {
 				t.Errorf("what waited: again %v, %v, sent %d", again, err, f.sends)
 			}
@@ -373,6 +375,43 @@ func TestAClosedAppsEventsReachNobody(t *testing.T) {
 			if st, out := e.do("POST", path+"/trigger_events/confirm", nil, nil, "k_setup"); st != 403 || out["code"] != CodeAppClosed {
 				t.Errorf("confirmed: %d %v", st, out)
 			}
+			if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 || f.deletes != 1 {
+				t.Errorf("disconnected: %d %v, %d subscriptions ended at the provider", st, out, f.deletes)
+			}
+			if now, err := e.s.loadGrant(ctx, tenant, g.ID); err != nil || now.Status != StatusDisconnected {
+				t.Errorf("it reads %v, %v", now, err)
+			}
 		})
+	}
+}
+
+// Invariant: the sign-in of a money account from before is used for nothing but to end it
+// Category: authority
+// Attack: its list of tools is read again, a sign-in that ran out is renewed, or its account is looked up at the provider
+// Refused: before anything is sent there; a disconnect still gives the sign-in back
+func TestAMoneyAccountsSignInIsOnlyGivenBack(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	g := e.connect()
+	if _, _, err := e.s.accessToken(ctx, g, 0); err != nil {
+		t.Fatal(err)
+	}
+	g.Request.Server = "https://mcp.qonto.com/mcp"
+	calls := e.vendor.CallCount()
+	for _, stale := range []int64{0, 1} {
+		if _, _, err := e.s.accessToken(ctx, g, stale); !errors.Is(err, errMoneyAccount) {
+			t.Errorf("used, from version %d: %v", stale, err)
+		}
+	}
+	if e.vendor.CallCount() != calls {
+		t.Error("something was sent")
+	}
+	if tok, _, err := e.s.openToken(ctx, g); err != nil || tok.Access == "" {
+		t.Errorf("a disconnect can't read it: %v", err)
+	}
+	managed := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: "fake", Toolkit: "wise"}}}
+	e.s.Connectors = map[string]connector.Provider{"fake": moneyAccountApps{}}
+	if err := e.s.checkConnector(ctx, managed); !errors.Is(err, errMoneyAccount) {
+		t.Errorf("a managed one is looked up: %v", err)
 	}
 }

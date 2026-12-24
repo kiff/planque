@@ -195,6 +195,9 @@ var errNoToken = errors.New("planque holds no token for this grant")
 // the record it came from. stale, when not 0, is a version the vendor
 // refused: the token is refreshed unless someone already replaced it.
 func (s *Server) accessToken(ctx context.Context, g *Grant, stale int64) (string, int64, error) {
+	if moneyAccountOf(g) != "" {
+		return "", 0, errMoneyAccount
+	}
 	if g.Request.Connector != nil {
 		return "", 0, s.checkConnector(ctx, g)
 	}

@@ -350,6 +350,9 @@ func (s *Server) provider(g *Grant) (connector.Provider, error) {
 	return p, nil
 }
 func (s *Server) checkConnector(ctx context.Context, g *Grant) error {
+	if moneyAccountOf(g) != "" {
+		return errMoneyAccount
+	}
 	p, err := s.provider(g)
 	if err != nil {
 		return err

@@ -99,6 +99,10 @@ func refusedMoneyAccount(w http.ResponseWriter, name string) bool {
 	return true
 }
 
+// errMoneyAccount answers whoever would use the sign-in of a grant from before (accessToken, checkConnector): nothing is asked of
+// the service with it, a list of its tools or a renewal included. Only a disconnect reads it, to give it back.
+var errMoneyAccount = apiCoded{apiError{http.StatusForbidden, errAppClosed}, CodeAppClosed, ""}
+
 // connects is a step that connects a grant asked for before: an approval, a key, a sign-in or its confirm, the first time or
 // again. Each of them goes by here, so one to a money account is refused with nothing kept, sent or changed.
 func (s *Server) connects(next func(http.ResponseWriter, *http.Request, signedRequest)) func(http.ResponseWriter, *http.Request, signedRequest) {
