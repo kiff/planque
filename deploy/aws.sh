@@ -5,9 +5,10 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
-#   deploy/aws.sh health-alarm  set the two alarms, an app began to fail or
-#                         works again, and the list of connections comes
-#                         late, to PLANQUE_ALERT_TOPIC (an SNS topic's
+#   deploy/aws.sh health-alarm  set the three alarms, an app began to fail or
+#                         works again, the list of connections comes late,
+#                         and a sign-in its person ended isn't given back,
+#                         to PLANQUE_ALERT_TOPIC (an SNS topic's
 #                         ARN), and nothing else; up sets them too when
 #                         that's given
 #   deploy/aws.sh hand-key  make the hand-note key (once); prints its public half
@@ -1040,11 +1041,21 @@ health_alarm() {
     --extended-statistic p50 --period 3600 --evaluation-periods 1 --threshold 1500 --comparison-operator GreaterThanThreshold \
     --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
     --alarm-description "Half of an hour's lists of connections took longer than a card waits for one, so a card can stand without its Approve. planque's log says each list's records, and what of its time was the read"
+  # Sign-ins whose person disconnected them, that nothing uses and that aren't given back yet. The hourly sweep says how many at
+  # its end, and may go over them twice in one run, so an hour's figure is the lower one. One hour is a vendor that was away; two
+  # in a row, or a sweep that says nothing, is somebody's to look at.
+  aws logs put-metric-filter --log-group-name "/aws/lambda/$FN" --filter-name "$NAME-kept-waiting" \
+    --filter-pattern '{ ($.msg = "sweep: kept sign-ins") && ($.waiting >= 0) }' \
+    --metric-transformations "metricName=$NAME-kept-waiting,metricNamespace=$NAME,metricValue=\$.waiting"
+  aws cloudwatch put-metric-alarm --alarm-name "$NAME-kept-waiting" --namespace "$NAME" --metric-name "$NAME-kept-waiting" \
+    --statistic Minimum --period 3600 --evaluation-periods 2 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
+    --treat-missing-data breaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
+    --alarm-description "Two hours in a row, a sign-in that its person disconnected wasn't given back, or the hourly sweep said nothing. planque's log says how many, how many it didn't reach, and which vendors refused"
 }
 
 down() {
   if [[ -z "$FAKE" ]]; then
-    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" "$NAME-list-late" 2>/dev/null || true
+    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" "$NAME-list-late" "$NAME-kept-waiting" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true
