@@ -141,23 +141,21 @@ func (s *Server) kiffDeletion(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"step": step, "done": true})
 	case permit.StepErase:
+		// An account with no key of its own can still have a request waiting, and a sign-in that a tap began: they go too.
 		var e Enrolment
-		if _, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e); errors.Is(err, errNotFound) {
-			// Erased already, or never enrolled: nothing planque keeps under it
-			// can still be read or used. What's left goes too.
-			if _, _, err := s.KV.Delete(r.Context(), tenantPK(tenant), skDeletionHalt); err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
-		} else if err != nil {
+		_, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e)
+		if err != nil && !errors.Is(err, errNotFound) {
 			s.fail(w, r, err)
 			return
 		}
+		had := err == nil
 		grants, problems, err := s.eraseAll(r.Context(), tenant, e, "kiff:"+id)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "the erase didn't finish; asking again goes on from there", "code": "erase_unfinished"})
+			return
+		}
+		if !had && grants == 0 { // erased already, or never used
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"step": step, "done": true, "grants": grants, "problems": problems})

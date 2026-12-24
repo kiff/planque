@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -268,6 +269,13 @@ func (c *Client) Tools(ctx context.Context, toolkit, cursor string) (connector.P
 		out.Items = append(out.Items, t)
 	}
 	return out, nil
+}
+
+// ToolsNamed implements connector.Provider.
+func (c *Client) ToolsNamed(ctx context.Context, toolkit string, slugs []string) (connector.Page[connector.Tool], error) {
+	page, err := c.Tools(ctx, toolkit, "")
+	page.Items = slices.DeleteFunc(page.Items, func(t connector.Tool) bool { return !slices.Contains(slugs, t.Slug) })
+	return page, err
 }
 
 func (c *Client) Tool(ctx context.Context, slug, version string) (connector.Tool, error) {

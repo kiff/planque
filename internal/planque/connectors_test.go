@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/kiff/planque/internal/connector/composio"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/store"
 )
 
 // The real adapter and real planque/KIFF handlers run in process. Only the
@@ -35,6 +37,8 @@ import (
 const whoTool = `{"slug":"DESK_DEMO_GET_ME","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Get my profile","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{}}}`
 
 type connectorFixture struct {
+	listed, named int  // pages of the app's tools read, and requests for some by their slugs
+	endless       bool // its list goes on for ever
 	// taggedWrite lists DESK_DEMO_UPDATE_TICKET, a write the provider tags read-only.
 	taggedWrite                   bool
 	mu                            sync.Mutex
@@ -327,7 +331,25 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.taggedWrite {
 			items += `,{"slug":"DESK_DEMO_UPDATE_TICKET","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Update a ticket","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{"ticket":{"type":"string"}},"additionalProperties":false}}`
 		}
-		if path == "/tools" {
+		if path == "/tools" && r.URL.Query().Get("tool_slugs") != "" {
+			// Named: those alone, in one page.
+			f.named++
+			var all, some []json.RawMessage
+			_ = json.Unmarshal([]byte("["+items+"]"), &all)
+			for _, one := range all {
+				var t struct{ Slug string }
+				if json.Unmarshal(one, &t) == nil && slices.Contains(strings.Split(r.URL.Query().Get("tool_slugs"), ","), t.Slug) {
+					some = append(some, one)
+				}
+			}
+			b, _ := json.Marshal(map[string]any{"items": some})
+			body = string(b)
+		} else if path == "/tools" {
+			f.listed++
+			if f.endless {
+				body = `{"items":[],"next_cursor":"page` + strconv.Itoa(f.listed) + `"}`
+				break
+			}
 			body = `{"items":[` + items + `]}`
 		} else {
 			// One tool's definition, at its pinned version, as the provider
@@ -378,8 +400,14 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return profileResponse(200, body), nil
 }
 func newConnectorFixture(t *testing.T) (*env, *connectorFixture) {
-	e := newInProcessEnv(t)
+	e, f := newConnectorFixtureNotSetUp(t)
 	e.enrol()
+	return e, f
+}
+
+// newConnectorFixtureNotSetUp is newConnectorFixture on an account that has no connector key.
+func newConnectorFixtureNotSetUp(t *testing.T) (*env, *connectorFixture) {
+	e := newInProcessEnv(t)
 	f := &connectorFixture{t: t, accountStatus: "ACTIVE"}
 	base := e.client.Transport
 	e.client.Transport = applicationTransport(func(r *http.Request) (*http.Response, error) {
@@ -394,7 +422,7 @@ func newConnectorFixture(t *testing.T) (*env, *connectorFixture) {
 			t.Fatal(err)
 		}
 		message, _ := base64.StdEncoding.DecodeString(in.Approval.Message)
-		if !e.phone.Verifies(message, in.Approval.Signature) || in.Approval.DeviceID != e.phone.DeviceID || r.Header.Get("Authorization") != "Bearer k_connector" {
+		if !e.phone.Verifies(message, in.Approval.Signature) || in.Approval.DeviceID != e.phone.DeviceID || !slices.Contains([]string{"Bearer k_connector", "Bearer k_first_1"}, r.Header.Get("Authorization")) {
 			t.Fatal("profile application lacks signed device evidence")
 		}
 		hash, _ := profile.Digest(in.Profile)
@@ -1650,10 +1678,83 @@ func TestAManagedToolIsTakenByItsSlugAsByItsName(t *testing.T) {
 			t.Fatalf("a never-served tool by %q: %d %v", asked, st, out)
 		}
 	}
-	// A slug the catalog doesn't hold is refused as before, in Coach's own words.
-	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_NOTHING", Title: "Nothing", Name: "nothing"}}, "profile": p}, nil, "k_setup"); st != 400 ||
-		!strings.Contains(out["error"].(string), "read the app's tool catalog before selecting this action") || out["code"] != CodeCoachRequest {
-		t.Fatalf("an unknown slug: %d %v", st, out)
+	// A name of planque's own is looked for in the list: "it lists none" is said only of one read to its end.
+	nobody := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_NOBODY"}.Alias()
+	for _, c := range []struct {
+		endless bool
+		says    string
+	}{{false, "lists no tool named " + nobody}, {true, "planque found no definition it can use at"}} {
+		f.endless = c.endless
+		if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: nobody, Title: "Nobody", Name: "nobody"}}, "profile": p}, nil, "k_setup"); st != 400 || !strings.Contains(out["error"].(string), c.says) {
+			t.Fatalf("endless %v: %d %v", c.endless, st, out)
+		}
+	}
+	f.endless = false
+	// Slugs the app doesn't list are refused once, each by the name it was asked by.
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_NOTHING", Title: "Nothing", Name: "nothing"}, {Tool: slug, Title: "Reply ticket", Name: "reply_ticket"},
+		{Tool: "desk_demo_nobody", Title: "Nobody", Name: "nobody"}}, "profile": p}, nil, "k_setup"); st != 400 ||
+		!strings.Contains(out["error"].(string), "lists no tool named DESK_DEMO_NOTHING, desk_demo_nobody:") || out["code"] != CodeCoachRequest {
+		t.Fatalf("unknown slugs: %d %v", st, out)
+	}
+}
+
+// Invariant: a taf's tools are chosen with no look at the app's catalog first: planque reads the definitions it lacks by
+// itself, as the catalog gives them, and keeps them; one that ran out is read again
+// Category: honesty
+// Attack: a definition nobody read for this connection is refused, one name at a time, and its person waits through each try
+func TestToolsAreChosenWithoutALookAtTheCatalog(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	id := listConnector(t, e, f)
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{{Tool: "reply_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
+	choose := func(why string) {
+		t.Helper()
+		st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_REPLY", Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup")
+		if st != 200 {
+			t.Fatalf("%s: %d %v", why, st, out)
+		}
+	}
+	alias := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_REPLY"}.Alias()
+	key := connectorToolKey(&Grant{ID: id}, alias)
+	kept := func() (connector.Tool, store.Item) {
+		t.Helper()
+		var d connector.Tool
+		it, err := getDoc(context.Background(), e.s.KV, tenantPK(tenant), key, &d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, it
+	}
+	if _, ok, _ := e.s.KV.Get(context.Background(), tenantPK(tenant), key); ok {
+		t.Fatal("the definition was kept before anybody asked")
+	}
+	f.listed, f.named = 0, 0
+	choose("with no look before")
+	if f.listed != 0 || f.named != 1 {
+		t.Errorf("by its slug, %d pages of the app's list and %d requests by name; want one request", f.listed, f.named)
+	}
+	byChoice, it := kept()
+	if st, out := e.do("GET", path+"/catalog", nil, nil, "k_setup"); st != 200 {
+		t.Fatalf("catalog: %d %v", st, out)
+	}
+	if byCatalog, _ := kept(); !reflect.DeepEqual(byChoice, byCatalog) {
+		t.Errorf("as chosen %+v, as the catalog keeps it %+v", byChoice, byCatalog)
+	}
+	it.TTL = e.s.now().Add(-time.Minute).Unix()
+	if err := putDoc(context.Background(), e.s.KV, it, byChoice, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	choose("with one that ran out")
+	if _, it := kept(); it.TTL <= e.s.now().Unix() {
+		t.Error("what ran out isn't kept anew")
+	}
+	// Nothing is chosen that KIFF hasn't said the kind of.
+	if err := putDoc(context.Background(), e.s.KV, it, byChoice, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.classes, e.kiff.ClassifyDown = classCache{}, true
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_REPLY", Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}, nil, "k_setup"); st != 503 {
+		t.Errorf("with KIFF's kinds unread: %d %v", st, out)
 	}
 }
 
