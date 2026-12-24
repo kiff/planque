@@ -205,8 +205,8 @@ func TestAnAppTheProviderAddsIsNamedOnce(t *testing.T) {
 	apps += `,{"slug":"NewBank","name":"New bank"}` // needs an operator's credentials, so no page opens on it
 	ahead("newbank")
 	ahead()
-	apps = before
-	ahead()
-	apps += `,{"slug":"newbank","name":"New bank"},{"slug":"notes","name":"Notes","auth_schemes":["API_KEY"]}`
+	apps = before + `,{"slug":"notes","name":"Notes","auth_schemes":["API_KEY"]}` // one leaves as another comes
 	ahead("notes")
+	apps += `,{"slug":"newbank","name":"New bank"}` // and it's back
+	ahead()
 }
