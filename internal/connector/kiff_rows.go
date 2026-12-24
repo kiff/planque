@@ -39,6 +39,8 @@ type kiffRow struct {
 	// linkGoes: the link its row says it hands out, and where, is left out of its answer here, on KIFF's list of looks or
 	// not. A key it hands out holds it still.
 	linkGoes bool
+	// raised: what it hands out is a draft's word, and its review says none.
+	raised bool
 }
 
 // kiffTable is one app's table. OnlyLooks are its tools somebody at KIFF read
@@ -106,13 +108,13 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 			case !ok:
 				byName[r.Name] = r
 			case r.Draft:
-				if had.HandsOut == "" {
-					had.HandsOut = r.HandsOut
+				if had.HandsOut == "" && r.HandsOut != "" {
+					had.HandsOut, had.raised, had.linkGoes = r.HandsOut, true, false
 					byName[r.Name] = had
 				}
 			case had.Draft:
-				if r.HandsOut == "" {
-					r.HandsOut = had.HandsOut
+				if r.HandsOut == "" && had.HandsOut != "" {
+					r.HandsOut, r.raised = had.HandsOut, true
 				}
 				byName[r.Name] = r
 			}
@@ -125,8 +127,9 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 		}
 		for name, r := range byName {
 			// Only where the row says where that link is: with no place said, nothing here could be sure to take it out. Whether the
-			// tool is on KIFF's list of looks yet is no part of it: KIFF lists one only once its link is left out here.
-			if !r.Draft && r.HandsOut == kiffLink && (len(r.LinkIn) > 0 || r.LinkSigned) {
+			// tool is on KIFF's list of looks yet is no part of it: KIFF lists one only once its link is left out here. A place the
+			// reviewed row names isn't where a link a draft says of it is.
+			if !r.Draft && !r.raised && r.HandsOut == kiffLink && (len(r.LinkIn) > 0 || r.LinkSigned) {
 				r.HandsOut, r.linkGoes = "", true
 				byName[name] = r
 			}

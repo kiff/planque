@@ -1,0 +1,1 @@
+- **A link that a draft says of a tool holds it,** whatever place its reviewed row names. No tool had both. And planque's copy of KIFF's class tables is KIFF's own again: three files, from bexio and Lexware, are looks there now. Their link was left out here before.
