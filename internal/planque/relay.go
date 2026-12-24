@@ -215,7 +215,7 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
 	var listed []GrantedTool
 	for _, t := range g.inKIFF() {
-		if s.servedTool(g, t) {
+		if moneyAccountOf(g) == "" && s.servedTool(g, t) {
 			listed = append(listed, t) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
 		}
 	}

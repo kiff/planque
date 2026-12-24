@@ -111,6 +111,9 @@ func (s *Server) registration(ctx context.Context, g *Grant) ([]oauth.Registrati
 }
 
 func (s *Server) exchangeToken(ctx context.Context, g *Grant, code, verifier string) (oauth.Token, error) {
+	if moneyAccountOf(g) != "" {
+		return oauth.Token{}, errMoneyAccount
+	}
 	registration, err := s.registration(ctx, g)
 	if err != nil {
 		return oauth.Token{}, err
@@ -119,6 +122,9 @@ func (s *Server) exchangeToken(ctx context.Context, g *Grant, code, verifier str
 }
 
 func (s *Server) refreshToken(ctx context.Context, g *Grant, refresh string) (oauth.Token, error) {
+	if moneyAccountOf(g) != "" {
+		return oauth.Token{}, errMoneyAccount
+	}
 	registration, err := s.registration(ctx, g)
 	if err != nil {
 		return oauth.Token{}, err

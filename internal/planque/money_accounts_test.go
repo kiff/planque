@@ -3,9 +3,13 @@ package planque
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,11 +19,26 @@ import (
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
+	"github.com/kiff/planque/internal/store"
 )
 
 // refusedAsMoneyAccount: planque refused to connect it, and said why.
 func refusedAsMoneyAccount(st int, out map[string]any) bool {
 	return st == http.StatusForbidden && out["code"] == CodeAppClosed && strings.Contains(out["error"].(string), "own money")
+}
+
+// fromBefore keeps g as a planque from before the refusal did: saveGrant takes a money account no nearer to being connected.
+func (e *env) fromBefore(g *Grant) {
+	e.t.Helper()
+	it := store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: g.ver + 1, Live: liveKey(g)}
+	if err := putDoc(context.Background(), e.kv, it, g, store.Cond{Ver: &g.ver}); err != nil {
+		e.t.Fatal(err)
+	}
+	now, err := e.s.loadGrant(context.Background(), g.Tenant, g.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	*g = *now
 }
 
 // slugged is a name as the managed connector writes one.
@@ -259,9 +278,7 @@ func TestNoStepConnectsAMoneyAccountFromBefore(t *testing.T) {
 				t.Fatal(err)
 			}
 			g.Request.API.Base, g.Status = "https://api.wise.com/v1", status
-			if err := e.s.saveGrant(ctx, g); err != nil {
-				t.Fatal(err)
-			}
+			e.fromBefore(g)
 			e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, DeviceSession: true, DevicePlatform: "macos", DeviceID: "dev_desk", Subject: "p", Capabilities: []string{capConnect}}
 			before := len(v.seen())
 			if st, out := e.giveKey(id, digest, v.key); !refusedAsMoneyAccount(st, out) {
@@ -413,5 +430,173 @@ func TestAMoneyAccountsSignInIsOnlyGivenBack(t *testing.T) {
 	e.s.Connectors = map[string]connector.Provider{"fake": moneyAccountApps{}}
 	if err := e.s.checkConnector(ctx, managed); !errors.Is(err, errMoneyAccount) {
 		t.Errorf("a managed one is looked up: %v", err)
+	}
+}
+
+// Invariant: a sign-in begun before such an account was refused isn't finished after it
+// Category: authority
+// Attack: its person comes back from the bank's page, the first time or signing in again
+// Refused: before the code is exchanged, with nothing kept and the connection where it was; it can still be disconnected
+func TestASignInBegunBeforeIsntFinishedAtAMoneyAccount(t *testing.T) {
+	ctx := context.Background()
+	for _, again := range []bool{false, true} {
+		t.Run(map[bool]string{false: "the first time", true: "again"}[again], func(t *testing.T) {
+			e := newEnv(t)
+			var g *Grant
+			if again {
+				g = e.connect()
+				time.Sleep(1100 * time.Millisecond) // a signed request is told apart by its second
+			} else {
+				e.enrol()
+				id, _ := e.request()
+				g, _ = e.s.loadGrant(ctx, tenant, id)
+			}
+			st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/approve", map[string]string{"digest": g.Digest}, e.phone, "")
+			if st != 200 || out["sign_in_url"] == nil {
+				t.Fatalf("a sign-in begun: %d %v", st, out)
+			}
+			g, err := e.s.loadGrant(ctx, tenant, g.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.Request.Server = "https://mcp.wise.com/mcp"
+			e.fromBefore(g)
+			stage, asked := stageOf(g), 0
+			e.s.OAuth.HTTP = &http.Client{Transport: applicationTransport(func(q *http.Request) (*http.Response, error) {
+				asked++
+				return http.DefaultTransport.RoundTrip(q)
+			})}
+			res, err := http.Get(out["sign_in_url"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			now, err := e.s.loadGrant(ctx, tenant, g.ID)
+			if err != nil || res.StatusCode != http.StatusConflict || stageOf(now) != stage || asked != 0 {
+				t.Errorf("back from its page: %d, from %s to %s, the service asked %d times, %v", res.StatusCode, stage, stageOf(now), asked, err)
+			}
+			if _, ok, _ := e.kv.Get(ctx, tenantPK(tenant), skRenewal(g.ID)); ok {
+				t.Error("the new sign-in was kept")
+			}
+			if err := e.s.storeRenewal(ctx, now, oauth.Token{Access: "k"}); !errors.Is(err, errMoneyAccount) {
+				t.Errorf("a new sign-in kept: %v", err)
+			}
+			if _, err := e.s.exchangeToken(ctx, now, "code", "verifier"); !errors.Is(err, errMoneyAccount) {
+				t.Errorf("a code exchanged: %v", err)
+			}
+			if _, err := e.s.refreshToken(ctx, now, "refresh"); !errors.Is(err, errMoneyAccount) {
+				t.Errorf("a sign-in renewed: %v", err)
+			}
+			if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {
+				t.Errorf("disconnected: %d %v", st, out)
+			}
+		})
+	}
+}
+
+// Invariant: a job's yes connects no money account
+// Category: authority
+// Attack: a draft from before names one that waits with its tools, and its person signs the job
+// Refused: it reads changed and stays as it was, a new draft is given none to name, and the job's other app is connected
+func TestAJobsYesConnectsNoMoneyAccount(t *testing.T) {
+	r := newJobRig(t)
+	cs := r.both()
+	g, err := r.s.loadGrant(t.Context(), tenant, r.shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", cs, r.approval, r.s.now())
+	g.Request.Server = "https://mcp.wise.com/mcp"
+	r.fromBefore(g)
+	if _, ok := r.named(r.shop); ok {
+		t.Error("a new draft can name it")
+	}
+	st, got := r.connect("drf_1")
+	if st != 200 || got[r.shop] != jobChanged || got[r.desk] != jobConnected {
+		t.Errorf("the job's yes: %d %v", st, got)
+	}
+}
+
+// Invariant: whoever writes a grant, a money account gets no nearer to being connected, and its tools are listed to nobody
+// Category: authority
+// Attack: a way to connect that none of the tests above knows
+// Refused: where every grant is written; ending one, and a save that leaves its step, go through
+func TestNoSaveTakesAMoneyAccountFurther(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	g := e.connect()
+	g.Request.Server = "https://mcp.wise.com/mcp"
+	e.fromBefore(g)
+	if len(g.inKIFF()) == 0 || len(e.s.relayTools(ctx, g)) != 0 {
+		t.Errorf("%d tools of its %d are listed", len(e.s.relayTools(ctx, g)), len(g.inKIFF()))
+	}
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Errorf("a save that leaves its step: %v", err)
+	}
+	g.Renewal = &Renewal{}
+	if err := e.s.saveGrant(ctx, g); !errors.Is(err, errMoneyAccount) {
+		t.Errorf("signing in again: %v", err)
+	}
+	g.Renewal, g.Status = nil, StatusNeedsReconnect
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatalf("signed out: %v", err)
+	}
+	for _, to := range []string{StatusApproved, StatusSignedIn, StatusListed, StatusConnected} {
+		if g.Status = to; !errors.Is(e.s.saveGrant(ctx, g), errMoneyAccount) {
+			t.Errorf("saved as %s", to)
+		}
+	}
+	g.Status = StatusDisconnected
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Errorf("ended: %v", err)
+	}
+}
+
+// Invariant: whoever holds the sign-in of a connection is known, and refuses a money account or gives its sign-in back
+// Category: authority
+// Attack: a function added later reads a kept sign-in, asks the service for one, or writes a grant by a way of its own
+// Refused: here, until somebody has said what it does with a money account
+func TestWhoeverHoldsASignInIsJudged(t *testing.T) {
+	const refuses, givesBack = "refuses a money account", "gives the sign-in back or drops it"
+	judged := map[string]string{
+		"accessToken": refuses, "refresh": "reached from accessToken alone", "waitRefresh": "reached from accessToken alone",
+		"exchangeToken": refuses, "refreshToken": refuses,
+		"client": "its route goes by connects", "giveKey": "its route goes by connects", "replaceKey": "its route goes by connects",
+		"confirm": "its route goes by connects", "confirmRenewal": "its route goes by connects", "reusable": "its request is refused before",
+		"revokeUnused": givesBack, "revokeTokens": givesBack, "revokeLastOnShared": givesBack, "dropTelegramHook": givesBack, "dropRenewal": givesBack,
+		"saveGrant": refuses,
+	}
+	holds := regexp.MustCompile(`s\.openToken\(|s\.openRenewal\(|s\.OAuth\.(?:Exchange|Refresh|Register)\(|putDoc\([^\n]*skGrant\(`)
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := parser.ParseFile(token.NewFileSet(), f, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range tree.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || !holds.Match(src[fn.Body.Pos()-1:fn.Body.End()-1]) {
+				continue
+			}
+			if found[fn.Name.Name] = true; judged[fn.Name.Name] == "" {
+				t.Errorf("%s: %s holds a sign-in or writes a grant, and nobody has said what it does with a money account", f, fn.Name.Name)
+			}
+		}
+	}
+	for name := range judged {
+		if !found[name] {
+			t.Errorf("%s is judged and isn't there", name)
+		}
 	}
 }

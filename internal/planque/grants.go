@@ -3056,6 +3056,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
 		return
 	}
+	if moneyAccountOf(g) != "" { // a sign-in begun while such an account could still be connected
+		s.callbackRefused(r, g.ID, CodeAppClosed)
+		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)
+		return
+	}
 	if g.Status != StatusApproved && !renew {
 		s.callbackRefused(r, g.ID, "not_approved")
 		s.page(w, lang, http.StatusConflict, l.NotConnected, l.LinkUsed)

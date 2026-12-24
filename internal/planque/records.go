@@ -754,6 +754,14 @@ func stageOf(g *Grant) string {
 	}
 }
 
+// getsNearer says whether a grant that moves from one step to another gets nearer to being used, or signs in again: every way to
+// connect one ends in such a save.
+func getsNearer(from, to string) bool {
+	was, renewed, _ := strings.Cut(from, "+")
+	now, renewing, _ := strings.Cut(to, "+")
+	return now != was && slices.Contains([]string{StatusApproved, StatusSignedIn, StatusListed, StatusConnected}, now) || renewing != "" && renewing != renewed
+}
+
 // logStage writes one line when a save moved g's step: approved (a sign-in
 // link made), signed_in (a vendor's sign-in came back and its token is
 // held), connected (the phone confirmed), and every other move, whichever
@@ -774,6 +782,9 @@ func (s *Server) logStage(ctx context.Context, g *Grant) {
 // harmless, since the sweep checks the grant itself, but it would wait there
 // for days.
 func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
+	if moneyAccountOf(g) != "" && getsNearer(g.stage, stageOf(g)) {
+		return errMoneyAccount
+	}
 	// An ended grant keeps no chat (AskedIn), whichever door ended it (the
 	// owner's Disconnect, a taf's end, a chat's delete or a superseding grant),
 	// and neither does one that failed.

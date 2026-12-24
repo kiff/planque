@@ -43,8 +43,8 @@ func tokenBinding(g *Grant) map[string]string {
 // storeToken seals tok for g. With prev, only if the record is still at
 // that version; without, only if there is none.
 func (s *Server) storeToken(ctx context.Context, g *Grant, tok oauth.Token, prev *int64) error {
-	if name := moneyAccountOf(g); name != "" {
-		return errors.New("no sign-in to " + name + " is kept: " + errAppClosed)
+	if moneyAccountOf(g) != "" {
+		return errMoneyAccount
 	}
 	b, _ := json.Marshal(tok)
 	sealed, err := s.Sealer.Seal(ctx, b, tokenBinding(g))
@@ -123,6 +123,9 @@ func renewalBinding(g *Grant) map[string]string {
 // storeRenewal seals the token of g's new sign-in apart from the one in use,
 // which it replaces only once the approving device confirms it.
 func (s *Server) storeRenewal(ctx context.Context, g *Grant, tok oauth.Token) error {
+	if moneyAccountOf(g) != "" {
+		return errMoneyAccount
+	}
 	b, _ := json.Marshal(tok)
 	sealed, err := s.Sealer.Seal(ctx, b, renewalBinding(g))
 	clear(b)
