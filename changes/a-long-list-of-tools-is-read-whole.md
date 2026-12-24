@@ -1,0 +1,1 @@
+- **An account with many apps has its connected tools read whole.** KIFF's list was cut at one megabyte and then couldn't be read at all, so a new connection didn't know which names were taken. An answer too long to read now says so in the log.

@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["et"] = Approval{
 		ThisTaf:             "seda tafi",
+		NameF:               "„%s“",
 		ThisTafFirst:        "See taf",
 		DiscoverF:           "Ühenda oma konto teenuses %s, et näha, mida see pakub tafile %s.\nLogid sisse teenuses %s.\n\nLoetakse ainult seda, mida see pakub: selle tööriistade loendit. Ühtegi neist ei kutsuta: sinu kontolt ei loeta midagi, midagi ei muudeta ja tafile ei anta midagi. Tööriistad, mida taf võib kasutada, tulevad järgmisena ja sa kinnitad need uuesti. Kui neid ühe päeva jooksul ei kinnitata, sisselogimine tühistatakse.\n\nSinu sisselogimist hoitakse pitseeritud seifis; taf ei näe seda kunagi. Võid ühenduse igal ajal katkestada.",
 		ConnectionVault:     "\nSinu sisselogimist hoitakse pitseeritud seifis; taf ei näe seda kunagi. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Sisse logitud · oodatakse sinu kinnitust",
 		NotConnected:        "Ühendamata",
 		Disconnected:        "Lahti ühendatud",
-		ChromeSitesF:        "%[1]s tohib kasutada neid lehti, sinu enda Chrome'is „%[3]s“, oma vahekaardirühmas, mida saad näha, pausile panna või peatada: %[2]s. Ühtegi teist lehte ega kunagi sinu teisi vahekaarte.\n\n%[1]s tohib:\n",
+		ChromeSitesF:        "%[1]s tohib kasutada neid lehti, sinu enda Chrome'is %[3]s, oma vahekaardirühmas, mida saad näha, pausile panna või peatada: %[2]s. Ühtegi teist lehte ega kunagi sinu teisi vahekaarte.\n\n%[1]s tohib:\n",
 		ChromeTailF:         "\nSee töötab selles Chrome'is juba olemasolevate sisselogimistega ega näe kunagi parooli, kaardinumbrit, koodi ega küpsist. %s Iga samm saadetakse ainult KIFFi loaga just selle kutse jaoks. Ühenduse katkestamine või selle Chrome'i sidumise lõpetamine peatab selle kohe.",
 		ChromeNoShots:       "Ekraanipilte ta ei tee.",
 		ChromeShots:         "Iga tegutseva sammu eel teeb see lehest ühe ekraanipildi, parooli-, kaardi- ja koodiväljad peidetud, ning mitte kunagi panga-, makse- ega muul tundlikul saidil. KIFF hoiab seda 30 päeva selle sammu all tafi tegevuses. Lehel töötamiseks võib tehisintellekt näha ka selle ekraanipilti, samad väljad peidetud ja mitte kunagi neil saitidel.",

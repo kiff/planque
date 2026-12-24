@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["id"] = Approval{
 		ThisTaf:             "taf ini",
+		NameF:               "“%s”",
 		ThisTafFirst:        "Taf ini",
 		DiscoverF:           "Hubungkan akun Anda di %s untuk melihat apa yang ditawarkannya untuk %s.\nAnda akan masuk di %s.\n\nHanya yang ditawarkannya yang dibaca: daftar alatnya. Tidak ada yang dipanggil: tidak ada yang dibaca dari akun Anda, tidak ada yang diubah, dan tidak ada yang diberikan kepada taf. Alat yang boleh dipakai taf menyusul, dan Anda menyetujuinya lagi. Jika tidak disetujui dalam sehari, proses masuk dicabut.\n\nProses masuk Anda disimpan dalam brankas tersegel; taf tidak pernah melihatnya. Anda bisa memutuskan koneksi kapan saja.",
 		ConnectionVault:     "\nProses masuk Anda disimpan dalam brankas tersegel; taf tidak pernah melihatnya. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Sudah masuk · menunggu konfirmasi Anda",
 		NotConnected:        "Tidak terhubung",
 		Disconnected:        "Terputus",
-		ChromeSitesF:        "%[1]s boleh memakai situs ini, di Chrome Anda sendiri “%[3]s”, dalam grup tab tersendiri yang bisa Anda lihat, jeda, atau hentikan: %[2]s. Tidak ada situs lain, dan tidak pernah tab Anda yang lain.\n\n%[1]s boleh:\n",
+		ChromeSitesF:        "%[1]s boleh memakai situs ini, di Chrome Anda sendiri %[3]s, dalam grup tab tersendiri yang bisa Anda lihat, jeda, atau hentikan: %[2]s. Tidak ada situs lain, dan tidak pernah tab Anda yang lain.\n\n%[1]s boleh:\n",
 		ChromeTailF:         "\nIa bekerja dengan proses masuk yang sudah ada di Chrome itu, dan tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. %s Setiap langkah dikirim hanya dengan izin KIFF untuk panggilan itu saja. Memutuskan koneksi, atau melepas pasangan Chrome itu, menghentikannya seketika.",
 		ChromeNoShots:       "Ia tidak mengambil tangkapan layar.",
 		ChromeShots:         "Untuk setiap langkah yang bertindak, ia mengambil satu tangkapan layar halaman tepat sebelumnya, dengan kolom kata sandi, kartu, dan kode disembunyikan, dan tidak pernah di situs bank, pembayaran, atau situs sensitif lainnya. KIFF menyimpannya selama 30 hari di bawah langkah itu di Aktivitas taf. Untuk bekerja di sebuah halaman, AI juga dapat melihat tangkapan layarnya, dengan kolom yang sama disembunyikan dan tidak pernah di situs-situs itu.",

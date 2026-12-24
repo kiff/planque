@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["sk"] = Approval{
 		ThisTaf:             "tento taf",
+		NameF:               "„%s“",
 		ThisTafFirst:        "Tento taf",
 		DiscoverF:           "Pripojte svoj účet u %s, aby ste videli, čo ponúka pre %s.\nPrihlásite sa u %s.\n\nČíta sa len to, čo ponúka: jeho zoznam nástrojov. Žiadny z nich sa nevolá: z vášho účtu sa nič nečíta, nič sa nemení a tafu sa nič nedáva. Nástroje, ktoré taf smie používať, prídu potom a vy ich schvaľujete znova. Ak nie sú schválené do jedného dňa, prihlásenie sa zruší.\n\nVaše prihlásenie je uložené v zapečatenom trezore; taf ho nikdy nevidí. Odpojiť sa môžete kedykoľvek.",
 		ConnectionVault:     "\nVaše prihlásenie je uložené v zapečatenom trezore; taf ho nikdy nevidí. Každé volanie sa posiela len s povolením KIFF pre práve toto volanie. Odpojiť sa môžete kedykoľvek.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Prihlásené · čaká sa na vaše potvrdenie",
 		NotConnected:        "Nepripojené",
 		Disconnected:        "Odpojené",
-		ChromeSitesF:        "%[1]s smie používať tieto weby, vo vašom vlastnom Chrome „%[3]s“, vo vlastnej skupine kariet, ktorú môžete vidieť, pozastaviť alebo zastaviť: %[2]s. Žiadny iný web a nikdy vaše ostatné karty.\n\n%[1]s smie:\n",
+		ChromeSitesF:        "%[1]s smie používať tieto weby, vo vašom vlastnom Chrome %[3]s, vo vlastnej skupine kariet, ktorú môžete vidieť, pozastaviť alebo zastaviť: %[2]s. Žiadny iný web a nikdy vaše ostatné karty.\n\n%[1]s smie:\n",
 		ChromeTailF:         "\nPracuje s prihláseniami, ktoré v tom Chrome už sú, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok sa posiela len s povolením KIFF pre práve to volanie. Odpojenie alebo zrušenie spárovania toho Chrome ho okamžite zastaví.",
 		ChromeNoShots:       "Nerobí snímky obrazovky.",
 		ChromeShots:         "Pri každom kroku, ktorý niečo robí, urobí tesne pred ním jeden snímok obrazovky stránky so skrytými poľami hesla, karty a kódu, a nikdy na webe banky, platieb ani inom citlivom webe. KIFF ho uchováva 30 dní pod tým krokom v Aktivite tafu. Aby mohla na stránke pracovať, môže AI vidieť aj jej snímok obrazovky, s rovnakými skrytými poľami a nikdy na týchto weboch.",

@@ -30,7 +30,7 @@ func TestApprovalWordsNameTheTafNotItsAgent(t *testing.T) {
 		t.Fatalf("request: %d %v", st, out)
 	}
 	text := out["text"].(string)
-	if !strings.Contains(text, " for Overdue invoice reminders.\n") || strings.Contains(text, "agt_reminders_5m") {
+	if !strings.Contains(text, " for \"Overdue invoice reminders\".\n") || strings.Contains(text, "agt_reminders_5m") {
 		t.Fatalf("named: %q", text)
 	}
 	if terms := mustJSONString(out["terms"]); strings.Contains(terms, "agt_reminders_5m") {
@@ -71,7 +71,7 @@ func TestTheTafsToolsAndSetupsReadsAreTwoLists(t *testing.T) {
 	}
 	text := out["text"].(string)
 	taf, setup, ok := strings.Cut(text, "Setup reads, to set this up: ")
-	if !ok || !strings.Contains(taf, "Refunds may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "Look up an operation's fields") ||
+	if !ok || !strings.Contains(taf, "\"Refunds\" may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "Look up an operation's fields") ||
 		!strings.HasPrefix(setup, "Look up an operation's fields.") || strings.Contains(text, "The taf may:") {
 		t.Fatalf("text:\n%s", text)
 	}

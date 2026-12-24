@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["ca"] = Approval{
 		ThisTaf:             "aquest taf",
+		NameF:               "«%s»",
 		ThisTafFirst:        "Aquest taf",
 		DiscoverF:           "Connecta el teu compte a %s per veure què ofereix per a %s.\nIniciaràs la sessió a %s.\n\nNomés es llegeix el que ofereix: la llista de les seves eines. Cap no es crida: no es llegeix res del teu compte, no es canvia res i no es dona res al taf. Les eines que el taf pot fer servir vénen després, i les tornes a aprovar. Si no s'aproven en un dia, l'inici de sessió es revoca.\n\nEl teu inici de sessió es guarda en una caixa forta segellada; el taf no el veu mai. Pots desconnectar en qualsevol moment.",
 		ConnectionVault:     "\nEl teu inici de sessió es guarda en una caixa forta segellada; el taf no el veu mai. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Sessió iniciada · esperant que ho confirmis",
 		NotConnected:        "No connectat",
 		Disconnected:        "Desconnectat",
-		ChromeSitesF:        "%[1]s pot fer servir aquests llocs, al teu propi Chrome «%[3]s», en un grup de pestanyes seu que pots veure, posar en pausa o aturar: %[2]s. Cap altre lloc i mai les teves altres pestanyes.\n\n%[1]s pot:\n",
+		ChromeSitesF:        "%[1]s pot fer servir aquests llocs, al teu propi Chrome %[3]s, en un grup de pestanyes seu que pots veure, posar en pausa o aturar: %[2]s. Cap altre lloc i mai les teves altres pestanyes.\n\n%[1]s pot:\n",
 		ChromeTailF:         "\nTreballa amb els inicis de sessió que ja hi ha en aquell Chrome i no veu mai una contrasenya, un número de targeta, un codi ni una galeta. %s Cada pas s'envia només amb el permís de KIFF per a aquella crida exacta. Desconnectar, o desvincular aquell Chrome, l'atura a l'instant.",
 		ChromeNoShots:       "No fa captures de pantalla.",
 		ChromeShots:         "Per a cada pas que actua, fa just abans una captura de pantalla de la pàgina, amb els camps de contrasenya, targeta i codi ocults, i mai en un lloc de banc, de pagaments o un altre lloc sensible. KIFF la guarda 30 dies sota aquell pas a l'Activitat del taf. Per treballar en una pàgina, la IA també en pot veure una captura de pantalla, amb els mateixos camps ocults i mai en aquells llocs.",

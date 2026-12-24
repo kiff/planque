@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["az"] = Approval{
 		ThisTaf:             "bu taf-ı",
+		NameF:               "“%s”",
 		ThisTafFirst:        "Bu taf",
 		DiscoverF:           "%s xidmətindəki hesabınızı qoşun və onun %s üçün nə təklif etdiyini görün.\n%s xidmətində daxil olacaqsınız.\n\nYalnız onun təklif etdikləri oxunur: alətlərinin siyahısı. Onlardan heç biri çağırılmır: hesabınızdan heç nə oxunmur, heç nə dəyişdirilmir və taf-a heç nə verilmir. Taf-ın istifadə edə biləcəyi alətlər bundan sonra gəlir və siz onları yenidən təsdiq edirsiniz. Bir gün ərzində təsdiq edilməsələr, giriş ləğv olunur.\n\nGirişiniz möhürlənmiş seyfdə saxlanılır; taf onu heç vaxt görmür. Qoşulmanı istənilən vaxt kəsə bilərsiniz.",
 		ConnectionVault:     "\nGirişiniz möhürlənmiş seyfdə saxlanılır; taf onu heç vaxt görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Daxil olunub · təsdiqiniz gözlənilir",
 		NotConnected:        "Qoşulmayıb",
 		Disconnected:        "Əlaqə kəsilib",
-		ChromeSitesF:        "%[1]s bu saytlardan öz Chrome-unuzda “%[3]s”, sizin görə, fasilə verə və ya dayandıra biləcəyiniz öz tab qrupunda istifadə edə bilər: %[2]s. Başqa sayt yoxdur və digər tablarınıza heç vaxt toxunmur.\n\n%[1]s bunları edə bilər:\n",
+		ChromeSitesF:        "%[1]s bu saytlardan öz Chrome-unuzda %[3]s, sizin görə, fasilə verə və ya dayandıra biləcəyiniz öz tab qrupunda istifadə edə bilər: %[2]s. Başqa sayt yoxdur və digər tablarınıza heç vaxt toxunmur.\n\n%[1]s bunları edə bilər:\n",
 		ChromeTailF:         "\nO, həmin Chrome-da artıq olan girişlərlə işləyir və heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. %s Hər addım yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı kəsmək və ya həmin Chrome-un cütləşməsini ləğv etmək onu dərhal dayandırır.",
 		ChromeNoShots:       "Ekran görüntüsü çəkmir.",
 		ChromeShots:         "Hərəkət edən hər addımdan dərhal əvvəl səhifənin bir ekran görüntüsünü çəkir; parol, kart və kod sahələri gizlədilir, bank, ödəniş və ya başqa həssas saytlarda isə heç vaxt çəkmir. KIFF onu tafın Fəaliyyət bölməsində həmin addımın altında 30 gün saxlayır. Səhifədə işləmək üçün süni intellekt onun ekran görüntüsünü də görə bilər; eyni sahələr gizlədilir və o saytlarda heç vaxt.",

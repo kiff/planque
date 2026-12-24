@@ -70,7 +70,7 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 	g, v := browserGrant(t, e)
 
 	fr := words.Approve("fr")
-	if v["lang"] != "fr" || v["text"] != wordsIn(g, "fr") || !strings.Contains(wordsIn(g, "fr"), strings.SplitN(fmt.Sprintf(fr.TheseSitesF, "Shop", "shop.example"), "\n", 2)[0]) {
+	if v["lang"] != "fr" || v["text"] != wordsIn(g, "fr") || !strings.Contains(wordsIn(g, "fr"), strings.SplitN(fmt.Sprintf(fr.TheseSitesF, fr.Name("Shop"), "shop.example"), "\n", 2)[0]) {
 		t.Fatalf("the view: lang %v, text %q", v["lang"], v["text"])
 	}
 	if v["status_words"] != fr.WaitingForYou {

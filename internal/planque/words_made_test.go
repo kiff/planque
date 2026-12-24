@@ -124,6 +124,28 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 	}
 }
 
+// A record from before its names stood between marks is told by its words all the same, and not by its steps.
+func TestARecordFromBeforeItsNamesHadMarksSaysWhatItSaid(t *testing.T) {
+	for _, said := range []string{saidAsked, saidNamed, saidAdded} {
+		g := &Grant{Status: StatusSignedIn, SignedIn: true, Connector: &ConnectorState{AccountName: "Demo Shop"},
+			Request: Request{AgentName: "Refunds (Paris)", Connector: &ConnectorRequest{Title: "Slack"}}}
+		if said == saidAdded {
+			g.Status, g.Request.Tools = StatusPending, []ToolRequest{{Tool: "T", Title: "Post", Name: "post"}}
+		}
+		g.says(said)
+		g.Text = strings.NewReplacer(`"Refunds Paris"`, "Refunds (Paris)", `"Demo Shop"`, "Demo Shop").Replace(g.Text)
+		if strings.Contains(g.Text, `"`) {
+			t.Fatalf("%s: %q still has its marks", said, g.Text)
+		}
+		g.Said = ""
+		doc, _ := json.Marshal(g)
+		var read Grant
+		if err := json.Unmarshal(doc, &read); err != nil || read.Said != said {
+			t.Errorf("%s was read as %q: %v", said, read.Said, err)
+		}
+	}
+}
+
 // Invariant: a sign-in half way as planque's version changes ends in the words it was asked in
 // Category: authority
 // Attack: the callback named the account, a list is read, and the person cancels: the words went on naming the account whose

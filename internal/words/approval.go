@@ -9,6 +9,7 @@ package words
 type Approval struct {
 	ThisTaf      string
 	ThisTafFirst string // to open a sentence
+	NameF        string // a name from outside planque, between the language's own marks (Name)
 
 	// A connection's first step: what an MCP server offers.
 	DiscoverF       string // the server's host, the taf, the sign-in's host

@@ -65,11 +65,11 @@ func (g *Grant) UnmarshalJSON(doc []byte) error {
 	return nil
 }
 
-// saidFrom is the sentence that the English words of a record from before are; when they're none of ours any more, it's what
+// saidFrom is the sentence that the English words of a record from before are, whatever marks its names stand between; when they're none of ours any more, it's what
 // its steps say.
 func (g *Grant) saidFrom() string {
 	for _, one := range []string{saidAsked, saidNamed, saidChosen, saidAdded} {
-		if _, text := g.sayingIn(one, "en"); text == g.Text {
+		if _, text := g.sayingIn(one, "en"); words.Named(text) == words.Named(g.Text) {
 			return one
 		}
 	}
