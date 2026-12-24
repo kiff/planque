@@ -60,3 +60,28 @@ func TestARefundWithNoAmountIsNotSent(t *testing.T) {
 		t.Fatalf("with one, and no reason: %s %v", raw, err)
 	}
 }
+
+// A refund's request reads its charge's currency. The operation asks for that, by its address, before anybody gives a key.
+func TestARefundsCurrencyIsReadWhateverIsNamed(t *testing.T) {
+	e, v := stripeShop(t)
+	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc, 1)
+	charge := map[string]any{"path": "charge", "type": "string", "required": true}
+	for name, change := range map[string]func(m map[string]any){
+		"named":     func(m map[string]any) { m["resource_argument"] = "charge" },
+		"not named": func(map[string]any) {},
+		"under another name": func(m map[string]any) {
+			m["arguments"] = map[string]any{"which": charge, "amount": map[string]any{"path": "amount", "type": "integer", "required": true}}
+		},
+		"with no argument for it": func(m map[string]any) {
+			m["fixed_arguments"] = map[string]any{"charge": "ch_1"}
+			m["arguments"] = map[string]any{"amount": map[string]any{"path": "amount", "type": "integer", "required": true}}
+		},
+	} {
+		m := map[string]any{"tool": "PostRefunds", "name": "refund_payment", "title": "Refund a payment", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2,
+			"arguments": map[string]any{"charge": charge, "amount": map[string]any{"path": "amount", "type": "integer", "required": true}}}
+		change(m)
+		if st, out := e.askAPIGrant(v, []map[string]any{m}, nil); st != 400 || !strings.Contains(mustJSONString(out), "names no unit_lookup") {
+			t.Errorf("%s: %d %v", name, st, out)
+		}
+	}
+}

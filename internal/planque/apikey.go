@@ -798,8 +798,8 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		writeTestTenant(w, why)
 		return
 	}
-	if s.realForTest(r.Context(), g, key) {
-		writeErr(w, http.StatusConflict, "this key is for real money, and the connection was approved for test money: nothing was kept, and the key it has stays. Ask for a new connection with this key")
+	if why := s.otherMode(r.Context(), g, key); why != "" {
+		writeErr(w, http.StatusConflict, why)
 		return
 	}
 	a := sr.approval
@@ -873,17 +873,25 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
-// realForTest is whether key moves real money where g's was a test key: every connection that uses it was approved under the line
-// that says so, and would move real money from then on. The key held says it, also where the record is from before.
-func (s *Server) realForTest(ctx context.Context, g *Grant, key string) bool {
+// otherMode says why key isn't taken in place of g's: it's for real money where the one held is for test money, or the other
+// way. What a person signed says which it is, on g and on every connection that uses its key, so it stays as they signed it.
+// The key held says it, also where the record is from before; "" where the app's keys say none, or none is held.
+func (s *Server) otherMode(ctx context.Context, g *Grant, key string) string {
 	live := keyLive(g, key)
-	if live == nil || !*live || !g.SignedIn {
-		return false
+	if live == nil || !g.SignedIn {
+		return ""
 	}
-	if had, _, err := s.openToken(ctx, g); err == nil {
-		return testKey(had.Access)
+	had := g.AccountLive
+	if tok, _, err := s.openToken(ctx, g); err == nil {
+		had = keyLive(g, tok.Access)
 	}
-	return g.mode() == "test"
+	switch {
+	case had == nil || *had == *live:
+		return ""
+	case *live:
+		return "this key is for real money, and the connection was approved for test money: nothing was kept, and the key it has stays. Ask for a new connection with this key"
+	}
+	return "this key is for test money, and the connection was approved for real money: nothing was kept, and the key it has stays. Ask for a new connection with this key"
 }
 
 // replaceKey is a new key for a connected API-key grant (gap 13 of

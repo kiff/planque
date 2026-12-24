@@ -45,7 +45,7 @@ const restDesc = `{
  "security": [{"apiKey": []}],
  "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
  "paths": {
-  "/charges": {"get": {"operationId": "listCharges", "summary": "List charges", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}]}},
+  "/charges": {"get": {"operationId": "listCharges", "summary": "List charges", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}, {"name": "charge", "in": "query", "schema": {"type": "string"}}]}},
   "/charges/{charge}/refunds": {"post": {"operationId": "createRefund", "summary": "Refund a charge",
    "parameters": [{"name": "charge", "in": "path", "required": true, "schema": {"type": "string"}}],
    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["amount"], "properties": {"amount": {"type": "integer"}}}}}}}}
@@ -152,8 +152,12 @@ func (e *env) giveKey(id, digest, key string) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
+// chargesCurrency is where a refund there reads the currency of the charge it's for.
+var chargesCurrency = map[string]any{"tool": "list_charges", "argument": "charge", "path": "data.currency"}
+
 var apiTools = []map[string]any{
-	{"tool": "createRefund", "name": "create_refund", "title": "Refund a charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2},
+	{"tool": "createRefund", "name": "create_refund", "title": "Refund a charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2,
+		"resource_argument": "charge", "unit_lookup": chargesCurrency},
 	{"tool": "listCharges", "title": "List charges", "name": "list_charges", "read_only": true},
 }
 
