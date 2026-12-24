@@ -185,3 +185,58 @@ func TestEveryToolAGuideNamesIsInItsGeneratedGuide(t *testing.T) {
 		t.Fatal("no adapted guides checked")
 	}
 }
+
+var attachmentIDArg = regexp.MustCompile("`attachment_?[iI]d`")
+
+// A tool that opens one attached file takes the file's id, so a guide that
+// names it names, in its own table, the tool that gives the id. One without
+// the other makes a taf that sees a mail has an invoice and can't read it.
+func TestAGuideThatOpensAnAttachedFileNamesWhatGivesItsID(t *testing.T) {
+	files, _ := filepath.Glob("../../deploy/guides/*.md")
+	checked := 0
+	for _, f := range files {
+		slug := strings.TrimSuffix(filepath.Base(f), ".md")
+		takesID := map[string]bool{}
+		parts, _ := filepath.Glob("../../deploy/guides/generated/" + slug + "*.md")
+		for _, p := range parts {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range guideToolRows(string(raw)) {
+				if len(r.cells) > 3 && attachmentIDArg.MatchString(r.cells[3]) {
+					takesID[strings.Trim(r.cells[0], "`")] = true
+				}
+			}
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opens, gives := "", false
+		for _, r := range guideToolRows(string(raw)) {
+			// A write here answers a link, not the file: it opens nothing for the taf.
+			said, _ := r.access()
+			if said != "read" {
+				continue
+			}
+			for _, m := range guideBackticked.FindAllStringSubmatch(r.cells[0], -1) {
+				if takesID[m[1]] {
+					opens = m[1]
+				} else if strings.Contains(r.cells[len(r.cells)-1], "attachment ids") {
+					gives = true
+				}
+			}
+		}
+		if opens == "" {
+			continue
+		}
+		checked++
+		if !gives {
+			t.Errorf("%s: names `%s`, and no tool of its table gives attachment ids", slug, opens)
+		}
+	}
+	if checked < 3 {
+		t.Errorf("%d guides open an attached file, expected Gmail, Outlook and Confluence at least", checked)
+	}
+}

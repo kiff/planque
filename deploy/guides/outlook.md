@@ -28,7 +28,8 @@ Outlook has hundreds of tools; most jobs need these.
 | `OUTLOOK_GET_MESSAGE` | Reads one message | read | its conversation id |
 | `OUTLOOK_GET_PROFILE` | Reads the signed-in person's name and address (the sign-in's own account, `User.Read`) | read | their address |
 | `OUTLOOK_LIST_MAIL_FOLDERS` | Lists the mailbox's folders | read | folder ids |
-| `OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT` | Downloads one attachment | read | |
+| `OUTLOOK_LIST_OUTLOOK_ATTACHMENTS` | Lists the files attached to one message | read | attachment ids, file names |
+| `OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT` | Opens one attached file, by the attachment id and file name the list gives | read | the file |
 | `OUTLOOK_CREATE_DRAFT` | Writes a new draft; sends nothing | write | **the draft's id** |
 | `OUTLOOK_CREATE_DRAFT_REPLY` | Writes a reply as a draft | write | **the draft's id** |
 | `OUTLOOK_SEND_DRAFT` | Sends a draft as it is | write, outside | |
@@ -43,6 +44,11 @@ Outlook has hundreds of tools; most jobs need these.
 **Start with drafts.** "Draft, and let me check" is a read plus
 `OUTLOOK_CREATE_DRAFT_REPLY`. Offer a sending tool only when the owner asked
 for sending, and say every send waits for their yes.
+
+**What's in an attached file** (an invoice's total, a signed form) takes both
+attachment tools: a message says that it has a file, and only the list gives
+the id that opens it. Ask for the two together when the job reads invoices,
+receipts or any other file people send.
 
 **A send the owner checks is `OUTLOOK_SEND_EMAIL`,** with the To, the
 subject and the body in the call, so the held send shows the message as it

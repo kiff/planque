@@ -1,0 +1,1 @@
+- **A guide that names the tool that opens a mail's file names the one that gives its id.** Outlook's guide named the download and not the list, so a taf set up to add up invoices could see that a mail had a file and not read it. Outlook's and Gmail's guides now name the two together, the part every guide ends with says so for every app, and a test holds each guide to it.
