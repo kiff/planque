@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestNobodyWaitsForTheProvidersListsWhileTheyreReadAhead(t *testing.T) {
 	}
 	schedule := server()
 	for range 13 {
-		if err := schedule.ReadAhead(context.Background()); err != nil {
+		if _, err := schedule.ReadAhead(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		reads, walks := signIns.Load(), p.catalog.Load()
@@ -53,7 +54,7 @@ func TestNobodyWaitsForTheProvidersListsWhileTheyreReadAhead(t *testing.T) {
 
 	// The provider fails: what was kept stands for a while, and then the page says so, as before.
 	down.Store(true)
-	if schedule.ReadAhead(context.Background()) == nil {
+	if _, err := schedule.ReadAhead(context.Background()); err == nil {
 		t.Error("a failed read said nothing")
 	}
 	firstPage(t, server())
@@ -64,11 +65,11 @@ func TestNobodyWaitsForTheProvidersListsWhileTheyreReadAhead(t *testing.T) {
 	down.Store(false)
 
 	// A sign-in changed at the provider is on every server's page with the next read ahead, whatever the page's age.
-	if err := schedule.ReadAhead(context.Background()); err != nil {
+	if _, err := schedule.ReadAhead(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	p.config.Store("ac_new")
-	if err := schedule.ReadAhead(context.Background()); err != nil {
+	if _, err := schedule.ReadAhead(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := firstPage(t, server()).Items[0].AuthConfig; got != "ac_new" {
@@ -105,7 +106,7 @@ func TestASignInIsMadeOnceWhateverIsKept(t *testing.T) {
 	ctx := context.Background()
 	for _, byHand := range []bool{true, false} {
 		made, there = 0, false
-		if err := server().ReadAhead(ctx); err != nil {
+		if _, err := server().ReadAhead(ctx); err != nil {
 			t.Fatal(err)
 		}
 		there = byHand
@@ -168,11 +169,44 @@ func TestAReadThatBeganBeforeASignInDoesntHideIt(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		_ = server().ReadAhead(ctx) // the catalog's page has nothing here; the sign-ins are what's read
+		_, _ = server().ReadAhead(ctx) // the catalog's page has nothing here; the sign-ins are what's read
 		if !there {
 			t.Fatal("nothing was set up meanwhile")
 		}
 		ready("a server that may have read the list before", other, "ac_mail")
 		ready("a new one", server(), "ac_mail")
 	}
+}
+
+// Invariant: an app the provider adds is named to us once, by whatever server reads it first, and what was there isn't
+// Category: truth
+// Attack: the first read of all names every app; or a new one that Connect apps doesn't open on is left out; or it's named each time
+func TestAnAppTheProviderAddsIsNamedOnce(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	kv := &store.Memory{Now: func() time.Time { return now }}
+	apps := `{"slug":"desk","name":"Support desk"},{"slug":"wiki","name":"Wiki","composio_managed_auth_schemes":["OAUTH2"]}`
+	ahead := func(want ...string) {
+		t.Helper()
+		now = now.Add(firstAhead)
+		c := testClient(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/api/v3.1/auth_configs" {
+				return response(200, `{"items":[]}`), nil
+			}
+			return response(200, `{"items":[`+apps+`]}`), nil
+		})
+		c.Pages, c.Now = kv, func() time.Time { return now }
+		if got, err := c.ReadAhead(context.Background()); err != nil || !slices.Equal(got, want) {
+			t.Errorf("named %v, want %v (%v)", got, want, err)
+		}
+	}
+	ahead()
+	ahead()
+	before := apps
+	apps += `,{"slug":"NewBank","name":"New bank"}` // needs an operator's credentials, so no page opens on it
+	ahead("newbank")
+	ahead()
+	apps = before + `,{"slug":"notes","name":"Notes","auth_schemes":["API_KEY"]}` // one leaves as another comes
+	ahead("notes")
+	apps += `,{"slug":"newbank","name":"New bank"}` // and it's back
+	ahead()
 }

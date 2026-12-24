@@ -5,9 +5,10 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
-#   deploy/aws.sh health-alarm  set the three alarms, an app began to fail or
+#   deploy/aws.sh health-alarm  set the four alarms, an app began to fail or
 #                         works again, the list of connections comes late,
-#                         and a sign-in its person ended isn't given back,
+#                         a sign-in its person ended isn't given back,
+#                         and an app is new on the provider's list,
 #                         to PLANQUE_ALERT_TOPIC (an SNS topic's
 #                         ARN), and nothing else; up sets them too when
 #                         that's given
@@ -1051,11 +1052,20 @@ health_alarm() {
     --statistic Minimum --period 3600 --evaluation-periods 2 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
     --treat-missing-data breaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
     --alarm-description "Two hours in a row, a sign-in that its person disconnected wasn't given back, or the hourly sweep said nothing. planque's log says how many, how many it didn't reach, and which vendors refused"
+  # An app that's new on the provider's list. Each is open to everybody until a person has said that it holds its person's own
+  # money (moneyAccounts), and the line is written once.
+  aws logs put-metric-filter --log-group-name "/aws/lambda/$FN" --filter-name "$NAME-app-listed" \
+    --filter-pattern '{ $.msg = "an app is newly listed, and nobody has judged it" }' \
+    --metric-transformations "metricName=$NAME-app-listed,metricNamespace=$NAME,metricValue=1"
+  aws cloudwatch put-metric-alarm --alarm-name "$NAME-app-listed" --namespace "$NAME" --metric-name "$NAME-app-listed" \
+    --statistic Sum --period 60 --evaluation-periods 1 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
+    --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
+    --alarm-description "The provider lists an app it didn't before, and people can connect it. Read planque's log for every such line since the last alarm, and say of each whether it's an account that holds its person's own money: those are named in moneyAccounts, and closed"
 }
 
 down() {
   if [[ -z "$FAKE" ]]; then
-    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" "$NAME-list-late" "$NAME-kept-waiting" 2>/dev/null || true
+    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" "$NAME-list-late" "$NAME-kept-waiting" "$NAME-app-listed" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true

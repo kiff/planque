@@ -544,13 +544,18 @@ func (s *Server) readAhead(ctx context.Context) {
 		}
 		began := time.Now()
 		within, cancel := context.WithTimeout(ctx, aheadWithin)
-		err := a.ReadAhead(within)
+		newApps, err := a.ReadAhead(within)
 		cancel()
 		if err != nil {
 			s.log().WarnContext(ctx, "a provider's apps not read ahead", slog.String("provider", id), logerr.Err(err))
 			continue
 		}
 		s.log().InfoContext(ctx, "a provider's apps read ahead", slog.String("provider", id), slog.Int64("ms", time.Since(began).Milliseconds()))
+		// Each is open to everybody from now on, unless it's an account that holds its person's own money: which it is, a
+		// person says (moneyAccounts). Nothing in the provider's list tells.
+		for _, app := range newApps {
+			s.log().WarnContext(ctx, "an app is newly listed, and nobody has judged it", slog.String("provider", id), slog.String("app", app))
+		}
 	}
 }
 

@@ -4890,12 +4890,19 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
 	ended := q.Get("include") == "disconnected"
+	var queried time.Duration
+	stored := 0
 	read := func() (gs []*Grant, err error) {
 		var items []store.Item
+		asked := time.Now()
 		if ended {
 			items, err = s.KV.Query(ctx, tenantPK(sr.tenant), "GRANT#")
 		} else {
 			items, err = s.listRecords(ctx, sr.tenant)
+		}
+		queried, stored = time.Since(asked), 0
+		for _, it := range items {
+			stored += len(it.Doc)
 		}
 		if err != nil {
 			return nil, err
@@ -4918,8 +4925,8 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		return
 	}
 	// What a person waits on, in its parts: counts and times, and nobody's id.
-	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended),
-		slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
+	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended), slog.Int("stored_bytes", stored),
+		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
 		return
