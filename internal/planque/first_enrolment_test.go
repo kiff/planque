@@ -118,6 +118,7 @@ func TestAnAccountIsntSetUpWithoutKIFFsKey(t *testing.T) {
 		"not theirs to connect":      {func(e *env) { e.kiff.NoFirstKey = "not_allowed" }, 403, 1},
 		"it only views":              {func(e *env) { e.kiff.NoFirstKey = "view_only" }, 403, 1},
 		"somebody took it away":      {func(e *env) { e.kiff.NoFirstKey = "key_before" }, 403, 1},
+		"one was just given":         {func(e *env) { e.kiff.NoFirstKey = "key_just_made" }, 503, 1},
 		"planque holds no secret":    {func(e *env) { e.s.KIFF.EventSecret = nil }, 403, 0},
 		"KIFF takes another secret":  {func(e *env) { e.s.KIFF.EventSecret = func(context.Context) (string, error) { return "another", nil } }, 403, 0},
 		"KIFF is out of reach":       {func(e *env) { e.s.KIFF.API = "http://127.0.0.1:1" }, 502, 0},
@@ -228,6 +229,12 @@ func TestAnAppsQuestionSetsTheAccountUp(t *testing.T) {
 	down.s.KIFF.API = "http://127.0.0.1:1"
 	if st, out := down.do("POST", path, map[string]string{}, down.phone, ""); st != 502 {
 		t.Fatalf("KIFF out of reach: %d %v, and it would make a second key", st, out)
+	}
+	coming := newEnv(t)
+	coming.givesKeys()
+	coming.kiff.NoFirstKey = "key_just_made"
+	if st, out := coming.do("POST", path, map[string]string{}, coming.phone, ""); st != 503 {
+		t.Fatalf("one on its way: %d %v, and it would make a second key", st, out)
 	}
 }
 

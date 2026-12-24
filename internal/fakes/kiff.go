@@ -1535,6 +1535,10 @@ func (k *KIFF) firstConnector(w http.ResponseWriter, r *http.Request) {
 	k.FirstKeyAsked++
 	d, ok := k.Devices[req.Device]
 	why := k.NoFirstKey
+	if why == "key_just_made" {
+		writeJSON(w, 409, map[string]string{"error": why})
+		return
+	}
 	switch {
 	case why != "":
 	case len(lines) != 7 || lines[0] != "planque.request.v1" || lines[2] != req.Account:

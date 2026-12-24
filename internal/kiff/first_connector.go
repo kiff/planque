@@ -22,6 +22,10 @@ import (
 // take it, or has no such route.
 var ErrNoFirstConnector = errors.New("kiff: planque isn't given an account's key here")
 
+// ErrFirstConnectorJustGiven is KIFF having given the account's key a moment ago: whoever has it keeps it in a moment, or it was
+// lost and KIFF gives another, soon.
+var ErrFirstConnectorJustGiven = errors.New("kiff: the account's key was just given")
+
 // NoFirstConnector is KIFF saying why a signed message makes no key: its own word (unknown_device, view_only, key_before …).
 type NoFirstConnector string
 
@@ -60,6 +64,8 @@ func (c *Client) FirstConnector(ctx context.Context, account, device string, mes
 		return out.Key, nil
 	case resp.StatusCode == http.StatusForbidden && out.Error != "":
 		return "", NoFirstConnector(out.Error)
+	case resp.StatusCode == http.StatusConflict:
+		return "", ErrFirstConnectorJustGiven
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
 		return "", ErrNoFirstConnector
 	}

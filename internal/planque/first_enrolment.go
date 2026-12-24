@@ -20,6 +20,9 @@ const skFirstKey = "FIRST_KEY"
 // firstKeyLease is how long one asking may take, and how long another request waits for it.
 const firstKeyLease = 10 * time.Second
 
+// errBeingSetUp answers a signed request while the account's key is on its way to somebody else's.
+var errBeingSetUp = apiError{http.StatusServiceUnavailable, "this account is being set up; ask again"}
+
 // errNotSetUp answers a signed request on an account that has no connector key, where KIFF gives none for it.
 var errNotSetUp = apiError{http.StatusForbidden, "this account isn't set up to connect tools yet"}
 
@@ -49,7 +52,7 @@ func (s *Server) firstEnrolment(r *http.Request, tenant, capability string, body
 			break
 		}
 		if time.Now().After(until) {
-			return Enrolment{}, apiError{http.StatusServiceUnavailable, "this account is being set up; ask again"}
+			return Enrolment{}, errBeingSetUp
 		}
 		select {
 		case <-ctx.Done():
@@ -72,6 +75,8 @@ func (s *Server) firstEnrolment(r *http.Request, tenant, capability string, body
 	switch {
 	case errors.Is(err, kiff.ErrNoFirstConnector):
 		return Enrolment{}, errNotSetUp
+	case errors.Is(err, kiff.ErrFirstConnectorJustGiven):
+		return Enrolment{}, errBeingSetUp
 	case errors.As(err, &no):
 		s.log().InfoContext(ctx, "an account wasn't set up", slog.String("tenant", tenant), slog.String("device", sg.Device), slog.String("reason", string(no)))
 		switch no {
