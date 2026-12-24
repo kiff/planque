@@ -49,6 +49,7 @@ type connectorFixture struct {
 	// accountGone makes the provider answer a connected account's read with its own 404 (the account was deleted there);
 	// accountDelay holds that read until its request is cancelled; accountReads counts the reads.
 	accountGone  bool
+	given        map[string]bool // accounts deleted here: the provider then no longer has them
 	accountDelay time.Duration
 	accountReads int
 	// accountName, when set, is the vendor account's name the provider shows (else "Demo Shop").
@@ -119,7 +120,7 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 				return nil, r.Context().Err()
 			}
 		}
-		if f.accountGone {
+		if f.accountGone || f.given[strings.TrimPrefix(path, "/connected_accounts/")] {
 			return profileResponse(http.StatusNotFound, `{"error":{"message":"Connected account not found","slug":"ConnectedAccount_NotFound","status":404}}`), nil
 		}
 	}
@@ -218,6 +219,7 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.distinct && f.links > 1 {
 			account += "_" + strconv.Itoa(f.links)
 		}
+		delete(f.given, account) // a new sign-in, under the id this fixture gives each
 		body = `{"connected_account_id":"` + account + `","redirect_url":"https://connect.composio.dev/link/demo"}`
 		if f.strayLink {
 			body = `{"connected_account_id":"account_demo","redirect_url":"https://elsewhere.example/link/demo"}`
@@ -228,6 +230,10 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		f.revocations++
 		f.revoked = append(f.revoked, strings.TrimPrefix(path, "/connected_accounts/"))
+		if f.given == nil {
+			f.given = map[string]bool{}
+		}
+		f.given[strings.TrimPrefix(path, "/connected_accounts/")] = true
 		body = `{"success":true,"revoke_job_id":"job_demo"}`
 	case strings.HasPrefix(path, "/connected_accounts/account_demo") && f.accountDown:
 		return profileResponse(http.StatusServiceUnavailable, `{"error":{"message":"unavailable"}}`), nil

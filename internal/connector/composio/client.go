@@ -1095,7 +1095,7 @@ func (c *Client) Account(ctx context.Context, id string) (connector.Account, err
 		// until its taf's schedule gives up (an Outlook taf's checks, 17 Nov). Only when its answer says so: a 404
 		// from a moved route or an edge ("Not Found", a page, nothing) ends no one's sign-in.
 		if status == http.StatusNotFound && accountNotFound(err) {
-			return connector.Account{}, connector.ErrAccount
+			return connector.Account{}, connector.ErrAccountGone
 		}
 		return connector.Account{}, err
 	}
@@ -1142,6 +1142,9 @@ func grantedScopes(fields ...map[string]json.RawMessage) []string {
 
 func (c *Client) Revoke(ctx context.Context, id connector.Identity, account string) (connector.Revocation, error) {
 	a, err := c.Account(ctx, account)
+	if errors.Is(err, connector.ErrAccountGone) {
+		return connector.Revocation{Disabled: true, Gone: true}, nil // another connection's end gave it back, or it ended there
+	}
 	if err != nil {
 		return connector.Revocation{}, err
 	}

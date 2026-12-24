@@ -45,6 +45,10 @@ func (e *CallError) Unwrap() error { return ErrUnavailable }
 
 var ErrAccount = errors.New("the selected connection is not active for this account and app")
 
+// ErrAccountGone is an ErrAccount whose provider says, of that very account, that it no longer has it: nothing is left there to
+// disable.
+var ErrAccountGone = fmt.Errorf("%w: its provider no longer has it", ErrAccount)
+
 // ErrNotSetUp: the provider can't sign anyone in to this app here (it has no
 // enabled sign-in set up for it), so it isn't offered.
 var ErrNotSetUp = errors.New("this app can't be connected here yet")
@@ -301,6 +305,8 @@ type Revocation struct {
 	Disabled bool   `json:"disabled"`
 	Pending  bool   `json:"pending"`
 	Job      string `json:"job,omitempty"`
+	// Gone: the provider no longer had the account, so this call disabled nothing.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // File is a file a tool answered: its own name, its type read from its bytes, and the bytes. It goes to the agent that
