@@ -1,0 +1,1 @@
+- **Every app's guide says which files a taf reads.** A PDF, a photo, text, Word or Excel, up to about 3 MB, one file a call: it said a taf couldn't read inside any file yet, and Coach told people so. What isn't opened is still said, with its reason and what works instead.
