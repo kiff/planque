@@ -35,4 +35,9 @@ func TestANameIsNeverPartOfWhatPlanqueSays(t *testing.T) {
 			}
 		}
 	}
+	// An account of signs alone names nobody: it's a sign-in, never two marks with nothing between.
+	w := words.Approve("en")
+	if got := signedInTo(w, "…"); got != w.SignedIn {
+		t.Errorf("an account with nothing to read: %q", got)
+	}
 }

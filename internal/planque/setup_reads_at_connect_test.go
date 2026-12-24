@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/kiff/planque/internal/words"
 )
 
 // askWithSetupReads is a connect-first request to the fake vendor whose
@@ -23,7 +21,7 @@ func (e *env) askWithSetupReads(reads ...string) (id, sum string) {
 	ctx := context.Background()
 	g, _ := e.s.loadGrant(ctx, tenant, out["id"].(string))
 	g.Request.SetupReads = reads
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		e.t.Fatal(err)

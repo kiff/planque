@@ -757,11 +757,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// a grant asked by server, key or application, not from the catalog.
 		g.Request.CatalogEntry = s.deriveEntry(g)
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	if reused != nil {
-		g.Text, g.Texts = texts(func(w words.Approval) string {
-			return requestText(w, g.Request, true, reused.Account, reused.Catalog...)
-		})
+		g.says(saidChosen)
 	}
 	g.Digest, err = digest(g.Request)
 	if err != nil {
@@ -863,7 +861,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 		// Reusing a sign-in made before requests named their app.
 		g.Request.CatalogEntry = s.deriveEntry(g)
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		s.fail(w, r, err)
@@ -970,16 +968,6 @@ func grantText(q Request) string { return requestText(english, q, false, "") }
 // when its app asks in no language planque speaks.
 var english = words.Approve("en")
 
-// texts is a grant's words in every language planque speaks, by build: the
-// phone shows, and may sign, the words in its person's language.
-func texts(build func(w words.Approval) string) (string, map[string]string) {
-	all := make(map[string]string, len(words.Languages))
-	for _, lang := range words.Languages {
-		all[lang] = build(words.Approve(lang))
-	}
-	return all["en"], all
-}
-
 // tafWords names the taf for the owner: its name when the request gave one,
 // else "this taf", never its agent id, which no card shows
 // (kiff/tafs#476: the owner read "for the taf reminders-5mgnsmce").
@@ -1003,6 +991,14 @@ func tafWordsFirst(w words.Approval, q Request) string {
 // and the text names the account it acts in, when the vendor names it.
 func requestText(w words.Approval, q Request, held bool, account string, catalog ...CatalogTool) string {
 	return connectionText(w, q, held, account, catalog...) + appWords(w, q)
+}
+
+// signedInTo says which account the sign-in is on, by its name; one with nothing to read in its name is a sign-in and no more.
+func signedInTo(w words.Approval, account string) string {
+	if words.Named(account) == "" {
+		return w.SignedIn
+	}
+	return fmt.Sprintf(w.SignedInToF, w.Name(account))
 }
 
 // accountLabel is the account g acts in, as the owner's text and every view
@@ -1041,7 +1037,7 @@ func connectionText(w words.Approval, q Request, held bool, account string, cata
 		// so an owner who holds two can say it's the other one.
 		if q.Reuse != "" && account != "" {
 			// Its first line says "no second sign-in": the rest never says it again.
-			return fmt.Sprintf(w.SignedInToF, w.Name(account)) + connectorTextSaid(w, q, true)
+			return signedInTo(w, account) + connectorTextSaid(w, q, true)
 		}
 		return connectorText(w, q)
 	}
@@ -1066,7 +1062,7 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 		b.WriteString(w.KeyGiven)
 	case q.Kind == KindAPIKey:
 	case held && account != "":
-		fmt.Fprintf(&b, w.SignedInToF, w.Name(account))
+		b.WriteString(signedInTo(w, account))
 	case held:
 		b.WriteString(w.SignedIn)
 	default:
@@ -1300,14 +1296,10 @@ func digestV2(request json.RawMessage, lang, text string) (string, error) {
 	return jcs.SHA256(b)
 }
 
-// shown is g's words in lang, and the language they're in: English for a
-// language planque doesn't speak, or for a grant made before it wrote its
-// words in each.
+// shown is g's words in lang, made from its record as it stands, and the
+// language they're in: English for a language planque doesn't speak.
 func (g *Grant) shown(lang string) (string, string) {
-	if text, ok := g.Texts[lang]; ok {
-		return lang, text
-	}
-	return "en", g.Text
+	return g.sayingIn(g.saying(), lang)
 }
 
 // digestIn is g's digest_v 2 over its words in lang, as shown.
@@ -1327,36 +1319,28 @@ func (g *Grant) signed(sum string) (lang, text string, ok bool) {
 	if sum != "" && sum == g.Digest {
 		return "", "", true
 	}
-	langs := []string{"en"}
-	for _, l := range words.Languages {
-		if _, has := g.Texts[l]; has && l != "en" {
-			langs = append(langs, l)
-		}
+	request, err := json.Marshal(g.Request)
+	if err != nil {
+		return "", "", false
 	}
-	for _, l := range langs {
-		if d, err := g.digestIn(l); err == nil && sum == d {
-			lang, text = g.shown(l)
-			return lang, text, true
+	in := func(said string) (string, string, bool) {
+		for _, l := range words.Languages {
+			l, text := g.sayingIn(said, l)
+			if d, err := digestV2(request, l, text); err == nil && sum == d {
+				return l, text, true
+			}
 		}
+		return "", "", false
+	}
+	if lang, text, ok = in(g.saying()); ok {
+		return lang, text, true
 	}
 	// A sign-in waiting for its confirm also takes the words as they were
 	// asked, before its callback named the account: a phone approving again
 	// with the digest it signed first. Those words name no account, so they
 	// never resume the sign-in; they get the revoke and a new link.
-	if g.Status == StatusSignedIn && g.AskedTexts != nil {
-		request, err := json.Marshal(g.Request)
-		if err != nil {
-			return "", "", false
-		}
-		for _, l := range langs {
-			asked, ok := g.AskedTexts[l]
-			if !ok {
-				l, asked = "en", g.AskedText
-			}
-			if d, err := digestV2(request, l, asked); err == nil && sum == d {
-				return l, asked, true
-			}
-		}
+	if g.Status == StatusSignedIn && g.SaidBefore != "" {
+		return in(g.SaidBefore)
 	}
 	return "", "", false
 }
@@ -1409,28 +1393,28 @@ func accountWords(w words.Approval, q Request, account string) string {
 	if len(q.Tools) == 0 {
 		text = strings.TrimSuffix(text, w.SignInThenChoose) + w.ReusedNext
 	}
-	return fmt.Sprintf(w.SignedInToF, w.Name(account)) + text + appWords(w, q)
+	return signedInTo(w, account) + text + appWords(w, q)
 }
 
 // nameAccountInWords writes g's words to name the account it signed in to,
 // keeping the words as asked (once) for a phone that approves again with
 // the digest it signed first. Nothing when g names no account.
 func nameAccountInWords(g *Grant) {
-	account := accountLabel(g)
-	if account == "" {
+	if accountLabel(g) == "" {
 		return
 	}
-	if g.AskedTexts == nil {
-		g.AskedText, g.AskedTexts = g.Text, g.Texts
+	if g.SaidBefore == "" {
+		g.SaidBefore = g.saying()
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return accountWords(w, g.Request, account) })
+	g.says(saidNamed)
 }
 
 // askedWordsBack puts g's words back to the ones asked, when a sign-in that
 // named its account in them ends unconfirmed.
 func askedWordsBack(g *Grant) {
-	if g.AskedTexts != nil {
-		g.Text, g.Texts, g.AskedText, g.AskedTexts = g.AskedText, g.AskedTexts, "", nil
+	if g.SaidBefore != "" {
+		g.says(g.SaidBefore)
+		g.SaidBefore = ""
 	}
 }
 
@@ -2330,7 +2314,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	g.Request.Profile = req.Profile
 	if !adding {
 		g.Request.Tools = req.Tools
-		g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, true, accountLabel(g), g.Catalog...) })
+		g.says(saidChosen)
 		g.Status, g.Approval = StatusPending, nil
 		g.event(s.now(), "tools set by "+me.AgentID+"; waiting for the owner's approval")
 	} else {
@@ -2341,9 +2325,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// The owner reads what's added first, then the whole connection, as
 		// it will be: the approval signs all of it. The earlier approval
 		// stays on the grant until this one replaces it.
-		g.Text, g.Texts = texts(func(w words.Approval) string {
-			return additionText(w, req.Tools, g.Connected, g.Catalog) + requestText(w, g.Request, true, accountLabel(g), g.Catalog...)
-		})
+		g.says(saidAdded)
 		g.Status, g.HeldUntil = StatusPending, s.now().Add(holdTTL).UTC()
 		g.event(s.now(), fmt.Sprintf("%d tools added by %s; waiting for the owner's approval; its %d tools keep working meanwhile", len(req.Tools), me.AgentID, len(g.Connected)))
 	}
@@ -3759,7 +3741,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 		}
 		g.Request.Tools, g.Connected, g.Tools, g.Transports, g.Approval = had, nil, hadTools, hadTransports, hadApproval
 		g.Request.Profile, g.ConnectedProfile, g.ProfileRevision = hadProfile, nil, hadRevision
-		g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, true, accountLabel(g), g.Catalog...) })
+		g.says(saidChosen)
 		if d, err := digest(g.Request); err == nil {
 			g.Digest = d
 		}
@@ -3902,7 +3884,7 @@ func (s *Server) dropAddition(ctx context.Context, g *Grant, why string) error {
 			return err
 		}
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, true, accountLabel(g), g.Catalog...) })
+	g.says(saidChosen)
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		*g = was
@@ -4001,7 +3983,7 @@ func (s *Server) dropFirstTools(ctx context.Context, g *Grant) error {
 		conn.Tools, conn.Account = nil, ""
 		g.Request.Connector = &conn
 	}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		*g = was
@@ -4418,26 +4400,18 @@ func (s *Server) grants(r *http.Request, tenant string) ([]grantView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.grantViews(r, tenant, items)
+	gs, err := s.grantsOf(r.Context(), tenant, items)
+	if err != nil {
+		return nil, err
+	}
+	return s.grantViews(r, tenant, gs)
 }
 
-// grantViews are the records of an account's grants as the owner reads them.
-func (s *Server) grantViews(r *http.Request, tenant string, items []store.Item) ([]grantView, error) {
-	ctx := r.Context()
-	out := []grantView{}
-	uses := s.lastUses(ctx, tenant)
+// grantsOf reads the records of an account's grants, each once: a record is
+// kilobytes, and reading it is most of what a list costs.
+func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item) ([]*Grant, error) {
 	seen := map[string]bool{}
-	var all []*Grant
-	// The Chromes a connection could move to, read once for the list, and
-	// only if a connection in the owner's Chrome asks.
-	var targets []string
-	looked := false
-	chromes := func() []string {
-		if !looked {
-			targets, looked = s.chromeTargets(ctx, tenant), true
-		}
-		return targets
-	}
+	var out []*Grant
 	for _, it := range items {
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil {
@@ -4453,12 +4427,33 @@ func (s *Server) grantViews(r *http.Request, tenant string, items []store.Item) 
 		}
 		seen[g.ID] = true
 		g.ver = it.Ver
-		_, _ = s.expire(ctx, &g)
+		out = append(out, &g)
+	}
+	return out, nil
+}
+
+// grantViews are an account's grants as the owner reads them.
+func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]grantView, error) {
+	ctx := r.Context()
+	out := []grantView{}
+	uses := s.lastUses(ctx, tenant)
+	// The Chromes a connection could move to, read once for the list, and
+	// only if a connection in the owner's Chrome asks.
+	var targets []string
+	looked := false
+	chromes := func() []string {
+		if !looked {
+			targets, looked = s.chromeTargets(ctx, tenant), true
+		}
+		return targets
+	}
+	for _, g := range all {
+		_, _ = s.expire(ctx, g)
 		// The backfill: a grant made before its request named its app gets
 		// the entry recorded beside the request, never in it.
-		s.recordEntry(ctx, &g)
-		all = append(all, &g)
+		s.recordEntry(ctx, g)
 	}
+	s.leaveKeptWords(ctx, all)
 	// Each row's view once every grant is read, so a row names the others on
 	// its sign-in from this one read, with no read of its own.
 	for _, g := range all {
@@ -4920,31 +4915,36 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
 	ended := q.Get("include") == "disconnected"
-	read := func() ([]store.Item, error) {
+	read := func() (gs []*Grant, err error) {
+		var items []store.Item
 		if ended {
-			return s.KV.Query(ctx, tenantPK(sr.tenant), "GRANT#")
+			items, err = s.KV.Query(ctx, tenantPK(sr.tenant), "GRANT#")
+		} else {
+			items, err = s.listRecords(ctx, sr.tenant)
 		}
-		return s.listRecords(ctx, sr.tenant)
+		if err != nil {
+			return nil, err
+		}
+		return s.grantsOf(ctx, sr.tenant, items)
 	}
-	items, err := read()
+	records, err := read()
 	took := time.Since(began)
-	if err == nil && s.lookUpAccounts(ctx, sr.tenant, items) {
-		items, err = read()
+	if err == nil && s.lookUpAccounts(ctx, sr.tenant, records) {
+		records, err = read()
 	}
 	lookups := time.Since(began) - took
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	gs, err := s.grantViews(r, sr.tenant, items)
+	gs, err := s.grantViews(r, sr.tenant, records)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	// What a person waits on, in its parts: counts and times, and nobody's id.
-	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(items)), slog.Bool("ended", ended),
+	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended),
 		slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
-	s.countWordsMade(ctx, gs)
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
 		return
@@ -4952,7 +4952,13 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 	if !ended {
 		gs = slices.DeleteFunc(gs, func(g grantView) bool { return g.Status == StatusDisconnected })
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"grants": gs})
+	answer, err := json.Marshal(map[string]any{"grants": gs})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sent := writePacked(w, r, answer)
+	s.log().InfoContext(ctx, "the owner's list, sent", slog.Int("rows", len(gs)), slog.Int("bytes", len(answer)), slog.Int("sent", sent))
 }
 
 // CodeDigestNotThis: the digest is of no words this grant shows for an approval.

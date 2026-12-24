@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/fakes"
-	"github.com/kiff/planque/internal/words"
 )
 
 // A key given together with its Card (key_and_cards: one fingerprint over
@@ -90,7 +89,7 @@ func TestSetupReadsNamedAtAKeyRequestConnectWithTheKey(t *testing.T) {
 	ctx := context.Background()
 	g, _ := e.s.loadGrant(ctx, tenant, out["id"].(string))
 	g.Request.SetupReads = []string{"listCharges"}
-	g.Text, g.Texts = texts(func(w words.Approval) string { return requestText(w, g.Request, false, "") })
+	g.says(saidAsked)
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		t.Fatal(err)

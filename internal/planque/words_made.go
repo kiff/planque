@@ -1,67 +1,111 @@
 package planque
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"log/slog"
-	"strings"
+	"slices"
 
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/words"
 )
 
-// saidAs are the sentences an approval's words are, each made from the grant's record alone: asked for, with nothing signed
-// in; signed in, naming the account; with its tools chosen; and with tools added to the ones it has.
-var saidAs = []struct {
-	name string
-	made func(w words.Approval, g *Grant) string
-}{
-	{"asked", func(w words.Approval, g *Grant) string { return requestText(w, g.Request, false, "") }},
-	{"named", func(w words.Approval, g *Grant) string { return accountWords(w, g.Request, accountLabel(g)) }},
-	{"chosen", chosenText},
-	{"added", func(w words.Approval, g *Grant) string {
+// The sentences an approval's words are.
+const (
+	saidAsked  = "asked"  // asked for, with nothing signed in
+	saidNamed  = "named"  // signed in, naming the account
+	saidChosen = "chosen" // with its tools chosen
+	saidAdded  = "added"  // with tools added to the ones it has, not decided yet
+)
+
+// saidAs makes each sentence from a grant's record alone.
+var saidAs = map[string]func(w words.Approval, g *Grant) string{
+	saidAsked:  func(w words.Approval, g *Grant) string { return requestText(w, g.Request, false, "") },
+	saidNamed:  func(w words.Approval, g *Grant) string { return accountWords(w, g.Request, accountLabel(g)) },
+	saidChosen: chosenText,
+	saidAdded: func(w words.Approval, g *Grant) string {
 		had := min(len(g.Connected), len(g.Request.Tools))
 		return additionText(w, g.Request.Tools[had:], g.Connected, g.Catalog) + chosenText(w, g)
-	}},
+	},
 }
 
 func chosenText(w words.Approval, g *Grant) string {
 	return requestText(w, g.Request, true, accountLabel(g), g.Catalog...)
 }
 
-// wordsMadeAs says which sentence g's kept words are, when made again now: "decided" when they still ask about tools that were
-// added and connected since, "translated" when they're the same in English alone and not in lang, "none" when none of them. A
-// record they can't be made from at all is "unmade", and never a list that doesn't come.
-func wordsMadeAs(g *Grant, lang string) (as string) {
-	defer func() {
-		if recover() != nil {
-			as = "unmade"
-		}
-	}()
-	for _, s := range saidAs {
-		if s.made(english, g) != g.Text {
-			continue
-		}
-		if l, text := g.shown(lang); s.made(words.Approve(l), g) != text {
-			return "translated"
-		}
-		return s.name
-	}
-	if g.Status == StatusConnected && strings.HasSuffix(g.Text, chosenText(english, g)) {
-		return "decided"
-	}
-	return "none"
+// says sets which sentence g's words are from now on.
+func (g *Grant) says(said string) {
+	g.Said = said
+	_, g.Text = g.sayingIn(said, "en")
 }
 
-// countWordsMade logs, for the grants an owner's list read, how many of their kept words are the ones their records make
-// today. Every record keeps its words in each language, and that's most of what a list weighs: this says whether they can be
-// made when they're read, before anything rests on it. Counts, and nobody's id or words.
-func (s *Server) countWordsMade(ctx context.Context, gs []grantView) {
-	count := map[string]int{}
-	for _, v := range gs {
-		count[wordsMadeAs(v.of, v.Lang)]++
+// saying is which sentence g's words are now. Tools added and decided since are its tools.
+func (g *Grant) saying() string {
+	if g.Said == saidAdded && g.Status != StatusPending {
+		return saidChosen
 	}
-	var said []any
-	for _, name := range []string{"asked", "named", "chosen", "added", "decided", "translated", "none", "unmade"} {
-		said = append(said, slog.Int(name, count[name]))
+	return cmp.Or(g.Said, saidAsked)
+}
+
+// UnmarshalJSON reads a record, and one from before Said as what it says: nothing past here meets a record without it.
+func (g *Grant) UnmarshalJSON(doc []byte) error {
+	type record Grant
+	if err := json.Unmarshal(doc, (*record)(g)); err != nil {
+		return err
 	}
-	s.log().InfoContext(ctx, "an owner's list, its words made again", said...)
+	if g.Said == "" {
+		g.before = true
+		g.Said = g.saidFrom()
+		// Its callback named the account, and it waits for its confirm: until then it was asked in the words of the ask.
+		if g.Status == StatusSignedIn && g.Said == saidNamed {
+			g.SaidBefore = saidAsked
+		}
+	}
+	return nil
+}
+
+// saidFrom is the sentence that the English words of a record from before are, whatever marks its names stand between; when they're none of ours any more, it's what
+// its steps say.
+func (g *Grant) saidFrom() string {
+	for _, one := range []string{saidAsked, saidNamed, saidChosen, saidAdded} {
+		if _, text := g.sayingIn(one, "en"); words.Named(text) == words.Named(g.Text) {
+			return one
+		}
+	}
+	if len(g.Request.Tools) == 0 || !g.SignedIn {
+		return saidAsked
+	}
+	return saidChosen
+}
+
+// sayingIn is that sentence of g in lang, and the language it's in: English for one planque doesn't speak. A record no words
+// can be made from is shown in the English ones it keeps, so it never takes an owner's list down.
+func (g *Grant) sayingIn(said, lang string) (in, text string) {
+	defer func() {
+		if recover() != nil {
+			in, text = "en", g.Text
+		}
+	}()
+	if !slices.Contains(words.Languages, lang) {
+		lang = "en"
+	}
+	return lang, saidAs[said](words.Approve(lang), g)
+}
+
+// leaveKeptWords writes again each of gs from before Said, once: its record then has the sentence, and no longer the words in
+// every language. One that can't be written now is written at the next list.
+func (s *Server) leaveKeptWords(ctx context.Context, gs []*Grant) {
+	old := slices.DeleteFunc(slices.Clone(gs), func(g *Grant) bool { return !g.before })
+	_ = sideBySide(len(old), func(i int) error {
+		saved := *old[i]
+		saved.says(saved.saying())
+		saved.before = false
+		if err := s.saveGrant(ctx, &saved); err != nil {
+			s.log().InfoContext(ctx, "kept words not left yet", slog.String("grant", saved.ID), logerr.Err(err))
+			return nil
+		}
+		*old[i] = saved
+		return nil
+	})
 }

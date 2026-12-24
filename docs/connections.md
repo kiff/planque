@@ -1689,10 +1689,19 @@ in each language tafs ships: en, de, fr, es, it, pt, nl and pl
 (`internal/words`, held to tafs' glossary: taf and Card stay names). A view
 of a grant, wherever planque shows one, is in the language its app asks in
 (`Accept-Language`, by q), and says which (`lang`). A language planque
-doesn't speak, or a grant made before it wrote its words in each, reads in
+doesn't speak reads in
 English (`lang: "en"`). The exact terms under Details (`terms`), the
 vendor's, the app's and the taf's own names, and a managed connection made
 before titles stay as signed.
+
+The words are made when somebody reads them, from the grant's own record:
+the request, its tools' titles, the account's name, and which sentence they
+are (`said`: asked, named, chosen or added). The record keeps none of the
+languages, so it doesn't grow with them. The words a person signed are kept
+in the approval, as they read them. A digest is taken only over the words the
+record makes as it stands: when the account, a tool or a sentence of
+planque's changed since it was read, it approves nothing, and the app reads
+the grant again.
 
 What the phone signs is the grant's `digest`:
 

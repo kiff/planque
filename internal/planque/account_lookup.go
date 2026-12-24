@@ -2,7 +2,6 @@ package planque
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -45,20 +44,19 @@ func skAccountLookup(account string) string { return "LOOKUP#" + account }
 // about the account leaves every grant as it was. Best effort, never an error
 // for the read. Which accounts were asked about this hour is one read, however
 // many there are.
-func (s *Server) lookUpAccounts(ctx context.Context, tenant string, items []store.Item) (changed bool) {
+func (s *Server) lookUpAccounts(ctx context.Context, tenant string, gs []*Grant) (changed bool) {
 	var due []*Grant
 	taken := map[string]bool{}
-	for _, it := range items {
-		var g Grant
-		if json.Unmarshal(it.Doc, &g) != nil || g.Status != StatusConnected || g.Connector == nil || g.Connector.Account == "" ||
+	for _, g := range gs {
+		if g.Status != StatusConnected || g.Connector == nil || g.Connector.Account == "" ||
 			g.Request.Connector == nil || g.Reconnect || g.renewing() || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
 			continue
 		}
-		if _, err := s.provider(&g); err != nil || taken[g.Connector.Account] {
+		if _, err := s.provider(g); err != nil || taken[g.Connector.Account] {
 			continue
 		}
 		taken[g.Connector.Account] = true
-		due = append(due, &g)
+		due = append(due, g)
 	}
 	if len(due) == 0 {
 		return false
