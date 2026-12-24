@@ -833,7 +833,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
-	g.Approval, g.SignedIn = &a, true
+	g.Approval, g.SignedIn, g.AccountLive = &a, true, keyLive(g, key)
 	if reconnect {
 		g.Status, g.Reason = StatusConnected, ""
 		g.event(s.now(), "a new key was given "+a.Who()+": connected again")
@@ -925,7 +925,7 @@ func (s *Server) replaceKey(w http.ResponseWriter, r *http.Request, a Approval, 
 		s.fail(w, r, err)
 		return
 	}
-	g.Reason = ""
+	g.Reason, g.AccountLive = "", keyLive(g, key)
 	g.event(s.now(), "key replaced "+a.Who()+": "+checked+"; its tools are as they were")
 	if err := s.saveGrant(ctx, g); err != nil {
 		undo()

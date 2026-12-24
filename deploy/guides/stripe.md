@@ -9,7 +9,9 @@ reference and operation ids, invoicing docs and published server tools.
 - **The Stripe the account already has comes first.** The owner's own key does
   payments, refunds and what's looked up for them: ask for no sign-in beside
   it, unless the owner wants another Stripe account.
-- **Taking a payment or refunding one** goes over that key, or a new one.
+- **Taking a payment or refunding one** goes over that key, or a new one. Before
+  its card, say whether that's test or real money, by the connection's mode; not
+  known is real.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
   Stripe's own page, with no key to paste. The owner picks the account, and
   test or live mode, there. If it reaches several accounts, or none, planque
@@ -107,8 +109,8 @@ each waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first,** when the owner has it. A key is for one mode: with one
-  that's connected, don't ask which.
+- **Test mode first,** with a new key. One that's connected has its mode: don't
+  ask which.
 - **A refund can't be undone by a taf:** treat every one as final.
 
 ## When it fails
