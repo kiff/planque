@@ -502,11 +502,14 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	if err != nil && resp.StatusCode < 300 {
-		return resp.StatusCode, err
-	}
-	if resp.StatusCode < 300 && out != nil && len(b) > maxAnswer {
-		return resp.StatusCode, ErrAnswerTooLong
+	// Where nobody reads the answer, KIFF took the call whatever became of its reply: said as failed, it would be made twice.
+	if resp.StatusCode < 300 && out != nil {
+		if err != nil {
+			return resp.StatusCode, err
+		}
+		if len(b) > maxAnswer {
+			return resp.StatusCode, ErrAnswerTooLong
+		}
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {

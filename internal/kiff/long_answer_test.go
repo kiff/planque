@@ -39,3 +39,20 @@ func TestALongListOfToolsIsReadWholeOrSaidTooLong(t *testing.T) {
 		t.Errorf("%d names, %v", len(names), err)
 	}
 }
+
+// A change KIFF took, whose reply breaks off, went through: said as failed, it would be made a second time. An answer that is
+// read, broken off, is no answer.
+func TestAReplyThatBreaksOffDoesntUndoWhatKIFFTook(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "500")
+		w.Write([]byte(`{"connections":[{"name":"a"}]}`))
+	}))
+	defer srv.Close()
+	c := &Client{Gateway: srv.URL}
+	if err := c.Connect(context.Background(), "k", Connection{}); err != nil {
+		t.Errorf("a tool KIFF connected is said to have failed: %v", err)
+	}
+	if names, err := c.Connections(context.Background(), "k"); err == nil {
+		t.Errorf("half an answer was read as the whole: %v", names)
+	}
+}
