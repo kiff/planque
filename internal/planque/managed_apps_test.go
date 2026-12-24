@@ -183,7 +183,7 @@ func TestTheShippedFileAllowsEveryApp(t *testing.T) {
 	e, _ := gated(t, nil, nil)
 	s := e.s
 	s.ManagedApps = nil // the shipped file
-	for _, app := range []string{"googlesheets", "slack", "hubspot", "typeform", "pipedrive", "gusto", "plaid"} {
+	for _, app := range []string{"googlesheets", "slack", "hubspot", "typeform", "pipedrive", "gusto", "xero"} {
 		if !s.managedListed("tnt_any", app) {
 			t.Errorf("%s isn't allowed", app)
 		}

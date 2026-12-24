@@ -93,9 +93,9 @@ two forms, the page's own file's:
   person's own choice, and what keeps a connection safe is the person's Card,
   KIFF's class on every call (money and delete refused until the Card opens
   them, the irreversible asked, a tool KIFF hasn't answered for never served),
-  and every change on an app no run has proved asking the owner first. Two services are excepted because they hold their
-  person's own money, Qonto and Wise, for the test accounts too, and no mark opens
-  them. Two apps are parked until they're tested: Moneybird and QuickBooks. The test accounts still reach those two, which is how
+  and every change on an app no run has proved asking the owner first. The services that hold their person's own
+  money are excepted ([which](connections.md#mcp-client-identity)), for the test
+  accounts too, and no mark opens them. Two apps are parked until they're tested: Moneybird and QuickBooks. The test accounts still reach those two, which is how
   they get tested, and Moneybird's key entry is `test_only` for the same
   reason.
 

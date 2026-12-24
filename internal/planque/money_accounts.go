@@ -13,14 +13,23 @@ import (
 // grant from before is approved for nothing and has no call sent; it can only be disconnected. Taking payments isn't this: a
 // shop's checkout and Stripe are connected.
 
-// moneyAccounts are those services, each by its name and the domains it answers on. A service added here is added to
-// managed_apps.json's "except" too, which is what the subprocessors page says.
+// moneyAccounts are those services: each by its name, any other name the managed connector has for it, and the domains it
+// answers on. One added here is added to managed_apps.json's "except" too, which is what the subprocessors page says.
 var moneyAccounts = []struct {
 	Name  string
+	Apps  []string
 	Hosts []string
 }{
-	{"Qonto", []string{"qonto.com"}},
-	{"Wise", []string{"wise.com", "transferwise.com"}},
+	{"Airwallex", nil, []string{"airwallex.com"}},
+	{"Alpaca", nil, []string{"alpaca.markets"}},
+	{"Brex", nil, []string{"brex.com", "brexapis.com"}},
+	{"Coinbase", []string{"coinbase_agents_mcp", "coinbase_wallet_mcp"}, []string{"coinbase.com"}},
+	{"Mastercard Open Finance", nil, []string{"finicity.com"}},
+	{"Mercury", []string{"mercury_mcp"}, []string{"mercury.com"}},
+	{"Plaid", []string{"plaid_mcp"}, []string{"plaid.com"}},
+	{"Qonto", nil, []string{"qonto.com"}},
+	{"Ramp", []string{"ramp_mcp"}, []string{"ramp.com"}},
+	{"Wise", nil, []string{"wise.com", "transferwise.com"}},
 }
 
 // moneyAccountAt is the service a URL is on, by its domain or one under it, or "".
@@ -41,7 +50,7 @@ func moneyAccountAt(raw string) string {
 // moneyAccountNamed is the service an app or an entry is named for, however it's written, or "".
 func moneyAccountNamed(app string) string {
 	for _, m := range moneyAccounts {
-		if provedKey(app) == provedKey(m.Name) {
+		if slices.ContainsFunc(append([]string{m.Name}, m.Apps...), func(name string) bool { return provedKey(app) == provedKey(name) }) {
 			return m.Name
 		}
 	}

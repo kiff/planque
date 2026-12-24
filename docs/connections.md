@@ -50,7 +50,8 @@ description. The grant stays pending.
 
 **An account that holds its person's own money isn't connected,** at a bank or
 a service like one, on any account and by any way in (`money_accounts.go` names
-them: Qonto and Wise). What it reads is their bank's data, and its key can move
+them: Airwallex, Alpaca, Brex, Coinbase, Mastercard Open Finance, Mercury, Plaid,
+Qonto, Ramp and Wise). What it reads is their bank's data, and its key can move
 what's in it, whatever tools are offered over it. Asked for on its domain (its
 MCP server, its API by a key, a registered app or a published entry there), by
 an entry of its name, or through the managed connector, it's refused with 403

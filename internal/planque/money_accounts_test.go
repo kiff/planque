@@ -18,6 +18,9 @@ func refusedAsMoneyAccount(st int, out map[string]any) bool {
 	return st == http.StatusForbidden && out["code"] == CodeAppClosed && strings.Contains(out["error"].(string), "own money")
 }
 
+// slugged is a name as the managed connector writes one.
+func slugged(name string) string { return strings.ReplaceAll(strings.ToLower(name), " ", "_") }
+
 // moneyAccountApps is a provider whose catalog and search have an app for each account of somebody's own money.
 type moneyAccountApps struct{ connector.Provider }
 
@@ -27,16 +30,19 @@ func (moneyAccountApps) Platform() connector.Platform {
 func (moneyAccountApps) Catalog(context.Context, string, string) (connector.Page[connector.App], error) {
 	items := []connector.App{{Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}
 	for _, m := range moneyAccounts {
-		items = append(items, connector.App{Slug: strings.ToLower(m.Name), Name: m.Name, Setup: connector.SetupReady})
+		for _, slug := range append([]string{slugged(m.Name)}, m.Apps...) {
+			items = append(items, connector.App{Slug: slug, Name: m.Name, Setup: connector.SetupReady})
+		}
 	}
 	return connector.Page[connector.App]{Items: items}, nil
 }
 func (moneyAccountApps) Search(context.Context, string, []string, string) (connector.Search, error) {
 	found := connector.Search{Apps: map[string]connector.App{}}
 	for _, m := range moneyAccounts {
-		slug := strings.ToLower(m.Name)
-		found.Tools = append(found.Tools, connector.Tool{Slug: strings.ToUpper(m.Name) + "_LIST", Toolkit: slug, Name: "List"})
-		found.Apps[slug] = connector.App{Slug: slug, Name: m.Name, Setup: connector.SetupReady}
+		for _, slug := range append([]string{slugged(m.Name)}, m.Apps...) {
+			found.Tools = append(found.Tools, connector.Tool{Slug: strings.ToUpper(slug) + "_LIST", Toolkit: slug, Name: "List"})
+			found.Apps[slug] = connector.App{Slug: slug, Name: m.Name, Setup: connector.SetupReady}
+		}
 	}
 	return found, nil
 }
@@ -72,26 +78,31 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 						"api": map[string]any{"url": spec, "base": base, "auth": map[string]any{"in": "header", "name": "Authorization"}}}
 				}
 				taf := map[string]any{"agent": "agt_taf"}
-				for way, ask := range map[string]struct {
+				type ask struct {
 					path string
 					body map[string]any
-				}{
-					"an entry of its name":              {catalog + "/" + strings.ToLower(m.Name) + "/grants", taf},
+				}
+				asks := map[string]ask{
+					"an entry of its name":              {catalog + "/" + slugged(m.Name) + "/grants", taf},
 					"its server":                        {grants, map[string]any{"agent": "agt_taf", "server": "https://mcp." + host + "/mcp", "tools": []any{}}},
 					"its bare domain, with a dot":       {grants, map[string]any{"agent": "agt_taf", "server": "https://" + strings.ToUpper(host) + "./mcp", "tools": []any{}}},
 					"its API with a key":                {grants, key("https://specs.example/openapi.json", api)},
 					"its description with a key":        {grants, key("https://api."+host+"/openapi.json", "https://other.example")},
 					"a registered app":                  {grants, map[string]any{"agent": "agt_taf", "application": "moneyapp", "tools": []any{}}},
 					"a published entry":                 {catalog + "/bykey@1/grants", taf},
-					"the connector":                     {catalog + "/connector:fake:" + strings.ToLower(m.Name) + "/grants", taf},
-					"the connector, in capitals":        {catalog + "/connector:fake:" + strings.ToUpper(m.Name) + "/grants", taf},
+					"the connector":                     {catalog + "/connector:fake:" + slugged(m.Name) + "/grants", taf},
+					"the connector, in capitals":        {catalog + "/connector:fake:" + strings.ToUpper(slugged(m.Name)) + "/grants", taf},
 					"the connector, written in another": {catalog + "/connector:fake:" + url.PathEscape(m.Name[:2]+"_-"+m.Name[2:]) + "/grants", taf},
-				} {
+				}
+				for _, app := range m.Apps {
+					asks["the connector, as "+app] = ask{catalog + "/connector:fake:" + app + "/grants", taf}
+				}
+				for way, ask := range asks {
 					if st, out := e.do("POST", ask.path, ask.body, nil, "k_setup"); !refusedAsMoneyAccount(st, out) {
 						t.Errorf("by %s: %d %v", way, st, out)
 					}
 				}
-				for _, q := range []string{catalog, catalog + "?q=" + strings.ToLower(m.Name)} {
+				for _, q := range []string{catalog, catalog + "?q=" + strings.ToLower(m.Name[:4])} {
 					_, out := e.do("GET", q, nil, nil, "k_setup")
 					for _, v := range out["entries"].([]any) {
 						if strings.Contains(v.(map[string]any)["title"].(string), m.Name) {
@@ -99,7 +110,7 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 						}
 					}
 				}
-				if st, out := e.do("GET", catalog+"/tools?q="+strings.ToLower(m.Name), nil, nil, "k_setup"); st != 200 || len(out["tools"].([]any)) != 0 {
+				if st, out := e.do("GET", catalog+"/tools?q="+strings.ToLower(m.Name[:4]), nil, nil, "k_setup"); st != 200 || len(out["tools"].([]any)) != 0 {
 					t.Errorf("found by a search of tools: %d %v", st, out)
 				}
 				if len(reached) != 0 {
@@ -175,13 +186,13 @@ func TestAMoneyAccountFromBeforeIsClosed(t *testing.T) {
 func TestAMoneyAccountIsToldByItsDomainAndName(t *testing.T) {
 	for raw, want := range map[string]string{
 		"https://thirdparty.qonto.com/v2": "Qonto", "https://QONTO.com": "Qonto", "https://api.wise.com": "Wise", "https://api.transferwise.com/v1": "Wise",
-		"https://notqonto.com": "", "https://qonto.com.example": "", "https://likewise.com": "", "https://wise.example": "", "https://mcp.stripe.com": "", "": "",
+		"https://notqonto.com": "", "https://qonto.com.example": "", "https://likewise.com": "", "https://trampoline.example": "", "https://www.mastercard.com": "", "https://wise.example": "", "https://mcp.stripe.com": "", "": "",
 	} {
 		if got := moneyAccountAt(raw); got != want {
 			t.Errorf("%q is %q, want %q", raw, got, want)
 		}
 	}
-	for app, want := range map[string]string{"wise": "Wise", "QONTO": "Qonto", "likewise": "", "stripe": "", "square": "", "paypal": "", "": ""} {
+	for app, want := range map[string]string{"wise": "Wise", "QONTO": "Qonto", "likewise": "", "rampup": "", "stripe": "", "square": "", "paypal": "", "": ""} {
 		if got := moneyAccountNamed(app); got != want {
 			t.Errorf("the app %q is %q, want %q", app, got, want)
 		}
