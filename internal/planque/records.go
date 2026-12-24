@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
@@ -568,6 +570,8 @@ type Grant struct {
 	// stage is what g's last load or save wrote (stageOf), so a save that
 	// moves it logs one "grant step" line; not stored.
 	stage string
+	// closed are the sites g listed that planque's browser never opens (closedSites), as loaded or last saved; not stored.
+	closed []string
 	// keptFor is how many other live grants kept this one's sign-in when it
 	// was disconnected; not stored.
 	keptFor int
@@ -737,7 +741,7 @@ func (s *Server) loadGrant(ctx context.Context, tenant, id string) (*Grant, erro
 	}
 	g.ver = it.Ver
 	g.dueAt = g.deadline()
-	g.stage = stageOf(&g)
+	g.stage, g.closed = stageOf(&g), closedSites(&g)
 	return &g, nil
 }
 
@@ -760,6 +764,24 @@ func getsNearer(from, to string) bool {
 	was, renewed, _ := strings.Cut(from, "+")
 	now, renewing, _ := strings.Cut(to, "+")
 	return now != was && slices.Contains([]string{StatusApproved, StatusSignedIn, StatusListed, StatusConnected}, now) || renewing != "" && renewing != renewed
+}
+
+// closedSites are the sites that a connection of planque's own browser lists, or that a change of them would, and that it never
+// opens (browser.HostedClosed).
+func closedSites(g *Grant) (out []string) {
+	if g.Request.Browser == nil || chromeGrant(g) {
+		return nil
+	}
+	sites := g.Request.Browser.Sites
+	if g.SitesChange != nil {
+		sites = append(slices.Clone(sites), g.SitesChange.Sites...)
+	}
+	for _, site := range sites {
+		if browser.HostedClosed(site) != "" {
+			out = append(out, site)
+		}
+	}
+	return out
 }
 
 // logStage writes one line when a save moved g's step: approved (a sign-in
@@ -785,6 +807,14 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 	if moneyAccountOf(g) != "" && getsNearer(g.stage, stageOf(g)) {
 		return errMoneyAccount
 	}
+	// planque's own browser opens no closed site, and no connection comes to list one: neither a new one, nor by a change of its
+	// sites, nor is one from before signed in or approved again with it. It can still be ended.
+	closed := closedSites(g)
+	for _, site := range closed {
+		if !slices.Contains(g.closed, site) || getsNearer(g.stage, stageOf(g)) {
+			return apiCoded{apiError{http.StatusForbidden, browser.HostedClosed(site)}, browser.CodeSiteBlocked, ""}
+		}
+	}
 	// An ended grant keeps no chat (AskedIn), whichever door ended it (the
 	// owner's Disconnect, a taf's end, a chat's delete or a superseding grant),
 	// and neither does one that failed.
@@ -803,6 +833,7 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 		return err
 	}
 	g.ver++
+	g.closed = closed
 	s.logStage(ctx, g)
 	if err := s.keepLive(ctx, g); err != nil {
 		return err
