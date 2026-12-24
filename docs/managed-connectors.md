@@ -740,12 +740,20 @@ another account at the app, or none of these can do the job.
   approved, or one from before the approver was kept, isn't named.
 - A managed app's own held sign-in is used by itself, as before.
 
+**A write by an app's broad tool, on a sign-in that's there** (Stripe's
+`stripe_api_write` narrowed to one operation, asked with `reuse`): its fields are
+read through that sign-in with the app's describing tool, which is approved
+there, and held to before anybody is asked. The describing tool goes with the
+new connection as Setup's read, on the same yes. A refund is asked so for any
+account: its amount counted, its currency read from the charge.
+
 ### Stripe refunds through KIFF's governed path
 
 Somebody whose Stripe is connected by their own key has refunds done on that
 key, like a payment: a tool that moves money, its currency read from the charge
-(Stripe's guide says how). Nothing sends them to a second sign-in. What follows
-is for a connection made at Stripe's own server.
+(Stripe's guide says how). On a sign-in at Stripe's own page it's the same, by
+Stripe's own tools. Nothing sends them to a second sign-in. What follows is
+planque's reviewed request, for the accounts named in its switch.
 
 There a refund's money rules are reviewed code, never a model's draft. Refunds go
 through the direct Stripe connection (catalog entry `stripe`, a sign-in to
@@ -763,9 +771,8 @@ supplies the whole request itself (`stripe-refunds@1`,
   owner to confirm each refund in its Dashboard, and that hasn't been checked,
   so `livemode: true` is refused (409). Anything else is refused, the caller's own
   account, arguments or profile included. Refunds go on a Stripe connection
-  of their own: on a sign-in that has no tools yet, or on the one the account
-  has, named in `reuse`, with no second sign-in. The taf's other Stripe tools
-  go on another connection, with the profile Coach drafts.
+  of their own, asked before it has tools; the taf's other Stripe tools go on
+  another connection, with the profile Coach drafts.
 - **What's granted:** five tools, each on the connection's account and in the asked mode:
   - `stripe_api_details`, Setup's read of an operation's fields;
   - `stripe_api_read` narrowed to `GetAccountsAccount` (the account read),

@@ -1,70 +1,76 @@
 package planque
 
 import (
-	"encoding/json"
-	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/kiff/planque/internal/mcp"
-	"github.com/kiff/planque/internal/oauth"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
 )
 
-// signedInAtStripe is a sign-in at Stripe's own page that another taf already uses, in test mode.
-func signedInAtStripe(t *testing.T, e *env) *Grant {
-	t.Helper()
-	// Stripe's server is never asked by a test: it can't be reached, which leaves a sign-in as it is.
-	e.s.MCP = &mcp.Client{HTTP: &http.Client{Transport: applicationTransport(func(*http.Request) (*http.Response, error) {
-		return nil, errors.New("not reached")
-	})}}
-	_, g := stripeSignedInWithItsDescriber(t, e)
-	test := false
-	g.AccountLive = &test
-	g.Request.AgentName = "Lookups"
-	g.Approval = &Approval{Subject: "owner"}
-	g.Request.Tools = append(g.Request.Tools, ToolRequest{Tool: stripeRead, Name: "read_a_charge", Title: "Look up a charge", ReadOnly: true,
-		Fixed:     map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + stripeGetCharge + `"`)},
-		Arguments: map[string]Argument{"charge": {Path: narrowedParams + ".id", Type: "string", Required: true}}})
-	if err := e.s.storeToken(t.Context(), g, oauth.Token{Access: "a sign-in"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.s.saveGrant(t.Context(), g); err != nil {
-		t.Fatal(err)
-	}
-	return g
-}
-
-// Somebody signed in to Stripe, who has a taf on it, asks another to refund: it's asked for on the sign-in that's there, whole
-// and reviewed, and their yes is one with no second sign-in. Coach had asked them to sign in again.
+// Somebody signed in to an app whose broad tools do any operation, and has a taf on it. Another taf's refund goes on the sign-in
+// that's there, by the app's own tools as Coach narrows them: one yes, no second sign-in, and the refund is made. A write was
+// refused there until the app's describing tool was approved, which it was, on that very sign-in.
 func TestAnotherTafsRefundGoesOnTheSignInThatsThere(t *testing.T) {
-	e := newInProcessEnv(t)
-	e.enrol()
-	e.s.StripeRefunds = true
-	from := signedInAtStripe(t, e)
-	// On the first taf's own connection it isn't taken, and the answer says the way.
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+from.ID+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
-	if st != 409 || out["code"] != CodeCoachRequest || !strings.Contains(out["error"].(string), `request {reuse: "`+from.ID+`"}`) {
-		t.Fatalf("the way there: %d %v", st, out)
+	e := newEnv(t)
+	from := e.detailsGrant()
+	param := func(name, kind string) map[string]any {
+		return map[string]any{"path": "parameters." + name, "type": kind, "required": true}
 	}
-	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": from.ID, "agent": "agt_refunds", "agent_name": "Refunds", "tools": refundAsk(false)}, nil, "k_setup")
-	if st != 201 || out["status"] != StatusPending || out["mode"] != "test" {
+	refund := func(charge string) []any {
+		return []any{
+			map[string]any{"tool": "stripe_api_read", "name": "read_charge", "title": "Look up a payment", "read_only": true,
+				"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetChargesCharge"}, "arguments": map[string]any{"id": param("id", "string")}},
+			map[string]any{"tool": "stripe_api_write", "name": "refund_payment", "title": "Refund a payment",
+				"fixed_arguments": map[string]any{"stripe_api_operation_id": "PostRefunds"}, "arguments": map[string]any{"charge": param(charge, "string"), "amount": param("amount", "integer")},
+				"amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2, "resource_argument": "charge",
+				"unit_lookup": map[string]any{"tool": "read_charge", "argument": "id", "path": "currency"}},
+		}
+	}
+	ask := func(tools []any) (int, map[string]any) {
+		t.Helper()
+		return e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": from, "agent": "agt_refunds", "agent_name": "Refunds", "tools": tools}, nil, "k_setup")
+	}
+	// Its fields are held to what the app says it takes, before anybody is asked.
+	if st, out := ask(refund("payment")); st != 400 || out["code"] != CodeCoachRequest || !strings.Contains(out["error"].(string), "PostRefunds takes no field payment") {
+		t.Fatalf("a field it doesn't take: %d %v", st, out)
+	}
+	st, out := ask(refund("charge"))
+	if st != 201 || out["status"] != StatusPending {
 		t.Fatalf("on the sign-in: %d %v", st, out)
 	}
-	g, err := e.s.loadGrant(t.Context(), tenant, out["id"].(string))
+	if text := out["text"].(string); strings.Contains(text, "You will sign in") || !strings.Contains(text, "no second sign-in") || !strings.Contains(text, "Refund a payment") {
+		t.Errorf("the card: %q", text)
+	}
+	id := out["id"].(string)
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, ""); st != 200 || out["status"] != StatusConnected {
+		t.Fatalf("one yes: %d %v", st, out)
+	}
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var names []string
-	for _, tool := range g.Request.Tools {
+	for _, tool := range g.Tools {
 		names = append(names, tool.Tool)
 	}
-	if want := []string{stripeDetails, stripeRead, stripeRead, stripeRead, stripeWrite}; !slices.Equal(names, want) || !g.SignedIn || g.TokenOf != from.ID || len(g.Request.Profile) == 0 {
-		t.Fatalf("its request: %v, signed in %v, of %q", names, g.SignedIn, g.TokenOf)
+	if want := []string{stripeRead, stripeWrite, stripeDetails}; !slices.Equal(names, want) || g.TokenOf != from || len(g.Request.Profile) != 0 {
+		t.Fatalf("its tools: %v, on %q's sign-in, profile %s", names, g.TokenOf, g.Request.Profile)
 	}
-	if text := out["text"].(string); strings.Contains(text, "You will sign in") || !strings.Contains(text, "no second sign-in") {
-		t.Errorf("the card: %q", text)
+	e.kiff.Keys["k_refunds"] = kiff.Me{APIKey: true, TenantID: tenant, AgentID: "agt_refunds"}
+	e.kiff.Cards["k_refunds"] = map[string]int64{"refund_payment": 5000}
+	res, err := e.kiff.Call(t.Context(), "k_refunds", "refund_payment", map[string]any{"charge": "ch_1", "amount": 300})
+	if err != nil {
+		t.Fatalf("the refund: %+v %v", res, err)
+	}
+	calls, err := e.vendor.CallsSoFar(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := slices.DeleteFunc(calls, func(c fakes.VendorCall) bool { return c.Tool != stripeWrite })
+	if len(sent) != 1 || mustJSONString(sent[0].Args["parameters"]) != `{"amount":300,"charge":"ch_1"}` || sent[0].Args["stripe_api_operation_id"] != "PostRefunds" {
+		t.Fatalf("what Stripe got: %s, answered %+v", mustJSONString(sent), res)
 	}
 }
 

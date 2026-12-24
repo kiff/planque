@@ -269,13 +269,13 @@ func stripeRefundsAsk(tools []ToolRequest, callerProfile json.RawMessage, accoun
 		// Stripe may ask the owner to confirm each refund in its Dashboard
 		// when the sign-in is a person's own and the mode is live; only test
 		// mode has been seen to refund at once.
-		return nil, nil, apiError{409, "refunds over a sign-in are offered in Stripe's test mode only for now (livemode false): in live mode, Stripe may ask its owner to confirm each one in its Dashboard, and that hasn't been checked yet. A key of theirs does refund there: ask for a connection by key, and tell them that this sign-in can't"}
+		return nil, nil, apiError{409, "refunds are offered in Stripe's test mode only for now (livemode false): in live mode, Stripe may ask you to confirm each refund in its Dashboard, and that hasn't been checked yet"}
 	}
 	if account == "" {
 		return nil, nil, apiError{409, "this Stripe connection doesn't know its Stripe account: sign in to Stripe again, choosing one account in test mode, then ask for refunds"}
 	}
 	if accountLive != nil && *accountLive != live {
-		return nil, nil, apiError{409, "this Stripe connection's account is in live mode, and refunds are offered in test mode only for now over a sign-in. A key of theirs does refund there: ask for a connection by key, and tell them that this sign-in can't"}
+		return nil, nil, apiError{409, "this Stripe connection's account is in live mode, and refunds are offered in test mode only for now: sign in to Stripe again in test mode"}
 	}
 	out := stripeRefundTools(account, live, grant, asked.Name, asked.Title)
 	raw, err := stripeRefundsProfile(out, vendor)

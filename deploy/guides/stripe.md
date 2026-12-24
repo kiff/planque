@@ -8,9 +8,9 @@ reference and operation ids, invoicing docs and published server tools.
 
 - **The Stripe the account already has comes first,** for whatever it can do. The
   owner's own key does payments, refunds and what's looked up for them. A sign-in
-  looks things up, and refunds in test mode.
-- **Only a sign-in there, and it can't do the job** (a payment, or a refund of
-  real money)? Say so before you ask for a key, and that a key can.
+  looks things up and refunds; it takes no payment.
+- **Only a sign-in there, and it can't do the job?** Say so before you ask for a
+  key, and that a key can.
 - Before a card that moves money, say whether it's test or real, by the
   connection's mode; not known is real.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
@@ -65,14 +65,14 @@ Leave the link out of the answers to pick from, and say it can't be done yet. Ne
 
 Checked: 2026-12-24.
 
-- **On a sign-in, in test mode:** one tool on it (`reuse`), `stripe_api_write`, with
-  `stripe_api_operation_id` fixed to `PostRefunds` and `livemode` to false.
-  planque adds its reads and measures.
-- **On a key, `PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
+- **`PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
   `amount`, which KIFF counts (scale 2 for euros).
 - **Its currency is the charge's:** ask for `GetChargesCharge` with it, and name
   that read in `unit_lookup`, at `currency`. `amount_refunded` there is what was
   refunded before.
+- **On a sign-in,** the same two, by `stripe_api_write` and `stripe_api_read` with
+  `stripe_api_operation_id` fixed to each; what the taf gives goes under
+  `parameters`, a charge read by `id`.
 
 ## Invoices: chasing overdue ones
 

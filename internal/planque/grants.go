@@ -463,21 +463,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		}
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
-	id := "grt_" + oauth.Random(12)
-	// A refund on the sign-in it names takes planque's whole request, as one on a fresh sign-in does (setTools): its case reads
-	// and its reviewed profile are never the asker's.
-	refund := false
-	if req.Reuse != "" && s.stripeRefundsFor(tenant) && asksStripeRefund(*req.Tools) {
-		if from, err := s.loadGrant(r.Context(), tenant, req.Reuse); err == nil && from.Status == StatusConnected && from.SignedIn && stripeRefundsGrant(from) {
-			tools, prof, err := stripeRefundsAsk(*req.Tools, req.Profile, from.Account, from.AccountLive, id, vendorName(from))
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			req.Tools, req.Profile, refund = &tools, prof, true
-		}
-	}
-	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser || refund); err != nil {
+	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -495,8 +481,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	}
 	// Nothing is approved on a grant not made yet: a broad write narrowed
 	// to an operation waits for the vendor's describing tool.
-	// A refund's are planque's own, and checked before it's first sent (fieldsHold).
-	if !refund {
+	// On a sign-in it names, it's checked through that one, once its tools are pinned to its account.
+	if req.Reuse == "" {
 		waits, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools)
 		wrong.add(inWords(waits))
 	}
@@ -531,10 +517,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 				if from.Request.Application != nil {
 					req.Application, req.Server = from.Request.Application.ID, ""
 				}
-				if refund {
-					// Its tools are of that sign-in's account: the new one connects first, and its refund is asked for then.
-					req.Tools, req.Profile = &[]ToolRequest{}, nil
-				}
 			case err != nil:
 				s.fail(w, r, err)
 				return
@@ -546,6 +528,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeErr(w, http.StatusBadRequest, "a registered OAuth connection needs its configured application id")
 		return
 	}
+	id := "grt_" + oauth.Random(12)
 	server := strings.TrimSpace(req.Server)
 	var meta oauth.Metadata
 	var api *APIRequest
@@ -590,6 +573,16 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// before the owner's words, as on an addition (pinAccount).
 		if msg := pinAccount(g, *req.Tools); msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
+			return
+		}
+		// Each tool narrowed to one operation takes only the operation's fields, read through this sign-in, as on an addition. Its
+		// describing tool, approved here, goes with a write that needs it, on the same yes.
+		*req.Tools = withDescribers(*req.Tools, g.Request.Tools)
+		if msg, err := s.operationsCheck(r.Context(), g, g.Request.Tools, *req.Tools); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		} else if msg != "" {
+			writeCoded(w, http.StatusBadRequest, CodeCoachRequest, msg)
 			return
 		}
 		if api != nil {
@@ -2105,11 +2098,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
 		details, fresh := stripeRefundsFresh(g)
 		if !fresh {
-			if g.Status != StatusConnected {
-				writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a connection of their own, on this sign-in, once the request that waits on it is answered: ask for them then with request {reuse: \""+g.ID+"\"}")
-				return
-			}
-			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a connection of their own, with their case reads, on the sign-in that's here: ask for them with request {reuse: \""+g.ID+"\"} and that one tool. Nobody signs in again")
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a connection of their own here: ask for them on this sign-in, with request {reuse: \""+g.ID+"\"}, the read of the charge and the refund with it in unit_lookup, or on a new Stripe connection")
 			return
 		}
 		if req.Tools, req.Profile, err = stripeRefundsAsk(req.Tools, req.Profile, g.Account, g.AccountLive, g.ID, vendorName(g)); err != nil {
