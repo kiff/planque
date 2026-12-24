@@ -3,8 +3,10 @@ package planque
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
@@ -53,5 +55,19 @@ func TestANewAppIsNamedForSomebodyToJudge(t *testing.T) {
 	e.s.readAhead(context.Background())
 	if got := log.String(); strings.Count(got, `"app":"newbank"`) != 1 || !strings.Contains(got, `"level":"WARN"`) {
 		t.Errorf("logged %s", got)
+	}
+	// A line that nobody is told of guards nothing: the alarm reads it by its exact words.
+	b, err := os.ReadFile("../../deploy/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line struct{ Msg string }
+	for _, l := range strings.Split(log.String(), "\n") {
+		if strings.Contains(l, `"app":"newbank"`) {
+			_ = json.Unmarshal([]byte(l), &line)
+		}
+	}
+	if line.Msg == "" || !strings.Contains(string(b), `{ $.msg = "`+line.Msg+`" }`) {
+		t.Errorf("deploy/aws.sh has no alarm on %q", line.Msg)
 	}
 }
