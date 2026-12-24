@@ -161,13 +161,14 @@ func TestTheShippedListsRead(t *testing.T) {
 // earlier list's 18 apps kept as its names. Its exceptions hold at least the
 // page's (kiff/cloud's managed-apps check compares the two files), and here
 // two more: Moneybird and QuickBooks, parked until they're tested
-// (TestMoneybirdAndQuickBooksAreParked).
+// (TestMoneybirdAndQuickBooksAreParked). The others hold their person's own
+// money (moneyAccounts).
 func TestTheShippedFileAllowsEveryApp(t *testing.T) {
 	if !ManagedAll {
 		t.Fatal("the shipped file isn't in the all mode")
 	}
-	if len(ManagedExcept) != 2 || !ManagedExcept["moneybird"] || !ManagedExcept["quickbooks"] {
-		t.Fatalf("the shipped file excepts %v, not just the two parked apps", ManagedExcept)
+	if len(ManagedExcept) != 2+len(moneyAccounts) || !ManagedExcept["moneybird"] || !ManagedExcept["quickbooks"] {
+		t.Fatalf("the shipped file excepts %v, not just the two parked apps and the money accounts", ManagedExcept)
 	}
 	names := []string{"Gmail", "Google Calendar", "Google Sheets",
 		"Airtable", "Asana", "Cal", "Calendly", "ClickUp", "Confluence", "Dropbox", "Excel", "Jira", "Linear", "Monday", "Notion", "OneDrive", "Trello", "Wrike"}
@@ -182,7 +183,7 @@ func TestTheShippedFileAllowsEveryApp(t *testing.T) {
 	e, _ := gated(t, nil, nil)
 	s := e.s
 	s.ManagedApps = nil // the shipped file
-	for _, app := range []string{"googlesheets", "slack", "hubspot", "typeform", "pipedrive", "gusto", "plaid"} {
+	for _, app := range []string{"googlesheets", "slack", "hubspot", "typeform", "pipedrive", "gusto", "xero"} {
 		if !s.managedListed("tnt_any", app) {
 			t.Errorf("%s isn't allowed", app)
 		}

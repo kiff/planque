@@ -12,7 +12,7 @@ import (
 
 // A vendor's own argument names the model can't take ("filter[status]")
 // are given to the agent in a spelling it takes, and put back on the call,
-// so a whole tool list isn't refused for one name. Qonto's shipped
+// so a whole tool list isn't refused for one name. A vendor's
 // description lists them, and its run failed on them.
 func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 	names := argNames(map[string]any{"filter[status]": 1, "filter[]": 1, "filter": 1, "page": 1, "a b": 1, "[]": 1})
@@ -23,7 +23,7 @@ func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 		}
 	}
 
-	description, err := os.ReadFile("../../deploy/specs/qonto-invoicing-openapi.json")
+	description, err := os.ReadFile("testdata/ledger-openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,17 +61,17 @@ func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 		}
 	}
 	if bracketed == 0 {
-		t.Fatal("Qonto's filter[status] wasn't given as filter_status")
+		t.Fatal("the vendor's filter[status] wasn't given as filter_status")
 	}
 
-	// The call: the agent's names, put back as Qonto's own in the request.
+	// The call: the agent's names, put back as the vendor's own in the request.
 	for i, o := range snap.Operations {
 		if o.Name != "list_client_invoices" {
 			continue
 		}
 		args := map[string]any{"filter_status": "unpaid", "filter_due_date_to": "2026-11-12"}
 		fromAgent(g.Tools[i].InputSchema, args)
-		_, target, _, err := o.Request("https://thirdparty.qonto.com/v2", args)
+		_, target, _, err := o.Request("https://api.ledger.example/v2", args)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,5 +81,5 @@ func TestTheAgentIsGivenArgumentNamesItsModelTakes(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no list_client_invoices in Qonto's description")
+	t.Fatal("no list_client_invoices in the vendor's description")
 }

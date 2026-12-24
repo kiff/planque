@@ -40,25 +40,17 @@ type CatalogEntry struct {
 	VersionHeader string            `json:"version_header,omitempty"`
 	// TestOnly keeps an entry (a sandbox's test data) from every account but the test accounts
 	// (PLANQUE_MANAGED_TEST_TENANTS): not listed, not found, and its grant not accepted.
-	TestOnly bool `json:"test_only,omitempty"`
-	// Withdrawn keeps an entry from every account, the test accounts included: not listed, not
-	// found, and a new grant for it not accepted. The entry stays, so a grant made before keeps
-	// working until it's ended. For a way to connect an app that is no longer offered.
-	Withdrawn         bool            `json:"withdrawn,omitempty"`
+	TestOnly          bool            `json:"test_only,omitempty"`
 	DescriptionSHA256 string          `json:"description_sha256,omitempty"`
 	Tools             []ToolRequest   `json:"tools"`
 	Profile           json.RawMessage `json:"profile"`
 }
 
 // entryOffered says whether tenant may see and ask for e: every account for a reviewed entry, the test
-// accounts alone for a TestOnly one, and no account for a Withdrawn one.
+// accounts alone for a TestOnly one.
 func (s *Server) entryOffered(tenant string, e CatalogEntry) bool {
-	if e.Withdrawn {
-		return false
-	}
-	// A published entry on Qonto's domain (by key, by its server, or a
-	// registered app's) is Qonto: offered only where Qonto is available.
-	if s.entryIsQonto(e) && s.qontoUnavailable(tenant) {
+	// One for an account of somebody's own money is offered to nobody.
+	if s.entryMoneyAccount(e) != "" {
 		return false
 	}
 	return !(e.TestOnly || s.Applications[e.Application].TestOnly) || s.ManagedTestTenants[tenant]
@@ -297,9 +289,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	lang := catalogLang(r)
 	for id, e := range newestRevisions(s.catalogEntries()) {
-		// A withdrawn entry is still listed, under its own state, to an account that holds a live grant on it, so
-		// that connection stays among the account's own with its Disconnect. It's never listed as available.
-		if _, held := states[id]; !s.entryOffered(tenant, e) && !(e.Withdrawn && held) {
+		if !s.entryOffered(tenant, e) {
 			continue
 		}
 		title := e.TitleIn(lang)
@@ -342,15 +332,6 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 		entries = append(entries, v)
 	}
-	// Qonto: planque's own entry, a direct sign-in to Qonto's MCP server
-	// with reviewed scopes (qonto.go), listed on every page, as Stripe's.
-	if !s.qontoUnavailable(tenant) && (q == "" || strings.Contains(strings.ToLower(qontoVendor), q)) {
-		v := catalogEntryView{Entry: QontoEntry, Vendor: qontoVendor, Title: qontoVendor, Icon: qontoIcon, How: "oauth", State: "available"}
-		if state, ok := states[QontoEntry]; ok {
-			v.State, v.Grant = state.State, state.Grant
-		}
-		entries = append(entries, v)
-	}
 	providerID := r.URL.Query().Get("provider")
 	if providerID == "" {
 		providerID = s.defaultProvider()
@@ -374,13 +355,12 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 		partial = page.Partial
 		for _, app := range page.Items {
 			id := "connector:" + providerID + ":" + app.Slug
-			// The managed connector's Stripe and Qonto aren't offered: each is
-			// a direct entry above, Stripe's the one with test mode, Qonto's
-			// the one with reviewed scopes. Nor is an app this account can't
+			// The managed connector's Stripe isn't offered: the direct entry
+			// above is, with test mode. Nor is an app this account can't
 			// connect through it (managedAllowed), so Connect never offers
 			// what it would then refuse. A connection made to one before
 			// stays listed, so it can be disconnected.
-			if _, made := states[id]; (directEntryFor(app.Slug) != "" || !s.managedAllowed(tenant, app.Slug)) && !made {
+			if _, made := states[id]; (provedKey(app.Slug) == stripeToolkit || !s.managedAllowed(tenant, app.Slug)) && !made {
 				continue
 			}
 			v := catalogEntryView{Entry: id, Vendor: app.Slug, Title: label(app.Name), Icon: app.Icon, How: "oauth", State: "available"}
@@ -471,14 +451,7 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		s.requestGrantFrom(w, r, &CatalogEntry{ID: StripeEntry, Vendor: stripeVendor, Title: stripeVendor, Server: stripeServer, Tools: []ToolRequest{}})
 		return
 	}
-	if id == QontoEntry {
-		if s.qontoUnavailable(r.PathValue("tenant")) {
-			writeQontoUnavailable(w)
-			return
-		}
-		// A direct sign-in to Qonto's MCP server, connected first: its tools
-		// are chosen from what the server lists.
-		s.requestGrantFrom(w, r, &CatalogEntry{ID: QontoEntry, Vendor: qontoVendor, Title: qontoVendor, Server: qontoServer, Tools: []ToolRequest{}})
+	if refusedMoneyAccount(w, moneyAccountNamed(id)) {
 		return
 	}
 	if id == BrowserEntry || id == BrowserEntry+"@1" {
@@ -490,8 +463,7 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry, ok := s.catalogEntries()[id]
-	if ok && s.entryIsQonto(entry) && s.qontoUnavailable(r.PathValue("tenant")) {
-		writeQontoUnavailable(w)
+	if ok && refusedMoneyAccount(w, s.entryMoneyAccount(entry)) {
 		return
 	}
 	if ok && !s.entryOffered(r.PathValue("tenant"), entry) {
@@ -499,17 +471,14 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		if provider, toolkit, match := connectorEntry(id); match {
-			switch directEntryFor(toolkit) {
-			case StripeEntry:
+			switch provedKey(toolkit) { // as the platform reads it, however it's written
+			case stripeToolkit:
 				// A proof test account connects Stripe only by a test key.
 				if a := s.testTenantManaged(r.PathValue("tenant"), toolkit); a != nil {
 					writeTestTenant(w, a.onlyByTestKey())
 					return
 				}
 				writeErr(w, http.StatusConflict, "Stripe connects directly, with test mode: ask for catalog entry "+StripeEntry)
-				return
-			case QontoEntry:
-				writeErr(w, http.StatusConflict, "Qonto connects directly, with reviewed scopes: ask for catalog entry "+QontoEntry)
 				return
 			}
 			s.requestConnectorGrant(w, r, provider, toolkit)

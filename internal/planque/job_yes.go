@@ -31,7 +31,7 @@ const jobYesLasts = holdTTL
 // them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
 // (setupReads). ok is false for any other grant.
 func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
-	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) {
+	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) || moneyAccountOf(g) != "" {
 		return kiff.JobConnection{}, false
 	}
 	waiting := g.Tools

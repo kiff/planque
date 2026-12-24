@@ -60,7 +60,7 @@ func TestEveryConnectableAppGetsItsGeneratedGuide(t *testing.T) {
 // A reviewed entry's guide part lists the tools installed, with the
 // arguments planque maps for them.
 func TestAReviewedEntryGetsItsGeneratedGuide(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/catalog.json")
+	raw, err := os.ReadFile("testdata/ledger-catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +68,8 @@ func TestAReviewedEntryGetsItsGeneratedGuide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	md := GeneratedGuide(EntryGuideApp("qonto-key@2", entries["qonto-key@2"]), "2026-11-13")
-	if !strings.Contains(md, "By the owner's API key") || !strings.Contains(md, "| `qonto_draft_client_invoice` | Draft an invoice from an accepted quote | write | `client_id`") {
+	md := GeneratedGuide(EntryGuideApp("ledger-key@2", entries["ledger-key@2"]), "2026-11-13")
+	if !strings.Contains(md, "By the owner's API key") || !strings.Contains(md, "| `ledger_draft_client_invoice` | Draft an invoice from an accepted quote | write | `client_id`") {
 		t.Fatalf("the reviewed entry's guide:\n%s", md)
 	}
 }
@@ -128,9 +128,6 @@ func TestEveryAppHasAnAdaptedGuideAndRow(t *testing.T) {
 	}
 	for _, m := range slugs {
 		name := strings.ReplaceAll(string(m[1]), "@", "-")
-		if strings.HasPrefix(name, "qonto-key-") {
-			name = "qonto"
-		}
 		if _, err := os.Stat("../../deploy/guides/" + name + ".md"); err != nil {
 			t.Errorf("%s has no adapted guide", m[1])
 		}

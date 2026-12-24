@@ -21,16 +21,40 @@ type foundTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"read_only"`
-	// SignIn marks planque's own sign-in entry for a vendor (qonto, stripe):
+	// SignIn marks planque's own sign-in entry for a vendor (stripe):
 	// it has no tools until the owner signs in, so it's found as the app
 	// itself, with no slug, and asked for by its entry with no tools.
 	SignIn bool `json:"sign_in,omitempty"`
 }
 
+// closedApp is an app a search names that nobody can connect, and why, so whoever searched can say it in place of looking on.
+type closedApp struct {
+	App string `json:"app"`
+	Why string `json:"why"`
+}
+
+// closedApps are the money accounts that q names, by whole words, or that are among apps.
+func closedApps(q string, apps []string) (out []closedApp) {
+	for _, m := range moneyAccounts {
+		if namesApp(q, "", m.Name) || slices.ContainsFunc(apps, func(a string) bool { return moneyAccountNamed(a) == m.Name }) {
+			out = append(out, closedApp{App: m.Name, Why: moneyAccountRefusal(m.Name)})
+		}
+	}
+	return out
+}
+
+// withClosed is answer with the apps a search named that can't be connected, when there are any.
+func withClosed(answer map[string]any, closed []closedApp) map[string]any {
+	if len(closed) > 0 {
+		answer["closed"] = closed
+	}
+	return answer
+}
+
 // ownSignIns are planque's own entries for a vendor's MCP server, signed in
-// to directly (qonto.go, stripe_refunds.go). They list no tools before the
+// to directly (stripe_refunds.go). They list no tools before the
 // sign-in, so the search finds them by the vendor's name.
-var ownSignIns = []struct{ entry, vendor, server string }{{QontoEntry, qontoVendor, qontoServer}, {StripeEntry, stripeVendor, stripeServer}}
+var ownSignIns = []struct{ entry, vendor, server string }{{StripeEntry, stripeVendor, stripeServer}}
 
 // vendorWord is a search word as a vendor's name: punctuation trimmed from
 // both ends, and a possessive "'s" (straight or curly) dropped.
@@ -45,9 +69,7 @@ func vendorWord(w string) string {
 // ownSignInsFound is a row for each own sign-in entry a word of q, or an app
 // in apps, names: first in the answer, ahead of the same vendor's key
 // entries, since its own sign-in is the way to connect it and the guide's
-// key route is only for an owner who already holds a key. Without it, a
-// search for "Qonto" found only Qonto's key entries, and Coach asked for a
-// key (a Qonto re-test, 27 Nov).
+// key route is only for an owner who already holds a key.
 func (s *Server) ownSignInsFound(tenant, q string, apps []string, states map[string]catalogEntryView) []foundTool {
 	var found []foundTool
 	for _, o := range ownSignIns {
@@ -60,8 +82,8 @@ func (s *Server) ownSignInsFound(tenant, q string, apps []string, states map[str
 		name := strings.ToLower(o.vendor)
 		named := slices.Contains(apps, name)
 		for _, w := range strings.Fields(strings.ToLower(q)) {
-			// The whole word is the vendor's name ("Qonto", "Qonto's", "qonto?"), never
-			// a piece of it: French "ont" or "strip" names neither.
+			// The whole word is the vendor's name ("Stripe", "Stripe's", "stripe?"), never
+			// a piece of it: "strip" doesn't name it.
 			if vendorWord(w) == name {
 				named = true
 			}
@@ -123,7 +145,7 @@ func appState(app connector.App) string {
 // apps before connecting: GET /v1/accounts/{tenant}/catalog/tools
 // ?q=…&apps=slug,slug&cursor=…. Coach's only way to find an app is this
 // search, so the reviewed entries are in it, on the first page: first when a
-// word of the search names their app (as "qonto" does), after the provider's
+// word of the search names their app (as "pipedrive" does), after the provider's
 // apps when it names only one of their tools ("invoices"), since a reviewed
 // entry is one app among those the person may use, not a default.
 // Platform meta tools never come back.
@@ -153,6 +175,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 			apps = append(apps, a)
 		}
 	}
+	closed := closedApps(q, apps)
 	tools, byTool := []foundTool{}, []foundTool{}
 	if r.URL.Query().Get("cursor") == "" {
 		states, err := s.entryStates(r.Context(), tenant)
@@ -175,9 +198,9 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The reviewed entries found are said, with the provider's part missing.
-		if tools = append(tools, byTool...); len(tools) > 0 {
+		if tools = append(tools, byTool...); len(tools) > 0 || len(closed) > 0 {
 			tools, more := capFound(tools)
-			writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "partial": true, "more": more})
+			writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "partial": true, "more": more}, closed))
 			return
 		}
 		writeErr(w, http.StatusServiceUnavailable, "the connection catalog is unavailable")
@@ -190,12 +213,12 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
-		// The managed connector's Stripe and Qonto aren't offered: each is
-		// planque's direct entry. Nor is an app this account can't connect
+		// The managed connector's Stripe isn't offered: planque's direct entry
+		// is. Nor is an app this account can't connect
 		// through it (managedAllowed: not on the published list, or reached
 		// by the account's own client), so Coach never proposes an app the
 		// connection would then refuse.
-		if !ok || directEntryFor(t.Toolkit) != "" || !s.managedAllowed(tenant, t.Toolkit) {
+		if !ok || provedKey(t.Toolkit) == stripeToolkit || !s.managedAllowed(tenant, t.Toolkit) {
 			continue
 		}
 		entry := "connector:" + providerID + ":" + t.Toolkit
@@ -205,7 +228,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More})
+	writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More}, closed))
 }
 
 // namesApp reports whether q says the entry's app by its name: its vendor's

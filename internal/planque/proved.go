@@ -20,7 +20,7 @@ import (
 // At (YYYY-MM-DD), where Link shows it. A catalog entry carries it only when
 // it's the way that was run: its own How is the proof's, and it names the app
 // (its slug, or one of Entries, the reviewed entries that reach it, such as
-// qonto-key for Qonto). An app proved by key with no key entry is proved on
+// pipedrive-key for Pipedrive). An app proved by key with no key entry is proved on
 // the catalog's by_key way alone (Server.catalog's proved). It's reviewed
 // data (proved.json), never code: proving an app is one data change, and
 // every reader (tafs cloud's gallery, kiff.dev's apps list) reads the same.

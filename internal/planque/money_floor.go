@@ -12,8 +12,7 @@ import (
 // lists what it likes, and a tool's name says nothing planque can rely on
 // (anyone can rename a tool), so what it serves rests on KIFF's ask:
 //
-//   - A tool with a reviewed row is served as its row says: Qonto's
-//     qontoServed on Qonto's host, and on Stripe's own server the refund
+//   - A tool with a reviewed row is served as its row says: on Stripe's own server the refund
 //     connection's reviewed tools (stripeReviewed), each matched on its tool
 //     and the operation it's fixed to. One that moves money is served only
 //     with a declared amount (amount_argument or amount_lookup), so KIFF counts
@@ -23,9 +22,6 @@ import (
 //   - A broad tool, whose input picks the operation, path or method it calls,
 //     is held unless a fixed argument narrows it, on every account.
 //   - A bank's own approval is never served, on any route (bankApproval).
-
-// reviewedHost says server has planque's own reviewed list of served tools.
-func reviewedHost(server string) bool { return onHost(server, qontoHost) }
 
 // stripeReviewed are the operations of the reviewed tools on Stripe's own
 // server, by tool, and whether each moves money. stripe_api_details only
@@ -49,8 +45,7 @@ var stripeReviewed = map[string]map[string]bool{
 	stripeWrite: {stripeRefund: true},
 }
 
-// reviewedRow says planque has a reviewed row for t on server, other than
-// Qonto's list (reviewedHost), and whether it moves money. A row is matched on
+// reviewedRow says planque has a reviewed row for t on server, and whether it moves money. A row is matched on
 // the tool and the operation it's fixed to: the same tool fixed to another
 // operation, or renamed, has none.
 //
@@ -364,9 +359,6 @@ func (s *Server) moneyFloor(tenant, server string, t ToolRequest, op CatalogTool
 // (describedRow): one the asking agent fixes by asking again, so floorCheck
 // answers it amount_argument, by this flag and never by its words.
 func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, op CatalogTool, listed bool) (string, bool) {
-	if reviewedHost(server) {
-		return "", false // Qonto's own reviewed list (qonto_tools.go)
-	}
 	if sameServer(server, stripeServer) && stripeExpandHeld(t) {
 		if _, ok := stripeReviewed[stripeRead][stripeOperationOf(t)]; ok {
 			return t.Tool + " lets Stripe expand linked objects (" + stripeExpand + "), which can carry customers' personal data its reviewed row doesn't: leave " + stripeExpand + " out", false
@@ -407,10 +399,10 @@ func floorRoute(g *Grant) bool {
 	return g.Request.Connector == nil && g.Request.Kind != KindBrowser
 }
 
-// servedTool says planque serves t, one of g's tools: served on g's server
-// (qonto_tools.go), and through the money floor where g's route takes it.
+// servedTool says planque serves t, one of g's tools: never a bank's own
+// approval, and through the money floor where g's route takes it.
 func (s *Server) servedTool(g *Grant, t GrantedTool) bool {
-	if !s.served(g.Tenant, g.Request.Server, t.Tool) {
+	if bankApproval(t.Tool) {
 		return false
 	}
 	if !floorRoute(g) || t.Connector != nil {

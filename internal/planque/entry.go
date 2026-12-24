@@ -110,21 +110,18 @@ func (s *Server) entryVendor(id string) string {
 // ("connector:<provider>:stripe" for mcp.stripe.com).
 func builtinVendor(id string) string {
 	if _, toolkit, ok := connectorEntry(id); ok {
-		id = directEntryFor(toolkit)
+		id = provedKey(toolkit)
 	}
-	switch id {
-	case StripeEntry:
+	if id == StripeEntry {
 		return stripeVendor
-	case QontoEntry:
-		return qontoVendor
 	}
-	return ""
+	return moneyAccountNamed(id)
 }
 
 // grantVendor is the name people read for g when its app is one of
 // planque's own reviewed entries, or "": by the entry given (any of its
-// forms), else by the server, for a connection to Stripe's or Qonto's own
-// MCP server stored with no entry, or an older one, that names neither
+// forms), else by the server, for a connection to Stripe's own
+// MCP server, or an old one to a bank's, stored with no entry, or an older one, that names neither
 // (a grant made before its request named its entry, still read as
 // "stripe-mcp"). Only those servers: any other keeps its own name.
 func grantVendor(g *Grant, entry string) string {
@@ -134,13 +131,10 @@ func grantVendor(g *Grant, entry string) string {
 	if requestFamily(g.Request) != familyMCP || g.Request.Connector != nil {
 		return ""
 	}
-	switch {
-	case rowMatches(stripeServer, g.Request.Server):
+	if rowMatches(stripeServer, g.Request.Server) {
 		return stripeVendor
-	case sameServer(qontoServer, g.Request.Server):
-		return qontoVendor
 	}
-	return ""
+	return moneyAccountAt(g.Request.Server)
 }
 
 // serverVendorName is what a server's connection is called: its reviewed
@@ -207,8 +201,8 @@ func DecodeServerApps(raw []byte) (map[string]string, error) {
 		if !catalogHTTPS(server) {
 			return nil, fmt.Errorf("server apps: %q isn't a fixed HTTPS server", server)
 		}
-		// planque's own direct entries, Stripe and Qonto, are named as themselves.
-		if _, _, ok := connectorEntry(entry); !ok && !catalogID.MatchString(entry) && entry != StripeEntry && entry != QontoEntry {
+		// planque's own direct entry, Stripe, is named as itself.
+		if _, _, ok := connectorEntry(entry); !ok && !catalogID.MatchString(entry) && entry != StripeEntry {
 			return nil, fmt.Errorf("server apps: %q names %q, which isn't a catalog entry", server, entry)
 		}
 	}

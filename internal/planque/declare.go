@@ -189,7 +189,7 @@ func vendorToolOf(t GrantedTool) string {
 }
 
 // appSlug is the app g's tools belong to, as KIFF's class tables name it (K4):
-// Qonto's or Stripe's own server, or one of their entries, by its name; a
+// Stripe's own server, or its entry, by its name; a
 // managed app by its toolkit; a reviewed catalog entry by its vendor; the
 // Eval's fake desk by EvalDeskApp (evalDesk) and its fake managed connector's
 // desk by EvalConnectDeskApp (evalConnectDesk). A lowercase slug, or "" when
@@ -526,7 +526,7 @@ var errTokenUnusable = errors.New("no usable token")
 // signedInVendorTools lists g's vendor tools with its held sign-in, as the
 // relay calls with it: the access token is refreshed when it has expired,
 // and once more when the vendor refuses it, so a sign-in confirmed an hour
-// ago (Qonto's access token lasts less) still lists. A refresh the vendor
+// ago (an access token can last less) still lists. A refresh the vendor
 // refuses signs the grant out, as a call's would. A provider's, a key's or
 // the hosted browser's tools need no token here.
 func (s *Server) signedInVendorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.Server, error) {

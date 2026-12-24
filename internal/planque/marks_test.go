@@ -207,27 +207,27 @@ func TestTheMarkHistoryIsKeptAndTheCatalogSaysManaged(t *testing.T) {
 	var offset time.Duration
 	e.s.Now = func() time.Time { return base.Add(offset) }
 	offset = 120 * time.Millisecond
-	if st, _ := markAsk(t, e, ada, "op_ada", "Qonto", []string{"thirdparty.qonto.com"}, "2026-11-17"); st != http.StatusOK {
+	if st, _ := markAsk(t, e, ada, "op_ada", "Ledger", []string{"api.ledger.example"}, "2026-11-17"); st != http.StatusOK {
 		t.Fatal("set")
 	}
 	_, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog", nil, nil, "k_setup")
 	managed := 0
 	for _, x := range out["entries"].([]any) {
 		m := x.(map[string]any)
-		if strings.HasPrefix(m["entry"].(string), "qonto-key@") && m["managed"] == true {
+		if strings.HasPrefix(m["entry"].(string), "ledger-key@") && m["managed"] == true {
 			managed++
 		}
 	}
 	if managed == 0 {
-		t.Fatalf("the catalog read doesn't say Qonto's entry is managed: %v", out)
+		t.Fatalf("the catalog read doesn't say Ledger's entry is managed: %v", out)
 	}
-	cur := e.s.managedMarks()["qonto"]
+	cur := e.s.managedMarks()["ledger"]
 	offset = 123 * time.Millisecond
-	if st, _ := markWithdraw(t, e, ada, "op_ada", "Qonto", cur.Digest); st != http.StatusOK {
+	if st, _ := markWithdraw(t, e, ada, "op_ada", "Ledger", cur.Digest); st != http.StatusOK {
 		t.Fatal("withdraw")
 	}
 	offset = 125 * time.Millisecond
-	if st, _ := markAsk(t, e, ada, "op_ada", "Qonto", []string{"thirdparty.qonto.com"}, "2026-11-18"); st != http.StatusOK {
+	if st, _ := markAsk(t, e, ada, "op_ada", "Ledger", []string{"api.ledger.example"}, "2026-11-18"); st != http.StatusOK {
 		t.Fatal("set again")
 	}
 	items, err := e.s.KV.Query(t.Context(), markPK, "LOG#")

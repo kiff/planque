@@ -76,10 +76,14 @@ func (s *Server) testTenantSignIn(tenant, kind, server string) *MoneyApp {
 
 // managedOK writes why a managed connection to toolkit isn't made for
 // tenant, and reports whether it may be: a proof test account's money app
-// (test_tenant), or an app the published list doesn't name.
+// (test_tenant), an account of somebody's own money, or an app the
+// published list doesn't name.
 func (s *Server) managedOK(w http.ResponseWriter, tenant, toolkit string) bool {
 	if a := s.testTenantManaged(tenant, toolkit); a != nil {
 		writeTestTenant(w, a.onlyByTestKey())
+		return false
+	}
+	if refusedMoneyAccount(w, moneyAccountNamed(toolkit)) {
 		return false
 	}
 	if !s.managedAllowed(tenant, toolkit) {

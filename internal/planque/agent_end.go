@@ -47,7 +47,7 @@ type keptSignIn struct {
 }
 
 // appName is g's app as people name it, for words drawn as they are: the
-// reviewed catalog entry's vendor ("Qonto", not the entry's title), else the
+// reviewed catalog entry's vendor ("Stripe", not the entry's title), else the
 // name the vendor or the managed app gave, else its server's host, else its
 // API's.
 func (s *Server) appName(g *Grant) string {

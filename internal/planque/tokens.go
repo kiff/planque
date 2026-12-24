@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,9 @@ func tokenBinding(g *Grant) map[string]string {
 // storeToken seals tok for g. With prev, only if the record is still at
 // that version; without, only if there is none.
 func (s *Server) storeToken(ctx context.Context, g *Grant, tok oauth.Token, prev *int64) error {
+	if moneyAccountOf(g) != "" {
+		return errMoneyAccount
+	}
 	b, _ := json.Marshal(tok)
 	sealed, err := s.Sealer.Seal(ctx, b, tokenBinding(g))
 	clear(b)
@@ -119,6 +123,9 @@ func renewalBinding(g *Grant) map[string]string {
 // storeRenewal seals the token of g's new sign-in apart from the one in use,
 // which it replaces only once the approving device confirms it.
 func (s *Server) storeRenewal(ctx context.Context, g *Grant, tok oauth.Token) error {
+	if moneyAccountOf(g) != "" {
+		return errMoneyAccount
+	}
 	b, _ := json.Marshal(tok)
 	sealed, err := s.Sealer.Seal(ctx, b, renewalBinding(g))
 	clear(b)
@@ -191,6 +198,9 @@ var errNoToken = errors.New("planque holds no token for this grant")
 // the record it came from. stale, when not 0, is a version the vendor
 // refused: the token is refreshed unless someone already replaced it.
 func (s *Server) accessToken(ctx context.Context, g *Grant, stale int64) (string, int64, error) {
+	if moneyAccountOf(g) != "" {
+		return "", 0, errMoneyAccount
+	}
 	if g.Request.Connector != nil {
 		return "", 0, s.checkConnector(ctx, g)
 	}
@@ -271,16 +281,6 @@ func (s *Server) refresh(ctx context.Context, g *Grant, ver int64) (string, int6
 	if next.Scope == "" {
 		next.Scope = tok.Scope
 	}
-	// A bank's token holding more than planque asked for ends the sign-in,
-	// whether the stored token or the refresh answer says so: both tokens
-	// are revoked where the vendor can, the stored one is dropped, and the
-	// owner signs in again (widerThanAsked).
-	if extra := scopeNames(strings.Join(append(widerThanAsked(g, tok.Scope), widerThanAsked(g, next.Scope)...), " ")); len(extra) > 0 {
-		s.revokeTokenPair(ctx, g, next)
-		s.revokeTokenPair(ctx, g, tok)
-		s.dropToken(ctx, g)
-		return "", 0, s.signOut(ctx, g, widerWhy(g, extra), CauseScopeWider)
-	}
 	if err := s.storeToken(ctx, g, next, &ver); err != nil {
 		return "", 0, err
 	}
@@ -350,10 +350,6 @@ const (
 	// CauseNoRefreshToken: the access ran out and the vendor gave no way to
 	// renew it: a real expiry.
 	CauseNoRefreshToken = "no_refresh_token"
-	// CauseScopeWider: a bank's token answer granted more than planque asked
-	// for, so planque revoked it and dropped it (widerThanAsked). An app
-	// that doesn't know the cause reads it plain.
-	CauseScopeWider = "scope_wider"
 	// CauseClientForgotten: the vendor no longer knows the client planque
 	// signed in with (invalid_client); planque dropped its cached
 	// registration, so connecting again registers a new one.
@@ -413,4 +409,27 @@ func (s *Server) signOut(ctx context.Context, g *Grant, why, reason string) erro
 	}
 	s.log().InfoContext(ctx, "grant signed out by its vendor", slog.String("grant", g.ID), slog.String("why", why))
 	return signedOutErr(g)
+}
+
+// scopeNames are a token answer's scope names, space-separated as OAuth
+// writes them, once each; nil for none.
+func scopeNames(scope string) []string {
+	var names []string
+	for _, name := range strings.Fields(scope) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// revokeTokenPair revokes a token answer's refresh and access tokens where
+// the vendor offers revocation, best effort: the token is never kept either
+// way.
+func (s *Server) revokeTokenPair(ctx context.Context, g *Grant, tok oauth.Token) {
+	for _, t := range []struct{ tok, hint string }{{tok.Refresh, "refresh_token"}, {tok.Access, "access_token"}} {
+		if t.tok != "" {
+			_ = s.revokeToken(ctx, g, t.tok, t.hint)
+		}
+	}
 }
