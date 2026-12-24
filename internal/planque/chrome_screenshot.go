@@ -245,7 +245,7 @@ func (s *Server) postChromeShot(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !s.chromeCounted(r, "shot#"+chromeAddress(r), chromePostWindow, chromeShotsPerAddress) {
+	if !s.counted(r, "shot#"+addressOf(r), chromePostWindow, chromeShotsPerAddress) {
 		s.chromeTooMany(w)
 		return
 	}

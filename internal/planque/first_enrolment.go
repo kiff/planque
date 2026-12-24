@@ -20,6 +20,13 @@ const skFirstKey = "FIRST_KEY"
 // firstKeyLease is how long one asking may take, and how long another request waits for it.
 const firstKeyLease = 10 * time.Second
 
+// firstKeyAsks is how many askings one network has in firstKeyWindow. A person's devices need one; whoever makes devices up
+// has KIFF asked no more than this, and past it the answer is that of an account KIFF gives no key for.
+const (
+	firstKeyAsks   = 30
+	firstKeyWindow = 10 * time.Minute
+)
+
 // errBeingSetUp answers a signed request while the account's key is on its way to somebody else's.
 var errBeingSetUp = apiError{http.StatusServiceUnavailable, "this account is being set up; ask again"}
 
@@ -69,6 +76,9 @@ func (s *Server) firstEnrolment(r *http.Request, tenant, capability string, body
 	var e Enrolment
 	if _, err := getDoc(ctx, s.KV, tenantPK(tenant), skEnrolment, &e); !errors.Is(err, errNotFound) {
 		return e, err // set up between the last look and the lease
+	}
+	if !s.counted(r, "first_key#"+addressOf(r), firstKeyWindow, firstKeyAsks) {
+		return Enrolment{}, errNotSetUp
 	}
 	key, err := s.KIFF.FirstConnector(ctx, tenant, sg.Device, device.MessageWindow(s.BaseURL, tenant, r.Method, r.URL.RequestURI(), body, sg.At, sg.Window), sg.Signature)
 	var no kiff.NoFirstConnector

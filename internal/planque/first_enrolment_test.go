@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -327,5 +328,38 @@ func TestAnAccountDeletedBeforeItsKeyLeavesNothing(t *testing.T) {
 	}
 	if e.kiff.FirstKeyAsked != 0 {
 		t.Error("a key was made to delete it")
+	}
+}
+
+// Invariant: KIFF is asked for first keys no more than a network's devices could need, and an account that's set up isn't held by it
+// Category: availability
+// Attack: made-up devices on made-up accounts, one after the other, from one network
+// Refused: past the bound, with the answer of an account KIFF gives no key for, and KIFF isn't asked
+func TestMadeUpDevicesHaveKIFFAskedABoundedNumberOfTimes(t *testing.T) {
+	e := newEnv(t)
+	e.givesKeys()
+	if st, _ := e.do("GET", listGrants, nil, e.phone, ""); st != 200 {
+		t.Fatalf("a person's phone: %d", st)
+	}
+	stranger := e.device("dev_stranger")
+	stranger.DeviceID = "dev_nobody"
+	for i := range firstKeyAsks + 5 {
+		st, out := e.do("GET", fmt.Sprintf("/v1/accounts/t_made_up_%d/grants", i), nil, stranger, "")
+		if st < 400 {
+			t.Fatalf("made up, %d: %d %v", i, st, out)
+		}
+	}
+	if e.kiff.FirstKeyAsked != firstKeyAsks {
+		t.Errorf("KIFF was asked %d times; want %d", e.kiff.FirstKeyAsked, firstKeyAsks)
+	}
+	if st, out := e.do("GET", listGrants+"?include=disconnected", nil, e.phone, ""); st != 200 {
+		t.Errorf("the person's phone, after: %d %v", st, out)
+	}
+	now := e.s.now()
+	e.s.Now = func() time.Time { return now.Add(firstKeyWindow) }
+	stranger.Now = e.s.Now
+	e.do("GET", "/v1/accounts/t_made_up_later/grants", nil, stranger, "")
+	if e.kiff.FirstKeyAsked != firstKeyAsks+1 {
+		t.Errorf("in the next window KIFF was asked %d times", e.kiff.FirstKeyAsked)
 	}
 }

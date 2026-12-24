@@ -1,0 +1,1 @@
+- **planque asks KIFF for a new account's key a bounded number of times from one network.** Devices that nobody has could have it ask as often as they liked. Past thirty in ten minutes it answers as for an account that has no key, and asks nothing. An account that's set up isn't held by it.
