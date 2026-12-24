@@ -395,6 +395,11 @@ type Platform struct {
 	URL  string
 }
 
+// Ahead is a provider whose lists behind every page of apps can be read before anybody asks, on planque's own schedule.
+type Ahead interface {
+	ReadAhead(ctx context.Context) error
+}
+
 // Provider exposes concrete actions. Execute must check its final guard after
 // preflight, immediately before sending, and never retry an uncertain write.
 type Provider interface {

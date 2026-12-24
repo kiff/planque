@@ -92,7 +92,7 @@ func TestAnUnchangedSignInReadKeepsThePage(t *testing.T) {
 }
 
 // A sign-in that changed is a new page at once, on this instance and on any
-// other once it reads the sign-ins: never the page filtered with the old one.
+// other once the kept sign-ins are read again: never the page filtered with the old one.
 func TestAChangedSignInReadsTheCatalogAgain(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	kv := &store.Memory{Now: func() time.Time { return now }}
@@ -100,7 +100,7 @@ func TestAChangedSignInReadsTheCatalogAgain(t *testing.T) {
 	c := p.client(kv, &now)
 	firstPage(t, c)
 	p.config.Store("ac_desk_new")
-	now = now.Add(configuredFor + time.Minute)
+	now = now.Add(signInsKept)
 	after := firstPage(t, c)
 	other := firstPage(t, p.client(kv, &now))
 	if p.catalog.Load() != 2 || after.Items[0].AuthConfig != "ac_desk_new" || other.Items[0].AuthConfig != "ac_desk_new" {
@@ -177,7 +177,7 @@ func TestASearchOrALaterPageIsNeverKept(t *testing.T) {
 	if p.catalog.Load() != 4 {
 		t.Fatalf("a search or later page was kept: %d reads", p.catalog.Load())
 	}
-	if items, _ := kv.Query(context.Background(), pkCatalog, ""); len(items) != 0 {
+	if items, _ := kv.Query(context.Background(), pkCatalog, "first#"); len(items) != 0 {
 		t.Fatalf("kept: %+v", items)
 	}
 }
@@ -275,7 +275,7 @@ func TestASchemeOrManagedChangeUnderTheSameIdReadsTheCatalogAgain(t *testing.T) 
 		} else {
 			extra.Store(change)
 		}
-		now = now.Add(configuredFor + time.Minute)
+		now = now.Add(signInsKept)
 		page, err := client().Catalog(context.Background(), "", "")
 		if err != nil || reads != 2 || len(page.Items) != 1 {
 			t.Fatalf("%s under the same id: %+v %v, %d catalog reads", change, page, err, reads)
@@ -307,7 +307,7 @@ func TestAnEmptyFirstPageIsNeverKept(t *testing.T) {
 		if reads != 2 {
 			t.Fatalf("%s: an empty page was kept: %d catalog reads", body, reads)
 		}
-		if items, _ := kv.Query(context.Background(), pkCatalog, ""); len(items) != 0 {
+		if items, _ := kv.Query(context.Background(), pkCatalog, "first#"); len(items) != 0 {
 			t.Fatalf("%s: an empty page went to the table", body)
 		}
 	}

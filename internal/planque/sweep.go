@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
@@ -526,7 +527,31 @@ func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
 	// After its own work, within what's left of the run: how many live
 	// browser grants have no site list, counts only, once an hour (unlisted.go).
 	s.logUnlisted(r.Context())
+	s.readAhead(r.Context())
 	writeJSON(w, http.StatusOK, map[string]int{"canceled": canceled, "revoked": revoked})
+}
+
+// aheadWithin bounds each provider's read ahead, so the schedule's run ends in its time.
+const aheadWithin = 20 * time.Second
+
+// readAhead has each provider read the lists behind the page of apps now, while nobody waits for them. One that fails leaves
+// what was kept, and is said.
+func (s *Server) readAhead(ctx context.Context) {
+	for id, p := range s.Connectors {
+		a, ok := p.(connector.Ahead)
+		if !ok {
+			continue
+		}
+		began := time.Now()
+		within, cancel := context.WithTimeout(ctx, aheadWithin)
+		err := a.ReadAhead(within)
+		cancel()
+		if err != nil {
+			s.log().WarnContext(ctx, "a provider's apps not read ahead", slog.String("provider", id), logerr.Err(err))
+			continue
+		}
+		s.log().InfoContext(ctx, "a provider's apps read ahead", slog.String("provider", id), slog.Int64("ms", time.Since(began).Milliseconds()))
+	}
 }
 
 // cardsSweepFloor is the least time between two runs of the cards' sweep.
