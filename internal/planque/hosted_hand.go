@@ -81,7 +81,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	if err != nil {
 		return OpNotSent, s.browserDown(ctx, g, browseHand, "the page couldn't be opened", err)
 	}
-	if code, why := browser.Allowed(page.URL, sites); code != "" {
+	if code, why := hostedAllowed(page.URL, sites); code != "" {
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	// Never on a page that pays: a card is typed only in a checkout's own
@@ -283,7 +283,7 @@ func (s *Server) handOnPaymentPage(ctx context.Context, g *Grant, sess browser.S
 	if g.Request.Browser != nil {
 		sites = g.Request.Browser.Sites
 	}
-	code, _ := browser.Allowed(page.URL, sites)
+	code, _ := hostedAllowed(page.URL, sites)
 	if !browser.CanPay(page) && code == "" {
 		return "", false
 	}

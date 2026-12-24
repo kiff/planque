@@ -3,6 +3,7 @@ package browser
 import (
 	_ "embed"
 	"encoding/json"
+	"strings"
 )
 
 //go:embed any-site.json
@@ -40,6 +41,21 @@ func AnySiteRefused(host string) string {
 		return host + " is a person's mail, files, messages or bank, which a connection with no site list never opens"
 	case SensitiveHost(host):
 		return host + " is a sensitive site, which a connection with no site list never opens"
+	}
+	return ""
+}
+
+// HostedClosed says why planque's own browser never opens host, listed or not, or "" where it may: our own sites, and the sites
+// the owner's Chrome holds as sensitive (SensitiveHost), a bank's, a payment, investment or crypto account's, an adult or a
+// pirated site's and a password manager's. In a paired Chrome one of those opens on a yes of its own, signed on the phone for
+// that site; this browser has no such yes, so it's closed here.
+func HostedClosed(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	switch {
+	case under(host, anySite.ours):
+		return host + " is one of our own sites, which a taf never opens"
+	case SensitiveHost(host):
+		return host + " is of a kind that planque's browser never opens: a bank's, a payment, investment or crypto account's, a password manager's, an adult or a pirated site"
 	}
 	return ""
 }

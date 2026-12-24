@@ -298,6 +298,9 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, f
 		if err := browser.CheckSite(s); err != nil {
 			return nil, nil, nil, "browser.sites: " + err.Error()
 		}
+		if why := browser.HostedClosed(s); why != "" && b.Driver != DriverExtension {
+			return nil, nil, nil, "browser.sites: " + why
+		}
 		if !slices.Contains(sites, s) {
 			sites = append(sites, s)
 		}
