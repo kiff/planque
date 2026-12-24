@@ -1,0 +1,1 @@
+- **A payment on a person's own Stripe key can be set up in any language.** KIFF was told the name the call was asked for by, and a name with no English money word in it was classed as one that can't be undone, so no Card fitted it. The payment planque reviewed goes to KIFF by the vendor's name now, whatever it's called for the person.

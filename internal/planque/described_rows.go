@@ -17,6 +17,8 @@ import (
 type describedRow struct {
 	// method, and the address as whereItGoes writes it.
 	method, address string
+	// name is what the call goes by in KIFF: the one its tables have it under.
+	name string
 	// never says why the call is served to nobody.
 	never string
 	// amount is the field the money is in, which the taf sets and KIFF counts; currency the one that says in what, fixed.
@@ -29,7 +31,7 @@ type describedRow struct {
 // 2026-09-30.endive). Left out of the payment are what pays somebody else (transfer_data, on_behalf_of, application_fee_amount, transfer_group), a card's
 // own details (payment_method_data), and where a browser goes after (return_url).
 var describedRows = []describedRow{{
-	method: "POST", address: "api.stripe.com/v1/payment_intents", amount: "amount", currency: "currency",
+	method: "POST", address: "api.stripe.com/v1/payment_intents", name: "STRIPE_CREATE_PAYMENT_INTENT", amount: "amount", currency: "currency",
 	sets:  []string{"customer", "description", "metadata", "payment_method", "statement_descriptor_suffix"},
 	fixes: []string{"automatic_payment_methods", "capture_method", "confirm", "error_on_requires_action", "off_session", "receipt_email"},
 }, {
@@ -78,6 +80,20 @@ func describedRowOf(base string, op CatalogTool) (row describedRow, whole, found
 		}
 	}
 	return describedRow{}, false, false
+}
+
+// reviewedCall is the name t goes by in KIFF when it's a reviewed call on a person's own key, made as its row takes it, or "".
+// The name it's asked for by is whoever asked's, in any language, so it says nothing of what the call does. Its app isn't
+// said: KIFF's rules for all of an app's calls are about fields this one can't send, and its person would read of them.
+func reviewedCall(g *Grant, t GrantedTool) string {
+	if g.Request.API == nil || t.Method == "" {
+		return ""
+	}
+	row, whole, found := describedRowOf(g.Request.API.Base, vendorTool(g, t))
+	if !found || row.why(t.ToolRequest, whole) != "" {
+		return ""
+	}
+	return row.name
 }
 
 // why says what t must change to be served by the row, every fault at once, or "". whole is describedRowOf's.

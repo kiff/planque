@@ -1,6 +1,10 @@
 package planque
 
 import (
+	"context"
+	"encoding/json"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +77,71 @@ func TestAPaymentOnThePersonsOwnKeyIsConnected(t *testing.T) {
 	}
 	if _, ok := e.kiff.Connection(tenant, "take_deposit"); !ok {
 		t.Error("take_deposit isn't in KIFF")
+	}
+}
+
+// Invariant: what KIFF is told a payment is rests on the call planque reviewed, and on no name
+// Category: correctness
+// Attack: a person who writes German, Japanese or Arabic has their payment named in their words, or in words that say nothing
+// Refused: it goes to KIFF by the name its tables have it under, as money, and keeps it at an update
+func TestAPaymentIsKnownToKIFFByTheVendorsName(t *testing.T) {
+	for _, name := range []string{"take_deposit", "anzahlung_einziehen", "tetsukekin_uketori", "akhdh_arbun", "do_it"} {
+		e, v := stripeShop(t)
+		_, out := e.askAPIGrant(v, deposit(func(m map[string]any) { m["name"] = name }), nil)
+		id := out["id"].(string)
+		if st, out := e.giveKey(id, out["digest"].(string), v.key); st != 200 {
+			t.Fatalf("%s: %d %v", name, st, out)
+		}
+		g, err := e.s.loadGrant(context.Background(), tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.s.refreshRegistration(context.Background(), g)
+		if c, _ := e.kiff.Connection(tenant, name); c.App != "" || c.VendorTool != "STRIPE_CREATE_PAYMENT_INTENT" || e.kiff.Patched != 1 {
+			t.Errorf("%s: KIFF has it as %q %q, updated %d times", name, c.App, c.VendorTool, e.kiff.Patched)
+		}
+	}
+}
+
+// Another call on the same key, and the payment's shape anywhere but at Stripe's address, go by the name they were given:
+// planque reviewed neither.
+func TestOnlyAReviewedCallGoesByTheVendorsName(t *testing.T) {
+	const at = "https://api.stripe.com/v1"
+	pay := GrantedTool{ToolRequest: ToolRequest{Tool: "PostPaymentIntents", AmountArg: "amount", AmountUnit: "EUR",
+		Fixed: map[string]json.RawMessage{"currency": json.RawMessage(`"eur"`)}, Arguments: map[string]Argument{"amount": {Path: "amount", Type: "integer"}}},
+		Method: "POST", Path: "/payment_intents"}
+	changed := func(change func(*GrantedTool)) GrantedTool {
+		c := pay
+		change(&c)
+		return c
+	}
+	for name, c := range map[string]struct {
+		base string
+		tool GrantedTool
+		ok   bool
+	}{
+		"the payment":             {at, pay, true},
+		"at another address":      {"https://api.stripe.example/v1", pay, false},
+		"another call":            {at, changed(func(t *GrantedTool) { t.Path = "/invoices" }), false},
+		"a look at the same one":  {at, changed(func(t *GrantedTool) { t.Method = "GET" }), false},
+		"with no amount counted":  {at, changed(func(t *GrantedTool) { t.AmountArg = "" }), false},
+		"one that's never served": {at, changed(func(t *GrantedTool) { t.Path = "/forwarding/requests" }), false},
+	} {
+		g := &Grant{Request: Request{API: &APIRequest{Base: c.base}}}
+		if goes := reviewedCall(g, c.tool); (goes != "") != c.ok {
+			t.Errorf("%s: goes by %q, want the vendor's name %v", name, goes, c.ok)
+		}
+	}
+	// The name is one KIFF's tables have, as money: any other would leave the call to its words again.
+	for _, r := range describedRows {
+		if r.never != "" {
+			continue
+		}
+		app, _, _ := strings.Cut(strings.ToLower(r.name), "_")
+		b, err := os.ReadFile("../connector/kiffclasses/" + app + ".json")
+		if err != nil || !regexp.MustCompile(`"name": "`+r.name+`",\s*"class": "money"`).Match(b) {
+			t.Errorf("KIFF's tables have no money row for %q: %v", r.name, err)
+		}
 	}
 }
 

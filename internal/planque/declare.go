@@ -37,6 +37,7 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 func (s *Server) kiffConnection(g *Grant, t GrantedTool, transport string) kiff.Connection {
 	c := kiffConnection(g, t, transport, s.appSlug(g))
 	c.AppName = s.signedAppName(g)
+	c.VendorTool = cmp.Or(reviewedCall(g, t), c.VendorTool)
 	return c
 }
 
@@ -179,8 +180,9 @@ func idLike(schema json.RawMessage, name string) bool {
 // managed app's tool by its provider's name (OUTLOOK_QUERY_EMAILS), never
 // the alias planque keeps it under (connector_…), which no class rule or
 // table knows, so every such tool was classed unknown and closed; any other
-// tool by its name at the vendor's server. The name KIFF calls (Name, Tool)
-// doesn't change.
+// tool by its name at the vendor's server. A reviewed call on a person's own
+// key has neither, and goes by its row's (reviewedCall). The name KIFF calls
+// (Name, Tool) doesn't change.
 func vendorToolOf(t GrantedTool) string {
 	if t.Connector != nil && t.Connector.Slug != "" {
 		return t.Connector.Slug
