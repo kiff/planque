@@ -102,6 +102,61 @@ func TestATapNeedsNoKeyAndMakesNone(t *testing.T) {
 	}
 }
 
+// Invariant: tools set before the account is set up are declared by the request that sets it up, so their card stands at that
+// person's first look; until then whoever set them hears what's missing
+// Category: honesty
+// Attack: somebody new signs in at their computer, and their phone is opened only once there's something to approve
+func TestWhatWaitedForTheKeyIsDeclaredWithIt(t *testing.T) {
+	for name, comes := range map[string]func(*testing.T, *env){
+		"by the phone's first look": func(t *testing.T, e *env) {
+			if st, out := e.do("GET", listGrants, nil, e.phone, ""); st != 200 || !strings.Contains(mustJSONString(out), `"job_connection":{`) {
+				t.Fatalf("the phone's first look: %d %v", st, out)
+			}
+		},
+		"by an app's own key": func(t *testing.T, e *env) {
+			e.kiff.NoFirstKey = "key_before"
+			e.enrol()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := newConnectorFixtureNotSetUp(t)
+			e.givesKeys()
+			e.tappers()
+			v := requestConnector(t, e)
+			id := v["id"].(string)
+			if st, out := e.tap(id, "open", "s_computer", map[string]any{"digest": v["digest"]}); st != 200 {
+				t.Fatalf("open: %d %v", st, out)
+			}
+			code := map[string]string{"confirm": e.codeOnThePage(f.callback + "&connected_account_id=untrusted&status=ACTIVE")}
+			if st, out := e.tap(id, "confirm", "s_computer", code); st != 200 {
+				t.Fatalf("confirm: %d %v", st, out)
+			}
+			p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{{Tool: "reply_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
+			set := map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_REPLY", Title: "Reply ticket", Name: "reply_ticket"}}, "profile": p}
+			if st, out := e.do("POST", listGrants+"/"+id+"/tools", set, nil, "k_setup"); st != 200 || out["reason"] != waitsForAPhone || out["job_connection"] != nil {
+				t.Fatalf("set with no key: %d %v", st, out)
+			}
+			comes(t, e)
+			g, err := e.s.loadGrant(context.Background(), tenant, id)
+			if err != nil || !g.Declared || len(e.kiff.Connections(tenant)) == 0 {
+				t.Fatalf("declared %v, %d tools in KIFF, %v", g.Declared, len(e.kiff.Connections(tenant)), err)
+			}
+			if _, ok := e.s.jobConnection(g); !ok {
+				t.Fatal("no draft can name it")
+			}
+			if st, out := e.do("POST", listGrants+"/"+id+"/tools", set, nil, "k_setup"); st != 200 || out["reason"] != nil {
+				t.Errorf("set again, with the key there: %d %v", st, out)
+			}
+			g, _ = e.s.loadGrant(context.Background(), tenant, id)
+			ph, _ := profile.Digest(g.Request.Profile)
+			yes := map[string]any{"digest": g.Digest, "kiff_profile": ProfileDigests{ProfileSHA256: ph, WordsSHA256: strings.Repeat("a", 64)}}
+			if st, out := e.do("POST", listGrants+"/"+id+"/approve", yes, e.phone, ""); st != 200 || out["status"] != StatusConnected {
+				t.Fatalf("its yes: %d %v", st, out)
+			}
+		})
+	}
+}
+
 // Invariant: where KIFF gives no key nothing is kept, and the answer says what's so
 // Category: truth
 // Attack: a device that isn't the account's, a computer that only views, a key somebody took away, a KIFF that's out of reach, a

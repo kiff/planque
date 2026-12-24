@@ -97,12 +97,14 @@ func (s *Server) firstEnrolment(r *http.Request, tenant, capability string, body
 		return Enrolment{}, errNotSetUp
 	}
 	e, err = s.keepConnector(ctx, tenant, key, 0, store.Cond{NotExists: true})
-	if errors.Is(err, store.ErrCondition) { // an app handed one over meanwhile: that one stands
+	if errors.Is(err, store.ErrCondition) { // an app handed one over meanwhile: that one stands, and its request declares
 		_, err = getDoc(ctx, s.KV, tenantPK(tenant), skEnrolment, &e)
+		return e, err
 	}
 	if err != nil {
 		return Enrolment{}, err
 	}
+	s.declareWaiting(ctx, tenant)
 	s.log().InfoContext(ctx, "account set up by its first signature", slog.String("tenant", tenant), slog.String("device", sg.Device))
 	return e, nil
 }

@@ -107,6 +107,20 @@ func (c *Client) Tools(ctx context.Context, toolkit, cursor string) (connector.P
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
+	return c.toolPage(ctx, toolkit, cursor, q)
+}
+
+// ToolsNamed implements connector.Provider.
+func (c *Client) ToolsNamed(ctx context.Context, toolkit string, slugs []string) (connector.Page[connector.Tool], error) {
+	if !identifier.MatchString(toolkit) || len(slugs) == 0 || len(slugs) > 100 ||
+		slices.ContainsFunc(slugs, func(s string) bool { return !identifier.MatchString(s) }) {
+		return connector.Page[connector.Tool]{}, connector.ErrDefinition
+	}
+	return c.toolPage(ctx, toolkit, "", url.Values{"toolkit_slug": {toolkit}, "tool_slugs": {strings.Join(slugs, ",")}, "limit": {"100"}, "include_deprecated": {"false"}})
+}
+
+// toolPage is one page of an app's tools, as q asks for them.
+func (c *Client) toolPage(ctx context.Context, toolkit, cursor string, q url.Values) (connector.Page[connector.Tool], error) {
 	var page struct {
 		Items []json.RawMessage `json:"items"`
 		Next  string            `json:"next_cursor"`

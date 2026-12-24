@@ -2329,7 +2329,13 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.declareFirst(r.Context(), g)
 	}
-	writeJSON(w, http.StatusOK, s.view(r, g))
+	v := s.view(r, g)
+	if declaresFirst(g) {
+		if _, err := s.connectorKey(r.Context(), tenant); errors.Is(err, errNotFound) {
+			v.Reason = waitsForAPhone
+		}
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // expire ends a sign-in nobody confirmed in time: its token is revoked at

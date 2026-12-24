@@ -1118,16 +1118,42 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 		return nil, err
 	}
 	var read []connector.Tool
-	for cursor, pages := "", 0; pages < definitionPages && len(read) < len(missing); pages++ {
+	take := func(page connector.Page[connector.Tool]) {
+		for _, d := range page.Items {
+			if missing[d.Alias()] && d.Toolkit == toolkit && d.Validate() == nil {
+				read = append(read, d)
+				delete(missing, d.Alias())
+			}
+		}
+	}
+	// By its slug a tool is read in one request, however many the app has; by planque's own name for it, from the app's list.
+	whole := true // nothing the app lists was left unread, or was read and couldn't be used
+	var slugs []string
+	for i, ask := range tools {
+		if slug := strings.ToUpper(asked[i]); missing[ask.Tool] && slug != "" && (connector.Tool{Toolkit: toolkit, Slug: slug}).Alias() == ask.Tool && !slices.Contains(slugs, slug) {
+			slugs = append(slugs, slug)
+		}
+	}
+	byList := len(missing) > len(slugs)
+	if len(slugs) > 0 {
+		page, err := p.ToolsNamed(ctx, toolkit, slugs)
+		if err != nil {
+			return nil, err
+		}
+		take(page)
+		whole = page.Skipped == 0
+	}
+	for cursor, pages := "", 0; byList && len(missing) > 0; pages++ {
+		if pages == definitionPages {
+			whole = false
+			break
+		}
 		page, err := p.Tools(ctx, toolkit, cursor)
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range page.Items {
-			if missing[d.Alias()] && d.Toolkit == toolkit && d.Validate() == nil {
-				read = append(read, d)
-			}
-		}
+		take(page)
+		whole = whole && page.Skipped == 0
 		if cursor = page.Next; cursor == "" {
 			break
 		}
@@ -1149,8 +1175,12 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 		}
 	}
 	if len(unknown) > 0 {
-		return nil, apiCoded{apiError{http.StatusBadRequest, vendorName(g) + " lists no tool named " + strings.Join(unknown, ", ") +
-			": choose from its catalog, by a tool's name or slug as it stands there"}, CodeCoachRequest, ""}
+		// That the app hasn't got it is said only of a list that was read whole.
+		why := vendorName(g) + " lists no tool named " + strings.Join(unknown, ", ") + ": choose from its catalog, by a tool's name or slug as it stands there"
+		if !whole {
+			why = "planque found no definition it can use at " + vendorName(g) + " for " + strings.Join(unknown, ", ") + ": ask for it by its slug, as a search gives it, or choose another tool"
+		}
+		return nil, apiCoded{apiError{http.StatusBadRequest, why}, CodeCoachRequest, ""}
 	}
 	return out, nil
 }

@@ -415,6 +415,9 @@ type Provider interface {
 	Authorize(context.Context, Identity, string, string) (Authorization, error)
 	Account(context.Context, string) (Account, error)
 	Tools(context.Context, string, string) (Page[Tool], error)
+	// ToolsNamed are the app's tools with these slugs, at most a page of
+	// them, read in one request: an app can list many hundred.
+	ToolsNamed(context.Context, string, []string) (Page[Tool], error)
 	// Search finds tools across apps by words (kiff/planque#87): the
 	// provider's own text search over names and descriptions, narrowed to
 	// the apps named when any are, with each tool's app as it stands.

@@ -37,6 +37,8 @@ import (
 const whoTool = `{"slug":"DESK_DEMO_GET_ME","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Get my profile","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{}}}`
 
 type connectorFixture struct {
+	listed, named int  // pages of the app's tools read, and requests for some by their slugs
+	endless       bool // its list goes on for ever
 	// taggedWrite lists DESK_DEMO_UPDATE_TICKET, a write the provider tags read-only.
 	taggedWrite                   bool
 	mu                            sync.Mutex
@@ -323,7 +325,25 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.taggedWrite {
 			items += `,{"slug":"DESK_DEMO_UPDATE_TICKET","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Update a ticket","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{"ticket":{"type":"string"}},"additionalProperties":false}}`
 		}
-		if path == "/tools" {
+		if path == "/tools" && r.URL.Query().Get("tool_slugs") != "" {
+			// Named: those alone, in one page.
+			f.named++
+			var all, some []json.RawMessage
+			_ = json.Unmarshal([]byte("["+items+"]"), &all)
+			for _, one := range all {
+				var t struct{ Slug string }
+				if json.Unmarshal(one, &t) == nil && slices.Contains(strings.Split(r.URL.Query().Get("tool_slugs"), ","), t.Slug) {
+					some = append(some, one)
+				}
+			}
+			b, _ := json.Marshal(map[string]any{"items": some})
+			body = string(b)
+		} else if path == "/tools" {
+			f.listed++
+			if f.endless {
+				body = `{"items":[],"next_cursor":"page` + strconv.Itoa(f.listed) + `"}`
+				break
+			}
 			body = `{"items":[` + items + `]}`
 		} else {
 			// One tool's definition, at its pinned version, as the provider
@@ -1652,6 +1672,18 @@ func TestAManagedToolIsTakenByItsSlugAsByItsName(t *testing.T) {
 			t.Fatalf("a never-served tool by %q: %d %v", asked, st, out)
 		}
 	}
+	// A name of planque's own is looked for in the list: "it lists none" is said only of one read to its end.
+	nobody := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_NOBODY"}.Alias()
+	for _, c := range []struct {
+		endless bool
+		says    string
+	}{{false, "lists no tool named " + nobody}, {true, "planque found no definition it can use at"}} {
+		f.endless = c.endless
+		if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: nobody, Title: "Nobody", Name: "nobody"}}, "profile": p}, nil, "k_setup"); st != 400 || !strings.Contains(out["error"].(string), c.says) {
+			t.Fatalf("endless %v: %d %v", c.endless, st, out)
+		}
+	}
+	f.endless = false
 	// Slugs the app doesn't list are refused once, each by the name it was asked by.
 	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: "DESK_DEMO_NOTHING", Title: "Nothing", Name: "nothing"}, {Tool: slug, Title: "Reply ticket", Name: "reply_ticket"},
 		{Tool: "desk_demo_nobody", Title: "Nobody", Name: "nobody"}}, "profile": p}, nil, "k_setup"); st != 400 ||
@@ -1690,7 +1722,11 @@ func TestToolsAreChosenWithoutALookAtTheCatalog(t *testing.T) {
 	if _, ok, _ := e.s.KV.Get(context.Background(), tenantPK(tenant), key); ok {
 		t.Fatal("the definition was kept before anybody asked")
 	}
+	f.listed, f.named = 0, 0
 	choose("with no look before")
+	if f.listed != 0 || f.named != 1 {
+		t.Errorf("by its slug, %d pages of the app's list and %d requests by name; want one request", f.listed, f.named)
+	}
 	byChoice, it := kept()
 	if st, out := e.do("GET", path+"/catalog", nil, nil, "k_setup"); st != 200 {
 		t.Fatalf("catalog: %d %v", st, out)
