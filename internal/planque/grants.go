@@ -2058,7 +2058,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
 		details, fresh := stripeRefundsFresh(g)
 		if !fresh {
-			writeCoded(w, http.StatusConflict, CodeStripeRefundsOwnConnection, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
 			return
 		}
 		if req.Tools, req.Profile, err = stripeRefundsAsk(req.Tools, req.Profile, g.Account, g.AccountLive, g.ID, vendorName(g)); err != nil {
