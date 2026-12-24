@@ -89,10 +89,10 @@ func (g *Grant) sayingIn(said, lang string) (in, text string) {
 	return in, text
 }
 
-// moneyMode is the line that says whether the money g's tools move is real, in lang, or "": where none moves any, and for an
-// app that never says a mode.
+// moneyMode is the line that says whether the money g's tools move is real, in lang, or "" where none moves any. Where nobody
+// says, for an app whose keys never do too, it's to be taken as real. A page in a browser has no mode of its own.
 func (g *Grant) moneyMode(lang string) string {
-	if !slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly && (t.AmountArg != "" || t.AmountLookup != nil) }) {
+	if g.Request.Kind == KindBrowser || !slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly && (t.AmountArg != "" || t.AmountLookup != nil) }) {
 		return ""
 	}
 	w := words.MoneyModeIn(lang)
@@ -101,10 +101,8 @@ func (g *Grant) moneyMode(lang string) string {
 		return w.Real
 	case "test":
 		return w.Test
-	case ModeUnknown:
-		return w.Unknown
 	}
-	return ""
+	return w.Unknown
 }
 
 // sentenceIn is that sentence of g in lang, and the language it's in: English for one planque doesn't speak. A record no words

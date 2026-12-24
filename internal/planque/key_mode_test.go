@@ -92,7 +92,7 @@ func TestAConnectionByKeySaysItsMode(t *testing.T) {
 	}
 }
 
-// An app whose keys say no mode has none, and nothing is said of it.
+// An app whose keys say no mode has none, and who signs for money with it reads that it's to be taken as real.
 func TestAKeyThatSaysNoModeHasNone(t *testing.T) {
 	e, v := stripeShop(t)
 	st, out := e.askAPIGrant(v, deposit(nil), nil)
@@ -102,7 +102,7 @@ func TestAKeyThatSaysNoModeHasNone(t *testing.T) {
 	if st, out = e.giveKey(out["id"].(string), out["digest"].(string), v.key); st != 200 || out["mode"] != nil || strings.Contains(mustJSONString(out), "mode_words") {
 		t.Fatalf("%d %v", st, out["mode"])
 	}
-	if text := out["text"].(string); strings.Contains(text, words.MoneyModeIn("en").Unknown) {
+	if text := out["text"].(string); !strings.HasSuffix(text, words.MoneyModeIn("en").Unknown) {
 		t.Fatalf("%q", text)
 	}
 }

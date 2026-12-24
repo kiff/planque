@@ -1361,14 +1361,11 @@ func takesApproval(status string) bool {
 // to resume a sign-in it never confirmed. An account's name inside other
 // words never stands for it; "" when g names no account.
 func namesAccount(g *Grant, lang string) string {
-	account := accountLabel(g)
-	if account == "" {
+	if accountLabel(g) == "" {
 		return ""
 	}
-	if lang == "" {
-		lang = "en"
-	}
-	return accountWords(words.Approve(lang), g.Request, account)
+	_, text := g.sayingIn(saidNamed, lang)
+	return text
 }
 
 // accountWords are q's words once its sign-in is in account, naming it. A
