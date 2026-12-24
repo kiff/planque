@@ -25,16 +25,17 @@ Failure table checked against planque's answers on 2026-11-16.
 
 ## Tools a job usually needs
 
-Returns are what a taf keeps to use next time; the catalog's `returns` gives
-their exact paths.
+A tool marked read fetches from the mailbox; one marked write creates,
+changes or sends. Returns are what a taf keeps to use next time; the
+catalog's `returns` gives their exact paths.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
 | `GMAIL_FETCH_EMAILS` | Lists messages matching a search (sender, date, label, unread), a page at a time, up to 500 a page | read | message ids, thread ids, a page token |
 | `GMAIL_LIST_THREADS` | Lists conversations matching a search | read | thread ids, a page token |
 | `GMAIL_FETCH_MESSAGE_BY_THREAD_ID` | Reads every message in one conversation | read | message ids, headers, body |
-| `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` | Reads one message | read | the message, its thread id, its labels, attachment ids |
-| `GMAIL_GET_ATTACHMENT` | Opens an attached file (an invoice) by the id its message gives, read with `format` `full`: ask for both | read | the file |
+| `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` | Reads one message | read | the message, its thread id, its labels |
+| `GMAIL_GET_ATTACHMENT` | Downloads one attachment of a message | read | the file's content |
 | `GMAIL_LIST_LABELS` | Lists the mailbox's labels | read | label ids and names |
 | `GMAIL_LIST_DRAFTS` / `GMAIL_GET_DRAFT` | Lists or reads drafts | read | draft ids |
 | `GMAIL_CREATE_EMAIL_DRAFT` | Writes a draft, in a conversation or new; sends nothing | write | the draft id, its message id |
