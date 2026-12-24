@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -389,4 +390,35 @@ func TestTheAlarmReadsTheLinesPlanqueWrites(t *testing.T) {
 	if len(said) != 2 {
 		t.Errorf("said %v, want that it's failing and that it works again", said)
 	}
+}
+
+// The alarm on a late list reads the line and the fields that planque writes of a list, and leaves out one asked for with
+// the ended connections, which no card waits for.
+func TestTheLateListsAlarmReadsTheLineOfAList(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _, _, _ := appHealthEnv(t)
+	var l logLines
+	e.s.Logger = slog.New(trace.Handler{Next: slog.NewJSONHandler(&l, nil)}) // as cmd/planque makes it
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants", nil, e.phone, ""); st != 200 {
+		t.Fatalf("%d %v", st, out)
+	}
+	for _, line := range bytes.Split([]byte(l.String()), []byte("\n")) {
+		var m map[string]any
+		if json.Unmarshal(line, &m) != nil || m["list_ms"] == nil {
+			continue
+		}
+		if _, ok := m["list_ms"].(float64); !ok || m["ended"] != false {
+			t.Errorf("%s", line)
+		}
+		for _, part := range []string{fmt.Sprintf(`(\$.msg = \"%s\") && (\$.ended IS FALSE)`, m["msg"]), `metricValue=\$.list_ms"`} {
+			if !strings.Contains(string(b), part) {
+				t.Errorf("deploy/aws.sh has no alarm reading %s", part)
+			}
+		}
+		return
+	}
+	t.Error("a list says nothing of its time")
 }
