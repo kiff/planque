@@ -1100,11 +1100,11 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 	out, missing := map[string]connector.Tool{}, map[string]bool{}
 	for _, ask := range tools {
 		var d connector.Tool
-		it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &d)
+		_, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &d)
 		if err != nil && !errors.Is(err, errNotFound) {
 			return nil, err
 		}
-		if err != nil || it.TTL <= s.now().Unix() || d.Alias() != ask.Tool || d.Toolkit != toolkit {
+		if err != nil || d.Alias() != ask.Tool || d.Toolkit != toolkit {
 			missing[ask.Tool] = true
 			continue
 		}
