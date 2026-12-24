@@ -377,6 +377,10 @@ connections are disabled by the existing sweep. Replacing a connected
 account requires disconnecting and requesting a new grant; an existing
 approved profile never silently switches accounts.
 
+A sign-in that another connection may use is kept, unused, until that one ends too. The hourly sweep then gives it back: it asks
+after the one connection it's kept for, and reads the account's other living ones only once that has ended. The sweep says each
+hour how many it gave back, how many are in use and how many wait; an alarm goes off when some wait two hours in a row.
+
 Synthetic tests exercise real signed HTTP handlers, the Composio HTTP
 adapter and the KIFF test service, including account isolation, profile
 application, exact-call permits, concurrent replay, lost answers and expiry.
