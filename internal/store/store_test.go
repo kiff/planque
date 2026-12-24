@@ -296,6 +296,7 @@ func TestDynamoLiveKeyAndIndexQuery(t *testing.T) {
 	if got["IndexName"] != "live" || got["KeyConditionExpression"] != "live = :l" || got["ProjectionExpression"] != "pk, sk, #ttl" {
 		t.Fatalf("queried its keys with %v", got)
 	}
+	got = nil
 	if _, err := d.QueryKeys(context.Background(), "T#1", "LIVE#"); err != nil {
 		t.Fatal(err)
 	}
