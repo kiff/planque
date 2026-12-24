@@ -336,7 +336,7 @@ func (s *Server) postChromeLook(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !s.counted(r, "look#"+addressOf(r), chromePostWindow, chromeLooksPerAddress) {
+	if !s.chromeCounted(r, "look#"+chromeAddress(r), chromePostWindow, chromeLooksPerAddress) {
 		s.chromeTooMany(w)
 		return
 	}

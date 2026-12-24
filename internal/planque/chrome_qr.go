@@ -140,8 +140,8 @@ func (s *Server) startChromePairing(w http.ResponseWriter, r *http.Request) {
 	}
 	// Counted before anything is read, so a taken lookup (409) counts as a
 	// new one does.
-	if !s.counted(r, "start#"+addressOf(r), chromeStartWindow, chromeStartsPerAddress) ||
-		!s.counted(r, "start", time.Minute, chromeStartsInAll) {
+	if !s.chromeCounted(r, "start#"+chromeAddress(r), chromeStartWindow, chromeStartsPerAddress) ||
+		!s.chromeCounted(r, "start", time.Minute, chromeStartsInAll) {
 		writeErr(w, http.StatusTooManyRequests, "too many codes from this network: wait a few minutes, then show a new code")
 		return
 	}
@@ -193,9 +193,9 @@ func (s *Server) claimChromePairing(w http.ResponseWriter, r *http.Request, sr s
 	if s.chromeOffFor(w, sr.tenant) {
 		return
 	}
-	if !s.counted(r, "claim#account#"+sr.tenant, chromeClaimWindow, chromeClaimsPerAccount) ||
-		!s.counted(r, "claim#"+addressOf(r), chromeClaimWindow, chromeClaimsPerAddress) ||
-		!s.counted(r, "claim", time.Minute, chromeClaimsInAll) {
+	if !s.chromeCounted(r, "claim#account#"+sr.tenant, chromeClaimWindow, chromeClaimsPerAccount) ||
+		!s.chromeCounted(r, "claim#"+chromeAddress(r), chromeClaimWindow, chromeClaimsPerAddress) ||
+		!s.chromeCounted(r, "claim", time.Minute, chromeClaimsInAll) {
 		writeErr(w, http.StatusTooManyRequests, "too many codes tried: wait a few minutes, then scan a new one")
 		return
 	}
@@ -275,9 +275,9 @@ func (s *Server) readStartedChromePairing(w http.ResponseWriter, r *http.Request
 	if s.chromeOffFor(w, sr.tenant) {
 		return
 	}
-	if !s.counted(r, "read#account#"+sr.tenant, chromeClaimWindow, chromeClaimsPerAccount) ||
-		!s.counted(r, "read#"+addressOf(r), chromeClaimWindow, chromeClaimsPerAddress) ||
-		!s.counted(r, "read", time.Minute, chromeClaimsInAll) {
+	if !s.chromeCounted(r, "read#account#"+sr.tenant, chromeClaimWindow, chromeClaimsPerAccount) ||
+		!s.chromeCounted(r, "read#"+chromeAddress(r), chromeClaimWindow, chromeClaimsPerAddress) ||
+		!s.chromeCounted(r, "read", time.Minute, chromeClaimsInAll) {
 		writeErr(w, http.StatusTooManyRequests, "too many codes tried: wait a few minutes, then scan a new one")
 		return
 	}
@@ -345,7 +345,7 @@ func (s *Server) refusedChromePairing(w http.ResponseWriter, r *http.Request) {
 	if s.chromeOff(w) {
 		return
 	}
-	if !s.counted(r, "read#"+addressOf(r), time.Minute, chromeReadsPerAddress) {
+	if !s.chromeCounted(r, "read#"+chromeAddress(r), time.Minute, chromeReadsPerAddress) {
 		s.chromeTooMany(w)
 		return
 	}

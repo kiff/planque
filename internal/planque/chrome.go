@@ -424,12 +424,12 @@ const (
 	chromePostWindow      = 10 * time.Minute
 )
 
-// counted counts one request under name in the window it falls in,
+// chromeCounted counts one request under name in the window it falls in,
 // and says whether it is within max. A count that can't be kept refuses.
-func (s *Server) counted(r *http.Request, name string, window time.Duration, most int) bool {
+func (s *Server) chromeCounted(r *http.Request, name string, window time.Duration, most int) bool {
 	now := s.now().UTC()
 	start := now.Truncate(window)
-	key := store.Item{PK: "LIMIT#" + name, SK: start.Format(time.RFC3339), TTL: start.Add(2 * window).Unix()}
+	key := store.Item{PK: "CHROMELIMIT#" + name, SK: start.Format(time.RFC3339), TTL: start.Add(2 * window).Unix()}
 	for range 5 {
 		it, ok, err := s.KV.Get(r.Context(), key.PK, key.SK)
 		if err != nil {
@@ -459,8 +459,8 @@ func (s *Server) counted(r *http.Request, name string, window time.Duration, mos
 	return false
 }
 
-// addressOf is the address a request came from, without its port.
-func addressOf(r *http.Request) string {
+// chromeAddress is the address a request came from, without its port.
+func chromeAddress(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host
 	}
@@ -572,8 +572,8 @@ func (s *Server) postChromeKey(w http.ResponseWriter, r *http.Request) {
 	if s.chromeOff(w) {
 		return
 	}
-	if !s.counted(r, "post#"+addressOf(r), chromePostWindow, chromePostsPerAddress) ||
-		!s.counted(r, "post", time.Minute, chromePostsInAll) {
+	if !s.chromeCounted(r, "post#"+chromeAddress(r), chromePostWindow, chromePostsPerAddress) ||
+		!s.chromeCounted(r, "post", time.Minute, chromePostsInAll) {
 		s.chromeTooMany(w)
 		return
 	}
@@ -880,7 +880,7 @@ func (s *Server) collectChromePairing(w http.ResponseWriter, r *http.Request) {
 	if s.chromeOff(w) {
 		return
 	}
-	if !s.counted(r, "read#"+addressOf(r), time.Minute, chromeReadsPerAddress) {
+	if !s.chromeCounted(r, "read#"+chromeAddress(r), time.Minute, chromeReadsPerAddress) {
 		s.chromeTooMany(w)
 		return
 	}
@@ -1159,7 +1159,7 @@ func (s *Server) extensionUnpair(w http.ResponseWriter, r *http.Request) {
 	if s.chromeOff(w) {
 		return
 	}
-	if !s.counted(r, "unpair#"+addressOf(r), chromePostWindow, chromePostsPerAddress) {
+	if !s.chromeCounted(r, "unpair#"+chromeAddress(r), chromePostWindow, chromePostsPerAddress) {
 		s.chromeTooMany(w)
 		return
 	}
