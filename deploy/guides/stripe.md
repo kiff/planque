@@ -6,16 +6,16 @@ reference and operation ids, invoicing docs and published server tools.
 
 ## How it connects
 
-- **The Stripe the account already has comes first.** The owner's own key does
-  payments, refunds and what's looked up for them: ask for no sign-in beside
-  it, unless the owner wants another Stripe account.
-- **Taking a payment or refunding one** goes over that key, or a new one. Before
-  its card, say whether that's test or real money, by the connection's mode; not
-  known is real.
+- **The Stripe the account already has comes first,** for whatever it can do. The
+  owner's own key does payments, refunds and what's looked up for them. A sign-in
+  looks things up, and refunds in test mode.
+- **Only a sign-in there, and it can't do the job** (a payment, or a refund of
+  real money)? Say so before you ask for a key, and that a key can.
+- Before a card that moves money, say whether it's test or real, by the
+  connection's mode; not known is real.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
-  Stripe's own page, with no key to paste. The owner picks the account, and
-  test or live mode, there. If it reaches several accounts, or none, planque
-  refuses the tools and the owner signs in again choosing one.
+  Stripe's own page. The owner picks one account there, in test or live mode;
+  with several, or none, planque refuses the tools.
 - **No new managed Stripe connection.**
 
 ## Tools a job usually needs
@@ -46,8 +46,7 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-Say in the question that a link can't be done yet, and leave it out of the answers to pick from.
-Never set up the saved card instead unless the customer agrees.
+Leave the link out of the answers to pick from, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -64,9 +63,12 @@ Never set up the saved card instead unless the customer agrees.
 
 ## Refunding a payment
 
-Checked: 2026-12-24, on the owner's key.
+Checked: 2026-12-24.
 
-- **`PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
+- **On a sign-in, in test mode:** one tool on it (`reuse`), `stripe_api_write`, with
+  `stripe_api_operation_id` fixed to `PostRefunds` and `livemode` to false.
+  planque adds its reads and measures.
+- **On a key, `PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
   `amount`, which KIFF counts (scale 2 for euros).
 - **Its currency is the charge's:** ask for `GetChargesCharge` with it, and name
   that read in `unit_lookup`, at `currency`. `amount_refunded` there is what was
@@ -92,17 +94,14 @@ Send only while it's still `open`.
 A draft gets finalized first, which locks its amount and customer: never
 send a draft.
 
-**What to keep:** each invoice's id and its reminders sent, so it never
-reminds twice. Offer sending only when the owner asked for reminders, and say
+**What to keep:** each invoice's id and its reminders sent. Offer sending only when the owner asked for reminders, and say
 each waits for their yes.
 
 ## Don't offer
 
 - Creating customers, products, prices, payment links or subscriptions: none
-  is in the reviewed entry, and each puts something in front of the owner's
-  customers.
-- Cancelling subscriptions, closing disputes, or payouts: each needs its own
-  review.
+  is reviewed.
+- Cancelling subscriptions, closing disputes, or payouts: the same.
 - Charging, settling, voiding, writing off, deleting or finalizing an
   invoice, or voiding a credit note: planque refuses each.
 
@@ -123,7 +122,7 @@ Errors arrive as "… returned an error: …".
 | Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros, so this taf can't refund it. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That payment was already refunded, or the amount is more than what's left. Nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that payment (or invoice) in this Stripe account. Is it a test one?" |
-| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf will try again in a moment." |
+| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf tries again soon." |
 | The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is already paid or closed, so no reminder went out." |
 | Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card automatically, so I didn't send a reminder for it." |
 | Sent, but no email arrived | A test-mode invoice | "That's a test invoice, so Stripe didn't email anyone." |

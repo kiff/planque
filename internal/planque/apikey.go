@@ -27,6 +27,7 @@ import (
 	"github.com/kiff/planque/internal/openapi"
 	"github.com/kiff/planque/internal/rest"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // An API-key grant (kiff/planque#64) reaches a vendor that has a REST API
@@ -799,7 +800,9 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	if why := s.otherMode(r.Context(), g, key); why != "" {
-		writeErr(w, http.StatusConflict, why)
+		// The person who gave it reads their own line, whichever app they're in.
+		lang, _ := speech(r, g)
+		writeJSON(w, http.StatusConflict, map[string]string{"error": why, "words": words.OtherMoneyIn(lang)})
 		return
 	}
 	a := sr.approval

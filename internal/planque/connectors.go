@@ -439,9 +439,9 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		// field, and Coach's retry left the tools out, so the sign-in asked
 		// for full mail).
 		SetupReads []string `json:"setup_reads"`
-		// NewSignIn asks for a sign-in of its own even when the account
-		// holds one to this app: another account at the app, say.
-		NewSignIn bool `json:"new_sign_in"`
+		// NewSignIn (forWhom) asks for a sign-in of its own even when the
+		// account holds one to this app: another account at the app, say.
+		forWhom
 		// ReuseGrant, optional, names the grant whose sign-in is reused,
 		// when the account holds sign-ins to two accounts at the app: with
 		// none named, planque never picks between them.
@@ -523,6 +523,15 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 				return
 			}
 			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
+			return
+		}
+		// Connected another way, by a key or at the app's own page.
+		want := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: providerID, Toolkit: toolkit}}}
+		if refused, err := s.alreadyConnected(r.Context(), tenant, ask.Person, want); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if refused != nil {
+			writeRefusal(w, refused)
 			return
 		}
 	}

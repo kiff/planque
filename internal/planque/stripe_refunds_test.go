@@ -699,7 +699,7 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 			}
 			st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
 			// The code's own spelling is what the agent matches, so it's pinned here as written.
-			if st != 409 || out["code"] != CodeCoachRequest || !strings.Contains(out["error"].(string), "a new Stripe connection") {
+			if st != 409 || out["code"] != CodeCoachRequest || !strings.Contains(out["error"].(string), `request {reuse: "grt_stripe1"}`) {
 				t.Fatalf("the refund: %d %v", st, out)
 			}
 			after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")

@@ -167,7 +167,7 @@ func TestAConnectionKeepsTheModeItWasApprovedIn(t *testing.T) {
 				v.key = key
 				return e.giveKey(id, sum, key)
 			}
-			if st, out := give(c.other); st != 409 || !strings.Contains(out["error"].(string), c.says) {
+			if st, out := give(c.other); st != 409 || !strings.Contains(out["error"].(string), c.says) || out["words"] != words.OtherMoneyIn("en") {
 				t.Fatalf("%s, stopped %v: the other kind of key: %d %v", c.mode, stopped, st, out)
 			}
 			g, _ = e.s.loadGrant(t.Context(), tenant, id)

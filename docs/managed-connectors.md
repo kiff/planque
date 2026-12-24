@@ -723,6 +723,23 @@ owner approved for the taf.
 - Taking back on failure, the cleanup sweep, disabling and disconnecting work
   as for doors.
 
+### An app that's connected is used for the next job
+
+A request for a new sign-in or key says who the taf is set up for (`person`,
+their KIFF subject, named by the runner and never by the model). When that
+person approved a connection to the same app and it works now, the answer is 400
+`coach_request`, field `reuse`, and nothing is made: it names each one, how it's
+connected, its account and mode, and the taf that uses it, and says to ask again
+with `reuse`. `new_sign_in: true` asks for another all the same: they want
+another account at the app, or none of these can do the job.
+
+- **The same app** is one at the same address, or the one planque knows both by
+  (its guide's name): a sign-in at the vendor's own page, a key and a managed
+  sign-in are one app then. Where that isn't sure, nothing is said.
+- **Only theirs:** an account can be shared, so a connection that somebody else
+  approved, or one from before the approver was kept, isn't named.
+- A managed app's own held sign-in is used by itself, as before.
+
 ### Stripe refunds through KIFF's governed path
 
 Somebody whose Stripe is connected by their own key has refunds done on that
@@ -746,8 +763,9 @@ supplies the whole request itself (`stripe-refunds@1`,
   owner to confirm each refund in its Dashboard, and that hasn't been checked,
   so `livemode: true` is refused (409). Anything else is refused, the caller's own
   account, arguments or profile included. Refunds go on a Stripe connection
-  of their own, asked before it has tools; the taf's other Stripe tools go on
-  another connection, with the profile Coach drafts.
+  of their own: on a sign-in that has no tools yet, or on the one the account
+  has, named in `reuse`, with no second sign-in. The taf's other Stripe tools
+  go on another connection, with the profile Coach drafts.
 - **What's granted:** five tools, each on the connection's account and in the asked mode:
   - `stripe_api_details`, Setup's read of an operation's fields;
   - `stripe_api_read` narrowed to `GetAccountsAccount` (the account read),
