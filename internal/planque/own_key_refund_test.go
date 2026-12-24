@@ -31,7 +31,7 @@ func TestARefundGoesOnThePersonsOwnKey(t *testing.T) {
 		{"tool": "PostRefunds", "name": "refund_payment", "title": "Refund a payment",
 			"amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2, "resource_argument": "charge",
 			"unit_lookup": map[string]any{"tool": "read_charge", "argument": "charge", "path": "currency"},
-			"arguments": map[string]any{"charge": charge["charge"], "amount": map[string]any{"path": "amount", "type": "integer", "required": true}}},
+			"arguments":   map[string]any{"charge": charge["charge"], "amount": map[string]any{"path": "amount", "type": "integer", "required": true}}},
 	}, nil)
 	if st != 201 {
 		t.Fatalf("ask: %d %v", st, out)
