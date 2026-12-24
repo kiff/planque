@@ -186,6 +186,14 @@ func (s *Server) askSites(w http.ResponseWriter, r *http.Request, sr signedReque
 		writeErr(w, http.StatusConflict, why)
 		return
 	}
+	if !chromeGrant(g) {
+		for _, site := range sites {
+			if why := browser.HostedClosed(site); why != "" {
+				writeErr(w, http.StatusBadRequest, "sites: "+why)
+				return
+			}
+		}
+	}
 	if fullScoped(g) && len(acts) != len(sites) {
 		writeErr(w, http.StatusBadRequest, "this connection has no site list: name each of its sites with its kinds of write ({site, acts})")
 		return

@@ -118,7 +118,22 @@ func grantAllowed(g *Grant, raw string) (code, why string) {
 	if fullScoped(g) {
 		return browser.AllowedFull(raw, sites)
 	}
-	return browser.Allowed(raw, sites)
+	if chromeGrant(g) {
+		return browser.Allowed(raw, sites)
+	}
+	return hostedAllowed(raw, sites)
+}
+
+// hostedAllowed says why raw isn't a URL planque's own browser may open or stand on, as browser.Allowed does, and closes the
+// sites it never opens (browser.HostedClosed), whoever listed them and whenever.
+func hostedAllowed(raw string, sites []string) (code, why string) {
+	if code, why = browser.Allowed(raw, sites); code != "" {
+		return code, why
+	}
+	if why = browser.HostedClosed(browser.Site(raw)); why != "" {
+		return browser.CodeSiteBlocked, why
+	}
+	return "", ""
 }
 
 // stepAct is the kind of write st is on page, or "" for a step that sends

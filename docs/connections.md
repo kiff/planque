@@ -594,6 +594,12 @@ widen it.
   12 Dec: these open only where this Card names them. Its labels err
   towards naming: a site they catch opens once named.
 
+**planque's own browser** opens only the sites its connection lists, and
+never one of ours nor a sensitive one (`HostedClosed`), whoever listed it: it's
+refused when it's asked for, and `site_blocked` at each use for a connection
+from before. In the owner's Chrome a sensitive site opens on a yes of its own;
+this browser has no such yes.
+
 **What a step may send.** A step that sends something runs only on a site
 the Card names for that kind of write. The kind is told from the page's
 markup, as the extension's guard tells it, never from its words:
