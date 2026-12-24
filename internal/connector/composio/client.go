@@ -80,24 +80,29 @@ func (c *Client) signInSetUp(ctx context.Context) (map[string]authConfig, error)
 	if c.Now != nil {
 		now = c.Now()
 	}
+	kept, _, err := c.keptSignIns(ctx, now)
 	c.mu.Lock()
-	if c.configured != nil && now.Sub(c.readAt) < configuredFor {
+	if kept.SetUp != nil {
+		c.configured, c.scoped, c.readAt = kept.SetUp, kept.Scoped, time.Unix(kept.At, 0)
+		c.mu.Unlock()
+		return kept.SetUp, nil
+	}
+	// This server's own reading stands only where the shared one can't be asked: it can lack a sign-in that another server
+	// has just made.
+	if (c.Pages == nil || err != nil) && c.configured != nil && now.Sub(c.readAt) < configuredFor {
 		m := c.configured
 		c.mu.Unlock()
 		return m, nil
 	}
 	c.mu.Unlock()
-	if kept, ok := c.keptSignIns(ctx, now); ok {
-		c.mu.Lock()
-		c.configured, c.scoped, c.readAt = kept.SetUp, kept.Scoped, time.Unix(kept.At, 0)
-		c.mu.Unlock()
-		return kept.SetUp, nil
-	}
 	return c.readSignIns(ctx, now)
 }
 
 // readSignIns reads them from the provider, and keeps them for every instance.
 func (c *Client) readSignIns(ctx context.Context, now time.Time) (map[string]authConfig, error) {
+	// What's kept as this read begins: once it ends, it takes that one's place and no newer one's.
+	_, before, err := c.keptSignIns(ctx, now)
+	keep := err == nil
 	m := map[string]authConfig{}
 	scoped := map[string]authConfig{}
 	cursor := ""
@@ -144,7 +149,9 @@ func (c *Client) readSignIns(ctx context.Context, now time.Time) (map[string]aut
 			c.mu.Lock()
 			c.configured, c.scoped, c.readAt = m, scoped, now
 			c.mu.Unlock()
-			c.keepSignIns(ctx, keptSignIns{At: now.Unix(), SetUp: m, Scoped: scoped})
+			if keep {
+				c.keepSignIns(ctx, keptSignIns{At: now.Unix(), SetUp: m, Scoped: scoped}, before)
+			}
 			return m, nil
 		}
 		cursor = page.Next

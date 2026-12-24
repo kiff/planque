@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math/rand/v2"
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
@@ -32,25 +33,33 @@ type keptSignIns struct {
 	Scoped map[string]authConfig `json:"scoped"`
 }
 
-// keptSignIns reads what an instance kept. Anything short of a whole, recent list, a read error included, is a miss.
-func (c *Client) keptSignIns(ctx context.Context, now time.Time) (kept keptSignIns, ok bool) {
+// keptSignIns reads what an instance kept, and the condition for the next one to take its place: that nothing was written
+// since. Anything short of a whole, recent list has no SetUp; an error is the store's.
+func (c *Client) keptSignIns(ctx context.Context, now time.Time) (keptSignIns, store.Cond, error) {
 	if c.Pages == nil {
-		return kept, false
+		return keptSignIns{}, store.Cond{}, nil
 	}
 	it, ok, err := c.Pages.Get(ctx, pkCatalog, skSignIns)
-	if err != nil || !ok {
-		return kept, false
+	if err != nil {
+		return keptSignIns{}, store.Cond{}, err
 	}
+	if !ok {
+		return keptSignIns{}, store.Cond{NotExists: true}, nil
+	}
+	next := store.Cond{Ver: &it.Ver}
+	var kept keptSignIns
 	zr, err := gzip.NewReader(bytes.NewReader(it.Doc))
 	if err != nil || json.NewDecoder(io.LimitReader(zr, maxResponse)).Decode(&kept) != nil || kept.SetUp == nil || kept.Scoped == nil {
-		return kept, false
+		return keptSignIns{}, next, nil
 	}
-	at := time.Unix(kept.At, 0)
-	return kept, !at.After(now.Add(time.Minute)) && now.Sub(at) < signInsKept
+	if at := time.Unix(kept.At, 0); at.After(now.Add(time.Minute)) || now.Sub(at) >= signInsKept {
+		return keptSignIns{}, next, nil
+	}
+	return kept, next, nil
 }
 
-// keepSignIns keeps them for every instance. A failed or too large write leaves them in this one.
-func (c *Client) keepSignIns(ctx context.Context, kept keptSignIns) {
+// keepSignIns keeps them for every instance, where before still holds. A failed or too large write leaves them in this one.
+func (c *Client) keepSignIns(ctx context.Context, kept keptSignIns, before store.Cond) {
 	if c.Pages == nil {
 		return
 	}
@@ -59,14 +68,20 @@ func (c *Client) keepSignIns(ctx context.Context, kept keptSignIns) {
 	if json.NewEncoder(zw).Encode(kept) != nil || zw.Close() != nil || buf.Len() > firstKeptMax {
 		return
 	}
-	_ = c.Pages.Put(ctx, store.Item{PK: pkCatalog, SK: skSignIns, Doc: buf.Bytes(), TTL: time.Unix(kept.At, 0).Add(2 * signInsKept).Unix()}, store.Cond{})
+	_ = c.putSignIns(ctx, buf.Bytes(), before)
 }
 
-// forgetSignIns drops what's kept once a sign-in is made here, so no instance goes on from a list without it.
+// forgetSignIns puts nothing in the place of what's kept, once a sign-in is made here: no instance goes on from a list
+// without it, and a read that began before it doesn't bring that list back.
 func (c *Client) forgetSignIns(ctx context.Context) {
 	if c.Pages != nil {
-		_, _, _ = c.Pages.Delete(ctx, pkCatalog, skSignIns)
+		_ = c.putSignIns(ctx, []byte("{}"), store.Cond{})
 	}
+}
+
+// putSignIns writes the row under a version nobody has had.
+func (c *Client) putSignIns(ctx context.Context, doc []byte, holds store.Cond) error {
+	return c.Pages.Put(ctx, store.Item{PK: pkCatalog, SK: skSignIns, Doc: doc, Ver: rand.Int64(), TTL: c.now().Add(2 * signInsKept).Unix()}, holds)
 }
 
 // ReadAhead reads the sign-ins from the provider, and the catalog's first page where the kept one is firstAhead old or for
