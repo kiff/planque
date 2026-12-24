@@ -1,0 +1,122 @@
+package composio
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/store"
+)
+
+// Whoever opens their apps waits for none of the provider's lists, on a server that just started too, as long as planque's
+// schedule runs: an hour of it, and every open is answered from what was read ahead.
+func TestNobodyWaitsForTheProvidersListsWhileTheyreReadAhead(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	kv := &store.Memory{Now: func() time.Time { return now }}
+	p := newKeptProvider()
+	var signIns atomic.Int32
+	var down atomic.Bool
+	server := func() *Client {
+		c := p.client(kv, &now)
+		next := c.HTTP.Transport
+		c.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if down.Load() {
+				return nil, errors.New("the provider is down")
+			}
+			if r.URL.Path == "/api/v3.1/auth_configs" {
+				signIns.Add(1)
+			}
+			return next.RoundTrip(r)
+		})}
+		return c
+	}
+	schedule := server()
+	for range 13 {
+		if err := schedule.ReadAhead(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		reads, walks := signIns.Load(), p.catalog.Load()
+		for range 2 {
+			firstPage(t, server())
+			now = now.Add(150 * time.Second)
+		}
+		if signIns.Load() != reads || p.catalog.Load() != walks {
+			t.Fatalf("somebody waited for the provider: %d and %d reads, from %d and %d", signIns.Load(), p.catalog.Load(), reads, walks)
+		}
+	}
+	if n := p.catalog.Load(); n != 3 {
+		t.Errorf("the catalog was walked %d times in an hour, want once each half", n)
+	}
+
+	// The provider fails: what was kept stands for a while, and then the page says so, as before.
+	down.Store(true)
+	if schedule.ReadAhead(context.Background()) == nil {
+		t.Error("a failed read said nothing")
+	}
+	firstPage(t, server())
+	now = now.Add(signInsKept)
+	if _, err := server().Catalog(context.Background(), "", ""); err == nil {
+		t.Error("sign-ins read long ago still stood")
+	}
+	down.Store(false)
+
+	// A sign-in changed at the provider is on every server's page with the next read ahead, whatever the page's age.
+	if err := schedule.ReadAhead(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p.config.Store("ac_new")
+	if err := schedule.ReadAhead(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstPage(t, server()).Items[0].AuthConfig; got != "ac_new" {
+		t.Errorf("another server still opens %q", got)
+	}
+}
+
+// Invariant: an app's sign-in is set up once, whatever list the servers keep
+// Category: truth
+// Attack: a sign-in was made a moment ago, by hand or by another server, and the kept list lacks it, so it's made again
+// Refused: setting one up reads the provider's own list first; and once made, no server goes on from the list before it
+func TestASignInIsMadeOnceWhateverIsKept(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	kv := &store.Memory{Now: func() time.Time { return now }}
+	made, there := 0, false
+	server := func() *Client {
+		c := testClient(func(r *http.Request) (*http.Response, error) {
+			switch {
+			case r.URL.Path == "/api/v3.1/auth_configs" && r.Method == "POST":
+				made, there = made+1, true
+				return response(201, `{"toolkit":{"slug":"mail"},"auth_config":{"id":"ac_mail","auth_scheme":"oauth2","is_composio_managed":true}}`), nil
+			case r.URL.Path == "/api/v3.1/auth_configs" && there:
+				return response(200, `{"items":[{"id":"ac_mail","auth_scheme":"OAUTH2","status":"ENABLED","is_composio_managed":true,"toolkit":{"slug":"mail"}}]}`), nil
+			case r.URL.Path == "/api/v3.1/auth_configs":
+				return response(200, `{"items":[]}`), nil
+			case r.URL.Path == "/api/v3.1/toolkits/mail":
+				return response(200, `{"slug":"mail","name":"Mail","composio_managed_auth_schemes":["OAUTH2"]}`), nil
+			}
+			return response(200, `{"items":[{"slug":"mail","name":"Mail","composio_managed_auth_schemes":["OAUTH2"]}]}`), nil
+		})
+		c.Pages, c.Now = kv, func() time.Time { return now }
+		return c
+	}
+	ctx := context.Background()
+	for _, byHand := range []bool{true, false} {
+		made, there = 0, false
+		if err := server().ReadAhead(ctx); err != nil {
+			t.Fatal(err)
+		}
+		there = byHand
+		if _, err := server().SetUp(ctx, "mail"); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: 0, false: 1}[byHand]; made != want {
+			t.Errorf("made by hand before: %v; made %d, want %d", byHand, made, want)
+		}
+		if app, err := server().App(ctx, "mail"); err != nil || app.AuthConfig != "ac_mail" {
+			t.Errorf("made by hand before: %v; another server has %+v, %v", byHand, app, err)
+		}
+	}
+}

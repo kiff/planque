@@ -87,6 +87,17 @@ func (c *Client) signInSetUp(ctx context.Context) (map[string]authConfig, error)
 		return m, nil
 	}
 	c.mu.Unlock()
+	if kept, ok := c.keptSignIns(ctx, now); ok {
+		c.mu.Lock()
+		c.configured, c.scoped, c.readAt = kept.SetUp, kept.Scoped, time.Unix(kept.At, 0)
+		c.mu.Unlock()
+		return kept.SetUp, nil
+	}
+	return c.readSignIns(ctx, now)
+}
+
+// readSignIns reads them from the provider, and keeps them for every instance.
+func (c *Client) readSignIns(ctx context.Context, now time.Time) (map[string]authConfig, error) {
 	m := map[string]authConfig{}
 	scoped := map[string]authConfig{}
 	cursor := ""
@@ -133,6 +144,7 @@ func (c *Client) signInSetUp(ctx context.Context) (map[string]authConfig, error)
 			c.mu.Lock()
 			c.configured, c.scoped, c.readAt = m, scoped, now
 			c.mu.Unlock()
+			c.keepSignIns(ctx, keptSignIns{At: now.Unix(), SetUp: m, Scoped: scoped})
 			return m, nil
 		}
 		cursor = page.Next
@@ -313,10 +325,8 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 	// with Pages, for every instance. A sign-in set up or removed changes the
 	// key, so it shows at once; an app the provider newly lists shows within
 	// firstKept.
-	first := search == "" && cursor == ""
-	key := ""
-	if first {
-		key = signInsKey(setUp)
+	if search == "" && cursor == "" {
+		key := signInsKey(setUp)
 		now := c.now()
 		c.mu.Lock()
 		cached, ok := c.firstPage, c.firstKey == key && !c.firstAt.IsZero() && fresh(c.firstAt, now)
@@ -331,6 +341,12 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			return kept, nil
 		}
 	}
+	return c.readCatalog(ctx, setUp, search, cursor)
+}
+
+// readCatalog walks the provider's catalog, and keeps its first page with no search for every instance.
+func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, search, cursor string) (connector.Page[connector.App], error) {
+	first := search == "" && cursor == ""
 	// With no search, the list Connect apps opens on: every app with a
 	// sign-in set up, and every app the provider signs people in to with its
 	// own credentials, set up on the owner's pick (opensOn). A search finds
@@ -382,7 +398,7 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 	// An empty first page is never kept, here or for every instance: the
 	// next open reads the catalog again rather than show no apps for an hour.
 	if first && len(result.Items) > 0 {
-		at := c.now()
+		key, at := signInsKey(setUp), c.now()
 		c.mu.Lock()
 		c.firstPage, c.firstKey, c.firstAt = result, key, at
 		c.mu.Unlock()
@@ -548,9 +564,9 @@ func (c *Client) SetUp(ctx context.Context, id string) (connector.App, error) {
 	}
 	// The sign-ins are read afresh first: one another instance set up a
 	// moment ago is taken as it is, not made twice.
-	c.mu.Lock()
-	c.readAt = time.Time{}
-	c.mu.Unlock()
+	if _, err := c.readSignIns(ctx, c.now()); err != nil {
+		return connector.App{}, err
+	}
 	app, err := c.App(ctx, id)
 	if err != nil {
 		return connector.App{}, err
@@ -602,6 +618,7 @@ func (c *Client) SetUp(ctx context.Context, id string) (connector.App, error) {
 	c.configured = next
 	c.firstAt = time.Time{}
 	c.mu.Unlock()
+	c.forgetSignIns(ctx)
 	app.AuthConfig, app.AuthScheme, app.Setup, app.Managed = pinned.ID, pinned.Scheme, connector.SetupReady, pinned.Managed
 	return app, nil
 }
@@ -970,6 +987,7 @@ func (c *Client) pin(ctx context.Context, app connector.App, scopes []string, bu
 	next[name] = authConfig{ID: out.Config.ID, Scheme: "OAUTH2", Managed: true}
 	c.scoped = next
 	c.mu.Unlock()
+	c.forgetSignIns(ctx)
 	return out.Config.ID, nil
 }
 
