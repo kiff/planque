@@ -227,7 +227,7 @@ var approvals = map[string]Approval{
 	},
 	"fr": {
 		ThisTaf: "ce taf", ThisTafFirst: "Ce taf",
-		NameF: "« %s »",
+		NameF: "«\u00a0%s\u00a0»",
 
 		DiscoverF: "Connectez votre compte chez %s pour voir ce qu'il propose pour %s.\nVous vous connecterez sur %s.\n\n" +
 			"Seul ce qu'il propose est lu : sa liste d'outils. Aucun n'est appelé : rien n'est lu dans votre compte, rien n'est modifié et rien n'est donné au taf. " +

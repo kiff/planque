@@ -30,7 +30,7 @@ func TestAnAsksGrantIsReadInTheWordsOfItsDigest(t *testing.T) {
 	german, _ := g.digestIn("de")
 	others, _ := other.digestIn("fr")
 	request, _ := json.Marshal(g.Request)
-	relabeled, _ := digestV2(request, "de", g.Texts["fr"])
+	relabeled, _ := digestV2(request, "de", wordsIn(g, "fr"))
 
 	read := func(grant, digest string) (int, map[string]any) {
 		return e.do("GET", "/v1/accounts/"+tenant+"/grants?grant="+grant+"&digest="+digest, nil, e.phone, "")
@@ -42,7 +42,7 @@ func TestAnAsksGrantIsReadInTheWordsOfItsDigest(t *testing.T) {
 			t.Fatalf("%s: %d %v", name, st, out)
 		}
 		v := out["grants"].([]any)[0].(map[string]any)
-		if v["id"] != g.ID || v["lang"] != want.lang || v["text"] != g.Texts[want.lang] || v["digest"] != want.digest || v["digest_v"] != float64(2) {
+		if v["id"] != g.ID || v["lang"] != want.lang || v["text"] != wordsIn(g, want.lang) || v["digest"] != want.digest || v["digest_v"] != float64(2) {
 			t.Errorf("%s: lang %v, digest %v, text %q", name, v["lang"], v["digest"], v["text"])
 		}
 		// The phone works it out again over what came, and draws its own frame.
@@ -74,7 +74,7 @@ func TestAnAsksGrantIsReadInTheWordsOfItsDigest(t *testing.T) {
 		t.Fatalf("approve: %d %v", st, out)
 	}
 	g, _ = e.s.loadGrant(context.Background(), tenant, g.ID)
-	if a := g.Approval; a == nil || a.Lang != "fr" || a.Text != g.Texts["fr"] {
+	if a := g.Approval; a == nil || a.Lang != "fr" || a.Text != wordsIn(g, "fr") {
 		t.Fatalf("the receipt: %+v", g.Approval)
 	}
 	// Each in a language of its own: the same signed read is taken once.
@@ -106,9 +106,9 @@ func TestAnAsksGrantIsReadOverTheRequestAloneUntilTheSwitch(t *testing.T) {
 // Words a grant had before its sign-in named the account are taken by /approve alone, for a new link. A phone asked with
 // their digest is shown nothing: they don't say whose account it is.
 func TestAnAsksGrantIsNeverReadInWordsItHadBefore(t *testing.T) {
-	before, now := "Shop pourra lire vos messages", "Vous êtes connecté en tant que Ana. Shop pourra lire vos messages"
-	g := &Grant{Status: StatusSignedIn, Request: Request{Agent: "agt_taf"}, Text: "now", Texts: map[string]string{"fr": now},
-		AskedText: "before", AskedTexts: map[string]string{"fr": before}}
+	g := &Grant{Status: StatusSignedIn, Account: "ana@example.com", Request: Request{Agent: "agt_taf", Server: "https://mcp.example.com/mcp", Tools: []ToolRequest{{Tool: "read_mail", Title: "Read mail", ReadOnly: true}}}, SaidBefore: saidAsked}
+	g.says(saidNamed)
+	_, before := g.sayingIn(saidAsked, "fr")
 	request, _ := json.Marshal(g.Request)
 	old, _ := digestV2(request, "fr", before)
 	if _, text, ok := g.signed(old); !ok || text != before {

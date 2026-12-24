@@ -39,8 +39,8 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 	if !g.Request.Browser.Shots || !strings.Contains(g.Text, chromeShotsWords(en)) || strings.Contains(g.Text, en.ChromeNoShots) {
 		t.Fatalf("with pictures on: shots %v, text %q", g.Request.Browser.Shots, g.Text)
 	}
-	if !strings.Contains(g.Texts["fr"], chromeShotsWords(fr)) {
-		t.Errorf("the French words: %q", g.Texts["fr"])
+	if !strings.Contains(wordsIn(g, "fr"), chromeShotsWords(fr)) {
+		t.Errorf("the French words: %q", wordsIn(g, "fr"))
 	}
 	if !signedShots(g) {
 		t.Error("a grant approved with the pictures sentence isn't pictured")
@@ -57,11 +57,11 @@ func TestChromePicturesAreSaidAndSignedBeforeAnyIsKept(t *testing.T) {
 	v2 := *g
 	a := *g.Approval
 	v2.Approval = &a
-	a.Lang, a.Text = "fr", g.Texts["fr"]
+	a.Lang, a.Text = "fr", wordsIn(g, "fr")
 	if !signedShots(&v2) {
 		t.Error("French words that say it aren't taken")
 	}
-	a.Text = strings.Replace(g.Texts["fr"], chromeShotsWords(fr), fr.ChromeNoShots, 1)
+	a.Text = strings.Replace(wordsIn(g, "fr"), chromeShotsWords(fr), fr.ChromeNoShots, 1)
 	if signedShots(&v2) {
 		t.Error("words that said no screenshots are taken")
 	}
