@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/appconfig"
 	"github.com/kiff/planque/internal/connector"
@@ -324,4 +325,54 @@ func stepsOfAGrant(t *testing.T) map[string]string {
 		t.Errorf("%d steps in the server, %d judged", len(steps), len(judged))
 	}
 	return steps
+}
+
+// Invariant: nothing that a closed app sends reaches a taf, a money account's and that of an app taken off the list alike
+// Category: truth
+// Attack: a subscription made while the app was open brings its events, one that waited to be sent on is sent, or another is
+// asked for or confirmed
+// Refused: each; what waited is dropped with what it held
+func TestAClosedAppsEventsReachNobody(t *testing.T) {
+	ctx := context.Background()
+	for how, shut := range map[string]func(*env, *Grant){
+		"it holds its person's own money": func(_ *env, g *Grant) { g.Request.Connector.Toolkit = "wise" },
+		"it was taken off the list":       func(e *env, _ *Grant) { e.s.ManagedApps, e.s.ManagedExcept = nil, map[string]bool{"slackbot": true} },
+	} {
+		t.Run(how, func(t *testing.T) {
+			e, f, g := newEventFixture(t)
+			f.enable(t, g)
+			f.status = 503
+			if st := f.event(t, nil, false); st != 503 || f.sends != 1 {
+				t.Fatalf("an event before: %d, sent %d", st, f.sends)
+			}
+			id := f.message.ID
+			saved, err := e.s.loadGrant(ctx, tenant, g.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shut(e, saved)
+			if err := e.s.saveGrant(ctx, saved); err != nil {
+				t.Fatal(err)
+			}
+			f.status, f.now = 202, f.now.Add(time.Hour)
+			if again, err := e.s.deliverEvent(ctx, id); err != nil || again || f.sends != 1 {
+				t.Errorf("what waited: again %v, %v, sent %d", again, err, f.sends)
+			}
+			var kept eventDelivery
+			if _, err := getDoc(ctx, e.kv, deliveryPK, id, &kept); err != nil || kept.State != "dropped" || len(kept.Sealed) != 0 {
+				t.Errorf("what waited is %q, %d bytes kept, %v", kept.State, len(kept.Sealed), err)
+			}
+			if st := f.event(t, func(v map[string]any) { v["data"].(map[string]any)["ts"] = "1800000009.001" }, false); st != 202 || f.sends != 1 {
+				t.Errorf("a new event: %d, sent %d", st, f.sends)
+			}
+			path, creates := "/v1/accounts/"+tenant+"/grants/"+g.ID+"/triggers", f.creates
+			ask := map[string]any{"account": g.Account, "slug": "SLACKBOT_CHANNEL_MESSAGE_RECEIVED", "channels": []string{"CDEMO124"}}
+			if st, out := e.do("POST", path, ask, e.phone, ""); st != 403 || out["code"] != CodeAppClosed || f.creates != creates {
+				t.Errorf("another subscription: %d %v", st, out)
+			}
+			if st, out := e.do("POST", path+"/trigger_events/confirm", nil, nil, "k_setup"); st != 403 || out["code"] != CodeAppClosed {
+				t.Errorf("confirmed: %d %v", st, out)
+			}
+		})
+	}
 }
