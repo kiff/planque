@@ -634,7 +634,8 @@ type purchaseArg struct {
 }
 
 // purchasePay starts a Thune case's pay in planque-pay: only on the owner's
-// approval, with planque-pay configured, at a checkout never ended unknown,
+// approval, or their Card's where KIFF signed that it decided this purchase
+// (permit.PaysACase), with planque-pay configured, at a checkout never ended unknown,
 // whose kept read is the case's approved checkout. The checkout is armed
 // (marked unknown) before the task starts, so no second pay of it is sent,
 // by any operation; the outcome comes from the task's report, which KIFF
@@ -646,8 +647,8 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 		return OpNotSent, refusedBySite(*r, false)
 	}
 	switch {
-	case p.Approval == "":
-		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)
+	case !p.PaysACase():
+		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a purchase is paid once its owner approved it, or their Card decided it, and this call's permit says neither: nothing was paid", false)
 	case s.Pay == nil:
 		return OpNotSent, browserRefusal(CodePayOff, "planque-pay isn't configured, so nothing was paid", false)
 	case pa.CardID == "" || pa.Lease.Case == "" || pa.Lease.Holder == "" || pa.Lease.Amount <= 0 || pa.Lease.Currency == "" || pa.Lease.Host == "":
