@@ -1078,7 +1078,7 @@ func TestConnectorGrantWordsNameTheAppAndTheTaf(t *testing.T) {
 	}
 	g := out["grant"].(map[string]any)
 	text, vendor := g["text"].(string), g["vendor"].(string)
-	if vendor == "" || !strings.HasPrefix(text, "Connect "+vendor+" for Refunds. ") || strings.Contains(strings.ToLower(text), "composio") || strings.Contains(text, "desk_demo") {
+	if vendor == "" || !strings.HasPrefix(text, "Connect "+vendor+" for \"Refunds\". ") || strings.Contains(strings.ToLower(text), "composio") || strings.Contains(text, "desk_demo") {
 		t.Fatalf("words: %q (vendor %q)", text, vendor)
 	}
 	// Without a name, "this taf": its agent id is in neither the words nor Details (kiff/tafs#476).
@@ -1133,7 +1133,7 @@ func TestConnectorAnyAppIsSetUpOnTheOwnersPick(t *testing.T) {
 		t.Fatalf("on demand: %d %v", st, out)
 	}
 	g := out["grant"].(map[string]any)
-	if g["on_demand"] != true || g["custody"] != "provider" || !strings.HasPrefix(g["text"].(string), "Connect Not set up for Invoices. Your Not set up sign-in is kept by our sign-in partner; the taf never sees it.") {
+	if g["on_demand"] != true || g["custody"] != "provider" || !strings.HasPrefix(g["text"].(string), "Connect Not set up for \"Invoices\". Your Not set up sign-in is kept by our sign-in partner; the taf never sees it.") {
 		t.Fatalf("the on-demand grant: %v", g)
 	}
 	if st, out := e.do("POST", catalog+"/connector:composio:unset_demo/grants", map[string]string{"agent": "agt_other"}, nil, "k_setup"); st != 201 || out["grant"].(map[string]any)["on_demand"] != true {
@@ -1489,7 +1489,7 @@ func TestANewTafReusesAManagedAppsSignIn(t *testing.T) {
 	}
 	st, out := e.do("POST", grants, map[string]any{"reuse": first.ID, "agent": "agt_refunds", "agent_name": "Refund requests", "tools": []any{}}, nil, "k_setup")
 	if st != 201 || out["status"] != StatusListed || out["signed_in"] != true ||
-		!strings.HasPrefix(out["text"].(string), "Connect Support desk for Refund requests with the sign-in you already have there: no second sign-in. Our sign-in partner keeps it; the taf never sees it.") {
+		!strings.HasPrefix(out["text"].(string), "Connect Support desk for \"Refund requests\" with the sign-in you already have there: no second sign-in. Our sign-in partner keeps it; the taf never sees it.") {
 		t.Fatalf("reuse: %d %v", st, out)
 	}
 	id := out["id"].(string)
@@ -1509,7 +1509,7 @@ func TestANewTafReusesAManagedAppsSignIn(t *testing.T) {
 			Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
 	st, out = e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: alias, Title: "Refund reply", Name: "refund_reply"}}, "profile": p}, nil, "k_setup")
 	// The account's line says the sign-in is reused, once: "no second sign-in" is never said twice (14 Nov).
-	if text := out["text"].(string); st != 200 || out["status"] != StatusPending || !strings.HasPrefix(text, "You're already signed in, to the account Demo Shop: no second sign-in.") ||
+	if text := out["text"].(string); st != 200 || out["status"] != StatusPending || !strings.HasPrefix(text, "You're already signed in, to the account \"Demo Shop\": no second sign-in.") ||
 		strings.Count(text, "no second sign-in") != 1 || strings.Contains(text, "with the sign-in you already have there") || !strings.Contains(text, "Approve these actions: ") {
 		t.Fatalf("tools: %d %v", st, out)
 	}

@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["hu"] = Approval{
 		ThisTaf:             "ezt a tafot",
+		NameF:               "„%s”",
 		ThisTafFirst:        "Ez a taf",
 		DiscoverF:           "Csatlakoztasd a fiókodat itt: %s, hogy lásd, mit kínál ehhez: %s.\nItt fogsz bejelentkezni: %s.\n\nCsak az olvasódik, amit kínál: az eszközeinek listája. Egyiket sem hívja meg senki: a fiókodból semmi nem olvasódik, semmi nem változik, és a taf semmit nem kap. Az eszközök, amelyeket a taf használhat, ezután jönnek, és te újra jóváhagyod őket. Ha egy napon belül nem hagyod jóvá őket, a bejelentkezés visszavonásra kerül.\n\nA bejelentkezésed lezárt trezorban van; a taf soha nem látja. Bármikor megszakíthatod a kapcsolatot.",
 		ConnectionVault:     "\nA bejelentkezésed lezárt trezorban van; a taf soha nem látja. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Bejelentkezve · a megerősítésedre vár",
 		NotConnected:        "Nincs csatlakoztatva",
 		Disconnected:        "Szétkapcsolva",
-		ChromeSitesF:        "%[1]s ezeket az oldalakat használhatja, a saját Chrome-odban („%[3]s”), egy saját lapcsoportban, amelyet láthatsz, szüneteltethetsz vagy leállíthatsz: %[2]s. Más oldalt nem, és soha a többi lapodat.\n\n%[1]s megteheti:\n",
+		ChromeSitesF:        "%[1]s ezeket az oldalakat használhatja, a saját Chrome-odban (%[3]s), egy saját lapcsoportban, amelyet láthatsz, szüneteltethetsz vagy leállíthatsz: %[2]s. Más oldalt nem, és soha a többi lapodat.\n\n%[1]s megteheti:\n",
 		ChromeTailF:         "\nA Chrome-ban már meglévő bejelentkezésekkel dolgozik, és soha nem lát jelszót, kártyaszámot, kódot vagy sütit. %s Minden lépés csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. A kapcsolat megszakítása vagy a Chrome párosításának megszüntetése azonnal leállítja.",
 		ChromeNoShots:       "Nem készít képernyőképet.",
 		ChromeShots:         "Minden cselekvő lépés előtt közvetlenül egy képernyőképet készít az oldalról, elrejtett jelszó-, kártya- és kódmezőkkel, és soha nem bank-, fizetési vagy más érzékeny oldalon. A KIFF 30 napig őrzi annál a lépésnél a taf Tevékenységében. Hogy dolgozni tudjon egy oldalon, az MI is láthat róla képernyőképet, ugyanazokkal az elrejtett mezőkkel, és soha nem ezeken az oldalakon.",

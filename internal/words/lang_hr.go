@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["hr"] = Approval{
 		ThisTaf:             "ovaj taf",
+		NameF:               "„%s“",
 		ThisTafFirst:        "Ovaj taf",
 		DiscoverF:           "Povežite svoj račun na %s da vidite što nudi za %s.\nPrijavit ćete se na %s.\n\nČita se samo ono što nudi: popis njegovih alata. Nijedan se ne poziva: ništa se ne čita s vašeg računa, ništa se ne mijenja i tafu se ništa ne daje. Alati koje taf smije koristiti slijede nakon toga i vi ih ponovno odobravate. Ako ne budu odobreni u roku od jednog dana, prijava se opoziva.\n\nVaša je prijava pohranjena u zapečaćenom trezoru; taf je nikada ne vidi. Vezu možete prekinuti u bilo kojem trenutku.",
 		ConnectionVault:     "\nVaša je prijava pohranjena u zapečaćenom trezoru; taf je nikada ne vidi. Svaki se poziv šalje samo s dozvolom KIFF-a za upravo taj poziv. Vezu možete prekinuti u bilo kojem trenutku.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Prijavljeni · čeka se vaša potvrda",
 		NotConnected:        "Nije povezano",
 		Disconnected:        "Prekinuta veza",
-		ChromeSitesF:        "%[1]s smije koristiti ove stranice, u vašem vlastitom Chromeu „%[3]s“, u vlastitoj grupi kartica koju možete vidjeti, pauzirati ili zaustaviti: %[2]s. Nijedna druga stranica i nikada vaše druge kartice.\n\n%[1]s smije:\n",
+		ChromeSitesF:        "%[1]s smije koristiti ove stranice, u vašem vlastitom Chromeu %[3]s, u vlastitoj grupi kartica koju možete vidjeti, pauzirati ili zaustaviti: %[2]s. Nijedna druga stranica i nikada vaše druge kartice.\n\n%[1]s smije:\n",
 		ChromeTailF:         "\nRadi s prijavama koje u tom Chromeu već postoje i nikada ne vidi lozinku, broj kartice, kod ni kolačić. %s Svaki se korak šalje samo s dozvolom KIFF-a za upravo taj poziv. Prekid veze ili raskidanje uparivanja tog Chromea zaustavlja ga odmah.",
 		ChromeNoShots:       "Ne snima zaslon.",
 		ChromeShots:         "Za svaki korak koji djeluje, neposredno prije njega snimi jednu snimku zaslona stranice, sa skrivenim poljima za zaporku, karticu i kod, i nikada na stranici banke, plaćanja ili drugoj osjetljivoj stranici. KIFF je čuva 30 dana pod tim korakom u Aktivnosti tafa. Kako bi radila na stranici, umjetna inteligencija može vidjeti i njezinu snimku zaslona, s istim skrivenim poljima i nikada na tim stranicama.",

@@ -133,6 +133,10 @@ func TestOneYesConnectsEveryAppOfTheJob(t *testing.T) {
 	if cs[0].App == "" || cs[0].Profile == "" || !slices.Equal(cs[0].Tools, []string{"reply_ticket"}) || cs[1].Profile != "" || !slices.Equal(cs[1].Tools, []string{"list_charges"}) {
 		t.Fatalf("as served: %+v", cs)
 	}
+	// The shop's server says a name of its own. The yes names where it is, since nothing of planque's names it.
+	if g, err := r.s.loadGrant(t.Context(), tenant, r.shop); err != nil || g.VendorName == "" || cs[1].App != hostOf(r.vendor.MCPURL()) {
+		t.Fatalf("a server that calls itself %q is named %q on the yes: %v", g.VendorName, cs[1].App, err)
+	}
 	// Whoever drafts the taf reads them in one list, the same words.
 	_, listed := r.do("GET", "/v1/accounts/"+tenant+"/agents/agt_taf/grants", nil, nil, "k_setup")
 	var read []kiff.JobConnection

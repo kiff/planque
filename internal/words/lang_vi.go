@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["vi"] = Approval{
 		ThisTaf:             "taf này",
+		NameF:               "“%s”",
 		ThisTafFirst:        "Taf này",
 		DiscoverF:           "Hãy kết nối tài khoản của bạn tại %s để xem nó cung cấp gì cho %s.\nBạn sẽ đăng nhập tại %s.\n\nChỉ phần nó cung cấp được đọc: danh sách công cụ của nó. Không công cụ nào được gọi: không có gì được đọc từ tài khoản của bạn, không có gì bị thay đổi và không có gì được trao cho taf. Các công cụ taf được dùng sẽ đến sau, và bạn phê duyệt chúng lại. Nếu chúng không được phê duyệt trong một ngày, đăng nhập sẽ bị thu hồi.\n\nĐăng nhập của bạn được giữ trong một két niêm phong; taf không bao giờ thấy nó. Bạn có thể ngắt kết nối bất cứ lúc nào.",
 		ConnectionVault:     "\nĐăng nhập của bạn được giữ trong một két niêm phong; taf không bao giờ thấy nó. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Đã đăng nhập · đang chờ bạn xác nhận",
 		NotConnected:        "Chưa kết nối",
 		Disconnected:        "Đã ngắt kết nối",
-		ChromeSitesF:        "%[1]s có thể dùng các trang này, trong Chrome của chính bạn “%[3]s”, trong một nhóm tab riêng mà bạn có thể xem, tạm dừng hoặc dừng: %[2]s. Không có trang nào khác, và không bao giờ là các tab khác của bạn.\n\n%[1]s có thể:\n",
+		ChromeSitesF:        "%[1]s có thể dùng các trang này, trong Chrome của chính bạn %[3]s, trong một nhóm tab riêng mà bạn có thể xem, tạm dừng hoặc dừng: %[2]s. Không có trang nào khác, và không bao giờ là các tab khác của bạn.\n\n%[1]s có thể:\n",
 		ChromeTailF:         "\nNó làm việc với các đăng nhập đã có sẵn trong Chrome đó, và không bao giờ thấy mật khẩu, số thẻ, mã hay cookie. %s Mỗi bước chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Ngắt kết nối, hoặc hủy ghép đôi Chrome đó, sẽ dừng nó ngay.",
 		ChromeNoShots:       "Nó không chụp ảnh màn hình.",
 		ChromeShots:         "Với mỗi bước hành động, ngay trước đó nó chụp một ảnh màn hình của trang, với các ô mật khẩu, thẻ và mã được ẩn, và không bao giờ trên trang ngân hàng, thanh toán hay trang nhạy cảm khác. KIFF lưu ảnh đó 30 ngày dưới bước đó trong Hoạt động của taf. Để làm việc trên một trang, AI cũng có thể xem ảnh chụp màn hình của trang đó, với cùng các ô được ẩn và không bao giờ trên những trang đó.",

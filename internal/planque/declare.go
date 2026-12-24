@@ -228,6 +228,19 @@ func (s *Server) signedAppName(g *Grant) string {
 	return safeLine(cmp.Or(name, s.entryVendor(entryOf(g))))
 }
 
+// signedApp is signedAppName, and where nothing of ours names the app, where it is: its server's host, the address of its
+// API or the app's id at the connection provider, which nobody words.
+func (s *Server) signedApp(g *Grant) string {
+	at := serverOf(g)
+	switch {
+	case g.Request.Connector != nil:
+		at = g.Request.Connector.Toolkit
+	case g.Request.API != nil:
+		at = hostOf(g.Request.API.Base)
+	}
+	return cmp.Or(s.signedAppName(g), at)
+}
+
 // slugOf is name as a lowercase slug ("Google Sheets" is "google-sheets"),
 // or "" when it holds anything but letters, digits, spaces, dashes and
 // underscores.

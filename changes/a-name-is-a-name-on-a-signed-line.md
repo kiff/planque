@@ -1,0 +1,1 @@
+- **On an approval, a name from outside planque reads as a name.** The taf's, the account's and a Chrome's stand between the language's own marks, and hold letters, digits and the few signs names have. A job's one approval names each app as planque's own lists or the connection provider's do, and where neither names it, by its server's host.

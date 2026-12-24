@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["cs"] = Approval{
 		ThisTaf:             "tento taf",
+		NameF:               "„%s“",
 		ThisTafFirst:        "Tento taf",
 		DiscoverF:           "Připojte svůj účet u %s, abyste viděli, co nabízí pro %s.\nPřihlásíte se u %s.\n\nČte se jen to, co nabízí: jeho seznam nástrojů. Žádný z nich se nevolá: z vašeho účtu se nic nečte, nic se nemění a tafu se nic nedává. Nástroje, které taf smí používat, přijdou potom a vy je schvalujete znovu. Pokud nejsou schváleny do jednoho dne, přihlášení se zruší.\n\nVaše přihlášení je uložené v zapečetěném trezoru; taf ho nikdy nevidí. Odpojit se můžete kdykoli.",
 		ConnectionVault:     "\nVaše přihlášení je uložené v zapečetěném trezoru; taf ho nikdy nevidí. Každé volání se posílá jen s povolením KIFF pro právě toto volání. Odpojit se můžete kdykoli.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Přihlášeno · čeká se na vaše potvrzení",
 		NotConnected:        "Nepřipojeno",
 		Disconnected:        "Odpojeno",
-		ChromeSitesF:        "%[1]s smí používat tyto weby, ve vašem vlastním Chrome „%[3]s“, ve vlastní skupině karet, kterou můžete vidět, pozastavit nebo zastavit: %[2]s. Žádný jiný web a nikdy vaše ostatní karty.\n\n%[1]s smí:\n",
+		ChromeSitesF:        "%[1]s smí používat tyto weby, ve vašem vlastním Chrome %[3]s, ve vlastní skupině karet, kterou můžete vidět, pozastavit nebo zastavit: %[2]s. Žádný jiný web a nikdy vaše ostatní karty.\n\n%[1]s smí:\n",
 		ChromeTailF:         "\nPracuje s přihlášeními, která v tom Chrome už jsou, a nikdy nevidí heslo, číslo karty, kód ani cookie. %s Každý krok se posílá jen s povolením KIFF pro právě to volání. Odpojení nebo zrušení spárování toho Chrome ho okamžitě zastaví.",
 		ChromeNoShots:       "Nedělá snímky obrazovky.",
 		ChromeShots:         "U každého kroku, který něco dělá, pořídí těsně před ním jeden snímek obrazovky stránky se skrytými poli hesla, karty a kódu, a nikdy na webu banky, plateb ani jiném citlivém webu. KIFF ho uchovává 30 dní pod tím krokem v Aktivitě tafu. Aby mohla na stránce pracovat, může AI vidět i její snímek obrazovky, se stejnými skrytými poli a nikdy na těchto webech.",

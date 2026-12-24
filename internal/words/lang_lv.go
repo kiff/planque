@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["lv"] = Approval{
 		ThisTaf:             "šo taf",
+		NameF:               "„%s“",
 		ThisTafFirst:        "Šis taf",
 		DiscoverF:           "Pievieno savu kontu pakalpojumā %s, lai redzētu, ko tas piedāvā taf %s.\nTu pierakstīsies pakalpojumā %s.\n\nTiek lasīts tikai tas, ko tas piedāvā: tā rīku saraksts. Neviens no tiem netiek izsaukts: no tava konta netiek lasīts nekas, nekas netiek mainīts un taf netiek dots nekas. Rīki, ko taf drīkst izmantot, nāk nākamie, un tu tos apstiprini vēlreiz. Ja tie netiek apstiprināti vienas dienas laikā, pierakstīšanās tiek atsaukta.\n\nTava pierakstīšanās tiek glabāta aizzīmogotā seifā; taf to nekad neredz. Savienojumu vari atvienot jebkurā laikā.",
 		ConnectionVault:     "\nTava pierakstīšanās tiek glabāta aizzīmogotā seifā; taf to nekad neredz. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Pierakstīts · tiek gaidīts tavs apstiprinājums",
 		NotConnected:        "Nav pievienots",
 		Disconnected:        "Atvienots",
-		ChromeSitesF:        "%[1]s drīkst izmantot šīs vietnes tavā paša Chrome „%[3]s“, savā cilņu grupā, ko vari redzēt, iepauzēt vai apturēt: %[2]s. Neviena cita vietne un nekad tavas citas cilnes.\n\n%[1]s drīkst:\n",
+		ChromeSitesF:        "%[1]s drīkst izmantot šīs vietnes tavā paša Chrome %[3]s, savā cilņu grupā, ko vari redzēt, iepauzēt vai apturēt: %[2]s. Neviena cita vietne un nekad tavas citas cilnes.\n\n%[1]s drīkst:\n",
 		ChromeTailF:         "\nTas strādā ar pierakstīšanās, kas šajā Chrome jau ir, un nekad neredz paroli, kartes numuru, kodu vai sīkdatni. %s Katrs solis tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Atvienošana vai šī Chrome atsaiste to aptur uzreiz.",
 		ChromeNoShots:       "Tas neveido ekrānuzņēmumus.",
 		ChromeShots:         "Pirms katra soļa, kas veic darbību, tas uzņem vienu lapas ekrānuzņēmumu ar paslēptiem paroles, kartes un koda laukiem un nekad bankas, maksājumu vai citā sensitīvā vietnē. KIFF to glabā 30 dienas zem šī soļa tafa aktivitātē. Lai strādātu lapā, mākslīgais intelekts var redzēt arī tās ekrānuzņēmumu ar tiem pašiem paslēptajiem laukiem un nekad šajās vietnēs.",
