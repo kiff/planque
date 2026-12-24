@@ -4,13 +4,14 @@ planque adds this part to every guide. It says what a failed call returns,
 whatever the app, so Coach can tell the owner what actually went wrong. The
 app's own table above says what {app}'s answers mean.
 
-**A taf reads a file {app} gives it, one at a time:** a PDF, a photo (JPEG,
-PNG, GIF or WebP), plain text, a Word file (.docx) or an Excel file (.xlsx),
-up to about 3 MB, such as a mail's attachment or a file it downloads. The
-file comes with the answer of the call that gave it. A call that answers
-several files opens none of them: each is read by a call of its own. Any
-other kind, a bigger file, or one {app} keeps at its own address isn't
-opened, and the answer says why. If the job needs such a file, say so before
+**A taf reads a file {app} gives it, one at a time:** a PDF or a photo
+(JPEG, PNG, GIF or WebP) up to about 3 MB, or plain text, a Word file (.docx)
+or an Excel file (.xlsx) up to 2 MB, such as a mail's attachment or a file it
+downloads. The file comes with the answer of the call that gave it. A call
+that answers several files opens none of them: each is read by a call of its
+own. Another kind or a bigger file isn't opened, and the answer says why; a
+file {app} keeps at its own address isn't opened either, and its link is
+left out. If the job needs such a file, say so before
 you ask for any sign-in, in one plain sentence, with nothing of links or
 storage, and say what works: the owner attaches the file in the taf's chat,
 where it's read (Word and Excel up to 2 MB), or the job goes on with the
