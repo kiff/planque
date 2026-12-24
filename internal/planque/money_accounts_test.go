@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -120,6 +121,9 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				for _, app := range m.Apps {
 					asks["the connector, as "+app] = ask{catalog + "/connector:fake:" + app + "/grants", taf}
 				}
+				described := "/v1/accounts/" + tenant + "/api/operations"
+				asks["a look at its API's description"] = ask{described, map[string]any{"api": map[string]any{"url": "https://" + host + "/openapi.json"}}}
+				asks["a look at a description, for its API"] = ask{described, map[string]any{"api": map[string]any{"url": "https://specs.example/openapi.json", "base": api}}}
 				for way, ask := range asks {
 					if st, out := e.do("POST", ask.path, ask.body, nil, "k_setup"); !refusedAsMoneyAccount(st, out) {
 						t.Errorf("by %s: %d %v", way, st, out)
@@ -144,6 +148,21 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A description kept somewhere else that names a money account's server is refused once it's read, with the same reason.
+func TestADescriptionOfAMoneyAccountKeptElsewhereIsRefused(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.REST.HTTP = &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Request: r, Body: io.NopCloser(strings.NewReader(
+			`{"openapi":"3.0.0","info":{"title":"Transfers","version":"1"},"servers":[{"url":"https://api.wise.com"}],"paths":{"/v1/profiles":{"get":{"operationId":"listProfiles","responses":{"200":{"description":"ok"}}}}}}`))}, nil
+	})}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/api/operations", map[string]any{"api": map[string]any{"url": "https://specs.example/openapi.json",
+		"auth": map[string]any{"in": "header", "name": "Authorization"}}}, nil, "k_setup")
+	if !refusedAsMoneyAccount(st, out) {
+		t.Errorf("%d %v", st, out)
 	}
 }
 
