@@ -558,6 +558,38 @@ func declaresFirst(g *Grant) bool {
 		g.Request.Kind != KindBrowser
 }
 
+// waitsForAPhone is what an agent hears of tools it set on an account that has no key in KIFF yet: what's missing, and who
+// brings it.
+const waitsForAPhone = "Set, and they wait: this account is set up when its person opens tafs on the phone they approve with, once. Say that to them. " +
+	"Nothing else is missing: don't set the tools again, and draft the Card once they have."
+
+// declareWaiting declares the first tools that wait on an account which has just been set up: they couldn't be before, for want
+// of its key (declareFirst), and nobody else comes back for them.
+func (s *Server) declareWaiting(ctx context.Context, tenant string) {
+	// The device whose request brought the key may stop waiting: what waited is declared all the same.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
+	if err != nil {
+		s.log().WarnContext(ctx, "declare: what waits on an account just set up couldn't be read", slog.String("tenant", tenant), logerr.Err(err))
+		return
+	}
+	for _, it := range items {
+		// Twice at most: whoever set the tools may be writing the same grant.
+		for range 2 {
+			var seen Grant
+			if json.Unmarshal(it.Doc, &seen) != nil {
+				break
+			}
+			g, err := s.loadGrant(ctx, tenant, seen.ID)
+			if err != nil || !declaresFirst(g) {
+				break
+			}
+			s.declareFirst(ctx, g)
+		}
+	}
+}
+
 // declareFirst registers g's first tools in KIFF while they wait for the
 // owner's approval. Declared isn't usable: the relay refuses every call
 // until approved, and the same registration then serves the grant. A

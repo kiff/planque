@@ -1,20 +1,12 @@
 package kiff
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"time"
 )
 
 // ClassifyTool is what KIFF's classing reads of one tool (POST /v1/classify):
@@ -77,10 +69,7 @@ var ErrNoClassifySecret = errors.New("kiff: no secret to sign KIFF's classing wi
 // secret planque's KIFF events are signed with, over "classify:" + id + "." +
 // ts + "." + body, so an event's signature never signs a classing.
 func SignClassify(secret, id, ts string, body []byte) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("classify:" + id + "." + ts + "."))
-	mac.Write(body)
-	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return SignRequest(secret, "classify:", id, ts, body)
 }
 
 // ClassifyMax is the most tools one classing takes (KIFF answers 422 past it), and ClassifyMaxBytes the most its body may
@@ -137,26 +126,7 @@ func (c *Client) classify(ctx context.Context, tools []ClassifyTool, sent []json
 	if err != nil {
 		return Classes{}, err
 	}
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return Classes{}, err
-	}
-	id, ts := hex.EncodeToString(raw[:]), strconv.FormatInt(time.Now().Unix(), 10)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Gateway+"/v1/classify", bytes.NewReader(body))
-	if err != nil {
-		return Classes{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "planque")
-	req.Header.Set("Planque-Request-Id", id)
-	req.Header.Set("Planque-Request-Timestamp", ts)
-	req.Header.Set("Planque-Request-Signature", SignClassify(secret, id, ts, body))
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
-	}
-	resp, err := hc.Do(req)
+	resp, err := c.signedPost(ctx, c.Gateway+"/v1/classify", secret, "classify:", body)
 	if err != nil {
 		return Classes{}, err
 	}

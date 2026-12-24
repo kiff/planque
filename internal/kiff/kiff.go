@@ -28,7 +28,10 @@ type Client struct {
 	// ClassifySecret is the secret planque's KIFF events are signed with,
 	// which also signs a classing (Classify); nil, nothing is classed.
 	ClassifySecret func(context.Context) (string, error)
-	HTTP           *http.Client
+	// EventSecret is the secret planque's KIFF events are signed with, and its asking for an account's first key
+	// (FirstConnector). A planque with a classing key alone has none.
+	EventSecret func(context.Context) (string, error)
+	HTTP        *http.Client
 }
 
 // Me is who a key speaks for, as KIFF's API answers it.

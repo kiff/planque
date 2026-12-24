@@ -176,13 +176,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		s.fail(w, r, err)
 		return
 	}
-	if _, ok, err := s.KV.Get(r.Context(), tenantPK(tenant), skEnrolment); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if !ok {
-		writeErr(w, http.StatusConflict, "the owner's phone is not enrolled with planque for this account yet")
-		return
-	}
 	if s.refuseHalted(w, r, tenant) {
 		return
 	}
@@ -2099,10 +2092,12 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// A tool asked by its provider's slug is the one the catalog lists.
+		asked := make([]string, len(req.Tools))
 		for i := range req.Tools {
+			asked[i] = label(req.Tools[i].Tool)
 			req.Tools[i].Tool = connectorToolName(g.Request.Connector.Toolkit, req.Tools[i].Tool)
 		}
-		if err := s.selectConnectorTools(r.Context(), g, req.Tools); err != nil {
+		if err := s.selectConnectorTools(r.Context(), g, req.Tools, asked); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -2334,7 +2329,13 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.declareFirst(r.Context(), g)
 	}
-	writeJSON(w, http.StatusOK, s.view(r, g))
+	v := s.view(r, g)
+	if declaresFirst(g) {
+		if _, err := s.connectorKey(r.Context(), tenant); errors.Is(err, errNotFound) {
+			v.Reason = waitsForAPhone
+		}
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // expire ends a sign-in nobody confirmed in time: its token is revoked at
@@ -2582,9 +2583,9 @@ func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
 	if users, err := s.signInUsers(ctx, g); err != nil {
-		return false, errors.Join(renewal, fmt.Errorf("read the connections sharing its sign-in: %w", err))
+		return false, errors.Join(renewal, fmt.Errorf("%w: %w", errUsersUnread, err))
 	} else if len(users) > 0 {
-		return true, errors.Join(renewal, s.markKept(ctx, g))
+		return true, errors.Join(renewal, s.markKept(ctx, g, users[0]))
 	}
 	return false, errors.Join(renewal, s.revokeUnused(ctx, g))
 }
@@ -4021,7 +4022,7 @@ func (s *Server) revokeTokens(ctx context.Context, g *Grant) []string {
 	users, err := s.signInUsers(ctx, g)
 	if err != nil {
 		// Kept, and indexed: the sweep revokes it once no live grant uses it.
-		if kerr := s.markKept(ctx, g); kerr != nil {
+		if kerr := s.markKept(ctx, g, ""); kerr != nil {
 			return []string{"the connections sharing its sign-in could not be read, so the sign-in was kept: " + err.Error(), kerr.Error()}
 		}
 		return []string{"the connections sharing its sign-in could not be read, so the sign-in was kept: " + err.Error()}
@@ -4029,7 +4030,7 @@ func (s *Server) revokeTokens(ctx context.Context, g *Grant) []string {
 	if len(users) > 0 {
 		g.keptFor = len(users)
 		// If they all end at once, each keeps it: the sweep revokes it then.
-		if err := s.markKept(ctx, g); err != nil {
+		if err := s.markKept(ctx, g, users[0]); err != nil {
 			return []string{err.Error()}
 		}
 		if g.Request.Connector != nil {
@@ -4075,20 +4076,26 @@ func (s *Server) revokeTokens(ctx context.Context, g *Grant) []string {
 // signInUsers are the account's other live grants on g's sign-in: those
 // that reuse its token (TokenOf, kiff/planque#36), or for a provider's app,
 // those that pin the same connected account. A disconnected or failed grant
-// uses nothing.
+// uses nothing, so only the living ones are read (livingGrants).
 func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
-	all, err := s.accountGrants(ctx, g.Tenant)
+	all, err := s.livingGrants(ctx, g.Tenant)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, o := range all {
-		if sharesSignIn(g, o) && !haltedForDeletion(o) {
+		if usesSignIn(g, o) {
 			out = append(out, o.ID)
 		}
 	}
 	return out, nil
 }
+
+// errUsersUnread: whether another connection uses a sign-in couldn't be read, so nothing was asked of its vendor.
+var errUsersUnread = errors.New("read the connections sharing its sign-in")
+
+// usesSignIn: o is a living connection that g's sign-in is kept for.
+func usesSignIn(g, o *Grant) bool { return sharesSignIn(g, o) && !haltedForDeletion(o) }
 
 // providerFamily groups the apps whose sign-ins are one vendor account's
 // grant to one OAuth client: revoking any one token of it ends them all, so a

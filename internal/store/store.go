@@ -53,6 +53,9 @@ type KV interface {
 	Delete(ctx context.Context, pk, sk string) (Item, bool, error)
 	// Query lists the items under pk whose SK starts with prefix.
 	Query(ctx context.Context, pk, prefix string) ([]Item, error)
+	// QueryKeys is Query with each item's key alone and no Doc: which items
+	// there are, read consistently, for a reader that takes them itself.
+	QueryKeys(ctx context.Context, pk, prefix string) ([]Item, error)
 	// QueryLive lists the items whose Live is live, from the live index:
 	// eventually consistent, so an item written a moment ago may be
 	// missing, or read as it was.
@@ -130,6 +133,14 @@ func (m *Memory) Delete(_ context.Context, pk, sk string) (Item, bool, error) {
 
 func (m *Memory) Query(_ context.Context, pk, prefix string) ([]Item, error) {
 	return m.list(pk, func(sk string) bool { return strings.HasPrefix(sk, prefix) }), nil
+}
+
+func (m *Memory) QueryKeys(ctx context.Context, pk, prefix string) ([]Item, error) {
+	items, err := m.Query(ctx, pk, prefix)
+	for i, it := range items {
+		items[i] = Item{PK: it.PK, SK: it.SK}
+	}
+	return items, err
 }
 
 func (m *Memory) QueryLive(_ context.Context, live string) ([]Item, error) {
@@ -395,6 +406,12 @@ func (d *Dynamo) Query(ctx context.Context, pk, prefix string) ([]Item, error) {
 		return d.query(ctx, "pk = :pk", av{":pk": av{"S": pk}})
 	}
 	return d.query(ctx, "pk = :pk AND begins_with(sk, :p)", av{":pk": av{"S": pk}, ":p": av{"S": prefix}})
+}
+
+func (d *Dynamo) QueryKeys(ctx context.Context, pk, prefix string) ([]Item, error) {
+	return d.pages(ctx, "Query", av{"TableName": d.Table, "ConsistentRead": true,
+		"KeyConditionExpression": "pk = :pk AND begins_with(sk, :p)", "ExpressionAttributeValues": av{":pk": av{"S": pk}, ":p": av{"S": prefix}},
+		"ProjectionExpression": "pk, sk, #ttl", "ExpressionAttributeNames": map[string]string{"#ttl": "ttl"}})
 }
 
 // LiveIndex is the name of the table's live index, on the "live" attribute.

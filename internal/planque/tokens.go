@@ -201,6 +201,9 @@ func (s *Server) accessToken(ctx context.Context, g *Grant, stale int64) (string
 	if moneyAccountOf(g) != "" {
 		return "", 0, errMoneyAccount
 	}
+	if !g.live() { // its sign-in may be kept for another connection, or wait to be given back: it's no longer g's to use
+		return "", 0, errNoToken
+	}
 	if g.Request.Connector != nil {
 		return "", 0, s.checkConnector(ctx, g)
 	}

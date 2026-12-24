@@ -72,11 +72,9 @@ func (s *Server) tapped(next func(http.ResponseWriter, *http.Request, signedRequ
 			writeErr(w, http.StatusForbidden, "only a person who connects this account's tools opens a sign-in, in their own session on their device")
 			return
 		}
+		// An account with no key of its own yet is no reason to stop: a tap gives nothing, so it makes none and needs none.
 		var e Enrolment
-		if _, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e); errors.Is(err, errNotFound) {
-			writeErr(w, http.StatusForbidden, "this account isn't set up to connect tools yet")
-			return
-		} else if err != nil {
+		if _, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e); err != nil && !errors.Is(err, errNotFound) {
 			s.fail(w, r, err)
 			return
 		}

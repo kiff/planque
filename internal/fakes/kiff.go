@@ -89,6 +89,13 @@ type KIFF struct {
 	// the tools asked, so a test sees the cache spare a call.
 	Classes        map[string]kiff.ToolClass
 	ClassesVersion string
+	// FirstKeyAsked counts the askings for an account's first connector key (POST /v1/planque/connector-key), and each gives
+	// a new one that works; NoFirstKey is the reason it's refused with instead, and FirstKey what the key given may do, a
+	// connector when unset. BeforeFirstKey, when set, runs before each answer.
+	FirstKeyAsked  int
+	NoFirstKey     string
+	FirstKey       *kiff.Me
+	BeforeFirstKey func()
 	// EventSecret signs a classing, as planque's KIFF events are signed: a
 	// request it doesn't sign gets 401.
 	EventSecret  string
@@ -489,6 +496,7 @@ func (k *KIFF) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/halt", k.haltHTTP)
 	mux.HandleFunc("GET /v1/switches", k.switches)
 	mux.HandleFunc("POST /v1/classify", k.classify)
+	mux.HandleFunc("POST /v1/planque/connector-key", k.firstConnector)
 	mux.HandleFunc("POST /v1/connections", k.connect)
 	mux.HandleFunc("GET /v1/connections", k.list)
 	mux.HandleFunc("DELETE /v1/connections/{name}", k.remove)
@@ -505,6 +513,8 @@ func (k *KIFF) Handler() http.Handler {
 
 func (k *KIFF) who(r *http.Request) (kiff.Me, bool) {
 	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	me, ok := k.Keys[key]
 	return me, ok
 }
@@ -1497,6 +1507,58 @@ func (k *KIFF) BrowserHoldsMade() []BrowserHold {
 		out = append(out, *h)
 	}
 	return out
+}
+
+// firstConnector answers POST /v1/planque/connector-key: a key for the account, on a request to planque that one of its devices
+// signed. planque's own signature is its door, and gives nothing alone.
+func (k *KIFF) firstConnector(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 16<<10))
+	id, ts := r.Header.Get("Planque-Request-Id"), r.Header.Get("Planque-Request-Timestamp")
+	if k.EventSecret == "" || id == "" || r.Header.Get("Planque-Request-Signature") != kiff.SignRequest(k.EventSecret, "connector-key:", id, ts, raw) {
+		writeJSON(w, 401, map[string]string{"error": "signature_invalid"})
+		return
+	}
+	if k.BeforeFirstKey != nil {
+		k.BeforeFirstKey()
+	}
+	var req struct {
+		Account   string `json:"account"`
+		Device    string `json:"device_id"`
+		Message   string `json:"message"`
+		Signature string `json:"signature"`
+	}
+	_ = json.Unmarshal(raw, &req)
+	msg, _ := base64.StdEncoding.DecodeString(req.Message)
+	lines := strings.Split(string(msg), "\n")
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.FirstKeyAsked++
+	d, ok := k.Devices[req.Device]
+	why := k.NoFirstKey
+	if why == "key_just_made" {
+		writeJSON(w, 409, map[string]string{"error": why})
+		return
+	}
+	switch {
+	case why != "":
+	case len(lines) != 7 || lines[0] != "planque.request.v1" || lines[2] != req.Account:
+		why = "not_this_account"
+	case !ok || d.Tenant != req.Account:
+		why = "unknown_device"
+	case !d.Phone.Verifies(msg, req.Signature) && (d.Approval == nil || !d.Approval.Verifies(msg, req.Signature)):
+		why = "signature_invalid"
+	}
+	if why != "" {
+		writeJSON(w, 403, map[string]string{"error": why})
+		return
+	}
+	key := "k_first_" + strconv.Itoa(k.FirstKeyAsked)
+	me := kiff.Me{APIKey: true, TenantID: req.Account, Roles: []string{"connector"}, Capabilities: []string{"read", "tools.connect"}}
+	if k.FirstKey != nil {
+		me = *k.FirstKey
+	}
+	k.Keys[key] = me
+	writeJSON(w, 201, map[string]string{"key": key})
 }
 
 // classify answers POST /v1/classify: each tool's class, in the order asked.

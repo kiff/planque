@@ -33,7 +33,7 @@ func endWithoutRevoking(t *testing.T, e *env, id string) {
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.markKept(ctx, g); err != nil {
+	if err := e.s.markKept(ctx, g, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -143,7 +143,7 @@ func TestTheSweepLeavesALiveGrantsOwnSignIn(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	g := e.connect()
-	if err := e.s.markKept(ctx, g); err != nil {
+	if err := e.s.markKept(ctx, g, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := e.s.SweepKept(ctx); err != nil || n != 0 {
@@ -196,76 +196,89 @@ func TestTheSweepSettlesASignInTheVendorSaysNoLongerWorks(t *testing.T) {
 	}
 }
 
-// grantReads counts the reads of an account's whole grant list.
+// grantReads counts the reads of an account's connections: every one it ever had, and its living ones.
 type grantReads struct {
 	store.KV
-	n int
+	whole, living int
+}
+
+func (g *grantReads) count(pk, prefix string) {
+	if pk != tenantPK(tenant) {
+		return
+	}
+	switch prefix {
+	case "GRANT#":
+		g.whole++
+	case "LIVE#":
+		g.living++
+	}
 }
 
 func (g *grantReads) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
-	if pk == tenantPK(tenant) && prefix == "GRANT#" {
-		g.n++
-	}
+	g.count(pk, prefix)
 	return g.KV.Query(ctx, pk, prefix)
 }
 
-// Many kept sign-ins on one account cost one read of its grants per sweep,
-// not one per entry: an account with hundreds of grants and a dozen kept
-// sign-ins otherwise spends the sweep's whole time reading the same list,
-// and the entries never drain. What one entry settles, the next sees: the
-// provider is asked to revoke the account once.
-func TestManyKeptSignInsOnOneAccountReadItsGrantsOnce(t *testing.T) {
-	e, f := newConnectorFixture(t)
-	ctx := context.Background()
-	live := connectConnector(t, e, f)
-	const kept = 15
-	for i := range kept {
-		g := *live
-		c := *live.Connector
-		g.ID, g.Status, g.Connector, g.Transport, g.Transports, g.ver = fmt.Sprintf("grt_kept_%02d", i), StatusDisconnected, &c, "", nil, 0
-		if err := e.s.saveGrant(ctx, &g); err != nil {
+func (g *grantReads) QueryKeys(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	g.count(pk, prefix)
+	return g.KV.QueryKeys(ctx, pk, prefix)
+}
+
+// Whether a kept sign-in is still used is asked of the one connection it's kept for. The account's connections are read only
+// once that one has ended, the living ones alone, once for the pass and once more before anything is revoked: an account with
+// two hundred ended connections costs what one with none does. What one entry settles, the next sees: the provider's account is
+// disabled once.
+func TestAKeptSignInAsksAfterTheOneItsKeptFor(t *testing.T) {
+	for _, index := range []bool{false, true} {
+		e, f := newConnectorFixture(t)
+		ctx := context.Background()
+		live := connectConnector(t, e, f)
+		e.s.LiveIndex = index
+		if _, err := e.s.liveGrants(ctx, tenant); err != nil { // the account's older grants are keyed, once
 			t.Fatal(err)
 		}
-		if err := e.s.markKept(ctx, &g); err != nil {
-			t.Fatal(err)
+		const kept = 15
+		for i := range kept {
+			g := *live
+			c := *live.Connector
+			g.ID, g.Status, g.Connector, g.Transport, g.Transports, g.ver = fmt.Sprintf("grt_kept_%02d", i), StatusDisconnected, &c, "", nil, 0
+			if err := e.s.saveGrant(ctx, &g); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.s.markKept(ctx, &g, ""); err != nil { // as an entry from before it said for whom
+				t.Fatal(err)
+			}
 		}
-	}
-	reads := &grantReads{KV: e.kv}
-	e.s.KV = reads
-
-	// The live grant uses the account: every entry waits, after one read.
-	if n, err := e.s.SweepKept(ctx); err != nil || n != 0 || f.revocations != 0 {
-		t.Fatalf("sweep with a live grant on it: %d, %v, %d revocations", n, err, f.revocations)
-	}
-	if reads.n != 1 {
-		t.Fatalf("%d reads of the account's grants for %d kept sign-ins, want 1", reads.n, kept)
-	}
-	if keptEntries(t, e) != kept {
-		t.Fatalf("%d kept entries, want %d", keptEntries(t, e), kept)
-	}
-
-	// None uses it now: revoked at the provider once, every entry settled.
-	e.s.KV = e.kv
-	endWithoutRevoking(t, e, live.ID)
-	reads.n = 0
-	e.s.KV = reads
-	if n, err := e.s.SweepKept(ctx); err != nil || n != 1 {
-		t.Fatalf("sweep with no live grant on it: %d, %v", n, err)
-	}
-	if f.revocations != 1 {
-		t.Fatalf("the provider account: %d revocations, want 1", f.revocations)
-	}
-	if keptEntries(t, e) != 0 {
-		t.Fatalf("%d entries outlived the sweep", keptEntries(t, e))
-	}
-	// One for the sweep, one fresh read before the one revocation.
-	if reads.n > 2 {
-		t.Fatalf("%d reads of the account's grants, want at most 2", reads.n)
+		reads := &grantReads{KV: e.kv}
+		pass := func(why string, revoked, revocations, living int) {
+			t.Helper()
+			reads.whole, reads.living = 0, 0
+			e.s.KV = reads
+			n, err := e.s.SweepKept(ctx)
+			e.s.KV = e.kv
+			if err != nil || n != revoked || f.revocations != revocations {
+				t.Fatalf("index %v, %s: %d, %v, %d revocations", index, why, n, err, f.revocations)
+			}
+			if reads.whole != 0 || reads.living != living {
+				t.Fatalf("index %v, %s: %d reads of every connection and %d of the living ones, want 0 and %d", index, why, reads.whole, reads.living, living)
+			}
+		}
+		pass("the first pass finds whom each is kept for", 0, 0, 1)
+		pass("the next asks after that one alone", 0, 0, 0)
+		if keptEntries(t, e) != kept {
+			t.Fatalf("%d kept entries, want %d", keptEntries(t, e), kept)
+		}
+		endWithoutRevoking(t, e, live.ID)
+		// Once for the pass, and once before each of the sixteen is given back.
+		pass("none uses it now", 1, 1, 1+kept+1)
+		if keptEntries(t, e) != 0 {
+			t.Fatalf("%d entries outlived the sweep", keptEntries(t, e))
+		}
 	}
 }
 
-// grantMadeOnRead saves made, a new grant, just before the account's grant
-// list is read for the nth time: a connection made while the sweep runs.
+// grantMadeOnRead saves made, a new grant, just before the account's living
+// grants are read for the nth time: a connection made while the sweep runs.
 type grantMadeOnRead struct {
 	store.KV
 	s    *Server
@@ -276,7 +289,7 @@ type grantMadeOnRead struct {
 }
 
 func (g *grantMadeOnRead) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
-	if pk == tenantPK(tenant) && prefix == "GRANT#" {
+	if pk == tenantPK(tenant) && prefix == "LIVE#" {
 		g.n++
 		if g.n == g.nth {
 			g.err = g.s.saveGrant(ctx, g.made)
