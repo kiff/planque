@@ -189,11 +189,11 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	for _, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
 		// The managed connector's Stripe isn't offered: planque's direct entry
-		// is. Nor is a bank, nor an app this account can't connect
+		// is. Nor is an app this account can't connect
 		// through it (managedAllowed: not on the published list, or reached
 		// by the account's own client), so Coach never proposes an app the
 		// connection would then refuse.
-		if !ok || notManaged(t.Toolkit) || !s.managedAllowed(tenant, t.Toolkit) {
+		if !ok || provedKey(t.Toolkit) == stripeToolkit || !s.managedAllowed(tenant, t.Toolkit) {
 			continue
 		}
 		entry := "connector:" + providerID + ":" + t.Toolkit

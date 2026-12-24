@@ -49,9 +49,8 @@ type CatalogEntry struct {
 // entryOffered says whether tenant may see and ask for e: every account for a reviewed entry, the test
 // accounts alone for a TestOnly one.
 func (s *Server) entryOffered(tenant string, e CatalogEntry) bool {
-	// A published entry on Qonto's domain (by key, by its server, or a
-	// registered app's) is offered to nobody.
-	if s.entryIsQonto(e) {
+	// One for an account of somebody's own money is offered to nobody.
+	if s.entryMoneyAccount(e) != "" {
 		return false
 	}
 	return !(e.TestOnly || s.Applications[e.Application].TestOnly) || s.ManagedTestTenants[tenant]
@@ -357,11 +356,11 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 		for _, app := range page.Items {
 			id := "connector:" + providerID + ":" + app.Slug
 			// The managed connector's Stripe isn't offered: the direct entry
-			// above is, with test mode. Nor is a bank, nor an app this account can't
+			// above is, with test mode. Nor is an app this account can't
 			// connect through it (managedAllowed), so Connect never offers
 			// what it would then refuse. A connection made to one before
 			// stays listed, so it can be disconnected.
-			if _, made := states[id]; (notManaged(app.Slug) || !s.managedAllowed(tenant, app.Slug)) && !made {
+			if _, made := states[id]; (provedKey(app.Slug) == stripeToolkit || !s.managedAllowed(tenant, app.Slug)) && !made {
 				continue
 			}
 			v := catalogEntryView{Entry: id, Vendor: app.Slug, Title: label(app.Name), Icon: app.Icon, How: "oauth", State: "available"}
@@ -452,8 +451,7 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		s.requestGrantFrom(w, r, &CatalogEntry{ID: StripeEntry, Vendor: stripeVendor, Title: stripeVendor, Server: stripeServer, Tools: []ToolRequest{}})
 		return
 	}
-	if id == QontoEntry {
-		writeQontoUnavailable(w)
+	if refusedMoneyAccount(w, moneyAccountNamed(id)) {
 		return
 	}
 	if id == BrowserEntry || id == BrowserEntry+"@1" {
@@ -465,8 +463,7 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry, ok := s.catalogEntries()[id]
-	if ok && s.entryIsQonto(entry) {
-		writeQontoUnavailable(w)
+	if ok && refusedMoneyAccount(w, s.entryMoneyAccount(entry)) {
 		return
 	}
 	if ok && !s.entryOffered(r.PathValue("tenant"), entry) {
@@ -482,9 +479,6 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				writeErr(w, http.StatusConflict, "Stripe connects directly, with test mode: ask for catalog entry "+StripeEntry)
-				return
-			case QontoEntry:
-				writeQontoUnavailable(w)
 				return
 			}
 			s.requestConnectorGrant(w, r, provider, toolkit)

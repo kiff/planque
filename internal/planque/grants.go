@@ -580,8 +580,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "the request does not match a configured vendor application")
 			return
 		}
-		if onQonto(definition.Server) || onQonto(definition.OAuth.Resource) {
-			writeQontoUnavailable(w)
+		if refusedMoneyAccount(w, firstMoneyAccount(definition.Server, definition.OAuth.Resource)) {
 			return
 		}
 		application, api, err = s.applicationRequest(r.Context(), tenant, id, req.Application, *req.Tools)
@@ -596,9 +595,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "api is required for an api_key grant: {url, auth, base}")
 			return
 		}
-		// A bank by key is refused before its description is read.
-		if onQonto(req.API.Base) || onQonto(req.API.URL) {
-			writeQontoUnavailable(w)
+		// Refused before its description is read.
+		if refusedMoneyAccount(w, firstMoneyAccount(req.API.Base, req.API.URL)) {
 			return
 		}
 		var msg string
@@ -626,8 +624,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, a.onlyByTestKey())
 			return
 		}
-		if onQonto(server) {
-			writeQontoUnavailable(w)
+		if refusedMoneyAccount(w, moneyAccountAt(server)) {
 			return
 		}
 		meta, err = s.OAuth.Discover(r.Context(), server)
@@ -645,10 +642,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			meta.AccountsTool = stripeAccountsTool
 		}
 	}
-	// Whatever kind of request it is (a sign-in, a key, an application), a
-	// server or base on Qonto's domain is the bank's.
-	if onQonto(server) || onQonto(meta.Resource) {
-		writeQontoUnavailable(w)
+	// Whatever kind of request it is (a sign-in, a key, an application), by
+	// the server or base it came to.
+	if refusedMoneyAccount(w, firstMoneyAccount(server, meta.Resource)) {
 		return
 	}
 	asked := me.AgentID
@@ -2718,9 +2714,8 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, errNeedsSignature)
 		return
 	}
-	// A bank asked for before isn't connected: nothing is signed in.
-	if isQontoGrant(g) {
-		writeQontoUnavailable(w)
+	// One asked for before isn't connected: nothing is signed in.
+	if refusedMoneyAccount(w, moneyAccountOf(g)) {
 		return
 	}
 	if a := g.SetupReadsAsk; a != nil && req.Digest != "" && req.Digest == a.Digest {

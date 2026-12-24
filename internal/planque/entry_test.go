@@ -412,7 +412,7 @@ func TestAServersConnectionIsCalledByItsReviewedApp(t *testing.T) {
 		want   string
 	}{
 		{StripeEntry, stripe, "Stripe"},
-		{QontoEntry, mcp.Server{Name: "qonto-mcp-server"}, "Qonto"},
+		{"qonto", mcp.Server{Name: "qonto-mcp-server"}, "Qonto"},
 		{"", stripe, "stripe-mcp"},
 		{"connector:none:unknown", mcp.Server{Name: "x", Title: "Example Desk"}, "Example Desk"},
 	} {

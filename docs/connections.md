@@ -48,16 +48,20 @@ description. The grant stays pending.
 **The scopes.** planque asks for every scope a server's metadata lists
 (`scopes_supported`): the owner's Card alone decides what a taf may do.
 
-**Qonto, a bank, isn't connected,** on any account and by any way in. Asked for on
-its domain (`qonto.com` and its subdomains: its MCP server, its API
-by a key, or a registered app there), by its old
-entry `qonto`, or through the managed connector, it's refused with 403
-`qonto_unavailable` before planque reaches the bank, so no sign-in starts and
-no token or key is kept. The catalog offers it nowhere. A connection from
-before is approved for nothing and has no call sent, read or write; it can be
-disconnected. And whatever server lists them, the tools that approve or decline
-a request at a bank (`approve_request`, `decline_request`) are never listed,
-granted or called: that's the account holder's own act.
+**An account that holds its person's own money isn't connected,** at a bank or
+a service like one, on any account and by any way in (`money_accounts.go` names
+them: Qonto and Wise). What it reads is their bank's data, and its key can move
+what's in it, whatever tools are offered over it. Asked for on its domain (its
+MCP server, its API by a key, a registered app or a published entry there), by
+an entry of its name, or through the managed connector, it's refused with 403
+`app_closed` before planque reaches it, so no sign-in starts and no token or key
+is kept. The catalog offers it nowhere. A connection from before is approved for
+nothing and has no call sent, read or write; it can be disconnected. Taking
+payments isn't this: Stripe is connected.
+
+And whatever server lists them, the tools that approve or decline a request at a
+bank (`approve_request`, `decline_request`) are never listed, granted or called:
+that's the account holder's own act.
 
 **What was granted.** A vendor's token answer may name the scope it granted.
 planque keeps those names (never the token) on the grant, as

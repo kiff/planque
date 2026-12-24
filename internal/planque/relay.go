@@ -69,12 +69,11 @@ const (
 	CodeOperationChanged  = "operation_changed"      // a tool the owner approved changed at the vendor; the grant is paused
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
-	CodeAppClosed         = "app_closed"             // the app was taken off the published list, so its earlier connections are closed
+	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
 	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
 	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
-	CodeQontoUnavailable  = "qonto_unavailable"      // a bank, connected on no account: no connection, and no call sent
 )
 
 // refusal is a call refused by planque before anything was sent: its text,
@@ -270,9 +269,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if g.Status == StatusDisconnected {
 		return refused(CodeConnectionDown, "this connection was removed")
 	}
-	// A bank's grant from before has no call sent, read or write, scheduled or not.
-	if isQontoGrant(g) {
-		return refused(CodeQontoUnavailable, "Not sent: Qonto can't be connected through tafs")
+	// An account of somebody's own money, from before: no call is sent, read or write, scheduled or not.
+	if moneyAccountOf(g) != "" {
+		return refused(CodeAppClosed, errAppClosed)
 	}
 	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == name })
 	// An addition's tool, declared while it waits: nothing is usable until the owner approves it.

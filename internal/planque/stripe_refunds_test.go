@@ -306,7 +306,7 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 	}
 }
 
-// fakeCatalogProvider lists the managed connector's Stripe and Qonto and one
+// fakeCatalogProvider lists the managed connector's Stripe and one
 // other app, in its catalog and in a tool search.
 type fakeCatalogProvider struct{ connector.Provider }
 
@@ -316,15 +316,13 @@ func (fakeCatalogProvider) Platform() connector.Platform {
 func (fakeCatalogProvider) Catalog(context.Context, string, string) (connector.Page[connector.App], error) {
 	return connector.Page[connector.App]{Items: []connector.App{
 		{Slug: stripeToolkit, Name: "Stripe", Setup: connector.SetupReady},
-		{Slug: QontoEntry, Name: "Qonto", Setup: connector.SetupReady},
 		{Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}}, nil
 }
 func (fakeCatalogProvider) Search(context.Context, string, []string, string) (connector.Search, error) {
 	return connector.Search{
-		Tools: []connector.Tool{{Slug: stripeRefund, Toolkit: stripeToolkit, Name: "Refund"}, {Slug: "QONTO_LIST_INVOICES", Toolkit: QontoEntry, Name: "List invoices"},
+		Tools: []connector.Tool{{Slug: stripeRefund, Toolkit: stripeToolkit, Name: "Refund"},
 			{Slug: "DESK_LIST", Toolkit: "desk_demo", Name: "List"}},
 		Apps: map[string]connector.App{stripeToolkit: {Slug: stripeToolkit, Name: "Stripe", Setup: connector.SetupReady},
-			QontoEntry:  {Slug: QontoEntry, Name: "Qonto", Setup: connector.SetupReady},
 			"desk_demo": {Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}}, nil
 }
 

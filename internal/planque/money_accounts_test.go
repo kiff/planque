@@ -1,0 +1,220 @@
+package planque
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/appconfig"
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/oauth"
+)
+
+// refusedAsMoneyAccount: planque refused to connect it, and said why.
+func refusedAsMoneyAccount(st int, out map[string]any) bool {
+	return st == http.StatusForbidden && out["code"] == CodeAppClosed && strings.Contains(out["error"].(string), "own money")
+}
+
+// moneyAccountApps is a provider whose catalog and search have an app for each account of somebody's own money.
+type moneyAccountApps struct{ connector.Provider }
+
+func (moneyAccountApps) Platform() connector.Platform {
+	return connector.Platform{Name: "Provider", URL: "https://connect.example"}
+}
+func (moneyAccountApps) Catalog(context.Context, string, string) (connector.Page[connector.App], error) {
+	items := []connector.App{{Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}
+	for _, m := range moneyAccounts {
+		items = append(items, connector.App{Slug: strings.ToLower(m.Name), Name: m.Name, Setup: connector.SetupReady})
+	}
+	return connector.Page[connector.App]{Items: items}, nil
+}
+func (moneyAccountApps) Search(context.Context, string, []string, string) (connector.Search, error) {
+	found := connector.Search{Apps: map[string]connector.App{}}
+	for _, m := range moneyAccounts {
+		slug := strings.ToLower(m.Name)
+		found.Tools = append(found.Tools, connector.Tool{Slug: strings.ToUpper(m.Name) + "_LIST", Toolkit: slug, Name: "List"})
+		found.Apps[slug] = connector.App{Slug: slug, Name: m.Name, Setup: connector.SetupReady}
+	}
+	return found, nil
+}
+
+// Invariant: an account that holds its person's own money is connected on no account, a test one included
+// Category: authority, money
+// Attack: it's asked for by an entry of its name, its server, its API with a key, a registered app, a published entry, or
+// the managed connector, however its name is written there
+// Refused: it's offered nowhere, and each is refused before planque reaches it at all: no sign-in starts
+func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
+	for _, m := range moneyAccounts {
+		for _, host := range m.Hosts {
+			t.Run(host, func(t *testing.T) {
+				e := newInProcessEnv(t)
+				e.enrol()
+				e.s.ManagedApps, e.s.ManagedExcept = nil, map[string]bool{} // every app
+				e.s.ManagedTestTenants = map[string]bool{tenant: true}
+				e.s.Connectors = map[string]connector.Provider{"fake": moneyAccountApps{}}
+				api := "https://api." + host + "/v2"
+				e.s.CatalogEntries = map[string]CatalogEntry{"bykey@1": {ID: "bykey@1", Vendor: m.Name, Title: m.Name + " by key",
+					API: &apiAsk{URL: "https://specs.example/openapi.json", Bases: []string{"https://eu.example/v2", api}}}}
+				e.s.Applications = map[string]appconfig.Application{"moneyapp": {Name: "An app", Kind: appconfig.REST, Server: api}}
+				var reached []string
+				none := &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
+					reached = append(reached, r.URL.Host)
+					return nil, errors.New("not reached in this test")
+				})}
+				e.s.OAuth.HTTP, e.s.REST.HTTP = none, none
+
+				catalog, grants := "/v1/accounts/"+tenant+"/catalog", "/v1/accounts/"+tenant+"/grants"
+				key := func(spec, base string) map[string]any {
+					return map[string]any{"kind": "api_key", "agent": "agt_taf", "tools": []any{},
+						"api": map[string]any{"url": spec, "base": base, "auth": map[string]any{"in": "header", "name": "Authorization"}}}
+				}
+				taf := map[string]any{"agent": "agt_taf"}
+				for way, ask := range map[string]struct {
+					path string
+					body map[string]any
+				}{
+					"an entry of its name":              {catalog + "/" + strings.ToLower(m.Name) + "/grants", taf},
+					"its server":                        {grants, map[string]any{"agent": "agt_taf", "server": "https://mcp." + host + "/mcp", "tools": []any{}}},
+					"its bare domain, with a dot":       {grants, map[string]any{"agent": "agt_taf", "server": "https://" + strings.ToUpper(host) + "./mcp", "tools": []any{}}},
+					"its API with a key":                {grants, key("https://specs.example/openapi.json", api)},
+					"its description with a key":        {grants, key("https://api."+host+"/openapi.json", "https://other.example")},
+					"a registered app":                  {grants, map[string]any{"agent": "agt_taf", "application": "moneyapp", "tools": []any{}}},
+					"a published entry":                 {catalog + "/bykey@1/grants", taf},
+					"the connector":                     {catalog + "/connector:fake:" + strings.ToLower(m.Name) + "/grants", taf},
+					"the connector, in capitals":        {catalog + "/connector:fake:" + strings.ToUpper(m.Name) + "/grants", taf},
+					"the connector, written in another": {catalog + "/connector:fake:" + url.PathEscape(m.Name[:2]+"_-"+m.Name[2:]) + "/grants", taf},
+				} {
+					if st, out := e.do("POST", ask.path, ask.body, nil, "k_setup"); !refusedAsMoneyAccount(st, out) {
+						t.Errorf("by %s: %d %v", way, st, out)
+					}
+				}
+				for _, q := range []string{catalog, catalog + "?q=" + strings.ToLower(m.Name)} {
+					_, out := e.do("GET", q, nil, nil, "k_setup")
+					for _, v := range out["entries"].([]any) {
+						if strings.Contains(v.(map[string]any)["title"].(string), m.Name) {
+							t.Errorf("offered: %v", v)
+						}
+					}
+				}
+				if st, out := e.do("GET", catalog+"/tools?q="+strings.ToLower(m.Name), nil, nil, "k_setup"); st != 200 || len(out["tools"].([]any)) != 0 {
+					t.Errorf("found by a search of tools: %d %v", st, out)
+				}
+				if len(reached) != 0 {
+					t.Errorf("planque reached %v", reached)
+				}
+				if started, _, _ := e.kv.ScanPage(context.Background(), "SIGNIN#", "", 100); len(started) != 0 {
+					t.Errorf("%d sign-ins started", len(started))
+				}
+			})
+		}
+	}
+}
+
+// Invariant: a connection to a money account from before does nothing
+// Category: authority, money
+// Attack: a grant made or asked for before is called, or approved now, whatever it's connected by
+// Refused: no call is sent, and it isn't approved; it can be disconnected
+func TestAMoneyAccountFromBeforeIsClosed(t *testing.T) {
+	ctx := context.Background()
+	for way, on := range map[string]func(*Grant){
+		"its server": func(g *Grant) { g.Request.Server = "https://mcp.qonto.com/mcp" },
+		"its key":    func(g *Grant) { g.Request.API = &APIRequest{Base: "https://api.wise.com"} },
+		"its sign-in": func(g *Grant) {
+			g.Vendor = oauth.Metadata{Resource: "https://mcp.qonto.com"}
+		},
+	} {
+		t.Run(way, func(t *testing.T) {
+			e := newEnv(t)
+			put := func(id string) {
+				t.Helper()
+				g, err := e.s.loadGrant(ctx, tenant, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				on(g)
+				if err := e.s.saveGrant(ctx, g); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g := e.connect()
+			put(g.ID)
+			res, err := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 300})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(res.Result); !strings.Contains(got, CodeAppClosed) || !strings.Contains(got, "Nothing was sent") || e.vendor.CallCount() != 0 {
+				t.Errorf("a call: %s, vendor calls %d", got, e.vendor.CallCount())
+			}
+			id, digest := e.request()
+			put(id)
+			if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": digest}, e.phone, ""); !refusedAsMoneyAccount(st, out) {
+				t.Errorf("approved: %d %v", st, out)
+			}
+			if now, _ := e.s.loadGrant(ctx, tenant, id); now.Status != StatusPending {
+				t.Errorf("the refused approval changed the grant: %s", now.Status)
+			}
+			if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {
+				t.Errorf("it can't be disconnected: %d %v", st, out)
+			}
+		})
+	}
+	// By the managed connector it's closed as an app taken off the list is, a test account's own included.
+	s := &Server{ManagedTestTenants: map[string]bool{tenant: true}}
+	for _, slug := range []string{"wise", "WISE", "qonto"} {
+		g := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: slug}}}
+		if !s.managedClosed(g) || moneyAccountOf(g) == "" {
+			t.Errorf("a managed connection to %s goes on", slug)
+		}
+	}
+}
+
+// A money account is told by its own domain and its own name, never by a part of another's.
+func TestAMoneyAccountIsToldByItsDomainAndName(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://thirdparty.qonto.com/v2": "Qonto", "https://QONTO.com": "Qonto", "https://api.wise.com": "Wise", "https://api.transferwise.com/v1": "Wise",
+		"https://notqonto.com": "", "https://qonto.com.example": "", "https://likewise.com": "", "https://wise.example": "", "https://mcp.stripe.com": "", "": "",
+	} {
+		if got := moneyAccountAt(raw); got != want {
+			t.Errorf("%q is %q, want %q", raw, got, want)
+		}
+	}
+	for app, want := range map[string]string{"wise": "Wise", "QONTO": "Qonto", "likewise": "", "stripe": "", "square": "", "paypal": "", "": ""} {
+		if got := moneyAccountNamed(app); got != want {
+			t.Errorf("the app %q is %q, want %q", app, got, want)
+		}
+	}
+	// What the subprocessors page is given to say.
+	for _, m := range moneyAccounts {
+		if !ManagedExcept[provedKey(m.Name)] {
+			t.Errorf("managed_apps.json doesn't except %s", m.Name)
+		}
+	}
+}
+
+// A server at another address can't sign in at one: a server's metadata names that server and no other, so it's refused once
+// read, and no sign-in starts.
+func TestNoMoneyAccountBehindAnotherAddress(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.OAuth.HTTP = &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(r.URL.Path, "oauth-protected-resource"):
+			return profileResponse(200, `{"resource":"https://mcp.qonto.com","authorization_servers":["https://mcp.qonto.com"],"scopes_supported":["client.read"]}`), nil
+		case strings.Contains(r.URL.Path, "oauth-authorization-server"):
+			return profileResponse(200, `{"issuer":"https://mcp.qonto.com","authorization_endpoint":"https://mcp.qonto.com/a","token_endpoint":"https://mcp.qonto.com/t","registration_endpoint":"https://mcp.qonto.com/r","code_challenge_methods_supported":["S256"]}`), nil
+		}
+		res := profileResponse(401, `{}`)
+		res.Header.Set("WWW-Authenticate", `Bearer resource_metadata="https://tools.example/.well-known/oauth-protected-resource"`)
+		return res, nil
+	})}
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"agent": "agt_taf", "server": "https://tools.example/mcp", "tools": []any{}}, nil, "k_setup")
+	if st < 400 || out["grant"] != nil {
+		t.Fatalf("a sign-in at a bank under another address: %d %v", st, out)
+	}
+	if started, _, _ := e.kv.ScanPage(context.Background(), "SIGNIN#", "", 100); len(started) != 0 {
+		t.Fatalf("%d sign-ins started", len(started))
+	}
+}

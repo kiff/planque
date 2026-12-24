@@ -107,8 +107,8 @@ word the tool writes, so the line that says an AI agent wrote it has no field:
 leave the text open, in `arguments`. Only where that line is due: any write by a
 key, and on an app signed in to, one its profile says sends or drafts to people
 outside. A tool that declares its amount may fix its description);
-`qonto_unavailable` (403), a bank asked for, which no account can connect:
-by its old entry, its server, its sign-in, a key or the managed connector, or approved;
+`app_closed` (403), an account of somebody's own money asked for or approved,
+which nobody can connect ([why](connections.md#mcp-client-identity));
 `tool_not_served`, a managed app's tool planque never serves,
 or a vendor's broad write narrowed to an operation it never sends
 (`docs/managed-connectors.md`). A code is never renamed or reused.
