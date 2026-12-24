@@ -289,7 +289,17 @@ func TestPurchasePay(t *testing.T) {
 	}
 
 	refusals := map[string]func(*Server) (permit.Permit, *purchaseArg, string){
-		"no approval":    func(*Server) (permit.Permit, *purchaseArg, string) { return permit.Permit{}, purchase(), u },
+		"no approval": func(*Server) (permit.Permit, *purchaseArg, string) { return permit.Permit{}, purchase(), u },
+		"a word KIFF doesn't have for who decided": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := approved
+			p.Approval, p.DecidedBy = "", "card"
+			return p, purchase(), u
+		},
+		"its owner and their Card at once": func(*Server) (permit.Permit, *purchaseArg, string) {
+			p := approved
+			p.DecidedBy = permit.DecidedByCard
+			return p, purchase(), u
+		},
 		"no planque-pay": func(s *Server) (permit.Permit, *purchaseArg, string) { s.Pay = nil; return approved, purchase(), u },
 		"no card": func(*Server) (permit.Permit, *purchaseArg, string) {
 			p := purchase()
@@ -789,6 +799,48 @@ func TestAnApprovedCasesPayRunsOnItsInvocationsDescribe(t *testing.T) {
 	}
 	if op, out := s.browsePay(ctx, g, approved("tc-4a1a:pay"), args, rec, 1); op != OpUnknown || len(runner.ids) != 1 {
 		t.Fatalf("the approved case's pay: op %s, started %v, %v", op, runner.ids, out)
+	}
+}
+
+// Invariant: a purchase its owner's Card decided is paid once, as KIFF built it, and nothing else is paid on that word
+// Category: money
+// Attack: a taf fills in a pay of its own under such a permit, sends the case's pay twice, or sends it for another amount
+// Refused: the pay it filled in asks for its owner as before; the second finds the checkout paid; the amount is the signed one
+func TestAPurchaseItsCardDecidedIsPaidOnce(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 24, 6, 0, 0, 0, time.UTC)
+	co := browser.Checkout{Total: "2.50", Currency: "EUR"}
+	const u = "https://shop.example/pay"
+	g := &Grant{ID: "g1", Tenant: "t1"}
+	s := payServer(&now)
+	runner := &countRunner{}
+	s.Pay = runner
+	rec := checkoutRecord{Site: "shop.example", Checkout: co, ReadAt: now, Described: map[string]describedPay{"tc-1": {TotalMinor: 250, Nonce: "n1", Expires: now.Add(10 * time.Minute)}}}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	card := issuedCard{Card: "ic_1", Tenant: "t1", Case: "pc_1", Version: 1, Ends: now.Add(time.Hour), Made: now}
+	if err := putDoc(ctx, s.KV, store.Item{PK: pkIssuing, SK: skCaseCard("t1", "pc_1", 1)}, card, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	args := browserArgs{URL: u, Purchase: &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example"},
+		Checkout: co, CardID: "ic_1"}}
+	byCard := func(op, minor string) permit.Permit {
+		return permit.Permit{Op: op, DecidedBy: permit.DecidedByCard, PinsSigned: true, Pins: map[string]any{PinApprovedMinor: minor, PinApprovedCurrency: "EUR"}}
+	}
+	// The taf's own pay, described for this very call: that word is a case's alone.
+	op, out := s.browsePay(ctx, g, byCard("tc-1", "250"), browserArgs{URL: u, Ref: "e1"}, rec, 1)
+	if _, sc := textOf(out); op != OpNotSent || code(sc) != browser.CodePayNotApproved || len(runner.ids) != 0 {
+		t.Fatalf("a pay the taf filled in: op %s, started %v, %v", op, runner.ids, out)
+	}
+	if op, out := s.purchasePay(ctx, g, byCard("tc-1:pay", "249"), args, rec, 1); op != OpNotSent || len(runner.ids) != 0 {
+		t.Fatalf("another amount than the signed one: op %s, started %v, %v", op, runner.ids, out)
+	}
+	if op, out := s.browsePay(ctx, g, byCard("tc-1:pay", "250"), args, rec, 1); op != OpUnknown || len(runner.ids) != 1 {
+		t.Fatalf("the purchase its Card decided: op %s, started %v, %v", op, runner.ids, out)
+	}
+	if op, _ := s.browsePay(ctx, g, byCard("tc-1:pay", "250"), args, rec, 1); op != OpNotSent || len(runner.ids) != 1 {
+		t.Fatalf("the same pay again: op %s, started %v", op, runner.ids)
 	}
 }
 

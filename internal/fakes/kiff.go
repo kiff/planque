@@ -959,6 +959,8 @@ type Permit struct {
 	// Approval is the owner's approval the permit was minted from, as KIFF
 	// names it; "" for a call a Card's room allowed.
 	Approval string
+	// DecidedBy is what KIFF signs of a purchase its Card decided (claim "decided_by"); "" for none.
+	DecidedBy string
 	// Run is the kiff/agents run the call was made in (claim "run"), as
 	// KIFF signs it from the caller's KIFF-Run header; "" for none.
 	Run string
@@ -1005,6 +1007,9 @@ func (k *KIFF) Mint(p Permit) string {
 			"tool": p.Tool, "args_sha256": sum, "op": p.Op, "card": "crd_test", "decision": "dec_" + randHex(6)}}}
 	if p.Approval != "" {
 		claims["authorization_details"].([]map[string]string)[0]["approval"] = p.Approval
+	}
+	if p.DecidedBy != "" {
+		claims["authorization_details"].([]map[string]string)[0]["decided_by"] = p.DecidedBy
 	}
 	if p.Run != "" {
 		claims["authorization_details"].([]map[string]string)[0]["run"] = p.Run
