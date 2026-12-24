@@ -372,8 +372,14 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return profileResponse(200, body), nil
 }
 func newConnectorFixture(t *testing.T) (*env, *connectorFixture) {
-	e := newInProcessEnv(t)
+	e, f := newConnectorFixtureNotSetUp(t)
 	e.enrol()
+	return e, f
+}
+
+// newConnectorFixtureNotSetUp is newConnectorFixture on an account that has no connector key.
+func newConnectorFixtureNotSetUp(t *testing.T) (*env, *connectorFixture) {
+	e := newInProcessEnv(t)
 	f := &connectorFixture{t: t, accountStatus: "ACTIVE"}
 	base := e.client.Transport
 	e.client.Transport = applicationTransport(func(r *http.Request) (*http.Response, error) {
@@ -388,7 +394,7 @@ func newConnectorFixture(t *testing.T) (*env, *connectorFixture) {
 			t.Fatal(err)
 		}
 		message, _ := base64.StdEncoding.DecodeString(in.Approval.Message)
-		if !e.phone.Verifies(message, in.Approval.Signature) || in.Approval.DeviceID != e.phone.DeviceID || r.Header.Get("Authorization") != "Bearer k_connector" {
+		if !e.phone.Verifies(message, in.Approval.Signature) || in.Approval.DeviceID != e.phone.DeviceID || !slices.Contains([]string{"Bearer k_connector", "Bearer k_first_1"}, r.Header.Get("Authorization")) {
 			t.Fatal("profile application lacks signed device evidence")
 		}
 		hash, _ := profile.Digest(in.Profile)

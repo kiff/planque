@@ -1145,8 +1145,13 @@ func (s *Server) signedKindOf(kindOf func(body []byte) string, capability string
 		kind := kindOf(body)
 		var e Enrolment
 		if _, err := getDoc(r.Context(), s.KV, tenantPK(tenant), skEnrolment, &e); errors.Is(err, errNotFound) {
-			writeErr(w, http.StatusForbidden, "this account isn't set up to connect tools yet")
-			return
+			if s.refuseHalted(w, r, tenant) {
+				return
+			}
+			if e, err = s.firstEnrolment(r, tenant, capability, body); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		} else if err != nil {
 			s.fail(w, r, err)
 			return
@@ -1245,13 +1250,7 @@ func (s *Server) enrol(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sealed, err := s.Sealer.Seal(r.Context(), []byte(connector), map[string]string{"tenant": tenant, "kind": "connector"})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	e := Enrolment{Tenant: tenant, Connector: sealed, EnrolledAt: s.now().UTC()}
-	err = putDoc(r.Context(), s.KV, store.Item{PK: tenantPK(tenant), SK: skEnrolment, Ver: prevItem.Ver + 1}, e, cond)
+	_, err = s.keepConnector(r.Context(), tenant, connector, prevItem.Ver, cond)
 	if errors.Is(err, store.ErrCondition) {
 		s.fail(w, r, apiCoded{apiError{http.StatusConflict, "the enrolment changed while this one was checked; enrol again"}, "enrolment_changed", ""})
 		return
@@ -1264,16 +1263,36 @@ func (s *Server) enrol(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"tenant": tenant, "device": a.Fingerprint})
 }
 
-// enrolWithoutKey answers an enrolment that sends no connector key. It
-// never writes: with no enrolment, or one whose key KIFF no longer takes
+// keepConnector seals an account's connector key and keeps it, after the version ver, where cond holds.
+func (s *Server) keepConnector(ctx context.Context, tenant, connector string, ver int64, cond store.Cond) (Enrolment, error) {
+	sealed, err := s.Sealer.Seal(ctx, []byte(connector), map[string]string{"tenant": tenant, "kind": "connector"})
+	if err != nil {
+		return Enrolment{}, err
+	}
+	e := Enrolment{Tenant: tenant, Connector: sealed, EnrolledAt: s.now().UTC()}
+	return e, putDoc(ctx, s.KV, store.Item{PK: tenantPK(tenant), SK: skEnrolment, Ver: ver + 1}, e, cond)
+}
+
+// enrolWithoutKey answers an enrolment that sends no connector key. An
+// account with none is set up by this very request (firstEnrolment), so the
+// app mints nothing. Where KIFF gives no key for it, or the one enrolled KIFF no longer takes
 // as the account's connector, it answers 409 needs_key, and the app mints
 // a key and enrols again with it. Else the request is verified as the
 // signed routes are, against the enrolled connector, and it answers kept.
 func (s *Server) enrolWithoutKey(w http.ResponseWriter, r *http.Request, tenant string, body []byte, prev Enrolment, enrolled bool) {
 	needsKey := apiCoded{apiError{http.StatusConflict, "no connector key is enrolled that KIFF still takes; mint one and enrol again with it"}, "needs_key", ""}
 	if !enrolled {
-		s.fail(w, r, needsKey)
-		return
+		if s.refuseHalted(w, r, tenant) {
+			return
+		}
+		var err error
+		if prev, err = s.firstEnrolment(r, tenant, capConnect, body); errors.Is(err, errNotSetUp) {
+			s.fail(w, r, needsKey)
+			return
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	kept, err := s.connectorStands(r.Context(), tenant, prev)
 	if err != nil {

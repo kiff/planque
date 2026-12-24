@@ -651,7 +651,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProductsKeys: productsKeys(bundle),
 		KV:           kv,
 		Sealer:       sealer,
-		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: classifySigner},
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: classifySigner, EventSecret: kiffEventSecret},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},

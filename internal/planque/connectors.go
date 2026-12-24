@@ -409,13 +409,6 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		s.fail(w, r, err)
 		return
 	}
-	if _, ok, err := s.KV.Get(r.Context(), tenantPK(tenant), skEnrolment); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if !ok {
-		writeErr(w, http.StatusConflict, "the owner's phone is not enrolled with planque for this account yet")
-		return
-	}
 	p := s.connectorFor(providerID, tenant)
 	if p == nil {
 		writeErr(w, http.StatusNotFound, "no such catalog provider")

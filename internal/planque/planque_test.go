@@ -324,10 +324,6 @@ func TestEnrol(t *testing.T) {
 // request approves it.
 func TestRequestAndApprove(t *testing.T) {
 	e := newEnv(t)
-	if st, _ := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "a",
-		"tools": []map[string]any{{"tool": "list_charges", "title": "List charges"}}}, nil, "k_setup"); st != 409 {
-		t.Fatalf("grant before enrolment: %d, want 409", st)
-	}
 	e.enrol()
 	if st, _ := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "a",
 		"tools": []map[string]any{{"tool": "list_charges", "title": "List charges"}}}, nil, "k_other"); st != 403 {

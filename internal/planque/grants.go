@@ -176,13 +176,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		s.fail(w, r, err)
 		return
 	}
-	if _, ok, err := s.KV.Get(r.Context(), tenantPK(tenant), skEnrolment); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if !ok {
-		writeErr(w, http.StatusConflict, "the owner's phone is not enrolled with planque for this account yet")
-		return
-	}
 	if s.refuseHalted(w, r, tenant) {
 		return
 	}
