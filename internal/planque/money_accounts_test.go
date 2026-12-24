@@ -140,6 +140,17 @@ func TestNoMoneyAccountIsConnectedByAnyWayIn(t *testing.T) {
 				if st, out := e.do("GET", catalog+"/tools?q="+strings.ToLower(m.Name[:4]), nil, nil, "k_setup"); st != 200 || len(out["tools"].([]any)) != 0 {
 					t.Errorf("found by a search of tools: %d %v", st, out)
 				}
+				// A search that names it says why it isn't there, in the words of the refusal, and one that doesn't says nothing.
+				for q, says := range map[string]bool{"q=" + url.QueryEscape("payments in "+m.Name+", please"): true, "q=payments&apps=" + slugged(m.Name): true, "q=payments": false} {
+					st, out := e.do("GET", catalog+"/tools?"+q, nil, nil, "k_setup")
+					want := any(nil)
+					if says {
+						want = []any{map[string]any{"app": m.Name, "why": moneyAccountRefusal(m.Name)}}
+					}
+					if st != 200 || !reflect.DeepEqual(out["closed"], want) {
+						t.Errorf("a search by %s: %d %v", q, st, out)
+					}
+				}
 				if len(reached) != 0 {
 					t.Errorf("planque reached %v", reached)
 				}
