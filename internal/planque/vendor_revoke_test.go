@@ -9,7 +9,7 @@ import (
 
 // What disconnecting does at the vendor, as the apps are told it: a sign-in
 // is revoked only where the vendor's metadata names a revocation endpoint (so
-// Qonto's isn't), a key the owner made stays at the vendor until the owner
+// Ledger's isn't), a key the owner made stays at the vendor until the owner
 // deletes it there, a managed sign-in is disabled at once with its revocation
 // only requested of its platform, and a
 // browser says nothing.
@@ -41,7 +41,7 @@ func TestVendorRevokeSaysWhatDisconnectingDoesAtTheVendor(t *testing.T) {
 // revocation, and a shared one at either kind of vendor each say what stays
 // at the vendor.
 func TestSignInEndedSaysWhatStaysAtTheVendor(t *testing.T) {
-	noRevoke := oauth.Metadata{Token: "https://qonto.example/token"}
+	noRevoke := oauth.Metadata{Token: "https://ledger.example/token"}
 	revokes := oauth.Metadata{Token: "https://vendor.example/token", Revocation: "https://vendor.example/revoke"}
 	cases := []struct {
 		name string
@@ -52,14 +52,14 @@ func TestSignInEndedSaysWhatStaysAtTheVendor(t *testing.T) {
 		{"kept for another taf", &Grant{keptFor: 1, Vendor: noRevoke}, true, "the sign-in stays, another taf's connection uses it"},
 		{"a shared key, the last on it", &Grant{revokedShared: true, VendorName: "Moneybird", Request: Request{Kind: KindAPIKey}}, true,
 			"the key it shared was deleted here, no other connection used it; it stays valid at Moneybird until the owner deletes it there"},
-		{"a shared sign-in at a vendor with no revocation", &Grant{revokedShared: true, Vendor: noRevoke, VendorName: "Qonto"}, true,
-			"the sign-in it shared was deleted here, no other connection used it; Qonto offers no revocation, so the sign-in ends there only when the owner removes tafs's access there"},
+		{"a shared sign-in at a vendor with no revocation", &Grant{revokedShared: true, Vendor: noRevoke, VendorName: "Ledger"}, true,
+			"the sign-in it shared was deleted here, no other connection used it; Ledger offers no revocation, so the sign-in ends there only when the owner removes tafs's access there"},
 		{"a shared sign-in at a vendor that revokes", &Grant{revokedShared: true, Vendor: revokes}, true, "the sign-in it shared was revoked, no other connection used it"},
 		{"a reused sign-in still in use", &Grant{TokenOf: "grt_first", Vendor: noRevoke}, true, "the sign-in it used stays with the connection it came from"},
 		{"a key", &Grant{VendorName: "Moneybird", Request: Request{Kind: KindAPIKey}}, true, "key deleted here; it stays valid at Moneybird until the owner deletes it there"},
-		{"a sign-in at a vendor with no revocation", &Grant{Vendor: noRevoke, VendorName: "Qonto"}, true,
-			"token deleted here; Qonto offers no revocation, so the sign-in ends there only when the owner removes tafs's access there"},
-		{"one that never signed in", &Grant{Vendor: noRevoke, VendorName: "Qonto"}, false, ""},
+		{"a sign-in at a vendor with no revocation", &Grant{Vendor: noRevoke, VendorName: "Ledger"}, true,
+			"token deleted here; Ledger offers no revocation, so the sign-in ends there only when the owner removes tafs's access there"},
+		{"one that never signed in", &Grant{Vendor: noRevoke, VendorName: "Ledger"}, false, ""},
 		{"a sign-in at a vendor that revokes", &Grant{Vendor: revokes}, true, ""},
 	}
 	for _, c := range cases {

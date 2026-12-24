@@ -453,7 +453,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	}
 	wrong := faults{
 		checkTools(req.Agent, *req.Tools),
-		s.toolsCheck(tenant, req.Server, *req.Tools, "tools"),
+		toolsCheck(*req.Tools, "tools"),
 		unitInvalid(*req.Tools),
 		inWords(oneOfWithoutKey(req.Kind, *req.Tools)),
 	}
@@ -580,7 +580,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "the request does not match a configured vendor application")
 			return
 		}
-		if (onQonto(definition.Server) || onQonto(definition.OAuth.Resource)) && s.qontoUnavailable(tenant) {
+		if onQonto(definition.Server) || onQonto(definition.OAuth.Resource) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -596,8 +596,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, "api is required for an api_key grant: {url, auth, base}")
 			return
 		}
-		// Qonto by key (thirdparty.qonto.com), refused before its description is read.
-		if (onQonto(req.API.Base) || onQonto(req.API.URL)) && s.qontoUnavailable(tenant) {
+		// A bank by key is refused before its description is read.
+		if onQonto(req.API.Base) || onQonto(req.API.URL) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -626,7 +626,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeTestTenant(w, a.onlyByTestKey())
 			return
 		}
-		if onQonto(server) && s.qontoUnavailable(tenant) {
+		if onQonto(server) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -635,8 +635,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
 			return
 		}
-		// A server whose sign-in is Qonto's (its resource on Qonto's host), whatever its own address.
-		if onQonto(meta.Resource) && s.qontoUnavailable(tenant) {
+		// A server whose sign-in is the bank's, whatever its own address.
+		if onQonto(meta.Resource) {
 			writeQontoUnavailable(w)
 			return
 		}
@@ -649,13 +649,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			meta.AccountField = stripeAccountField
 			meta.AccountsTool = stripeAccountsTool
 		}
-		if !s.fullScopesFor(tenant) {
-			reviewScopes(server, &meta)
-		}
 	}
 	// Whatever kind of request it is (a sign-in, a key, an application), a
-	// server or base on Qonto's domain is Qonto.
-	if (onQonto(server) || onQonto(meta.Resource)) && s.qontoUnavailable(tenant) {
+	// server or base on Qonto's domain is the bank's.
+	if onQonto(server) || onQonto(meta.Resource) {
 		writeQontoUnavailable(w)
 		return
 	}
@@ -747,7 +744,6 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// Held as the other grant's: approving connects with no second sign-in.
 		g.Request.Kind = reused.Request.Kind
 		g.TokenOf, g.SignedIn, g.ClientID, g.Account, g.VendorName = tokenOwner(reused), true, reused.ClientID, reused.Account, reused.VendorName
-		g.Country = reused.Country
 	}
 	if application != nil {
 		g.VendorName = application.Definition.Name
@@ -1467,7 +1463,7 @@ type grantView struct {
 	// "revoked", "revoke_requested" (a managed sign-in: disabled at once, its
 	// revocation at the vendor asked of the connection platform, which never
 	// says it's done), "not_revoked" (a sign-in at a vendor that publishes no
-	// way to revoke one, as Qonto) or "key_stays" (a key the owner made, which
+	// way to revoke one) or "key_stays" (a key the owner made, which
 	// only the owner can delete there). Empty for a browser or a connection with
 	// nothing held at a vendor. The apps pick their disconnect words from it.
 	VendorRevoke string `json:"vendor_revoke,omitempty"`
@@ -1893,7 +1889,7 @@ func movesAmount(t ToolRequest) bool {
 // read or chosen from. False when that failed, and it has answered 503:
 // never a stale catalog.
 func (s *Server) currentCatalog(w http.ResponseWriter, r *http.Request, g *Grant) bool {
-	if g.Request.Connector != nil || g.Request.API != nil || len(g.Catalog) == 0 || g.CatalogRule == s.servedRule(g.Tenant, g.Request.Server) {
+	if g.Request.Connector != nil || g.Request.API != nil || len(g.Catalog) == 0 || g.CatalogRule == servedRule {
 		return true
 	}
 	// A sign-in that can't be used (signed out, revoked) is answered as any
@@ -1922,7 +1918,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	if err != nil {
 		return err
 	}
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), servedRule
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
@@ -1957,7 +1953,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 		writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+serverOf(g)+": "+err.Error())
 		return
 	}
-	listed = s.servedFor(g.Tenant, g.Request.Server, listed)
+	listed = served(listed)
 	tools := make([]CatalogTool, 0, len(listed))
 	tools = append(tools, catalogOf(listed, s.mcpReads(r.Context(), g, listed), s.mcpLookups(r.Context(), g, listed))...)
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
@@ -2174,7 +2170,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 
 	refused := faults{
 		checkTools(g.Request.Agent, req.Tools),
-		s.toolsCheck(g.Tenant, g.Request.Server, req.Tools, "tool"),
+		toolsCheck(req.Tools, "tool"),
 		unitInvalid(req.Tools),
 		moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0),
 		inWords(oneOfWithoutKey(g.Request.Kind, req.Tools)),
@@ -2727,8 +2723,8 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, errNeedsSignature)
 		return
 	}
-	// A Qonto connection asked for by an account Qonto isn't available to isn't connected: nothing is signed in.
-	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
+	// A bank asked for before isn't connected: nothing is signed in.
+	if isQontoGrant(g) {
 		writeQontoUnavailable(w)
 		return
 	}
@@ -3121,23 +3117,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.page(w, lang, http.StatusBadGateway, l.NotSignedInAgain, l.NotFinishedRenew(hostOf(g.Vendor.Issuer)))
 		return
 	}
-	// A bank granting more than planque asked for (widerThanAsked): the
-	// token is revoked where the vendor can, never kept, and the sign-in is
-	// refused, saying so.
 	if err == nil {
-		if extra := widerThanAsked(g, tok.Scope); len(extra) > 0 {
-			s.callbackRefused(r, g.ID, "wider_than_asked")
-			s.revokeTokenPair(r.Context(), eg, tok)
-			why := widerWhy(g, extra)
-			if renew {
-				s.endRenewal(r.Context(), g, why)
-				s.page(w, lang, http.StatusBadGateway, l.NotSignedInAgain, l.NotFinishedRenew(hostOf(g.Vendor.Issuer)))
-				return
-			}
-			s.failGrant(r.Context(), g, why)
-			s.page(w, lang, http.StatusBadGateway, l.NotConnected, l.NotFinished(hostOf(g.Vendor.Issuer)))
-			return
-		}
 		g.GrantedScopes = scopeNames(tok.Scope)
 	}
 	if renew {
@@ -3161,16 +3141,6 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	// from a caller's word (signedInAccount).
 	if tok.Account == "" && g.Vendor.AccountsTool != "" {
 		tok.Account, g.AccountName, g.AccountLive = s.signedInAccount(r.Context(), g, tok.Access)
-	}
-	// Qonto: the organisation's country, read the same way, decides the
-	// fields only an Italian organisation sends (qontoDraftOnly).
-	if onHost(g.Request.Server, qontoHost) {
-		var org string
-		g.Country, org = s.signedInOrganization(r.Context(), g, tok.Access)
-		// Qonto's token answer names no account: the organisation does.
-		if tok.Account == "" {
-			tok.Account = org
-		}
 	}
 	if g.Reconnect {
 		// Reconnecting acts in the same vendor account, or not at all: once
@@ -3582,7 +3552,7 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 		return s.failGrant(ctx, g, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), s.servedRule(g.Tenant, g.Request.Server)
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), servedRule
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)
@@ -3707,8 +3677,7 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		return GrantedTool{}, err.Error()
 	}
 	if t.narrowed() {
-		// The vendor's own schema, beside planque's narrowed one: Qonto's
-		// draft pin reads it, and the money floor judges the tool by it
+		// The vendor's own schema, beside planque's narrowed one: the money floor judges the tool by it
 		// (vendorSchema), since the narrowed one leaves out what's fixed.
 		gt.VendorInputSchema = listed[i].InputSchema
 		gt.InputSchema = t.schemaOver(listed[i].InputSchema)
@@ -5153,7 +5122,7 @@ func vendorName(g *Grant) string {
 	// A vendor's own reviewed server is called by its app's name, a grant
 	// stored with its server's own name ("stripe-mcp") too.
 	// Its entry may be the one recorded beside an older request (Grant.Entry),
-	// or none, on Stripe's or Qonto's own server.
+	// or none, on Stripe's own server.
 	if n := grantVendor(g, entryOf(g)); n != "" {
 		return n
 	}

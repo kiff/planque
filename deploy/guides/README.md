@@ -135,4 +135,3 @@ Every app in [apps.md](apps.md) has its adapted guide, in the same order.
 | Zoho | [zoho.md](zoho.md) | [zoho](generated/zoho.md) |
 | Zoho Books | [zoho_books.md](zoho_books.md) | [zoho_books](generated/zoho_books.md) |
 | Zoho Invoice | [zoho_invoice.md](zoho_invoice.md) | [zoho_invoice](generated/zoho_invoice.md) |
-| Qonto (key) | [qonto.md](qonto.md) | [qonto-key-1](generated/qonto-key-1.md), [qonto-key-2](generated/qonto-key-2.md) |

@@ -71,7 +71,7 @@ PLANQUE_ALIAS=live PLANQUE_PUBLIC_URL=https://planque.kiff.dev deploy/aws.sh rol
 ```
 
 A version keeps the settings it was published with as well as its code, so going back to it
-brings its settings back too: a safety setting turned on since (`PLANQUE_FULL_SCOPES`,
+brings its settings back too: a safety setting turned on since (`PLANQUE_ENFORCE_PINS`,
 `PLANQUE_KIFF_SWITCHES`, …) would go off. `rollback` first compares the two versions' settings.
 When any differs it prints the names (never a value), moves nothing, and refuses unless
 `--with-config` is added after those settings were read on both versions. To keep today's

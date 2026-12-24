@@ -16,7 +16,7 @@ import (
 // included; with the mark, on K4, it's served with no declared amount.
 func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 	const vendor = "https://mcp.vendor.example/mcp"
-	off, asks := &Server{}, &Server{}
+	asks := &Server{}
 	op := func(v string) map[string]json.RawMessage {
 		return map[string]json.RawMessage{stripeOperation: json.RawMessage(`"` + v + `"`)}
 	}
@@ -148,16 +148,6 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 			}
 		}
 	}
-	// Qonto's host keeps its own reviewed list, by name: a reviewed read is
-	// served, the same read renamed isn't, and a bank's approval never is.
-	if !off.served(tenant, qontoServer, "list_transactions") {
-		t.Error("a reviewed Qonto read isn't served")
-	}
-	for _, name := range []string{"list_transactions_v2", "listTransactions", "approve_request"} {
-		if off.served(tenant, qontoServer, name) {
-			t.Errorf("%s is served on Qonto's host", name)
-		}
-	}
 	// A money row asked with no declared amount is refused with what it
 	// lacks (amount_argument), which Coach adds and asks again with, never
 	// as a tool planque doesn't serve, which reads as final: the owner's
@@ -212,20 +202,19 @@ func TestTheMoneyFloorServesOnlyReviewedRows(t *testing.T) {
 // each call; Stripe's own server lists the reviewed rows' tools. A bank's
 // approval is never listed, on any host.
 func TestWhatAServerLists(t *testing.T) {
-	const server = "https://mcp.vendor.example/mcp"
 	listed := []mcpTool{{Name: "list_charges"}, {Name: "create_refund"}, {Name: "approve_request"}, {Name: "send_invoice"}}
-	names := func(s *Server, server string, listed []mcpTool) []string {
+	names := func(listed []mcpTool) []string {
 		var out []string
-		for _, t := range s.servedFor(tenant, server, listed) {
+		for _, t := range served(listed) {
 			out = append(out, t.Name)
 		}
 		return out
 	}
-	if got := names(&Server{}, server, listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
+	if got := names(listed); !slices.Equal(got, []string{"list_charges", "create_refund", "send_invoice"}) {
 		t.Fatalf("KIFF asking: %v", got)
 	}
 	stripe := []mcpTool{{Name: stripeDetails}, {Name: stripeRead}, {Name: stripeWrite}, {Name: "create_customer"}}
-	if got := names(&Server{}, stripeServer, stripe); !slices.Equal(got, []string{stripeDetails, stripeRead, stripeWrite, "create_customer"}) {
+	if got := names(stripe); !slices.Equal(got, []string{stripeDetails, stripeRead, stripeWrite, "create_customer"}) {
 		t.Fatalf("Stripe's own server: %v", got)
 	}
 }

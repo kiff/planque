@@ -17,7 +17,7 @@ func TestAHeldSignInNothingUsesMarksItsAppSignedIn(t *testing.T) {
 		return &Grant{ID: id, Tenant: tenant, Status: status, SignedIn: signedIn, Request: Request{CatalogEntry: entry, Tenant: tenant}}
 	}
 	for _, g := range []*Grant{
-		grant("grt_a_listed", "qonto@2", StatusListed, true),
+		grant("grt_a_listed", "ledger@2", StatusListed, true),
 		grant("grt_b_confirm", "stripe@3", StatusSignedIn, true),
 		grant("grt_c_reused", "typeform-key@1", StatusPending, true),
 		grant("grt_d_asked", "fifth-key@1", StatusPending, false),
@@ -41,7 +41,7 @@ func TestAHeldSignInNothingUsesMarksItsAppSignedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]catalogEntryView{
-		"qonto@2":         {State: "signed_in", Grant: "grt_a_listed"},
+		"ledger@2":        {State: "signed_in", Grant: "grt_a_listed"},
 		"stripe@3":        {State: "signed_in", Grant: "grt_b_confirm"},
 		"typeform-key@1":  {State: "signed_in", Grant: "grt_c_reused"},
 		"gmail-key@1":     {State: "connected", Grant: "grt_h_connected"},

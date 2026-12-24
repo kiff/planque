@@ -59,11 +59,6 @@ type Server struct {
 	// instead of the LIVE# rows. Off until the index exists
 	// (PLANQUE_LIVE_GSI=on).
 	LiveIndex bool
-	// LiveListTest passes a vendor's whole live tool list through for the
-	// test accounts' grants (PLANQUE_LIVE_LIST=test), for KIFF's Card to
-	// decide each call's class: servesAll. Off, every account keeps the
-	// tools planque serves by name.
-	LiveListTest bool
 	// PictureHosts tells KIFF the image hosts of each product page
 	// browse_product reads, so KIFF shows that product's picture
 	// (PLANQUE_PICTURE_HOSTS=on). Off until KIFF's route is live.
@@ -289,11 +284,6 @@ type Server struct {
 	// sent (pinRefusal): PLANQUE_ENFORCE_PINS=tenants:a,b or all. For every
 	// other account a difference is only logged. None when unset.
 	EnforcePins map[string]bool
-	// FullScopes are the accounts whose sign-in to a server planque reviewed
-	// (Qonto) asks for every scope the server lists, as for any other server:
-	// the owner's Card alone decides what a taf may do. "*" is every account
-	// (PLANQUE_FULL_SCOPES=tenants:a,b or all). None when unset.
-	FullScopes map[string]bool
 	// HealthPages are the reviewed fixed pages of the sign-in health check,
 	// by site (health_pages.json, ReviewedHealthPages): a site not listed
 	// has no check.
@@ -328,14 +318,6 @@ type Server struct {
 	// aren't read: turned on once the KIFF it calls serves them.
 	KIFFSwitches bool
 	switches     switchRead
-	// QontoTenants are the only accounts Qonto is available to, the owner's:
-	// PLANQUE_FULL_SCOPES' own tenants, never "all". Any other account can't
-	// connect it, and no call is sent on a Qonto connection it already has
-	// (qontoUnavailable).
-	QontoTenants map[string]bool
-	// QontoAllAccounts lifts that (PLANQUE_QONTO_ALL_ACCOUNTS on): Qonto for
-	// every account. Never set without the owner's yes.
-	QontoAllAccounts bool
 	// BrowserPaySites are the only shops the hosted browser pays at
 	// (PLANQUE_BROWSER_PAY_SITES: test merchants, such as the fake shop),
 	// each a host with its subdomains. Empty, it pays nowhere, even with

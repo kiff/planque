@@ -54,18 +54,18 @@ func tokenSHA(token string) string {
 
 // catalogEnv is planque with two operators, Ada (who drafts) and Ben (who
 // publishes), each with a credential and a device, and an agent's
-// credential with no device. Qonto by key's description is served.
+// credential with no device. Ledger by key's description is served.
 func catalogEnv(t *testing.T) (*env, CatalogEntry, map[string]catalogDevice) {
 	t.Helper()
-	conf, err := os.ReadFile("../../deploy/catalog.json")
+	conf, err := os.ReadFile("testdata/ledger-catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	description, err := os.ReadFile("../../deploy/specs/qonto-invoicing-openapi.json")
+	description, err := os.ReadFile("testdata/ledger-openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	shipped, err := decodeOffered(conf, shippedApps(t))
+	shipped, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func catalogEnv(t *testing.T) (*env, CatalogEntry, map[string]catalogDevice) {
 		t.Fatal(err)
 	}
 	e.s.CatalogEntries = shipped
-	entry := shipped["qonto-key@1"]
+	entry := shipped["ledger-key@1"]
 	e.s.REST.HTTP = &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
 		return profileResponse(200, string(description)), nil
 	})}
@@ -103,11 +103,11 @@ func entryBody(t *testing.T, e CatalogEntry) map[string]any {
 // operator's device publishes, and planque serves it then, and only as
 // signed; retired, it isn't served.
 func TestTheCatalogKeptAsData(t *testing.T) {
-	e, qonto, devices := catalogEnv(t)
+	e, ledger, devices := catalogEnv(t)
 	base := "/v1/catalog-entries"
-	entry := qonto
-	entry.ID = "qonto-read@1"
-	entry.Title = "Qonto, read only"
+	entry := ledger
+	entry.ID = "ledger-read@1"
+	entry.Title = "Ledger, read only"
 	var p map[string]any
 	_ = json.Unmarshal(entry.Profile, &p)
 	p["catalog_entry"] = entry.ID
@@ -126,16 +126,16 @@ func TestTheCatalogKeptAsData(t *testing.T) {
 		t.Fatalf("draft: %d %v", st, out)
 	}
 	digest := out["digest"].(string)
-	if st, out := e.do("POST", base, entryBody(t, entry), nil, "t_ada"); st != 409 || !strings.Contains(out["error"].(string), "qonto-read@2") {
+	if st, out := e.do("POST", base, entryBody(t, entry), nil, "t_ada"); st != 409 || !strings.Contains(out["error"].(string), "ledger-read@2") {
 		t.Fatalf("a revision is never replaced: %d %v", st, out)
 	}
 	// Not served while a draft.
-	if _, served := e.s.catalogEntries()["qonto-read@1"]; served {
+	if _, served := e.s.catalogEntries()["ledger-read@1"]; served {
 		t.Fatal("a draft was served")
 	}
 	// A device reads it with no credential, and planque's own reading of
 	// each tool from the pinned description, not the entry's labels.
-	st, one := e.do("GET", base+"/qonto-read@1", nil, nil, "")
+	st, one := e.do("GET", base+"/ledger-read@1", nil, nil, "")
 	described, _ := one["described"].(map[string]any)
 	tools, _ := described["tools"].([]any)
 	if st != 200 || one["digest"] != digest || described["from"] != "description" || len(tools) != len(entry.Tools) {
@@ -144,7 +144,7 @@ func TestTheCatalogKeptAsData(t *testing.T) {
 	for _, x := range tools {
 		tool := x.(map[string]any)
 		if tool["method"] != "GET" || tool["read_only"] != true || tool["why"] != nil {
-			t.Fatalf("a Qonto read as planque reads it: %v", tool)
+			t.Fatalf("a Ledger read as planque reads it: %v", tool)
 		}
 	}
 	publish := func(op, action, id, digest, nonce string, at time.Time) (int, map[string]any) {
@@ -158,57 +158,57 @@ func TestTheCatalogKeptAsData(t *testing.T) {
 			"signed_at": ts, "signature": d.sign(t, e.url, action, id, digest, nonce, ts)}, nil, "")
 	}
 	now := e.s.now()
-	if st, out := publish("op_ben", "publish", "qonto-read@1", digest, "nonce-draft-000001", now); st != 409 || !strings.Contains(out["error"].(string), "reviewed") {
+	if st, out := publish("op_ben", "publish", "ledger-read@1", digest, "nonce-draft-000001", now); st != 409 || !strings.Contains(out["error"].(string), "reviewed") {
 		t.Fatalf("a draft published: %d %v", st, out)
 	}
-	if st, out := e.do("POST", base+"/qonto-read@1/review", map[string]string{"digest": "0" + digest[1:]}, nil, "t_ada"); st != 409 {
+	if st, out := e.do("POST", base+"/ledger-read@1/review", map[string]string{"digest": strings.Repeat("0", len(digest))}, nil, "t_ada"); st != 409 {
 		t.Fatalf("reviewed what wasn't read: %d %v", st, out)
 	}
-	if st, out := e.do("POST", base+"/qonto-read@1/review", map[string]string{"digest": digest}, nil, "t_ada"); st != 200 || out["state"] != CatalogReviewed {
+	if st, out := e.do("POST", base+"/ledger-read@1/review", map[string]string{"digest": digest}, nil, "t_ada"); st != 200 || out["state"] != CatalogReviewed {
 		t.Fatalf("review: %d %v", st, out)
 	}
 	// Ada changes it: a draft again, changed by her, so only Ben may publish it later.
-	entry.Icon = qonto.Icon
-	entry.Title = "Qonto, read only, reviewed"
-	st, out = e.do("PUT", base+"/qonto-read@1", entryBody(t, entry), nil, "t_ada")
+	entry.Icon = ledger.Icon
+	entry.Title = "Ledger, read only, reviewed"
+	st, out = e.do("PUT", base+"/ledger-read@1", entryBody(t, entry), nil, "t_ada")
 	if st != 200 || out["state"] != CatalogDraft || out["changed_by"] != "op_ada" || out["digest"] == digest {
 		t.Fatalf("change: %d %v", st, out)
 	}
 	digest = out["digest"].(string)
-	if st, _ := e.do("POST", base+"/qonto-read@1/review", map[string]string{"digest": digest}, nil, "t_ben"); st != 200 {
+	if st, _ := e.do("POST", base+"/ledger-read@1/review", map[string]string{"digest": digest}, nil, "t_ben"); st != 200 {
 		t.Fatalf("review again: %d", st)
 	}
 	// Who last changed it can't publish it; a signature over another digest,
 	// another planque, a stale one or one from no device doesn't count.
-	if st, out := publish("op_ada", "publish", "qonto-read@1", digest, "nonce-ada-00000001", now); st != 403 || !strings.Contains(out["error"].(string), "last changed") {
+	if st, out := publish("op_ada", "publish", "ledger-read@1", digest, "nonce-ada-00000001", now); st != 403 || !strings.Contains(out["error"].(string), "last changed") {
 		t.Fatalf("the changer published: %d %v", st, out)
 	}
-	if st, _ := publish("op_agent", "publish", "qonto-read@1", digest, "nonce-agent-000001", now); st != 403 {
+	if st, _ := publish("op_agent", "publish", "ledger-read@1", digest, "nonce-agent-000001", now); st != 403 {
 		t.Fatalf("a credential with no device published: %d", st)
 	}
-	if st, _ := publish("op_ben", "publish", "qonto-read@1", "0"+digest[1:], "nonce-other-000001", now); st != 409 {
+	if st, _ := publish("op_ben", "publish", "ledger-read@1", strings.Repeat("0", len(digest)), "nonce-other-000001", now); st != 409 {
 		t.Fatalf("another digest: %d", st)
 	}
-	if st, _ := publish("op_ben", "publish", "qonto-read@1", digest, "nonce-stale-000001", now.Add(-6*time.Minute)); st != 403 {
+	if st, _ := publish("op_ben", "publish", "ledger-read@1", digest, "nonce-stale-000001", now.Add(-6*time.Minute)); st != 403 {
 		t.Fatalf("a stale signature: %d", st)
 	}
 	ts := now.UTC().Format(time.RFC3339)
-	elsewhere := devices["op_ben"].sign(t, "https://other.example", "publish", "qonto-read@1", digest, "nonce-else-0000001", ts)
-	if st, _ := e.do("POST", base+"/qonto-read@1/publish", map[string]string{"operator": "op_ben", "digest": digest, "nonce": "nonce-else-0000001", "signed_at": ts, "signature": elsewhere}, nil, ""); st != 403 {
+	elsewhere := devices["op_ben"].sign(t, "https://other.example", "publish", "ledger-read@1", digest, "nonce-else-0000001", ts)
+	if st, _ := e.do("POST", base+"/ledger-read@1/publish", map[string]string{"operator": "op_ben", "digest": digest, "nonce": "nonce-else-0000001", "signed_at": ts, "signature": elsewhere}, nil, ""); st != 403 {
 		t.Fatalf("a signature for another planque: %d", st)
 	}
-	st, out = publish("op_ben", "publish", "qonto-read@1", digest, "nonce-ben-00000001", now)
+	st, out = publish("op_ben", "publish", "ledger-read@1", digest, "nonce-ben-00000001", now)
 	if st != 200 || out["state"] != CatalogPublished {
 		t.Fatalf("publish: %d %v", st, out)
 	}
-	if got, served := e.s.catalogEntries()["qonto-read@1"]; !served || got.Title != "Qonto, read only, reviewed" {
+	if got, served := e.s.catalogEntries()["ledger-read@1"]; !served || got.Title != "Ledger, read only, reviewed" {
 		t.Fatalf("published, not served: %+v", got)
 	}
 	// The same signature twice doesn't count; a published revision never changes.
-	if st, _ := publish("op_ben", "retire", "qonto-read@1", digest, "nonce-ben-00000001", now); st != 409 {
+	if st, _ := publish("op_ben", "retire", "ledger-read@1", digest, "nonce-ben-00000001", now); st != 409 {
 		t.Fatalf("a nonce used twice: %d", st)
 	}
-	if st, _ := e.do("PUT", base+"/qonto-read@1", entryBody(t, entry), nil, "t_ada"); st != 409 {
+	if st, _ := e.do("PUT", base+"/ledger-read@1", entryBody(t, entry), nil, "t_ada"); st != 409 {
 		t.Fatalf("a published revision changed: %d", st)
 	}
 	// Its record names the device and the digest.
@@ -217,43 +217,43 @@ func TestTheCatalogKeptAsData(t *testing.T) {
 		t.Fatalf("records: %d", len(records))
 	}
 	// A row edited behind planque's back isn't served.
-	it, _, _ := e.kv.Get(t.Context(), catalogPK, "ENTRY#qonto-read@1")
-	tampered := strings.Replace(string(it.Doc), "Qonto, read only, reviewed", "Qonto, read and write", 1)
+	it, _, _ := e.kv.Get(t.Context(), catalogPK, "ENTRY#ledger-read@1")
+	tampered := strings.Replace(string(it.Doc), "Ledger, read only, reviewed", "Ledger, read and write", 1)
 	it.Doc = []byte(tampered)
 	_ = e.kv.Put(t.Context(), it, storeAny())
 	e.s.forgetCatalog()
-	if _, served := e.s.catalogEntries()["qonto-read@1"]; served {
+	if _, served := e.s.catalogEntries()["ledger-read@1"]; served {
 		t.Fatal("an entry changed after its signature was served")
 	}
 	// So isn't a row marked published with a matching digest and a signature
 	// no enrolled device made.
 	var forged catalogRow
-	_ = json.Unmarshal([]byte(strings.Replace(tampered, "Qonto, read and write", "Qonto, read only, reviewed", 1)), &forged)
+	_ = json.Unmarshal([]byte(strings.Replace(tampered, "Ledger, read and write", "Ledger, read only, reviewed", 1)), &forged)
 	good := *forged.Published
-	forged.Published.Signature = devices["op_ada"].sign(t, e.url, "publish", "qonto-read@1", digest, "nonce-forged-00001", ts)
+	forged.Published.Signature = devices["op_ada"].sign(t, e.url, "publish", "ledger-read@1", digest, "nonce-forged-00001", ts)
 	forged.Published.Operator = "op_ben"
 	it.Doc, _ = json.Marshal(forged)
 	_ = e.kv.Put(t.Context(), it, storeAny())
 	e.s.forgetCatalog()
-	if _, served := e.s.catalogEntries()["qonto-read@1"]; served {
+	if _, served := e.s.catalogEntries()["ledger-read@1"]; served {
 		t.Fatal("an entry with a forged signature was served")
 	}
 	forged.Published = &good
 	it.Doc, _ = json.Marshal(forged)
 	_ = e.kv.Put(t.Context(), it, storeAny())
 	e.s.forgetCatalog()
-	if _, served := e.s.catalogEntries()["qonto-read@1"]; !served {
+	if _, served := e.s.catalogEntries()["ledger-read@1"]; !served {
 		t.Fatal("the entry as signed, not served")
 	}
 	// Retired: not served, nor is the shipped revision of the same id.
-	if st, out := publish("op_ben", "retire", "qonto-read@1", digest, "nonce-ben-00000002", now); st != 200 || out["state"] != CatalogRetired {
+	if st, out := publish("op_ben", "retire", "ledger-read@1", digest, "nonce-ben-00000002", now); st != 200 || out["state"] != CatalogRetired {
 		t.Fatalf("retire: %d %v", st, out)
 	}
-	if _, served := e.s.catalogEntries()["qonto-read@1"]; served {
+	if _, served := e.s.catalogEntries()["ledger-read@1"]; served {
 		t.Fatal("a retired entry was served")
 	}
 	// The shipped entries are served all along.
-	if _, served := e.s.catalogEntries()["qonto-key@1"]; !served {
+	if _, served := e.s.catalogEntries()["ledger-key@1"]; !served {
 		t.Fatal("the shipped entry went")
 	}
 }
@@ -382,8 +382,8 @@ func TestOnlyTheNewestRevisionIsOffered(t *testing.T) {
 // the description's host once. Only a description that matched its pin is
 // kept; one that couldn't be read is read again next time.
 func TestADescribedRevisionIsReadOnce(t *testing.T) {
-	e, qonto, _ := catalogEnv(t)
-	description, err := os.ReadFile("../../deploy/specs/qonto-invoicing-openapi.json")
+	e, ledger, _ := catalogEnv(t)
+	description, err := os.ReadFile("testdata/ledger-openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,8 +398,8 @@ func TestADescribedRevisionIsReadOnce(t *testing.T) {
 		}
 		return profileResponse(200, string(description)), nil
 	})}
-	entry := qonto
-	entry.ID = "qonto-read@1"
+	entry := ledger
+	entry.ID = "ledger-read@1"
 	var p map[string]any
 	_ = json.Unmarshal(entry.Profile, &p)
 	p["catalog_entry"] = entry.ID
@@ -410,7 +410,7 @@ func TestADescribedRevisionIsReadOnce(t *testing.T) {
 	}
 	read := func() map[string]any {
 		t.Helper()
-		st, one := e.do("GET", base+"/qonto-read@1", nil, nil, "")
+		st, one := e.do("GET", base+"/ledger-read@1", nil, nil, "")
 		if st != 200 {
 			t.Fatalf("read: %d %v", st, one)
 		}

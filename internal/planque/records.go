@@ -261,8 +261,7 @@ type GrantedTool struct {
 	VendorSchemaSHA256 string `json:"vendor_schema_sha256,omitempty"`
 	// VendorInputSchema is the vendor's own input schema, kept beside a
 	// narrowed tool's InputSchema (planque's narrowed one), for where planque
-	// checks the vendor's arguments themselves: a Qonto client invoice's
-	// draft pin (qontoDraftOnly), and the money floor (vendorSchema).
+	// checks the vendor's arguments themselves: the money floor (vendorSchema).
 	VendorInputSchema json.RawMessage `json:"vendor_input_schema,omitempty"`
 	// OwnCurrency is the argument a new payment says its currency in, fixed by the grant and held by KIFF (ownCurrency).
 	OwnCurrency string `json:"own_currency,omitempty"`
@@ -401,12 +400,6 @@ type Grant struct {
 	// AccountName is that account's name as the same list gives it, "" when
 	// it gave none.
 	AccountName string `json:"account_name,omitempty"`
-	// Country is the organisation's country (ISO 3166 alpha-2) as the
-	// vendor names it, read by planque itself right after the owner signed
-	// in (Qonto's get_organization, signedInOrganization); "" when unread. It
-	// decides the fields only one country's organisations may send
-	// (qontoDraftOnly).
-	Country string `json:"country,omitempty"`
 	// GrantedScopes are the scope names the vendor's token answer granted, as
 	// it named them (never the token): what the sign-in can do at the vendor.
 	// Empty when the answer named none, which means what was asked.
@@ -649,9 +642,6 @@ type operation struct {
 	AnswerDropped   bool                  `json:"answer_dropped,omitempty"`
 	Profile         json.RawMessage       `json:"profile,omitempty"`
 	ProfileRevision *kiff.ProfileRevision `json:"profile_revision,omitempty"`
-	// Pinned is what planque set on the arguments after the permit, as
-	// sent: a Qonto client invoice's status draft (qontoDraftOnly).
-	Pinned map[string]any `json:"pinned,omitempty"`
 	// Hand is what became of a step handed to the person in the owner's
 	// Chrome (browse_hand), written onto that call's record when the person
 	// answers, or when the taf reads it after its half hour (an expired

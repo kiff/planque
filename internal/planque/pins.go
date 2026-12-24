@@ -14,22 +14,13 @@ import (
 
 // toolPins are the values planque sets in a tool's vendor body after the
 // permit, as KIFF's gateway registers them (vendor_pins) to sign into each
-// permit: Qonto's draft pins (qontoDraftOnly), the account a Stripe tool acts
+// permit: the account a Stripe tool acts
 // in (callAccount), and a profile's marker (profileMarker), whose value is
 // the permit's op. They're read from the same steps the relay runs, on empty
 // arguments, so what's registered is exactly what the relay sets. None for
 // any other tool.
 func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 	var pins []kiff.Pin
-	if _, set, _, why := qontoDraftOnly(g.Request.Server, t, json.RawMessage(`{}`), g.Country); why == "" {
-		paths := mapsKeys(set)
-		slices.Sort(paths)
-		for _, path := range paths {
-			if pinValue(set[path]) {
-				pins = append(pins, kiff.Pin{Path: path, Value: set[path]})
-			}
-		}
-	}
 	if held, _, why := callAccount(g, t.Tool, json.RawMessage(`{}`)); why == "" && !bytes.Equal(bytes.TrimSpace(held), []byte(`{}`)) {
 		var set map[string]any
 		if json.Unmarshal(held, &set) == nil {

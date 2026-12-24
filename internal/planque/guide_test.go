@@ -12,7 +12,7 @@ import (
 func TestAnAppsGuideIsServedByItsEntry(t *testing.T) {
 	e := newEnv(t)
 	base := "/v1/accounts/" + tenant + "/catalog/"
-	for entry, app := range map[string]string{"connector:composio:gmail": "gmail", "connector:composio:googlesheets": "googlesheets", StripeEntry: "stripe", "qonto-key@2": "qonto"} {
+	for entry, app := range map[string]string{"connector:composio:gmail": "gmail", "connector:composio:googlesheets": "googlesheets", StripeEntry: "stripe", "pipedrive-key@1": "pipedrive"} {
 		st, out := e.do("GET", base+entry+"/guide", nil, nil, "k_setup")
 		if st != 200 || out["app"] != app || out["checked"] == "" || !strings.HasPrefix(out["guide"].(string), "# ") {
 			t.Fatalf("%s: %d %v", entry, st, out["app"])

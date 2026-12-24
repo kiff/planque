@@ -170,7 +170,7 @@ func (s *Server) managedListed(tenant, toolkit string) bool {
 // in this repository) and a reviewed entry reaches toolkit through an app's
 // own client, so the managed connector's toolkit isn't offered to it: the
 // account is shown, and can connect, only the entry that records tafs's own
-// client (the way directEntryFor does for Stripe and Qonto, for every
+// client (the way notManaged does for Stripe, for every
 // account). It decides before the test accounts' widening. Connections made
 // before keep working: only a new managed connection, and the listings, ask.
 func (s *Server) ownClientFor(tenant, toolkit string) bool {

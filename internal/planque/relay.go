@@ -61,8 +61,6 @@ const (
 	CodeNotPicked         = "not_picked"             // the file isn't one the owner picked for this connection, or none is picked yet
 	CodeOperationReused   = "operation_reused"       // the operation's id was already used for other arguments
 	CodeAccountUnclear    = "account_unclear"        // the call acts in one account, and the connection doesn't cover exactly one; the owner signs in again
-	CodeDraftOnly         = "draft_only"             // the call would do more than a draft (finalize, send, report); that stays the owner's, in the app
-	CodeDraftUnkept       = "draft_unkept"           // the vendor's schema leaves planque no way to keep the call a draft; nothing is sent until it's reviewed
 	CodeRecordUnavailable = "record_unavailable"     // the operation's record couldn't be read or written
 	CodeProfileNotApplied = "profile_not_applied"    // KIFF hasn't applied the owner-approved profile
 	CodeDefinitionInvalid = "definition_invalid"     // the action names a field its operation doesn't take
@@ -76,7 +74,7 @@ const (
 	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
 	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
-	CodeQontoUnavailable  = "qonto_unavailable"      // Qonto isn't available to this account (the owner's only at launch): no connection, and no call sent
+	CodeQontoUnavailable  = "qonto_unavailable"      // a bank, connected on no account: no connection, and no call sent
 )
 
 // refusal is a call refused by planque before anything was sent: its text,
@@ -219,7 +217,7 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	var listed []GrantedTool
 	for _, t := range g.inKIFF() {
 		if s.servedTool(g, t) {
-			listed = append(listed, t) // never served on Qonto's sign-in, or held by the money floor, so never listed (qonto_tools.go, money_floor.go)
+			listed = append(listed, t) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
 		}
 	}
 	outputs := s.relayOutputs(ctx, g, listed)
@@ -272,9 +270,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if g.Status == StatusDisconnected {
 		return refused(CodeConnectionDown, "this connection was removed")
 	}
-	// Qonto is the owner's only: no call is sent for any other account, read or write, scheduled or not.
-	if isQontoGrant(g) && s.qontoUnavailable(g.Tenant) {
-		return refused(CodeQontoUnavailable, "Qonto isn't available for this account yet, so nothing is sent to it")
+	// A bank's grant from before has no call sent, read or write, scheduled or not.
+	if isQontoGrant(g) {
+		return refused(CodeQontoUnavailable, "Not sent: Qonto can't be connected through tafs")
 	}
 	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == name })
 	// An addition's tool, declared while it waits: nothing is usable until the owner approves it.
@@ -284,10 +282,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if i < 0 {
 		return refused(CodeNotGranted, "this grant does not include "+name)
 	}
-	// Approved before planque stopped serving it on Qonto's sign-in: never
-	// sent, whatever the grant holds (qonto_tools.go).
-	if !s.served(g.Tenant, g.Request.Server, g.Tools[i].Tool) {
-		return refusal(CodeToolNotServed, "Not sent: planque doesn't serve "+g.Tools[i].Tool+" on Qonto's sign-in. Everything outside its list stays with the owner in Qonto.")
+	// Approved before planque stopped serving it: never sent, whatever the grant holds.
+	if bankApproval(g.Tools[i].Tool) {
+		return refusal(CodeToolNotServed, "Not sent: planque never serves "+g.Tools[i].Tool+": approving or declining at a bank is its owner's own act.")
 	}
 	// Approved before the money floor read it, or on an account that left K4:
 	// never sent, whatever the grant holds (money_floor.go).
@@ -440,14 +437,6 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	vendorArgs = held
-	// A Qonto client invoice is created as a draft only (qonto_tools.go).
-	var pinned map[string]any
-	if vendorArgs, pinned, code, why = qontoDraftOnly(g.Request.Server, tool, vendorArgs, g.Country); why != "" {
-		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
-	}
-	// What planque set on the arguments after the permit, kept with the
-	// operation, so its record says what was sent (a draft).
-	op.Pinned = pinned
 	// What it set, against what KIFF signed, both ways: logged, and for an
 	// account that enforces pins (PLANQUE_ENFORCE_PINS), any difference
 	// refuses the call before anything is sent.
@@ -499,7 +488,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		if !p.Live(s.now()) {
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
-		res, err = s.callServed(ctx, g.Tenant, g.Request.Server, access, tool.Tool, vendorArgs)
+		res, err = s.callServed(ctx, g.Request.Server, access, tool.Tool, vendorArgs)
 		if !errors.Is(err, mcp.ErrUnauthorized) || attempt > 0 {
 			break
 		}

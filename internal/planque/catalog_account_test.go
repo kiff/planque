@@ -93,39 +93,41 @@ func TestRegionsAreAClosedList(t *testing.T) {
 // The catalog takes a template or regions only as they are described above.
 func TestCatalogEntriesWithTemplatesAndRegionsAreChecked(t *testing.T) {
 	entries, _ := shippedKeyEntry(t)
-	base := entries["qonto-key@1"]
+	base := entries["ledger-key@1"]
 	with := func(mut func(*CatalogEntry)) error {
 		e := base
 		api := *base.API
 		e.API = &api
 		mut(&e)
-		e.ID = "qonto-key@1"
+		e.ID = "ledger-key@1"
 		return e.validate(nil)
 	}
-	if err := with(func(e *CatalogEntry) { e.API.Base = "https://{account}.qonto.com/v2" }); err != nil {
+	if err := with(func(e *CatalogEntry) { e.API.Base = "https://{account}.ledger.example/v2" }); err != nil {
 		t.Fatalf("a template: %v", err)
 	}
 	if err := with(func(e *CatalogEntry) {
-		e.API.Base, e.API.Bases = "", []string{"https://a.qonto.com/v2", "https://b.qonto.com/v2"}
+		e.API.Base, e.API.Bases = "", []string{"https://a.ledger.example/v2", "https://b.ledger.example/v2"}
 	}); err != nil {
 		t.Fatalf("regions: %v", err)
 	}
 	for name, mut := range map[string]func(*CatalogEntry){
 		"every part variable":    func(e *CatalogEntry) { e.API.Base = "https://{domain}.{tld}/v2" },
-		"a variable in the path": func(e *CatalogEntry) { e.API.Base = "https://thirdparty.qonto.com/{account}/v2" },
-		"a template and regions": func(e *CatalogEntry) { e.API.Bases = []string{"https://a.qonto.com/v2", "https://b.qonto.com/v2"} },
-		"one region":             func(e *CatalogEntry) { e.API.Base, e.API.Bases = "", []string{"https://a.qonto.com/v2"} },
+		"a variable in the path": func(e *CatalogEntry) { e.API.Base = "https://api.ledger.example/{account}/v2" },
+		"a template and regions": func(e *CatalogEntry) {
+			e.API.Bases = []string{"https://a.ledger.example/v2", "https://b.ledger.example/v2"}
+		},
+		"one region": func(e *CatalogEntry) { e.API.Base, e.API.Bases = "", []string{"https://a.ledger.example/v2"} },
 		"a template as a region": func(e *CatalogEntry) {
-			e.API.Base, e.API.Bases = "", []string{"https://{account}.qonto.com/v2", "https://b.qonto.com/v2"}
+			e.API.Base, e.API.Bases = "", []string{"https://{account}.ledger.example/v2", "https://b.ledger.example/v2"}
 		},
 		"a repeated region": func(e *CatalogEntry) {
-			e.API.Base, e.API.Bases = "", []string{"https://a.qonto.com/v2", "https://a.qonto.com/v2"}
+			e.API.Base, e.API.Bases = "", []string{"https://a.ledger.example/v2", "https://a.ledger.example/v2"}
 		},
 		"a region off the pin": func(e *CatalogEntry) {
-			e.API.Base, e.API.Bases = "", []string{"https://a.qonto.com/v2", "https://b.qonto.com/v3"}
+			e.API.Base, e.API.Bases = "", []string{"https://a.ledger.example/v2", "https://b.ledger.example/v3"}
 		},
 		"a plain-http region": func(e *CatalogEntry) {
-			e.API.Base, e.API.Bases = "", []string{"https://a.qonto.com/v2", "http://b.qonto.com/v2"}
+			e.API.Base, e.API.Bases = "", []string{"https://a.ledger.example/v2", "http://b.ledger.example/v2"}
 		},
 	} {
 		if err := with(mut); err == nil {
@@ -136,15 +138,15 @@ func TestCatalogEntriesWithTemplatesAndRegionsAreChecked(t *testing.T) {
 
 func shippedKeyEntry(t *testing.T) (map[string]CatalogEntry, []byte) {
 	t.Helper()
-	conf, err := os.ReadFile("../../deploy/catalog.json")
+	conf, err := os.ReadFile("testdata/ledger-catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := decodeOffered(conf, shippedApps(t))
+	entries, err := DecodeCatalog(conf, shippedApps(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	description, err := os.ReadFile("../../deploy/specs/qonto-invoicing-openapi.json")
+	description, err := os.ReadFile("testdata/ledger-openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,21 +158,21 @@ func shippedKeyEntry(t *testing.T) (map[string]CatalogEntry, []byte) {
 // has no way to move it.
 func TestAGrantFromAnAccountEntryKeepsItsAddress(t *testing.T) {
 	entries, description := shippedKeyEntry(t)
-	entry := entries["qonto-key@1"]
+	entry := entries["ledger-key@1"]
 	api := *entry.API
-	api.Base = "https://{account}.qonto.com/v2"
+	api.Base = "https://{account}.ledger.example/v2"
 	entry.API = &api
 	e := newInProcessEnv(t)
 	e.enrol()
-	e.s.CatalogEntries = map[string]CatalogEntry{"qonto-key@1": entry}
+	e.s.CatalogEntries = map[string]CatalogEntry{"ledger-key@1": entry}
 	e.s.REST.HTTP = &http.Client{Transport: applicationTransport(func(r *http.Request) (*http.Response, error) {
 		return profileResponse(200, string(description)), nil
 	})}
 	ask := func(body map[string]string) (int, map[string]any) {
 		body["agent"] = "agt_taf"
-		return e.do("POST", "/v1/accounts/"+tenant+"/catalog/qonto-key@1/grants", body, nil, "k_setup")
+		return e.do("POST", "/v1/accounts/"+tenant+"/catalog/ledger-key@1/grants", body, nil, "k_setup")
 	}
-	for _, bad := range []map[string]string{{}, {"account": "acme.evil.com"}, {"account": "acme.qonto.com.evil.com"}, {"account": "acme@evil"},
+	for _, bad := range []map[string]string{{}, {"account": "acme.evil.com"}, {"account": "acme.ledger.example.evil.com"}, {"account": "acme@evil"},
 		{"account": "acme:444"}, {"account": strings.Repeat("a", 64)}, {"base": "https://evil.example/v2"}} {
 		if st, out := ask(bad); st != 400 {
 			t.Errorf("%v: %d %v", bad, st, out)
@@ -185,10 +187,10 @@ func TestAGrantFromAnAccountEntryKeepsItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Request.API.Base != "https://acme.qonto.com/v2" || g.Request.CatalogEntry != "qonto-key@1" {
+	if g.Request.API.Base != "https://acme.ledger.example/v2" || g.Request.CatalogEntry != "ledger-key@1" {
 		t.Fatalf("the grant's address: %+v", g.Request.API)
 	}
-	if !strings.Contains(g.Text, "acme.qonto.com") {
+	if !strings.Contains(g.Text, "acme.ledger.example") {
 		t.Fatalf("the approval doesn't show the address: %s", g.Text)
 	}
 	if strings.Contains(g.Text, "{account}") {

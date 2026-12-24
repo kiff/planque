@@ -341,7 +341,7 @@ type Connection struct {
 	// VendorTool is the tool's own name at its vendor ("create_refund"),
 	// which KIFF's held-call words name it by.
 	VendorTool string `json:"vendor_tool,omitempty"`
-	// App is the app the tool belongs to, as a lowercase slug ("qonto"):
+	// App is the app the tool belongs to, as a lowercase slug ("stripe"):
 	// KIFF classes its calls by that app's reviewed table (K4). Empty when
 	// planque can't name it, and then it isn't sent.
 	App string `json:"app,omitempty"`
@@ -356,7 +356,7 @@ type Connection struct {
 	// classes it a write rather than irreversible, on its own terms.
 	DraftFixed *DraftFixed `json:"draft_fixed,omitempty"`
 	// VendorPins are what planque sets in the vendor's own body after the
-	// permit (Qonto's draft status, Stripe's account, a profile's marker), so
+	// permit (Stripe's account, a profile's marker), so
 	// KIFF signs them into the permit. Left out when there are none.
 	VendorPins []Pin `json:"vendor_pins,omitempty"`
 	// VendorArgs says the arguments the agent sends are the vendor's own, under

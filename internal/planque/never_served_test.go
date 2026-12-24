@@ -14,7 +14,7 @@ import (
 
 // neverServe makes the fixture app's tools named never served, beside the
 // shipped list, until the test ends. Stripe's own list can't be exercised
-// end to end here: a managed Stripe connection isn't offered (directEntryFor).
+// end to end here: a managed Stripe connection isn't offered (notManaged).
 func neverServe(t *testing.T, slugs ...string) {
 	t.Helper()
 	was := connector.NeverServedTools

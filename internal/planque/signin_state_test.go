@@ -41,7 +41,7 @@ func TestTheSignInStateIsReadWithItsOwnKeyOnly(t *testing.T) {
 		t.Fatalf("a read set an app up: %v", f.setUps)
 	}
 	// Not the managed sign-in's: a reviewed entry, another provider, no slug.
-	for _, entry := range []string{"qonto-key@2", "connector:other:desk_demo", "connector:composio:", "connector:composio:a%2Fb"} {
+	for _, entry := range []string{"ledger-key@2", "connector:other:desk_demo", "connector:composio:", "connector:composio:a%2Fb"} {
 		if st, _ := e.do("GET", path(entry), nil, nil, "reader-key"); st != 404 {
 			t.Fatalf("%s: %d", entry, st)
 		}

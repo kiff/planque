@@ -79,11 +79,6 @@
 //	                   (GET /v1/switches, read every 10 s): the hosted browser
 //	                   stops within seconds when KIFF's hosted_browser is off,
 //	                   or can't be read; unset, they aren't read
-//	PLANQUE_QONTO_ALL_ACCOUNTS on makes Qonto available to every account; unset,
-//	                   it's the owner's only (PLANQUE_FULL_SCOPES' named
-//	                   tenants): no other account connects it, and no call is
-//	                   sent on a Qonto connection it has. Set only on the
-//	                   owner's yes
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -584,7 +579,6 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		OwnClientTenants:   ownTenants,
 		DigestV2:           os.Getenv("PLANQUE_DIGEST") == "v2",
 		LiveIndex:          os.Getenv("PLANQUE_LIVE_GSI") == "on",
-		LiveListTest:       os.Getenv("PLANQUE_LIVE_LIST") == "test",
 		PictureHosts:       os.Getenv("PLANQUE_PICTURE_HOSTS") == "on",
 		Browser:            browserWorker,
 		BrowserOffer:       browserOffer,
@@ -629,13 +623,6 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		BrowserDownloads: refundTenants(os.Getenv("PLANQUE_BROWSER_DOWNLOADS")),
 		// The accounts whose calls are refused on a pin difference: tenants:a,b, or all.
 		EnforcePins: tenantsOrAll(os.Getenv("PLANQUE_ENFORCE_PINS")),
-		// The accounts whose sign-ins ask a reviewed server (Qonto) for every
-		// scope it lists: tenants:a,b, or all.
-		FullScopes: tenantsOrAll(os.Getenv("PLANQUE_FULL_SCOPES")),
-		// Qonto is the owner's only: PLANQUE_FULL_SCOPES' own tenants, never "all".
-		QontoTenants: namedTenants(tenantsOrAll(os.Getenv("PLANQUE_FULL_SCOPES"))),
-		// Qonto for every account: only with the owner's yes.
-		QontoAllAccounts: strings.TrimSpace(os.Getenv("PLANQUE_QONTO_ALL_ACCOUNTS")) == "on",
 		// The reviewed fixed pages the sign-in health check opens, by site.
 		HealthPages: planque.ReviewedHealthPages(),
 		// The seller's Stripe profile read with a checkout, when on.
@@ -913,18 +900,6 @@ func issuingAccountsFrom(v string, on bool) (map[string]issuing.Account, error) 
 		out[tenant] = a
 	}
 	return out, nil
-}
-
-// namedTenants are the tenants a list names, "all" left out: a setting meant
-// for every account never opens what's for named accounts only.
-func namedTenants(m map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	for t, on := range m {
-		if on && t != "*" {
-			out[t] = true
-		}
-	}
-	return out
 }
 
 // workerURL is the browser worker's address as planque starts with it: https

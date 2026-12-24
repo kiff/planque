@@ -41,10 +41,6 @@ var fakeVendors = []fakeVendor{
 	{server: stripeServer, resource: stripeServer, issuer: "https://access.stripe.com/mcp",
 		endpoints: "https://access.stripe.com/mcp/oauth2", revoke: "https://access.stripe.com/mcp/oauth2/revoke",
 		scopes: []string{"mcp"}},
-	// Qonto's MCP server is its own authorization server, and lists no
-	// revocation endpoint.
-	{server: qontoServer, resource: "https://mcp.qonto.com", issuer: "https://mcp.qonto.com",
-		endpoints: "https://mcp.qonto.com", scopes: qontoListed},
 }
 
 // vendorFakes answers the fake vendors' discovery requests and sends every

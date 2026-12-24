@@ -230,7 +230,7 @@ func stripeDirectGrant(t *testing.T, e *env, account string) string {
 			{Name: stripeWrite, InputSchema: json.RawMessage(`{"type":"object"}`)},
 		}}
 	// Listed under the rule planque serves Stripe's server by now.
-	g.CatalogRule = e.s.servedRule(tenant, stripeServer)
+	g.CatalogRule = servedRule
 	if err := e.s.saveGrant(context.Background(), g); err != nil {
 		t.Fatal(err)
 	}
@@ -316,16 +316,16 @@ func (fakeCatalogProvider) Platform() connector.Platform {
 func (fakeCatalogProvider) Catalog(context.Context, string, string) (connector.Page[connector.App], error) {
 	return connector.Page[connector.App]{Items: []connector.App{
 		{Slug: stripeToolkit, Name: "Stripe", Setup: connector.SetupReady},
-		{Slug: qontoToolkit, Name: "Qonto", Setup: connector.SetupReady},
+		{Slug: QontoEntry, Name: "Qonto", Setup: connector.SetupReady},
 		{Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}}, nil
 }
 func (fakeCatalogProvider) Search(context.Context, string, []string, string) (connector.Search, error) {
 	return connector.Search{
-		Tools: []connector.Tool{{Slug: stripeRefund, Toolkit: stripeToolkit, Name: "Refund"}, {Slug: "QONTO_LIST_INVOICES", Toolkit: qontoToolkit, Name: "List invoices"},
+		Tools: []connector.Tool{{Slug: stripeRefund, Toolkit: stripeToolkit, Name: "Refund"}, {Slug: "QONTO_LIST_INVOICES", Toolkit: QontoEntry, Name: "List invoices"},
 			{Slug: "DESK_LIST", Toolkit: "desk_demo", Name: "List"}},
 		Apps: map[string]connector.App{stripeToolkit: {Slug: stripeToolkit, Name: "Stripe", Setup: connector.SetupReady},
-			qontoToolkit: {Slug: qontoToolkit, Name: "Qonto", Setup: connector.SetupReady},
-			"desk_demo":  {Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}}, nil
+			QontoEntry:  {Slug: QontoEntry, Name: "Qonto", Setup: connector.SetupReady},
+			"desk_demo": {Slug: "desk_demo", Name: "Desk", Setup: connector.SetupReady}}}, nil
 }
 
 // In the app, Stripe is one entry: planque's direct sign-in to Stripe's MCP

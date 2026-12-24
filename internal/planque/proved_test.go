@@ -30,10 +30,10 @@ func TestProofsRefuseWhatTheyCantRead(t *testing.T) {
 		{"an unfolded name", `{"Google Calendar":{"at":"2026-11-16","how":"oauth"}}`, "folded name"},
 		{"a dash in the name", `{"google-calendar":{"at":"2026-11-16","how":"oauth"}}`, "folded name"},
 		{"another route", `{"gmail":{"at":"2026-11-13","how":"oauth","route":"mine"}}`, "neither managed nor own"},
-		{"a route on a key proof", `{"qonto":{"at":"2026-11-13","how":"key","route":"own"}}`, "narrows a sign-in"},
+		{"a route on a key proof", `{"ledger":{"at":"2026-11-13","how":"key","route":"own"}}`, "narrows a sign-in"},
 		{"no how", `{"gmail":{"at":"2026-11-13"}}`, "neither key nor oauth"},
 		{"another how", `{"gmail":{"at":"2026-11-13","how":"sign-in"}}`, "neither key nor oauth"},
-		{"an entry with its revision", `{"qonto":{"at":"2026-11-13","how":"key","entries":["qonto-key@2"]}}`, "reviewed entry's name"},
+		{"an entry with its revision", `{"ledger":{"at":"2026-11-13","how":"key","entries":["ledger-key@2"]}}`, "reviewed entry's name"},
 		{"no day", `{"gmail":{"how":"oauth"}}`, "isn't a day"},
 		{"a day with a time", `{"gmail":{"at":"2026-11-13T10:00:00Z","how":"oauth"}}`, "isn't a day"},
 		{"an http link", `{"gmail":{"at":"2026-11-13","how":"oauth","link":"http://example.com/a"}}`, "https"},
@@ -55,7 +55,7 @@ func TestProofsRefuseWhatTheyCantRead(t *testing.T) {
 func TestAProofMatchesTheAppsSlugTheWayItWasRun(t *testing.T) {
 	proved := map[string]Proof{
 		"googlecalendar": {At: "2026-11-16", How: "oauth"},
-		"qonto":          {At: "2026-11-13", How: "key", Entries: []string{"qonto-key"}},
+		"ledger":         {At: "2026-11-13", How: "key", Entries: []string{"ledger-key"}},
 		"googlesheets":   {At: "2026-11-21", How: "oauth", Route: "managed"},
 		"notion":         {At: "2026-11-21", How: "oauth", Route: "own"},
 	}
@@ -63,9 +63,9 @@ func TestAProofMatchesTheAppsSlugTheWayItWasRun(t *testing.T) {
 		{"connector:composio:googlecalendar", "oauth", "2026-11-16"},
 		{"connector:composio:GOOGLE_CALENDAR", "oauth", "2026-11-16"},
 		{"connector:composio:googlecalendar", "key", ""},
-		{"qonto-key@2", "key", "2026-11-13"},
-		{"qonto", "oauth", ""},
-		{"connector:composio:qonto", "oauth", ""},
+		{"ledger-key@2", "key", "2026-11-13"},
+		{"ledger", "oauth", ""},
+		{"connector:composio:ledger", "oauth", ""},
 		{"connector:composio:calendar", "oauth", ""},
 		{"connector:composio:notion", "oauth", ""},
 		{"", "key", ""},
@@ -82,8 +82,7 @@ func TestAProofMatchesTheAppsSlugTheWayItWasRun(t *testing.T) {
 }
 
 // The shipped proofs against the shipped catalog: each lands on exactly the
-// entries its way in was run, and on no other. Qonto, proved by key, is on
-// its reviewed key entry and not its sign-in; the apps proved by key with no
+// entries its way in was run, and on no other. The apps proved by key with no
 // key entry (Stripe's, Shippo's) are on none, only on by_key; each app
 // proved by sign-in is on its provider entry.
 func TestTheShippedProofsLandOnlyWhereTheyWereRun(t *testing.T) {
@@ -96,7 +95,7 @@ func TestTheShippedProofsLandOnlyWhereTheyWereRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	type view struct{ entry, how string }
-	views := []view{{StripeEntry, "oauth"}, {QontoEntry, "oauth"}}
+	views := []view{{StripeEntry, "oauth"}}
 	for id, e := range newestRevisions(shipped) {
 		views = append(views, view{id, reviewedHow(e)})
 	}
@@ -115,7 +114,6 @@ func TestTheShippedProofsLandOnlyWhereTheyWereRun(t *testing.T) {
 		slices.Sort(landed[app])
 	}
 	want := map[string][]string{
-		"qonto":          {"qonto-key@2"},
 		"gmail":          {"connector:composio:gmail"},
 		"typeform":       {"connector:composio:typeform"},
 		"googlecalendar": {"connector:composio:googlecalendar"},

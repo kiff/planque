@@ -13,10 +13,10 @@ import (
 // name, or a body that could be read two ways, is refused before anything
 // changes.
 func TestACatalogOperatorsBodiesAreReadStrictly(t *testing.T) {
-	e, qonto, devices := catalogEnv(t)
+	e, ledger, devices := catalogEnv(t)
 	base := "/v1/catalog-entries"
-	entry := qonto
-	entry.ID = "qonto-read@1"
+	entry := ledger
+	entry.ID = "ledger-read@1"
 	var p map[string]any
 	_ = json.Unmarshal(entry.Profile, &p)
 	p["catalog_entry"] = entry.ID

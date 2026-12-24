@@ -1,12 +1,12 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "Qonto Business API, invoicing subset (reviewed for planque)",
+    "title": "Ledger Business API, invoicing subset (reviewed for planque)",
     "version": "2026-11-12"
   },
   "servers": [
     {
-      "url": "https://thirdparty.qonto.com/v2"
+      "url": "https://api.ledger.example/v2"
     }
   ],
   "paths": {
@@ -18,7 +18,7 @@
         "summary": "Retrieve the authenticated organization and list bank accounts",
         "parameters": [
           {
-            "$ref": "#/components/parameters/X-Qonto-Staging-Token"
+            "$ref": "#/components/parameters/X-Ledger-Staging-Token"
           },
           {
             "name": "include_external_accounts",
@@ -191,7 +191,7 @@
         "summary": "List clients",
         "parameters": [
           {
-            "$ref": "#/components/parameters/X-Qonto-Staging-Token"
+            "$ref": "#/components/parameters/X-Ledger-Staging-Token"
           },
           {
             "name": "filter[]",
@@ -311,7 +311,7 @@
         "operationId": "list_client_invoices",
         "parameters": [
           {
-            "$ref": "#/components/parameters/X-Qonto-Staging-Token"
+            "$ref": "#/components/parameters/X-Ledger-Staging-Token"
           },
           {
             "name": "filter[status]",
@@ -504,7 +504,7 @@
         "operationId": "create_client_invoice",
         "parameters": [
           {
-            "$ref": "#/components/parameters/X-Qonto-Staging-Token"
+            "$ref": "#/components/parameters/X-Ledger-Staging-Token"
           }
         ],
         "requestBody": {
@@ -571,7 +571,7 @@
         "operationId": "get_client_invoice",
         "parameters": [
           {
-            "$ref": "#/components/parameters/X-Qonto-Staging-Token"
+            "$ref": "#/components/parameters/X-Ledger-Staging-Token"
           },
           {
             "name": "id",
@@ -2528,8 +2528,8 @@
       }
     },
     "parameters": {
-      "X-Qonto-Staging-Token": {
-        "name": "X-Qonto-Staging-Token",
+      "X-Ledger-Staging-Token": {
+        "name": "X-Ledger-Staging-Token",
         "in": "header",
         "schema": {
           "type": "string"
