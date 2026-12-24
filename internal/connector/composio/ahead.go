@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
@@ -24,7 +25,10 @@ const signInsKept = 15 * time.Minute
 // firstAhead is the age at which the first page is read again ahead of anybody, well before firstKept ends it.
 const firstAhead = firstKept / 2
 
-const skSignIns = "signins"
+const (
+	skSignIns = "signins"
+	skListed  = "listed"
+)
 
 // keptSignIns are the project's sign-ins as they were read, at At.
 type keptSignIns struct {
@@ -86,17 +90,57 @@ func (c *Client) putSignIns(ctx context.Context, doc []byte, holds store.Cond) e
 
 // ReadAhead reads the sign-ins from the provider, and the catalog's first page where the kept one is firstAhead old or for
 // other sign-ins, and keeps both for every instance (connector.Ahead).
-func (c *Client) ReadAhead(ctx context.Context) error {
+func (c *Client) ReadAhead(ctx context.Context) (newApps []string, err error) {
 	now := c.now()
 	setUp, err := c.readSignIns(ctx, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, at, ok := c.keptFirstPage(ctx, signInsKey(setUp), now); ok && now.Sub(at) < firstAhead {
-		return nil
+		return nil, nil
 	}
-	_, err = c.readCatalog(ctx, setUp, "", "")
-	return err
+	_, listed, err := c.readCatalog(ctx, setUp, "", "")
+	if err != nil {
+		return nil, err
+	}
+	return c.neverListed(ctx, listed)
+}
+
+// neverListed are the apps of listed that no read ahead has met, each named once: they're kept as met with the same write.
+// The first read of all meets every app, and names none. One that leaves the provider's list and comes back isn't new.
+func (c *Client) neverListed(ctx context.Context, listed []string) ([]string, error) {
+	if c.Pages == nil || len(listed) == 0 {
+		return nil, nil
+	}
+	it, there, err := c.Pages.Get(ctx, pkCatalog, skListed)
+	if err != nil {
+		return nil, err
+	}
+	var met []string
+	holds := store.Cond{NotExists: true}
+	if there {
+		if err := json.Unmarshal(it.Doc, &met); err != nil {
+			return nil, err
+		}
+		holds = store.Cond{Ver: &it.Ver}
+	}
+	var fresh []string
+	for _, app := range listed {
+		if !slices.Contains(met, app) {
+			met, fresh = append(met, app), append(fresh, app)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil, nil
+	}
+	doc, err := json.Marshal(met)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Pages.Put(ctx, store.Item{PK: pkCatalog, SK: skListed, Doc: doc, Ver: it.Ver + 1}, holds); err != nil || !there {
+		return nil, err
+	}
+	return fresh, nil
 }
 
 var _ connector.Ahead = (*Client)(nil)

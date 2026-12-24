@@ -348,18 +348,20 @@ func (c *Client) Catalog(ctx context.Context, search, cursor string) (connector.
 			return kept, nil
 		}
 	}
-	return c.readCatalog(ctx, setUp, search, cursor)
+	page, _, err := c.readCatalog(ctx, setUp, search, cursor)
+	return page, err
 }
 
-// readCatalog walks the provider's catalog, and keeps its first page with no search for every instance.
-func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, search, cursor string) (connector.Page[connector.App], error) {
+// readCatalog walks the provider's catalog, and keeps its first page with no search for every instance. listed are the slugs
+// of every app it read, those not on the page too.
+func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, search, cursor string) (result connector.Page[connector.App], listed []string, err error) {
 	first := search == "" && cursor == ""
 	// With no search, the list Connect apps opens on: every app with a
 	// sign-in set up, and every app the provider signs people in to with its
 	// own credentials, set up on the owner's pick (opensOn). A search finds
 	// every app, each saying how it can be set up (kiff/planque#87).
 	every := search != ""
-	result := connector.Page[connector.App]{Items: []connector.App{}}
+	result.Items = []connector.App{}
 	for range catalogPages {
 		q := url.Values{"limit": {strconv.Itoa(catalogLimit)}, "sort_by": {"alphabetically"}, "include_deprecated": {"false"}}
 		if search != "" {
@@ -373,10 +375,10 @@ func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, s
 			Next  string            `json:"next_cursor"`
 		}
 		if _, err := c.request(ctx, "GET", "/toolkits", q, nil, &page); err != nil {
-			return connector.Page[connector.App]{}, err
+			return connector.Page[connector.App]{}, nil, err
 		}
 		if len(page.Items) > catalogLimit || len(page.Next) > 4096 || page.Next != "" && page.Next == cursor {
-			return result, connector.ErrDefinition
+			return result, nil, connector.ErrDefinition
 		}
 		for _, raw := range page.Items {
 			var a wireApp
@@ -389,6 +391,7 @@ func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, s
 				result.Skipped++
 				continue
 			}
+			listed = append(listed, strings.ToLower(app.Slug))
 			config, ok := setUp[strings.ToLower(app.Slug)]
 			a.setUp(&app, config, ok)
 			if !every && !opensOn(app) {
@@ -411,7 +414,7 @@ func (c *Client) readCatalog(ctx context.Context, setUp map[string]authConfig, s
 		c.mu.Unlock()
 		c.keepFirstPage(ctx, key, result, at)
 	}
-	return result, nil
+	return result, listed, nil
 }
 
 // firstKept is how long the unsearched first catalog page is answered from
