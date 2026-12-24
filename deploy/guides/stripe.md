@@ -43,9 +43,9 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | How the customer pays | Can a taf do it? |
 |---|---|
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
-| A link or a page they pay on | Not on their own key. By a sign-in, it's untried: never promise it |
+| A link or a page they pay on | No, not yet, however Stripe is connected |
 
-If it's a link, say so then, in one sentence. Never set up the saved card
+If it's a link, say in one sentence that it can't be done yet. Never set up the saved card
 instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF

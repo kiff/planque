@@ -4613,13 +4613,16 @@ type connection struct {
 	Agent string `json:"agent"`
 	// AgentName is the taf's name the request gave, so the caller can tell
 	// two agents' connections apart by the taf they were asked for.
-	AgentName string    `json:"agent_name,omitempty"`
-	Vendor    string    `json:"vendor"`
-	Title     string    `json:"title"`
-	Since     string    `json:"since,omitempty"`
-	Kind      string    `json:"kind"`
-	Server    string    `json:"server,omitempty"`
-	Entry     string    `json:"entry,omitempty"`
+	AgentName string `json:"agent_name,omitempty"`
+	Vendor    string `json:"vendor"`
+	Title     string `json:"title"`
+	Since     string `json:"since,omitempty"`
+	Kind      string `json:"kind"`
+	Server    string `json:"server,omitempty"`
+	Entry     string `json:"entry,omitempty"`
+	// Guide is the name of its app's guide (guideOf), whichever way it's connected: what GET …/catalog/{entry}/guide answers to.
+	// Only accountConnections says it.
+	Guide     string    `json:"guide,omitempty"`
 	API       *grantAPI `json:"api,omitempty"`
 	Status    string    `json:"status"`
 	Mode      string    `json:"mode,omitempty"`
@@ -4835,6 +4838,7 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		}
 		// As the grant view says them, by the same rule.
 		c.OnDemand = g.OnDemand
+		c.Guide = s.guideOf(&g)
 		out = append(out, c)
 	}
 	// Each listed grant is updated in place in KIFF as a grant read does
