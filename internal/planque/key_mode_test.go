@@ -119,3 +119,56 @@ func TestALookSaysNothingOfMoney(t *testing.T) {
 		t.Errorf("a refund says %q", said)
 	}
 }
+
+// A connection approved for test money stays one: a live key in place of its test key isn't taken, on it or for the connections
+// that use the same key, and one that was stopped isn't started with it. Another test key is.
+func TestATestConnectionTakesNoLiveKey(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		e, v := stripeShop(t)
+		keysSayTheirMode(t, v)
+		v.key = "sk_test_secret_123"
+		st, out := e.askAPIGrant(v, deposit(nil), nil)
+		id := out["id"].(string)
+		if st, out = e.giveKey(id, out["digest"].(string), v.key); st != 200 {
+			t.Fatalf("key: %d %v", st, out)
+		}
+		g, err := e.s.loadGrant(t.Context(), tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A record from before the mode was kept: the key held says it.
+		g.AccountLive = nil
+		if stopped {
+			g.Status = StatusNeedsReconnect
+		}
+		if err := e.s.saveGrant(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		give := func(key string) (int, map[string]any) {
+			t.Helper()
+			g, err := e.s.loadGrant(t.Context(), tenant, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum, err := g.digestIn("en")
+			if err != nil {
+				t.Fatal(err)
+			}
+			v.key = key
+			return e.giveKey(id, sum, key)
+		}
+		if st, out := give("sk_live_secret_456"); st != 409 || !strings.Contains(out["error"].(string), "approved for test money") {
+			t.Fatalf("stopped %v: a live key: %d %v", stopped, st, out)
+		}
+		g, _ = e.s.loadGrant(t.Context(), tenant, id)
+		if tok, _, err := e.s.openToken(t.Context(), g); err != nil || tok.Access != "sk_test_secret_123" {
+			t.Fatalf("stopped %v: the key it had isn't kept: %v", stopped, err)
+		}
+		if !stopped {
+			continue // this shop has no plain read to check a new key with, so a connected one takes none
+		}
+		if st, out := give("sk_test_secret_456"); st != 200 || out["mode"] != "test" {
+			t.Fatalf("stopped %v: another test key: %d %v", stopped, st, out)
+		}
+	}
+}

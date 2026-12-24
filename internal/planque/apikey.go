@@ -798,6 +798,10 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		writeTestTenant(w, why)
 		return
 	}
+	if s.realForTest(r.Context(), g, key) {
+		writeErr(w, http.StatusConflict, "this key is for real money, and the connection was approved for test money: nothing was kept, and the key it has stays. Ask for a new connection with this key")
+		return
+	}
 	a := sr.approval
 	if err := profileApproval(g.Request.Profile, req.Profile); err != nil {
 		s.fail(w, r, err)
@@ -867,6 +871,19 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	writeJSON(w, http.StatusOK, s.view(r, g))
+}
+
+// realForTest is whether key moves real money where g's was a test key: every connection that uses it was approved under the line
+// that says so, and would move real money from then on. The key held says it, also where the record is from before.
+func (s *Server) realForTest(ctx context.Context, g *Grant, key string) bool {
+	live := keyLive(g, key)
+	if live == nil || !*live || !g.SignedIn {
+		return false
+	}
+	if had, _, err := s.openToken(ctx, g); err == nil {
+		return testKey(had.Access)
+	}
+	return g.mode() == "test"
 }
 
 // replaceKey is a new key for a connected API-key grant (gap 13 of
