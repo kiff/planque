@@ -157,16 +157,22 @@ func TestAReadThatBeganBeforeASignInDoesntHideIt(t *testing.T) {
 			t.Errorf("%s: sign-in %q, want %q (%v)", who, app.AuthConfig, want, err)
 		}
 	}
-	other := server()
-	ready("before it's set up", other, "")
-	meanwhile = func() {
-		if _, err := server().SetUp(ctx, "mail"); err != nil {
-			t.Error(err)
+	for _, keptBefore := range []bool{true, false} {
+		kv, there = &store.Memory{Now: func() time.Time { return now }}, false
+		other := server()
+		if keptBefore {
+			ready("before it's set up", other, "")
 		}
+		meanwhile = func() {
+			if _, err := server().SetUp(ctx, "mail"); err != nil {
+				t.Error(err)
+			}
+		}
+		_ = server().ReadAhead(ctx) // the catalog's page has nothing here; the sign-ins are what's read
+		if !there {
+			t.Fatal("nothing was set up meanwhile")
+		}
+		ready("a server that may have read the list before", other, "ac_mail")
+		ready("a new one", server(), "ac_mail")
 	}
-	if err := server().ReadAhead(ctx); err != nil && !there {
-		t.Fatal(err)
-	}
-	ready("a server that had read the list before", other, "ac_mail")
-	ready("a new one", server(), "ac_mail")
 }
