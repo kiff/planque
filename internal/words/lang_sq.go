@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["sq"] = Approval{
 		ThisTaf:             "këtë taf",
+		NameF:               "“%s”",
 		ThisTafFirst:        "Ky taf",
 		DiscoverF:           "Lidhni llogarinë tuaj në %s për të parë çfarë ofron për %s.\nDo të hyni në %s.\n\nLexohet vetëm ajo që ofron: lista e mjeteve të tij. Asnjë prej tyre nuk thirret: nuk lexohet asgjë nga llogaria juaj, nuk ndryshohet asgjë dhe nuk i jepet asgjë taf-it. Mjetet që taf-i mund t'i përdorë vijnë më pas dhe ju i miratoni përsëri. Nëse nuk miratohen brenda një dite, hyrja revokohet.\n\nHyrja juaj ruhet në një kasafortë të vulosur; taf-i nuk e sheh kurrë. Mund ta ndërprisni lidhjen në çdo kohë.",
 		ConnectionVault:     "\nHyrja juaj ruhet në një kasafortë të vulosur; taf-i nuk e sheh kurrë. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Keni hyrë · po pritet konfirmimi juaj",
 		NotConnected:        "Nuk është e lidhur",
 		Disconnected:        "E shkëputur",
-		ChromeSitesF:        "%[1]s mund t'i përdorë këto faqe, në Chrome-in tuaj “%[3]s”, në një grup skedash të veten që mund ta shihni, ta pezulloni ose ta ndaloni: %[2]s. Asnjë faqe tjetër dhe kurrë skedat tuaja të tjera.\n\n%[1]s mund të:\n",
+		ChromeSitesF:        "%[1]s mund t'i përdorë këto faqe, në Chrome-in tuaj %[3]s, në një grup skedash të veten që mund ta shihni, ta pezulloni ose ta ndaloni: %[2]s. Asnjë faqe tjetër dhe kurrë skedat tuaja të tjera.\n\n%[1]s mund të:\n",
 		ChromeTailF:         "\nPunon me hyrjet që ekzistojnë tashmë në atë Chrome dhe nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. %s Çdo hap dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Ndërprerja e lidhjes ose zhdoganimi i çiftimit të atij Chrome-i e ndalon menjëherë.",
 		ChromeNoShots:       "Nuk bën pamje ekrani.",
 		ChromeShots:         "Për çdo hap që vepron, merr pak para tij një pamje ekrani të faqes, me fushat e fjalëkalimit, kartës dhe kodit të fshehura, dhe asnjëherë në një sajt banke, pagesash ose sajt tjetër të ndjeshëm. KIFF e ruan për 30 ditë nën atë hap në Aktivitetin e tafit. Për të punuar në një faqe, IA mund të shohë edhe një pamje ekrani të saj, me të njëjtat fusha të fshehura dhe asnjëherë në ato sajte.",

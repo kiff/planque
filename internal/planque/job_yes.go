@@ -30,7 +30,7 @@ const jobYesLasts = holdTTL
 // Setup's own reads aren't the taf's and no Card of its draft names them, so they aren't said here. The digest holds
 // them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
 // (setupReads). ok is false for any other grant.
-func jobConnection(g *Grant) (kiff.JobConnection, bool) {
+func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) {
 		return kiff.JobConnection{}, false
 	}
@@ -38,7 +38,7 @@ func jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	if g.Connected != nil {
 		waiting = g.Pending
 	}
-	c := kiff.JobConnection{Grant: g.ID, Digest: g.Digest, App: plainWords(vendorName(g), 100), Account: plainWords(accountLabel(g), 320)}
+	c := kiff.JobConnection{Grant: g.ID, Digest: g.Digest, App: plainWords(s.signedApp(g), 100), Account: plainWords(accountLabel(g), 320)}
 	for _, t := range waiting {
 		if !t.SetupReads {
 			c.Tools = append(c.Tools, t.Name)
@@ -183,7 +183,7 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 		}
 		return jobChanged
 	}
-	if now, ok := jobConnection(g); !ok || !sameJobConnection(now, c) || s.managedClosed(g) || s.overdue(g) {
+	if now, ok := s.jobConnection(g); !ok || !sameJobConnection(now, c) || s.managedClosed(g) || s.overdue(g) {
 		return jobChanged
 	}
 	if g.Request.Connector != nil {

@@ -110,6 +110,7 @@ func init() {
 	}
 	approvals["sl"] = Approval{
 		ThisTaf:             "ta taf",
+		NameF:               "»%s«",
 		ThisTafFirst:        "Ta taf",
 		DiscoverF:           "Povežite svoj račun pri %s, da vidite, kaj ponuja za %s.\nPrijavili se boste pri %s.\n\nBere se samo tisto, kar ponuja: seznam njegovih orodij. Nobeno ni poklicano: iz vašega računa se nič ne prebere, nič se ne spremeni in tafu se nič ne da. Orodja, ki jih taf sme uporabljati, pridejo potem, vi pa jih znova odobrite. Če niso odobrena v enem dnevu, se prijava prekliče.\n\nVaša prijava je shranjena v zapečatenem trezorju; taf je nikoli ne vidi. Povezavo lahko prekinete kadar koli.",
 		ConnectionVault:     "\nVaša prijava je shranjena v zapečatenem trezorju; taf je nikoli ne vidi. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli.",
@@ -190,7 +191,7 @@ func init() {
 		WaitingToConfirm:    "Prijavljeni · čaka se na vašo potrditev",
 		NotConnected:        "Ni povezano",
 		Disconnected:        "Povezava prekinjena",
-		ChromeSitesF:        "%[1]s sme uporabljati ta spletna mesta, v vašem lastnem Chromu »%[3]s«, v lastni skupini zavihkov, ki jo lahko vidite, začasno ustavite ali ustavite: %[2]s. Nobeno drugo mesto in nikoli vaši drugi zavihki.\n\n%[1]s sme:\n",
+		ChromeSitesF:        "%[1]s sme uporabljati ta spletna mesta, v vašem lastnem Chromu %[3]s, v lastni skupini zavihkov, ki jo lahko vidite, začasno ustavite ali ustavite: %[2]s. Nobeno drugo mesto in nikoli vaši drugi zavihki.\n\n%[1]s sme:\n",
 		ChromeTailF:         "\nDela s prijavami, ki že obstajajo v tem Chromu, in nikoli ne vidi gesla, številke kartice, kode ali piškotka. %s Vsak korak se pošlje samo z dovoljenjem KIFF za natanko ta klic. Prekinitev povezave ali razdružitev tega Chroma ga takoj ustavi.",
 		ChromeNoShots:       "Ne naredi posnetkov zaslona.",
 		ChromeShots:         "Za vsak korak, ki kaj naredi, tik pred njim naredi en posnetek zaslona strani, s skritimi polji za geslo, kartico in kodo, in nikoli na spletnem mestu banke, plačil ali drugem občutljivem mestu. KIFF ga hrani 30 dni pod tem korakom v Dejavnosti tafa. Da bi delala na strani, lahko UI vidi tudi njen posnetek zaslona, z enakimi skritimi polji in nikoli na teh mestih.",

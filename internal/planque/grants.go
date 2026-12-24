@@ -984,16 +984,16 @@ func texts(build func(w words.Approval) string) (string, map[string]string) {
 // else "this taf", never its agent id, which no card shows
 // (kiff/tafs#476: the owner read "for the taf reminders-5mgnsmce").
 func tafWords(w words.Approval, q Request) string {
-	if q.AgentName != "" {
-		return q.AgentName
+	if words.Named(q.AgentName) != "" {
+		return w.Name(q.AgentName)
 	}
 	return w.ThisTaf
 }
 
 // tafWordsFirst is tafWords to open a sentence.
 func tafWordsFirst(w words.Approval, q Request) string {
-	if q.AgentName != "" {
-		return q.AgentName
+	if words.Named(q.AgentName) != "" {
+		return w.Name(q.AgentName)
 	}
 	return w.ThisTafFirst
 }
@@ -1041,7 +1041,7 @@ func connectionText(w words.Approval, q Request, held bool, account string, cata
 		// so an owner who holds two can say it's the other one.
 		if q.Reuse != "" && account != "" {
 			// Its first line says "no second sign-in": the rest never says it again.
-			return fmt.Sprintf(w.SignedInToF, account) + connectorTextSaid(w, q, true)
+			return fmt.Sprintf(w.SignedInToF, w.Name(account)) + connectorTextSaid(w, q, true)
 		}
 		return connectorText(w, q)
 	}
@@ -1066,7 +1066,7 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 		b.WriteString(w.KeyGiven)
 	case q.Kind == KindAPIKey:
 	case held && account != "":
-		fmt.Fprintf(&b, w.SignedInToF, account)
+		fmt.Fprintf(&b, w.SignedInToF, w.Name(account))
 	case held:
 		b.WriteString(w.SignedIn)
 	default:
@@ -1409,7 +1409,7 @@ func accountWords(w words.Approval, q Request, account string) string {
 	if len(q.Tools) == 0 {
 		text = strings.TrimSuffix(text, w.SignInThenChoose) + w.ReusedNext
 	}
-	return fmt.Sprintf(w.SignedInToF, account) + text + appWords(w, q)
+	return fmt.Sprintf(w.SignedInToF, w.Name(account)) + text + appWords(w, q)
 }
 
 // nameAccountInWords writes g's words to name the account it signed in to,
@@ -1681,7 +1681,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		v.Tools = append(v.Tools, t.Name)
 	}
 	v.Declared = (g.Declared || len(g.Pending) > 0) && g.Status == StatusPending
-	if c, ok := jobConnection(g); ok {
+	if c, ok := s.jobConnection(g); ok {
 		v.JobConnection = &c
 	}
 	if a := g.Approval; a != nil {
@@ -4592,7 +4592,7 @@ func (s *Server) askedGrants(w http.ResponseWriter, r *http.Request, agent strin
 		if g.Status == StatusFailed || g.Status == StatusDisconnected {
 			continue
 		}
-		v := setupGrantOf(&g)
+		v := s.setupGrantOf(&g)
 		v.AskedHere = session != "" && g.AskedIn == session
 		out = append(out, v)
 	}
@@ -4744,12 +4744,12 @@ type setupGrant struct {
 	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
 }
 
-func setupGrantOf(g *Grant) setupGrant {
+func (s *Server) setupGrantOf(g *Grant) setupGrant {
 	v := setupGrant{ID: g.ID, connection: connectionOf(g), Server: g.Request.Server, Account: g.Account, Created: g.Request.CreatedAt, Tools: []setupGrantTool{}}
 	for _, t := range g.Request.Tools {
 		v.Tools = append(v.Tools, setupGrantTool{Name: t.Name, Tool: t.Tool, Title: t.Title, ReadOnly: t.ReadOnly, SetupReads: t.SetupReads})
 	}
-	if c, ok := jobConnection(g); ok {
+	if c, ok := s.jobConnection(g); ok {
 		v.JobConnection = &c
 	}
 	return v

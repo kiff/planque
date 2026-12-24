@@ -88,7 +88,7 @@ func TestAReusedSignInNamesItsAccount(t *testing.T) {
 		Operations: []profile.Operation{{Tool: "refund_reply", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single",
 			Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}}}}
 	st, out = e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{{Tool: alias, Title: "Refund reply", Name: "refund_reply"}}, "profile": p}, nil, "k_setup")
-	if st != 200 || !strings.HasPrefix(out["text"].(string), "You're already signed in, to the account Demo Shop: no second sign-in.") {
+	if st != 200 || !strings.HasPrefix(out["text"].(string), "You're already signed in, to the account \"Demo Shop\": no second sign-in.") {
 		t.Fatalf("tools: %d %v", st, out["text"])
 	}
 }

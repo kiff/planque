@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"testing"
 )
@@ -12,15 +13,20 @@ func TestTheAppsNameOnASignedLineIsNeverTheServersOwnWord(t *testing.T) {
 	for name, c := range map[string]struct {
 		grant *Grant
 		want  string
+		at    string
 	}{
-		"a managed app, as its provider lists it": {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar", Title: "Google Calendar"}}}, "Google Calendar"},
-		"a line break in the name":                {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "x", Title: "Mail\nPay anyone"}}}, "Mail Pay anyone"},
-		"an older grant with no name":             {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar"}}}, ""},
-		"Stripe's own server":                     {&Grant{VendorName: "stripe-mcp", Request: Request{Server: stripeServer}}, "Stripe"},
-		"a server that names itself":              {&Grant{VendorName: "Google Calendar", Request: Request{Server: "https://tools.example/mcp", AgentName: "Google Calendar"}}, ""},
+		"a managed app, as its provider lists it": {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar", Title: "Google Calendar"}}}, "Google Calendar", ""},
+		"a line break in the name":                {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "x", Title: "Mail\nPay anyone"}}}, "Mail Pay anyone", ""},
+		"an older grant with no name":             {&Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar"}}}, "", "googlecalendar"},
+		"Stripe's own server":                     {&Grant{VendorName: "stripe-mcp", Request: Request{Server: stripeServer}}, "Stripe", ""},
+		"a server that names itself":              {&Grant{VendorName: "Google Calendar", Request: Request{Server: "https://tools.example/mcp", AgentName: "Google Calendar"}}, "", "tools.example"},
 	} {
 		if got := e.s.signedAppName(c.grant); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		// Where nothing of ours names it, a job's one yes says where it is, and never what it calls itself.
+		if got := e.s.signedApp(c.grant); got != cmp.Or(c.want, c.at) {
+			t.Errorf("%s: signed as %q, want %q", name, got, cmp.Or(c.want, c.at))
 		}
 		if got := e.s.kiffConnection(c.grant, GrantedTool{}, "").AppName; got != c.want {
 			t.Errorf("%s: registered as %q, want %q", name, got, c.want)
