@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -4952,37 +4951,8 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
-	if len(answer) > heavyList {
-		s.log().InfoContext(ctx, "the owner's list is heavy", heavyParts(gs, len(answer))...)
-	}
-	writeJSON(w, http.StatusOK, json.RawMessage(answer))
-}
-
-// heavyList is a list an app may no longer read whole: an app people have stops at 1 MB.
-const heavyList = 256 << 10
-
-// heavyParts is what makes a list heavy: its size, and the bytes of its five heaviest fields over all its rows, by the names
-// planque gives them. Never what a field holds, nor whose it is.
-func heavyParts(gs []grantView, size int) []any {
-	fields, most := map[string]int{}, 0
-	for _, g := range gs {
-		var row map[string]json.RawMessage
-		if b, err := json.Marshal(g); err != nil || json.Unmarshal(b, &row) != nil {
-			continue
-		}
-		for name, v := range row {
-			fields[name] += len(v)
-		}
-		most = max(most, len(g.Events))
-	}
-	names := slices.SortedFunc(maps.Keys(fields), func(a, b string) int {
-		return cmp.Or(cmp.Compare(fields[b], fields[a]), strings.Compare(a, b))
-	})
-	out := []any{slog.Int("rows", len(gs)), slog.Int("bytes", size), slog.Int("most_events", most)}
-	for _, n := range names[:min(5, len(names))] {
-		out = append(out, slog.Int("bytes_"+n, fields[n]))
-	}
-	return out
+	sent := writePacked(w, r, answer)
+	s.log().InfoContext(ctx, "the owner's list, sent", slog.Int("rows", len(gs)), slog.Int("bytes", len(answer)), slog.Int("sent", sent))
 }
 
 // CodeDigestNotThis: the digest is of no words this grant shows for an approval.
