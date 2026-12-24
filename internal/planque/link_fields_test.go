@@ -43,7 +43,7 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 	}
 	const id = "3f2a9c1e-7b4d-4e8a-9c10-5d6e7f8a9b0c"
 	const signed = "https://staged.s3.example.com/a/b?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=aaaaaaaaaaaaaaaa"
-	tried := 0
+	tried, names := 0, map[string]bool{}
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		if err != nil {
@@ -65,10 +65,12 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, r := range table.Tools {
-			if r.HandsOut != "link" || !slices.Contains(table.OnlyLooks.Tools, r.Name) {
+			// One that isn't on its list yet is tried too: KIFF puts it there only once this holds here.
+			if r.HandsOut != "link" || !slices.Contains(table.OnlyLooks.Tools, r.Name) && len(r.LinkIn) == 0 && !r.LinkSigned {
 				continue
 			}
 			tried++
+			names[r.Name] = true
 			app := strings.ReplaceAll(table.App, "-", "_")
 			if connector.KIFFHandsOut(app, r.Name) {
 				t.Errorf("%s is on the list, and its answer is passed on whole", r.Name)
@@ -109,8 +111,16 @@ func TestEachListedLookKeepsNoWayIn(t *testing.T) {
 					leftIn(t, r.Name+" staged another way", plain, other)
 					out, _ := withoutLinks(app, r.Name, was, answer)
 					leftIn(t, r.Name+" signed", out, "X-Amz-Signature")
+					// And while KIFF still asks for it, its person's yes is to the file.
+					out, _ = withoutLinks(app, r.Name, asked{args: was.args}, answer)
+					leftIn(t, r.Name+" signed, asked for each time", out, "X-Amz-Signature")
 				}
 			}
+		}
+	}
+	for _, name := range []string{"BEXIO_DOWNLOAD_FILE", "BEXIO_PREVIEW_FILE", "LEXOFFICE_DOWNLOAD_FILE", "SEVDESK_DOWNLOAD_DOCUMENT", "SEVDESK_RENDER_INVOICE"} {
+		if !names[name] {
+			t.Errorf("%s: its row says no place for its link, so its file's would be passed on whole", name)
 		}
 	}
 	t.Logf("%d looks tried", tried)
