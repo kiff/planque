@@ -44,8 +44,8 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-If it's a link, say in one sentence that it can't be done yet. Never set up the saved card
-instead unless the customer agrees.
+Say in the question that a link can't be done yet, and leave it out of the answers to pick from.
+Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -107,7 +107,8 @@ each waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first,** when the owner has it: a key says which it is.
+- **Test mode first,** when the owner has it. A key is for one mode: with one
+  that's connected, don't ask which.
 - **A refund can't be undone by a taf:** treat every one as final.
 
 ## When it fails
