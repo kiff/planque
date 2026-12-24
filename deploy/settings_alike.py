@@ -2,8 +2,9 @@
 
 settings_alike.py <settings.tsv> <a directory of this computer's> <this server's name> < its settings, as JSON
 
-What this server has is kept in the directory for the other's next deploy: each name with the start of its value's hash, and
-no value. Only names are written out, and nothing here stops a deploy.
+What this server has is kept in the directory for the other's next deploy: the start of its value's hash for a setting both
+have the same, that it's set for one each has its own, and nothing of a server's own, its keys among them. Only names are
+written out, and nothing here stops a deploy.
 """
 import hashlib
 import json
@@ -26,8 +27,9 @@ def main(tsv, kept, server):
     with open(tsv, encoding="utf-8") as f:
         kinds = dict(line.rstrip("\n").split("\t")[:2] for line in f if line.strip() and not line.startswith("#"))
     values = json.load(sys.stdin) or {}
-    here = {k: hashlib.sha256(v.encode()).hexdigest()[:12] for k, v in values.items() if v}
-    for name in sorted(set(here) - set(kinds)):
+    here = {k: hashlib.sha256(v.encode()).hexdigest()[:12] if kinds.get(k) == "same" else "set"
+            for k, v in values.items() if v and kinds.get(k) in ("same", "each")}
+    for name in sorted(k for k, v in values.items() if v and k not in kinds):
         print(f"settings: {name} is set here, and deploy/settings.tsv doesn't have it")
     os.makedirs(kept, mode=0o700, exist_ok=True)
     others = sorted(f[:-5] for f in os.listdir(kept) if f.endswith(".json") and f != server + ".json")

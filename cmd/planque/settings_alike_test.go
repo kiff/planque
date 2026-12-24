@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,6 +108,10 @@ func TestADeploySaysWhichSettingsArentAlike(t *testing.T) {
 	}
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
+		var has map[string]string
+		if err := json.Unmarshal(b, &has); err != nil || has["PLANQUE_LOOK"] == "" || has["PLANQUE_EVENT_URL"] != "set" || len(has) != 3 {
+			t.Errorf("%s keeps %v, %v: want what both have the same, and that each has its own", f, has, err)
+		}
 		if i, err := os.Stat(f); err != nil || i.Mode().Perm() != 0o600 || strings.Contains(string(b), "example") || strings.Contains(string(b), "one-secret-name") {
 			t.Errorf("%s: %v %s", f, i.Mode(), b)
 		}
