@@ -47,6 +47,9 @@ type Permit struct {
 	// Approval is the held call the owner approved, when KIFF minted this
 	// permit from that approval; "" when a Card's room allowed the call.
 	Approval string
+	// DecidedBy is DecidedByCard where KIFF signed that a purchase's own Card decided it, inside the figure and the total its
+	// owner signed; "" everywhere else, a permit that names an approval too. Only a purchase KIFF built whole is paid on it.
+	DecidedBy string
 	// Run is the kiff/agents run the call was made in, as KIFF signed it
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
@@ -61,6 +64,18 @@ type Permit struct {
 	PinsSigned bool
 	IssuedAt   time.Time
 	Expires    time.Time
+}
+
+// DecidedByCard is DecidedBy's one word.
+const DecidedByCard = "card_limits"
+
+// PaysACase says on whose word a purchase KIFF built whole is paid: its owner's approval, or its Card, as KIFF signed it. A
+// permit that says neither, both, or a word this doesn't know pays nothing.
+func (p Permit) PaysACase() bool {
+	if p.Approval != "" {
+		return p.DecidedBy == ""
+	}
+	return p.DecidedBy == DecidedByCard
 }
 
 // Looks says the call only looked, so what it answers is somebody else's to have written: whatever KIFF doesn't sign as
@@ -133,6 +148,7 @@ type claims struct {
 		Card       string `json:"card"`
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
+		DecidedBy  string `json:"decided_by"`
 		Run        string `json:"run"`
 		Does       string `json:"does"`
 		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
@@ -201,7 +217,7 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 		return Permit{}, ErrLifetime
 	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, Run: runOf(d.Run), Does: d.Does,
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, Run: runOf(d.Run), Does: d.Does,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
 }
 
