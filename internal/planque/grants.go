@@ -484,7 +484,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	refusedReuse := ""
 	var reusedTools []mcpTool
 	if req.Reuse != "" {
-		if from, err := s.loadGrant(r.Context(), tenant, req.Reuse); err == nil && from.Status == StatusConnected && from.SignedIn &&
+		from, err := s.loadGrant(r.Context(), tenant, req.Reuse)
+		if err == nil && refusedMoneyAccount(w, moneyAccountOf(from)) {
+			return
+		}
+		if err == nil && from.Status == StatusConnected && from.SignedIn &&
 			from.Request.Connector == nil && (strings.TrimSpace(req.Server) == "" || strings.TrimSpace(req.Server) == from.Request.Server) {
 			listed, err := s.signInWorks(r.Context(), from)
 			switch {

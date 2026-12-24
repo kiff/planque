@@ -159,6 +159,9 @@ func TestAMoneyAccountFromBeforeIsClosed(t *testing.T) {
 			if got := string(res.Result); !strings.Contains(got, CodeAppClosed) || !strings.Contains(got, "Nothing was sent") || e.vendor.CallCount() != 0 {
 				t.Errorf("a call: %s, vendor calls %d", got, e.vendor.CallCount())
 			}
+			if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"agent": "agt_other", "reuse": g.ID, "tools": []any{}}, nil, "k_setup"); !refusedAsMoneyAccount(st, out) {
+				t.Errorf("reused for another taf: %d %v", st, out)
+			}
 			id, digest := e.request()
 			put(id)
 			if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": digest}, e.phone, ""); !refusedAsMoneyAccount(st, out) {
