@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -39,7 +40,7 @@ type kiffRow struct {
 	// linkGoes: the link its row says it hands out, and where, is left out of its answer here, on KIFF's list of looks or
 	// not. A key it hands out holds it still.
 	linkGoes bool
-	// raised: what it hands out is a draft's word, and its review says none.
+	// raised: a draft says it hands something out, whatever its review says.
 	raised bool
 }
 
@@ -108,13 +109,13 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 			case !ok:
 				byName[r.Name] = r
 			case r.Draft:
-				if had.HandsOut == "" && r.HandsOut != "" {
-					had.HandsOut, had.raised, had.linkGoes = r.HandsOut, true, false
+				if r.HandsOut != "" {
+					had.HandsOut, had.raised, had.linkGoes = cmp.Or(had.HandsOut, r.HandsOut), true, false
 					byName[r.Name] = had
 				}
 			case had.Draft:
-				if r.HandsOut == "" && had.HandsOut != "" {
-					r.HandsOut, r.raised = had.HandsOut, true
+				if had.HandsOut != "" {
+					r.HandsOut, r.raised = cmp.Or(r.HandsOut, had.HandsOut), true
 				}
 				byName[r.Name] = r
 			}
