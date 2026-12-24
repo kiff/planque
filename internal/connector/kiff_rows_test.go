@@ -138,8 +138,8 @@ func TestADraftThatHandsOutAccessHolds(t *testing.T) {
 	}
 }
 
-// A tool KIFF's table says only looks hands no link out here: it's left out of its answer as any look's. A key it hands
-// out holds it still, and so do a draft nobody reviewed and a row that doesn't say where in the answer its link is.
+// A tool whose row says where in its answer its link is hands none out here, on KIFF's list of looks or not: KIFF lists one
+// only once this holds. A key it hands out holds it still, and so do a draft nobody reviewed and a row that says no place.
 func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
 	table := `{"app": "acme-files", "only_looks": {"read": "Read on a day.", "tools": ["ACME_GET_FILE", "ACME_GET_PDF", "ACME_GET_KEY", "ACME_DRAFT", "ACME_GET_PAGE"]}, "tools": [
 		{"name": "ACME_GET_FILE", "class": "irreversible", "hands_out": "link", "link_in": ["download_url"]},
@@ -147,13 +147,17 @@ func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
 		{"name": "ACME_GET_PAGE", "class": "irreversible", "hands_out": "link"},
 		{"name": "ACME_GET_KEY", "class": "irreversible", "hands_out": "credential"},
 		{"name": "ACME_DRAFT", "class": "irreversible", "hands_out": "link", "draft": true},
+		{"name": "ACME_NOT_LISTED_YET", "class": "irreversible", "hands_out": "link", "link_signed": true},
+		{"name": "ACME_NOT_LISTED_DRAFT", "class": "irreversible", "hands_out": "link", "link_in": ["url"], "draft": true},
+		{"name": "ACME_NOT_LISTED_KEY", "class": "irreversible", "hands_out": "credential", "link_in": ["url"]},
 		{"name": "ACME_SHARE_FILE", "class": "irreversible", "hands_out": "link"}
 	]}`
 	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/acme-files.json": {Data: []byte(table)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"ACME_GET_FILE": "", "ACME_GET_PDF": "", "ACME_GET_PAGE": "link", "ACME_GET_KEY": "credential", "ACME_DRAFT": "link", "ACME_SHARE_FILE": "link"} {
+	for name, want := range map[string]string{"ACME_GET_FILE": "", "ACME_GET_PDF": "", "ACME_GET_PAGE": "link", "ACME_GET_KEY": "credential", "ACME_DRAFT": "link", "ACME_SHARE_FILE": "link",
+		"ACME_NOT_LISTED_YET": "", "ACME_NOT_LISTED_DRAFT": "link", "ACME_NOT_LISTED_KEY": "credential"} {
 		if got := rows["acme_files"][name].HandsOut; got != want {
 			t.Errorf("%s: hands_out %q, want %q", name, got, want)
 		}
