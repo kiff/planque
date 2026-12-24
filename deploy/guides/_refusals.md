@@ -9,7 +9,9 @@ app's own table above says what {app}'s answers mean.
 or an Excel file (.xlsx) up to 2 MB, such as a mail's attachment or a file it
 downloads. The file comes with the answer of the call that gave it. A call
 that answers several files opens none of them: each is read by a call of its
-own. Another kind or a bigger file isn't opened, and the answer says why; a
+own. Opening a file often takes an id that another tool gives: ask for both
+tools together, or the taf sees that there's a file and can't open it.
+Another kind or a bigger file isn't opened, and the answer says why; a
 file {app} keeps at its own address isn't opened either, and its link is
 left out. If the job needs such a file, say so before
 you ask for any sign-in, in one plain sentence, with nothing of links or
