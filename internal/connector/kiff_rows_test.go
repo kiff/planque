@@ -163,3 +163,37 @@ func TestAToolThatOnlyLooksHandsNoLinkOut(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: a link a draft says of a tool holds it, whatever place its reviewed row names
+// Category: authority
+// Attack: a reviewed row hands out nothing and still names a field; a draft beside it says the tool hands out a link, and the
+// place named clears it
+// Refused: the tool is held, in either order, in one table or two; the reviewed row's own link still goes
+func TestADraftsLinkHoldsBesideAReviewedPlace(t *testing.T) {
+	const reviewed, draft = `{"name":"T","class":"read","link_in":["url"]}`, `{"name":"T","hands_out":"link","draft":true}`
+	const link = `{"name":"T","class":"irreversible","hands_out":"link","link_in":["url"]}`
+	table := func(rows string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte(`{"app":"acme","tools":[` + rows + `]}`)}
+	}
+	for name, files := range map[string]fstest.MapFS{
+		"beside it":                    {"kiffclasses/a.json": table(reviewed + "," + draft)},
+		"before it":                    {"kiffclasses/a.json": table(draft + "," + reviewed)},
+		"in a second":                  {"kiffclasses/a.json": table(reviewed), "kiffclasses/b.json": table(draft)},
+		"beside a link that goes":      {"kiffclasses/a.json": table(link + "," + draft)},
+		"before a link that goes":      {"kiffclasses/a.json": table(draft + "," + link)},
+		"in a second, over that link":  {"kiffclasses/a.json": table(link), "kiffclasses/b.json": table(draft)},
+		"in a first, before that link": {"kiffclasses/a.json": table(draft), "kiffclasses/b.json": table(link)},
+	} {
+		rows, err := readKiffTables(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := rows["acme"]["T"]; r.HandsOut != kiffLink || r.linkGoes {
+			t.Errorf("%s: hands out %q, goes %v", name, r.HandsOut, r.linkGoes)
+		}
+	}
+	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/a.json": table(link)})
+	if r := rows["acme"]["T"]; err != nil || r.HandsOut != "" || !r.linkGoes {
+		t.Errorf("a reviewed link, alone: %+v %v", r, err)
+	}
+}

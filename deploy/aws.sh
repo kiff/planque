@@ -5,9 +5,10 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
-#   deploy/aws.sh health-alarm  set the alarm that says an app began to fail,
-#                         or works again, to PLANQUE_ALERT_TOPIC (an SNS
-#                         topic's ARN), and nothing else; up sets it too when
+#   deploy/aws.sh health-alarm  set the two alarms, an app began to fail or
+#                         works again, and the list of connections comes
+#                         late, to PLANQUE_ALERT_TOPIC (an SNS topic's
+#                         ARN), and nothing else; up sets them too when
 #                         that's given
 #   deploy/aws.sh hand-key  make the hand-note key (once); prints its public half
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
@@ -741,6 +742,14 @@ wsapi_wire() {
   aws apigatewayv2 create-deployment --api-id "$id" --stage-name "$WS_STAGE" --query DeploymentId >/dev/null
 }
 
+# settings_alike says which settings aren't as deploy/settings.tsv has them, beside planque's other server as this computer
+# last deployed it. It writes names and never a value, and a deploy goes on whatever it says.
+settings_alike() {
+  aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json |
+    python3 "$ROOT/deploy/settings_alike.py" "$ROOT/deploy/settings.tsv" "${PLANQUE_SETTINGS_DIR:-$HOME/.planque-settings}" "$NAME" >&2 ||
+    echo "settings: they couldn't be compared" >&2
+}
+
 function_env() {
   if [[ "$FAKE" == vendor ]]; then
     # The desk's and billing's key (FAKEVENDOR_DESK_KEY) is set on the
@@ -998,6 +1007,7 @@ up() {
   aws lambda update-function-configuration --function-name "$FN" --environment "$(function_env "$url")" \
     --query FunctionName >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
+  if [[ -z "$FAKE" ]]; then settings_alike; fi
   # This code and these settings go live as one published version.
   if [[ -n "$LIVE" ]]; then echo "$LIVE: version $(publish_live)" >&2; fi
   # Its logs are kept 30 days, as KIFF's privacy page and DPA (Annex 4) say
@@ -1021,11 +1031,20 @@ health_alarm() {
     --statistic Sum --period 60 --evaluation-periods 1 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
     --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
     --alarm-description "An app began to fail for people, or works again. Read planque's log for every such line since the last alarm, not one: a second app within the minute sends nothing of its own"
+  # The list of an account's connections, by the time planque says it took. A card waits 1.5 seconds for it before it does
+  # without, so the alarm is on half of an hour's lists taking longer than that.
+  aws logs put-metric-filter --log-group-name "/aws/lambda/$FN" --filter-name "$NAME-list-ms" \
+    --filter-pattern "{ (\$.msg = \"the owner's list\") && (\$.ended IS FALSE) }" \
+    --metric-transformations "metricName=$NAME-list-ms,metricNamespace=$NAME,metricValue=\$.list_ms"
+  aws cloudwatch put-metric-alarm --alarm-name "$NAME-list-late" --namespace "$NAME" --metric-name "$NAME-list-ms" \
+    --extended-statistic p50 --period 3600 --evaluation-periods 1 --threshold 1500 --comparison-operator GreaterThanThreshold \
+    --treat-missing-data notBreaching --alarm-actions "$PLANQUE_ALERT_TOPIC" \
+    --alarm-description "Half of an hour's lists of connections took longer than a card waits for one, so a card can stand without its Approve. planque's log says each list's records, and what of its time was the read"
 }
 
 down() {
   if [[ -z "$FAKE" ]]; then
-    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" 2>/dev/null || true
+    aws cloudwatch delete-alarms --alarm-names "$NAME-app-health" "$NAME-list-late" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep" 2>/dev/null || true
     aws scheduler delete-schedule --name "$NAME-sweep-cards" 2>/dev/null || true
     aws iam delete-role-policy --role-name "$NAME-scheduler" --policy-name "$NAME-scheduler" 2>/dev/null || true

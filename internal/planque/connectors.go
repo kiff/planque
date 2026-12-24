@@ -755,7 +755,7 @@ func (s *Server) startConnectorSignIn(w http.ResponseWriter, r *http.Request, a 
 		s.fail(w, r, err)
 		return false
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": g.Status, "sign_in_url": auth.URL, "app_name": s.appName(g), "expires_at": exp.UTC()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": g.statusSaid(), "sign_in_url": auth.URL, "app_name": s.appName(g), "expires_at": exp.UTC()})
 	return true
 }
 

@@ -1608,6 +1608,19 @@ type approvalView struct {
 // connected yet.
 func (g *Grant) registering() bool { return g.Registering && g.Status == StatusConnected }
 
+// statusSaid is g's status to every reader outside planque: the grant, the account's connections, an agent's grants, a
+// conversation's agents. It's as stored but for two: connected while its tools are still being registered is connecting, and
+// a sign-in page opened by a tap is still pending, since nobody approved anything. Coach reads the status, not only its words.
+func (g *Grant) statusSaid() string {
+	switch {
+	case g.registering():
+		return StatusConnecting
+	case g.Status == StatusApproved && g.Approval != nil && g.Approval.Tap:
+		return StatusPending
+	}
+	return g.Status
+}
+
 // view is g as r's app reads it, in the language it asks in (keepLang).
 func (s *Server) view(r *http.Request, g *Grant) grantView {
 	asked := "en"
@@ -1615,13 +1628,10 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
 	lang, text := g.shown(asked)
-	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.Status, StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
+	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
-	if g.registering() {
-		v.Status = StatusConnecting
-	}
 	if a := s.pendingSetupReadsAsk(g); a != nil {
 		v.SetupReadsAsk = &setupReadsAskView{Tools: a.Tools, Digest: a.Digest}
 	}
@@ -2961,7 +2971,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": g.Status,
+	writeJSON(w, http.StatusOK, map[string]any{"status": g.statusSaid(),
 		"sign_in_url": oauth.AuthURL(g.Vendor, clientID, s.redirect(), state, pkce.Challenge), "app_name": s.appName(g), "expires_at": exp.UTC()})
 }
 
@@ -4685,11 +4695,7 @@ func custodyOf(g *Grant) string {
 }
 
 func connectionOf(g *Grant) connection {
-	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.Status}
-	if g.registering() {
-		// The account's connections and an agent's grants (setupGrantOf) read it as connecting too.
-		c.Status = StatusConnecting
-	}
+	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.statusSaid()}
 	c.Custody = custodyOf(g)
 	switch c.Kind {
 	case KindVendorSignIn:
