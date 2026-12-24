@@ -463,6 +463,13 @@ func (c *Client) Disconnect(ctx context.Context, key, name string) error {
 	return err
 }
 
+// maxAnswer is the longest answer of KIFF's that is read. An account's connected tools come whole, their schemas and all,
+// and one with a dozen apps is past a megabyte.
+const maxAnswer = 8 << 20
+
+// ErrAnswerTooLong is an answer of KIFF's past maxAnswer: said as that, and never read in part.
+var ErrAnswerTooLong = errors.New("kiff: an answer longer than is read")
+
 func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (int, error) {
 	var body io.Reader
 	if in != nil {
@@ -494,7 +501,13 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 		return 0, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	if err != nil && resp.StatusCode < 300 {
+		return resp.StatusCode, err
+	}
+	if resp.StatusCode < 300 && out != nil && len(b) > maxAnswer {
+		return resp.StatusCode, ErrAnswerTooLong
+	}
 	if resp.StatusCode >= 300 {
 		var e struct {
 			Error  string `json:"error"`
