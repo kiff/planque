@@ -54,6 +54,7 @@ func TestACheckoutSaysWhoEntersItsCard(t *testing.T) {
 		{"no made card to enter", func(e *browserEnv, _ *Grant) { e.s.Pay = nil }, false},
 		{"paying off", func(e *browserEnv, _ *Grant) { e.s.BrowserPay = false }, false},
 		{"a shop it doesn't pay at", func(e *browserEnv, _ *Grant) { e.s.BrowserPaySites = []string{"other.example"} }, false},
+		{"the owner's own Chrome", func(_ *browserEnv, g *Grant) { g.Request.Browser.Driver = DriverExtension }, false},
 		{"a grant with no pay", func(e *browserEnv, g *Grant) {
 			g.Tools = slices.DeleteFunc(g.Tools, func(t GrantedTool) bool { return t.Tool == browsePay })
 		}, false},
@@ -67,7 +68,7 @@ func TestACheckoutSaysWhoEntersItsCard(t *testing.T) {
 			if got := e.s.cardOnPage(g, page); (got == payEntersCard) != c.want || (got == "") == c.want {
 				t.Fatalf("%q", got)
 			}
-			if len(g.Tools) == 0 || !slices.ContainsFunc(g.Tools, func(t GrantedTool) bool { return t.Tool == browsePay }) {
+			if chromeGrant(g) || !slices.ContainsFunc(g.Tools, func(t GrantedTool) bool { return t.Tool == browsePay }) {
 				return
 			}
 			out, sc := e.call(g, browseCheckout, map[string]any{"url": fakes.ShopCheckout})
