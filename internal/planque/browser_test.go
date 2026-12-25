@@ -236,7 +236,7 @@ func TestBrowserGrantIsAskedForWithPlanquesOwnToolsAndProfile(t *testing.T) {
 		switch op.Tool {
 		case "browse_pay":
 			// Every pay waits for its owner, whatever a Card's room.
-			if op.Effect != profile.EffectMovesMoney || !op.AskEachCall || op.Amount == nil || *op.Amount != (profile.Amount{From: "checkout_block", Format: "integer_minor", Scale: 2, Unit: "EUR"}) {
+			if op.Effect != profile.EffectMovesMoney || !op.AskEachCall || !op.CardMayBuy || op.Amount == nil || *op.Amount != (profile.Amount{From: "checkout_block", Format: "integer_minor", Scale: 2, Unit: "EUR"}) {
 				t.Errorf("browse_pay: %+v", op)
 			}
 		case "browse_act":
