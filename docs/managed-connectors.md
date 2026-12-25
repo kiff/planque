@@ -531,6 +531,10 @@ refusal. The app is told by its name or by the vendor's address. `client_secret`
 go from every app's answers, since a shop's server can pass on a payment of its Stripe; a file or a mail somebody keeps with
 such a word in it stays as it is. A tool whose job is the field keeps it, and KIFF holds that one.
 
+Stripe's `fingerprint`, on a card or a bank account, goes the same ways. It lets nobody in: it tells one card at every payment,
+and no job needs that. The brand and the last four digits stay. In a text it's cut as a field alone, since a shop may sell what
+the word means.
+
 **All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
 planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks
 it too. What builds an answer cuts nothing itself, and a test fails when something does.

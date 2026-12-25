@@ -14,6 +14,9 @@ var theirBodies = []struct {
 }{
 	{"stripe", "api.stripe.com", "STRIPE_GET_INVOICES_INVOICE", `{"data":{"id":"in_1","total":4200,"last_finalization_error":{"code":"x","payment_intent":{"id":"pi_1","client_secret":"pi_1_secret_AbC"}},"confirmation_secret":{"client_secret":"pi_2_secret_DeF","type":"payment_intent"}}}`,
 		[]string{"in_1", "4200", "pi_1", "payment_intent"}, []string{"secret_AbC", "secret_DeF"}},
+	// The two lists a taf looks at with no question: what tells the payment stays, and what tells the card at every payment goes.
+	{"stripe", "api.stripe.com", "STRIPE_LIST_CHARGES", paidByCard, paidKeeps, []string{"Xt5EWLLDS7FJjR1c"}},
+	{"stripe", "api.stripe.com", "STRIPE_SEARCH_CHARGES", paidByCard, paidKeeps, []string{"Xt5EWLLDS7FJjR1c"}},
 	{"clickup", "api.clickup.com", "CLICKUP_GET_TASKS", `{"data":{"tasks":[{"id":"9hx","name":"Sprint","url":"https://app.clickup.com/t/9hx","sharing":{"public":true,"token":"h-9hx-qwerty"}}]}}`,
 		[]string{"9hx", "Sprint", "https://app.clickup.com/t/9hx", "public", "true"}, []string{"h-9hx-qwerty"}},
 	{"github", "api.github.com", "GITHUB_LIST_TEAM_REPOSITORIES", `{"data":[{"id":7,"full_name":"shop/site","temp_clone_token":"ABCTOKENXYZ","html_url":"https://github.com/shop/site"}]}`,
@@ -21,6 +24,10 @@ var theirBodies = []struct {
 	{"sentry", "sentry.io", "SENTRY_LIST_A_PROJECTS_USER_FEEDBACK", `{"data":[{"comments":"It broke","issue":{"id":"12","shareId":"5f1c0ffee"}}]}`,
 		[]string{"It broke", "12"}, []string{"5f1c0ffee"}},
 }
+
+const paidByCard = `{"data":{"object":"list","data":[{"id":"ch_1","amount":25000,"currency":"eur","billing_details":{"name":"Anna"},"receipt_url":"https://pay.stripe.com/receipts/acct_1/ch_1/rcpt","payment_method_details":{"type":"card","card":{"brand":"visa","last4":"4242","fingerprint":"Xt5EWLLDS7FJjR1c"}}}]}}`
+
+var paidKeeps = []string{"ch_1", "25000", "eur", "Anna", "visa", "4242"}
 
 func left(t *testing.T, door, out string, keep, bad []string) {
 	t.Helper()
@@ -80,6 +87,17 @@ func TestAFieldThatLetsItsHolderActIsNeverHandedOver(t *testing.T) {
 		sent, _ := json.Marshal(withoutLinksIn("api.a-shop.example", "a-shop", "get_order", asked{look: true}, toolResult(said, false)))
 		left(t, "a shop's own server, "+how, string(sent), []string{"1001", "pi_9"}, []string{"pi_9_secret"})
 	}
+	// Beside it, the receipt's link goes from the two lists by KIFF's row.
+	for _, tool := range []string{"STRIPE_LIST_CHARGES", "STRIPE_SEARCH_CHARGES"} {
+		out, _ := withoutLinks("stripe", tool, asked{look: true}, json.RawMessage(paidByCard))
+		left(t, tool, string(out), paidKeeps, []string{"acct_1/ch_1/rcpt", "Xt5EWLLDS7FJjR1c"})
+	}
+	// A shop that sells what the word means keeps its own words, and another app its own field.
+	sells, _ := withoutLinks("stripe", "STRIPE_LIST_CHARGES", asked{look: true}, json.RawMessage(`{"data":[{"id":"ch_2","description":"Door lock. Fingerprint: yes, PIN: no"}]}`))
+	left(t, "a shop of locks", string(sells), []string{"Door lock. Fingerprint: yes, PIN: no"}, nil)
+	left(t, "another app's fingerprint", wayOut{host: "api.an-app.com", app: "an-app"}.words(`{"fingerprint":"build 7"}`), []string{"build 7"}, nil)
+	cutShort := wayOut{host: "api.stripe.com", app: "stripe"}.words(paidByCard[:len(paidByCard)-3])
+	left(t, "a card's fingerprint, in words", cutShort, []string{"it tells one card at every payment"}, nil)
 	left(t, "a longer name", wayOut{host: "", app: "clickup"}.words(`next page_token: two, tokens: 3`), []string{"page_token: two", "tokens: 3"}, nil)
 }
 
