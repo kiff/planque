@@ -246,7 +246,7 @@ func TestAFirstCallWaitsForItsAccountsMode(t *testing.T) {
 			}
 			before := count()
 			res, err := e.kiff.Call(t.Context(), "k_refunds", "refund_payment", map[string]any{"charge": "ch_1", "amount": 300})
-			return fmt.Sprintf("%+v %v", res, err), count() - before
+			return fmt.Sprintf("%s %v", res.Result, err), count() - before
 		}
 		unread(e.vendor.Account)
 		e.vendor.Answers = func(tool string) (any, string) {
