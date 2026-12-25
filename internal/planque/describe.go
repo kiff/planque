@@ -48,13 +48,13 @@ type describer struct {
 var describers = []describer{{Tool: "stripe_api_details", OpArg: "stripe_api_operation_id", Params: narrowedParams,
 	Writes: []string{"stripe_api_write"}, Reads: []string{"stripe_api_read"}, Context: []string{stripeContext, stripeLivemode}, Accounts: stripeAccountsTool}}
 
-// operationUnread says why a call through tool, a vendor's broad write, isn't sent, or "": its arguments aren't an object, or
-// its operation isn't one string, so what KIFF decided on and what the vendor would run may not be one thing. It rests on no
-// operation's name: what each does is KIFF's to class and its Card's to open. A call that names no operation is left to the
+// operationUnread says why a call through tool, a vendor's broad write or read, isn't sent, or "": its arguments aren't an object, or
+// its operation isn't one string, so what KIFF decided on and what the vendor would run may not be one thing, and nor may what a
+// read's answer is cut by (cutAs). It rests on no operation's name: what each does is KIFF's to class and its Card's to open. A call that names no operation is left to the
 // vendor, which refuses it.
 func operationUnread(tool string, vendorArgs json.RawMessage) string {
 	for _, d := range describers {
-		if !slices.Contains(d.Writes, tool) {
+		if !slices.Contains(d.Writes, tool) && !slices.Contains(d.Reads, tool) {
 			continue
 		}
 		var args map[string]json.RawMessage
