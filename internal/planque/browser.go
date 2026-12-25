@@ -484,14 +484,18 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 }
 
 // browserVendorName names the connection for people: the sites it is
-// limited to, else "Websites".
+// limited to, else "Websites". Its profile is named so too, so sites past
+// what a profile's vendor holds are left out whole, and "…" says so.
 func browserVendorName(b *BrowserRequest) string {
 	if b == nil || len(b.Sites) == 0 {
 		return browserVendor
 	}
 	name := strings.Join(b.Sites, ", ")
-	if len(name) > MaxLabel-3 {
-		name = name[:MaxLabel-3] + "…"
+	for n := len(b.Sites) - 1; n > 0 && len(name) > profile.MaxVendor; n-- {
+		name = strings.Join(b.Sites[:n], ", ") + ", …"
+	}
+	if len(name) > profile.MaxVendor {
+		name = name[:profile.MaxVendor-len("…")] + "…"
 	}
 	return name
 }

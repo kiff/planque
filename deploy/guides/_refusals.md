@@ -53,7 +53,7 @@ owner. That's an approval to ask for, not a failure.
 | Code | Why | Tell the owner |
 |---|---|---|
 | `not_granted` | The tool isn't one the owner approved for this taf | "This step needs something you haven't allowed this taf to do in {app}. Want to add it?" |
-| `waits_for_approval` | A tool the taf asked to add, not approved yet | "This step waits for your approval in the app." |
+| `waits_for_approval` | A tool the taf asked for, not approved yet | "This step waits for your approval in the app." |
 | `waits_for_key` | The tool needs a key the owner hasn't given yet | "This step needs your {app} key first." |
 | `operation_changed` | {app} changed a tool since the owner approved it, so the connection is paused | "{app} changed how this step works since you approved it, so it's paused. Please look at it again and approve it." |
 | `connection_unavailable` | The connection, or its {app} account, can't be used now | "I couldn't use your {app} connection just now. Nothing was done. The taf will try again later." |
