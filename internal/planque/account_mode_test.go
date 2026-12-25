@@ -88,15 +88,30 @@ func TestAModeThatCantBeReadIsNeverGuessed(t *testing.T) {
 	id := e.detailsGrant()
 	at := "/v1/accounts/" + tenant + "/grants/" + id + "/tools"
 	tools := aRefund("charge")
-	tools[0].(map[string]any)["fixed_arguments"].(map[string]any)[stripeLivemode] = false
-	e.vendor.Answers = func(tool string) (any, string) {
-		if tool == stripeAccountsTool {
-			return nil, "try later"
-		}
-		return nil, ""
+	for _, tool := range tools {
+		tool.(map[string]any)["fixed_arguments"].(map[string]any)[stripeLivemode] = false
 	}
-	st, out := e.do("POST", at, map[string]any{"tools": tools}, nil, "k_setup")
-	saidOnce(t, st, out, "couldn't be read from")
+	for how, answer := range map[string]func() (any, string){
+		"the vendor refuses the look": func() (any, string) { return nil, "try later" },
+		"it lists another account": func() (any, string) {
+			return toolResult(`{"accounts":[{"stripe_context":"acct_other","livemode":true}]}`, false), ""
+		},
+		"it lists no mode": func() (any, string) {
+			return toolResult(`{"accounts":[{"stripe_context":"`+e.vendor.Account+`"}]}`, false), ""
+		},
+	} {
+		e.vendor.Answers = func(tool string) (any, string) {
+			if tool == stripeAccountsTool {
+				return answer()
+			}
+			return nil, ""
+		}
+		st, out := e.do("POST", at, map[string]any{"tools": tools}, nil, "k_setup")
+		saidOnce(t, st, out, "couldn't be read from")
+		if t.Failed() {
+			t.Fatal(how)
+		}
+	}
 	e.vendor.Answers = nil
 	if st, out := e.do("POST", at, map[string]any{"tools": tools}, nil, "k_setup"); st != 200 {
 		t.Fatalf("read the next time: %d %v", st, out)
@@ -137,5 +152,39 @@ func TestACallActsInTheConnectionsMode(t *testing.T) {
 		if why != "" || string(in[stripeLivemode]) != sent {
 			t.Errorf("not known, %q: %s %q", given, out, why)
 		}
+	}
+}
+
+// A tool signed before its mode was pinned goes on working: at its next call the mode is read, sent and kept, once.
+func TestAToolSignedBeforeTheModeWasPinnedIsSentWithIt(t *testing.T) {
+	e := newEnv(t)
+	look := aRefund("charge")[0].(map[string]any)
+	id, out := e.addToDetails(look)
+	e.approveAddition(id, out)
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.AccountLive = nil
+	for i := range g.Tools {
+		delete(g.Tools[i].Fixed, stripeLivemode)
+	}
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.Cards["k_taf"] = map[string]int64{"read_charge": 0}
+	before := e.modeReads()
+	for range 2 {
+		sent := len(e.vendor.Reads)
+		if res, err := e.kiff.Call(context.Background(), "k_taf", "read_charge", map[string]any{"id": "ch_1"}); err != nil || res.Decision != "allowed" {
+			t.Fatalf("%+v %v", res, err)
+		}
+		last := e.vendor.Reads[len(e.vendor.Reads)-1]
+		if len(e.vendor.Reads) == sent || last.Tool != stripeRead || last.Args[stripeLivemode] != false {
+			t.Fatalf("the vendor got %+v", last)
+		}
+	}
+	if n := e.modeReads() - before; n != 1 {
+		t.Errorf("read %d times", n)
 	}
 }
