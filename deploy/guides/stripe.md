@@ -6,13 +6,15 @@ reference and operation ids, invoicing docs and published server tools.
 
 ## How it connects
 
-- **The Stripe the account already has comes first.** The
-  owner's own key does payments, refunds and what's looked up for them. A sign-in
-  looks things up, and refunds test money; it takes no payment.
-- **Only a sign-in there, and it can't do the job?** Say so before you ask for a
-  key, and that a key can.
-- Before a card that moves money, say whether it's test or real, by the
-  connection's mode; not known is real.
+- **The Stripe the account already has comes first,** and a job there is on its
+  money, test or real, by the connection's mode; not known is real. planque pins
+  the mode and the account: leave both out. Before a card that moves money, say
+  which it is.
+- The owner's own key does payments, refunds and what's looked up for them. A
+  sign-in looks things up, and refunds test money.
+- **A payment, or a refund on a sign-in in live mode, needs a key:** over a
+  sign-in, Stripe has a person approve each, and a taf can't finish it. Say so
+  before you ask for a key.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
   Stripe's own page. The owner picks one account there, in test or live mode.
 - **No new managed Stripe connection.**
@@ -73,8 +75,6 @@ Checked: 2026-12-25.
 - **On a sign-in,** the same three, by `stripe_api_write` and `stripe_api_read` with
   `stripe_api_operation_id` fixed to each; what the taf gives goes under
   `parameters`, a charge read by `id`.
-- **Real money needs a key:** over a sign-in, Stripe has a person approve each
-  refund, and a taf can't finish it.
 
 ## Invoices: chasing overdue ones
 
@@ -104,8 +104,7 @@ each waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first,** with a new key. One that's connected has its mode:
-  planque pins it and the account. Leave both out, and don't ask which.
+- **Test mode first,** with a new key.
 - **A refund is final:** a taf can't undo it.
 
 ## When it fails
