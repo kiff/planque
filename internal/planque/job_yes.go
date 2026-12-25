@@ -26,12 +26,14 @@ import (
 // jobYesLasts is how long after it was given an approval may still connect: the day a sign-in is held for its tools.
 const jobYesLasts = holdTTL
 
-// jobConnection is g as a taf's draft may name it: signed in, its tools set and in KIFF, waiting for the owner's yes.
+// jobConnection is g as a taf's draft may name it: signed in, or a browser of planque's own, which nobody signs in to; its
+// tools set and in KIFF, waiting for the owner's yes. A browser is named by its sites, every one of them: where they don't
+// all fit in the name, it's approved by itself, in words that say them.
 // Setup's own reads aren't the taf's and no Card of its draft names them, so they aren't said here. The digest holds
 // them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
 // (setupReads). ok is false for any other grant.
 func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
-	if g.Status != StatusPending || !g.SignedIn || (!g.Declared && len(g.Pending) == 0) || moneyAccountOf(g) != "" {
+	if g.Status != StatusPending || (!g.SignedIn && !ownBrowser(g)) || (!g.Declared && len(g.Pending) == 0) || moneyAccountOf(g) != "" {
 		return kiff.JobConnection{}, false
 	}
 	waiting := g.Tools
@@ -50,6 +52,9 @@ func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 			return kiff.JobConnection{}, false
 		}
 		c.Profile = sum
+	}
+	if b := g.Request.Browser; ownBrowser(g) && (b == nil || c.App != strings.Join(b.Sites, ", ")) {
+		return kiff.JobConnection{}, false
 	}
 	return c, len(c.Tools) > 0 && c.App != "" && c.Digest != ""
 }

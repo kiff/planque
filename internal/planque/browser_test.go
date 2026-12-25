@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
@@ -45,13 +47,23 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 			return base.RoundTrip(r)
 		}
 		var in struct {
-			Profile json.RawMessage `json:"profile"`
+			Profile  json.RawMessage      `json:"profile"`
+			Approval kiff.ProfileApproval `json:"approval"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			t.Fatal(err)
 		}
 		hash, _ := profile.Digest(in.Profile)
-		return profileResponse(200, `{"revision":1,"profile_sha256":"`+hash+`","words_sha256":"`+strings.Repeat("a", 64)+`"}`), nil
+		words := strings.Repeat("a", 64)
+		if in.Approval.Grant != "" {
+			// On a job's own yes, KIFF checks that signature, and has no words of the profile's own to name.
+			words = ""
+			message, _ := base64.StdEncoding.DecodeString(in.Approval.Message)
+			if key := e.kiff.Devices[in.Approval.DeviceID].Approval; key == nil || !key.Verifies(message, in.Approval.Signature) {
+				return profileResponse(403, `{"error":"not_an_approval"}`), nil
+			}
+		}
+		return profileResponse(200, `{"revision":1,"profile_sha256":"`+hash+`","words_sha256":"`+words+`"}`), nil
 	})
 	be := &browserEnv{env: e, b: fakes.NewBrowser(), ev: fakes.NewEvidence()}
 	e.s.Browser, e.s.Evidence = be.b, be.ev

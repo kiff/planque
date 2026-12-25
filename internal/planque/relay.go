@@ -72,7 +72,7 @@ const (
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
-	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
+	CodeWaitsForApproval  = "waits_for_approval"     // a tool that's declared, and the owner hasn't approved it yet
 	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
 )
@@ -298,13 +298,12 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 			return refused(CodeToolNotServed, why)
 		}
 	}
-	// Declared before its key: nothing is usable until the owner gives the
-	// key and the grant connects.
-	if g.Declared && g.Status != StatusConnected && g.SignedIn {
-		return refused(CodeWaitsForApproval, name+" waits for the owner's approval: it isn't usable yet")
-	}
+	// Declared before its key or its yes: nothing is usable until the grant connects.
 	if g.Declared && g.Status != StatusConnected {
-		return refused(CodeWaitsForKey, name+" waits for its key: the owner hasn't given it yet")
+		if waitsForKey(g) {
+			return refused(CodeWaitsForKey, name+" waits for its key: the owner hasn't given it yet")
+		}
+		return refused(CodeWaitsForApproval, name+" waits for the owner's approval: it isn't usable yet")
 	}
 	tool := g.Tools[i]
 	if len(raw) == 0 {
