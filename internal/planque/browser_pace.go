@@ -227,7 +227,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		return 0, 0, err
 	}
 	if found && it.Lease > now.UnixMilli() {
-		return 0, max(time.UnixMilli(it.Lease).Sub(now), time.Second), errBrowserBusy
+		return 0, max(time.UnixMilli(it.Lease).Sub(now), time.Second), &busyError{busySite}
 	}
 	var rec siteLeaseRecord
 	if found && json.Unmarshal(it.Doc, &rec) != nil {
@@ -240,7 +240,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		lost = max(lost, it.Lease)
 	}
 	if free := time.UnixMilli(lost).Add(browserPaceSpare); lost > 0 && now.Before(free) {
-		return 0, max(free.Sub(now), time.Second), errBrowserBusy
+		return 0, max(free.Sub(now), time.Second), &busyError{busySpacing}
 	}
 	doc, err := json.Marshal(siteLeaseRecord{Holder: holder, Taken: true})
 	if err != nil {
@@ -252,7 +252,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		cond = store.Cond{Ver: &it.Ver, LeaseFreeAt: now.UnixMilli()}
 	}
 	if err := s.KV.Put(ctx, next, cond); errors.Is(err, store.ErrCondition) {
-		return 0, browserLeasePoll, errBrowserBusy
+		return 0, browserLeasePoll, &busyError{busySite}
 	} else if err != nil {
 		return 0, 0, err
 	}

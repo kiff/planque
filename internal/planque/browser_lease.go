@@ -80,8 +80,40 @@ var (
 	browserLeaseLongest = 5 * time.Minute
 )
 
-// errBrowserBusy: every session of the account's browser is taken.
-var errBrowserBusy = errors.New("this account's browser is busy with another call")
+// errBrowserBusy: a session has to wait before it starts, with nothing sent.
+var errBrowserBusy = errors.New("the browser is busy with another call")
+
+// Why a call was answered browser_busy, for planque's own log: the call's
+// line says it beside the code (noteCall). The answer never does: a site
+// that another account's session is on reads as any other wait does
+// (docs/browser-scale-out.md, section 3).
+const (
+	busySite     = "site_in_use"      // another session is on one of its sites
+	busySpacing  = "site_spacing"     // the site's last session left no pace: the longest spacing is kept
+	busyAccount  = "account_sessions" // the account runs as many sessions as it may
+	busyTurn     = "turn"             // others in the line come first
+	busyTask     = "no_task"          // no worker task was free
+	busySettling = "settling"         // a fresh task is getting ready
+	busyPages    = "page_spacing"     // the site's own pause between two pages
+)
+
+// busyError is errBrowserBusy with why.
+type busyError struct{ why string }
+
+func (e *busyError) Error() string { return errBrowserBusy.Error() }
+
+func (e *busyError) Is(target error) bool { return target == errBrowserBusy }
+
+// busyWhy is why err is a wait, or "".
+func busyWhy(err error) string {
+	if w := (*lineWait)(nil); errors.As(err, &w) {
+		return w.Why
+	}
+	if b := (*busyError)(nil); errors.As(err, &b) {
+		return b.why
+	}
+	return ""
+}
 
 // browserLease is one session's hold on the account's browser.
 type browserLease struct {
@@ -157,9 +189,19 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 
 // takeBrowserSlot holds one of tenant's sessions until until, with the
 // leases of the sites it lists (sites) while the warm browser is on, or
-// answers errBrowserBusy with how long until the first one frees. It holds
+// answers errBrowserBusy with how long until the first one frees. An
+// account at its cap ends one of its own that only waits first (endIdleRun):
+// a kept browser keeps no call out. It holds
 // no credits: a sign-in's health check is planque's own cost.
 func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
+	l, left, err := s.takeFreeSlot(ctx, tenant, sites, until)
+	if busyWhy(err) == busyAccount && s.endIdleRun(ctx, tenant) {
+		return s.takeFreeSlot(ctx, tenant, sites, until)
+	}
+	return l, left, err
+}
+
+func (s *Server) takeFreeSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	now := s.now()
 	pk := tenantPK(tenant)
 	if s.browserSessions() == 0 {
@@ -199,7 +241,7 @@ func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []str
 		}
 		return s.leased(ctx, &browserLease{PK: pk, SK: sk, Ver: next.Ver}, sites, until)
 	}
-	return nil, max(soonest, time.Second), errBrowserBusy
+	return nil, max(soonest, time.Second), &busyError{busyAccount}
 }
 
 // leased completes a session's lease l, just taken: its sites' leases while

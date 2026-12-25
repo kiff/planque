@@ -2,7 +2,9 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -287,5 +289,86 @@ func TestAWorkerThatCantRestKeepsItsSite(t *testing.T) {
 	_, v := e.sendView(g, hand)
 	if st, out := e.signedSend(g, hand, v["digest"].(string)); st != 200 || out["sent"] != true || len(e.b.Woken) != 0 {
 		t.Fatalf("Send it: %d %v, woken %v", st, out, e.b.Woken)
+	}
+}
+
+// Where an account may run a set number of sessions, one that only waits
+// keeps no call out: it's ended first, its sign-ins sealed, and its run's
+// next call starts from them. One at work is waited for, and so is a send
+// that waits for its person.
+// Plants: endIdleRun out of takeBrowserSlot refuses the other connection;
+// a held send's session taken for an idle one ends it.
+func TestAnIdleBrowserGivesWayAtTheAccountsCap(t *testing.T) {
+	e, g, other := shopEnv(t)
+	e.s.BrowserSessions = 1
+	if out, sc := e.callAt(g, "run_a", time.Now(), browseAct, map[string]any{"url": fakes.ShopLogin, "read": e.b.ReadOf(fakes.ShopLogin),
+		"steps": []map[string]any{{"fill": "user", "value": "ana@example.com", "label": "Email"}, {"click": "signin", "label": "Sign in", "submits": true}}}); code(sc) != "" {
+		t.Fatalf("sign in: %s", out)
+	}
+	first := e.b.LastSession()
+	if c := e.openIn(other, "run_b"); c != "" {
+		t.Fatalf("the other connection, while the first's browser waits: %s", c)
+	}
+	if e.sessionOpen(first) || strings.Contains(string(e.b.States[1]), "signed-in") {
+		t.Fatalf("the idle browser is still open (%v), or its sign-in went to another connection: %q", e.sessionOpen(first), e.b.States[1])
+	}
+	if c := e.openIn(g, "run_a"); c != "" || !strings.Contains(string(e.b.States[2]), "signed-in") {
+		t.Fatalf("the first run's next call: %q, started from %q", c, e.b.States)
+	}
+	atWork, _, err := e.s.takeBrowserLease(context.Background(), tenant, []string{"other.example"}, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatalf("a call at work: %v", err)
+	}
+	if c := e.openIn(other, "run_b"); c != browser.CodeBrowserBusy {
+		t.Fatalf("a call while the account's one session is at work: %q", c)
+	}
+	e.s.dropBrowserLease(context.Background(), atWork)
+	hand := e.handed(g)
+	held := e.b.LastSession()
+	if c := e.openIn(other, "run_b"); c != browser.CodeBrowserBusy || !e.sessionOpen(held) || e.result(g, hand)["state"] != handWaiting {
+		t.Fatalf("a call while a send waits for its person: %q, its browser open %v", c, e.sessionOpen(held))
+	}
+}
+
+// Each wait says its own reason in planque's log, beside browser_busy, and
+// the answer never does: who else is on a site is nobody's to hear.
+// Plant: any one reason given another's word fails its row.
+func TestABusyBrowserSaysWhyInTheLogAlone(t *testing.T) {
+	for _, c := range []struct {
+		why  string
+		make func(e *browserEnv)
+	}{
+		{busySite, func(e *browserEnv) { e.onShop() }},
+		{busySpacing, func(e *browserEnv) {
+			l, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, time.Now().Add(time.Minute))
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			e.s.freeSiteLeases(context.Background(), l.Sites, true)
+		}},
+		{busyAccount, func(e *browserEnv) {
+			e.s.BrowserSessions = 1
+			if _, _, err := e.s.takeBrowserLease(context.Background(), tenant, []string{"other.example"}, time.Now().Add(time.Minute)); err != nil {
+				e.t.Fatal(err)
+			}
+		}},
+		{busyTask, func(e *browserEnv) { e.b.Busy = true }},
+	} {
+		t.Run(c.why, func(t *testing.T) {
+			e, g, _ := shopEnv(t)
+			c.make(e)
+			ctx, end := withEnding(context.Background())
+			raw := mustJSON(map[string]any{"url": fakes.ShopItem, IdempotencyArg: "op_why"})
+			res := e.s.call(ctx, g, browseOpen, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browseOpen, Sub: g.Request.Agent, Op: "op_why", Args: raw}))
+			var logs strings.Builder
+			e.s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			e.s.noteCall(ctx, g, end, res, time.Second)
+			if line := logs.String(); !strings.Contains(line, "code=browser_busy busy="+c.why) {
+				t.Fatalf("the call's line: %s", line)
+			}
+			if raw, _ := json.Marshal(res); strings.Contains(string(raw), c.why) || strings.Contains(string(raw), "account") {
+				t.Fatalf("the answer says whose or why: %s", raw)
+			}
+		})
 	}
 }

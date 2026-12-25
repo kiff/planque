@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -115,12 +116,21 @@ func TestAnotherRunEndsTheKeptSession(t *testing.T) {
 	}
 }
 
-// A product's page read with no browser, after the same run opened the shop: the run's kept session is what holds the shop, so
-// it ends first, as before any start that doesn't resume it, and the read isn't told that its own browser is busy with another
-// call. What the session held is kept: the run's next page starts from the sign-ins it ended with.
+// A product's page read with no browser, after the same run opened the shop: the run's kept session gave the shop back, so the
+// read isn't told that its own browser is busy with another call, and the run's next page goes on in it. With a worker that
+// rests no session yet, the kept one holds the shop: it ends first, and the next page starts from the sign-ins it ended with.
 func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
+	for _, rests := range []bool{true, false} {
+		t.Run("rests "+strconv.FormatBool(rests), func(t *testing.T) { productReadInARun(t, rests) })
+	}
+}
+
+func productReadInARun(t *testing.T, rests bool) {
 	e := newBrowserEnv(t)
-	e.s.Product = true
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
+	if !rests {
+		e.b.Contract = browser.RestContract - 1
+	}
 	g, st, out := e.connectTools(browseOpen, productData)
 	if st != 200 {
 		t.Fatalf("connect: %d %v", st, out)
@@ -137,8 +147,8 @@ func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
 	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" || sc["way"] != wayPlainGet {
 		t.Fatalf("the same run's product read: %s", out)
 	}
-	if e.sessionOpen(opened) {
-		t.Error("the open's session is still held at the worker, with no record of it")
+	if e.sessionOpen(opened) != rests {
+		t.Errorf("the open's session after it: open %v", !rests)
 	}
 	if out, sc := e.callAt(g, "run_a", at.Add(10*time.Second), browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
 		t.Fatalf("the run's next page: %s", out)

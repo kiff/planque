@@ -268,6 +268,7 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		return
 	} else if errors.Is(err, errBrowserBusy) {
 		secs := max(int(left.Round(time.Second)/time.Second), 1)
+		s.log().InfoContext(r.Context(), "browser busy", slog.String("grant", g.ID), slog.String("tool", "sign_in_view"), slog.String("busy", busyWhy(err)), slog.Int("retry_after", secs))
 		busy := words.For("en").BusyTaf(secs)
 		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyTaf(secs), "retry_after": secs})
 		return

@@ -925,14 +925,14 @@ func browserRefusal(code, why string, sent bool) map[string]any {
 	return r
 }
 
-// busyRefusal is a call refused because the account's browser is busy with
-// another session: nothing was sent, and the taf is told when to try again.
+// busyRefusal is a call refused because another session comes first: nothing
+// was sent, and the taf is told when to try again, never whose session it is.
 func busyRefusal(left time.Duration) map[string]any {
 	secs := int(left.Round(time.Second) / time.Second)
 	if secs < 1 {
 		secs = 1
 	}
-	r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("this account's browser is busy with another call; try again in about %d seconds", secs), false)
+	r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the browser is busy with another call; try again in about %d seconds", secs), false)
 	r["structuredContent"].(map[string]any)["retry_after"] = secs
 	return r
 }
@@ -1230,7 +1230,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	fence := runFence(start)
 	run, left, err := s.resumeRun(ctx, g, p, fence)
 	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	var (
 		stateBefore []byte
@@ -1269,7 +1269,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		var err error
 		lease, left, err = s.leaseForCall(ctx, g.Tenant, sites, p)
 		if err != nil {
-			return OpNotSent, leaseRefusal(err, left)
+			return OpNotSent, leaseRefusal(ctx, err, left)
 		}
 	}
 	// A held send handed to the person keeps the session, and the lease,
@@ -1942,7 +1942,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	ctx = withLineGrant(ctx, g.ID)
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
 	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -49,7 +51,7 @@ import (
 // would start with now (runFence): no new start, its sites taken again and its own seconds' hold.
 // While another session is on one of them the call is answered busy, or waits when its owner
 // approved it, and the session stays kept. It keeps it again at its end. Any other call of the grant (another run, a call in no run, a
-// pay, a hand-over, the owner's sign-in view, a product read with no browser) ends the kept session first:
+// pay, a hand-over, the owner's sign-in view) ends the kept session first:
 // closed, its sign-ins sealed over the version it started from
 // and its lease freed; it holds no credits by then.
 // A session the worker no longer has is let go the same way, without a
@@ -218,12 +220,49 @@ func (s *Server) putRunKeep(ctx context.Context, g *Grant, k *runKeep) error {
 }
 
 // endRunOf ends the grant's kept run session, if any: before a start that
-// doesn't resume it (a pay, a hand-over, the sign-in view, a plain product read), so it starts
+// doesn't resume it (a pay, a hand-over, the sign-in view), so it starts
 // from the sign-ins the run's session ended with.
 func (s *Server) endRunOf(ctx context.Context, g *Grant) {
 	if k := s.takeRunKeep(ctx, g); k != nil {
 		s.endRun(ctx, g, k)
 	}
+}
+
+// endIdleRun ends one of tenant's kept run sessions, the one that has waited
+// longest, for a call that finds the account at its cap: its sign-ins are
+// sealed as at any end, and its run's next call starts from them. Only one
+// that rests is ended: it's between two calls. A send that waits for its
+// person isn't among them (send_hand.go).
+func (s *Server) endIdleRun(ctx context.Context, tenant string) bool {
+	items, err := s.KV.Query(ctx, tenantPK(tenant), skRunKeep(""))
+	if err != nil {
+		s.log().WarnContext(ctx, "an account's kept browser sessions weren't read", logerr.Err(err))
+		return false
+	}
+	type kept struct {
+		grant string
+		until time.Time
+	}
+	var idle []kept
+	for _, it := range items {
+		var k runKeep
+		if json.Unmarshal(it.Doc, &k) == nil && k.Lease != nil && k.Lease.Rests != nil {
+			idle = append(idle, kept{strings.TrimPrefix(it.SK, skRunKeep("")), k.Until})
+		}
+	}
+	slices.SortFunc(idle, func(a, b kept) int { return a.until.Compare(b.until) })
+	for _, i := range idle {
+		g, err := s.loadGrant(ctx, tenant, i.grant)
+		if err != nil {
+			continue
+		}
+		// Its run's own call may have taken it since: then it's at work.
+		if k := s.takeRunKeep(ctx, g); k != nil {
+			s.endRun(ctx, g, k)
+			return true
+		}
+	}
+	return false
 }
 
 // endRun closes k's session at its task, seals its sign-ins over the
