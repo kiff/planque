@@ -1,0 +1,1 @@
+- **A file in Google Drive is read.** The guide for Google Drive says that a PDF, a photo, a text, a Word or an Excel file comes with its download, and to ask for the search beside it, since a download takes a file's id. It used to say that a taf has no tool to open what a download gives.
