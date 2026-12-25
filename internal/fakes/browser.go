@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,8 @@ import (
 // test can say nothing was sent.
 type Browser struct {
 	mu sync.Mutex
+	// Woken is the pace each woken session was given.
+	Woken []browser.Pace
 	// LineItem, when set, names the checkout's one line instead of "Blue pen".
 	LineItem string
 	// Down: the worker can't be reached; Start fails.
@@ -365,9 +368,9 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	// The fake takes pictures and trees, holds a step's sends as the fence
 	// does (HoldSends), keeps one paused for the person (Holds), and takes
 	// Global Privacy Control (GPC), and reads a page without a browser
-	// (Start.Plain), from its shop's catalog too (Start.Catalog): today's
-	// worker.
-	return browser.ProductCatalogContract, nil
+	// (Start.Plain), from its shop's catalog too (Start.Catalog), and rests
+	// a session between two calls (Rest): today's worker.
+	return browser.RestContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -433,6 +436,33 @@ type browserSession struct {
 	// open one.
 	holding bool
 	hold    *fakeHold
+	// resting: between two calls, with its network shut; last is each host
+	// it opened a page on, with when.
+	resting bool
+	last    browser.Pace
+}
+
+// Rest shuts the session's network until Wake, and answers its pace.
+func (s *browserSession) Rest(context.Context, time.Time) (browser.Pace, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.closed {
+		return nil, errors.New("the session is closed")
+	}
+	s.resting = true
+	return maps.Clone(s.last), nil
+}
+
+// Wake opens it again, with its hosts' last pages as they are by then.
+func (s *browserSession) Wake(_ context.Context, _ time.Time, pace browser.Pace) error {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	if s.closed {
+		return errors.New("the session is closed")
+	}
+	s.resting = false
+	s.b.Woken = append(s.b.Woken, maps.Clone(pace))
+	return nil
 }
 
 func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error) {
@@ -440,6 +470,9 @@ func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error)
 	defer s.b.mu.Unlock()
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
+	}
+	if s.resting {
+		return browser.Page{}, browser.ErrResting
 	}
 	if s.plain {
 		if e := s.b.PlainErrors[u]; e != nil {
@@ -457,6 +490,10 @@ func (s *browserSession) Open(_ context.Context, u string) (browser.Page, error)
 		p = browser.Page{URL: p.URL, Product: p.Product}
 	}
 	s.page, s.opened = p, true
+	if s.last == nil {
+		s.last = browser.Pace{}
+	}
+	s.last[browser.PaceKey(u)] = time.Now().UnixMilli()
 	return p, nil
 }
 
@@ -468,6 +505,9 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	defer s.b.mu.Unlock()
 	if s.closed || !s.opened {
 		return browser.Page{}, errors.New("no page is open")
+	}
+	if s.resting {
+		return browser.Page{}, browser.ErrResting
 	}
 	s.b.Steps = append(s.b.Steps, BrowserStep{Grant: s.grant, URL: s.page.URL, Step: step})
 	ref := step.Ref()
@@ -591,6 +631,9 @@ func (s *browserSession) Held(context.Context) (browser.HeldView, error) {
 func (s *browserSession) Release(_ context.Context, hold, digest string) (browser.Page, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
+	if s.resting {
+		return browser.Page{}, browser.ErrResting
+	}
 	if h := s.hold; s.b.LaxHolds && h != nil && !s.closed {
 		s.b.Arrived = append(s.b.Arrived, h.req.Method+" "+h.req.Origin+" "+h.req.Path+" "+h.req.Body)
 		return s.page, nil
@@ -862,6 +905,9 @@ func (s *browserSession) View(_ context.Context, v browser.ViewRequest) (json.Ra
 	defer s.b.mu.Unlock()
 	if !s.opened {
 		return nil, errors.New("no page is open")
+	}
+	if s.resting {
+		return nil, browser.ErrResting
 	}
 	s.b.Views = append(s.b.Views, v)
 	return s.b.ViewAnswer, nil

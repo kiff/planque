@@ -90,6 +90,9 @@ type browserLease struct {
 	// Sites is the session's sites' leases, held with the account's while
 	// the warm browser is on (browser_pace.go).
 	Sites *siteLeases `json:",omitempty"`
+	// Rests is what the session may reach, while it rests with its sites
+	// given back (browser_rest.go): it holds none of them.
+	Rests *paceReach `json:",omitempty"`
 	// Holds are the session's credits held at KIFF (browser_holds.go): the
 	// lease's own, then a hand-over's from where it ends. Each settles once,
 	// when the lease is dropped.
@@ -243,9 +246,19 @@ func (s *Server) callLeaseUntil(ctx context.Context) time.Time {
 // the browser stays busy.
 func (s *Server) leaseForCall(ctx context.Context, tenant string, sites []string, p permit.Permit) (*browserLease, time.Duration, error) {
 	ctx = withHoldRun(ctx, p.Run)
-	l, left, err := s.takeBrowserLease(ctx, tenant, sites, s.callLeaseUntil(ctx))
-	if !errors.Is(err, errBrowserBusy) || p.Approval == "" {
-		return l, left, err
+	var l *browserLease
+	left, err := s.untilFree(ctx, s.waitEnd(ctx, p), func() (left time.Duration, err error) {
+		l, left, err = s.takeBrowserLease(ctx, tenant, sites, s.callLeaseUntil(ctx))
+		return left, err
+	})
+	return l, left, err
+}
+
+// waitEnd is until when a call under p waits for a browser, or a site, that
+// is busy: now, but for one the owner approved.
+func (s *Server) waitEnd(ctx context.Context, p permit.Permit) time.Time {
+	if p.Approval == "" {
+		return s.now()
 	}
 	end := s.now().Add(browserLeaseWait)
 	if exp := p.Expires; !exp.IsZero() && exp.Before(end) {
@@ -256,15 +269,5 @@ func (s *Server) leaseForCall(ctx context.Context, tenant string, sites []string
 	if d, ok := ctx.Deadline(); ok && d.Add(-browserRunNeeds).Before(end) {
 		end = d.Add(-browserRunNeeds)
 	}
-	for s.now().Before(end) {
-		select {
-		case <-ctx.Done():
-			return nil, left, errBrowserBusy
-		case <-time.After(min(browserLeasePoll, max(end.Sub(s.now()), time.Millisecond))):
-		}
-		if l, left, err = s.takeBrowserLease(ctx, tenant, sites, s.callLeaseUntil(ctx)); !errors.Is(err, errBrowserBusy) {
-			return l, left, err
-		}
-	}
-	return nil, left, errBrowserBusy
+	return end
 }

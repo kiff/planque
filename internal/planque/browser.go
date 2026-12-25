@@ -1228,7 +1228,10 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
 		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
 	fence := runFence(start)
-	run := s.resumeRun(ctx, g, p, fence)
+	run, left, err := s.resumeRun(ctx, g, p, fence)
+	if err != nil {
+		return OpNotSent, leaseRefusal(err, left)
+	}
 	var (
 		stateBefore []byte
 		from        int64
