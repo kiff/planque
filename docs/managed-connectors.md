@@ -725,7 +725,12 @@ owner approved for the taf.
 
 ### Stripe refunds through KIFF's governed path
 
-A refund's money rules are reviewed code, never a model's draft. Refunds go
+Somebody whose Stripe is connected by their own key has refunds done on that
+key, like a payment: a tool that moves money, its currency read from the charge
+(Stripe's guide says how). Nothing sends them to a second sign-in. What follows
+is for a connection made at Stripe's own server.
+
+There a refund's money rules are reviewed code, never a model's draft. Refunds go
 through the direct Stripe connection (catalog entry `stripe`, a sign-in to
 `https://mcp.stripe.com` whose consent page offers test mode). When
 `PLANQUE_STRIPE_REFUNDS` offers refunds to the account (`on`: every account,

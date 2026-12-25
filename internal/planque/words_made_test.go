@@ -61,7 +61,8 @@ func TestAConnectionsRecordHoldsNoLanguages(t *testing.T) {
 	}
 	g, _ = e.s.loadGrant(t.Context(), tenant, id)
 	for _, lang := range words.Languages {
-		if l, text := g.shown(lang); l != lang || text != accountWords(words.Approve(lang), g.Request, "ana@example.com") {
+		want := accountWords(words.Approve(lang), g.Request, "ana@example.com") + "\n" + words.MoneyModeIn(lang).Unknown
+		if l, text := g.shown(lang); l != lang || text != want {
 			t.Fatalf("%s: read in %s %q", lang, l, text)
 		}
 	}
@@ -70,7 +71,8 @@ func TestAConnectionsRecordHoldsNoLanguages(t *testing.T) {
 // Invariant: a record from before leaves its kept words at the next list, and says what it said, under the same digests
 // Category: evidence
 // Attack: a connection made before, at each of its steps, waits for a yes as planque's version changes
-// Refused: its words and its digest in each language are the ones it kept, and what was signed isn't touched
+// Refused: its words in each language are the ones it kept, with the line on whether the money is real that they lacked, so
+// that a yes to the words without it is none; and what was signed isn't touched
 func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 	e := newEnv(t)
 	e.s.DigestV2 = true
@@ -84,9 +86,10 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 		t.Fatalf("%v %q", err, g.Said)
 	}
 	kept, digests := map[string]string{}, map[string]string{}
+	request, _ := json.Marshal(g.Request)
 	for _, lang := range words.Languages {
-		kept[lang] = wordsIn(g, lang)
-		digests[lang], _ = g.digestIn(lang)
+		_, kept[lang] = g.sentenceIn(g.saying(), lang)
+		digests[lang], _ = digestV2(request, lang, kept[lang])
 	}
 	signed := *g.Approval
 	// As the version before wrote it.
@@ -94,7 +97,7 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 	var doc map[string]any
 	_ = json.Unmarshal(it.Doc, &doc)
 	delete(doc, "said")
-	doc["texts"] = kept
+	doc["texts"], doc["text"] = kept, kept["en"]
 	it.Doc, _ = json.Marshal(doc)
 	if err := e.s.KV.Put(t.Context(), it, store.Cond{}); err != nil {
 		t.Fatal(err)
@@ -115,8 +118,11 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 		t.Errorf("written %d times, want once", g.ver-it.Ver)
 	}
 	for lang, text := range kept {
-		if d, _ := g.digestIn(lang); wordsIn(g, lang) != text || d != digests[lang] {
-			t.Fatalf("%s: %q, want %q", lang, wordsIn(g, lang), text)
+		if want := text + "\n" + words.MoneyModeIn(lang).Unknown; wordsIn(g, lang) != want {
+			t.Fatalf("%s: %q, want %q", lang, wordsIn(g, lang), want)
+		}
+		if _, _, ok := g.signed(digests[lang]); ok {
+			t.Fatalf("%s: a yes to the words without the line was taken", lang)
 		}
 	}
 	if g.Approval.Text != signed.Text || g.Approval.Lang != signed.Lang || g.Approval.Signature != signed.Signature {
@@ -167,6 +173,7 @@ func TestASignInHalfWayAcrossAVersionGoesBackToWhatWasAsked(t *testing.T) {
 		nameAccountInWords(g)
 		named := wordsIn(g, "de")
 		// As the version before wrote it.
+		_, g.Text = g.sentenceIn(saidNamed, "en")
 		g.Said, g.SaidBefore = "", ""
 		if err := e.s.saveGrant(t.Context(), g); err != nil {
 			t.Fatal(err)

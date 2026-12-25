@@ -540,7 +540,8 @@ func (t ToolRequest) vendorArgs(args map[string]any) (json.RawMessage, error) {
 			set(out, parts, v)
 		}
 		for name, a := range t.Arguments {
-			if _, ok := args[name]; a.Required && !ok {
+			// The amount its Card counts is always given: a refund with none is of the whole charge.
+			if _, ok := args[name]; !ok && (a.Required || name == t.AmountArg) {
 				return nil, fmt.Errorf("argument %s is required", name)
 			}
 			// A read sends the object an argument goes in even when the
