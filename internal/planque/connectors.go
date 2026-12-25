@@ -99,7 +99,7 @@ const ModeUnknown = "unknown"
 var modeWords = map[string]string{
 	"live":      "Live",
 	"test":      "Test",
-	ModeUnknown: "Mode not known yet: treated as live",
+	ModeUnknown: "Mode not known: treated as live",
 }
 
 // modeOf reads the "livemode" a vendor's answer carries, at its top and in
