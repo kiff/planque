@@ -20,8 +20,10 @@ closed until the person opens it on the Card. Two things aren't sent, with
 `code` `tool_not_served`, whatever a Card says: a broad write that nothing
 fixes to one operation, and a call through one whose arguments aren't an
 object or whose operation isn't one string, since KIFF would then have
-decided on something else than what the vendor runs. A bank's own approval
-is its owner's act and is never served.
+decided on something else than what the vendor runs. A vendor's broad read
+(`stripe_api_read`) is held to the second one too, since its answer is cut by
+the operation that was asked. A bank's own approval is its owner's act and is
+never served.
 
 Project credentials are injected server-side. `SecretFromStore` reads one
 operator-configured secret containing `api_key`, with a one-minute cache.
