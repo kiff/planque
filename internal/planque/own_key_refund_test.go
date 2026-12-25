@@ -35,7 +35,7 @@ func TestARefundGoesOnThePersonsOwnKey(t *testing.T) {
 	e, v := stripeShop(t)
 	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc, 1)
 	guide, _, _ := guides.Adapted("stripe")
-	for _, says := range []string{"**The Stripe the account already has comes first,**", "**`PostRefunds`:**", "**On a sign-in,** the same two", "Say so before you ask for a", "`GetChargesCharge`", "`unit_lookup`",
+	for _, says := range []string{"**The Stripe the account already has comes first.**", "**`PostRefunds`:**", "**On a sign-in,** the same three", "for the taf to set. It finds the\n  payment and refunds it by that id", "it asks which, never for\n  an id", "Say so before you ask for a", "`GetChargesCharge`", "`unit_lookup`",
 		"Leave the link out of the answers to pick from", "One that's connected has its mode", "say whether it's test or real"} {
 		if !strings.Contains(guide, says) {
 			t.Errorf("the guide doesn't say %q", says)

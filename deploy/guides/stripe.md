@@ -6,7 +6,7 @@ reference and operation ids, invoicing docs and published server tools.
 
 ## How it connects
 
-- **The Stripe the account already has comes first,** for whatever it can do. The
+- **The Stripe the account already has comes first.** The
   owner's own key does payments, refunds and what's looked up for them. A sign-in
   looks things up, and refunds test money; it takes no payment.
 - **Only a sign-in there, and it can't do the job?** Say so before you ask for a
@@ -14,8 +14,7 @@ reference and operation ids, invoicing docs and published server tools.
 - Before a card that moves money, say whether it's test or real, by the
   connection's mode; not known is real.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
-  Stripe's own page. The owner picks one account there, in test or live mode;
-  with several, or none, planque refuses the tools.
+  Stripe's own page. The owner picks one account there, in test or live mode.
 - **No new managed Stripe connection.**
 
 ## Tools a job usually needs
@@ -26,14 +25,11 @@ On Stripe's own server; on a key, a tool is Stripe's operation by its name.
 |---|---|---|---|
 | `stripe_api_details` | Describes one Stripe operation's fields, before a call | read | the fields |
 | `stripe_api_read` (the account) | Reads the account the sign-in is in | read | the account id, its country, its mode |
-| `stripe_api_read` (a charge) | Reads one payment | read | the charge id, amount, currency |
+| `stripe_api_read` (`GetChargesCharge`, `GetCharges`) | Reads one payment, or lists them, at most 100 a page | read | id, amount, currency, day, who paid |
 
-**What to keep:** a refund's id, to report it and never refund twice; the
-charge id the owner named. Look a payment up by its id, never by searching
-for an amount.
+**What to keep:** a refund's id, to report it and never refund twice.
 
 **Amounts are in cents** (the currency's smallest unit): €12.50 is `1250`.
-KIFF's Card caps refunds in euros; a refund in another currency is refused.
 
 ## Taking a payment from a customer
 
@@ -63,18 +59,22 @@ Leave the link out of the answers to pick from, and say it can't be done yet. Ne
 
 ## Refunding a payment
 
-Checked: 2026-12-24.
+Checked: 2026-12-25.
 
 - **`PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
   `amount`, which KIFF counts (scale 2 for euros).
 - **Its currency is the charge's:** ask for `GetChargesCharge` with it, and name
-  that read in `unit_lookup`, at `currency`. `amount_refunded` there is what was
+  that read in `unit_lookup`, at `currency`. `amount_refunded` is what was
   refunded before.
-- **On a sign-in,** the same two, by `stripe_api_write` and `stripe_api_read` with
+- **A person names a payment by its day, amount or customer.** Ask for `GetCharges`
+  too, with `created`, `limit` and `starting_after` for the taf to set. It finds the
+  payment and refunds it by that id. If several fit, it asks which, never for
+  an id.
+- **On a sign-in,** the same three, by `stripe_api_write` and `stripe_api_read` with
   `stripe_api_operation_id` fixed to each; what the taf gives goes under
   `parameters`, a charge read by `id`.
 - **Real money needs a key:** over a sign-in, Stripe has a person approve each
-  refund, and a taf can't finish it then.
+  refund, and a taf can't finish it.
 
 ## Invoices: chasing overdue ones
 
@@ -106,7 +106,7 @@ each waits for their yes.
 - A refund doesn't return Stripe's fee.
 - **Test mode first,** with a new key. One that's connected has its mode:
   planque pins it and the account. Leave both out, and don't ask which.
-- **A refund can't be undone by a taf:** treat every one as final.
+- **A refund is final:** a taf can't undo it.
 
 ## When it fails
 
