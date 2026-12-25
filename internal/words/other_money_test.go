@@ -25,3 +25,15 @@ func TestEveryLanguageSaysASignInIsSomebodyElses(t *testing.T) {
 		t.Errorf("%d languages of %d", len(notYourSignIn), len(Languages))
 	}
 }
+
+// Whoever lets a taf change things where every taf before it only looked reads so in every language.
+func TestEveryLanguageSaysAConnectionOnlyLookedUntilNow(t *testing.T) {
+	for _, lang := range Languages {
+		if s := firstChange[lang]; s == "" || lang != "en" && s == firstChange["en"] {
+			t.Errorf("%s: %q", lang, s)
+		}
+	}
+	if len(firstChange) != len(Languages) || FirstChangeIn("sv") != firstChange["en"] {
+		t.Errorf("%d languages of %d", len(firstChange), len(Languages))
+	}
+}
