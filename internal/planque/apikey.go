@@ -1111,9 +1111,9 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		s.log().WarnContext(ctx, "vendor answer lost", slog.String("grant", g.ID), logerr.Err(err))
 		return OpUnknown, unknownResult(g)
 	case ans.Status >= 500:
-		return OpUnknown, toolResult(fmt.Sprintf("Sent to %s, which answered %d: it may or may not have done it. planque will not send it again; check the account before making a new call.", host, ans.Status), true)
+		return OpUnknown, answerLost(fmt.Sprintf("Sent to %s, which answered %d: it may or may not have done it. planque will not send it again; check the account before making a new call.", host, ans.Status))
 	case ans.Status >= 300 && ans.Status < 400:
-		return OpUnknown, toolResult(fmt.Sprintf("Sent to %s, which answered %d, a redirect planque doesn't follow: it may or may not have done it. Check the account before making a new call.", host, ans.Status), true)
+		return OpUnknown, answerLost(fmt.Sprintf("Sent to %s, which answered %d, a redirect planque doesn't follow: it may or may not have done it. Check the account before making a new call.", host, ans.Status))
 	}
 	text := rest.HideKey(answerText(ans), key)
 	if ans.Status >= 400 && !snap.Operations[i].ReadOnly && waitsThere(ans.Body) {
@@ -1130,13 +1130,10 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	return OpDone, toolResult(text, false)
 }
 
-// waitsAtApp is what's answered to a call that waits at the app for its owner's approval. It's no refusal, and no proof that
-// nothing happens (sent "unknown"), so KIFF keeps it counted.
+// waitsAtApp is notKnown for a call that waits at the app for its owner's approval.
 func waitsAtApp(host string, status int, said string) map[string]any {
-	r := toolResult(fmt.Sprintf("Sent to %s, where it waits for its owner's approval (%d): neither refused nor done. Once it's approved there, %s does it by itself. "+
-		"Don't make this call again, or it can be done twice. Tell the person it waits for their approval at %s. It said: %s", host, status, host, host, said), true)
-	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": CodeWaitsAtApp, "sent": "unknown"}
-	return r
+	return notKnown(CodeWaitsAtApp, fmt.Sprintf("Sent to %s, where it waits for its owner's approval (%d): neither refused nor done. Once it's approved there, %s does it by itself. "+
+		"Don't make this call again, or it can be done twice. Tell the person it waits for their approval at %s. It said: %s", host, status, host, host, said))
 }
 
 // waitsThere says whether an app's answer holds the code by which it says that what was asked waits for somebody's approval

@@ -92,7 +92,7 @@ func (e *ending) how(res any) (end, code string) {
 		return endByApp, code
 	case e.withheld:
 		return endByUs, "answer_withheld"
-	case !e.ended || e.state == OpNotSent || code != "":
+	case !e.ended || e.state == OpNotSent || code != "" && code != CodeAnswerLost:
 		return endByUs, code
 	case e.status >= 300:
 		return endByApp, ""
