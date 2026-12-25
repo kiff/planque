@@ -69,7 +69,7 @@ func TestSetupsListingSaysEachConnectionsKind(t *testing.T) {
 		e, f := newConnectorFixture(t)
 		g := connectConnector(t, e, f)
 		got := e.asked()[g.ID]
-		if got["kind"] != KindProvider || got["entry"] != "connector:composio:desk_demo" || got["mode"] != ModeUnknown || got["mode_words"] != "Mode not known yet: treated as live" {
+		if got["kind"] != KindProvider || got["entry"] != "connector:composio:desk_demo" || got["mode"] != ModeUnknown || got["mode_words"] != "Mode not known: treated as live" {
 			t.Fatalf("before any call: %v", got)
 		}
 		if _, ok := got["api"]; ok {
