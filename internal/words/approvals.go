@@ -631,7 +631,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Ver uma página tal como é mostrada",
 		TitleProduct:    "Ler uma página de produto",
 		BrowserLooks:    "envia à IA uma imagem de uma página tal como é mostrada, com os campos de palavra-passe, cartão e código tapados; nunca de uma página que recebe um pagamento",
-		BrowserPaysF:    "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez, a não ser que a Card que assinou para este taf o deixe comprar sozinho, até ao valor que nela consta",
+		BrowserPaysF:    "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez, a não ser que o Card que assinou para este taf o deixe comprar sozinho, até ao valor que nele consta",
 		BrowserTail: "\nQuando um site pede um início de sessão, é você que inicia sessão, no seu telemóvel; o taf nunca vê uma palavra-passe, um número de cartão, um código ou um cookie. " +
 			"Cada chamada só é enviada com a autorização da KIFF para essa chamada exata. Pode desligar a qualquer momento, o que apaga os inícios de sessão guardados.",
 		ChromeSitesF:  "%[1]s poderá usar estes sites, no seu próprio Chrome %[3]s, num grupo de separadores próprio que pode ver, pausar ou parar: %[2]s. Nenhum outro site, e nunca os seus outros separadores.\n\n%[1]s poderá:\n",
