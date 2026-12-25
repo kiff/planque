@@ -188,6 +188,8 @@ type Refused struct {
 	// takes a key sent another way (the request can ask again with it),
 	// KeyNone when it takes no key planque sends (OAuth alone, say).
 	Key string
+	// Missing are the operations of a selection it has none of, or none that can be called: the others still read.
+	Missing []string
 }
 
 // What a Refused's Key says.
@@ -394,7 +396,7 @@ func parseSelected(raw []byte, auth Auth, selected map[string]bool, most int) (*
 			}
 		}
 		sort.Strings(missing)
-		return nil, refuse("selected operations are missing or unsupported: %s", strings.Join(missing, ", "))
+		return nil, &Refused{Why: "selected operations are missing or unsupported: " + strings.Join(missing, ", "), Missing: missing}
 	}
 	return s, nil
 }

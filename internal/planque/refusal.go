@@ -35,12 +35,23 @@ type faults []*toolRefusal
 // add keeps r, when there's one.
 func (f *faults) add(r *toolRefusal) { *f = append(*f, r) }
 
-// maxFaultWords bounds what one refusal says, in bytes: an agent's engine cuts a longer answer, and what's cut is lost
-// in silence. The faults past it are counted.
-const maxFaultWords = 12 << 10
+// beside is r without its faults on a tool one of f is already about: the first is put right before more is said of it.
+func (f faults) beside(r *toolRefusal) *toolRefusal {
+	about := map[string]bool{}
+	for _, had := range f.each() {
+		about[had.Tool] = had.Tool != ""
+	}
+	var rest faults
+	for _, more := range (faults{r}).each() {
+		if !about[more.Tool] {
+			rest.add(more)
+		}
+	}
+	return rest.refusal()
+}
 
-// refusal is the one answer for all of them: the first as it is, and the others after it. Nil with none.
-func (f faults) refusal() *toolRefusal {
+// each is every fault of f by itself, those put together already taken apart.
+func (f faults) each() faults {
 	var each faults
 	for _, r := range f {
 		switch {
@@ -51,6 +62,16 @@ func (f faults) refusal() *toolRefusal {
 			each = append(each, r)
 		}
 	}
+	return each
+}
+
+// maxFaultWords bounds what one refusal says, in bytes: an agent's engine cuts a longer answer, and what's cut is lost
+// in silence. The faults past it are counted.
+const maxFaultWords = 12 << 10
+
+// refusal is the one answer for all of them: the first as it is, and the others after it. Nil with none.
+func (f faults) refusal() *toolRefusal {
+	each := f.each()
 	if len(each) == 0 {
 		return nil
 	}
@@ -129,8 +150,7 @@ const (
 	refTextUnclear      = "text_unclear"      // a write that reaches someone, with no text-named argument and more free strings than disclose takes; tool = it
 	refWordsFixed       = "words_fixed"       // a write whose every word the request fixes, where the AI disclosure is due: it has no field
 
-	// serverToolsCheck: the tools against a reused MCP server's list now
-	refNotListed = "not_listed" // the server lists no tool by the tool's name; want = the names it lists
+	// unlisted: the tools against the list of the app that's signed in to
 
 	// notServed: a managed app's tool planque never serves (connector.NeverServed)
 	refToolNotServed = "tool_not_served" // tool = its slug; field = "tools" (a catalog request) or "tool" (setting tools); a broad write narrowed to an operation in describer.Never: tool = its name, field = the operation's argument

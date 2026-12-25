@@ -93,10 +93,11 @@ func (g *Grant) deadline() time.Time {
 const pendingTTL = 7 * 24 * time.Hour
 
 // waitsForApproval says g is a request nobody signed yet: pending, with no
-// sign-in held and no tools connected (tools added to a connected grant
-// have their own day, holdTTL).
+// sign-in or key of its own held and no tools connected (tools added to a
+// connected grant have their own day, holdTTL). One on another grant's
+// sign-in or key holds only that one's, so it waits and ends as any request.
 func (g *Grant) waitsForApproval() bool {
-	return g.Status == StatusPending && !g.SignedIn && g.Connected == nil
+	return g.Status == StatusPending && (!g.SignedIn || g.TokenOf != "") && g.Connected == nil
 }
 
 // waitsForSignIn says g was approved by the owner's phone and nobody signed

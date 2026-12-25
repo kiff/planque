@@ -258,54 +258,54 @@ func slugOf(name string) string {
 	return s
 }
 
-// declares says g's tools are declared to KIFF when it's asked for: a key
-// grant asked with its tools, waiting for the owner's key. Its tools come
-// from the API description pinned at the request, so they are known before
-// the key; a sign-in's come from the vendor only once signed in.
+// declares says g's tools are declared to KIFF while it waits: nothing is connected yet, and what its tools are is known. A
+// key's come from the API's description, read at the request, before the key or with one that's kept; a sign-in's from the
+// vendor, once somebody signed in, on this grant or on the one whose sign-in it uses.
 func declares(g *Grant) bool {
-	return g.Request.Kind == KindAPIKey && g.Request.API != nil && g.Status == StatusPending && !g.SignedIn &&
-		g.TokenOf == "" && g.Connected == nil && len(g.Request.Tools) > 0 && !g.Declared
+	known := g.SignedIn || g.Request.Kind == KindAPIKey && g.Request.API != nil
+	return known && g.Status == StatusPending && g.Connected == nil && !g.Declared && len(g.Request.Tools) > 0 &&
+		g.Request.Kind != KindBrowser
 }
 
-// declare registers a key grant's tools in KIFF as soon as it's asked for,
-// so Coach can draft the taf's Card over them and the owner signs the key
-// and the Card together. Declared isn't usable: the relay refuses every call
-// until the key is in and the grant connects, and the same registration
-// then serves it, its credential unchanged. A declaration that fails leaves
-// the request as it was, with nothing in KIFF: it connects as before, once
-// the key is given.
+// declare registers g's first tools in KIFF while they wait for their key or for the owner's approval, so the taf's Card can be
+// drafted over them and signed with it (tools_and_cards). Declared isn't usable: the relay refuses every call until g connects,
+// and the same registration then serves it, its credential unchanged. A declaration that fails leaves g as it was, with nothing
+// in KIFF: its tools are registered as it connects.
 //
-// refused is set when KIFF turned a tool down for what it is (a 4xx): the
-// key would meet the same refusal after the owner gave it, so the request
-// ends here instead, failed with KIFF's words, and nothing is left in KIFF.
-func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
+// refused is set when KIFF turned a tool down for what it is (a 4xx), which approving would only meet again: whoever declares
+// says what becomes of g. read is what its vendor listed for this same request; with none, its tools are read here.
+func (s *Server) declare(ctx context.Context, g *Grant, read *vendorList) (refused string) {
 	if !declares(g) {
 		return ""
 	}
-	note := func(why string) {
-		g.event(s.now(), "its tools weren't declared to KIFF before the key: "+why+"; they're registered once the key is given")
-		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
+	var listed []mcpTool
+	var server mcp.Server
+	if read != nil {
+		s.keepVendorTools(ctx, g, read.tools)
+		listed, server = read.served(), read.server
+	} else {
+		var why string
+		if listed, server, why = s.signedInTools(ctx, g); why != "" {
+			s.notDeclared(ctx, g, why)
+			return ""
 		}
-	}
-	listed, _, err := s.vendorTools(ctx, g, "")
-	if err != nil {
-		note("its API description couldn't be read: " + err.Error())
-		return ""
 	}
 	var tools []GrantedTool
 	for _, t := range g.Request.Tools {
 		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
-			note(why)
+			s.notDeclared(ctx, g, why)
 			return ""
 		}
 		tools = append(tools, gt)
 	}
 	key, err := s.connectorKey(ctx, g.Tenant)
 	if err != nil {
-		note("the KIFF connector key could not be opened")
+		s.notDeclared(ctx, g, "the KIFF connector key could not be opened")
 		return ""
+	}
+	if n := s.serverVendorName(g, server); n != "" {
+		g.VendorName = n
 	}
 	transport := oauth.Random(32)
 	sum := sha256.Sum256([]byte(transport))
@@ -325,23 +325,44 @@ func (s *Server) declare(ctx context.Context, g *Grant) (refused string) {
 			}
 			g.Tools, g.Transport, g.Declared = nil, "", false
 			if a := (*kiff.Answered)(nil); errors.As(err, &a) && a.Refused() {
-				why := "KIFF won't take " + t.Name + ": " + a.Msg
-				if err := s.failGrant(ctx, g, why); err != nil && err.Error() != why {
-					s.log().WarnContext(ctx, "declare: the refused grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
-				}
-				return why
+				return "KIFF won't take " + t.Name + ": " + a.Msg
 			}
-			note("KIFF did not register " + t.Name + ": " + err.Error())
+			s.notDeclared(ctx, g, "KIFF did not register "+t.Name+": "+err.Error())
 			return ""
 		}
 		done = append(done, t.Name)
 		titles = append(titles, toolTitle(t.ToolRequest, CatalogTool{Name: t.Tool, Title: t.Title}))
 	}
-	g.event(s.now(), "Declared in KIFF, waiting for the key: "+strings.Join(titles, ", ")+"; nothing is usable until the key is given")
+	waits, until := declaredFor(g)
+	g.event(s.now(), "Declared in KIFF, waiting for "+waits+": "+strings.Join(titles, ", ")+"; nothing is usable until "+until)
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	return ""
+}
+
+// declaredFor is what g's declared tools wait for, and when they're usable, for its record.
+func declaredFor(g *Grant) (waits, until string) {
+	if g.SignedIn {
+		return "the owner's approval", "approved"
+	}
+	return "the key", "the key is given"
+}
+
+// notDeclared writes in g's record why its tools aren't in KIFF while it waits.
+func (s *Server) notDeclared(ctx context.Context, g *Grant, why string) {
+	waits, until := declaredFor(g)
+	g.event(s.now(), "its tools weren't declared to KIFF before "+waits+": "+why+"; they're registered once "+until)
+	if err := s.saveGrant(ctx, g); err != nil {
+		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
+	}
+}
+
+// declareStanding declares the tools of a grant that stands whatever KIFF says of them: what it holds isn't ended for a tool.
+func (s *Server) declareStanding(ctx context.Context, g *Grant) {
+	if refused := s.declare(ctx, g, nil); refused != "" {
+		s.notDeclared(ctx, g, refused)
+	}
 }
 
 // undeclare takes a request's declared tools out of KIFF, when it ends
@@ -547,24 +568,13 @@ func (s *Server) signedInVendorTools(ctx context.Context, g *Grant) ([]mcpTool, 
 	return listed, server, err
 }
 
-// declaresFirst says g's first tools are declared to KIFF while they wait:
-// a grant signed in (or given its key) with nothing connected yet, whose
-// tools are set and wait for the owner's approval. Its catalog is read, so
-// its tools are known, and the taf's Card can be drafted over them and
-// signed with that approval (tools_and_cards), as for a key grant. A grant
-// on another's sign-in holds it, so it's declared the same way.
-func declaresFirst(g *Grant) bool {
-	return g.Status == StatusPending && g.SignedIn && g.Connected == nil && !g.Declared && len(g.Request.Tools) > 0 &&
-		g.Request.Kind != KindBrowser
-}
-
 // waitsForAPhone is what an agent hears of tools it set on an account that has no key in KIFF yet: what's missing, and who
 // brings it.
 const waitsForAPhone = "Set, and they wait: this account is set up when its person opens tafs on the phone they approve with, once. Say that to them. " +
 	"Nothing else is missing: don't set the tools again, and draft the Card once they have."
 
 // declareWaiting declares the first tools that wait on an account which has just been set up: they couldn't be before, for want
-// of its key (declareFirst), and nobody else comes back for them.
+// of its key, and nobody else comes back for them.
 func (s *Server) declareWaiting(ctx context.Context, tenant string) {
 	// The device whose request brought the key may stop waiting: what waited is declared all the same.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -582,74 +592,10 @@ func (s *Server) declareWaiting(ctx context.Context, tenant string) {
 				break
 			}
 			g, err := s.loadGrant(ctx, tenant, seen.ID)
-			if err != nil || !declaresFirst(g) {
+			if err != nil || !declares(g) {
 				break
 			}
-			s.declareFirst(ctx, g)
+			s.declareStanding(ctx, g)
 		}
-	}
-}
-
-// declareFirst registers g's first tools in KIFF while they wait for the
-// owner's approval. Declared isn't usable: the relay refuses every call
-// until approved, and the same registration then serves the grant. A
-// declaration that fails leaves g as it was, with nothing in KIFF: it's
-// registered once approved, as before.
-func (s *Server) declareFirst(ctx context.Context, g *Grant) {
-	if !declaresFirst(g) {
-		return
-	}
-	note := func(why string) {
-		g.event(s.now(), "its tools weren't declared to KIFF before the approval: "+why+"; they're registered once approved")
-		if err := s.saveGrant(ctx, g); err != nil {
-			s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
-		}
-	}
-	listed, server, why := s.signedInTools(ctx, g)
-	if why != "" {
-		note(why)
-		return
-	}
-	var tools []GrantedTool
-	for _, t := range g.Request.Tools {
-		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
-		if why != "" {
-			note(why)
-			return
-		}
-		tools = append(tools, gt)
-	}
-	key, err := s.connectorKey(ctx, g.Tenant)
-	if err != nil {
-		note("the KIFF connector key could not be opened")
-		return
-	}
-	if n := s.serverVendorName(g, server); n != "" {
-		g.VendorName = n
-	}
-	transport := oauth.Random(32)
-	sum := sha256.Sum256([]byte(transport))
-	g.Tools, g.Transport, g.Declared = tools, hex.EncodeToString(sum[:]), true
-	if err := s.saveGrant(ctx, g); err != nil {
-		g.Tools, g.Transport, g.Declared = nil, "", false
-		s.log().WarnContext(ctx, "declare: the grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
-		return
-	}
-	var done, titles []string
-	for _, t := range tools {
-		if err := s.KIFF.Connect(ctx, key, s.kiffConnection(g, t, transport)); err != nil {
-			for _, name := range done {
-				_ = s.KIFF.Disconnect(ctx, key, name)
-			}
-			g.Tools, g.Transport, g.Declared = nil, "", false
-			note("KIFF did not register " + t.Name + ": " + err.Error())
-			return
-		}
-		done = append(done, t.Name)
-		titles = append(titles, toolTitle(t.ToolRequest, CatalogTool{Name: t.Tool, Title: t.Title}))
-	}
-	g.event(s.now(), "Declared in KIFF, waiting for the owner's approval: "+strings.Join(titles, ", ")+"; nothing is usable until approved")
-	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "declare: the grant's record wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }

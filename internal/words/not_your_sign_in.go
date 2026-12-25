@@ -53,6 +53,6 @@ var notYourSignIn = map[string]string{
 	"tg": "Ин ба taf имкон медиҳад, ки тавассути вуруди шахси дигари ҳисоби шумо чизеро тағйир диҳад, бинобар ин танҳо ӯ метавонад онро тасдиқ кунад. Барои истифодаи вуруди худ аз Coach пайвасти нав пурсед. Ҳеҷ чиз тасдиқ нашуд.",
 	"th": "การอนุมัตินี้จะให้ taf เปลี่ยนแปลงสิ่งต่างๆ ผ่านการลงชื่อเข้าใช้ของคนอื่นในบัญชีของคุณ จึงมีเพียงคนนั้นที่อนุมัติได้ หากต้องการใช้ของคุณเอง โปรดขอการเชื่อมต่อใหม่จาก Coach ยังไม่มีการอนุมัติใดๆ",
 	"tr": "Bu, bir taf'ın hesabınızdaki başka birinin oturumuyla değişiklik yapmasına izin verir; bu yüzden yalnızca o kişi onaylayabilir. Kendi oturumunuzu kullanmak için Coach'tan yeni bir bağlantı isteyin. Hiçbir şey onaylanmadı.",
-	"vi": "Việc này cho phép taf thay đổi mọi thứ qua lượt đăng nhập của người khác trong tài khoản của bạn, nên chỉ người đó mới có thể phê duyệt. Để dùng lượt đăng nhập của bạn, hãy nhờ Coach tạo kết nối mới. Chưa có gì được phê duyệt.",
+	"vi": "Việc này cho phép taf thực hiện thay đổi qua lượt đăng nhập của người khác trong tài khoản của bạn, nên chỉ người đó mới có thể phê duyệt. Để dùng lượt đăng nhập của bạn, hãy nhờ Coach tạo kết nối mới. Chưa có gì được phê duyệt.",
 	"zh": "這會讓 taf 透過您帳戶中其他人的登入進行變更，因此只有該使用者可以核准。若要使用您自己的登入，請向 Coach 要求建立新的連線。未核准任何項目。",
 }

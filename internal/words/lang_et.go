@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Vaata lehte nii, nagu see paistab",
 		TitleProduct:        "Loe tootelehte",
 		BrowserLooks:        "saadab tehisintellektile pildi lehest nii, nagu see paistab, parooli-, kaardi- ja koodiväljad kaetud; mitte kunagi lehest, mis võtab vastu makse",
-		BrowserPaysF:        "maksab tellimuse eest ainult valuutas %s, kogusummaga, mis on lehelt loetud, iga kord sinu kinnitust ootama peetud",
+		BrowserPaysF:        "maksab tellimuse eest ainult valuutas %s, kogusummaga, mis on lehelt loetud, iga kord sinu kinnitust ootama peetud, välja arvatud juhul, kui sinu selle tafi jaoks allkirjastatud Card lubab tal ise osta, kuni sellel märgitud summani",
 		BrowserTail:         "\nKui leht nõuab sisselogimist, logid sa ise sisse, telefonis; taf ei näe kunagi parooli, kaardinumbrit, koodi ega küpsist. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada, mis kustutab säilitatud sisselogimised.",
 		TelegramHookF:       "Selle andmisega suunatakse boti webhook planque'ile, asendades selle, mis botil oli: sõnumid, mida inimesed botile privaatvestluses saadavad, ja grupisõnumid, mis seda mainivad, lähevad saabudes aadressile %s. Teised sõnumid jäetakse kõrvale.",
 		TelegramVault:       "Tokenit hoitakse pitseeritud seifis ja seda ei näidata enam kunagi; taf ei näe seda. See saadetakse ainult Telegramile.",

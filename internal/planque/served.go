@@ -26,13 +26,14 @@ const moneyFloorRule = "floor2"
 
 // toolsCheck refuses, before the owner sees anything, a requested tool planque never serves.
 func toolsCheck(tools []ToolRequest, field string) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		if bankApproval(t.Tool) {
-			return &toolRefusal{Code: refToolNotServed, Tool: t.Tool, Field: field, Want: "another of the app's tools",
-				Msg: t.Tool + " is never served: approving or declining at a bank is its owner's own act; leave it out"}
+			refused.add(&toolRefusal{Code: refToolNotServed, Tool: t.Tool, Field: field, Want: "another of the app's tools",
+				Msg: t.Tool + " is never served: approving or declining at a bank is its owner's own act; leave it out"})
 		}
 	}
-	return nil
+	return refused.refusal()
 }
 
 // errNotServed is a vendor call planque refused to send.
