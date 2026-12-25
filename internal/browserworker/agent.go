@@ -165,14 +165,10 @@ func (s *session) proceed(ctx context.Context, sid string, p requestPaused, turn
 		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
 	if p.ResourceType == "Document" {
-		answer := s.robotsAllow(ctx, u)
-		// The session went to rest while the page waited for its slot: the
-		// slot was reserved among pages that others have added to since.
-		if s.rest.now() != turn {
+		switch s.robotsAllow(ctx, u, turn) {
+		case robotsRested:
 			s.abortAtRest(sid, p.RequestID)
 			return errNotSent
-		}
-		switch answer {
 		case robotsRefuse:
 			s.blocked.Add(1)
 			s.robotsRefused.Store(true)
@@ -382,13 +378,17 @@ const (
 	robotsBusy
 	// robotsClosed: the host's crawl-delay is longer than the agent honours.
 	robotsClosed
+	// robotsRested: the session went to rest since its page was let through
+	// (rest.go). A plain read's never does.
+	robotsRested
 )
 
 // robotsAllow reads u's host's robots.txt (kept by the worker for
 // robotsKept), says whether it allows u, and when it does, waits until the
 // host's spacing (its crawl-delay, at least the agent's MinGap) has passed
-// since the last page opened there by any session of this worker.
-func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
+// since the last page opened there by any session of this worker. turn is
+// the session's when the page was let through: it goes on in that one.
+func (s *session) robotsAllow(ctx context.Context, u *url.URL, turn turn) robotsAnswer {
 	h, ok := s.lockHost(ctx, webbotauth.Authority(u.Scheme, u.Host))
 	if !ok {
 		s.paceWait.Store(1)
@@ -402,11 +402,11 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		}
 	}
 	defer release()
-	// A resting session takes no slot: the pace it was handed back with
-	// (rest.go) is read under this lock, after the rest began.
-	turn := s.rest.now()
-	if turn.resting() {
-		return robotsBusy
+	// The session went to rest while the page waited for the host: the pace
+	// the rest handed back (rest.go) is read under this lock, so the page
+	// takes no slot after it.
+	if s.rest.now() != turn {
+		return robotsRested
 	}
 	keep := robotsKept
 	if h.none {
@@ -419,7 +419,7 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		rules, none := s.fetchRobots(context.WithoutCancel(ctx), u)
 		if none && s.rest.now() != turn {
 			// The rest cut the read: that says nothing of the host.
-			return robotsBusy
+			return robotsRested
 		}
 		h.rules, h.none, h.read = rules, none, time.Now()
 	}
@@ -457,6 +457,10 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 			s.paceWait.Store(1)
 			return robotsBusy
 		}
+	}
+	// The slot was reserved among pages that others have added to since.
+	if s.rest.now() != turn {
+		return robotsRested
 	}
 	return robotsGo
 }

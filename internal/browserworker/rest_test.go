@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +167,15 @@ func TestARestingSessionTakesNoSlotOfTheSitesSpacing(t *testing.T) {
 	}
 	if n := r.at("/restless"); n != 1 {
 		t.Fatalf("the page was loaded %d times", n)
+	}
+	// Nor does a page that was let through before the rest, and got to the
+	// site's spacing after it.
+	u, _ := url.Parse("https://shop.example/still")
+	if got := r.sess.robotsAllow(ctx, u, r.sess.rest.now()-1); got != robotsRested {
+		t.Fatalf("a page let through before the rest: %v", got)
+	}
+	if now := r.w.PaceNow(); now["shop.example"] != pace["shop.example"] {
+		t.Fatalf("a page let through before the rest moved the site's spacing by %d ms", now["shop.example"]-pace["shop.example"])
 	}
 }
 
