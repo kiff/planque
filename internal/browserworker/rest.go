@@ -15,7 +15,7 @@ import (
 // (a reload, a poll, a line it keeps open) reaches a site:
 //   - its proxies refuse every connection, the worker's own robots.txt read
 //     included, and end the ones that are open (Proxy.Shut);
-//   - a request a frame pauses is aborted, which leaves the page where it is
+//   - a request to its site that a frame pauses is aborted, which leaves the page where it is
 //     (an aborted navigation shows no error page), and takes no slot of the
 //     site's spacing.
 //

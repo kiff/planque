@@ -289,12 +289,6 @@ func (s *session) assetsOnly(m cdpMessage) {
 		s.goOn(ctx, m.SessionID, p)
 		return
 	}
-	// The worker fetches a page host's file itself, past the proxy that a
-	// rest shuts.
-	if s.rest.resting() {
-		s.abortAtRest(m.SessionID, p.RequestID)
-		return
-	}
 	s.fence.seen()
 	fail := func(why string) {
 		s.blocked.Add(1)
