@@ -1674,11 +1674,11 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			code, why = browser.CodePageChanged, "the read named isn't the one last shown with its fields and controls: build the steps from the page as it reads now"
 		} else if a.Read == "" {
 			code, why = browser.CodePageChanged, "browse_act needs the read from browse_open: open the page with browse_open and pass its read with the steps"
-		} else if got := browser.Read(page); got != a.Read {
+		} else if browser.Read(page) != a.Read {
 			// Refs restart on each new document: after a navigation, or a
 			// change to the page's fields and controls, a ref the taf read can
 			// name another element, so no step runs on a page it didn't read.
-			code, why = browser.CodePageChanged, "the page isn't the read the steps were built from ("+a.Read+"; it's "+got+" now): build the steps from the page as it reads now, or read it again with "+s.openToolName(ctx, g)
+			code, why = browser.CodePageChanged, "the page isn't the read the steps were built from ("+a.Read+"): build the steps from the page as it reads now, or read it again with "+s.openToolName(ctx, g)
 		} else if _, chrome := sess.(*chromeSession); !chrome && st.ChromeOnly() {
 			code, why = CodeBadArguments, "check, press, scroll, back and keys are steps in the owner's Chrome only; the hosted browser fills, selects and clicks"
 		} else if code, why = browser.Refuse(page, st); code == "" {

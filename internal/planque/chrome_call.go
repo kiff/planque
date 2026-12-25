@@ -499,10 +499,10 @@ func readParts(page browser.Page) []chromePart {
 	return parts
 }
 
-// pagePays says the page takes a payment as read. It marks the page for the
-// approval's snapshot, and both sides of that comparison read it here, so it
-// keeps the word layer it always had: a structural read would refuse a
-// rebind without holding anything more. What a step may do on such a page
+// pagePays says the page takes a payment as read. It marks a page as shown
+// (shownAs), and both sides of a late yes's comparison read it here, so it
+// keeps the word layer it always had: a structural read would refuse a late
+// yes without holding anything more. What a step may do on such a page
 // is held by structure elsewhere (browser.HoldsMoney, browser.CanPay).
 func pagePays(page browser.Page) bool { return page.Checkout != nil || browser.Payment(page) }
 
