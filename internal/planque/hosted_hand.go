@@ -87,7 +87,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	// Never on a page that pays: a card is typed only in a checkout's own
 	// fill, never in a view (the threat model's T3.4).
 	if browser.CanPay(page) {
-		return OpNotSent, browserRefusal(browser.CodePaymentStep, "this page takes a payment or places an order, and such a page is never handed over: paying is browse_pay's, held for the owner", false)
+		return OpNotSent, browserRefusal(browser.CodePaymentStep, "this page takes a payment or places an order, and such a page is never handed over: paying is browse_pay's. "+payEntersCard, false)
 	}
 	if a.Read != "" && browser.Read(page) != a.Read {
 		return OpNotSent, browserRefusal(browser.CodePageChanged, "the page isn't the read named ("+a.Read+"); it reads as "+browser.Read(page)+" now: hand it over again naming that read", false)

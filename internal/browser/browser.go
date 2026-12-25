@@ -1215,11 +1215,11 @@ func Refuse(p Page, step Step) (code, why string) {
 			if f.Ref == ref {
 				switch {
 				case f.Kind == "card":
-					return CodePaymentStep, "a key on " + quote(f.Label) + " would enter card details; the taf never types those"
+					return CodePaymentStep, "a key on " + quote(f.Label) + " would enter card details; the taf never types those, and a card made for the order is entered by the pay"
 				case Secret(f):
 					return CodeSecretField, "a key on " + quote(f.Label) + " would enter a password or a code; the taf never types those"
 				case step.Key == "Enter" && (p.Checkout != nil || Payment(p)):
-					return CodePaymentStep, "Enter on a checkout or payment page may place the order; only browse_pay may, held for the owner"
+					return CodePaymentStep, "Enter on a checkout or payment page may place the order; only browse_pay may"
 				}
 				return "", ""
 			}
@@ -1239,9 +1239,9 @@ func Refuse(p Page, step Step) (code, why string) {
 			}
 			switch {
 			case Pays(c):
-				return CodePaymentStep, "clicking " + quote(c.Label) + " would pay or place an order; only browse_pay may, held for the owner"
+				return CodePaymentStep, "clicking " + quote(c.Label) + " would pay or place an order; only browse_pay may"
 			case p.Checkout != nil || Payment(p):
-				return CodePaymentStep, "on a checkout or payment page the taf clicks no control (" + quote(c.Label) + "); only browse_pay may, held for the owner"
+				return CodePaymentStep, "on a checkout or payment page the taf clicks no control (" + quote(c.Label) + "); only browse_pay may"
 			}
 			return "", ""
 		}
@@ -1256,9 +1256,9 @@ func Refuse(p Page, step Step) (code, why string) {
 			// that following it places no order (a GET to /place-order).
 			switch {
 			case Pays(Control{Label: l.Label}):
-				return CodePaymentStep, "the link " + quote(l.Label) + " would pay or place an order; only browse_pay may, held for the owner"
+				return CodePaymentStep, "the link " + quote(l.Label) + " would pay or place an order; only browse_pay may"
 			case p.Checkout != nil || Payment(p):
-				return CodePaymentStep, "on a checkout or payment page the taf follows no link (" + quote(l.Label) + "): it may place the order; only browse_pay may, held for the owner"
+				return CodePaymentStep, "on a checkout or payment page the taf follows no link (" + quote(l.Label) + "): it may place the order; only browse_pay may"
 			}
 			return "", ""
 		}
@@ -1270,13 +1270,13 @@ func Refuse(p Page, step Step) (code, why string) {
 		}
 		switch {
 		case f.Kind == "card":
-			return CodePaymentStep, "typing into " + quote(f.Label) + " would enter card details; the taf never types those"
+			return CodePaymentStep, "typing into " + quote(f.Label) + " would enter card details; the taf never types those, and a card made for the order is entered by the pay"
 		case Secret(f):
 			return CodeSecretField, "typing into " + quote(f.Label) + " would enter a password or a code; the taf never types those"
 		case step.Keys && f.Kind != "textarea" && strings.ContainsAny(step.Value, "\r\n") && (p.Checkout != nil || Payment(p)):
 			// A line break typed key by key into a one-line field is an Enter
 			// there: refused where a pressed Enter is.
-			return CodePaymentStep, "a line break typed into " + quote(f.Label) + " is Enter: on a checkout or payment page it may place the order; only browse_pay may, held for the owner"
+			return CodePaymentStep, "a line break typed into " + quote(f.Label) + " is Enter: on a checkout or payment page it may place the order; only browse_pay may"
 		}
 		return "", ""
 	}
