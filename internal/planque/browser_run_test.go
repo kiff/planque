@@ -160,6 +160,66 @@ func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
 	e.s.dropBrowserLease(context.Background(), theirs)
 }
 
+// servedBrowser is the stand-in's browser with a served worker's pace: each session hands back, as it closes, when it was last on
+// the shop.
+type servedBrowser struct{ *fakes.Browser }
+
+type servedSession struct {
+	browser.Session
+	browser.Keeper
+	browser.Holder
+}
+
+func (servedSession) Sent() browser.Pace { return nil }
+func (s servedSession) ClosePace(ctx context.Context) ([]byte, browser.Pace, error) {
+	state, err := s.Session.Close(ctx)
+	return state, browser.Pace{"shop.example": time.Now().UnixMilli()}, err
+}
+
+func pacing(sess browser.Session, err error) (browser.Session, error) {
+	if err != nil {
+		return nil, err
+	}
+	return servedSession{sess, sess.(browser.Keeper), sess.(browser.Holder)}, nil
+}
+
+func (b servedBrowser) Start(ctx context.Context, st browser.Start) (browser.Session, error) {
+	return pacing(b.Browser.Start(ctx, st))
+}
+
+func (b servedBrowser) Resume(ctx context.Context, id string) (browser.Session, error) {
+	return pacing(b.Browser.Resume(ctx, id))
+}
+
+// One run at one shop, as a taf that buys goes: it opens the product's page, reads the product, puts it in the cart, and reads the
+// checkout. No call of it is refused for another of its own, with one session at a time on the account and on the shop.
+func TestOneRunGoesFromAPageToTheCheckout(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 1
+	e.s.Browser = servedBrowser{e.b}
+	g, st, out := e.connectTools(browseOpen, productData, browseAct, browseCheckout)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{fakes.ShopItem: {URL: fakes.ShopItem, Title: "Blue pen", Text: "Blue pen. 1.25 EUR each.", Product: productRead(),
+		Controls: []browser.Control{{Ref: "add", Label: "Add to cart", Submits: true}}}}
+	at := time.Now()
+	for _, step := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{browseOpen, map[string]any{"url": fakes.ShopItem}},
+		{productData, map[string]any{"url": fakes.ShopItem}},
+		{browseAct, e.addToCart()},
+		{browseCheckout, map[string]any{"url": fakes.ShopCheckout}},
+	} {
+		at = at.Add(8 * time.Second)
+		if out, sc := e.callAt(g, "run_a", at, step.tool, step.args); code(sc) != "" {
+			t.Fatalf("%s: %s", step.tool, out)
+		}
+	}
+}
+
 // A run that called nothing for longer than browserRunKeep has let its
 // session go: its next call starts afresh, as any call did before.
 // Plant: the record's Until not checked resumes a session the worker has
