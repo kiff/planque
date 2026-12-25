@@ -1382,7 +1382,7 @@ func TestAConnectionsModeIsWhatAPermittedCallShowed(t *testing.T) {
 		}
 		return out
 	}
-	if v := grant(); v["mode"] != ModeUnknown || v["mode_words"] != "Mode not known yet: treated as live" {
+	if v := grant(); v["mode"] != ModeUnknown || v["mode_words"] != "Mode not known: treated as live" {
 		t.Fatalf("before any call: %v, %v", v["mode"], v["mode_words"])
 	}
 	executions := f.executions
