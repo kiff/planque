@@ -141,17 +141,22 @@ record, and one record holds the same definition at up to five places. It can
 stand once in the account instead, as a `DEFINITION#` item named by the SHA-256
 of its bytes, and the records then name it (`internal/planque/definitions.go`).
 
-- **This version reads both forms and writes the older one,** with each
-  definition in the record. So it's what a later version, which writes the
-  newer form, can go back to; nothing before it can read that form. A record
-  in the newer form is whole again at its next save here.
+- **Each save writes the newer form,** and the older one is still read. A
+  definition is written before the record that names it, and only when that
+  record didn't name it yet. An account's older records are written again at
+  its owner's list, four at a time.
+- **Back:** to the version before, which reads both forms and writes the older
+  one, and to nothing before that. A record is whole again at its next save
+  there. `DEFINITION#` items then stay where they are, in use or not.
 - **A definition is looked for in the record's own account alone,** and counts
   only while its bytes are what its name says. One that's missing leaves its
   connection with no tool to list or call (`definition_unread`), and with its
   name kept, so nothing is lost. It can still be disconnected. The log says
   "a tool's definition isn't there, or isn't what its name says".
+- **One that no record of its account names goes after a day,** at the
+  owner's first list of a day. Where a record of the account can't be read,
+  none goes.
 - **They go with the account:** its erasure takes every item under it.
-- **Every test on the newer form:** `PLANQUE_TEST_KEPT_OUTSIDE=1 go test ./internal/planque`.
 
 ## The first end-to-end
 

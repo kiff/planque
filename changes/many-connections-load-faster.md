@@ -1,0 +1,1 @@
+- **The list of an account's connections comes sooner where there are many.** What each tool is, in its app's words, was kept in every connection's record, up to five times. An account keeps each once now, and its records name it. What a person approved, and what their taf may do, is as it was.

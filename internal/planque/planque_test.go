@@ -93,7 +93,7 @@ func (e *env) server() *Server {
 	for i := range key {
 		key[i] = byte(i)
 	}
-	return &Server{BaseURL: e.url, AppReturn: e.app.URL + "/signed-in", KV: testTable(e.kv), Sealer: &seal.Local{Key: key},
+	return &Server{BaseURL: e.url, AppReturn: e.app.URL + "/signed-in", KV: e.kv, Sealer: &seal.Local{Key: key},
 		KIFF:    &kiff.Client{API: e.kiff.Issuer, Gateway: e.kiff.Issuer, ClassifySecret: func(context.Context) (string, error) { return e.kiff.EventSecret, nil }},
 		Permits: &permit.Verifier{Issuer: e.kiff.Issuer, Keys: &permit.JWKS{URL: e.kiff.Issuer + "/.well-known/kiff-permit-keys.json"}},
 		OAuth:   &oauth.Client{AllowHTTP: true}, MCP: &mcp.Client{}, REST: &rest.Client{AllowHTTP: true},

@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"iter"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -101,6 +104,133 @@ func definitionName(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// keptOutside is g's record with each definition beside it, and named in it. Each stands in the account before the record that
+// names it does, so a write cut short leaves one that nobody names, and never a name with nothing behind it. One that the
+// record named already stands there: the save goes through only over that very record. g stays whole.
+func (s *Server) keptOutside(ctx context.Context, g *Grant) (record json.RawMessage, named map[string]bool, err error) {
+	whole, err := json.Marshal(g)
+	if err != nil {
+		return nil, nil, err
+	}
+	var out Grant
+	if err := json.Unmarshal(whole, &out); err != nil {
+		return nil, nil, err
+	}
+	var beside []store.Item
+	named = map[string]bool{}
+	name := func(b []byte) string {
+		n := definitionName(b)
+		if !named[n] {
+			named[n] = true
+			if !g.beside[n] {
+				beside = append(beside, store.Item{PK: tenantPK(g.Tenant), SK: skDefinition(n), Doc: b, Ver: s.now().Unix()})
+			}
+		}
+		return n
+	}
+	for d := range out.definitions() {
+		k := *d.kept
+		if k == nil {
+			k = &connector.Kept{}
+		}
+		if *d.description != "" {
+			k.Description, *d.description = name([]byte(*d.description)), ""
+		}
+		if held(*d.fields) {
+			k.InputSchema, *d.fields = name(*d.fields), nil
+		}
+		if d.vendorsOwn != nil && held(*d.vendorsOwn) {
+			k.VendorInputSchema, *d.vendorsOwn = name(*d.vendorsOwn), nil
+		}
+		if *k != (connector.Kept{}) {
+			*d.kept = k
+		}
+	}
+	if err := sideBySide(len(beside), func(i int) error { return s.KV.Put(ctx, beside[i], store.Cond{}) }); err != nil {
+		return nil, nil, err
+	}
+	record, err = json.Marshal(&out)
+	return record, named, err
+}
+
+func held(fields json.RawMessage) bool { return len(fields) > 0 && string(fields) != "null" }
+
+// movedAtOnce is how many records from before one list writes again, each with its definitions beside it.
+const movedAtOnce = 4
+
+// moveOutside writes a few of gs again, whose records still hold their definitions. One that can't be written now is at a later
+// list, and one that somebody changed meanwhile was written by that change.
+func (s *Server) moveOutside(ctx context.Context, gs []*Grant) {
+	var old []*Grant
+	for _, g := range gs {
+		if g.inside && g.whole() && len(old) < movedAtOnce {
+			old = append(old, g)
+		}
+	}
+	_ = sideBySide(len(old), func(i int) error {
+		saved := *old[i]
+		if err := s.saveGrant(ctx, &saved); err != nil {
+			s.log().InfoContext(ctx, "a record's definitions not kept beside it yet", slog.String("grant", saved.ID), logerr.Err(err))
+			return nil
+		}
+		*old[i] = saved
+		return nil
+	})
+}
+
+// unnamedKept is how long a definition that no record names stays: longer than any write that is on its way to name it.
+const unnamedKept = 24 * time.Hour
+
+const skDefinitionsSeen = "DEFINITIONSSEEN"
+
+// dropUnnamed takes away, once a day for an account, each definition that no record of it names and none has named for a day:
+// it says which app it was. A save that comes to name one writes it, and its time, anew.
+func (s *Server) dropUnnamed(ctx context.Context, tenant string) error {
+	pk, now := tenantPK(tenant), s.now()
+	err := s.KV.Put(ctx, store.Item{PK: pk, SK: skDefinitionsSeen, Doc: []byte("{}"), Ver: 1, TTL: now.Add(unnamedKept).Unix()}, store.Cond{NotExists: true})
+	if errors.Is(err, store.ErrCondition) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// The definitions first and the records after: one that a record comes to name in between was written anew by that save.
+	all, err := s.KV.Query(ctx, pk, skDefinition(""))
+	if err != nil {
+		return err
+	}
+	named := map[string]bool{}
+	for _, prefix := range []string{"GRANT#", "LIVE#"} {
+		records, err := s.KV.Query(ctx, pk, prefix)
+		if err != nil {
+			return err
+		}
+		for _, it := range records {
+			var g Grant
+			if err := json.Unmarshal(it.Doc, &g); err != nil {
+				return err // what it names isn't known, so nothing goes
+			}
+			for d := range g.definitions() {
+				if *d.kept != nil {
+					for _, p := range d.parts() {
+						named[skDefinition(*p.name)] = true
+					}
+				}
+			}
+		}
+	}
+	for _, it := range all {
+		if named[it.SK] || now.Sub(time.Unix(it.Ver, 0)) < unnamedKept {
+			continue
+		}
+		// Gone from now on, for every reader, unless a save wrote it anew since.
+		it.TTL = now.Unix() - 1
+		if err := s.KV.Put(ctx, it, store.Cond{Ver: &it.Ver}); err != nil && !errors.Is(err, store.ErrCondition) {
+			return err
+		}
+	}
+	return nil
+}
+
 // definitionsAsked is how many definitions are read one by one; more are read as the account's all, in one query.
 const definitionsAsked = 8
 
@@ -111,14 +241,19 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 	var names []string
 	seen := map[string]bool{}
 	for _, g := range gs {
+		g.inside, g.beside = false, map[string]bool{}
 		for d := range g.definitions() {
+			g.inside = g.inside || *d.description != "" || held(*d.fields) || d.vendorsOwn != nil && held(*d.vendorsOwn)
 			if *d.kept == nil {
 				continue
 			}
 			for _, p := range d.parts() {
-				if n := *p.name; n != "" && !seen[n] {
-					seen[n] = true
-					names = append(names, n)
+				if n := *p.name; n != "" {
+					g.beside[n] = true
+					if !seen[n] {
+						seen[n] = true
+						names = append(names, n)
+					}
 				}
 			}
 		}
@@ -170,8 +305,11 @@ func (s *Server) definitionsNamed(ctx context.Context, pk string, names []string
 			return nil, err
 		}
 		items = all
-	} else if err := sideBySide(len(names), func(i int) (err error) {
-		items[i], _, err = s.KV.Get(ctx, pk, skDefinition(names[i]))
+	} else if err := sideBySide(len(names), func(i int) error {
+		it, ok, err := s.KV.Get(ctx, pk, skDefinition(names[i]))
+		if ok {
+			items[i] = it
+		}
 		return err
 	}); err != nil {
 		return nil, err
