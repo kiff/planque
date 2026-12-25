@@ -1051,7 +1051,8 @@ func keyRead(g *Grant, snap *openapi.Snapshot) (op openapi.Operation, method, ta
 
 // callAPI is one call of an API-key grant's tool: the request its operation
 // makes, with the key where the grant says. A 2xx is the result; a 4xx the
-// vendor's refusal, done; a 5xx or a lost answer unknown, never sent again;
+// vendor's refusal, done; a 4xx that says it waits for an approval there, a
+// 5xx or a lost answer unknown, never sent again;
 // a call that never reached the vendor, not sent.
 func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key string, args map[string]any) (state string, res any) {
 	if isTelegram(g) {
@@ -1115,6 +1116,9 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		return OpUnknown, toolResult(fmt.Sprintf("Sent to %s, which answered %d, a redirect planque doesn't follow: it may or may not have done it. Check the account before making a new call.", host, ans.Status), true)
 	}
 	text := rest.HideKey(answerText(ans), key)
+	if ans.Status >= 400 && !snap.Operations[i].ReadOnly && waitsThere(ans.Body) {
+		return OpUnknown, waitsAtApp(host, ans.Status, text)
+	}
 	if ans.Status >= 400 {
 		// A status alone never says nothing happened (a batch can answer 400
 		// after part of it ran): KIFF is told what planque saw, and decides
@@ -1124,6 +1128,31 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	}
 	endingOf(ctx).out.was.args, _ = json.Marshal(args)
 	return OpDone, toolResult(text, false)
+}
+
+// waitsAtApp is what's answered to a call that waits at the app for its owner's approval. It's no refusal, and no proof that
+// nothing happens (sent "unknown"), so KIFF keeps it counted.
+func waitsAtApp(host string, status int, said string) map[string]any {
+	r := toolResult(fmt.Sprintf("Sent to %s, where it waits for its owner's approval (%d): neither refused nor done. Once it's approved there, %s does it by itself. "+
+		"Don't make this call again, or it can be done twice. Tell the person it waits for their approval at %s. It said: %s", host, status, host, host, said), true)
+	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": CodeWaitsAtApp, "sent": "unknown"}
+	return r
+}
+
+// waitsThere says whether an app's answer holds the code by which it says that what was asked waits for somebody's approval
+// at the app, and isn't refused: the app does it later, so nothing is known to have been left undone. It's read where an
+// error's code stands, at the top or in "error", and never in its words.
+func waitsThere(body []byte) bool {
+	const code = "approval_required"
+	var a struct {
+		Code, Type any
+		Error      any
+	}
+	if json.Unmarshal(body, &a) != nil {
+		return false
+	}
+	e, _ := a.Error.(map[string]any)
+	return a.Code == code || a.Type == code || a.Error == code || e["code"] == code || e["type"] == code
 }
 
 // oneThing says whether a call's arguments ask for one thing: no list in them names more than one, or holds an object or

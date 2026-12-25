@@ -106,6 +106,9 @@ type Operation struct {
 	// much room the Card has (KIFF's gateway asks the owner on each), and a
 	// permit minted from that approval names it. For a website's checkout.
 	AskEachCall bool `json:"ask_each_call,omitempty"`
+	// CardMayBuy says of a browser's pay held so that a Card its owner signed may still let one by, up to its figure: the
+	// line they approve says it (KIFF writes it), and nothing else changes.
+	CardMayBuy bool `json:"card_may_buy,omitempty"`
 	// ClaimRelated names a related charge the agent is shown the refunds
 	// already made on: {kind: "refund", path}, its path in the read the
 	// operation's amount lookup makes (a dispute's charge). It never blocks.
@@ -347,13 +350,16 @@ func Parse(raw []byte) (Profile, error) {
 	return p, p.Validate()
 }
 
+// MaxVendor bounds a profile's vendor, as KIFF does.
+const MaxVendor = 80
+
 // Validate checks the profile's shape and the floor rules a profile
 // itself can break. Every message names the operation and field.
 func (p Profile) Validate() error {
 	if p.V != Version {
 		return fmt.Errorf("profile: v must be %q", Version)
 	}
-	if strings.TrimSpace(p.Vendor) == "" || len(p.Vendor) > 80 {
+	if strings.TrimSpace(p.Vendor) == "" || len(p.Vendor) > MaxVendor {
 		return errors.New("profile: vendor is the vendor's name, 1 to 80 characters")
 	}
 	switch p.Transport {
@@ -418,6 +424,9 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 	}
 	if r := o.ClaimRelated; r != nil && (o.Kind != "write" || r.Kind != "refund" || !pathExpr.MatchString(r.Path)) {
 		return errors.New(`claim_related is {kind: "refund", path} on a write: the dotted path of the related charge in its amount lookup's read`)
+	}
+	if o.CardMayBuy && !checkoutBlockPay(p, o) {
+		return errors.New("card_may_buy is only on the reviewed browser entry's pay, held for its owner by ask_each_call")
 	}
 	switch o.Kind {
 	case "read":

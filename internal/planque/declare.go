@@ -258,13 +258,30 @@ func slugOf(name string) string {
 	return s
 }
 
-// declares says g's tools are declared to KIFF while it waits: nothing is connected yet, and what its tools are is known. A
-// key's come from the API's description, read at the request, before the key or with one that's kept; a sign-in's from the
-// vendor, once somebody signed in, on this grant or on the one whose sign-in it uses.
+// declares says g's tools are declared to KIFF while it waits: nothing is connected yet, and what its tools are is known.
 func declares(g *Grant) bool {
-	known := g.SignedIn || g.Request.Kind == KindAPIKey && g.Request.API != nil
-	return known && g.Status == StatusPending && g.Connected == nil && !g.Declared && len(g.Request.Tools) > 0 &&
-		g.Request.Kind != KindBrowser
+	if g.Status != StatusPending || g.Connected != nil || g.Declared || len(g.Request.Tools) == 0 {
+		return false
+	}
+	switch {
+	case g.SignedIn:
+		return true // from the vendor, once somebody signed in, on this grant or on the one whose sign-in or key it uses
+	case waitsForKey(g):
+		return g.Request.API != nil // from the API's description; a server's own list is read with the key
+	}
+	return ownBrowser(g) // from planque itself, which serves them
+}
+
+// ownBrowser says g is a browser planque runs: nobody signs in to it and no key is given, so it waits for a yes alone, and
+// the request holds all of it. A person's own Chrome isn't one: how far it goes is theirs to say with its approval, whose
+// signature over its sites their Chrome checks for itself (ChromeSitesSig, ChromeScope).
+func ownBrowser(g *Grant) bool {
+	return g.Request.Kind == KindBrowser && !chromeGrant(g)
+}
+
+// waitsForKey says g's tools wait for a key nobody gave yet, and not for a yes alone.
+func waitsForKey(g *Grant) bool {
+	return g.Request.Kind == KindAPIKey && !g.SignedIn
 }
 
 // declare registers g's first tools in KIFF while they wait for their key or for the owner's approval, so the taf's Card can be
@@ -343,10 +360,10 @@ func (s *Server) declare(ctx context.Context, g *Grant, read *vendorList) (refus
 
 // declaredFor is what g's declared tools wait for, and when they're usable, for its record.
 func declaredFor(g *Grant) (waits, until string) {
-	if g.SignedIn {
-		return "the owner's approval", "approved"
+	if waitsForKey(g) {
+		return "the key", "the key is given"
 	}
-	return "the key", "the key is given"
+	return "the owner's approval", "approved"
 }
 
 // notDeclared writes in g's record why its tools aren't in KIFF while it waits.
@@ -366,7 +383,7 @@ func (s *Server) declareStanding(ctx context.Context, g *Grant) {
 }
 
 // undeclare takes a request's declared tools out of KIFF, when it ends
-// before its key: nothing can be drafted over a request that's gone. An
+// before its key or its yes: nothing can be drafted over a request that's gone. An
 // error leaves g as it was, for the next sweep or read to try again.
 func (s *Server) undeclare(ctx context.Context, g *Grant) error {
 	if !g.Declared || len(g.Tools) == 0 {
@@ -387,7 +404,7 @@ func (s *Server) undeclare(ctx context.Context, g *Grant) error {
 }
 
 // connectDeclared connects a grant whose tools were declared at its
-// request, once the owner gave the key: the tools are in KIFF already, with
+// request, once the owner approved it or gave the key: the tools are in KIFF already, with
 // the credential the relay checks, so they only become usable. The
 // approved profile and Setup's reads are applied as for any connection; if
 // the profile fails, the declared tools go too, and the key is deleted.

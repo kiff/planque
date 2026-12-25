@@ -3,7 +3,8 @@
 Checked: 2026-11-14 · Sources: the connection service's Google Drive tool
 definitions as planque reads them (92 tools, [generated](generated/googledrive.md)),
 Google's Drive API reference, and a test run on a phone on 13 Nov 2026.
-Failure table checked against planque's answers on 2026-11-16.
+Failure table checked against planque's answers on 2026-11-16, and what a
+download gives against planque's code on 2026-12-25.
 
 ## How it connects
 
@@ -48,8 +49,8 @@ access; for files the owner already has, the sign-in needs the whole Drive.
 | `GOOGLEDRIVE_FIND_FILE` | Finds files by name, type, folder or date | read | file ids |
 | `GOOGLEDRIVE_FIND_FOLDER` | Finds folders by name | read | folder ids |
 | `GOOGLEDRIVE_GET_FILE_METADATA` | Reads a file's name, type, folder, link | read | its link |
-| `GOOGLEDRIVE_DOWNLOAD_FILE` | Downloads a file's content. **For a Google Doc, Sheet or Slides file the result is a temporary storage link, not its text, and a taf has no tool to open that link** (a phone test on 21 Nov 2026) | read | |
-| `GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE` | Exports a Google Doc, Sheet or Slides file as PDF or text. Whether the text itself comes back, or a link like the download's, hasn't been checked on a phone yet | read | |
+| `GOOGLEDRIVE_DOWNLOAD_FILE` | Downloads a file: a PDF, a photo, text, Word or Excel is read with the answer (kinds and sizes below). It takes the file's id: ask for it with `GOOGLEDRIVE_FIND_FILE` | read | |
+| `GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE` | Exports a Google Doc, Sheet or Slides file, as a PDF for one: read as a download is. Not tried by hand yet | read | |
 | `GOOGLEDRIVE_CREATE_FOLDER` | Creates a folder | write | **the folder's id** |
 | `GOOGLEDRIVE_UPLOAD_FILE` | Uploads a file into a folder | write | **the file's id** |
 | `GOOGLEDRIVE_CREATE_FILE_FROM_TEXT` | Creates a file from text | write | the file's id |
@@ -61,9 +62,8 @@ a document until the tool that does it returns text in its result. For a
 Google Doc that is `GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT` in the Docs app,
 whose catalog access (`documents`) is the same access the Docs writes ask
 for, so a taf that writes a document can read it with no second sign-in.
-Don't fall back to `GOOGLEDRIVE_DOWNLOAD_FILE` for a Google Doc: it returns a
-link, and the taf then can't read the file it promised to read. If a read
-can't be done, Coach says so at the connect, before the owner approves.
+If a read can't be done, Coach says so at the connect, before the owner
+approves.
 
 **What to keep:** the id of the folder the taf files into, and of each file
 it uploads. Finding "Receipts" by name every run breaks the day the owner

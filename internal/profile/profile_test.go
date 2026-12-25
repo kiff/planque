@@ -329,6 +329,25 @@ func TestOutsideIsKeptAsSaid(t *testing.T) {
 	}
 }
 
+// card_may_buy is a word on the reviewed browser's pay, held for its owner: on any other write, or on a pay that isn't held,
+// it would tell them of a choice nobody has.
+func TestOnlyABrowsersPaySaysThatACardMayBuy(t *testing.T) {
+	prof := func(entry, tool, held string) []byte {
+		return []byte(`{"v":"kiff.profile.v1","vendor":"shop.example","transport":"mcp","pin":{"kind":"none"},"source":"catalog","catalog_entry":"` + entry +
+			`","test_proven":false,"operations":[{"tool":"` + tool + `","title":"Pay a checkout","kind":"write","effect":"moves_money","shape":"single",` +
+			`"amount":{"from":"checkout_block","format":"integer_minor","scale":2,"unit":"EUR"}` + held + `,"card_may_buy":true}]}`)
+	}
+	const held = `,"ask_each_call":true`
+	if p, err := Parse(prof("browser@1", "browse_pay_ab12", held)); err != nil || !p.Operations[0].CardMayBuy {
+		t.Fatalf("a browser's pay: %v", err)
+	}
+	for name, raw := range map[string][]byte{"one that isn't held": prof("browser@1", "browse_pay", ""), "another tool": prof("browser@1", "refund", held), "another entry": prof("shop@1", "browse_pay", held)} {
+		if _, err := Parse(raw); err == nil || !strings.Contains(err.Error(), "card_may_buy") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // ask_each_call holds every call of a write for its owner: taken on a write,
 // refused on a read, and kept as said.
 func TestAskEachCallIsAWritesOnly(t *testing.T) {

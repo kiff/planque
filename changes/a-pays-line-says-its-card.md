@@ -1,0 +1,1 @@
+- **A shop's connection says that a Card may let a taf buy by itself.** KIFF's line on it said that every call waits, whatever a Card allows, beside a Card that said "up to €30 by itself". `browse_pay`'s profile says `card_may_buy` beside `ask_each_call`, and KIFF's line follows it. A connection approved before reads as it did.
