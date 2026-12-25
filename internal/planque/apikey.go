@@ -273,7 +273,7 @@ func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		if j < 0 || snap.Operations[j].ReadOnly {
 			continue
 		}
-		fields, ok := textFields(snap.Operations[j].InputSchema, tools[i].settable)
+		fields, ok := textFields(snap.Operations[j].InputSchema, tools[i].settable, tools[i].readBy)
 		if !ok {
 			return &toolRefusal{Code: refTextUnclear, Tool: refTool(tools[i]), Field: "tool", Want: "an operation whose message field planque can tell",
 				Msg: tools[i].Tool + " reaches someone, but planque can't tell which of its fields carries the message, so the AI disclosure couldn't be put on it; leave it out, or use an operation that names its message (body, text, message)"}
@@ -340,12 +340,13 @@ func anyWord(name string, set map[string]bool) bool {
 // a recipient (recipientWords) and no such argument counts its free strings
 // (no enum, no format, no id- or recipient-shaped name) as what it says: the longest
 // maxLength first, at most disclose's 4; more than that, it can't be told,
-// and ok is false. Unreadable JSON is no text. settable says what the taf calls
+// and ok is false. One that record says KIFF reads a record by (readBy) names
+// that record, and isn't among them. Unreadable JSON is no text. settable says what the taf calls
 // a field, and whether it can set it at all: one it can't is never counted,
 // while a recipient counts whoever sets it, the grant's fixed one included. An
 // operation that names its message is never read for its other strings, set or
 // not: a payment's customer isn't its words because its description is fixed.
-func textFields(schema json.RawMessage, settable func(path string) (string, bool)) (fields []string, ok bool) {
+func textFields(schema json.RawMessage, settable func(path string) (string, bool), record func(as string) bool) (fields []string, ok bool) {
 	type node struct {
 		Type       json.RawMessage  `json:"type"`
 		Enum       []any            `json:"enum"`
@@ -406,7 +407,7 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 				if p.MaxLength != nil {
 					m = *p.MaxLength
 				}
-				if as, can := settable(prefix + name); can {
+				if as, can := settable(prefix + name); can && !record(as) {
 					strs = append(strs, str{as, m})
 				}
 			}
@@ -426,6 +427,13 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 	}
 	slices.Sort(texts)
 	return texts, true
+}
+
+// readBy says that KIFF reads a record by t's argument name before each call, for the currency or the amount it decides on: a
+// refund's charge. It's what the call acts on, which a lookup is given and can't be asked for without (checkLookups). What
+// names a record there is no message, and a call whose read finds none is refused.
+func (t ToolRequest) readBy(name string) bool {
+	return name == t.ResourceArg && (t.UnitLookup != nil || t.AmountLookup != nil)
 }
 
 // apiToolsCheck says everything that keeps tools from being asked for from snap, nil when nothing does.

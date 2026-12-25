@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/openapi"
 )
 
@@ -92,16 +93,16 @@ func TestTextFieldsReadOnlyTheSchema(t *testing.T) {
 		// One that reaches no one and says nothing: a status and an id.
 		`{"properties": {"ticket_id": {"type": "string"}, "status": {"type": "string", "enum": ["open", "closed"]}}}`: nil,
 	} {
-		if got, ok := textFields([]byte(schema), ToolRequest{}.settable); !ok || !slices.Equal(got, want) {
+		if got, ok := textFields([]byte(schema), ToolRequest{}.settable, ToolRequest{}.readBy); !ok || !slices.Equal(got, want) {
 			t.Errorf("%s: %v (%v), want %v", schema, got, ok, want)
 		}
 	}
 	// More free strings than disclose takes, on a write that reaches someone: it can't be told.
-	if got, ok := textFields([]byte(`{"properties": {"phone": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}, "e": {"type": "string"}}}`), ToolRequest{}.settable); ok {
+	if got, ok := textFields([]byte(`{"properties": {"phone": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}, "e": {"type": "string"}}}`), ToolRequest{}.settable, ToolRequest{}.readBy); ok {
 		t.Errorf("five free strings to a phone: %v", got)
 	}
 	// At most four, the longest first.
-	got, ok := textFields([]byte(`{"properties": {"email": {"type": "string", "format": "email"}, "a": {"type": "string", "maxLength": 10}, "b": {"type": "string", "maxLength": 5000}, "c": {"type": "string"}}}`), ToolRequest{}.settable)
+	got, ok := textFields([]byte(`{"properties": {"email": {"type": "string", "format": "email"}, "a": {"type": "string", "maxLength": 10}, "b": {"type": "string", "maxLength": 5000}, "c": {"type": "string"}}}`), ToolRequest{}.settable, ToolRequest{}.readBy)
 	if !ok || !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Errorf("three free strings to an email: %v %v", got, ok)
 	}
@@ -167,7 +168,11 @@ func TestANarrowedToolsTextFieldsAreThoseItsTafCanSet(t *testing.T) {
 	  "tags_text": {"type": "array", "items": {"type": "string"}}}}`
 	const send = `{"properties": {"to": {"type": "string"}, "payload": {"type": "string"},
 	  "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}}}`
+	const refund = `{"properties": {"amount": {"type": "integer"}, "charge": {"type": "string", "maxLength": 5000}, "payment_intent": {"type": "string", "maxLength": 5000},
+	  "currency": {"type": "string"}, "instructions_email": {"type": "string"}, "reason": {"type": "string", "enum": ["duplicate", "fraudulent", "requested_by_customer"]},
+	  "metadata": {"type": "object"}}}`
 	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	read := &kiff.UnitLookup{Tool: "read_payment", Argument: "id", Path: "currency"}
 	amount := Argument{Path: "amount", Type: "integer"}
 	for name, c := range map[string]struct {
 		schema string
@@ -187,12 +192,24 @@ func TestANarrowedToolsTextFieldsAreThoseItsTafCanSet(t *testing.T) {
 		// It names its message, which the taf can't set: another string isn't the message.
 		"a payment's customer": {`{"properties": {"amount": {"type": "integer"}, "customer": {"type": "string"}, "description": {"type": "string"}, "receipt_email": {"type": "string"}}}`,
 			ToolRequest{Arguments: map[string]Argument{"amount": amount, "customer": {Path: "customer", Type: "string"}}}, nil, false},
+		// A refund may take an address, and names no message. KIFF reads the charge it pays back, so that's no message.
+		"a refund by its charge": {refund, ToolRequest{AmountArg: "amount", UnitLookup: read, ResourceArg: "charge", Arguments: map[string]Argument{"amount": amount, "charge": {Path: "charge", Type: "string"}}}, nil, false},
+		"by its payment, under a name of its own": {refund, ToolRequest{AmountArg: "amount", UnitLookup: read, ResourceArg: "which",
+			Arguments: map[string]Argument{"amount": amount, "which": {Path: "payment_intent", Type: "string"}}}, nil, false},
+		"a whole one, its amount read": {refund, ToolRequest{AmountLookup: read, ResourceArg: "charge", Arguments: map[string]Argument{"charge": {Path: "charge", Type: "string"}}}, nil, false},
+		// Only what's read: another string beside it may be words, and so may one that nothing reads.
+		"a string beside what's read": {refund, ToolRequest{AmountArg: "amount", UnitLookup: read, ResourceArg: "charge",
+			Arguments: map[string]Argument{"amount": amount, "charge": {Path: "charge", Type: "string"}, "payment_intent": {Path: "payment_intent", Type: "string"}}}, []string{"payment_intent"}, false},
+		"nothing reads it": {refund, ToolRequest{ResourceArg: "charge", Arguments: map[string]Argument{"charge": {Path: "charge", Type: "string"}}}, []string{"charge"}, false},
+		// A field that's named as words has the line, whatever is read by it.
+		"named as words, and read by": {charge, ToolRequest{AmountArg: "amount", UnitLookup: read, ResourceArg: "description",
+			Arguments: map[string]Argument{"amount": amount, "description": {Path: "description", Type: "string"}}}, []string{"description"}, false},
 		// It names none: its strings are what it says, to a recipient the grant fixes.
 		"the words left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}}, Fixed: map[string]json.RawMessage{"to": raw(`"x"`)}}, []string{"p"}, false},
 		"too many left": {send, ToolRequest{Arguments: map[string]Argument{"p": {Path: "payload", Type: "string"}, "a": {Path: "a", Type: "string"}, "b": {Path: "b", Type: "string"},
 			"c": {Path: "c", Type: "string"}, "d": {Path: "d", Type: "string"}}}, nil, true},
 	} {
-		if got, ok := textFields([]byte(c.schema), c.tool.settable); ok == c.unsure || !slices.Equal(got, c.want) {
+		if got, ok := textFields([]byte(c.schema), c.tool.settable, c.tool.readBy); ok == c.unsure || !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v (%v), want %v", name, got, ok, c.want)
 		}
 	}

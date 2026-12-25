@@ -51,8 +51,21 @@ func (g *Grant) waitsForItsPerson(a Approval) bool {
 }
 
 // changes says whether g has a tool that does more than look.
-func (g *Grant) changes() bool {
-	return slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly })
+func (g *Grant) changes() bool { return changing(g.Request.Tools) }
+
+func changing(tools []ToolRequest) bool {
+	return slices.ContainsFunc(tools, func(t ToolRequest) bool { return !t.ReadOnly })
+}
+
+// reuseNamesTools answers a request that uses g's sign-in or key again and names no tool. There's nothing to connect first: its
+// person is signed in, so a card for it would ask for a sign-in that nobody makes, and a yes would connect nothing.
+func reuseNamesTools(g *Grant) *toolRefusal {
+	where := "read grant " + g.ID + "'s catalog, which is what its app lists now"
+	if g.Request.API != nil {
+		where = "describe the API at " + g.Request.API.URL
+	}
+	return &toolRefusal{Code: CodeCoachRequest, Field: "tools", Want: "every tool the job needs",
+		Msg: "nothing is asked for yet: they're signed in there already, so there's nothing to connect first. Name every tool the job needs in the request itself, any of the app's, for one yes: " + where + ", then ask again with reuse and tools"}
 }
 
 // onlyLooked says g would be the first to do more than look through a sign-in or key: no connection on that one was ever
