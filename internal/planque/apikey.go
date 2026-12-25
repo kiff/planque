@@ -689,9 +689,9 @@ var errSignInRefused = errors.New("planque: the vendor refused the sign-in to re
 // any refused refresh signs it out. A vendor that can't be reached isn't a
 // refusal: reuse goes on, as it did. Only an OAuth sign-in to an MCP server
 // is read; a key or a managed app's sign-in is checked where it's used. It
-// returns the tools that read listed (none when it read none), so the
-// request's tools are checked against them with no second read.
-func (s *Server) signInWorks(ctx context.Context, g *Grant) ([]mcpTool, error) {
+// returns what that read listed (nil when it read none), so the request's
+// tools are checked against it, and declared from it, with no second read.
+func (s *Server) signInWorks(ctx context.Context, g *Grant) (*vendorList, error) {
 	if g.Request.Connector != nil || g.Request.API != nil || g.Request.Kind == KindAPIKey || g.Request.Kind == KindBrowser {
 		return nil, nil
 	}
@@ -707,13 +707,13 @@ func (s *Server) signInWorks(ctx context.Context, g *Grant) ([]mcpTool, error) {
 		return nil, refused(err)
 	}
 	for attempt := 0; ; attempt++ {
-		var listed []mcpTool
-		listed, _, err = s.MCP.ListTools(ctx, g.Request.Server, access)
+		var read vendorList
+		read.tools, read.server, err = s.MCP.ListTools(ctx, g.Request.Server, access)
 		if !errors.Is(err, mcp.ErrUnauthorized) {
 			if err != nil {
 				return nil, nil
 			}
-			return served(listed), nil
+			return &read, nil
 		}
 		if attempt > 0 {
 			return nil, errSignInRefused
@@ -722,6 +722,20 @@ func (s *Server) signInWorks(ctx context.Context, g *Grant) ([]mcpTool, error) {
 			return nil, refused(err)
 		}
 	}
+}
+
+// vendorList is one read of a vendor's own MCP server: its tools as it sent them, and what it calls itself.
+type vendorList struct {
+	tools  []mcpTool
+	server mcp.Server
+}
+
+// served are the tools of that read that planque serves; none of no read.
+func (l *vendorList) served() []mcpTool {
+	if l == nil {
+		return nil
+	}
+	return served(l.tools)
 }
 
 // vendorTools are the tools g's vendor offers, as an MCP server lists them:

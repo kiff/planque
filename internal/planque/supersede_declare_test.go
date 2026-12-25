@@ -3,12 +3,13 @@ package planque
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // A newer request that KIFF turns down leaves the earlier one waiting: the
 // owner may be about to approve it. One that stands ends the earlier one and
-// takes the tools declared for it out of KIFF. One that reuses another grant's
-// sign-in isn't ended by a newer ask.
+// takes the tools declared for it out of KIFF. One that was listed on another
+// grant's sign-in and holds it for its day isn't ended by a newer ask.
 func TestEndingAnEarlierRequestFollowsTheNewOneStanding(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
@@ -53,9 +54,9 @@ func TestEndingAnEarlierRequestFollowsTheNewOneStanding(t *testing.T) {
 		t.Fatalf("the earlier request after a refused one: %s, %d of %d tools in KIFF", g.Status, held(g), len(g.Tools))
 	}
 
-	// One that holds another grant's sign-in isn't ended by a newer ask.
+	// One that holds another grant's sign-in for its day isn't ended by a newer ask.
 	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
-	g.TokenOf = "grt_elsewhere"
+	g.TokenOf, g.SignedIn, g.HeldUntil = "grt_elsewhere", true, e.s.now().Add(holdTTL)
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestEndingAnEarlierRequestFollowsTheNewOneStanding(t *testing.T) {
 		t.Fatalf("a request holding another's sign-in was ended: %s", g.Status)
 	}
 	g, _ = e.s.loadGrant(ctx, tenant, first.ID)
-	g.TokenOf = ""
+	g.TokenOf, g.SignedIn, g.HeldUntil = "", false, time.Time{}
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}

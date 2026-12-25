@@ -748,7 +748,8 @@ another account at the app, or none of these can do the job.
 - **A sign-in or key used again is asked for with its tools.** `reuse` with
   `tools: []` is 400 `coach_request`, field `tools`, and nothing is made: they're
   signed in, so there's nothing to connect first. Only a managed app's sign-in
-  is reused with none.
+  is reused with none. The tools are in KIFF before the yes, as a new key's are,
+  so the taf's Card is drafted over them and signed with it.
 - **The first to do more than look says so.** Where nothing approved on a
   sign-in or key could do more than look, ended connections included, one that
   would has a line on its approval: until now it was only for looking

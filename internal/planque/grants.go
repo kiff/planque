@@ -501,7 +501,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// fail once the owner approved. Then the request signs in anew, to the
 	// same server, on its first card, and says why.
 	refusedReuse := ""
-	var reusedTools []mcpTool
+	var reusedTools *vendorList
 	if req.Reuse != "" {
 		from, err := s.loadGrant(r.Context(), tenant, req.Reuse)
 		if err == nil && refusedMoneyAccount(w, moneyAccountOf(from)) {
@@ -579,7 +579,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeRefusal(w, r)
 			return
 		}
-		if r := serverToolsCheck(g, reusedTools, *req.Tools); r != nil {
+		if r := serverToolsCheck(g, reusedTools.served(), *req.Tools); r != nil {
 			writeRefusal(w, r)
 			return
 		}
@@ -813,8 +813,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		return
 	}
 	s.log().InfoContext(r.Context(), "grant requested", slog.String("grant", id), slog.String("server", hostOf(server)), slog.Bool("reuse_refused", refusedReuse != ""))
-	if refused := s.declare(r.Context(), g); refused != "" {
-		// What the key would meet after the owner gave it: said now, before any approval.
+	if refused := s.declare(r.Context(), g, reusedTools); refused != "" {
+		// What the key or the yes would meet: said now, before anybody is asked, and the request ends here.
+		if err := s.failGrant(r.Context(), g, refused); err != nil && err.Error() != refused {
+			s.log().WarnContext(r.Context(), "declare: the refused grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"grant": g.ID,
 			"error": "planque can't ask for this: " + refused + ". Nothing was asked of the owner and nothing is left in KIFF: change the tool and ask again"})
 		return
@@ -1525,8 +1528,8 @@ type grantView struct {
 	Request Request  `json:"request"`
 	Account string   `json:"account,omitempty"`
 	Tools   []string `json:"tools,omitempty"`
-	// Declared says Tools are in KIFF while the grant waits for its key:
-	// a Card can be drafted over them, and none of them is usable yet.
+	// Declared says Tools are in KIFF while the grant waits for its key or
+	// its approval: a Card can be drafted over them, and none is usable yet.
 	Declared bool `json:"declared,omitempty"`
 	// ChromeSitesSig and ChromeSitesCarried are a connection in the owner's
 	// Chrome's proof of its sites, as kept: the phone's own signature over
@@ -2393,10 +2396,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if adding {
 		s.declareAddition(r.Context(), g)
 	} else {
-		s.declareFirst(r.Context(), g)
+		s.declareStanding(r.Context(), g)
 	}
 	v := s.view(r, g)
-	if declaresFirst(g) {
+	if declares(g) {
 		if _, err := s.connectorKey(r.Context(), tenant); errors.Is(err, errNotFound) {
 			v.Reason = waitsForAPhone
 		}
@@ -2503,10 +2506,13 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		s.log().InfoContext(ctx, "approved grant never signed in", slog.String("grant", g.ID))
 		return true, nil
 	case g.waitsForApproval() && s.overdue(g):
-		// Nobody signed it within pendingTTL: it holds no sign-in or key to
-		// revoke, so it only ends, its record kept, and tools declared for
+		// Nobody signed it within pendingTTL: it holds no sign-in or key of
+		// its own, so it only ends, its record kept, and tools declared for
 		// it leave KIFF first.
 		if err := s.undeclare(ctx, g); err != nil {
+			return false, err
+		}
+		if err := s.letGo(ctx, g); err != nil {
 			return false, err
 		}
 		was := *g
@@ -2632,6 +2638,15 @@ func (s *Server) endDraft(ctx context.Context, g *Grant, reason string) (ended b
 func (s *Server) revokeNow(ctx context.Context, g *Grant) error {
 	_, err := s.revokeUnlessUsed(ctx, g)
 	return err
+}
+
+// letGo ends a request's use of another grant's sign-in or key: that one stays with the grants that use it, and is revoked
+// where this request was the last to.
+func (s *Server) letGo(ctx context.Context, g *Grant) error {
+	if g.TokenOf == "" {
+		return nil
+	}
+	return s.revokeNow(ctx, g)
 }
 
 // revokeUnlessUsed is revokeNow, and says whether it kept the sign-in for
@@ -3979,15 +3994,15 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+	case g.waitsForApproval() || g.openedByATap():
+		if err := s.declineRequest(r.Context(), g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	case g.Status == StatusPending && g.SignedIn:
 		// A grant's first tools, declined: they leave KIFF, and the grant
 		// is listed again with its sign-in held, for other tools or its end.
 		if err := s.dropFirstTools(r.Context(), g); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	case g.waitsForApproval() || g.openedByATap():
-		if err := s.declineRequest(r.Context(), g); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -3999,9 +4014,10 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 }
 
 // declineRequest ends a request its owner said no to, before anybody signed
-// in: tools declared for it leave KIFF, and a sign-in page opened by a tap
-// connects nothing afterwards, at the provider either. No sign-in or key was
-// given, so there's none to revoke. An error leaves g as stored.
+// in to it: tools declared for it leave KIFF, and a sign-in page opened by a
+// tap connects nothing afterwards, at the provider either. No sign-in or key
+// was given to it, so there's none of its own to revoke. An error leaves g as
+// stored.
 func (s *Server) declineRequest(ctx context.Context, g *Grant) error {
 	declared := g.Declared
 	if err := s.undeclare(ctx, g); err != nil {
@@ -4011,6 +4027,8 @@ func (s *Server) declineRequest(ctx context.Context, g *Grant) error {
 		if err := s.revokeNow(ctx, g); err != nil {
 			return err
 		}
+	} else if err := s.letGo(ctx, g); err != nil {
+		return err
 	}
 	g.HeldUntil = time.Time{}
 	from := g.Status
