@@ -79,8 +79,7 @@ Checked: 2026-12-24.
 ## Invoices: chasing overdue ones
 
 On Stripe's own server, with Coach's profile: each tool below, all in one
-request, its `fixed_arguments` pinning `stripe_api_operation_id`, account and
-`livemode`.
+request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
@@ -105,8 +104,8 @@ each waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first,** with a new key. One that's connected has its mode: don't
-  ask which.
+- **Test mode first,** with a new key. One that's connected has its mode:
+  planque pins it and the account. Leave both out, and don't ask which.
 - **A refund can't be undone by a taf:** treat every one as final.
 
 ## When it fails

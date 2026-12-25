@@ -194,13 +194,13 @@ func TestANarrowedWritesMarkerIsOneOfItsOperationsFields(t *testing.T) {
 	with := parseFields("## Body Parameters\n- **amount** [integer] The amount.\n- **charge** [string] The charge.\n- **metadata** [object] Set of key-value pairs.\n")
 	without := parseFields("## Body Parameters\n- **amount** [integer] The amount.\n- **charge** [string] The charge.\n")
 	marker := "parameters.metadata.kiff_op"
-	if msg := fieldsCheck(tools[4], d, op, with, marker); msg != "" {
+	if msg := saidOf(fieldsCheck(tools[4], d, op, with, marker)); msg != "" {
 		t.Fatalf("with metadata: %s", msg)
 	}
-	if msg := fieldsCheck(tools[4], d, op, without, marker); !strings.Contains(msg, "metadata.kiff_op") {
+	if msg := saidOf(fieldsCheck(tools[4], d, op, without, marker)); !strings.Contains(msg, "metadata.kiff_op") {
 		t.Fatalf("without metadata: %q", msg)
 	}
-	if msg := fieldsCheck(tools[4], d, op, without, ""); msg != "" {
+	if msg := saidOf(fieldsCheck(tools[4], d, op, without, "")); msg != "" {
 		t.Fatalf("no marker: %s", msg)
 	}
 	// The broad tool's schema doesn't list the operation's fields: its

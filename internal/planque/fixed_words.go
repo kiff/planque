@@ -76,17 +76,18 @@ func (s *Server) wordsFixed(ctx context.Context, grant, tool string) {
 	s.log().InfoContext(ctx, "call refused", slog.String("grant", grant), slog.String("tool", tool), slog.String("code", refWordsFixed), slog.String("why", fixedWordsWhy))
 }
 
-// fixedWordsListed refuses the first of tools that's fixed whole where the line
+// fixedWordsListed refuses each of tools that's fixed whole where the line
 // is due, each by its schema as listed. A tool nothing lists yet (before a
 // sign-in) is judged when its tools are set, or at its call.
 func fixedWordsListed(tools []ToolRequest, listed []CatalogTool, due func(ToolRequest) bool) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		i := slices.IndexFunc(listed, func(c CatalogTool) bool { return c.Name == t.Tool })
 		if i < 0 || listed[i].ReadOnly || !due(t) || !t.fixedWhole(listed[i].InputSchema) {
 			continue
 		}
-		return &toolRefusal{Code: refWordsFixed, Tool: refTool(t), Field: "fixed_arguments", Want: "the text among the tool's arguments",
-			Msg: t.Tool + " can't be asked for this way: " + fixedWordsWhy}
+		refused.add(&toolRefusal{Code: refWordsFixed, Tool: refTool(t), Field: "fixed_arguments", Want: "the text among the tool's arguments",
+			Msg: t.Tool + " can't be asked for this way: " + fixedWordsWhy})
 	}
-	return nil
+	return refused.refusal()
 }
