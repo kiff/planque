@@ -72,7 +72,6 @@ The deployment identity needs permission to describe that secret and update
 the function's existing role/configuration. Fake-service deployments receive
 no connector-secret permission or runtime setting.
 
-
 ## Connect an app
 
 ### Only the apps the subprocessors page allows
@@ -534,6 +533,11 @@ such a word in it stays as it is. A tool whose job is the field keeps it, and KI
 Stripe's `fingerprint`, on a card or a bank account, goes the same ways. It lets nobody in: it tells one card at every payment,
 and no job needs that. The brand and the last four digits stay. In a text it's cut as a field alone, since a shop may sell what
 the word means.
+
+**The same call is cut the same, whichever way its app was joined.** KIFF's table says which operation of a vendor's own API is
+the same call as a named tool (`pinned_twins`), and the operation's answer goes by that tool's row (`cutAs`): what a broad tool
+is narrowed to, what a call of it names, or what a person's own key calls. A named tool that hands its link over lends its
+operation nothing. The fields a row names also go from an answer cut short, or quoted in a sentence.
 
 **All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
 planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks

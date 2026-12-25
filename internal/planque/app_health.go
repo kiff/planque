@@ -88,6 +88,8 @@ func (e *ending) how(res any) (end, code string) {
 		return endSignedOut, ""
 	case code == CodeVendorUnreachable:
 		return endNoAnswer, code
+	case code == CodeWaitsAtApp:
+		return endByApp, code
 	case e.withheld:
 		return endByUs, "answer_withheld"
 	case !e.ended || e.state == OpNotSent || code != "":

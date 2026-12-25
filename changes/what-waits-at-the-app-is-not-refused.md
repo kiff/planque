@@ -1,0 +1,1 @@
+- **What waits for your approval in the app itself isn't called refused.** Some apps stop a refund that comes by a key made for an agent, ask their owner, and make it once they approve. A taf is told that it waits there and not to send it again, and it stays counted in what its Card allows. ([docs/api.md](../docs/api.md))

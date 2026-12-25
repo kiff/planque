@@ -194,7 +194,10 @@ addresses, checked when each connection is made.
 fetch), the relay's audience, the account, the tool, the RFC 8785 hash of
 the arguments, and a lifetime of at most 60 seconds. Each operation runs
 at most once: a replay gets the first answer, and a call whose answer was
-lost is never sent again. The vendor's answer is kept 24 hours, sealed
+lost is never sent again. Nor is one that waits at the app for its owner's
+approval (an error whose own code is `approval_required`): it's answered
+with `code: waits_at_app` and `sent: "unknown"`, neither refused nor done,
+since the app does it by itself once it's approved. The vendor's answer is kept 24 hours, sealed
 with planque's sealer under the account and the operation (never
 readable in the record, opened only for a replay; one that doesn't open
 is answered as its outcome alone), then dropped by the hourly sweep: the operation's record keeps only its outcome
@@ -242,7 +245,8 @@ never a question for the person. Leave both out: planque pins the connection's o
 `livemode`) before the owner is asked, so they're in what they sign. A tool that names another is refused, and so is a
 call. The mode is kept as the sign-in is made. A connection from before that has it read once, by planque, through the
 sign-in with the vendor's own accounts tool, and kept; the grant and its catalog say it (`mode`). Where it can't be
-read, nothing is asked by guess: the request is refused, and the next one reads it again.
+read, nothing is asked or sent by guess: the request is refused, and so is the first call of a tool that was signed with
+the mode unread (`definition_unread`). The next one reads it again.
 
 A tool that moves money names the read that says its currency
 (`unit_lookup`), so a refund in another currency is refused. A **new payment**

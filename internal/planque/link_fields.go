@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -319,6 +320,83 @@ func (p linkPlaces) linksIn(v any) []string {
 	read(v, false)
 	slices.SortFunc(links, func(a, b string) int { return len(b) - len(a) })
 	return links
+}
+
+// fieldInText is a field's name as JSON writes it. Inside a text each quotation mark has its backslashes.
+var fieldInText = regexp.MustCompile(`"([^"\\]{1,100})(\\*)"\s*:\s*`)
+
+// valuesIn are what the places hold in a text that can't be read as JSON: an answer cut short, or one quoted in a sentence. What
+// a field is inside can't be told there, so its own name is enough: more goes, and never less.
+func (p linkPlaces) valuesIn(s string) []span {
+	var values []span
+	for _, m := range fieldInText.FindAllStringSubmatchIndex(s, -1) {
+		name := linkFieldName(s[m[2]:m[3]])
+		if slices.ContainsFunc(p, func(path []string) bool { return path[len(path)-1] == name }) {
+			if v := valueFrom(s, m[1], m[5]-m[4]); v.from < v.to {
+				values = append(values, v)
+			}
+		}
+	}
+	return values
+}
+
+// valueFrom is the value that begins at a place of a text, to its end or the text's, where a quotation mark is written with so
+// many backslashes. It's empty for one that says nothing: null, true, false.
+func valueFrom(s string, at, slashes int) span {
+	if at == len(s) {
+		return span{at, at}
+	}
+	if from, ok := opensText(s, at, slashes); ok {
+		return span{from, textEnd(s, from, slashes)}
+	}
+	if s[at] != '{' && s[at] != '[' {
+		end := at
+		for end < len(s) && !strings.ContainsRune(" \t\r\n,}]", rune(s[end])) {
+			end++
+		}
+		if word := s[at:end]; word == "null" || word == "true" || word == "false" {
+			return span{at, at}
+		}
+		return span{at, end}
+	}
+	depth := 0
+	for i := at; i < len(s); i++ {
+		if from, ok := opensText(s, i, slashes); ok {
+			// On its closing mark, or past the end.
+			i = textEnd(s, from, slashes) + slashes
+			continue
+		}
+		switch s[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth--; depth == 0 {
+				return span{at, i + 1}
+			}
+		}
+	}
+	return span{at, len(s)}
+}
+
+// opensText says a quotation mark stands at a place, and where the text in it begins.
+func opensText(s string, at, slashes int) (int, bool) {
+	mark := strings.Repeat(`\`, slashes) + `"`
+	return at + len(mark), strings.HasPrefix(s[at:], mark)
+}
+
+// textEnd is where a text that begins at from ends, or the whole does. A mark inside it is written with more backslashes than
+// the one that closes it, and a backslash that ends it with twice as many as one does.
+func textEnd(s string, from, slashes int) int {
+	for i := from; i < len(s); i++ {
+		if s[i] != '"' {
+			continue
+		}
+		before := len(s[from:i]) - len(strings.TrimRight(s[from:i], `\`))
+		if before >= slashes && (before-slashes)%(2*(slashes+1)) == 0 {
+			return i - slashes
+		}
+	}
+	return len(s)
 }
 
 // emptied is what a named field holds with planque's words in place of every text and number in it, at any depth, and

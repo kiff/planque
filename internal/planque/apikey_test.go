@@ -100,6 +100,10 @@ func newRESTVendor(t *testing.T) *restVendor {
 			// A refused card, with the payment it was for.
 			w.WriteHeader(402)
 			_, _ = io.WriteString(w, `{"error":{"message":"Your card was declined.","payment_intent":{"id":"pi_1","client_secret":"pi_1_secret_AbC"}}}`)
+		case c.Body["amount"] == float64(496):
+			// A refund by a key made for an agent, in the form of Stripe's errors.
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"error":{"code":"approval_required","message":"This request requires approval.","type":"invalid_request_error"}}`)
 		case c.Body["amount"] == float64(497):
 			_, _ = io.WriteString(w, `{"id":"pi_2","client_secret":"pi_2_secret_DeF"}`)
 		case c.Body["amount"] == float64(499):
@@ -611,6 +615,7 @@ func TestWhatAnAppsRefusalWasIsSaid(t *testing.T) {
 		"the app broke":     {"ch_boom", 5, contract.AppRefused{}, false},
 		"sent somewhere":    {"ch_away", 5, contract.AppRefused{}, false},
 		"it went through":   {"ch_1", 5, contract.AppRefused{}, false},
+		"it waits there":    {"ch_1", 496, contract.AppRefused{}, false},
 		"an app's own word": {"ch_liar", 498, contract.AppRefused{Status: 400, Whole: false, One: true}, false},
 	} {
 		res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": c.charge, "amount": c.amount})
@@ -626,6 +631,48 @@ func TestWhatAnAppsRefusalWasIsSaid(t *testing.T) {
 		_ = json.Unmarshal(res.Result, &said)
 		if got := said.Structured; got.AppRefused != c.want || (got.RefusedBy == contract.RefusedByApp) != (c.want.Status != 0) || got.NothingHappened() != c.proves {
 			t.Errorf("%s: %+v, want %+v, proof %v: %s", name, got, c.want, c.proves, res.Result)
+		}
+	}
+}
+
+// A refund by a key made for an agent waits at the app for its owner, and the app makes it once they approve. It was told as
+// refused: the day's total forgot it, and asked for again it would have gone out twice.
+func TestWhatWaitsForAnApprovalAtTheAppIsNeitherRefusedNorDone(t *testing.T) {
+	e := newEnv(t)
+	v := newRESTVendor(t)
+	e.connectAPI(v)
+	res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 496})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := resultText(t, res.Result)
+	if !isErr || strings.Contains(text, "refused it") || !strings.Contains(text, "neither refused nor done") || !strings.Contains(text, "Don't make this call again") {
+		t.Errorf("a refund that waits: %s", text)
+	}
+	// KIFF gives a Card its room back on a definite no, or on a call that never left. This is neither.
+	var said struct {
+		Structured map[string]any `json:"structuredContent"`
+	}
+	if err := json.Unmarshal(res.Result, &said); err != nil || said.Structured["refused_by"] != "connection" || said.Structured["code"] != CodeWaitsAtApp || said.Structured["sent"] != "unknown" {
+		t.Errorf("a refund that waits, for KIFF: %s", res.Result)
+	}
+	if end, code := (&ending{ended: true, state: OpUnknown, status: 400}).how(waitsAtApp("api.example.com", 400, "")); end != endByApp || code != CodeWaitsAtApp || broken(end, code, 400) {
+		t.Errorf("in its app's record: %s %s", end, code)
+	}
+	for body, waits := range map[string]bool{
+		`{"error":{"code":"approval_required"}}`:                                        true,
+		`{"error":{"type":"approval_required","code":"x"}}`:                             true,
+		`{"error":"approval_required"}`:                                                 true,
+		`{"code":"approval_required"}`:                                                  true,
+		`{"type":"approval_required"}`:                                                  true,
+		`{"error":{"code":"card_declined","message":"approval_required"}}`:              false,
+		`{"error":{"code":"resource_missing"},"metadata":{"code":"approval_required"}}`: false,
+		`{"error":null}`:        false,
+		`approval_required`:     false,
+		`["approval_required"]`: false,
+	} {
+		if waitsThere([]byte(body)) != waits {
+			t.Errorf("%s: want it to wait %v", body, waits)
 		}
 	}
 }

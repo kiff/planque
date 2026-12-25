@@ -52,6 +52,12 @@ type kiffTable struct {
 	OnlyLooks struct {
 		Tools []string `json:"tools"`
 	} `json:"only_looks"`
+	// SameCall says which named tool an operation of the vendor's own API is the same call as, so its answer is the same: what
+	// a broad tool narrowed to it answers, and what a person's own key does.
+	SameCall []struct {
+		Operation string `json:"operation"`
+		Tool      string `json:"twin"`
+	} `json:"pinned_twins"`
 }
 
 // kiffLink is a row's hands_out for a link that lets whoever holds it in.
@@ -135,6 +141,12 @@ func readKiffTables(files fs.FS) (map[string]map[string]kiffRow, error) {
 				byName[name] = r
 			}
 		}
+		// The operation's answer is cut as its named tool's is. Of one whose link stays there, nothing is said here: it's held as before.
+		for _, same := range t.SameCall {
+			if r := byName[same.Tool]; r.linkGoes {
+				byName[same.Operation] = kiffRow{Name: same.Operation, LinkIn: r.LinkIn, LinkSigned: r.LinkSigned, LinksKept: r.LinksKept, linkGoes: true}
+			}
+		}
 	}
 	return rows, nil
 }
@@ -160,7 +172,8 @@ func KIFFHandsOut(toolkit, slug string) bool { return kiffHandsOut(toolkit, slug
 // KIFFLookLinks says how the answer of a tool that only looks, and whose row says it hands out a link, is cut: gone are the
 // fields that hold a way in, kept those whose link stays, each a name or a name inside another (attachments.url). listed is
 // false for any other tool. In a field that's in neither, a link that holds an id of the answer goes too, so an app that renames
-// one hands nobody's booking out; what a person wrote there holds none, and stays.
+// one hands nobody's booking out; what a person wrote there holds none, and stays. slug is a tool's name, or the vendor's own
+// name for an operation that is the same call as one.
 func KIFFLookLinks(toolkit, slug string) (gone, kept []string, listed bool) {
 	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
 		if strings.EqualFold(name, slug) && r.linkGoes {

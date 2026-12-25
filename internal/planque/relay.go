@@ -70,6 +70,7 @@ const (
 	CodeDefinitionLost    = "definition_unread"      // what the grant's tools are couldn't be read, by planque's own fault
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
+	CodeWaitsAtApp        = "waits_at_app"           // sent, and it waits at the app for its owner's approval (waitsAtApp): not refused, and never sent again
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
 	CodeWaitsForApproval  = "waits_for_approval"     // a tool that's declared, and the owner hasn't approved it yet
