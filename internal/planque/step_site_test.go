@@ -87,24 +87,47 @@ func TestAFormThatGoesToAnotherSiteIsNamedFirst(t *testing.T) {
 	}
 }
 
-// lateCase is a page the owner's yes was asked on, and what became of it.
+// lateCase is what became of a page the owner's yes was asked on, and how that
+// page differs from latePage, if it does.
 type lateCase struct {
 	change func(p *browser.Page)
 	runs   bool
+	from   func(p *browser.Page)
+}
+
+// page is the page the yes was asked on.
+func (c lateCase) page() browser.Page {
+	p := latePage()
+	if c.from != nil {
+		c.from(&p)
+	}
+	return p
+}
+
+// noMarks takes the forms' marks off p, as a page has them whose forms take none.
+func noMarks(p *browser.Page) {
+	p.Fields[0].Form, p.Fields[1].Form, p.Controls[0].Form = nil, nil, nil
 }
 
 // lateCases are the ways a page can have changed by the time a yes lands. The
 // page is a product with its quantity and its button in one form, and a
 // newsletter box in another.
 var lateCases = map[string]lateCase{
-	"nothing changed":            {func(*browser.Page) {}, true},
-	"its clock went on":          {func(p *browser.Page) { p.Controls[1].Label = "Offer ends in 09:58" }, true},
-	"a field of another form":    {func(p *browser.Page) { p.Fields[1].Value = "someone" }, true},
-	"a field its button sends":   {func(p *browser.Page) { p.Fields[0].Value = "10" }, false},
-	"and its clock went on":      {func(p *browser.Page) { p.Fields[0].Value = "10"; p.Controls[1].Label = "Offer ends in 09:58" }, false},
-	"where its button sends":     {func(p *browser.Page) { p.Controls[0].Form.Action = "https://shop.example/subscribe" }, false},
-	"its button's form unmarked": {func(p *browser.Page) { p.Controls[0].Form = nil }, false},
-	"a total on the page":        {func(p *browser.Page) { p.Checkout = &browser.Checkout{Total: "12.50", Currency: "EUR"} }, false},
+	"nothing changed":          {change: func(*browser.Page) {}, runs: true},
+	"its clock went on":        {change: func(p *browser.Page) { p.Controls[1].Label = "Offer ends in 09:58" }, runs: true},
+	"a field of another form":  {change: func(p *browser.Page) { p.Fields[1].Value = "someone" }, runs: true},
+	"a field its button sends": {change: func(p *browser.Page) { p.Fields[0].Value = "10" }},
+	"and its clock went on":    {change: func(p *browser.Page) { p.Fields[0].Value = "10"; p.Controls[1].Label = "Offer ends in 09:58" }},
+	"where its button sends":   {change: func(p *browser.Page) { p.Controls[0].Form.Action = "https://shop.example/subscribe" }},
+	"where its whole form sends": {change: func(p *browser.Page) {
+		p.Controls[0].Form.Action, p.Fields[0].Form.Action = "https://shop.example/subscribe", "https://shop.example/subscribe"
+	}},
+	"its button's form unmarked": {change: func(p *browser.Page) { p.Controls[0].Form = nil }},
+	"no form marked, the same":   {from: noMarks, change: func(*browser.Page) {}, runs: true},
+	"no form marked, a field":    {from: noMarks, change: func(p *browser.Page) { p.Fields[0].Value = "10" }},
+	"another page of the shop":   {change: func(p *browser.Page) { p.URL = "https://shop.example/item/ink" }},
+	"a total on the page":        {change: func(p *browser.Page) { p.Checkout = &browser.Checkout{Total: "12.50", Currency: "EUR"} }},
+	"a card asked on the page":   {change: func(p *browser.Page) { p.PaymentFrame = true }},
 }
 
 func latePage() browser.Page {
@@ -128,9 +151,9 @@ func TestALateYesSendsOnlyWhatWasApproved(t *testing.T) {
 		t.Run("hosted: "+name, func(t *testing.T) {
 			e := newBrowserEnv(t)
 			g := e.connect()
-			e.b.Pages = map[string]browser.Page{fakes.ShopItem: latePage()}
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: c.page()}
 			_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
-			after := latePage()
+			after := c.page()
 			c.change(&after)
 			e.b.Pages[fakes.ShopItem] = after
 			out, sc := e.callOn(g, "", "exc_late", time.Now(), browseAct, map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": press})
@@ -139,7 +162,7 @@ func TestALateYesSendsOnlyWhatWasApproved(t *testing.T) {
 			}
 		})
 		t.Run("the owner's Chrome: "+name, func(t *testing.T) {
-			rig, g, page, acts := showingChrome(t, latePage())
+			rig, g, page, acts := showingChrome(t, c.page())
 			_, sc := rig.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 			c.change(page)
 			out, sc := rig.callApproved(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": press})
@@ -174,12 +197,15 @@ func TestALateYesIsForTheShowingItsCallNames(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		read func(one, two string) string
+		at   browser.Page
 		runs bool
 	}{
-		{"the first showing", func(one, _ string) string { return one }, false},
-		{"the second", func(_, two string) string { return two }, true},
-		{"no showing said", func(one, _ string) string { read, _ := cutShowing(one); return read }, false},
-		{"one never given", func(one, _ string) string { read, _ := cutShowing(one); return read + ".000000000000" }, false},
+		{"the first showing", func(one, _ string) string { return one }, second, false},
+		{"the second", func(_, two string) string { return two }, second, true},
+		{"the first, and the page is back at it", func(one, _ string) string { return one }, first, true},
+		{"no showing said", func(one, _ string) string { read, _ := cutShowing(one); return read }, second, false},
+		{"no showing said, and the page is back at the first", func(one, _ string) string { read, _ := cutShowing(one); return read }, first, false},
+		{"one never given", func(one, _ string) string { read, _ := cutShowing(one); return read + ".000000000000" }, second, false},
 	} {
 		want := browser.CodePageChanged
 		if c.runs {
@@ -197,6 +223,7 @@ func TestALateYesIsForTheShowingItsCallNames(t *testing.T) {
 			if one == two || show(second) != two {
 				t.Fatalf("the showings: %s, %s", one, two)
 			}
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: c.at}
 			out, sc := e.callOn(g, "", "exc_late", time.Now(), browseAct, map[string]any{"url": fakes.ShopItem, "read": c.read(one, two), "steps": press})
 			if code(sc) != want || (e.added() == 1) != c.runs {
 				t.Fatalf("%s (pressed %d times)", out, e.added())
@@ -210,6 +237,7 @@ func TestALateYesIsForTheShowingItsCallNames(t *testing.T) {
 				return sc["read"].(string)
 			}
 			one, two := show(first), show(second)
+			*page = c.at
 			out, sc := rig.callApproved(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": c.read(one, two), "steps": press})
 			if code(sc) != want || (*acts == 1) != c.runs {
 				t.Fatalf("%s (%d acts)", out, *acts)
