@@ -26,8 +26,13 @@ import (
 // other sessions have moved since.
 type restTurn struct{ n atomic.Int64 }
 
-func (t *restTurn) now() int64    { return t.n.Load() }
-func (t *restTurn) resting() bool { return t.n.Load()%2 == 1 }
+// turn is one of them.
+type turn int64
+
+func (t turn) resting() bool { return t%2 == 1 }
+
+func (t *restTurn) now() turn     { return turn(t.n.Load()) }
+func (t *restTurn) resting() bool { return t.now().resting() }
 
 // Rest shuts the session's network and answers the worker's pace after it.
 func (s *session) Rest(ctx context.Context, until time.Time) (browser.Pace, error) {

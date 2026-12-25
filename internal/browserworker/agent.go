@@ -108,7 +108,8 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
-	if s.rest.resting() {
+	turn := s.rest.now()
+	if turn.resting() {
 		s.abortAtRest(sid, p.RequestID)
 		return
 	}
@@ -137,7 +138,7 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}
-	_ = s.proceed(ctx, sid, p)
+	_ = s.proceed(ctx, sid, p, turn)
 }
 
 // errNotSent is a request proceed failed: robots.txt, or the site's spacing.
@@ -147,13 +148,9 @@ var errNotSent = errors.New("the request was refused before it left")
 // has an agent, after robots.txt allowed a page. A held send's release comes
 // here too (hold.go), so it goes on as every request does, and nothing else:
 // its method, address and body are never given again. It answers whether it
-// went on.
-func (s *session) proceed(ctx context.Context, sid string, p requestPaused) error {
-	turn := s.rest.now()
-	if s.rest.resting() {
-		s.abortAtRest(sid, p.RequestID)
-		return errNotSent
-	}
+// went on. turn is the session's when its caller let it through: a page goes
+// on in that turn or not at all.
+func (s *session) proceed(ctx context.Context, sid string, p requestPaused, turn turn) error {
 	cont := map[string]any{"requestId": p.RequestID}
 	// Global Privacy Control rides every request of a session that sends it
 	// (gpcHeaders), signed or not.
@@ -408,7 +405,7 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 	// A resting session takes no slot: the pace it was handed back with
 	// (rest.go) is read under this lock, after the rest began.
 	turn := s.rest.now()
-	if s.rest.resting() {
+	if turn.resting() {
 		return robotsBusy
 	}
 	keep := robotsKept
