@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "按顯示原樣查看網頁",
 		TitleProduct:        "閱讀商品頁面",
 		BrowserLooks:        "將網頁按顯示原樣的圖片傳給 AI，密碼、卡號與驗證碼欄位會被遮蓋；絕不傳送收款網頁的圖片",
-		BrowserPaysF:        "只以 %s 支付訂單，總額從頁面讀取，每次都會保留等您核准",
+		BrowserPaysF:        "只以 %s 支付訂單，總額從頁面讀取，每次都會保留等您核准，除非您為此 taf 簽署的 Card 允許它自行購買，以上面寫明的金額為限",
 		BrowserTail:         "\n當網站需要登入時，由您自己在手機上登入；taf 永遠看不到密碼、卡號、驗證碼或 Cookie。每次呼叫只會附上 KIFF 針對該次呼叫核發的許可。您可以隨時中斷連線，這會刪除已保留的登入。",
 		TelegramHookF:       "提供它之後，機器人的 webhook 會指向 planque，取代機器人原有的 webhook：人們在私人聊天中傳給機器人的訊息，以及提到它的群組訊息，會在抵達時送到 %s。其他訊息會被丟棄。",
 		TelegramVault:       "權杖保存在密封的保險庫中，不會再次顯示；taf 看不到。它只會傳送給 Telegram。",
