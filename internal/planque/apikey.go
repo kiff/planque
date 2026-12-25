@@ -228,6 +228,37 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		Operations: slices.Clone(a.Operations)}, snap, "", nil
 }
 
+// reuseAPI is the API of a new grant that uses from's key, with tools checked against its description and that kept as the new
+// grant's snapshot. from may hold only what its own job took of a big API. For any other operation the description is read
+// again, as for a new key: at the address, for the server and with the place for the key that from's person approved, and what
+// it says now is what this grant's person signs. One reviewed whole, or cut to a selection somebody signed, stays as it is.
+func (s *Server) reuseAPI(ctx context.Context, tenant, id string, from *Grant, tools []ToolRequest, byProfile bool) (*APIRequest, string, error) {
+	api := from.Request.API
+	snap, err := s.loadSnapshot(ctx, tenant, from.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	lacks := slices.ContainsFunc(tools, func(t ToolRequest) bool {
+		return !slices.ContainsFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == t.Tool })
+	})
+	if lacks && from.Request.Kind == KindAPIKey && api.SourceKind == "" && len(api.Operations) == 0 {
+		// Whoever asks has no field for the app's guide beside a reuse: its mark is the one in force.
+		guide, _ := guideAt(api.Base)
+		again, _, msg, err := s.readAPI(ctx, tenant, id, apiAsk{URL: api.URL, Base: api.Base, Auth: api.Auth, Guide: guide.Mark}, tools, nil, byProfile)
+		if again != nil {
+			again.VersionPin = api.VersionPin
+		}
+		return again, msg, err
+	}
+	if r := apiToolsCheck(snap, tools); r != nil {
+		return nil, "", r
+	}
+	if r := markTextFields(snap, tools); r != nil {
+		return nil, "", r
+	}
+	return api, "", s.saveSnapshot(ctx, tenant, id, snap)
+}
+
 // markTextFields sets each tool's TextFields from its operation in snap, as
 // planque reads the schema (textFields), and only those a call of the tool can
 // set (settable): the AI disclosure goes in one of them, and KIFF refuses a call
@@ -405,7 +436,7 @@ func apiToolsCheck(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		i := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == t.Tool })
 		if i < 0 {
 			refused.add(&toolRefusal{Code: refNoOperation, Tool: tool, Field: "tool", Want: "one of the API's operations",
-				Msg: "the API has no operation named " + t.Tool + "; its catalog lists them once the key is given"})
+				Msg: "the API's own description has no operation named " + t.Tool})
 			continue
 		}
 		if t.ReadOnly && !snap.Operations[i].ReadOnly {

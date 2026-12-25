@@ -380,7 +380,7 @@ func parseSelected(raw []byte, auth Auth, selected map[string]bool, most int) (*
 	if r.nodes > maxNodes {
 		return nil, refuse("it is too large once its references are resolved")
 	}
-	if len(s.Operations) == 0 {
+	if len(s.Operations) == 0 && (selected == nil || len(s.Skipped) > 0) {
 		if len(s.Skipped) > 0 {
 			return nil, refuse("it has no operation planque can call (%s: %s)", s.Skipped[0].Name, s.Skipped[0].Why)
 		}
