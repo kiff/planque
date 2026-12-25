@@ -2,7 +2,6 @@ package planque
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/permit"
@@ -15,14 +14,14 @@ type rebound struct {
 	To   string `json:"to"`
 }
 
-// approvedRebind moves an approved call's steps onto the owner's Chrome's
-// page as it reads now, when the read they name isn't that page's
-// (browseAct). The yes covers what the held call showed the owner: the
-// site, each step's field or control (its words and kind), the text typed
-// and whether it submits. The read id only pinned that to the page, and a
-// page that moves (tiles, carousels) re-reads under a new id while the
-// owner reads the card. So each step is put on the one part of the page it
-// fits now, under all of these, else nothing runs:
+// approvedRebind holds an approved call to the page its owner approved it on,
+// in either browser, and puts its steps on that page as it reads now. The yes
+// covers what the held call showed: the site, each step's field or control
+// (its words and kind), the text typed, and what a submit sends. A page moves
+// while its owner reads the card (tiles, a clock), and reads under a new id;
+// it can also change what a button sends, and read under the same one, since
+// a read leaves values out. So it runs under all of these, else nothing does,
+// and the taf reads the page again and asks again:
 //   - the permit names the owner's approval (KIFF's signed release, never
 //     anything the taf sends);
 //   - the read the steps name was shown to the taf, and is kept;
@@ -32,60 +31,59 @@ type rebound struct {
 //   - each step fits one part of the page only, of the same kind, with the
 //     same words, submits and link host, that a step is allowed on at all
 //     (browser.Rebind: never a password, card or code field);
+//   - a step that submits would send what it would have sent then: the same
+//     form, each of its fields with its value, and the same checkout
+//     (shownRead.sendsAs). The page is read before the call's own first step,
+//     so what the call itself types isn't a change;
 //   - the text and submits are the approved call's own, unchanged.
 //
-// A call KIFF allowed without the owner's yes, or whose read is still the
-// page's, is left as it is, and the hosted browser is never re-bound. The
-// approved call is one operation: run or refused once, never sent again.
-func (s *Server) approvedRebind(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, a *browserArgs, page browser.Page) (*rebound, string, string) {
-	if p.Approval == "" || len(a.Steps) == 0 || !chromeSess(sess) {
+// A field the page hides isn't in its read, so its value isn't compared.
+//
+// A call KIFF allowed without the owner's yes is left as it is, on the exact
+// read it names. The approved call is one operation: run or refused once,
+// never sent again.
+func (s *Server) approvedRebind(ctx context.Context, g *Grant, p permit.Permit, a *browserArgs, page browser.Page) (*rebound, string, string) {
+	if p.Approval == "" || len(a.Steps) == 0 {
 		return nil, "", ""
 	}
-	now := browser.Read(page)
-	if a.Read == now && !a.unshown {
-		return nil, "", ""
-	}
-	gone := func(why string) (*rebound, string, string) {
-		return nil, browser.CodeApprovedStepGone, why
-	}
-	latest, err := s.latestChromeRead(ctx, g)
-	if err != nil {
-		return nil, CodeRecordUnavailable, "planque could not read this connection's earlier reads"
+	changed := func(why string) (*rebound, string, string) {
+		return nil, browser.CodePageChanged, why + ", so nothing was done: read the page again, and ask for the step as it is there"
 	}
 	from := a.Read
 	if from == "" {
 		// Set aside as not the last shown (chrome_call.go): the read the call
-		// named, re-bound only if it was shown with its refs and is kept.
+		// named, which counts only if it was shown with its refs and is kept.
 		from = a.named
 	}
-	snap := shownSnap(latest, from)
-	if snap == nil {
-		return gone("the page changed since the owner approved this, and the page they approved it on isn't kept any more: nothing was done")
+	was, err := s.shownNamed(ctx, g, from)
+	if err != nil {
+		return nil, CodeRecordUnavailable, "planque could not read the page the owner approved this on"
 	}
-	if !sameOriginPath(snap.URL, page.URL) {
-		return gone("the tab isn't on the page the owner approved this on any more: nothing was done")
+	if was == nil {
+		return changed("the page the owner approved this on isn't kept any more")
 	}
-	if pagePays(page) && !snap.Pays {
-		return gone("the page takes a payment now, and didn't when the owner approved this: nothing was done")
+	is := shownAs(page, was.Salt)
+	if is.Where != was.Where {
+		return changed("the browser isn't on the page the owner approved this on any more")
 	}
-	kinds := map[string]string{}
-	for _, part := range snap.Parts {
-		kinds[part.Ref] = part.Kind
+	if is.Pays && !was.Pays {
+		return changed("the page takes a payment now, and didn't when the owner approved this")
 	}
-	steps, code, why := browser.Rebind(page, a.Steps, func(ref string) string { return kinds[ref] })
-	if code != "" {
-		return nil, code, why
+	now, steps := browser.Read(page), a.Steps
+	if from != now {
+		var code, why string
+		if steps, code, why = browser.Rebind(page, a.Steps, func(ref string) string { return was.part(ref).Kind }); code != "" {
+			return changed(why)
+		}
+	}
+	for i, st := range steps {
+		if browser.Submitting(page, st) && !was.sendsAs(is, a.Steps[i].Ref(), st.Ref()) {
+			return changed("what \"" + st.Label + "\" sends isn't what it was when the owner approved it (its form, a field's value, or the checkout)")
+		}
 	}
 	a.Steps, a.Read, a.unshown, a.named = steps, now, false, ""
-	return &rebound{From: from, To: now}, "", ""
-}
-
-// sameOriginPath says a and b have the same scheme, host and path.
-func sameOriginPath(a, b string) bool {
-	ua, err1 := url.Parse(a)
-	ub, err2 := url.Parse(b)
-	if err1 != nil || err2 != nil || ua.Host == "" {
-		return false
+	if from == now {
+		return nil, "", ""
 	}
-	return ua.Scheme == ub.Scheme && ua.Host == ub.Host && ua.EscapedPath() == ub.EscapedPath()
+	return &rebound{From: from, To: now}, "", ""
 }

@@ -730,6 +730,7 @@ const (
 	CodeSiteNotListed    = "site_not_listed"     // the URL's site isn't one the grant lists
 	CodeSiteBlocked      = "site_blocked"        // never opened there: ours, a sign-in page under the full scope, a sensitive site in planque's own browser
 	CodeAddressPrivate   = "address_private"     // a literal or local address, never a site
+	CodeOtherSite        = "other_site"          // the page reached, or the form a step sends, is on another host than the call's url: the next call names it
 	CodeBadURL           = "bad_url"             // not an https URL planque can open
 	CodePaymentStep      = "payment_step"        // a step that would pay or place an order: only browse_pay may
 	CodeSecretField      = "secret_field"        // a step typing into a password, card or code field
@@ -1377,6 +1378,33 @@ func Matches(p Page, step Step) (code, why string) {
 		return label("link", l.Label)
 	}
 	return "", ""
+}
+
+// SendsTo is the host of the form step sends on p, by the read's mark of it:
+// "" for a step that submits none, for a form that takes no mark, and for a
+// dialog's, which sends nothing.
+func SendsTo(p Page, step Step) string {
+	if !Submitting(p, step) {
+		return ""
+	}
+	ref := step.Ref()
+	var mark *FormMark
+	for _, c := range p.Controls {
+		if c.Ref == ref {
+			mark = c.Form
+		}
+	}
+	if enters(step) {
+		for _, f := range p.Fields {
+			if f.Ref == ref {
+				mark = f.Form
+			}
+		}
+	}
+	if mark == nil || mark.Method == "dialog" {
+		return ""
+	}
+	return Site(mark.Action)
 }
 
 // formOff says why a step's form isn't what its submit sends: form_mismatch

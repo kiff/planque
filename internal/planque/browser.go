@@ -1341,6 +1341,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
+		s.keepShown(ctx, g, page)
 		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
@@ -1633,6 +1634,9 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
+	if at := browser.Site(page.URL); len(a.Steps) > 0 && at != browser.Site(a.URL) {
+		return OpNotSent, s.otherSite(ctx, g, sess, page, at, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
+	}
 	// No step runs on a worker that wouldn't hold its sends.
 	if len(a.Steps) > 0 {
 		if r := s.unfenced(ctx, sess); r != nil {
@@ -1642,16 +1646,17 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 	// Steps the owner approved run on the page as it is when the yes lands:
 	// a page that moves (tiles, carousels) re-reads under a new id while the
 	// owner reads the card, and the approved call would otherwise be refused
-	// and the taf ask again for the same step. Each step is put on the one
-	// field, control or link its words fit now (browser.Rebind), on the same
-	// address; if any fits none or more than one, nothing runs, once, in
-	// words, and the taf doesn't ask again. A call allowed without an ask
-	// keeps the exact read.
-	rb, code, why := s.approvedRebind(ctx, g, p, sess, &a, page)
+	// for nothing. What it sends has to be what the owner approved
+	// (approvedRebind). A call allowed without an ask keeps the exact read.
+	rb, code, why := s.approvedRebind(ctx, g, p, &a, page)
 	if code != "" {
-		g.event(s.now(), "an approved step wasn't run: the page changed and the step couldn't be found again ("+code+")")
+		g.event(s.now(), "an approved step wasn't run ("+code+")")
 		_ = s.saveGrant(ctx, g)
-		return OpNotSent, browserRefusal(code, why, false)
+		res := browserRefusal(code, why, false)
+		if c, ok := sess.(*chromeSession); ok && recoverable[code] {
+			res = s.withPage(ctx, g, c, res, page)
+		}
+		return OpNotSent, res
 	}
 	if rb != nil {
 		g.event(s.now(), "an approved step was put on the page as it reads now: read "+rb.From+" → "+rb.To)
@@ -1677,6 +1682,11 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// The step's words for its ref are the page's: what the owner
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
+		}
+		if to := browser.SendsTo(page, st); code == "" && to != "" && to != browser.Site(a.URL) && len(st.Form) == 0 {
+			// The form goes to another site than the call's: the call says so,
+			// with the read's own form, before anything is sent there.
+			code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to "+to+", another site than the call's url: call again with the form the read gives it"
 		}
 		// On a full-scope grant, a write-class step runs only on a site the
 		// Card names for that kind of write: anywhere else it's held for the
@@ -1841,6 +1851,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
 	s.keepMasked(ctx, g, page)
+	if !chromeSess(sess) {
+		s.keepShown(ctx, g, page)
+	}
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	if rb != nil {
@@ -1857,6 +1870,20 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		}
 	}
 	return OpDone, browserAnswer(answer)
+}
+
+// otherSite refuses a call whose page is on another host than its url: what
+// was decided on was the url's. The answer names the page's own address, so the
+// next call does too, and is decided on that one.
+func (s *Server) otherSite(ctx context.Context, g *Grant, sess browser.Session, page browser.Page, at, why string) map[string]any {
+	s.keepMasked(ctx, g, page)
+	res := browserRefusal(browser.CodeOtherSite, why, false)
+	sc := res["structuredContent"].(map[string]any)
+	sc["site"], sc["url"] = at, answerURL(page.URL)
+	if c, ok := sess.(*chromeSession); ok {
+		res = s.withPage(ctx, g, c, res, page)
+	}
+	return res
 }
 
 // payDescribed says the pay runs on a read planque described for it. A plain
@@ -1967,6 +1994,9 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
+	}
+	if at := browser.Site(page.URL); at != browser.Site(a.URL) {
+		return OpNotSent, s.otherSite(ctx, g, sess, page, at, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
 		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)

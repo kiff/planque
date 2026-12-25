@@ -25,7 +25,7 @@ func TestRebindMovesAStepToTheOnePartItFits(t *testing.T) {
 func TestRebindNeverMovesAFillToAPasswordField(t *testing.T) {
 	p := rebindPage([]Field{{Ref: "f2", Label: "Search", Kind: "password"}}, nil)
 	_, code, _ := Rebind(p, []Step{{Fill: "f1", Value: "lamp", Label: "Search"}}, kinds(map[string]string{"f1": "search"}))
-	if code != CodeApprovedStepGone {
+	if code != CodePageChanged {
 		t.Fatalf("a search fill on a password field: %q", code)
 	}
 }
@@ -47,7 +47,7 @@ func TestRebindRefusesAnythingButOneFit(t *testing.T) {
 		"not kept": {two, fill, kinds(nil)},
 		"submits":  {rebindPage(nil, []Control{{Ref: "c2", Label: "Go"}}), Step{Click: "c1", Label: "Go", Submits: true}, kinds(map[string]string{"c1": "control"})},
 	} {
-		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodeApprovedStepGone || out != nil {
+		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodePageChanged || out != nil {
 			t.Fatalf("%s: %q %+v", name, code, out)
 		}
 	}
@@ -72,7 +72,7 @@ func TestRebindChecksKindWordsAndRefuseEachOnItsOwn(t *testing.T) {
 		// The same kind and words, on a checkout page, where Refuse clicks no control.
 		"refused": {Page{URL: "https://shop.example/checkout", Checkout: &Checkout{}, Controls: []Control{{Ref: "c2", Label: "Go"}}}, Step{Click: "c1", Label: "Go"}, kinds(map[string]string{"c1": "control"})},
 	} {
-		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodeApprovedStepGone || out != nil {
+		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodePageChanged || out != nil {
 			t.Errorf("%s: %q %+v", name, code, out)
 		}
 	}
