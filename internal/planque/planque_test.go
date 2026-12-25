@@ -1831,7 +1831,7 @@ func TestASharedSignInIsRevokedWhenTheLastOnItExpires(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	first := e.connect()
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_second", "tools": []any{}}, nil, "k_setup")
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_second", "tools": []any{map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true}}}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("reuse: %d %v", st, out)
 	}

@@ -224,6 +224,14 @@ func TestAConnectionUsedAgainIsAskedWithItsTools(t *testing.T) {
 			t.Errorf("%s: it left a request: %d, were %d", how, now, before)
 		}
 	}
+	// A request that's still waiting was never read: its answer doesn't pass for an app that offers nothing.
+	st, asked := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_other", "tools": []any{}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("a new sign-in: %d %v", st, asked)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+asked["id"].(string)+"/catalog", nil, nil, "k_setup"); st != 409 || !strings.Contains(mustJSONString(out), "Nothing was read here") {
+		t.Errorf("the list of one that waits: %d %v", st, out)
+	}
 	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+signedIn+"/catalog", nil, nil, "k_setup"); st != 200 || !strings.Contains(mustJSONString(out), stripeWrite) {
 		t.Errorf("the catalog it's sent to: %d %v", st, out)
 	}

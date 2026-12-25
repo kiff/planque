@@ -1890,7 +1890,7 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(g.Catalog) == 0 || g.Status == StatusFailed || g.Status == StatusDisconnected {
-		writeErr(w, http.StatusConflict, "this grant has no catalog: it is "+g.Status+", and only a grant asked for with no tools lists them, once the owner signed in")
+		writeErr(w, http.StatusConflict, "this grant has no catalog: it is "+g.Status+", and one is read only for a grant asked for with no tools, once its person approved it and signed in. Nothing was read here, so this says nothing of what "+serverOf(g)+" offers")
 		return
 	}
 	if !s.currentCatalog(w, r, g) {
