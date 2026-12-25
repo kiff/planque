@@ -1,0 +1,1 @@
+- **A payment whose answer was lost isn't made twice.** When an app answers nothing, or breaks, nobody knows whether it did what was asked. KIFF is now told so by a code, and not in words alone: it keeps the call counted, and a second one like it waits until its person has said what became of the first. ([docs/api.md](../docs/api.md))

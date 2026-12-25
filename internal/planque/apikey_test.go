@@ -653,10 +653,10 @@ func TestWhatWaitsForAnApprovalAtTheAppIsNeitherRefusedNorDone(t *testing.T) {
 	var said struct {
 		Structured map[string]any `json:"structuredContent"`
 	}
-	if err := json.Unmarshal(res.Result, &said); err != nil || said.Structured["refused_by"] != "connection" || said.Structured["code"] != CodeWaitsAtApp || said.Structured["sent"] != "unknown" {
+	if err := json.Unmarshal(res.Result, &said); err != nil || said.Structured["refused_by"] != "connection" || said.Structured["code"] != contract.CodeWaitsAtApp || said.Structured["sent"] != "unknown" {
 		t.Errorf("a refund that waits, for KIFF: %s", res.Result)
 	}
-	if end, code := (&ending{ended: true, state: OpUnknown, status: 400}).how(waitsAtApp("api.example.com", 400, "")); end != endByApp || code != CodeWaitsAtApp || broken(end, code, 400) {
+	if end, code := (&ending{ended: true, state: OpUnknown, status: 400}).how(waitsAtApp("api.example.com", 400, "")); end != endByApp || code != contract.CodeWaitsAtApp || broken(end, code, 400) {
 		t.Errorf("in its app's record: %s %s", end, code)
 	}
 	for body, waits := range map[string]bool{
