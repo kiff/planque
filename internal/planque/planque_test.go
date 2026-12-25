@@ -975,7 +975,7 @@ func TestTitledTool(t *testing.T) {
 		}
 	}
 	if terms, _ := out["terms"].([]any); !slices.ContainsFunc(terms, func(t any) bool {
-		return strings.HasPrefix(t.(string), `Refund a payment (stripe_api_write with stripe_api_operation_id = "PostRefunds"`)
+		return strings.HasPrefix(t.(string), `Refund a payment (stripe_api_write with livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds"`)
 	}) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
@@ -1008,8 +1008,9 @@ func TestNarrowedTool(t *testing.T) {
 	if text := out["text"].(string); !strings.Contains(text, "• Refund a payment: moves money, only within the taf's Card") || strings.Contains(text, "stripe_refund") || strings.Contains(text, "PostRefunds") {
 		t.Fatalf("text:\n%s", text)
 	}
-	// The account it acts in is the connection's own, pinned by planque, and the owner reads it (an Eval run showed it).
-	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`Refund a payment (stripe_api_write with stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
+	// The account it acts in and its mode are the connection's own, pinned by planque, and the owner reads them (an Eval run
+	// showed it).
+	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`Refund a payment (stripe_api_write with livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
 	e.approveAddition(id, out)
@@ -1022,7 +1023,7 @@ func TestNarrowedTool(t *testing.T) {
 		t.Fatalf("refund: %+v %v", res, err)
 	}
 	got, _ := json.Marshal(e.vendor.Calls[0])
-	if want := `{"Tool":"stripe_api_write","Args":{"parameters":{"amount":300,"payment_intent":"pi_1"},"stripe_api_operation_id":"PostRefunds","stripe_context":"acct_fake123"}}`; string(got) != want {
+	if want := `{"Tool":"stripe_api_write","Args":{"livemode":false,"parameters":{"amount":300,"payment_intent":"pi_1"},"stripe_api_operation_id":"PostRefunds","stripe_context":"acct_fake123"}}`; string(got) != want {
 		t.Fatalf("vendor received %s\nwant %s", got, want)
 	}
 	if res, _ := e.kiff.Call(ctx, "k_taf", "stripe_refund", map[string]any{"payment_intent": "pi_1", "amount": 900}); res.Decision != "refused" {

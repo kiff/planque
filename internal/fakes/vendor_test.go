@@ -141,7 +141,14 @@ func TestVendorReadsAChargeByTheOperationsOwnField(t *testing.T) {
 	if e, ok := read(map[string]any{"charge": "ch_e2e_1"}).(vendorError); !ok || !strings.Contains(string(e), "Missing required path parameters: id") {
 		t.Fatalf("by charge: %v", e)
 	}
-	d, _ := v.read(context.Background(), "stripe_api_details", map[string]any{"stripe_api_operation_id": "GetChargesCharge"})
+	look := map[string]any{"stripe_api_operation_id": "GetChargesCharge"}
+	for _, missing := range []string{"stripe_context", "livemode"} {
+		if e, ok := func() any { d, _ := v.read(context.Background(), "stripe_api_details", look); return d }().(vendorError); !ok || !strings.Contains(string(e), "Missing required parameter "+missing) {
+			t.Fatalf("a look with no %s: %v", missing, e)
+		}
+		look[missing] = map[string]any{"stripe_context": v.Account, "livemode": false}[missing]
+	}
+	d, _ := v.read(context.Background(), "stripe_api_details", look)
 	if text, _ := d.(vendorText); !strings.Contains(string(text), "## Path Parameters\n- **id** [string] (required)") {
 		t.Fatalf("details = %v", d)
 	}

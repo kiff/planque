@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Lihat halaman seperti yang ditampilkan",
 		TitleProduct:        "Baca halaman produk",
 		BrowserLooks:        "mengirim gambar halaman seperti yang ditampilkan ke AI, dengan kolom kata sandi, kartu, dan kode ditutup; tidak pernah halaman yang menerima pembayaran",
-		BrowserPaysF:        "membayar pesanan hanya dalam %s, dengan total yang dibaca dari halaman, ditahan untuk persetujuan Anda setiap kali",
+		BrowserPaysF:        "membayar pesanan hanya dalam %s, dengan total yang dibaca dari halaman, ditahan untuk persetujuan Anda setiap kali, kecuali Card yang Anda tanda tangani untuk taf ini mengizinkannya membeli sendiri, hingga jumlah yang tertera di sana",
 		BrowserTail:         "\nSaat situs meminta masuk, Anda masuk sendiri, di ponsel Anda; taf tidak pernah melihat kata sandi, nomor kartu, kode, atau cookie. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja, yang menghapus proses masuk yang tersimpan.",
 		TelegramHookF:       "Dengan memberikannya, webhook bot diarahkan ke planque, menggantikan yang dimiliki bot: pesan yang dikirim orang ke bot dalam obrolan pribadi, dan pesan grup yang menyebutnya, diteruskan ke %s begitu tiba. Pesan lain dibuang.",
 		TelegramVault:       "Token disimpan dalam brankas tersegel dan tidak pernah ditampilkan lagi; taf tidak melihatnya. Token hanya dikirim ke Telegram.",

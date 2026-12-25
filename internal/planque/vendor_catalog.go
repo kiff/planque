@@ -172,8 +172,8 @@ func (e CatalogEntry) validate(apps map[string]appconfig.Application) error {
 	if r := checkTools("catalog", tools); r != nil {
 		return errors.New(r.Msg)
 	}
-	if msg := oneOfWithoutKey(e.Kind, tools); msg != "" {
-		return errors.New(msg)
+	if r := oneOfWithoutKey(e.Kind, tools); r != nil {
+		return errors.New(r.Msg)
 	}
 	server, header := e.Server, e.VersionHeader
 	var api *APIRequest

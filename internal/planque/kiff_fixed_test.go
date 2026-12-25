@@ -190,14 +190,15 @@ func (e *env) readThroughKIFF(g *Grant, op, pin string) (string, []fakes.VendorC
 	}
 	// The relay has answered, so what the vendor got is all in. A read is
 	// one of its reads, never one of its calls. planque's own read of the
-	// operation's fields at the read's first call (stripe_api_details) is
-	// planque's, not the taf's: what the taf sent is the rest.
+	// operation's fields at the read's first call (stripe_api_details), and of
+	// the account's mode where it isn't known, are planque's, not the taf's:
+	// what the taf sent is the rest.
 	if e.vendor.CallCount() != calls {
 		e.t.Fatalf("a read reached the vendor as a call: %+v", e.vendor.Calls[calls:])
 	}
 	var sent []fakes.VendorCall
 	for _, r := range e.vendor.Reads[reads:] {
-		if r.Tool != stripeDetails {
+		if r.Tool != stripeDetails && r.Tool != stripeAccountsTool {
 			sent = append(sent, r)
 		}
 	}
@@ -223,6 +224,10 @@ func TestTheRelayTakesKIFFsPinAndSendsItOnce(t *testing.T) {
 	}
 	if p, _ := sent[0].Args["parameters"].(map[string]any); p["id"] != "ch_1" {
 		t.Fatalf("the read's own argument: %+v", sent[0].Args)
+	}
+	// Asked before its person signed in, it pins no account and no mode: the call takes the connection's own.
+	if sent[0].Args[stripeContext] != e.vendor.Account || sent[0].Args[stripeLivemode] != false {
+		t.Fatalf("where it acts: %+v", sent[0].Args)
 	}
 }
 

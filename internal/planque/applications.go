@@ -26,21 +26,23 @@ type ApplicationApproval struct {
 	Definition appconfig.Application `json:"definition"`
 }
 
-func (s *Server) applicationRequest(ctx context.Context, tenant, grant, id string, tools []ToolRequest) (*ApplicationApproval, *APIRequest, error) {
+// applicationRequest is a registered app as a grant names it, and for a REST one its API and the reviewed description its
+// tools are held to.
+func (s *Server) applicationRequest(ctx context.Context, tenant, id string) (*ApplicationApproval, *APIRequest, *openapi.Snapshot, error) {
 	app, ok := s.Applications[id]
 	if !ok || app.Validate() != nil || s.ApplicationCredentials == nil || app.TestOnly && !s.ManagedTestTenants[tenant] {
-		return nil, nil, apiError{http.StatusBadRequest, "that registered vendor app is not configured"}
+		return nil, nil, nil, apiError{http.StatusBadRequest, "that registered vendor app is not configured"}
 	}
 	credentials, err := s.ApplicationCredentials.Read(ctx, id)
 	if err != nil || credentials.ClientID == "" || app.AuthMethod != "none" && credentials.Secret == "" || app.SecretHeader != "" && credentials.HeaderValue == "" {
-		return nil, nil, appcredentials.ErrUnavailable
+		return nil, nil, nil, appcredentials.ErrUnavailable
 	}
 	// Definitions include maps and schemas: freeze a copy, not the server's
 	// live configuration object, before it becomes approval evidence.
 	raw, _ := json.Marshal(app)
 	var frozen appconfig.Application
 	if json.Unmarshal(raw, &frozen) != nil {
-		return nil, nil, errors.New("registered app configuration could not be copied")
+		return nil, nil, nil, errors.New("registered app configuration could not be copied")
 	}
 	app = frozen
 	// Until picked files are switched on, an app that reaches only picked
@@ -51,25 +53,17 @@ func (s *Server) applicationRequest(ctx context.Context, tenant, grant, id strin
 		app = app.BeforePicks()
 	}
 	var api *APIRequest
+	var snapshot *openapi.Snapshot
 	if app.Kind == appconfig.REST {
-		snapshot := app.Snapshot
+		snapshot = app.Snapshot
 		snapshot.Digest = ""
 		raw, err := json.Marshal(snapshot)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		snapshot.Digest, err = jcs.SHA256(raw)
 		if err != nil {
-			return nil, nil, err
-		}
-		if r := apiToolsCheck(snapshot, tools); r != nil {
-			return nil, nil, r
-		}
-		if r := markTextFields(snapshot, tools); r != nil {
-			return nil, nil, r
-		}
-		if err := s.saveSnapshot(ctx, tenant, grant, snapshot); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		var names []string
 		for _, operation := range snapshot.Operations {
@@ -79,7 +73,7 @@ func (s *Server) applicationRequest(ctx context.Context, tenant, grant, id strin
 			Auth: openapi.Auth{In: "header", Name: "Authorization", Prefix: "Bearer "}, Operations: names}
 		app.Snapshot = nil
 	}
-	return &ApplicationApproval{ID: id, ClientID: credentials.ClientID, Definition: app}, api, nil
+	return &ApplicationApproval{ID: id, ClientID: credentials.ClientID, Definition: app}, api, snapshot, nil
 }
 
 // registration supplies the current secret for the approved client id,

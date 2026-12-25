@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Oldal megtekintése úgy, ahogy megjelenik",
 		TitleProduct:        "Termékoldal olvasása",
 		BrowserLooks:        "képet küld az MI-nek egy oldalról úgy, ahogy megjelenik, a jelszó-, kártya- és kódmezőket letakarva; soha nem olyan oldalról, amely fizetést fogad",
-		BrowserPaysF:        "csak itt fizet ki egy rendelést: %s, az oldalról leolvasott végösszeggel, minden alkalommal a jóváhagyásodra visszatartva",
+		BrowserPaysF:        "csak itt fizet ki egy rendelést: %s, az oldalról leolvasott végösszeggel, minden alkalommal a jóváhagyásodra visszatartva, kivéve, ha az ehhez a tafhoz aláírt Card megengedi, hogy magától vásároljon, a rajta szereplő összegig",
 		BrowserTail:         "\nHa egy oldal bejelentkezést kér, magad jelentkezel be, a telefonodon; a taf soha nem lát jelszót, kártyaszámot, kódot vagy sütit. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot, ami törli a megőrzött bejelentkezéseket.",
 		TelegramHookF:       "Ennek megadásával a bot webhookja a planque-ra mutat, felváltva azt, amelyet a bot eddig használt: az üzenetek, amelyeket az emberek privát csevegésben küldenek a botnak, és a csoportüzenetek, amelyek említik, érkezésükkor ide mennek: %s. A többi üzenet eldobásra kerül.",
 		TelegramVault:       "A token lezárt trezorban van, és soha többé nem jelenik meg; a taf nem látja. Csak a Telegramnak megy.",

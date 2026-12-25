@@ -38,6 +38,7 @@ type Vendor struct {
 	Answers      func(tool string) (result any, refusal string)
 	AdvertiseIss bool   // authorization_response_iss_parameter_supported
 	Account      string // named in the token response
+	LiveMode     bool   // its account is a live one: it has no test mode, as a test one has no live mode
 	// Scope, when set, is the scope the token response names as granted.
 	Scope string
 	// UnnamedAccount leaves the account out of the token response, as
@@ -418,7 +419,8 @@ var vendorTools = []map[string]any{
 	{"name": "stripe_api_read", "description": "Read via any API operation. Use stripe_api_details first to see an operation's parameters.",
 		"inputSchema": map[string]any{"type": "object",
 			"properties": map[string]any{"stripe_api_operation_id": map[string]any{"type": "string"}, "parameters": map[string]any{"type": "object"},
-				"stripe_context": map[string]any{"type": "string", "description": "The account to act in, from list_accounts."}},
+				"stripe_context": map[string]any{"type": "string", "description": "The account to act in, from list_accounts."},
+				"livemode":       map[string]any{"type": "boolean", "description": "Live mode, or test mode when false."}},
 			"required": []string{"stripe_api_operation_id"}},
 		"annotations": map[string]any{"readOnlyHint": true}},
 	{"name": "stripe_api_details", "description": "Lists an API operation's parameters: their names, where they go, and which are required.",
@@ -440,7 +442,8 @@ var vendorTools = []map[string]any{
 	{"name": "stripe_api_write", "description": "Write via any API operation.", "inputSchema": map[string]any{"type": "object",
 		"properties": map[string]any{"stripe_api_operation_id": map[string]any{"type": "string"},
 			"parameters": map[string]any{"type": "object"}, "human_confirmation": map[string]any{"type": "object"},
-			"stripe_context": map[string]any{"type": "string", "description": "The account to act in, from list_accounts."}},
+			"stripe_context": map[string]any{"type": "string", "description": "The account to act in, from list_accounts."},
+			"livemode":       map[string]any{"type": "boolean", "description": "Live mode, or test mode when false."}},
 		"required": []string{"stripe_api_operation_id"}}},
 }
 
@@ -551,7 +554,7 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 	case "list_available_accounts_or_orgs":
 		// As Stripe answers it: the list in structuredContent, and the same
 		// JSON as text.
-		accounts := []map[string]any{{"stripe_context": v.Account, "livemode": false, "name": "Test shop"}}
+		accounts := []map[string]any{{"stripe_context": v.Account, "livemode": v.LiveMode, "name": "Test shop"}}
 		for _, a := range v.MoreAccounts {
 			accounts = append(accounts, map[string]any{"stripe_context": a, "livemode": false, "name": "Another shop"})
 		}
@@ -587,13 +590,19 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 		}
 		return map[string]any{"id": params["id"], "object": "charge", "amount": 100000, "amount_refunded": 0, "currency": "eur", "livemode": false}, true
 	case "stripe_api_details":
+		// Without its account or its mode, Stripe's own refuses the call.
+		for _, k := range []string{"stripe_context", "livemode"} {
+			if _, ok := args[k]; !ok {
+				return vendorError("422: Missing required parameter " + k), true
+			}
+		}
 		// In an account the sign-in doesn't cover, Stripe describes nothing.
 		if acct, ok := args["stripe_context"].(string); ok && acct != v.Account {
 			return vendorError(fmt.Sprintf("No such account: '%s'.", acct)), true
 		}
-		// The sign-in is a test one: it describes nothing in live mode.
-		if live, ok := args["livemode"].(bool); ok && live {
-			return vendorError("This sign-in has no access to live mode."), true
+		// It describes nothing in the mode the sign-in isn't in.
+		if live, ok := args["livemode"].(bool); ok && live != v.LiveMode {
+			return vendorError("This sign-in has no access to that mode."), true
 		}
 		op, _ := args["stripe_api_operation_id"].(string)
 		d, ok := operations[op]

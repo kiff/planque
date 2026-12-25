@@ -7,8 +7,7 @@ import (
 
 // A newer request that KIFF turns down leaves the earlier one waiting: the
 // owner may be about to approve it. One that stands ends the earlier one and
-// takes the tools declared for it out of KIFF. One that reuses another grant's
-// sign-in isn't ended by a newer ask.
+// takes the tools declared for it out of KIFF.
 func TestEndingAnEarlierRequestFollowsTheNewOneStanding(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
@@ -53,39 +52,16 @@ func TestEndingAnEarlierRequestFollowsTheNewOneStanding(t *testing.T) {
 		t.Fatalf("the earlier request after a refused one: %s, %d of %d tools in KIFF", g.Status, held(g), len(g.Tools))
 	}
 
-	// One that holds another grant's sign-in isn't ended by a newer ask.
-	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
-	g.TokenOf = "grt_elsewhere"
-	if err := e.s.saveGrant(ctx, g); err != nil {
-		t.Fatal(err)
-	}
+	// A newer one that stands ends the earlier one, and its declared tools leave KIFF first.
 	st, out = ask()
 	if st != 201 {
 		t.Fatalf("second: %d %v", st, out)
 	}
 	second := load(out)
-	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); g.Status != StatusPending {
-		t.Fatalf("a request holding another's sign-in was ended: %s", g.Status)
+	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); g.Status != StatusDisconnected || g.Declared || held(first) != 0 {
+		t.Errorf("the earlier request: %s, declared %v, %d tools still in KIFF", g.Status, g.Declared, held(first))
 	}
-	g, _ = e.s.loadGrant(ctx, tenant, first.ID)
-	g.TokenOf = ""
-	if err := e.s.saveGrant(ctx, g); err != nil {
-		t.Fatal(err)
-	}
-
-	// A newer one that stands ends the earlier ones, and their declared tools leave KIFF first.
-	st, out = ask()
-	if st != 201 {
-		t.Fatalf("third: %d %v", st, out)
-	}
-	third := load(out)
-	for _, old := range []*Grant{first, second} {
-		g, _ := e.s.loadGrant(ctx, tenant, old.ID)
-		if g.Status != StatusDisconnected || g.Declared || held(old) != 0 {
-			t.Errorf("an earlier request: %s, declared %v, %d tools still in KIFF", g.Status, g.Declared, held(old))
-		}
-	}
-	if g, _ := e.s.loadGrant(ctx, tenant, third.ID); g.Status != StatusPending || held(third) != len(third.Tools) || len(third.Tools) == 0 {
-		t.Errorf("the newest: %s, %d of %d tools in KIFF", g.Status, held(third), len(third.Tools))
+	if g, _ := e.s.loadGrant(ctx, tenant, second.ID); g.Status != StatusPending || held(second) != len(second.Tools) || len(second.Tools) == 0 {
+		t.Errorf("the newest: %s, %d of %d tools in KIFF", g.Status, held(second), len(second.Tools))
 	}
 }
