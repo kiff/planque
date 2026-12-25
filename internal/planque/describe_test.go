@@ -136,9 +136,9 @@ func TestTheFieldsAreReadInTheNarrowedToolsAccount(t *testing.T) {
 		!strings.Contains(out["error"].(string), "search_charges names another account than this connection's (acct_fake123)") {
 		t.Fatalf("another account: %d %v", st, out)
 	}
-	// And in its mode: the test sign-in describes nothing in live mode.
+	// And its mode: a test sign-in's tool can't name live mode, and that's planque's to say too.
 	if st, out := e.do("POST", at, map[string]any{"tools": []any{search(e.vendor.Account, true)}}, nil, "k_setup"); st != 400 ||
-		!strings.Contains(out["error"].(string), "no access to live mode") {
+		!strings.Contains(out["error"].(string), "search_charges names another mode than this connection's, which is test") {
 		t.Fatalf("live mode: %d %v", st, out)
 	}
 	if st, out := e.do("POST", at, map[string]any{"tools": []any{search(e.vendor.Account, false)}}, nil, "k_setup"); st != 200 {
@@ -416,7 +416,7 @@ func TestPinAccountPinsOnlyTheOneAccountTheConnectionCovers(t *testing.T) {
 			t.Errorf("account %q: %q", account, msg)
 		}
 	}
-	g := &Grant{Account: "acct_one"}
+	g := &Grant{Account: "acct_one", AccountLive: new(bool)}
 	if msg := pinned(g, tool(map[string]string{"stripe_context": "acct_two"})); !strings.Contains(msg, "names another account than this connection's (acct_one)") {
 		t.Errorf("another account: %q", msg)
 	}
@@ -505,19 +505,19 @@ func TestAFreshSignInsStripeCallActsInTheConnectionsAccount(t *testing.T) {
 // to the connection's own: missing, it's the connection's; another, or a
 // connection with no single account, is refused; other tools are untouched.
 func TestCallAccountHoldsAStripeCallToTheConnectionsAccount(t *testing.T) {
-	g := &Grant{Account: "acct_one"}
+	g := &Grant{Account: "acct_one", AccountLive: new(bool)}
 	if out, _, why := callAccount(g, "stripe_api_read", json.RawMessage(`{"stripe_api_operation_id":"GetChargesCharge","parameters":{"id":"ch_1"}}`)); why != "" ||
 		!strings.Contains(string(out), `"stripe_context":"acct_one"`) || !strings.Contains(string(out), `"parameters":{"id":"ch_1"}`) {
 		t.Errorf("missing: %s %q", out, why)
 	}
 	if out, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_one","amount":12345678901234567890}`)); why != "" ||
-		string(out) != `{"amount":12345678901234567890,"stripe_context":"acct_one"}` {
+		string(out) != `{"amount":12345678901234567890,"livemode":false,"stripe_context":"acct_one"}` {
 		t.Errorf("its own, sent decoded with the number exact: %s %q", out, why)
 	}
 	// A key given twice goes out once, the connection's account, whichever
 	// one another program's parser would take.
 	out, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_other","stripe_context":"acct_one"}`))
-	if why != "" || strings.Count(string(out), "stripe_context") != 1 || string(out) != `{"stripe_context":"acct_one"}` {
+	if why != "" || strings.Count(string(out), "stripe_context") != 1 || string(out) != `{"livemode":false,"stripe_context":"acct_one"}` {
 		t.Errorf("a duplicate key: %s %q", out, why)
 	}
 	if _, _, why := callAccount(g, "stripe_api_write", json.RawMessage(`{"stripe_context":"acct_two"}`)); !strings.Contains(why, "names another account than this connection's (acct_one)") {
@@ -563,7 +563,7 @@ func TestARefusedFieldIsToldWhereItGoes(t *testing.T) {
 // A taf's own Stripe reads act only in the connection's account, as the
 // refund connection's do: pinned when asked, held to it at the call.
 func TestATafsStripeReadsActInTheConnectionsAccount(t *testing.T) {
-	g := &Grant{Account: "acct_one"}
+	g := &Grant{Account: "acct_one", AccountLive: new(bool)}
 	for _, op := range []string{stripeListInvoices, stripeListPayouts} {
 		opv, _ := json.Marshal(op)
 		tools := []ToolRequest{{Tool: stripeRead, Name: "read", Fixed: map[string]json.RawMessage{stripeOperation: opv}}}
@@ -588,7 +588,7 @@ func TestATafsStripeReadsActInTheConnectionsAccount(t *testing.T) {
 // At the call, a Stripe read with expand in its fields is refused, whatever
 // reached it; the account read, of the owner's own account, is left alone.
 func TestAStripeReadsCallNeverExpands(t *testing.T) {
-	g := &Grant{Account: "acct_one"}
+	g := &Grant{Account: "acct_one", AccountLive: new(bool)}
 	for _, op := range []string{stripeListInvoices, stripeListPayouts, stripeGetCharge, stripeListRefunds} {
 		for _, params := range []string{`{"expand":["data.customer"]}`, `{"expand[]":"data.customer"}`, `{"limit":3,"expand":[]}`} {
 			args := json.RawMessage(`{"stripe_api_operation_id":"` + op + `","parameters":` + params + `}`)

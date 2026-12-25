@@ -131,3 +131,27 @@ func TestAWriteWhoseFieldsCantBeReadIsRefused(t *testing.T) {
 	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": from, "agent": "agt_refunds", "agent_name": "Refunds", "tools": aRefund("charge")}, nil, "k_setup")
 	saidOnce(t, st, out, "refund_payment narrows stripe_api_write to PostRefunds, but its fields couldn't be read", "read_charge narrows stripe_api_read to GetChargesCharge, but its fields couldn't be read")
 }
+
+// One thing is said of a tool where the rest rests on it: a write asked read-only on a key is said once, and not again by the
+// check of what its list calls a read.
+func TestAFaultThatRestsOnAnotherIsntSaid(t *testing.T) {
+	e, _, id := onAKey(t)
+	st, out := e.again(id, []map[string]any{{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "read_only": true}})
+	if st != 400 || strings.Count(fmt.Sprint(out), "field:read_only") != 1 {
+		t.Fatalf("%d %v", st, out)
+	}
+}
+
+// An operation a big API lacks is one fault among the others too: its description is read by the operations asked for, and one
+// it hasn't kept what the others lack from being said.
+func TestABigAPIsMissingOperationIsSaidWithTheRest(t *testing.T) {
+	e, v := stripeShop(t)
+	var more strings.Builder
+	for i := range 510 {
+		fmt.Fprintf(&more, `"/things/%d": {"get": {"operationId": "getThing%d", "summary": "Read thing %d"}},`, i, i, i)
+	}
+	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc+more.String(), 1)
+	st, out := e.askAPIGrant(v, []map[string]any{{"tool": "PostNothing", "name": "nothing", "title": "Do nothing"},
+		{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "fixed_arguments": map[string]any{"colour": "red"}}}, nil)
+	saidOnce(t, st, out, "no operation named PostNothing", "fixed argument colour isn't one of", "Narrow it to one operation")
+}

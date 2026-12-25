@@ -1850,7 +1850,13 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refreshRegistration(r.Context(), g)
-	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": g.Catalog})
+	// Whoever chooses its tools is told whether they'd move real money, and has nobody to ask.
+	listed := make([]string, len(g.Catalog))
+	for i, t := range g.Catalog {
+		listed[i] = t.Name
+	}
+	s.knowsMode(r.Context(), g, listed)
+	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "mode": signInMode(g), "tools": g.Catalog})
 }
 
 // catalogOf is a vendor's served tools as a grant's catalog keeps them.

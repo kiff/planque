@@ -61,7 +61,7 @@ func (q *askedTools) ofApp(tools []ToolRequest) []ToolRequest {
 }
 
 // refused is everything that keeps q's tools from being asked for, in one answer, or nil. It pins each tool to its
-// connection's account and marks its text fields, as they're signed. The error is a failed read of planque's own.
+// connection's account and mode and marks its text fields, as they're signed. The error is a failed read of planque's own.
 func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error) {
 	wrong := append(slices.Clone(q.already), q.unread, q.misfit)
 	if q.misfit == nil {
@@ -92,6 +92,7 @@ func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error
 		held := q.tools
 		if q.on != nil {
 			var r *toolRefusal
+			s.knowsMode(ctx, q.on, vendorToolsOf(q.tools))
 			held, r = pinAccount(q.on, q.tools)
 			byApp.add(r)
 		}
@@ -122,6 +123,15 @@ func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error
 	}
 	wrong.add(byApp.beside(fixedWordsListed(known, q.listed, func(t ToolRequest) bool { return s.lineDue(ctx, q.snap != nil, q.profile, t) })))
 	return wrong.refusal(), nil
+}
+
+// vendorToolsOf are the vendor's own names of tools.
+func vendorToolsOf(tools []ToolRequest) []string {
+	out := make([]string, len(tools))
+	for i, t := range tools {
+		out[i] = t.Tool
+	}
+	return out
 }
 
 // unlisted is the refusal of tools the app doesn't list, with what it lists. One an API's description lacks is
