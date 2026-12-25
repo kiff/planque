@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+
+	"github.com/kiff/planque/internal/connector"
 )
 
 // The one way out for what an app says. Every end of a call leaves through finish, whichever way the app is connected and
@@ -29,7 +31,24 @@ func (s *Server) wayOutOf(g *Grant, t GrantedTool, was asked) wayOut {
 	case g.Request.API != nil:
 		return wayOut{host: hostOf(g.Request.API.Base), app: s.appSlug(g), tool: t.Tool, was: was}
 	}
-	return wayOut{host: serverOf(g), app: s.appSlug(g), tool: t.Tool, was: was}
+	app := s.appSlug(g)
+	return wayOut{host: serverOf(g), app: app, tool: cutAs(app, t.ToolRequest, was.args), was: was}
+}
+
+// cutAs is the name KIFF's rows know an answer of t by. A vendor's own server may have one broad tool for its whole API: the
+// operation the grant pins on it, or the one the call names, is then what was asked, where a row says how its answer is cut.
+func cutAs(app string, t ToolRequest, args json.RawMessage) string {
+	op := pinnedOperation(t)
+	if op == "" {
+		var called ToolRequest
+		if json.Unmarshal(args, &called.Fixed) == nil {
+			op = pinnedOperation(called)
+		}
+	}
+	if _, _, listed := connector.KIFFLookLinks(app, op); listed {
+		return op
+	}
+	return t.Tool
 }
 
 // leaves is a call's result as it may go to the taf, and into planque's record of it.
