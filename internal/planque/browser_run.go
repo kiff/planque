@@ -192,7 +192,9 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence
 		if s.putRunKeep(context.WithoutCancel(ctx), g, k) != nil {
 			s.endRun(ctx, g, k)
 		}
-		return nil, left, err
+		// It takes no place in the line, and is told the line's wait: the
+		// other session's lease is the most it may take, far past a call.
+		return nil, lineRetry(1, left), err
 	} else if err != nil {
 		s.endRun(ctx, g, k)
 		return nil, 0, err

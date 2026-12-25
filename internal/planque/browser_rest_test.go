@@ -116,7 +116,8 @@ func TestThePauseBetweenPagesHoldsAcrossKeptBrowsers(t *testing.T) {
 
 // A run's next call that finds another session on its site is refused as
 // any call is, and its kept browser stays as it was for the call after.
-// Plant: the kept session ended on a busy site starts a second one.
+// Plants: the kept session ended on a busy site starts a second one; the
+// other session's whole lease told as the wait is past what a taf waits.
 func TestAKeptBrowserOutlastsABusySite(t *testing.T) {
 	e, g, _ := shopEnv(t)
 	if c := e.openIn(g, "run_a"); c != "" {
@@ -124,8 +125,9 @@ func TestAKeptBrowserOutlastsABusySite(t *testing.T) {
 	}
 	first := e.b.LastSession()
 	free := e.onShop()
-	if c := e.openIn(g, "run_a"); c != browser.CodeBrowserBusy {
-		t.Fatalf("a call on a site another session is on: %q", c)
+	_, sc := e.callAt(g, "run_a", time.Now(), browseOpen, map[string]any{"url": fakes.ShopItem})
+	if wait, _ := sc["retry_after"].(float64); code(sc) != browser.CodeBrowserBusy || wait < lineRetryLeast.Seconds() || wait > lineRetryMost.Seconds() {
+		t.Fatalf("a call on a site another session is on: %v", sc)
 	}
 	if len(e.b.Woken) != 0 || !e.sessionOpen(first) {
 		t.Fatalf("the kept browser was touched: woken %v", e.b.Woken)
