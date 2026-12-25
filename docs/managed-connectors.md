@@ -739,6 +739,16 @@ another account at the app, or none of these can do the job.
 - **Only theirs:** an account can be shared, so a sign-in or key that somebody
   else gave isn't named, nor used for this person's taf, a managed app's held
   one included. One asked for by its id is answered as if it weren't there.
+- **Any of the app's tools, on what's there.** A connection by a key to an app
+  with a big description keeps the operations its first job took. A job that
+  needs others has the description read again, at the address its person
+  approved, and its tools are checked as a new key's are: what the description
+  says then is what the new yes signs, and the key goes only where it went. A
+  connection cut to operations signed by name (`api.operations`) stays cut.
+- **The first to do more than look says so.** Where nothing approved on a
+  sign-in or key could do more than look, ended connections included, one that
+  would has a line on its approval: until now it was only for looking
+  (`only_looked`).
 - **A change through somebody's sign-in takes their own yes:** a connection that
   uses another's sign-in or key and has a tool that does more than look is
   approved only by who gave it (`signed_in_by`), however the yes comes. Anyone

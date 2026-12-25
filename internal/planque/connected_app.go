@@ -47,8 +47,27 @@ func (g *Grant) isSomebodyElses(person string) bool {
 // waitsForItsPerson says a's yes isn't enough for g: it uses a sign-in or key that somebody else gave, and has a tool that does
 // more than look. Whose it is decides what a taf may change with it. Where that isn't known, it's as it was.
 func (g *Grant) waitsForItsPerson(a Approval) bool {
-	return g.Request.Reuse != "" && g.SignedInBy != "" && a.Subject != g.SignedInBy &&
-		slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly })
+	return g.Request.Reuse != "" && g.SignedInBy != "" && a.Subject != g.SignedInBy && g.changes()
+}
+
+// changes says whether g has a tool that does more than look.
+func (g *Grant) changes() bool {
+	return slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly })
+}
+
+// onlyLooked says g would be the first to do more than look through a sign-in or key: no connection on that one was ever
+// approved with such a tool, an ended one included.
+func (s *Server) onlyLooked(ctx context.Context, g *Grant) (bool, error) {
+	if !g.changes() {
+		return false, nil
+	}
+	all, err := s.accountGrants(ctx, g.Tenant)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(all, func(o *Grant) bool {
+		return o.ID != g.ID && tokenOwner(o) == tokenOwner(g) && o.Approval != nil && o.changes()
+	}), nil
 }
 
 // sameApp says whether two requests are for one app: at the same address, or by the name of the app that planque knows both by.
@@ -139,6 +158,6 @@ func (s *Server) alreadyConnected(ctx context.Context, tenant, person string, wa
 		which = "Ask them which, then ask again with it: "
 	}
 	return &toolRefusal{Code: CodeCoachRequest, Field: "reuse", Want: has[0].ID, Msg: "nothing is asked for yet: the person this is for has connected this app already, so they give no new sign-in or key.\n" +
-		strings.Join(rows, "\n") + "\n" + which + "request {reuse}, with tools as that connection has them. " +
+		strings.Join(rows, "\n") + "\n" + which + "request {reuse}, with every tool this job needs: any of the app's, whichever that connection has. " +
 		"Ask again with new_sign_in: true only where they want another account at the app, or none of these can do the job, and tell them which it is."}, nil
 }

@@ -403,6 +403,9 @@ type Grant struct {
 	// SignedInBy is the person who signed in or gave the key, by their KIFF subject, kept as others approve what comes after.
 	// A connection that uses another's has the same (signedInBy).
 	SignedInBy string `json:"signed_in_by,omitempty"`
+	// OnlyLooked: when this connection was asked for with a tool that does more than look, on a sign-in or key that's there,
+	// nothing anybody had approved on that one did. Its words say so (onlyLooked).
+	OnlyLooked bool `json:"only_looked,omitempty"`
 	// AccountName is that account's name as the same list gives it, "" when
 	// it gave none.
 	AccountName string `json:"account_name,omitempty"`

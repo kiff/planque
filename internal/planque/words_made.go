@@ -80,9 +80,13 @@ func (g *Grant) saidFrom() string {
 	return saidChosen
 }
 
-// sayingIn is what g says in lang: its sentence, and whether the money its tools move is real.
+// sayingIn is what g says in lang: its sentence, that it's the first to do more than look where it is, and whether the money
+// its tools move is real.
 func (g *Grant) sayingIn(said, lang string) (in, text string) {
 	in, text = g.sentenceIn(said, lang)
+	if g.OnlyLooked {
+		text = strings.TrimRight(text, "\n") + "\n" + words.FirstChangeIn(in)
+	}
 	if real := g.moneyMode(in); real != "" {
 		text = strings.TrimRight(text, "\n") + "\n" + real
 	}
