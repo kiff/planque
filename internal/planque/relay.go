@@ -67,6 +67,7 @@ const (
 	CodeDefinitionUnread  = "definition_unread"      // the operation's fields couldn't be read to check the action
 	CodeSignedOut         = "signed_out"             // the vendor ended the sign-in; the owner signs in again
 	CodeOperationChanged  = "operation_changed"      // a tool the owner approved changed at the vendor; the grant is paused
+	CodeDefinitionLost    = "definition_unread"      // what the grant's tools are couldn't be read, by planque's own fault
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
@@ -214,8 +215,9 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
 	var listed []GrantedTool
+	whole := g.whole()
 	for _, t := range g.inKIFF() {
-		if moneyAccountOf(g) == "" && s.servedTool(g, t) {
+		if whole && moneyAccountOf(g) == "" && s.servedTool(g, t) {
 			listed = append(listed, t) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
 		}
 	}
@@ -272,6 +274,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// An account of somebody's own money, from before: no call is sent, read or write, scheduled or not.
 	if moneyAccountOf(g) != "" {
 		return refused(CodeAppClosed, errAppClosed)
+	}
+	// A tool whose definition isn't there, or isn't the one that was signed, is planque's own fault, and is never guessed at.
+	if !g.whole() {
+		return refused(CodeDefinitionLost, "planque can't read what this connection's tools are. It's planque's fault, not yours or "+sentTo(g)+"'s")
 	}
 	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == name })
 	// An addition's tool, declared while it waits: nothing is usable until the owner approves it.

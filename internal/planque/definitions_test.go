@@ -1,0 +1,286 @@
+package planque
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/store"
+)
+
+// keptOutside is a table that keeps each definition of a grant's record once, beside it: the form that planque reads, and
+// doesn't write yet. With PLANQUE_TEST_KEPT_OUTSIDE set, every test of this package runs on it.
+type keptOutside struct{ store.KV }
+
+func testTable(kv store.KV) store.KV {
+	if os.Getenv("PLANQUE_TEST_KEPT_OUTSIDE") == "" {
+		return kv
+	}
+	return keptOutside{kv}
+}
+
+func (k keptOutside) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	var g Grant
+	if !strings.HasPrefix(it.SK, "GRANT#") && !strings.HasPrefix(it.SK, "LIVE#") || json.Unmarshal(it.Doc, &g) != nil || g.ID == "" {
+		return k.KV.Put(ctx, it, c)
+	}
+	for d := range g.definitions() {
+		if *d.kept != nil {
+			continue
+		}
+		var names connector.Kept
+		out := func(name *string, b []byte) {
+			if len(b) == 0 || string(b) == "null" {
+				return
+			}
+			*name = definitionName(b)
+			if err := k.KV.Put(ctx, store.Item{PK: it.PK, SK: skDefinition(*name), Doc: slices.Clone(b)}, store.Cond{}); err != nil {
+				panic(err)
+			}
+			*d.kept = &names
+		}
+		out(&names.Description, []byte(*d.description))
+		out(&names.InputSchema, *d.fields)
+		*d.description, *d.fields = "", nil
+		if d.vendorsOwn != nil {
+			out(&names.VendorInputSchema, *d.vendorsOwn)
+			*d.vendorsOwn = nil
+		}
+	}
+	doc, err := json.Marshal(&g)
+	if err != nil {
+		return err
+	}
+	it.Doc = doc
+	return k.KV.Put(ctx, it, c)
+}
+
+const longNumber = `{"type":"object","properties":{"n":{"type":"integer","maximum":9223372036854775807}}}`
+
+// fullRecord is a grant with a definition at every place that holds one, two of them alike.
+func fullRecord(tenant, id, words string) *Grant {
+	tool := connector.Tool{Slug: "MAIL_READ", Name: "Read", Description: words, InputSchema: json.RawMessage(longNumber)}
+	granted := GrantedTool{ToolRequest: ToolRequest{Name: "mail_read", Tool: "MAIL_READ"}, Description: words, InputSchema: json.RawMessage(longNumber),
+		VendorInputSchema: json.RawMessage(`{"type":"object","title":"the app's own"}`), Connector: &tool}
+	return &Grant{ID: id, Tenant: tenant, Status: StatusConnected, Said: "asked", Request: Request{Connector: &ConnectorRequest{Provider: "p", Toolkit: "mail", Tools: []connector.Tool{tool}}},
+		Connector: &ConnectorState{Tools: []connector.Tool{tool}}, Tools: []GrantedTool{granted}, Pending: []GrantedTool{granted},
+		Catalog: []CatalogTool{{Name: "MAIL_READ", Description: words, InputSchema: json.RawMessage(longNumber)}}}
+}
+
+func putOutside(t *testing.T, kv store.KV, g *Grant) []byte {
+	t.Helper()
+	doc, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (keptOutside{kv}).Put(context.Background(), store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Doc: doc, Ver: 1}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// Every field of a record that holds what a tool is stands among its definitions, so none can be kept outside and never put back.
+func TestEveryPlaceOfADefinitionIsRead(t *testing.T) {
+	held := 0
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(v.Index(i))
+			}
+		case reflect.Struct:
+			if v.FieldByName("InputSchema").IsValid() {
+				held++
+				if !v.FieldByName("Kept").IsValid() {
+					t.Errorf("%s holds a definition and no name for one kept outside", v.Type())
+				}
+			}
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		}
+	}
+	g := fullRecord(tenant, "grt_1", "Reads the mails")
+	walk(reflect.ValueOf(g))
+	n := 0
+	for range g.definitions() {
+		n++
+	}
+	if held != 7 || n != held {
+		t.Errorf("%d places hold a definition, %d are read", held, n)
+	}
+}
+
+// Invariant: a definition put back is the one that was signed, byte for byte, from its own account
+// Category: integrity
+// Attack: another text stands under a definition's name, or it's there under another account alone
+// Refused: the grant isn't whole; nothing of it is guessed, and its other definitions are there
+func TestADefinitionIsPutBackAsItWasOrNotAtAll(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		do    func(kv *store.Memory, pk, sk string)
+		whole bool
+	}{
+		"as it was": {func(*store.Memory, string, string) {}, true},
+		"gone":      {func(kv *store.Memory, pk, sk string) { _, _, _ = kv.Delete(ctx, pk, sk) }, false},
+		"changed": {func(kv *store.Memory, pk, sk string) {
+			_ = kv.Put(ctx, store.Item{PK: pk, SK: sk, Doc: []byte("Sends the mails")}, store.Cond{})
+		}, false},
+		"in another account alone": {func(kv *store.Memory, pk, sk string) {
+			it, _, _ := kv.Get(ctx, pk, sk)
+			_, _, _ = kv.Delete(ctx, pk, sk)
+			it.PK = tenantPK("tnt_other")
+			_ = kv.Put(ctx, it, store.Cond{})
+		}, false},
+	} {
+		kv := &store.Memory{}
+		s := &Server{KV: kv}
+		was := putOutside(t, kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+		if it, _, _ := kv.Get(ctx, tenantPK(tenant), skGrant("grt_1")); bytes.Contains(it.Doc, []byte("Reads the mails")) || bytes.Contains(it.Doc, []byte("9223372036854775807")) {
+			t.Fatalf("the record still holds a definition: %s", it.Doc)
+		}
+		c.do(kv, tenantPK(tenant), skDefinition(definitionName([]byte("Reads the mails"))))
+		g, err := s.loadGrant(ctx, tenant, "grt_1")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if g.whole() != c.whole {
+			t.Errorf("%s: whole is %v", name, g.whole())
+		}
+		now, _ := json.Marshal(g)
+		if c.whole && !bytes.Equal(now, was) {
+			t.Errorf("%s: put back otherwise:\n%s\n%s", name, now, was)
+		}
+		if !c.whole && (bytes.Contains(now, []byte("Sends the mails")) || string(g.Tools[0].InputSchema) != longNumber) {
+			t.Errorf("%s: %s", name, now)
+		}
+	}
+}
+
+// A grant that isn't whole loses nothing when it's saved: it's whole again once its definition is back. It gets no nearer to
+// being used meanwhile, and can be ended.
+func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {
+	ctx, kv := context.Background(), &store.Memory{}
+	s := &Server{KV: kv}
+	was := putOutside(t, kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+	sk := skDefinition(definitionName([]byte("Reads the mails")))
+	it, _, _ := kv.Delete(ctx, tenantPK(tenant), sk)
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveGrant(ctx, g); err != nil {
+		t.Fatalf("saved for another reason: %v", err)
+	}
+	g.Status = StatusApproved
+	if err := s.saveGrant(ctx, g); err == nil || !strings.Contains(err.Error(), "nothing was approved") {
+		t.Fatalf("approved with a tool nobody can read: %v", err)
+	}
+	_ = kv.Put(ctx, it, store.Cond{})
+	back, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := json.Marshal(back); !back.whole() || !bytes.Equal(now, was) {
+		t.Fatalf("not as it was: %s", now)
+	}
+	_, _, _ = kv.Delete(ctx, tenantPK(tenant), sk)
+	if g, err = s.loadGrant(ctx, tenant, "grt_1"); err != nil {
+		t.Fatal(err)
+	}
+	g.Status = StatusDisconnected
+	if err := s.saveGrant(ctx, g); err != nil {
+		t.Fatalf("it can't be ended: %v", err)
+	}
+}
+
+// readsOf counts what is read of the definitions.
+type readsOf struct {
+	store.KV
+	definitions int
+}
+
+func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if strings.HasPrefix(sk, skDefinition("")) {
+		r.definitions++
+	}
+	return r.KV.Get(ctx, pk, sk)
+}
+
+func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	if strings.HasPrefix(prefix, skDefinition("")) {
+		r.definitions++
+	}
+	return r.KV.Query(ctx, pk, prefix)
+}
+
+// Through the server: the account's connections read no definition; the owner's list and a taf's call do, as they were; and
+// a connection with one missing keeps its row in the list, beside the others, and is refused at the call as planque's fault.
+func TestAConnectionWhoseDefinitionsAreKeptOutside(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	_, before := e.do("GET", "/v1/accounts/"+tenant+"/grants", nil, e.phone, "")
+	it, _, _ := e.kv.Get(context.Background(), tenantPK(tenant), skGrant(g.ID))
+	if err := (keptOutside{e.kv}).Put(context.Background(), it, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	kv := &readsOf{KV: e.kv}
+	e.s.KV = kv
+	// The first list tells KIFF again what an older connection's tools are, once, and so reads them; no list after it does.
+	e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin")
+	kv.definitions = 0
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin"); st != 200 || len(out["connections"].([]any)) != 1 || kv.definitions != 0 {
+		t.Fatalf("the connections: %d, %d reads of a definition, %v", st, kv.definitions, out)
+	}
+	_, after := e.do("GET", "/v1/accounts/"+tenant+"/grants?n=2", nil, e.phone, "")
+	if before["grants"] == nil || after["grants"] == nil {
+		t.Fatalf("the owner's list: %v", after)
+	}
+	was, now := before["grants"].([]any)[0].(map[string]any), after["grants"].([]any)[0].(map[string]any)
+	if kv.definitions == 0 || !reflect.DeepEqual(was["request"], now["request"]) || was["digest"] != now["digest"] || !reflect.DeepEqual(was["tools"], now["tools"]) {
+		t.Fatalf("the owner's list changed:\n%v\n%v", was, now)
+	}
+	call := func() string {
+		res, err := e.kiff.Call(context.Background(), "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Decision + " " + string(res.Result)
+	}
+	if got := call(); strings.Contains(got, CodeDefinitionLost) || !strings.HasPrefix(got, "allowed") {
+		t.Fatalf("a call: %s", got)
+	}
+	// The call saved the grant, whole: this planque reads both forms and writes the one from before.
+	it, _, _ = e.kv.Get(context.Background(), tenantPK(tenant), skGrant(g.ID))
+	if bytes.Contains(it.Doc, []byte(`"kept"`)) {
+		t.Fatalf("saved in the new form: %s", it.Doc)
+	}
+	if err := (keptOutside{e.kv}).Put(context.Background(), it, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	sent := len(e.vendor.Calls)
+	all, _ := e.kv.Query(context.Background(), tenantPK(tenant), skDefinition(""))
+	for _, d := range all {
+		_, _, _ = e.kv.Delete(context.Background(), d.PK, d.SK)
+	}
+	if got := call(); !strings.Contains(got, CodeDefinitionLost) || !strings.Contains(got, "planque's fault") || len(e.vendor.Calls) != sent {
+		t.Fatalf("a call with no definition: %s", got)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants?n=3", nil, e.phone, ""); st != http.StatusOK || len(out["grants"].([]any)) != 1 {
+		t.Fatalf("the list with one that isn't whole: %d %v", st, out)
+	}
+}

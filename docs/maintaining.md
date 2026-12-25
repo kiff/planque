@@ -134,6 +134,25 @@ index is active; without it, every read is of the table.
   key once more. Left there, a connection that failed in between would be
   missing from the list.
 
+## A tool's definition, kept once
+
+What a tool is, in its app's words and fields, is most of a connection's
+record, and one record holds the same definition at up to five places. It can
+stand once in the account instead, as a `DEFINITION#` item named by the SHA-256
+of its bytes, and the records then name it (`internal/planque/definitions.go`).
+
+- **This version reads both forms and writes the older one,** with each
+  definition in the record. So it's what a later version, which writes the
+  newer form, can go back to; nothing before it can read that form. A record
+  in the newer form is whole again at its next save here.
+- **A definition is looked for in the record's own account alone,** and counts
+  only while its bytes are what its name says. One that's missing leaves its
+  connection with no tool to list or call (`definition_unread`), and with its
+  name kept, so nothing is lost. It can still be disconnected. The log says
+  "a tool's definition isn't there, or isn't what its name says".
+- **They go with the account:** its erasure takes every item under it.
+- **Every test on the newer form:** `PLANQUE_TEST_KEPT_OUTSIDE=1 go test ./internal/planque`.
+
 ## The first end-to-end
 
 What the first end-to-end had to do.

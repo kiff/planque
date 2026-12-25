@@ -265,6 +265,8 @@ type GrantedTool struct {
 	// narrowed tool's InputSchema (planque's narrowed one), for where planque
 	// checks the vendor's arguments themselves: the money floor (vendorSchema).
 	VendorInputSchema json.RawMessage `json:"vendor_input_schema,omitempty"`
+	// Kept names what of the definition stands outside the record (definitions.go).
+	Kept *connector.Kept `json:"kept,omitempty"`
 	// OwnCurrency is the argument a new payment says its currency in, fixed by the grant and held by KIFF (ownCurrency).
 	OwnCurrency string `json:"own_currency,omitempty"`
 	// FieldsChecked says planque read this narrowed write's operation and
@@ -293,6 +295,8 @@ type CatalogTool struct {
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 	ReadOnly    bool            `json:"read_only,omitempty"` // the server's readOnlyHint
+	// Kept names what of the definition stands outside the record (definitions.go).
+	Kept *connector.Kept `json:"kept,omitempty"`
 	// MoneyLookup: read-only at the vendor, money at KIFF (lookupOf). It may
 	// be asked read-only, and its Card opens money; never as a setup read.
 	MoneyLookup bool `json:"money_lookup,omitempty"`
@@ -746,6 +750,9 @@ func (s *Server) loadGrant(ctx context.Context, tenant, id string) (*Grant, erro
 	if err != nil {
 		return nil, err
 	}
+	if err := s.putBack(ctx, tenantPK(tenant), &g); err != nil {
+		return nil, err
+	}
 	g.ver = it.Ver
 	g.dueAt = g.deadline()
 	g.stage, g.closed = stageOf(&g), closedSites(&g)
@@ -821,6 +828,10 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 		if !slices.Contains(g.closed, site) || getsNearer(g.stage, stageOf(g)) {
 			return apiCoded{apiError{http.StatusForbidden, browser.HostedClosed(site)}, browser.CodeSiteBlocked, ""}
 		}
+	}
+	// Nobody signs for, or comes to use, a tool that planque can't say what it is.
+	if !g.whole() && getsNearer(g.stage, stageOf(g)) {
+		return errNotWhole
 	}
 	// An ended grant keeps no chat (AskedIn), whichever door ended it (the
 	// owner's Disconnect, a taf's end, a chat's delete or a superseding grant),
