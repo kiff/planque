@@ -63,10 +63,10 @@ func (t ToolRequest) fixedWhole(schema json.RawMessage) bool {
 	if len(t.Fixed) == 0 || t.ReadOnly || movesAmount(t) {
 		return false
 	}
-	if own, sure := textFields(schema, t.settable); !sure || len(own) > 0 {
+	if own, sure := textFields(schema, t.settable, t.readBy); !sure || len(own) > 0 {
 		return false
 	}
-	fixed, sure := textFields(schema, func(path string) (string, bool) { return path, t.fixes(path) })
+	fixed, sure := textFields(schema, func(path string) (string, bool) { return path, t.fixes(path) }, t.readBy)
 	return !sure || len(fixed) > 0
 }
 
