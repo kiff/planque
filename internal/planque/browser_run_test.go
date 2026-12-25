@@ -29,7 +29,9 @@ func (e *browserEnv) callOn(g *Grant, run, approval string, at time.Time, tool s
 	op := "op_" + strings.ToLower(tool) + "_" + randomSuffix()
 	args[IdempotencyArg] = op
 	raw := mustJSON(args)
-	e.s.Now = func() time.Time { return at }
+	// The clock goes on from at: a call that waits its turn sees its wait end.
+	began := time.Now()
+	e.s.Now = func() time.Time { return at.Add(time.Since(began)) }
 	e.s.Permits.Now = e.s.Now
 	defer func() { e.s.Now, e.s.Permits.Now = nil, nil }()
 	return textOf(e.s.call(context.Background(), g, tool, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool,

@@ -404,6 +404,7 @@ func (e *browserEnv) added() (n int) {
 // the gone browser is let go, and the step is refused.
 func TestALateYesGoesOnWhereTheRunWas(t *testing.T) {
 	e, g, _ := shopEnv(t)
+	e.b.Holds = nil // its Add to cart sends nothing that is held
 	asked := time.Now()
 	if out, sc := e.callAt(g, "run_a", asked, browseAct, map[string]any{"url": fakes.ShopLogin, "read": e.b.ReadOf(fakes.ShopLogin),
 		"steps": []map[string]any{{"fill": "user", "value": "ana@example.com", "label": "Email"}, {"click": "signin", "label": "Sign in", "submits": true}}}); code(sc) != "" {
@@ -429,6 +430,7 @@ func TestALateYesWaitsItsTurnOrSaysWhy(t *testing.T) {
 	late := func(t *testing.T, wait time.Duration, args func(e *browserEnv) map[string]any, on func(e *browserEnv)) (*browserEnv, map[string]any) {
 		shortLeaseWaits(t, wait)
 		e, g, _ := shopEnv(t)
+		e.b.Holds = nil // its Add to cart sends nothing that is held
 		if c := e.openIn(g, "run_a"); c != "" {
 			t.Fatal(c)
 		}
