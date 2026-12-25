@@ -46,7 +46,7 @@ import (
 // that holds it, if the fence the worker started it with is the one the call
 // would start with now (runFence): no new start and no new lease, only its own seconds' hold.
 // It keeps it again at its end. Any other call of the grant (another run, a call in no run, a
-// pay, a hand-over, the owner's sign-in view) ends the kept session first:
+// pay, a hand-over, the owner's sign-in view, a product read with no browser) ends the kept session first:
 // closed, its sign-ins sealed over the version it started from, its pace
 // handed on and its lease freed; it holds no credits by then.
 // A session the worker no longer has is let go the same way, without a
@@ -192,7 +192,7 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence
 }
 
 // endRunOf ends the grant's kept run session, if any: before a start that
-// doesn't resume it (a pay, a hand-over, the sign-in view), so it starts
+// doesn't resume it (a pay, a hand-over, the sign-in view, a plain product read), so it starts
 // from the sign-ins the run's session ended with.
 func (s *Server) endRunOf(ctx context.Context, g *Grant) {
 	if k := s.takeRunKeep(ctx, g); k != nil {
