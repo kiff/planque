@@ -1,0 +1,1 @@
+- **planque's copy of KIFF's class tables moves to cloud 522ae83.** It is copied byte for byte from KIFF's reviewed class tables, which planque reads to hold a tool that hands out access. 2 tools no longer ask first (stripe).
