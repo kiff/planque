@@ -550,7 +550,8 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	switch {
 	case req.Reuse != "":
 		// The sign-in (or key) of a connected grant of this account, to the
-		// same vendor: no second sign-in, and the same snapshot for a key.
+		// same vendor: no second sign-in, and for a key the description it was
+		// given for (reuseAPI).
 		g, msg, err := s.reusable(r.Context(), tenant, req.Reuse, req.Kind, server)
 		if err != nil {
 			s.fail(w, r, err)
@@ -591,22 +592,16 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		if api != nil {
-			snap, err := s.loadSnapshot(r.Context(), tenant, g.ID)
-			if err == nil {
-				err = s.saveSnapshot(r.Context(), tenant, id, snap)
-			}
+			again, msg, err := s.reuseAPI(r.Context(), tenant, id, g, *req.Tools, len(req.Profile) > 0)
 			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			if r := apiToolsCheck(snap, *req.Tools); r != nil {
-				writeRefusal(w, r)
+			if msg != "" {
+				writeRefusal(w, inWords(msg))
 				return
 			}
-			if r := markTextFields(snap, *req.Tools); r != nil {
-				writeRefusal(w, r)
-				return
-			}
+			api = again
 		}
 	case req.Application != "":
 		if req.API != nil {
@@ -774,6 +769,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		g.Request.Kind = reused.Request.Kind
 		g.TokenOf, g.SignedIn, g.ClientID, g.Account, g.VendorName = tokenOwner(reused), true, reused.ClientID, reused.Account, reused.VendorName
 		g.SignedInBy = reused.signedInBy()
+		if g.OnlyLooked, err = s.onlyLooked(r.Context(), g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if application != nil {
 		g.VendorName = application.Definition.Name
