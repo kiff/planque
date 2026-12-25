@@ -242,7 +242,8 @@ never a question for the person. Leave both out: planque pins the connection's o
 `livemode`) before the owner is asked, so they're in what they sign. A tool that names another is refused, and so is a
 call. The mode is kept as the sign-in is made. A connection from before that has it read once, by planque, through the
 sign-in with the vendor's own accounts tool, and kept; the grant and its catalog say it (`mode`). Where it can't be
-read, nothing is asked by guess: the request is refused, and the next one reads it again.
+read, nothing is asked or sent by guess: the request is refused, and so is the first call of a tool that was signed with
+the mode unread (`definition_unread`). The next one reads it again.
 
 A tool that moves money names the read that says its currency
 (`unit_lookup`), so a refund in another currency is refused. A **new payment**
