@@ -142,9 +142,10 @@ stand once in the account instead, as a `DEFINITION#` item named by the SHA-256
 of its bytes, and the records then name it (`internal/planque/definitions.go`).
 
 - **Each save writes the newer form,** and the older one is still read. A
-  definition is written before the record that names it, and only when that
-  record didn't name it yet. An account's older records are written again at
-  its owner's list, four at a time.
+  definition is written before the record that names it, unless it was found
+  there when the record was read: one that was lost is written again as soon as
+  its app gives it again. An account's older records are written again at its
+  owner's list, four at a time.
 - **Back:** to the version before, which reads both forms and writes the older
   one, and to nothing before that. A record is whole again at its next save
   there. `DEFINITION#` items then stay where they are, in use or not.

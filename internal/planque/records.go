@@ -590,7 +590,7 @@ type Grant struct {
 	// its disconnect or expiry revoked that sign-in; not stored.
 	revokedShared bool
 	// inside: the record this was read from holds a definition itself, as those from before each was kept once do. beside are
-	// the names it had for those that stand beside it, which a save needn't write again.
+	// the names of those that were found beside it, which a save needn't write again.
 	inside bool
 	beside map[string]bool
 }

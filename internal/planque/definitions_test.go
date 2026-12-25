@@ -170,6 +170,30 @@ func TestADefinitionIsPutBackAsItWasOrNotAtAll(t *testing.T) {
 	}
 }
 
+// A definition that was lost is kept again as soon as its connection has it again, as its app says it: a name in the record
+// isn't taken for a definition that stands there.
+func TestALostDefinitionIsKeptAgain(t *testing.T) {
+	ctx, kv := context.Background(), &store.Memory{}
+	s := &Server{KV: kv}
+	putOutside(t, kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+	sk := skDefinition(definitionName([]byte("Reads the mails")))
+	if _, _, err := kv.Delete(ctx, tenantPK(tenant), sk); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil || g.whole() {
+		t.Fatalf("with its definition gone: whole %v, %v", err == nil && g.whole(), err)
+	}
+	again := fullRecord(tenant, "grt_1", "Reads the mails")
+	g.Request, g.Connector, g.Tools, g.Pending, g.Catalog = again.Request, again.Connector, again.Tools, again.Pending, again.Catalog
+	if err := s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if g, err = s.loadGrant(ctx, tenant, "grt_1"); err != nil || !g.whole() {
+		t.Fatalf("given again by its app, it isn't whole at the next read: %v", err)
+	}
+}
+
 // A grant that isn't whole loses nothing when it's saved: it's whole again once its definition is back. It gets no nearer to
 // being used meanwhile, and can be ended.
 func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {

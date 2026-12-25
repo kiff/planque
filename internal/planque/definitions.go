@@ -105,8 +105,8 @@ func definitionName(b []byte) string {
 }
 
 // keptOutside is g's record with each definition beside it, and named in it. Each stands in the account before the record that
-// names it does, so a write cut short leaves one that nobody names, and never a name with nothing behind it. One that the
-// record named already stands there: the save goes through only over that very record. g stays whole.
+// names it does, so a write cut short leaves one that nobody names, and never a name with nothing behind it. One that was
+// found when the record was read stands there still: the save goes through only over that very record. g stays whole.
 func (s *Server) keptOutside(ctx context.Context, g *Grant) (record json.RawMessage, named map[string]bool, err error) {
 	whole, err := json.Marshal(g)
 	if err != nil {
@@ -178,13 +178,14 @@ func (s *Server) moveOutside(ctx context.Context, gs []*Grant) {
 	})
 }
 
-// unnamedKept is how long a definition that no record names stays: longer than any write that is on its way to name it.
+// unnamedKept is how long a definition stays after it was written, named or not: longer than any write that is on its way to
+// name it.
 const unnamedKept = 24 * time.Hour
 
 const skDefinitionsSeen = "DEFINITIONSSEEN"
 
-// dropUnnamed takes away, once a day for an account, each definition that no record of it names and none has named for a day:
-// it says which app it was. A save that comes to name one writes it, and its time, anew.
+// dropUnnamed takes away, once a day for an account, each definition that no record of it names and that was written over a day
+// ago: it says which app it was. A save that comes to name one writes it, and its time, anew.
 func (s *Server) dropUnnamed(ctx context.Context, tenant string) error {
 	pk, now := tenantPK(tenant), s.now()
 	err := s.KV.Put(ctx, store.Item{PK: pk, SK: skDefinitionsSeen, Doc: []byte("{}"), Ver: 1, TTL: now.Add(unnamedKept).Unix()}, store.Cond{NotExists: true})
@@ -245,12 +246,9 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 				continue
 			}
 			for _, p := range d.parts() {
-				if n := *p.name; n != "" {
-					g.beside[n] = true
-					if !seen[n] {
-						seen[n] = true
-						names = append(names, n)
-					}
+				if n := *p.name; n != "" && !seen[n] {
+					seen[n] = true
+					names = append(names, n)
 				}
 			}
 		}
@@ -284,7 +282,7 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 					continue
 				}
 				p.put(b)
-				*p.name = ""
+				g.beside[*p.name], *p.name = true, ""
 			}
 			if all {
 				*d.kept = nil
