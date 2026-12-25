@@ -25,6 +25,8 @@ type Browser struct {
 	mu sync.Mutex
 	// Woken is the pace each woken session was given.
 	Woken []browser.Pace
+	// Paces is the pace each session was started with.
+	Paces []browser.Pace
 	// LineItem, when set, names the checkout's one line instead of "Blue pen".
 	LineItem string
 	// Down: the worker can't be reached; Start fails.
@@ -384,6 +386,7 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	}
 	b.Sessions++
 	b.States = append(b.States, start.State)
+	b.Paces = append(b.Paces, maps.Clone(start.Pace))
 	b.PageHosts = append(b.PageHosts, start.PageHosts)
 	b.seq++
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
@@ -794,6 +797,19 @@ func (s *browserSession) Input(ctx context.Context, in browser.Input) error {
 		s.b.mu.Unlock()
 	}
 	return nil
+}
+
+// Sent is when it opened a page on each host, as the worker's client keeps
+// it; ClosePace is Close, answering that too.
+func (s *browserSession) Sent() browser.Pace {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	return maps.Clone(s.last)
+}
+
+func (s *browserSession) ClosePace(ctx context.Context) ([]byte, browser.Pace, error) {
+	state, err := s.Close(ctx)
+	return state, s.Sent(), err
 }
 
 func (s *browserSession) Close(context.Context) ([]byte, error) {
