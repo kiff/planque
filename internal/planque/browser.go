@@ -468,8 +468,8 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 			op.Resource = &profile.Resource{Arg: "url", Noun: "page"}
 		}
 		if t.Tool == browsePay {
-			// Every pay waits for its owner, whatever a Card's room.
-			op.AskEachCall = true
+			// Every pay waits for its owner, but for one that the Card they signed buys by itself, up to its figure (casePay).
+			op.AskEachCall, op.CardMayBuy = true, true
 			// Its amount is planque's signed block for the pay (checkout_describe.go), in
 			// minor units at the currency's ISO 4217 exponent: KIFF counts total_minor.
 			scale, _ := isoExponent(b.Currency)
