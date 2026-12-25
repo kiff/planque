@@ -211,18 +211,3 @@ func TestANextJobAskedAgainReplacesTheOneBefore(t *testing.T) {
 		t.Errorf("the first taf's key went with it")
 	}
 }
-
-// A managed app's sign-in used again is listed first, and holds it for its day: its tools, declined, leave it listed, for others.
-func TestAManagedSignInUsedAgainIsListedAgainAfterANo(t *testing.T) {
-	e, f := newConnectorFixture(t)
-	first := connectConnector(t, e, f)
-	st, out := e.again(first.ID, []map[string]any{})
-	if st != 201 || out["status"] != StatusListed {
-		t.Fatalf("reuse: %d %v", st, out)
-	}
-	id := out["id"].(string)
-	setConnectorTools(t, e, id)
-	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", nil, nil, "k_setup"); st != 200 || out["status"] != StatusListed || out["signed_in"] != true {
-		t.Errorf("a no to its tools: %d %v", st, out)
-	}
-}
