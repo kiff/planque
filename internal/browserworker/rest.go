@@ -2,6 +2,7 @@ package browserworker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync/atomic"
@@ -34,13 +35,14 @@ func (t turn) resting() bool { return t%2 == 1 }
 func (t *restTurn) now() turn     { return turn(t.n.Load()) }
 func (t *restTurn) resting() bool { return t.now().resting() }
 
-// Rest shuts the session's network and answers the worker's pace after it.
-func (s *session) Rest(ctx context.Context, until time.Time) (browser.Pace, error) {
+// Rest shuts the session's network and answers its state and the worker's
+// pace after it.
+func (s *session) Rest(ctx context.Context, until time.Time) ([]byte, browser.Pace, error) {
 	if s.closed {
-		return nil, errors.New("the session is closed")
+		return nil, nil, errors.New("the session is closed")
 	}
 	if err := s.Keep(ctx, until); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !s.rest.resting() {
 		s.rest.n.Add(1)
@@ -48,7 +50,8 @@ func (s *session) Rest(ctx context.Context, until time.Time) (browser.Pace, erro
 	s.shutNetwork(true)
 	// Read last: a page that took its slot before the rest is in it, and none
 	// takes one after.
-	return s.owner.PaceNow(), nil
+	raw, err := s.readState(ctx)
+	return raw, s.owner.PaceNow(), err
 }
 
 // Wake takes the pace handed since, and opens the network again.
@@ -87,12 +90,12 @@ func (s *session) abortAtRest(sid, request string) {
 
 // rest and wake are the worker's API for them.
 //
-//	POST /sessions/{id}/rest {seconds}       → {pace}
+//	POST /sessions/{id}/rest {seconds}       → {state, pace}
 //	POST /sessions/{id}/wake {seconds, pace} → {}
 func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 	s.turn(w, r, func(ctx context.Context, sess browser.Rester, until time.Time, _ browser.Pace) (any, error) {
-		pace, err := sess.Rest(ctx, until)
-		return map[string]any{"pace": pace}, err
+		raw, pace, err := sess.Rest(ctx, until)
+		return map[string]any{"state": json.RawMessage(raw), "pace": pace}, err
 	})
 }
 

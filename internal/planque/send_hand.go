@@ -153,7 +153,7 @@ func (s *Server) handSend(ctx context.Context, g *Grant, p permit.Permit, call *
 	if paced, ok := sess.(browser.Paced); ok {
 		sent = paced.Sent()
 	}
-	if _, err := s.restSession(ctx, sess, call.lease, sent, expires); err != nil {
+	if _, _, err := s.restSession(ctx, sess, call.lease, sent, expires); err != nil {
 		return drop("its browser couldn't rest until the person answers")
 	}
 	id := "hh_" + rand.Text()
@@ -498,7 +498,7 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 	if rested {
 		// The send was the one thing its yes was for: the site goes back,
 		// with the page it loaded there, if it loaded one.
-		if _, rerr := s.restSession(context.WithoutCancel(ctx), sess, &lease, nil, rec.Expires); rerr != nil {
+		if _, _, rerr := s.restSession(context.WithoutCancel(ctx), sess, &lease, nil, rec.Expires); rerr != nil {
 			s.log().WarnContext(ctx, "a sent send's browser didn't rest: its sites wait the longest spacing", slog.String("grant", g.ID), logerr.Err(rerr))
 		}
 	}

@@ -328,12 +328,16 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 			sent[host] = max(sent[host], ms)
 		}
 	}
-	rested, err := s.restSession(ctx, sess, lease, sent, until)
+	state, rested, err := s.restSession(ctx, sess, lease, sent, until)
 	if err != nil {
 		s.log().WarnContext(ctx, "a run's browser session wasn't kept: it didn't rest", slog.String("grant", g.ID), logerr.Err(err))
 		return false
 	} else if rested {
 		sent = nil
+		// Sealed now, and again as it ends: a person may take an hour over a
+		// yes, and what the run had there (its cart, its sign-in) is there
+		// for the browser that goes on, though this one is gone.
+		from = s.keepSessionState(ctx, g, state, &from, read == readPerson)
 	}
 	if err := s.holdBrowserLease(ctx, lease, until); err != nil {
 		s.log().InfoContext(ctx, "a run's browser session wasn't kept: its window couldn't be held", slog.String("grant", g.ID), logerr.Err(err))

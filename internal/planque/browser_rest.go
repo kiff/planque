@@ -36,23 +36,24 @@ func (s *Server) rests(ctx context.Context) bool {
 }
 
 // restSession gives a kept session's sites back until its next call: it
-// answers whether the session rests. sent is each host planque sent it to
-// since it took its sites. After an error the session may be cut from its
-// sites with its pace untold: its caller ends it.
-func (s *Server) restSession(ctx context.Context, sess browser.Session, l *browserLease, sent browser.Pace, until time.Time) (bool, error) {
+// answers whether the session rests, and its state as a close answers it.
+// sent is each host planque sent it to since it took its sites. After an
+// error the session may be cut from its sites with its pace untold: its
+// caller ends it.
+func (s *Server) restSession(ctx context.Context, sess browser.Session, l *browserLease, sent browser.Pace, until time.Time) ([]byte, bool, error) {
 	if l.Rests != nil {
-		return true, nil
+		return nil, true, nil
 	}
 	if !s.rests(ctx) {
-		return false, nil
+		return nil, false, nil
 	}
 	r, ok := sess.(browser.Rester)
 	if !ok {
-		return false, nil
+		return nil, false, nil
 	}
-	pace, err := r.Rest(ctx, until)
+	state, pace, err := r.Rest(ctx, until)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	l.Rests = &paceReach{}
 	if l.Sites != nil {
@@ -60,7 +61,7 @@ func (s *Server) restSession(ctx context.Context, sess browser.Session, l *brows
 		s.keepPace(ctx, l.Sites, pace, sent)
 		l.Sites = nil
 	}
-	return true, nil
+	return state, true, nil
 }
 
 // retakeSites takes a resting session's sites again, until until, with their

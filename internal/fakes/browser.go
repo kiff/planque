@@ -445,15 +445,16 @@ type browserSession struct {
 	last    browser.Pace
 }
 
-// Rest shuts the session's network until Wake, and answers its pace.
-func (s *browserSession) Rest(context.Context, time.Time) (browser.Pace, error) {
+// Rest shuts the session's network until Wake, and answers its state and
+// its pace.
+func (s *browserSession) Rest(context.Context, time.Time) ([]byte, browser.Pace, error) {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	if s.closed {
-		return nil, errors.New("the session is closed")
+		return nil, nil, errors.New("the session is closed")
 	}
 	s.resting = true
-	return maps.Clone(s.last), nil
+	return s.ending(), maps.Clone(s.last), nil
 }
 
 // Wake opens it again, with its hosts' last pages as they are by then.
@@ -825,10 +826,15 @@ func (s *browserSession) Close(context.Context) ([]byte, error) {
 		s.b.Dropped++
 	}
 	delete(s.b.held, s.id)
+	return s.ending(), nil
+}
+
+// ending is the state a rest or a close answers.
+func (s *browserSession) ending() []byte {
 	if s.state == nil {
-		return []byte(`{"cookies":[]}`), nil
+		return []byte(`{"cookies":[]}`)
 	}
-	return s.state, nil
+	return s.state
 }
 
 // Evidence keeps screenshots in memory, as planque's bucket does at rest.

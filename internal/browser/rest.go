@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -26,9 +27,11 @@ var ErrResting = errors.New("resting")
 // Rester is a session that can be kept with its network shut.
 type Rester interface {
 	// Rest shuts the session's network, keeps the session until until however
-	// idle, and answers the worker's pace: each host's last page, with nothing
-	// of this session's after it. A held send stays held.
-	Rest(ctx context.Context, until time.Time) (Pace, error)
+	// idle, and answers what a close does (Paced.ClosePace): its state, for
+	// planque to seal, so a session that ends while it waits loses nothing;
+	// and the worker's pace, each host's last page, with nothing of this
+	// session's after it. A held send stays held.
+	Rest(ctx context.Context, until time.Time) ([]byte, Pace, error)
 	// Wake takes the pace of the pages opened meanwhile by other sessions,
 	// keeps the session until until, and opens its network again. On an error
 	// the network stays shut.
@@ -36,12 +39,13 @@ type Rester interface {
 }
 
 // Rest rests the session at its worker.
-func (r *remote) Rest(ctx context.Context, until time.Time) (Pace, error) {
+func (r *remote) Rest(ctx context.Context, until time.Time) ([]byte, Pace, error) {
 	var out struct {
-		Pace Pace `json:"pace"`
+		State json.RawMessage `json:"state"`
+		Pace  Pace            `json:"pace"`
 	}
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/rest", map[string]int{"seconds": keepSeconds(until)}, &out)
-	return out.Pace, err
+	return out.State, out.Pace, err
 }
 
 // Wake wakes the session at its worker.

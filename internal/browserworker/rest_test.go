@@ -125,7 +125,7 @@ func TestARestingSessionsPageReachesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the page at work", func() bool { return r.at("/poll") > 2 && r.at("/dot.png") > 2 && r.at("/line") > 0 })
-	if _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the open line's end", func() bool { return r.linesEnded() == r.at("/line") })
@@ -157,7 +157,7 @@ func TestARestingSessionTakesNoSlotOfTheSitesSpacing(t *testing.T) {
 	if _, err := r.sess.Open(ctx, "https://shop.example/restless"); err != nil {
 		t.Fatal(err)
 	}
-	pace, err := r.sess.Rest(ctx, time.Now().Add(time.Minute))
+	_, pace, err := r.sess.Rest(ctx, time.Now().Add(time.Minute))
 	if err != nil || pace["shop.example"] == 0 {
 		t.Fatalf("the rest's pace: %v %v", pace, err)
 	}
@@ -187,7 +187,7 @@ func TestAWokenSessionKeepsTheSpacingOfThePagesOpenedMeanwhile(t *testing.T) {
 	if _, err := r.sess.Open(ctx, "https://shop.example/still"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2100 * time.Millisecond) // its own page's pause is over
@@ -217,7 +217,7 @@ func TestAPageThatWaitedThroughARestIsNotSent(t *testing.T) {
 		done <- err
 	}()
 	time.Sleep(500 * time.Millisecond)
-	if _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.sess.Wake(ctx, time.Now().Add(time.Minute), nil); err != nil {
@@ -238,7 +238,7 @@ func TestAHeldSendStaysHeldThroughARest(t *testing.T) {
 	r := newHoldRig(t)
 	ctx := context.Background()
 	held := heldBy(t, r.click(t, jsonSend, "Order"))
-	if _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -270,7 +270,7 @@ func TestARestingSessionRefusesEveryAct(t *testing.T) {
 	if _, err := r.sess.Open(ctx, "https://shop.example/still"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := r.sess.Rest(ctx, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.sess.Open(ctx, "https://shop.example/late"); !errors.Is(err, browser.ErrResting) {
@@ -309,9 +309,13 @@ func TestTheRestAndTheWakeOverTheAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs := sess.(browser.Rester)
-	pace, err := rs.Rest(ctx, time.Now().Add(time.Minute))
+	state, pace, err := rs.Rest(ctx, time.Now().Add(time.Minute))
 	if err != nil || pace["shop.example"] == 0 {
 		t.Fatalf("the rest's pace: %v %v", pace, err)
+	}
+	// What a close answers, for planque to seal while the session waits.
+	if !strings.Contains(string(state), `"cookies"`) {
+		t.Fatalf("the rest's state: %q", state)
 	}
 	if _, err := sess.Open(ctx, "https://shop.example/late"); !errors.Is(err, browser.ErrResting) {
 		t.Fatalf("an open of a resting session answered %v", err)

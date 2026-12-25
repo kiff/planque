@@ -374,3 +374,92 @@ func TestABusyBrowserSaysWhyInTheLogAlone(t *testing.T) {
 		})
 	}
 }
+
+// gone ends the last session at its worker, as a kept one that lapsed or
+// whose task died: planque isn't told.
+func (e *browserEnv) gone() {
+	e.t.Helper()
+	sess, err := e.b.Resume(context.Background(), e.b.LastSession())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, _ = sess.Close(context.Background())
+}
+
+// added is how many times the shop's Add to cart was pressed.
+func (e *browserEnv) added() (n int) {
+	for _, st := range e.b.Steps {
+		if st.Step.Click == "add" {
+			n++
+		}
+	}
+	return n
+}
+
+// A person's yes that comes after the run's browser has gone: the step is
+// sent once, on the page opened again, with what the run had there, and at
+// once, since a browser that rested had no shop to give back.
+// Plants: the state not sealed as it rests starts the next one signed out;
+// a rested lease that keeps its sites starts the shop's longest spacing as
+// the gone browser is let go, and the step is refused.
+func TestALateYesGoesOnWhereTheRunWas(t *testing.T) {
+	e, g, _ := shopEnv(t)
+	asked := time.Now()
+	if out, sc := e.callAt(g, "run_a", asked, browseAct, map[string]any{"url": fakes.ShopLogin, "read": e.b.ReadOf(fakes.ShopLogin),
+		"steps": []map[string]any{{"fill": "user", "value": "ana@example.com", "label": "Email"}, {"click": "signin", "label": "Sign in", "submits": true}}}); code(sc) != "" {
+		t.Fatalf("sign in: %s", out)
+	}
+	e.gone()
+	out, sc := e.callOn(g, "run_a", "exc_late", asked.Add(browserRunKeep+2*time.Minute), browseAct, e.addToCart())
+	if code(sc) != "" || e.added() != 1 {
+		t.Fatalf("a yes after the browser had gone: %s (pressed %d times)", out, e.added())
+	}
+	if e.b.Sessions != 2 || !strings.Contains(string(e.b.States[1]), "signed-in") {
+		t.Fatalf("the browser that went on (%d started) began from %s", e.b.Sessions, e.b.States[len(e.b.States)-1])
+	}
+}
+
+// The same yes while another session is on the shop waits its turn inside
+// it, and the step is sent once. When its turn doesn't come, or the page
+// isn't the one they read any more, it's refused with why, and nothing is
+// pressed.
+// Plant: an approved call that doesn't wait (waitEnd answering now) is
+// refused in the first.
+func TestALateYesWaitsItsTurnOrSaysWhy(t *testing.T) {
+	late := func(t *testing.T, wait time.Duration, args func(e *browserEnv) map[string]any, on func(e *browserEnv)) (*browserEnv, map[string]any) {
+		shortLeaseWaits(t, wait)
+		e, g, _ := shopEnv(t)
+		if c := e.openIn(g, "run_a"); c != "" {
+			t.Fatal(c)
+		}
+		e.gone()
+		on(e)
+		_, sc := e.callOn(g, "run_a", "exc_late", time.Now(), browseAct, args(e))
+		return e, sc
+	}
+	t.Run("its turn comes", func(t *testing.T) {
+		e, sc := late(t, 5*time.Second, (*browserEnv).addToCart, func(e *browserEnv) {
+			free := e.onShop()
+			go func() { time.Sleep(200 * time.Millisecond); free() }()
+		})
+		if code(sc) != "" || e.added() != 1 {
+			t.Fatalf("%v (pressed %d times)", sc, e.added())
+		}
+	})
+	t.Run("its turn doesn't", func(t *testing.T) {
+		e, sc := late(t, 200*time.Millisecond, (*browserEnv).addToCart, func(e *browserEnv) { e.onShop() })
+		if code(sc) != browser.CodeBrowserBusy || sc["sent"] != false || sc["retry_after"] == nil || e.b.Sessions != 1 || e.added() != 0 {
+			t.Fatalf("%v (%d started, pressed %d times)", sc, e.b.Sessions, e.added())
+		}
+	})
+	t.Run("the page moved", func(t *testing.T) {
+		e, sc := late(t, 5*time.Second, func(e *browserEnv) map[string]any {
+			a := e.addToCart()
+			a["read"] = "rd_as_it_was"
+			return a
+		}, func(*browserEnv) {})
+		if code(sc) != browser.CodePageChanged || sc["sent"] != false || e.added() != 0 {
+			t.Fatalf("%v (pressed %d times)", sc, e.added())
+		}
+	})
+}

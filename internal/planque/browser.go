@@ -735,19 +735,24 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 
 // keepSessionState is keepBrowserState for a session that read with the
 // person's sign-ins, or put one there (person): the record it seals says so
-// from then on. Without person it says what the record it replaces said.
-func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) {
+// from then on. Without person it says what the record it replaces said. It
+// answers the version the session goes on from: the one it sealed, or from's
+// when it sealed none, so a seal after one it lost to is lost too.
+func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) (at int64) {
+	if from != nil {
+		at = *from
+	}
 	if len(state) == 0 {
-		return
+		return at
 	}
 	if len(state) > maxBrowserState {
 		s.log().WarnContext(ctx, "browser state not kept: too large", slog.String("grant", g.ID), slog.Int("bytes", len(state)))
-		return
+		return at
 	}
 	sealed, err := s.Sealer.Seal(ctx, state, browserStateBinding(g))
 	if err != nil {
 		s.log().WarnContext(ctx, "browser state not sealed", slog.String("grant", g.ID), logerr.Err(err))
-		return
+		return at
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}
 	cond := store.Cond{}
@@ -759,7 +764,7 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 	got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
 	if gerr != nil && !errors.Is(gerr, errNotFound) {
 		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(gerr))
-		return
+		return at
 	}
 	if gerr == nil {
 		rec.WipedAt = cur.lastWipe(got.Ver)
@@ -783,7 +788,10 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 		s.log().InfoContext(ctx, "browser state not kept: a newer one was sealed meanwhile", slog.String("grant", g.ID))
 	} else if err != nil {
 		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(err))
+	} else {
+		at = it.Ver
 	}
+	return at
 }
 
 // keepViewState seals the state the owner's own sign-in view ended with,
