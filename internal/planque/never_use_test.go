@@ -35,25 +35,25 @@ func TestTwoSignInsAtAnAppAreNeverPickedBetween(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, ""); err != nil || h != nil {
+	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, "", ""); err != nil || h != nil {
 		t.Fatalf("two accounts, none named: reused %v (%v)", h, err)
 	}
 	for _, named := range []*Grant{test, real} {
-		if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, named.ID); err != nil || h == nil || h.ID != named.ID {
+		if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, named.ID, ""); err != nil || h == nil || h.ID != named.ID {
 			t.Fatalf("named %s: reused %v (%v)", named.ID, h, err)
 		}
 	}
-	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, "grt_nosuchgrant00001"); h != nil {
+	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, "grt_nosuchgrant00001", ""); h != nil {
 		t.Fatalf("a grant named that isn't held: reused %v", h)
 	}
 
 	// The other account marked never to be used: the test sign-in is the only
 	// candidate, and is reused.
 	s.NeverUse = map[string]bool{real.ID: true}
-	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, ""); err != nil || h == nil || h.ID != test.ID {
+	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, "", ""); err != nil || h == nil || h.ID != test.ID {
 		t.Fatalf("never-use marked: reused %v (%v)", h, err)
 	}
-	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, real.ID); h != nil {
+	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, real.ID, ""); h != nil {
 		t.Fatalf("a never-use grant named: reused %v", h)
 	}
 	// Another grant on that account is refused too: the mark is
@@ -62,10 +62,10 @@ func TestTwoSignInsAtAnAppAreNeverPickedBetween(t *testing.T) {
 	if err := s.saveGrant(ctx, again); err != nil {
 		t.Fatal(err)
 	}
-	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, again.ID); h != nil {
+	if h, _ := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, again.ID, ""); h != nil {
 		t.Fatalf("another grant on a never-use account, named: reused %v", h)
 	}
-	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, ""); err != nil || h == nil || h.ID != test.ID {
+	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", nil, "", ""); err != nil || h == nil || h.ID != test.ID {
 		t.Fatalf("another grant on a never-use account counted: reused %v (%v)", h, err)
 	}
 }
@@ -89,10 +89,10 @@ func TestASecondAccountCountsThoughItsSignInDoesntCoverTheAsk(t *testing.T) {
 		}
 	}
 	asked := []string{"MONEYBIRD_CREATE_SALES_INVOICE"}
-	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", asked, ""); err != nil || h != nil {
+	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", asked, "", ""); err != nil || h != nil {
 		t.Fatalf("one account covering the ask, another held: reused %v (%v)", h, err)
 	}
-	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", asked, wide.ID); err != nil || h == nil || h.ID != wide.ID {
+	if h, err := s.heldSignIn(ctx, tenant, "composio", "moneybird", asked, wide.ID, ""); err != nil || h == nil || h.ID != wide.ID {
 		t.Fatalf("named: reused %v (%v)", h, err)
 	}
 }

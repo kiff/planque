@@ -195,6 +195,10 @@ func (s *Server) connectNamed(ctx context.Context, tenant string, yes kiff.JobYe
 			return jobChanged
 		}
 	}
+	if g.waitsForItsPerson(a) {
+		s.log().WarnContext(ctx, "a job's connection refused: its sign-in is somebody else's", slog.String("grant", g.ID))
+		return jobFailed
+	}
 	// Written with what connects it, in the same save, and taken back if that fails: a yes that connected nothing isn't
 	// used, and is never answered as if it had.
 	had := g.JobYeses
