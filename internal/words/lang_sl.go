@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Oglej si stran, kot je prikazana",
 		TitleProduct:        "Preberi stran izdelka",
 		BrowserLooks:        "pošlje AI sliko strani, kot je prikazana, s prekritimi polji za gesla, kartice in kode; nikoli strani, ki sprejema plačilo",
-		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev",
+		BrowserPaysF:        "plača naročilo samo v %s, z zneskom, prebranim s strani, vsakič zadržano za vašo odobritev, razen če mu Card, ki ste jo podpisali za ta taf, dovoljuje samostojen nakup, do zneska, navedenega na njej",
 		BrowserTail:         "\nKo spletno mesto zahteva prijavo, se prijavite sami, v telefonu; taf nikoli ne vidi gesla, številke kartice, kode ali piškotka. Vsak klic se pošlje samo z dovoljenjem KIFF za natanko ta klic. Povezavo lahko prekinete kadar koli, kar izbriše ohranjene prijave.",
 		TelegramHookF:       "Z njegovim podajanjem se webhook bota usmeri na planque in nadomesti tistega, ki ga je bot imel: sporočila, ki jih ljudje pošiljajo botu v zasebnem klepetu, in skupinska sporočila, ki ga omenjajo, gredo ob prihodu na %s. Druga sporočila se zavržejo.",
 		TelegramVault:       "Žeton je shranjen v zapečatenem trezorju in se nikoli več ne prikaže; taf ga ne vidi. Pošlje se samo Telegramu.",

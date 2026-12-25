@@ -76,7 +76,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "See a page as shown",
 		TitleProduct:    "Read a product page",
 		BrowserLooks:    "sends the AI a picture of a page as it's shown, with password, card and code fields covered; never of a page that takes a payment",
-		BrowserPaysF:    "pays a checkout in %s only, with the total read from the page, held for your approval each time",
+		BrowserPaysF:    "pays a checkout in %s only, with the total read from the page, held for your approval each time, unless the Card you signed for this taf lets it buy by itself, up to the figure on it",
 		BrowserTail: "\nWhen a site needs a sign-in, you sign in yourself, on your phone; the taf never sees a password, a card number, a code or a cookie. " +
 			"Each call is sent only with KIFF's permit for that exact call. You can disconnect at any time, which deletes the kept sign-ins.",
 		ChromeSitesF:  "%[1]s may use these sites, in your own Chrome %[3]s, in a tab group of its own that you can see, pause or stop: %[2]s. No other site, and never your other tabs.\n\n%[1]s may:\n",
@@ -187,7 +187,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Eine Seite so sehen, wie sie angezeigt wird",
 		TitleProduct:    "Eine Produktseite lesen",
 		BrowserLooks:    "schickt der KI ein Bild einer Seite, wie sie angezeigt wird, mit abgedeckten Feldern für Passwörter, Karten und Codes; nie von einer Seite, die eine Zahlung entgegennimmt",
-		BrowserPaysF:    "bezahlt einen Checkout nur in %s, mit dem Betrag von der Seite, jedes Mal zu deiner Genehmigung zurückgehalten",
+		BrowserPaysF:    "bezahlt einen Checkout nur in %s, mit dem Betrag von der Seite, jedes Mal zu deiner Genehmigung zurückgehalten, es sei denn, die Card, die du für diesen taf unterschrieben hast, lässt ihn selbst kaufen, bis zu dem Betrag darauf",
 		BrowserTail: "\nWenn eine Seite eine Anmeldung braucht, meldest du dich selbst an, auf deinem Telefon; der taf sieht nie ein Passwort, eine Kartennummer, einen Code oder ein Cookie. " +
 			"Jeder Aufruf wird nur mit KIFFs Freigabe für genau diesen Aufruf gesendet. Du kannst jederzeit trennen, wodurch die behaltenen Anmeldungen gelöscht werden.",
 		ChromeSitesF:  "%[1]s darf diese Seiten nutzen, in deinem eigenen Chrome %[3]s, in einer eigenen Tab-Gruppe, die du sehen, anhalten oder beenden kannst: %[2]s. Keine andere Seite, und nie deine anderen Tabs.\n\n%[1]s darf:\n",
@@ -298,7 +298,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Voir une page telle qu'elle s'affiche",
 		TitleProduct:    "Lire une page produit",
 		BrowserLooks:    "envoie à l'IA une image d'une page telle qu'elle s'affiche, avec les champs de mot de passe, de carte et de code masqués ; jamais d'une page qui prend un paiement",
-		BrowserPaysF:    "paie une commande en %s uniquement, avec le total lu sur la page, retenu pour votre approbation à chaque fois",
+		BrowserPaysF:    "paie une commande en %s uniquement, avec le total lu sur la page, retenu pour votre approbation à chaque fois, sauf si la Card que vous avez signée pour ce taf le laisse acheter seul, jusqu'au montant qu'elle indique",
 		BrowserTail: "\nQuand un site demande une connexion, vous vous connectez vous-même, sur votre téléphone ; le taf ne voit jamais un mot de passe, un numéro de carte, un code ou un cookie. " +
 			"Chaque appel n'est envoyé qu'avec l'autorisation de KIFF pour cet appel précis. Vous pouvez déconnecter à tout moment, ce qui supprime les connexions gardées.",
 		ChromeSitesF:  "%[1]s pourra utiliser ces sites, dans votre propre Chrome %[3]s, dans un groupe d'onglets à lui que vous pouvez voir, mettre en pause ou arrêter : %[2]s. Aucun autre site, et jamais vos autres onglets.\n\n%[1]s pourra :\n",
@@ -409,7 +409,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Ver una página tal como se muestra",
 		TitleProduct:    "Leer una página de producto",
 		BrowserLooks:    "envía a la IA una imagen de una página tal como se muestra, con los campos de contraseña, tarjeta y código tapados; nunca de una página que recibe un pago",
-		BrowserPaysF:    "paga un pedido solo en %s, con el total leído de la página, retenido para tu aprobación cada vez",
+		BrowserPaysF:    "paga un pedido solo en %s, con el total leído de la página, retenido para tu aprobación cada vez, salvo que la Card que firmaste para este taf le deje comprar por sí mismo, hasta la cifra que indica",
 		BrowserTail: "\nCuando un sitio pide iniciar sesión, la inicias tú, en tu teléfono; el taf nunca ve una contraseña, un número de tarjeta, un código ni una cookie. " +
 			"Cada llamada se envía solo con el permiso de KIFF para esa llamada exacta. Puedes desconectar en cualquier momento, lo que borra los inicios de sesión guardados.",
 		ChromeSitesF:  "%[1]s podrá usar estos sitios, en tu propio Chrome %[3]s, en un grupo de pestañas propio que puedes ver, pausar o detener: %[2]s. Ningún otro sitio, y nunca tus otras pestañas.\n\n%[1]s podrá:\n",
@@ -520,7 +520,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Vedere una pagina così come appare",
 		TitleProduct:    "Leggere una pagina prodotto",
 		BrowserLooks:    "invia all'IA un'immagine di una pagina così come appare, con i campi di password, carta e codice coperti; mai di una pagina che riceve un pagamento",
-		BrowserPaysF:    "paga un checkout solo in %s, con il totale letto dalla pagina, trattenuto ogni volta per la tua approvazione",
+		BrowserPaysF:    "paga un checkout solo in %s, con il totale letto dalla pagina, trattenuto ogni volta per la tua approvazione, a meno che la Card che hai firmato per questo taf non gli permetta di acquistare da solo, fino all'importo indicato",
 		BrowserTail: "\nQuando un sito chiede un accesso, accedi tu, sul tuo telefono; il taf non vede mai una password, un numero di carta, un codice o un cookie. " +
 			"Ogni chiamata è inviata solo con il permesso di KIFF per quella chiamata esatta. Puoi scollegarlo in qualsiasi momento, il che elimina gli accessi conservati.",
 		ChromeSitesF:  "%[1]s potrà usare questi siti, nel tuo Chrome %[3]s, in un gruppo di schede suo che puoi vedere, mettere in pausa o fermare: %[2]s. Nessun altro sito, e mai le tue altre schede.\n\n%[1]s potrà:\n",
@@ -631,7 +631,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Ver uma página tal como é mostrada",
 		TitleProduct:    "Ler uma página de produto",
 		BrowserLooks:    "envia à IA uma imagem de uma página tal como é mostrada, com os campos de palavra-passe, cartão e código tapados; nunca de uma página que recebe um pagamento",
-		BrowserPaysF:    "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez",
+		BrowserPaysF:    "paga um checkout só em %s, com o total lido da página, retido para a sua aprovação de cada vez, a não ser que a Card que assinou para este taf o deixe comprar sozinho, até ao valor que nela consta",
 		BrowserTail: "\nQuando um site pede um início de sessão, é você que inicia sessão, no seu telemóvel; o taf nunca vê uma palavra-passe, um número de cartão, um código ou um cookie. " +
 			"Cada chamada só é enviada com a autorização da KIFF para essa chamada exata. Pode desligar a qualquer momento, o que apaga os inícios de sessão guardados.",
 		ChromeSitesF:  "%[1]s poderá usar estes sites, no seu próprio Chrome %[3]s, num grupo de separadores próprio que pode ver, pausar ou parar: %[2]s. Nenhum outro site, e nunca os seus outros separadores.\n\n%[1]s poderá:\n",
@@ -742,7 +742,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Een pagina zien zoals die wordt getoond",
 		TitleProduct:    "Een productpagina lezen",
 		BrowserLooks:    "stuurt de AI een afbeelding van een pagina zoals die wordt getoond, met velden voor wachtwoorden, kaarten en codes afgedekt; nooit van een pagina die een betaling aanneemt",
-		BrowserPaysF:    "betaalt een checkout alleen in %s, met het totaal van de pagina, elke keer vastgehouden voor je goedkeuring",
+		BrowserPaysF:    "betaalt een checkout alleen in %s, met het totaal van de pagina, elke keer vastgehouden voor je goedkeuring, tenzij de Card die je voor dit taf hebt getekend het zelf laat kopen, tot het bedrag dat erop staat",
 		BrowserTail: "\nAls een site een inlog nodig heeft, log je zelf in, op je telefoon; het taf ziet nooit een wachtwoord, een kaartnummer, een code of een cookie. " +
 			"Elke aanroep wordt alleen verzonden met de toestemming van KIFF voor precies die aanroep. Je kunt op elk moment ontkoppelen, waarmee de bewaarde inlogs worden verwijderd.",
 		ChromeSitesF:  "%[1]s mag deze sites gebruiken, in je eigen Chrome %[3]s, in een eigen tabbladgroep die je kunt zien, pauzeren of stoppen: %[2]s. Geen andere site, en nooit je andere tabbladen.\n\n%[1]s mag:\n",
@@ -853,7 +853,7 @@ var approvals = map[string]Approval{
 		TitleLook:       "Zobacz stronę tak, jak jest wyświetlana",
 		TitleProduct:    "Przeczytaj stronę produktu",
 		BrowserLooks:    "wysyła AI obraz strony tak, jak jest wyświetlana, z zakrytymi polami haseł, kart i kodów; nigdy strony, która przyjmuje płatność",
-		BrowserPaysF:    "płaci za zamówienie tylko w %s, kwotą odczytaną ze strony, za każdym razem wstrzymaną do Twojego zatwierdzenia",
+		BrowserPaysF:    "płaci za zamówienie tylko w %s, kwotą odczytaną ze strony, za każdym razem wstrzymaną do Twojego zatwierdzenia, chyba że Card podpisana przez Ciebie dla tego tafa pozwala mu kupować samodzielnie, do kwoty na niej podanej",
 		BrowserTail: "\nGdy strona wymaga logowania, logujesz się sam, na swoim telefonie; taf nigdy nie widzi hasła, numeru karty, kodu ani pliku cookie. " +
 			"Każde wywołanie jest wysyłane tylko ze zgodą KIFF na dokładnie to wywołanie. Możesz rozłączyć w każdej chwili, co usuwa zachowane logowania.",
 		ChromeSitesF:  "%[1]s może korzystać z tych stron, w Twoim własnym Chrome %[3]s, we własnej grupie kart, którą możesz widzieć, wstrzymać lub zatrzymać: %[2]s. Żadnej innej strony i nigdy Twoich pozostałych kart.\n\n%[1]s może:\n",

@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Shiko një faqe siç shfaqet",
 		TitleProduct:        "Lexo një faqe produkti",
 		BrowserLooks:        "t'i dërgojë AI-së një pamje të një faqeje siç shfaqet, me fushat e fjalëkalimit, kartës dhe kodit të mbuluara; kurrë të një faqeje që merr një pagesë",
-		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj",
+		BrowserPaysF:        "paguajë një porosi vetëm në %s, me shumën e lexuar nga faqja, çdo herë e mbajtur për miratimin tuaj, përveç nëse Card që keni nënshkruar për këtë taf e lejon të blejë vetë, deri në shumën e shënuar në të",
 		BrowserTail:         "\nKur një faqe kërkon hyrje, hyni vetë, në telefonin tuaj; taf-i nuk sheh kurrë fjalëkalim, numër karte, kod ose cookie. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë, çka i fshin hyrjet e ruajtura.",
 		TelegramHookF:       "Duke e dhënë, webhook-u i botit drejtohet te planque, duke zëvendësuar atë që kishte boti: mesazhet që njerëzit i dërgojnë botit në bisedë private dhe mesazhet e grupit që e përmendin shkojnë te %s sapo mbërrijnë. Mesazhet e tjera hidhen.",
 		TelegramVault:       "Tokeni ruhet në një kasafortë të vulosur dhe nuk shfaqet më kurrë; taf-i nuk e sheh. Dërgohet vetëm te Telegram.",

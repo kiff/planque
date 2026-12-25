@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Matyti puslapį taip, kaip jis rodomas",
 		TitleProduct:        "Perskaityti produkto puslapį",
 		BrowserLooks:        "siunčia DI puslapio vaizdą taip, kaip jis rodomas, su uždengtais slaptažodžių, kortelių ir kodų laukais; niekada puslapio, kuris priima mokėjimą",
-		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui",
+		BrowserPaysF:        "apmoka užsakymą tik %s valiuta, su iš puslapio nuskaityta bendra suma, kaskart sulaikyta jūsų patvirtinimui, nebent šiam tafui jūsų pasirašyta Card leidžia jam pirkti pačiam, iki joje nurodytos sumos",
 		BrowserTail:         "\nKai svetainė reikalauja prisijungti, prisijungiate patys, telefone; taf niekada nemato slaptažodžio, kortelės numerio, kodo ar slapuko. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada, tai ištrina išsaugotus prisijungimus.",
 		TelegramHookF:       "Jį davus, boto webhook nukreipiamas į planque, pakeičiant tą, kurį botas turėjo: žinutės, kurias žmonės siunčia botui privačiame pokalbyje, ir grupės žinutės, kuriose jis paminėtas, atėjusios keliauja į %s. Kitos žinutės atmetamos.",
 		TelegramVault:       "Prieigos raktas laikomas užplombuotoje saugykloje ir daugiau niekada nerodomas; taf jo nemato. Jis siunčiamas tik Telegram.",
