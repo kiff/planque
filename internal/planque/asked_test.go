@@ -83,10 +83,14 @@ func TestARequestOnAKeyIsRefusedOnceForAllOfIt(t *testing.T) {
 	}
 	words := []string{"takes a payment, so it's served narrowed", "Narrow it to one operation", "each tool needs a title", "no operation named PostNothing", "fixed argument colour isn't one of"}
 	e, v, id := onAKey(t)
+	before := len(mustQuery(t, e))
 	st, out := e.again(id, wrong())
 	saidOnce(t, st, out, words...)
 	st, out = e.askAPIGrant(v, wrong(), nil)
 	saidOnce(t, st, out, words...)
+	if n := len(mustQuery(t, e)); n != before {
+		t.Errorf("two refused requests left %d records", n-before)
+	}
 	if st, out := e.again(id, refundsOnAKey()); st != 201 {
 		t.Fatalf("put right: %d %v", st, out)
 	}
@@ -132,12 +136,31 @@ func TestAWriteWhoseFieldsCantBeReadIsRefused(t *testing.T) {
 	saidOnce(t, st, out, "refund_payment narrows stripe_api_write to PostRefunds, but its fields couldn't be read", "read_charge narrows stripe_api_read to GetChargesCharge, but its fields couldn't be read")
 }
 
-// One thing is said of a tool where the rest rests on it: a write asked read-only on a key is said once, and not again by the
-// check of what its list calls a read.
+// One thing is said of a tool where the rest rests on it: a write asked read-only is said once, by the app's own description
+// and not again by what its list calls a read; and one whose arguments the app refuses isn't also told that its message can't
+// be found among them, while another tool's is.
 func TestAFaultThatRestsOnAnotherIsntSaid(t *testing.T) {
-	e, _, id := onAKey(t)
-	st, out := e.again(id, []map[string]any{{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "read_only": true}})
-	if st != 400 || strings.Count(fmt.Sprint(out), "field:read_only") != 1 {
+	e, v := stripeShop(t)
+	unclear := func(op string) string {
+		return `"/` + op + `": {"post": {"operationId": "` + op + `", "summary": "Send it", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+			"phone": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"}, "c": {"type": "string"}, "d": {"type": "string"}, "e": {"type": "string"}}}}}}}},`
+	}
+	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+unclear("PostSend")+unclear("PostTell"), 1)
+	st, out := e.askAPIGrant(v, []map[string]any{}, nil)
+	if st != 201 {
+		t.Fatalf("ask: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.giveKey(id, out["digest"].(string), v.key); st != 200 {
+		t.Fatalf("key: %d %v", st, out)
+	}
+	st, out = e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{
+		map[string]any{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "read_only": true},
+		map[string]any{"tool": "PostSend", "name": "send_it", "title": "Send it", "fixed_arguments": map[string]any{"colour": "red"}},
+		map[string]any{"tool": "PostTell", "name": "tell_it", "title": "Tell it"}}}, nil, "k_setup")
+	said := fmt.Sprint(out)
+	if st != 400 || strings.Count(said, "field:read_only") != 1 || !strings.Contains(said, "fixed argument colour isn't one of") ||
+		strings.Contains(said, "PostSend reaches someone") || !strings.Contains(said, "PostTell reaches someone, but planque can't tell which of its fields carries the message") {
 		t.Fatalf("%d %v", st, out)
 	}
 }

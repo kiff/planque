@@ -431,7 +431,6 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	// A call that acts in one account goes only to the connection's own,
 	// whatever the grant pinned (callAccount).
-	s.knowsMode(ctx, g, []string{tool.Tool})
 	held, code, why := callAccount(g, tool.Tool, vendorArgs)
 	if why != "" {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
