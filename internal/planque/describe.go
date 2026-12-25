@@ -40,6 +40,9 @@ type describer struct {
 	// them. Stripe refuses stripe_api_details without stripe_context or
 	// without livemode.
 	Context []string
+	// Accounts is the vendor's own tool that lists the accounts a sign-in covers, each with its mode: how planque knows what
+	// Context is on a sign-in that's there (knowsMode).
+	Accounts string
 	// Never are the operations a broad write is never narrowed to, and a
 	// call through it never sends: each voids, deletes, finalizes, pays or
 	// writes off a bill or a credit, and none can be taken back. As a
@@ -48,7 +51,7 @@ type describer struct {
 }
 
 var describers = []describer{{Tool: "stripe_api_details", OpArg: "stripe_api_operation_id", Params: narrowedParams,
-	Writes: []string{"stripe_api_write"}, Reads: []string{"stripe_api_read"}, Context: []string{"stripe_context", "livemode"},
+	Writes: []string{"stripe_api_write"}, Reads: []string{"stripe_api_read"}, Context: []string{stripeContext, stripeLivemode}, Accounts: stripeAccountsTool,
 	Never: []string{
 		"PostInvoicesInvoiceVoid",              // voids an invoice
 		"PostInvoicesInvoicePay",               // charges the customer now
@@ -165,10 +168,10 @@ func parseFields(text string) map[string]*field {
 	return top
 }
 
-// fieldsCheck says which of t's paths into d's fields op doesn't take, with
-// the fields it does take, or "".
+// fieldsCheck says each of t's paths into d's fields op doesn't take, with
+// the fields it does take, or nil.
 // marker is the path planque writes the profile's marker at, or "".
-func fieldsCheck(t ToolRequest, d describer, op string, fields map[string]*field, marker string) string {
+func fieldsCheck(t ToolRequest, d describer, op string, fields map[string]*field, marker string) *toolRefusal {
 	var paths []string
 	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 		paths = append(paths, t.Arguments[name].Path)
@@ -177,32 +180,37 @@ func fieldsCheck(t ToolRequest, d describer, op string, fields map[string]*field
 	if marker != "" {
 		paths = append(paths, marker)
 	}
+	var refused faults
 	for _, p := range paths {
 		if p == d.Params {
-			return fmt.Sprintf("%s: %s takes one field of %s, never all of %s", t.Tool, p, op, d.Params)
-		}
-		rest, ok := strings.CutPrefix(p, d.Params+".")
-		if !ok {
+			refused.add(&toolRefusal{Code: CodeCoachRequest, Tool: refTool(t), Field: p, Want: d.Params + ".<field>",
+				Msg: fmt.Sprintf("%s: %s takes one field of %s, never all of %s", t.Tool, p, op, d.Params)})
 			continue
 		}
-		level, parts := fields, strings.Split(rest, ".")
-		for i, part := range parts {
-			f := level[part]
-			if f == nil {
-				return fmt.Sprintf("%s takes no field %s: %s lists %s%s", op, rest, d.Tool, listFields(fields), fieldAt(d, fields, parts))
-			}
-			if len(f.kids) == 0 {
-				// A field inside one whose inner fields aren't listed is the
-				// vendor's to check; inside a plain value there is none.
-				if !f.open && i < len(parts)-1 {
-					return fmt.Sprintf("%s takes no field %s: %s lists %s%s", op, rest, d.Tool, listFields(fields), fieldAt(d, fields, parts))
-				}
-				break
-			}
-			level = f.kids
+		rest, ok := strings.CutPrefix(p, d.Params+".")
+		if ok && !takesField(fields, strings.Split(rest, ".")) {
+			refused.add(&toolRefusal{Code: CodeCoachRequest, Tool: refTool(t), Field: p, Want: listFields(fields),
+				Msg: fmt.Sprintf("%s takes no field %s: %s lists %s%s", op, rest, d.Tool, listFields(fields), fieldAt(d, fields, strings.Split(rest, ".")))})
 		}
 	}
-	return ""
+	return refused.refusal()
+}
+
+// takesField says fields has the one at parts, as far as the vendor lists them.
+func takesField(fields map[string]*field, parts []string) bool {
+	for i, part := range parts {
+		f := fields[part]
+		if f == nil {
+			return false
+		}
+		if len(f.kids) == 0 {
+			// A field inside one whose inner fields aren't listed is the
+			// vendor's to check; inside a plain value there is none.
+			return f.open || i == len(parts)-1
+		}
+		fields = f.kids
+	}
+	return true
 }
 
 // fieldAt says where a refused path's field goes, so the asker places it
@@ -246,10 +254,13 @@ func listFields(fields map[string]*field) string {
 // tool that doesn't describe the operation, refuses it, never binds by guess.
 // With no sign-in yet (g nil) there's nothing to read it through: a narrowed
 // read is left for its first call (fieldsHold), and a narrowed write is
-// refused, since its person would sign fields nobody checked. It returns what
-// to refuse, or "".
-func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools []ToolRequest) (string, error) {
+// refused, since its person would sign fields nobody checked. It returns
+// everything to refuse, or nil.
+func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools []ToolRequest) (*toolRefusal, error) {
+	var refused faults
 	read := map[string]map[string]*field{}
+	// Once a read got no answer, no other is tried: the one who asks waits for it.
+	down := false
 	for _, t := range tools {
 		d, op, write, ok := narrowedTo(t)
 		if !ok {
@@ -259,8 +270,9 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 		approvedDescriber := g != nil && slices.ContainsFunc(approved, func(a ToolRequest) bool { return a.Tool == d.Tool })
 		if !approvedDescriber {
 			if write && (g == nil || !ownSignIn(g)) {
-				return fmt.Sprintf("%s narrows %s to %s, whose fields planque reads with %s through the sign-in, and there's none yet: connect the app first, with no tools, and ask for %s once its person signed in",
-					name, t.Tool, op, d.Tool, name), nil
+				refused.add(&toolRefusal{Code: CodeCoachRequest, Tool: name, Msg: fmt.Sprintf("%s narrows %s to %s, whose fields planque reads with %s through the sign-in, and there's none yet: connect the app first, with no tools, and ask for %s once its person signed in",
+					name, t.Tool, op, d.Tool, name)})
+				continue
 			}
 			// Only a vendor's own sign-in serves its describing tool: a managed app's, a key's or a browser's
 			// connection is held by its own checks, as before.
@@ -281,16 +293,23 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 		}
 		fields, ok := read[key]
 		if !ok {
-			var why string
-			var err error
-			if fields, why, err = s.describe(ctx, g, d, op, t.Fixed); err != nil || why != "" {
+			why := ""
+			if !down {
+				var err error
+				if fields, why, err = s.describe(ctx, g, d, op, t.Fixed); err != nil && approvedDescriber {
+					return nil, err
+				}
+				down = err != nil
+			}
+			if down || why != "" {
 				// A read checked by the housekeeping read alone binds nothing it couldn't read, and gives the asker
 				// none of the vendor's answer: only that it couldn't be checked.
 				if !approvedDescriber {
-					return fmt.Sprintf("%s narrows %s to %s, but its fields couldn't be read with the app's own %s just now: nothing is bound by guess, so add %s again",
-						name, t.Tool, op, d.Tool, name), nil
+					why = fmt.Sprintf("%s narrows %s to %s, but its fields couldn't be read with the app's own %s just now: nothing is bound by guess, so add %s again",
+						name, t.Tool, op, d.Tool, name)
 				}
-				return why, err
+				refused.add(&toolRefusal{Code: CodeCoachRequest, Tool: name, Msg: why})
+				continue
 			}
 			read[key] = fields
 		}
@@ -300,18 +319,19 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 		if po, ok := profileOperation(activeProfile(g), name); ok && write && po.Marker != nil {
 			marker = po.Marker.Field
 		}
-		if msg := fieldsCheck(t, d, op, fields, marker); msg != "" {
-			return msg, nil
-		}
+		refused.add(fieldsCheck(t, d, op, fields, marker))
 	}
-	return "", nil
+	return refused.refusal(), nil
 }
 
-// describe reads op's fields with d's tool, with g's token, in the account
-// the narrowed tool pins (fixed, d.Context), and puts the read on g's
+// describe reads op's fields with d's tool, with g's token, in the account and mode
+// the narrowed tool pins (fixed, d.Context), or g's own where it pins none, and puts the read on g's
 // record. why is the vendor's refusal.
 func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string, fixed map[string]json.RawMessage) (fields map[string]*field, why string, err error) {
 	in := map[string]json.RawMessage{}
+	if slices.Contains(d.Context, stripeContext) {
+		in = actsInOf(g)
+	}
 	for _, k := range d.Context {
 		if v, ok := fixed[k]; ok {
 			in[k] = v
@@ -319,20 +339,7 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 	}
 	in[d.OpArg], _ = json.Marshal(op)
 	args, _ := json.Marshal(in)
-	access, ver, err := s.accessToken(ctx, g, 0)
-	if err != nil {
-		return nil, "", err
-	}
-	var res json.RawMessage
-	for attempt := 0; ; attempt++ {
-		res, err = s.callServed(ctx, g.Request.Server, access, d.Tool, args)
-		if !errors.Is(err, mcp.ErrUnauthorized) || attempt > 0 {
-			break
-		}
-		if access, ver, err = s.accessToken(ctx, g, ver); err != nil {
-			return nil, "", err
-		}
-	}
+	res, err := s.lookThrough(ctx, g, d.Tool, args)
 	if err != nil {
 		return nil, "", fmt.Errorf("couldn't read %s's fields at %s: %w", op, serverOf(g), err)
 	}
@@ -359,6 +366,78 @@ func (s *Server) describe(ctx context.Context, g *Grant, d describer, op string,
 	return parseFields(text.String()), "", nil
 }
 
+// lookThrough calls a vendor's own looking tool for planque itself, through g's sign-in, renewed once where the vendor says
+// it ran out.
+func (s *Server) lookThrough(ctx context.Context, g *Grant, tool string, args json.RawMessage) (json.RawMessage, error) {
+	access, ver, err := s.accessToken(ctx, g, 0)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.callServed(ctx, g.Request.Server, access, tool, args)
+	if errors.Is(err, mcp.ErrUnauthorized) {
+		if access, _, err = s.accessToken(ctx, g, ver); err != nil {
+			return nil, err
+		}
+		res, err = s.callServed(ctx, g.Request.Server, access, tool, args)
+	}
+	return res, err
+}
+
+// actsIn is the describer of a vendor tool that acts in one account, in one mode, and whether tool is one.
+func actsIn(tool string) (describer, bool) {
+	i := slices.IndexFunc(describers, func(d describer) bool {
+		return slices.Contains(d.Context, stripeContext) && (slices.Contains(d.Reads, tool) || slices.Contains(d.Writes, tool))
+	})
+	if i < 0 {
+		return describer{}, false
+	}
+	return describers[i], true
+}
+
+// knowsMode has g know whether its account is a test one or moves real money, where one of tools acts in it: a sign-in's mode
+// is planque's to know, and nobody's to be asked. It's kept as the sign-in is made (signedInAccount); a connection from before
+// that, or whose vendor named its account and not its mode, has it read here, once, with the vendor's own accounts tool through
+// the sign-in, and kept. Never an asker's word. Where the read fails, or lists no such account, it stays unknown and is read
+// again the next time.
+func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
+	if g.AccountLive != nil || g.Account == "" || s.MCP == nil || !ownSignIn(g) {
+		return
+	}
+	i := slices.IndexFunc(tools, func(t string) bool { _, ok := actsIn(t); return ok })
+	if i < 0 {
+		return
+	}
+	d, _ := actsIn(tools[i])
+	res, err := s.lookThrough(ctx, g, d.Accounts, json.RawMessage(`{}`))
+	if err != nil {
+		s.log().WarnContext(ctx, "the account's mode couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
+		return
+	}
+	accounts, _ := sessionAccounts(res)
+	at := slices.IndexFunc(accounts, func(a sessionAccount) bool { return a.Context == g.Account })
+	if at < 0 {
+		s.log().WarnContext(ctx, "the vendor lists no mode for the connection's account", slog.String("grant", g.ID))
+		return
+	}
+	learn := func(g *Grant) {
+		g.AccountLive, g.AccountName = &accounts[at].Live, cmp.Or(g.AccountName, accounts[at].Name)
+		g.event(s.now(), "read whether the connection's account is a test one, with "+d.Accounts+" at "+serverOf(g))
+	}
+	learn(g)
+	// Kept by itself, on the record as it's stored: what's being asked of g may still be refused. One changed meanwhile is read
+	// again the next time.
+	kept, err := s.loadGrant(ctx, g.Tenant, g.ID)
+	if err != nil || kept.ver != g.ver {
+		return
+	}
+	learn(kept)
+	if err := s.saveGrant(ctx, kept); err != nil {
+		s.log().WarnContext(ctx, "the account's mode was read and not kept", slog.String("grant", g.ID), logerr.Err(err))
+		return
+	}
+	g.ver = kept.ver
+}
+
 // fieldsHold checks g's i-th tool, once, when it is a narrowed tool not yet
 // checked: against its operation's fields, read with its describing tool, as
 // adding it is checked now, through g's sign-in whether or not the owner
@@ -373,11 +452,12 @@ func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why str
 	if _, _, _, ok := narrowedTo(t.ToolRequest); !ok || t.FieldsChecked {
 		return "", ""
 	}
+	s.knowsMode(ctx, g, []string{t.Tool})
 	approved := make([]ToolRequest, len(g.Tools))
 	for j, gt := range g.Tools {
 		approved[j] = gt.ToolRequest
 	}
-	msg, err := s.operationsCheck(ctx, g, approved, []ToolRequest{t.ToolRequest})
+	refused, err := s.operationsCheck(ctx, g, approved, []ToolRequest{t.ToolRequest})
 	// The vendor ended the sign-in: that's what the owner fixes, by signing
 	// in again, not the tool's fields.
 	if out := (signedOutError{}); errors.As(err, &out) {
@@ -387,8 +467,8 @@ func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why str
 		s.log().WarnContext(ctx, "fields unread; refusing", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 		return CodeDefinitionUnread, "planque couldn't read the operation's fields to check " + t.Name
 	}
-	if msg != "" {
-		return CodeDefinitionInvalid, t.Name + " needs changing: " + msg
+	if refused != nil {
+		return CodeDefinitionInvalid, t.Name + " needs changing: " + refused.Msg
 	}
 	g.Tools[i].FieldsChecked = true
 	if err := s.saveGrant(ctx, g); err != nil {
@@ -446,53 +526,96 @@ func DecodeDescriberServers(raw []byte) (map[string][]string, error) {
 // maxDescriberServers bounds the setting: a few test vendors, not a directory.
 const maxDescriberServers = 10
 
-// pinAccount pins the account a narrowed tool acts in (d.Context's
-// stripe_context) to the grant's own connected account, when the tool
+// pinAccount pins what a narrowed tool acts in (d.Context: the account and
+// whether it's its test or its live side) to the grant's own, when the tool
 // leaves it open: left open, the taf looks the account up on every
 // message, and Coach can forget it (an Eval run). It
 // happens before the owner's words and digest are made, so the owner signs
-// the pinned account, and it only ever narrows. It returns what to refuse,
-// or "": a grant that doesn't cover exactly one account has nothing to pin,
-// and a tool that names another account than the grant's is never taken.
-func pinAccount(g *Grant, tools []ToolRequest) string {
+// what's pinned, and it only ever narrows. It returns the tools held to
+// it, for a read through the sign-in, and what to refuse, or nil: a grant that
+// doesn't cover exactly one account, or whose mode couldn't be read
+// (knowsMode), has nothing to pin, which is said once,
+// and a tool that names another account or mode than the grant's is never taken.
+func pinAccount(g *Grant, tools []ToolRequest) (held []ToolRequest, refused *toolRefusal) {
+	var wrong faults
+	one, said := strings.HasPrefix(g.Account, "acct_"), false
 	for i := range tools {
 		d, _, _, ok := narrowedTo(tools[i])
 		if !ok || !slices.Contains(d.Context, stripeContext) {
+			held = append(held, tools[i])
 			continue
 		}
-		name := cmp.Or(tools[i].Name, tools[i].Tool)
-		if !strings.HasPrefix(g.Account, "acct_") {
-			return name + " acts in one Stripe account, and this connection doesn't cover exactly one: ask the owner to sign in to the one account the taf uses, then add it"
+		name := refTool(tools[i])
+		if !one {
+			if !said {
+				said = true
+				wrong.add(&toolRefusal{Tool: name, Msg: name + " acts in one Stripe account, and this connection doesn't cover exactly one: ask the owner to sign in to the one account the taf uses, then add it"})
+			}
+			continue
 		}
-		if given, ok := tools[i].Fixed[stripeContext]; ok {
-			var account string
-			if json.Unmarshal(given, &account) != nil || account != g.Account {
-				return name + " names another account than this connection's (" + g.Account + "): leave stripe_context out, and planque pins the connection's own"
+		fits := true
+		if given, ok := tools[i].Fixed[stripeContext]; ok && !isAccountOf(g, given) {
+			fits = false
+			wrong.add(&toolRefusal{Tool: name, Field: stripeContext, Want: "no " + stripeContext,
+				Msg: name + " names another account than this connection's (" + g.Account + "): leave stripe_context out, and planque pins the connection's own"})
+		}
+		if given, ok := tools[i].Fixed[stripeLivemode]; ok && g.AccountLive != nil && !isModeOf(g, given) {
+			fits = false
+			wrong.add(&toolRefusal{Tool: name, Field: stripeLivemode, Want: "no " + stripeLivemode,
+				Msg: name + " names another mode than this connection's, which is " + signInMode(g) + ": leave livemode out, and planque pins the connection's own. Nobody is asked which"})
+		}
+		if !fits {
+			continue
+		}
+		if g.AccountLive == nil {
+			if !said {
+				said = true
+				wrong.add(&toolRefusal{Tool: name, Field: stripeLivemode, Want: "no " + stripeLivemode,
+					Msg: name + " acts in this connection's account, and whether that's a test one couldn't be read from " + serverOf(g) + " just now: nothing is asked by guess, so ask again. It's planque's to read, and nobody's to be asked"})
 			}
 			continue
 		}
 		fixed := maps.Clone(tools[i].Fixed)
-		if fixed == nil {
-			fixed = map[string]json.RawMessage{}
-		}
-		fixed[stripeContext], _ = json.Marshal(g.Account)
+		maps.Copy(fixed, actsInOf(g))
 		tools[i].Fixed = fixed
+		held = append(held, tools[i])
 	}
-	return ""
+	return held, wrong.refusal()
+}
+
+// actsInOf is what a tool of g that acts in one account is given for it: the account, and its mode once that's known.
+func actsInOf(g *Grant) map[string]json.RawMessage {
+	own := map[string]json.RawMessage{}
+	if strings.HasPrefix(g.Account, "acct_") {
+		own[stripeContext], _ = json.Marshal(g.Account)
+	}
+	if g.AccountLive != nil {
+		own[stripeLivemode], _ = json.Marshal(*g.AccountLive)
+	}
+	return own
+}
+
+// isAccountOf and isModeOf say that a value a tool or a call gives is g's own account, or its mode.
+func isAccountOf(g *Grant, given json.RawMessage) bool {
+	var account string
+	return json.Unmarshal(given, &account) == nil && account == g.Account
+}
+
+func isModeOf(g *Grant, given json.RawMessage) bool {
+	var live *bool
+	return json.Unmarshal(given, &live) == nil && live != nil && *live == *g.AccountLive
 }
 
 // callAccount holds a call to a vendor tool that acts in one account
-// (d.Context's stripe_context) to the connection's own, whatever the grant
+// (d.Context's stripe_context, and its livemode) to the connection's own, whatever the grant
 // or the taf put in it: defence in depth for a grant whose first request
 // was asked before the owner signed in, when no account could be pinned.
-// A missing account is the connection's;
+// A missing account or mode is the connection's;
 // another is refused, and so is any call on a connection that doesn't cover
-// exactly one account. It returns the arguments to send, or why not.
+// exactly one account. Where the mode isn't known, a call goes with the one its
+// owner signed, or with none. It returns the arguments to send, or why not.
 func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, string, string) {
-	takes := slices.ContainsFunc(describers, func(d describer) bool {
-		return slices.Contains(d.Context, stripeContext) && (slices.Contains(d.Reads, tool) || slices.Contains(d.Writes, tool))
-	})
-	if !takes {
+	if _, ok := actsIn(tool); !ok {
 		return args, "", ""
 	}
 	if !strings.HasPrefix(g.Account, "acct_") {
@@ -504,11 +627,11 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 	if dec.Decode(&in) != nil || in == nil {
 		return nil, CodeBadArguments, tool + "'s arguments aren't an object"
 	}
-	if given, ok := in[stripeContext]; ok {
-		var account string
-		if json.Unmarshal(given, &account) != nil || account != g.Account {
-			return nil, CodeArgumentsRefused, tool + " names another account than this connection's (" + g.Account + ")"
-		}
+	if given, ok := in[stripeContext]; ok && !isAccountOf(g, given) {
+		return nil, CodeArgumentsRefused, tool + " names another account than this connection's (" + g.Account + ")"
+	}
+	if given, ok := in[stripeLivemode]; ok && g.AccountLive != nil && !isModeOf(g, given) {
+		return nil, CodeArgumentsRefused, tool + " names another mode than this connection's, which is " + signInMode(g)
 	}
 	// A reviewed read never asks Stripe to expand a linked object, whatever
 	// reached the call (stripeExpandHeld): planque doesn't expand a Stripe
@@ -521,7 +644,7 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 	// What's sent is always the decoded object, never the bytes as they
 	// came: a key given twice is sent once, as checked, whichever one
 	// another program's parser would have taken.
-	in[stripeContext], _ = json.Marshal(g.Account)
+	maps.Copy(in, actsInOf(g))
 	out, err := json.Marshal(in)
 	if err != nil {
 		return nil, CodeBadArguments, tool + "'s arguments couldn't be sent"

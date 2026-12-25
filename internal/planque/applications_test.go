@@ -38,7 +38,7 @@ func TestRegisteredApplicationApprovalKeepsItsOriginalDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{KV: kv, Sealer: sealer, Applications: map[string]appconfig.Application{"desk": deskApplication()}, ApplicationCredentials: credentials}
-	approval, api, err := s.applicationRequest(ctx, "tenant", "grant", "desk", nil)
+	approval, api, _, err := s.applicationRequest(ctx, "tenant", "desk")
 	if err != nil || api == nil || len(api.Digest) != 64 {
 		t.Fatalf("registered application request failed: %v", err)
 	}

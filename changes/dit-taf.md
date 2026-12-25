@@ -1,0 +1,1 @@
+- Two lines read as more, or as another word, than they mean. In Vietnamese, another person's sign-in no longer says that it lets a taf "change everything", only that it lets it make changes. In Dutch, a sign-in to another account says "dit taf", as the apps do.

@@ -22,9 +22,8 @@ func TestAKeyRefusalCarriesItsCode(t *testing.T) {
 
 	for key, code := range map[string]string{openapi.KeyElsewhere: CodeCoachRequest, openapi.KeyNone: CodeNoKeyScheme} {
 		err := &openapi.Refused{Why: "none of its security schemes is a key sent as asked; it offers x", Key: key}
-		var ce apiCoded
-		if !errors.As(keyRefusal(err), &ce) || ce.code != code || ce.status != 400 || ce.msg != err.Error() {
-			t.Errorf("%s: %+v", key, ce)
+		if r := keyRefusal(err); r == nil || r.Code != code || r.Msg != err.Error() {
+			t.Errorf("%s: %+v", key, r)
 		}
 	}
 	if keyRefusal(&openapi.Refused{Why: "no operation planque can call"}) != nil || keyRefusal(errors.New("read failed")) != nil {

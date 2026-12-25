@@ -531,6 +531,10 @@ refusal. The app is told by its name or by the vendor's address. `client_secret`
 go from every app's answers, since a shop's server can pass on a payment of its Stripe; a file or a mail somebody keeps with
 such a word in it stays as it is. A tool whose job is the field keeps it, and KIFF holds that one.
 
+Stripe's `fingerprint`, on a card or a bank account, goes the same ways. It lets nobody in: it tells one card at every payment,
+and no job needs that. The brand and the last four digits stay. In a text it's cut as a field alone, since a shop may sell what
+the word means.
+
 **All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
 planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks
 it too. What builds an answer cuts nothing itself, and a test fails when something does.
@@ -748,7 +752,8 @@ another account at the app, or none of these can do the job.
 - **A sign-in or key used again is asked for with its tools.** `reuse` with
   `tools: []` is 400 `coach_request`, field `tools`, and nothing is made: they're
   signed in, so there's nothing to connect first. Only a managed app's sign-in
-  is reused with none.
+  is reused with none. The tools are in KIFF before the yes, as a new key's are,
+  so the taf's Card is drafted over them and signed with it.
 - **The first to do more than look says so.** Where nothing approved on a
   sign-in or key could do more than look, ended connections included, one that
   would has a line on its approval: until now it was only for looking
@@ -763,8 +768,8 @@ another account at the app, or none of these can do the job.
 **A write by an app's broad tool, on a sign-in that's there** (Stripe's
 `stripe_api_write` narrowed to one operation, asked with `reuse`): its fields are
 read through that sign-in with the app's describing tool, and held to before
-anybody is asked. Nobody is asked for that look: it reads an operation's field
-names, and nothing of the account. A refund is asked so for any
+anybody is asked. Nobody is asked for that look: it reads the names of an operation's
+fields and nothing else, also where the sign-in is another person's on the account ([docs/api.md](api.md)). A refund is asked so for any
 account: its amount counted, its currency read from the charge. With real money,
 Stripe has a person approve each refund made over a sign-in, on its own page,
 before it's retried with a token no taf has: there a key is what refunds.

@@ -158,14 +158,14 @@ func TestOneOfIsRefusedOffAnAPIKeyGrant(t *testing.T) {
 		{Tool: "create_invoice", Name: "draft", Fixed: map[string]json.RawMessage{"status": json.RawMessage(`"draft"`)},
 			Arguments: map[string]Argument{"iban": {Path: "iban", Type: "string", OneOf: &OneOf{Tool: "get_organization", Path: "bank_accounts.iban"}}}}}
 	for _, kind := range []string{"", "mcp", "rest", KindBrowser} {
-		if msg := oneOfWithoutKey(kind, withOneOf); !strings.Contains(msg, "only on an API-key grant") {
+		if msg := saidOf(oneOfWithoutKey(kind, withOneOf)); !strings.Contains(msg, "only on an API-key grant") {
 			t.Errorf("kind %q: %q", kind, msg)
 		}
 	}
-	if msg := oneOfWithoutKey(KindAPIKey, withOneOf); msg != "" {
+	if msg := saidOf(oneOfWithoutKey(KindAPIKey, withOneOf)); msg != "" {
 		t.Fatal(msg)
 	}
-	if msg := oneOfWithoutKey("", withOneOf[:1]); msg != "" {
+	if msg := saidOf(oneOfWithoutKey("", withOneOf[:1])); msg != "" {
 		t.Fatalf("no one_of: %q", msg)
 	}
 

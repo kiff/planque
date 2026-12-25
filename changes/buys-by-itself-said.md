@@ -1,0 +1,1 @@
+- A browser's checkout said each purchase was held for approval each time, which isn't so where the person's Card lets the taf buy by itself up to a figure. It now says both, in every language: "held for your approval each time, unless the Card you signed for this taf lets it buy by itself, up to the figure on it".
