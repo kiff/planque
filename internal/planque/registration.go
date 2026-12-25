@@ -65,6 +65,11 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), registrationTimeout)
 	defer cancel()
+	// What KIFF is told of a tool rests on its definition, which a list of connections doesn't read.
+	if err := s.putBack(ctx, tenantPK(g.Tenant), g); err != nil || !g.whole() {
+		s.log().WarnContext(ctx, "registration not updated: a tool's definition couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
+		return
+	}
 	key, err := s.connectorKey(ctx, g.Tenant)
 	if err != nil {
 		s.log().WarnContext(ctx, "registration not updated: no connector key", slog.String("grant", g.ID))
