@@ -443,7 +443,10 @@ sign-in view answers 409 `browser_busy` and gives its lease back. It's never
 the run's next call, and one whose send waits for its person is kept for
 their yes. Between two calls it rests (worker contract 12): its network is
 shut, so its page sends and loads nothing, the time of its last page on each
-host is written down, and its sites are free for any other session. What goes
+host is written down, and its sites are free for any other session. A run's
+sign-ins and cart are sealed then too, so a step whose person says yes after
+the browser has gone goes on in a new one from there, once, or is refused
+with why (`browser_busy`, `page_changed`). What goes
 on with it takes the sites again first, with the pauses as they are by then,
 and only then is its network opened. If another session is on a site by then,
 the call is `browser_busy` and the browser stays as it was; a person's yes to
