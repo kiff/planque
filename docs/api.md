@@ -84,8 +84,11 @@ when there is one. Coach turns them into plain words; the person never
 reads planque's text. For example:
 `{"error": "linkedin_post: fixed argument \"author\"'s value isn't JSON: …", "code": "pin_shape", "tool": "linkedin_post", "field": "author", "want": "dotted path → JSON value"}`.
 A request with more than one fault is refused once, for all of them: `error` says the first and then every other, and
-`also` lists the others, each with its own code. For an app connected by its key, that's what its API description says
-too. Past 12 KB of words, `error` ends with how many more there are.
+`also` lists the others, each with its own code. It's the same for a new connection, for a request that uses a sign-in
+or key again (`reuse`), and where a connection's tools are set: what planque sees by itself, what the app's API
+description or list of tools says, an operation's own fields, the account a tool names, the profile, and what moves
+money. One thing is said of a tool where the rest rests on it: a tool the app doesn't list (`coach_request`, `want` the
+names it lists) isn't read further. Past 12 KB of words, `error` ends with how many more there are.
 The codes: `agent_required`, `too_many_tools`, `tool_name`, `tool_twice`,
 `tool_title`, `title_twice`, `read_only_moves_amount`,
 `idempotency_reserved`, `setup_reads_not_read`, `setup_reads_alone`
@@ -227,9 +230,11 @@ The fields a narrowed tool may reach are the operation's own: planque reads
 them with the vendor's describing tool and
 refuses a path into `parameters` the operation doesn't take, with the list
 it does, before the owner is asked. That look is planque's own, through a
-sign-in that's there, and nobody is asked for it: it reads the operation's
-field names, and nothing of the account. With no sign-in yet, a narrowed write
-is refused: connect first, with no tools, and ask for it then. The read is on
+sign-in that's there, and nobody is asked for it: it reads the names of the
+operation's fields and nothing else, of the account or in it, also where the
+sign-in is another person's on the same account. With no sign-in yet, a narrowed write
+is refused: connect first, with no tools, and ask for it then. Where the look
+fails, the tool is refused too, a write as a read: nothing is bound by guess. The read is on
 the grant's record.
 
 A tool that moves money names the read that says its currency

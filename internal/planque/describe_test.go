@@ -412,28 +412,28 @@ func TestPinAccountPinsOnlyTheOneAccountTheConnectionCovers(t *testing.T) {
 		return []ToolRequest{{Tool: "stripe_api_read", Name: "read_charge", Fixed: f}}
 	}
 	for _, account := range []string{"", "not_an_account"} {
-		if msg := pinAccount(&Grant{Account: account}, tool(nil)); !strings.Contains(msg, "this connection doesn't cover exactly one") {
+		if msg := pinned(&Grant{Account: account}, tool(nil)); !strings.Contains(msg, "this connection doesn't cover exactly one") {
 			t.Errorf("account %q: %q", account, msg)
 		}
 	}
 	g := &Grant{Account: "acct_one"}
-	if msg := pinAccount(g, tool(map[string]string{"stripe_context": "acct_two"})); !strings.Contains(msg, "names another account than this connection's (acct_one)") {
+	if msg := pinned(g, tool(map[string]string{"stripe_context": "acct_two"})); !strings.Contains(msg, "names another account than this connection's (acct_one)") {
 		t.Errorf("another account: %q", msg)
 	}
 	kept := tool(map[string]string{"stripe_context": "acct_one"})
-	if msg := pinAccount(g, kept); msg != "" || string(kept[0].Fixed["stripe_context"]) != `"acct_one"` {
+	if msg := pinned(g, kept); msg != "" || string(kept[0].Fixed["stripe_context"]) != `"acct_one"` {
 		t.Errorf("its own account: %q %s", msg, kept[0].Fixed["stripe_context"])
 	}
 	open := tool(nil)
 	original := maps.Clone(open[0].Fixed)
-	if msg := pinAccount(g, open); msg != "" || string(open[0].Fixed["stripe_context"]) != `"acct_one"` {
+	if msg := pinned(g, open); msg != "" || string(open[0].Fixed["stripe_context"]) != `"acct_one"` {
 		t.Errorf("left open: %q %s", msg, open[0].Fixed["stripe_context"])
 	}
 	if _, ok := original["stripe_context"]; ok {
 		t.Error("the asker's own map was changed in place")
 	}
 	other := []ToolRequest{{Tool: "list_charges", Name: "list_charges"}, {Tool: "stripe_api_read", Name: "broad"}}
-	if msg := pinAccount(&Grant{}, other); msg != "" || other[0].Fixed != nil || other[1].Fixed != nil {
+	if msg := pinned(&Grant{}, other); msg != "" || other[0].Fixed != nil || other[1].Fixed != nil {
 		t.Errorf("not a narrowed Stripe tool: %q %+v", msg, other)
 	}
 }
@@ -567,11 +567,11 @@ func TestATafsStripeReadsActInTheConnectionsAccount(t *testing.T) {
 	for _, op := range []string{stripeListInvoices, stripeListPayouts} {
 		opv, _ := json.Marshal(op)
 		tools := []ToolRequest{{Tool: stripeRead, Name: "read", Fixed: map[string]json.RawMessage{stripeOperation: opv}}}
-		if msg := pinAccount(g, tools); msg != "" || string(tools[0].Fixed[stripeContext]) != `"acct_one"` {
+		if msg := pinned(g, tools); msg != "" || string(tools[0].Fixed[stripeContext]) != `"acct_one"` {
 			t.Errorf("%s pinned: %q %s", op, msg, tools[0].Fixed[stripeContext])
 		}
 		other := []ToolRequest{{Tool: stripeRead, Name: "read", Fixed: map[string]json.RawMessage{stripeOperation: opv, stripeContext: json.RawMessage(`"acct_two"`)}}}
-		if msg := pinAccount(g, other); !strings.Contains(msg, "names another account") {
+		if msg := pinned(g, other); !strings.Contains(msg, "names another account") {
 			t.Errorf("%s, another account asked: %q", op, msg)
 		}
 		args := json.RawMessage(`{"stripe_api_operation_id":` + string(opv) + `,"stripe_context":"acct_two"}`)
@@ -604,4 +604,17 @@ func TestAStripeReadsCallNeverExpands(t *testing.T) {
 	if _, _, why := callAccount(g, stripeRead, json.RawMessage(`{"stripe_api_operation_id":"GetAccountsAccount","parameters":{"expand":["settings"]}}`)); why != "" {
 		t.Errorf("the account read: %q", why)
 	}
+}
+
+// pinned is what pinAccount refuses, in words.
+func pinned(g *Grant, tools []ToolRequest) string {
+	_, refused := pinAccount(g, tools)
+	return saidOf(refused)
+}
+
+func saidOf(r *toolRefusal) string {
+	if r == nil {
+		return ""
+	}
+	return r.Msg
 }

@@ -138,19 +138,18 @@ type apiAsk struct {
 	Guide string `json:"guide,omitempty"`
 }
 
-// readAPI reads the description an API-key grant names, checks the tools
-// asked for against it and keeps it as the grant's snapshot. msg is the
-// refusal in words, for the agent; err is planque's own failure. asked is what's wrong with the
-// request already: it's refused with what the description says, all in one answer. byProfile is moneyUnitRefusal's.
-func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, tools []ToolRequest, asked *toolRefusal, byProfile bool, expectedDigest ...string) (*APIRequest, *openapi.Snapshot, string, error) {
+// readAPI reads the description an API-key grant names, and gives the grant's API and that description: whole, or of a big
+// API the operations tools name. unread is why it can't be used, for the agent. Nothing is kept yet: the tools are held
+// against it first (refused).
+func (s *Server) readAPI(ctx context.Context, a apiAsk, tools []ToolRequest, expectedDigest ...string) (api *APIRequest, snap *openapi.Snapshot, unread *toolRefusal) {
 	a.URL, a.Base = strings.TrimSpace(a.URL), strings.TrimSpace(a.Base)
 	if len(a.Bases) > 0 || strings.Contains(a.Base, "{") {
 		// A template or a list of regions belongs to a reviewed entry, resolved to one address before this.
-		return nil, nil, "api.base is one address: a template or a list of regions is for a catalog entry", nil
+		return nil, nil, inWords("api.base is one address: a template or a list of regions is for a catalog entry")
 	}
 	a.Auth.In, a.Auth.Name = strings.TrimSpace(a.Auth.In), strings.TrimSpace(a.Auth.Name)
 	if a.URL == "" {
-		return nil, nil, "api.url is required: the vendor's OpenAPI description, in JSON or YAML", nil
+		return nil, nil, inWords("api.url is required: the vendor's OpenAPI description, in JSON or YAML")
 	}
 	var raw []byte
 	var err error
@@ -159,15 +158,14 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		// the Bot API, its server and where the token goes.
 		raw, a.Base, a.Auth, a.Operations = []byte(telegramAPI), s.telegramAPIBase(), telegramAuth, nil
 	} else if raw, err = s.REST.Fetch(ctx, a.URL); err != nil {
-		return nil, nil, "Couldn't read the API description at " + rest.ShownURL(a.URL) + ": " + err.Error(), nil
+		return nil, nil, inWords("Couldn't read the API description at " + rest.ShownURL(a.URL) + ": " + err.Error())
 	}
 	if len(expectedDigest) > 0 && expectedDigest[0] != "" {
 		sum := sha256.Sum256(raw)
 		if hex.EncodeToString(sum[:]) != expectedDigest[0] {
-			return nil, nil, "the vendor description changed since this catalog entry was reviewed", nil
+			return nil, nil, inWords("the vendor description changed since this catalog entry was reviewed")
 		}
 	}
-	var snap *openapi.Snapshot
 	if len(a.Operations) > 0 {
 		snap, err = openapi.ParseOperations(raw, a.Auth, a.Operations)
 	} else {
@@ -175,88 +173,64 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		var rf *openapi.Refused
 		if errors.As(err, &rf) && rf.TooMany && len(tools) > 0 && len(tools) <= openapi.MaxOperations {
 			// A big API (Stripe's, GitHub's), asked for with the job's operations as describe named them: its
-			// snapshot is those operations alone, as a selection would be.
+			// snapshot is those operations alone, as a selection would be. One it lacks is said by apiToolsCheck, with
+			// what the description says of the others.
 			names := make([]string, 0, len(tools))
 			for _, t := range tools {
-				if !slices.Contains(names, t.Tool) {
+				if openapi.ToolName.MatchString(t.Tool) && !slices.Contains(names, t.Tool) {
 					names = append(names, t.Tool)
 				}
 			}
 			snap, err = openapi.ParseOperations(raw, a.Auth, names)
+			if errors.As(err, &rf) && len(rf.Missing) > 0 && len(rf.Missing) < len(names) {
+				snap, err = openapi.ParseOperations(raw, a.Auth, slices.DeleteFunc(names, func(n string) bool { return slices.Contains(rf.Missing, n) }))
+			}
 		}
 	}
 	if err != nil {
 		if coded := keyRefusal(err); coded != nil {
-			return nil, nil, "", coded
+			return nil, nil, coded
 		}
-		return nil, nil, err.Error(), nil
+		return nil, nil, inWords(err.Error())
 	}
 	if a.Base == "" && len(snap.Servers) > 0 {
 		a.Base = snap.Servers[0]
 	}
 	if a.Base == "" && len(snap.Accounts) > 0 {
-		return nil, nil, "api.base is required: the API is at each account's own address (" + snap.Accounts[0] + "); ask the owner for theirs", nil
+		return nil, nil, inWords("api.base is required: the API is at each account's own address (" + snap.Accounts[0] + "); ask the owner for theirs")
 	}
 	if a.Base == "" {
-		return nil, nil, "api.base is required: the description names no server", nil
+		return nil, nil, inWords("api.base is required: the description names no server")
 	}
 	if err := s.REST.CheckURL(a.Base); err != nil {
-		return nil, nil, "api.base: " + err.Error(), nil
+		return nil, nil, inWords("api.base: " + err.Error())
 	}
 	if len(snap.Accounts) > 0 && !slices.Contains(snap.Servers, strings.TrimRight(a.Base, "/")) && !openapi.OnAccountServer(snap.Accounts, a.Base) {
 		// An account's address stays on the vendor's own server, or the key could go wherever a request names.
-		return nil, nil, "api.base is an account's own address, as " + snap.Accounts[0] + " with each part one word of letters, digits or dashes", nil
-	}
-	fault := faults{asked, apiToolsCheck(snap, tools), moneyUnitRefusal(ofOperations(tools, snap), listedOperations(snap), byProfile)}.refusal()
-	if len(expectedDigest) == 0 || expectedDigest[0] == "" {
-		// An entry reviewed whole needs no guide: nobody writes its values here.
-		if r := guideUnread(a.Base, a.Guide, fault); r != nil {
-			return nil, nil, "", r
-		}
-	}
-	if r := fault; r != nil {
-		// A refusal of the tools goes as an error, so it's answered with its code.
-		return nil, nil, "", r
-	}
-	if r := markTextFields(snap, tools); r != nil {
-		return nil, nil, "", r
-	}
-	if err := s.saveSnapshot(ctx, tenant, grant, snap); err != nil {
-		return nil, nil, "", err
+		return nil, nil, inWords("api.base is an account's own address, as " + snap.Accounts[0] + " with each part one word of letters, digits or dashes")
 	}
 	return &APIRequest{URL: a.URL, Digest: snap.Digest, Base: strings.TrimRight(a.Base, "/"), Auth: a.Auth,
-		Operations: slices.Clone(a.Operations)}, snap, "", nil
+		Operations: slices.Clone(a.Operations)}, snap, nil
 }
 
-// reuseAPI is the API of a new grant that uses from's key, with tools checked against its description and that kept as the new
-// grant's snapshot. from may hold only what its own job took of a big API. For any other operation the description is read
-// again, as for a new key: at the address, for the server and with the place for the key that from's person approved, and what
-// it says now is what this grant's person signs. One reviewed whole, or cut to a selection somebody signed, stays as it is.
-func (s *Server) reuseAPI(ctx context.Context, tenant, id string, from *Grant, tools []ToolRequest, byProfile bool) (*APIRequest, string, error) {
-	api := from.Request.API
-	snap, err := s.loadSnapshot(ctx, tenant, from.ID)
-	if err != nil {
-		return nil, "", err
+// reuseAPI is the API of a new grant that uses from's key, and the description it's held to. from may hold only what its own
+// job took of a big API. For any other operation the description is read again, as for a new key: at the address, for the
+// server and with the place for the key that from's person approved, and what it says now is what this grant's person signs.
+// One reviewed whole, or cut to a selection somebody signed, stays as it is.
+func (s *Server) reuseAPI(ctx context.Context, tenant string, from *Grant, tools []ToolRequest) (api *APIRequest, snap *openapi.Snapshot, unread *toolRefusal, err error) {
+	api = from.Request.API
+	if snap, err = s.loadSnapshot(ctx, tenant, from.ID); err != nil {
+		return nil, nil, nil, err
 	}
-	lacks := slices.ContainsFunc(tools, func(t ToolRequest) bool {
-		return !slices.ContainsFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == t.Tool })
-	})
-	if lacks && from.Request.Kind == KindAPIKey && api.SourceKind == "" && len(api.Operations) == 0 {
-		// Whoever asks has no field for the app's guide beside a reuse: its mark is the one in force.
-		guide, _ := guideAt(api.Base)
-		again, _, msg, err := s.readAPI(ctx, tenant, id, apiAsk{URL: api.URL, Base: api.Base, Auth: api.Auth, Guide: guide.Mark}, tools, nil, byProfile)
-		if again != nil {
-			again.VersionPin = api.VersionPin
-		}
-		return again, msg, err
+	lacks := slices.ContainsFunc(tools, func(t ToolRequest) bool { return operationOf(snap, t.Tool) < 0 })
+	if !lacks || from.Request.Kind != KindAPIKey || api.SourceKind != "" || len(api.Operations) > 0 {
+		return api, snap, nil, nil
 	}
-	if r := apiToolsCheck(snap, tools); r != nil {
-		return nil, "", r
+	pin := api.VersionPin
+	if api, snap, unread = s.readAPI(ctx, apiAsk{URL: api.URL, Base: api.Base, Auth: api.Auth}, tools); api != nil {
+		api.VersionPin = pin
 	}
-	if r := markTextFields(snap, tools); r != nil {
-		return nil, "", r
-	}
-	return api, "", s.saveSnapshot(ctx, tenant, id, snap)
+	return api, snap, unread, nil
 }
 
 // markTextFields sets each tool's TextFields from its operation in snap, as
@@ -264,9 +238,10 @@ func (s *Server) reuseAPI(ctx context.Context, tenant, id string, from *Grant, t
 // set (settable): the AI disclosure goes in one of them, and KIFF refuses a call
 // with an argument the tool doesn't list. None on a read (GET or HEAD, by the
 // method, never a vendor's flag), and whatever the asking agent sent is
-// replaced, never kept. Run once apiToolsCheck passed; a write planque can't
+// replaced, never kept. Read for a tool apiToolsCheck passed; a write planque can't
 // read is refused (refTextUnclear), never let through as having no text.
 func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for i := range tools {
 		tools[i].TextFields = nil
 		j := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == tools[i].Tool })
@@ -275,15 +250,16 @@ func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 		}
 		fields, ok := textFields(snap.Operations[j].InputSchema, tools[i].settable, tools[i].readBy)
 		if !ok {
-			return &toolRefusal{Code: refTextUnclear, Tool: refTool(tools[i]), Field: "tool", Want: "an operation whose message field planque can tell",
-				Msg: tools[i].Tool + " reaches someone, but planque can't tell which of its fields carries the message, so the AI disclosure couldn't be put on it; leave it out, or use an operation that names its message (body, text, message)"}
+			refused.add(&toolRefusal{Code: refTextUnclear, Tool: refTool(tools[i]), Field: "tool", Want: "an operation whose message field planque can tell",
+				Msg: tools[i].Tool + " reaches someone, but planque can't tell which of its fields carries the message, so the AI disclosure couldn't be put on it; leave it out, or use an operation that names its message (body, text, message)"})
+			continue
 		}
 		tools[i].TextFields = fields
 	}
 	// The same reading of the schema says whether a create makes a draft that
 	// nothing sends (draft_fixed.go).
 	markDraftFixed(snap, tools)
-	return nil
+	return refused.refusal()
 }
 
 // textWords are the words of an argument's name that say it carries words a
@@ -1230,16 +1206,16 @@ func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapsho
 // code for it: a key sent another way is how the agent asked (it asks again
 // with the scheme the refusal names), and an API that takes no key planque
 // sends is the person's to hear. Any other refusal is nil, and stays uncoded.
-func keyRefusal(err error) error {
+func keyRefusal(err error) *toolRefusal {
 	var rf *openapi.Refused
 	if !errors.As(err, &rf) {
 		return nil
 	}
 	switch rf.Key {
 	case openapi.KeyElsewhere:
-		return apiCoded{apiError{http.StatusBadRequest, err.Error()}, CodeCoachRequest, ""}
+		return &toolRefusal{Code: CodeCoachRequest, Msg: err.Error()}
 	case openapi.KeyNone:
-		return apiCoded{apiError{http.StatusBadRequest, err.Error()}, CodeNoKeyScheme, ""}
+		return &toolRefusal{Code: CodeNoKeyScheme, Msg: err.Error()}
 	}
 	return nil
 }

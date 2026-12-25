@@ -318,13 +318,6 @@ func listedOperations(snap *openapi.Snapshot) []CatalogTool {
 	return listed
 }
 
-// ofOperations are the tools that name an operation of snap: nothing can be said of what another one's arguments mean.
-func ofOperations(tools []ToolRequest, snap *openapi.Snapshot) []ToolRequest {
-	return slices.DeleteFunc(slices.Clone(tools), func(t ToolRequest) bool {
-		return !slices.ContainsFunc(snap.Operations, func(op openapi.Operation) bool { return op.Name == t.Tool })
-	})
-}
-
 // setsCurrency says the taf itself says a currency on each call.
 func (t ToolRequest) setsCurrency() bool {
 	for name, a := range t.Arguments {

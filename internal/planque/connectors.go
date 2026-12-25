@@ -1103,15 +1103,15 @@ func connectorToolName(toolkit, name string) string {
 // chosenDefinitions are the app's definitions of the tools asked, by the name planque gives each: as its catalog kept them for
 // this connection, and for the rest as the provider lists them now, kept the same way. planque reads what it lacks by itself,
 // so whoever asks needs no look at the catalog first. asked is each tool as its asker named it, in the same order: one the app
-// doesn't list is refused by that name, with every other one like it.
-func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) (map[string]connector.Tool, error) {
+// doesn't list is refused by that name, with every other one like it, beside the definitions of the rest.
+func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) (map[string]connector.Tool, *toolRefusal, error) {
 	toolkit := g.Request.Connector.Toolkit
 	out, missing := map[string]connector.Tool{}, map[string]bool{}
 	for _, ask := range tools {
 		var d connector.Tool
 		_, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), connectorToolKey(g, ask.Tool), &d)
 		if err != nil && !errors.Is(err, errNotFound) {
-			return nil, err
+			return nil, nil, err
 		}
 		if err != nil || d.Alias() != ask.Tool || d.Toolkit != toolkit {
 			missing[ask.Tool] = true
@@ -1120,11 +1120,11 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 		out[ask.Tool] = d
 	}
 	if len(missing) == 0 {
-		return out, nil
+		return out, nil, nil
 	}
 	p, err := s.provider(g)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var read []connector.Tool
 	take := func(page connector.Page[connector.Tool]) {
@@ -1147,7 +1147,7 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 	if len(slugs) > 0 {
 		page, err := p.ToolsNamed(ctx, toolkit, slugs)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		take(page)
 		whole = page.Skipped == 0
@@ -1159,7 +1159,7 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 		}
 		page, err := p.Tools(ctx, toolkit, cursor)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		take(page)
 		whole = whole && page.Skipped == 0
@@ -1169,11 +1169,11 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 	}
 	// Read-only only where KIFF classes it a read (markReads), as the catalog lists and keeps it; none chosen without its answer.
 	if _, answered := s.markReads(ctx, g.Tenant, read); !answered {
-		return nil, errNoKIFFClasses
+		return nil, nil, errNoKIFFClasses
 	}
 	for _, d := range read {
 		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: connectorToolKey(g, d.Alias()), TTL: s.now().Add(holdTTL).Unix()}, d, store.Cond{}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[d.Alias()] = d
 	}
@@ -1189,45 +1189,55 @@ func (s *Server) chosenDefinitions(ctx context.Context, g *Grant, tools []ToolRe
 		if !whole {
 			why = "planque found no definition it can use at " + vendorName(g) + " for " + strings.Join(unknown, ", ") + ": ask for it by its slug, as a search gives it, or choose another tool"
 		}
-		return nil, apiCoded{apiError{http.StatusBadRequest, why}, CodeCoachRequest, ""}
+		return out, &toolRefusal{Code: CodeCoachRequest, Field: "tool", Msg: why}, nil
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // definitionPages is the most pages of an app's tools read for the definitions of the few a taf asks.
 const definitionPages = 10
 
-func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) error {
+// selectConnectorTools reads the definitions of tools into g's catalog, and says everything that keeps them from being asked
+// for by what their app says of them. The error is a state of the connection, or a read that failed.
+func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []ToolRequest, asked []string) (*toolRefusal, error) {
 	if err := s.checkConnector(ctx, g); err != nil {
-		return err
+		return nil, err
 	}
-	for _, ask := range tools {
-		if slug, ok := connector.NeverServedAlias(g.Request.Connector.Toolkit, ask.Tool); ok {
-			return notServed(slug, "tool")
+	var refused faults
+	var ask []ToolRequest
+	var named []string
+	for i, t := range tools {
+		if slug, ok := connector.NeverServedAlias(g.Request.Connector.Toolkit, t.Tool); ok {
+			refused.add(notServed(slug, "tool"))
+			continue
 		}
+		ask, named = append(ask, t), append(named, asked[i])
 	}
-	definitions, err := s.chosenDefinitions(ctx, g, tools, asked)
+	definitions, unlisted, err := s.chosenDefinitions(ctx, g, ask, named)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	refused.add(unlisted)
 	g.Catalog = nil
 	g.Connector.Tools = nil
-	for _, ask := range tools {
-		definition := definitions[ask.Tool]
+	for _, t := range ask {
+		definition, ok := definitions[t.Tool]
+		if !ok {
+			continue
+		}
 		if !definition.Covered(grantedScopes(g)) {
-			return apiError{http.StatusConflict, uncoveredWords(g, definition) + ": choose the tools its catalog offers"}
+			return nil, apiError{http.StatusConflict, uncoveredWords(g, definition) + ": choose the tools its catalog offers"}
 		}
 		// What KIFF scopes the Card on is checked against the vendor's schema here, as the API-key path does, not
 		// first at approve: there it failed after the owner's fingerprint, as "could not complete" (a Moneybird
 		// administration_id, an integer, 21 Nov).
-		if r := resourceOutsideSchema(ask, definition.InputSchema); r != nil {
-			return r
-		}
+		refused.add(resourceOutsideSchema(t, definition.InputSchema))
 		g.Connector.Tools = append(g.Connector.Tools, definition)
-		g.Catalog = append(g.Catalog, CatalogTool{Name: ask.Tool, Slug: definition.Slug, Title: label(definition.Name), Description: definition.Description, InputSchema: definition.InputSchema, ReadOnly: definition.ReadOnly})
+		g.Catalog = append(g.Catalog, CatalogTool{Name: t.Tool, Slug: definition.Slug, Title: label(definition.Name), Description: definition.Description, InputSchema: definition.InputSchema, ReadOnly: definition.ReadOnly})
 	}
-	return nil
+	return refused.refusal(), nil
 }
+
 func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 	if g.Connector == nil {
 		return connector.ErrAccount

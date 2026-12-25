@@ -463,35 +463,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		}
 		req.Browser, *req.Tools, req.Profile = b, tools, raw
 	}
+	// What's wrong with the tools is found by each way in, and answered once, for all of it (refused).
+	ask := askedTools{tenant: tenant, agent: req.Agent, server: strings.TrimSpace(req.Server), field: "tools", tools: *req.Tools, reviewed: entry != nil}
+	ask.byProfile = len(req.Profile) > 0
 	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	wrong := faults{
-		checkTools(req.Agent, *req.Tools),
-		toolsCheck(*req.Tools, "tools"),
-		unitInvalid(*req.Tools),
-		inWords(oneOfWithoutKey(req.Kind, *req.Tools)),
-	}
-	// An agent's own ask names each tool by what it does: the owner's approval,
-	// KIFF's Card and the record read the title, never the tool's name. A
-	// catalog entry's tools are planque's own, reviewed when it is installed.
-	if entry == nil {
-		wrong.add(inWords(untitledTools(*req.Tools)))
-	}
-	// Nothing is approved on a grant not made yet: a broad write narrowed
-	// to an operation waits for the vendor's describing tool.
-	// On a sign-in it names, it's checked through that one, once its tools are pinned to its account.
-	if req.Reuse == "" {
-		waits, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools)
-		wrong.add(inWords(waits))
-	}
-	// An API's own description says more of the same tools: what's wrong by it goes in the same answer (readAPI), so a
-	// request isn't refused once for each fault.
-	refused := wrong.refusal()
-	if refused != nil && (req.Kind != KindAPIKey || req.API == nil || req.Reuse != "" || req.Application != "") {
-		writeRefusal(w, refused)
-		return
+		ask.misfit = profileMisfit(err)
 	}
 	if req.Kind != "" && req.Kind != KindAPIKey && req.Kind != KindBrowser && req.Kind != appconfig.MCP && req.Kind != appconfig.REST {
 		writeErr(w, http.StatusBadRequest, `unsupported connection kind`)
@@ -539,6 +515,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	var api *APIRequest
 	var reused *Grant
 	var application *ApplicationApproval
+	// discovers says how to sign in is still to be asked of the server, once the request is one to ask with.
+	discovers := false
+	reviewedDescription := ""
 	if req.Reuse != "" {
 		// A managed app's sign-in, reused for another taf (kiff/tafs#476, gap 2).
 		if from, err := s.loadGrant(r.Context(), tenant, req.Reuse); err == nil && from.Request.Connector != nil {
@@ -575,39 +554,19 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeRefusal(w, reuseNamesTools(g))
 			return
 		}
-		if r := setupReadsAlone(*req.Tools); r != nil {
-			writeRefusal(w, r)
-			return
-		}
-		if r := serverToolsCheck(g, reusedTools.served(), *req.Tools); r != nil {
-			writeRefusal(w, r)
-			return
-		}
-		// The reused sign-in's account is known: an open one is pinned to it
-		// before the owner's words, as on an addition (pinAccount).
-		if msg := pinAccount(g, *req.Tools); msg != "" {
-			writeErr(w, http.StatusBadRequest, msg)
-			return
-		}
-		// Each tool narrowed to one operation takes only the operation's fields, read through this sign-in, as on an addition.
-		if msg, err := s.operationsCheck(r.Context(), g, g.Request.Tools, *req.Tools); err != nil {
-			writeErr(w, http.StatusBadGateway, err.Error())
-			return
-		} else if msg != "" {
-			writeCoded(w, http.StatusBadRequest, CodeCoachRequest, msg)
-			return
+		ask.on, ask.approved, ask.listed = g, g.Request.Tools, g.Catalog
+		ask.already.add(setupReadsAlone(*req.Tools))
+		// The server's list as the check that the sign-in works read it: a tool it no longer has was found only once the
+		// owner had approved (a phone test on 21 Nov 2026: stripe_api_execute, renamed stripe_api_write at Stripe). With
+		// no list read, the connection checks it.
+		for _, t := range reusedTools.served() {
+			ask.names = append(ask.names, t.Name)
 		}
 		if api != nil {
-			again, msg, err := s.reuseAPI(r.Context(), tenant, id, g, *req.Tools, len(req.Profile) > 0)
-			if err != nil {
+			if api, ask.snap, ask.unread, err = s.reuseAPI(r.Context(), tenant, g, *req.Tools); err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			if msg != "" {
-				writeRefusal(w, inWords(msg))
-				return
-			}
-			api = again
 		}
 	case req.Application != "":
 		if req.API != nil {
@@ -622,7 +581,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if refusedMoneyAccount(w, firstMoneyAccount(definition.Server, definition.OAuth.Resource)) {
 			return
 		}
-		application, api, err = s.applicationRequest(r.Context(), tenant, id, req.Application, *req.Tools)
+		application, api, ask.snap, err = s.applicationRequest(r.Context(), tenant, req.Application)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -638,24 +597,14 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if refusedMoneyAccount(w, firstMoneyAccount(req.API.Base, req.API.URL)) {
 			return
 		}
-		var msg string
-		expected := ""
 		if entry != nil {
-			expected = entry.DescriptionSHA256
+			reviewedDescription = entry.DescriptionSHA256
 		}
-		api, _, msg, err = s.readAPI(r.Context(), tenant, id, *req.API, *req.Tools, refused, len(req.Profile) > 0, expected)
-		if err != nil {
-			s.fail(w, r, err)
-			return
+		if api, ask.snap, ask.unread = s.readAPI(r.Context(), *req.API, *req.Tools, reviewedDescription); api != nil {
+			markReviewed(api, reviewedDescription)
+			// The base is the vendor's address for every message that names it.
+			server = api.Base
 		}
-		if msg != "" {
-			// The description couldn't be read: that, and what was wrong before it.
-			writeRefusal(w, faults{inWords(msg), refused}.refusal())
-			return
-		}
-		markReviewed(api, expected)
-		// The base is the vendor's address for every message that names it.
-		server = api.Base
 	case req.Kind == KindBrowser:
 		// No vendor to discover: the browser is planque's own.
 	default:
@@ -666,20 +615,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if refusedMoneyAccount(w, moneyAccountAt(server)) {
 			return
 		}
-		meta, err = s.OAuth.Discover(r.Context(), server)
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
-			return
-		}
-		if sameServer(server, stripeServer) {
-			// Stripe's token answer names no account (stripe_user_id is
-			// Connect's, not the MCP sign-in's): planque reads the accounts
-			// the sign-in covers with Stripe's own tool, once, right after
-			// it (signedInAccount). Kept on the grant, it's the account a
-			// refund's case is on.
-			meta.AccountField = stripeAccountField
-			meta.AccountsTool = stripeAccountsTool
-		}
+		discovers = true
 	}
 	// Whatever kind of request it is (a sign-in, a key, an application), by
 	// the server or base it came to.
@@ -697,51 +633,63 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	if reused != nil && api != nil && api.VersionPin != nil {
 		header = api.VersionPin.Name
 	}
-	if err := bindProfileTransport(req.Profile, api, server, header); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if ask.misfit == nil && ask.unread == nil {
+		if err := bindProfileTransport(req.Profile, api, server, header); err != nil {
+			ask.misfit = profileMisfit(err)
+		}
 	}
 	if asked == "" {
 		asked = askedByAccountKey
 	}
-	// The money floor (money_floor.go), last, on the server the grant is for,
-	// once each tool is known to be well formed, and before planque names
-	// them: a refusal names the tool as it was asked for.
-	// Before a sign-in nothing lists the server's tools; a request that
-	// reuses another grant's sign-in has that grant's listing.
-	var listed []CatalogTool
-	if req.Kind != KindBrowser {
-		switch {
-		case api != nil:
-			// Its description is read and kept by now (readAPI, or the one it reuses), so a tool that would be held is
-			// said here, and never after the person gave their key.
-			snap, err := s.loadSnapshot(r.Context(), tenant, id)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			listed = listedOperations(snap)
-		case reused != nil:
-			listed = reused.Catalog
-		}
+	// Before a sign-in nothing lists the server's tools; a request that reuses another grant's sign-in has that grant's
+	// listing, and an API its description, so a tool that would be held is said here, and never after the person gave
+	// their key.
+	ask.kind, ask.server, ask.profile = req.Kind, server, req.Profile
+	if reused != nil {
+		ask.kind = reused.Request.Kind
 	}
-	var pinned []CatalogTool
-	if api != nil {
-		pinned = listed
+	if ask.snap != nil {
+		ask.listed = listedOperations(ask.snap)
 	}
-	if r := moneyUnitRefusal(*req.Tools, pinned, len(req.Profile) > 0); r != nil {
-		writeRefusal(w, r)
+	refused, err := s.refused(r.Context(), ask)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if req.Kind != KindBrowser {
-		if r := s.floorCheck(tenant, server, *req.Tools, "tools", listed); r != nil {
-			writeRefusal(w, r)
+	if reused == nil && req.API != nil && api != nil && reviewedDescription == "" {
+		// An entry reviewed whole needs no guide: nobody writes its values here.
+		if r := guideUnread(api.Base, req.API.Guide, refused); r != nil {
+			refused = r
+		}
+	}
+	if refused != nil {
+		writeRefusal(w, refused)
+		return
+	}
+	if discovers {
+		meta, err = s.OAuth.Discover(r.Context(), server)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
+			return
+		}
+		if sameServer(server, stripeServer) {
+			// Stripe's token answer names no account (stripe_user_id is
+			// Connect's, not the MCP sign-in's): planque reads the accounts
+			// the sign-in covers with Stripe's own tool, once, right after
+			// it (signedInAccount). Kept on the grant, it's the account a
+			// refund's case is on.
+			meta.AccountField = stripeAccountField
+			meta.AccountsTool = stripeAccountsTool
+		}
+		if refusedMoneyAccount(w, firstMoneyAccount(meta.Resource)) {
 			return
 		}
 	}
-	if r := fixedWordsListed(*req.Tools, listed, func(t ToolRequest) bool { return s.lineDue(r.Context(), api != nil, req.Profile, t) }); r != nil {
-		writeRefusal(w, r)
-		return
+	if ask.snap != nil {
+		if err := s.saveSnapshot(r.Context(), tenant, id, ask.snap); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	tools := *req.Tools
 	originalNames := toolNames(tools)
@@ -934,9 +882,9 @@ func checkTools(agent string, tools []ToolRequest) *toolRefusal {
 		refused.add(&toolRefusal{Code: refAgentRequired, Field: "agent", Want: "the KIFF agent's id",
 			Msg: "agent is required: the KIFF agent of the taf that will use the account"})
 	}
-	if len(tools) > 20 {
-		refused.add(&toolRefusal{Code: refTooManyTools, Field: "tools", Want: "at most 20 tools",
-			Msg: "tools may name at most 20 of the server's tools"})
+	if len(tools) > maxTools {
+		refused.add(&toolRefusal{Code: refTooManyTools, Field: "tools", Want: fmt.Sprintf("at most %d tools", maxTools),
+			Msg: fmt.Sprintf("tools may name at most %d of the server's tools", maxTools)})
 		return refused.refusal()
 	}
 	seen := map[string]bool{}
@@ -2005,29 +1953,6 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
 }
 
-// serverToolsCheck refuses, before the owner sees anything, a tool a reused
-// vendor's MCP server doesn't list now, as the reuse's own check read the list
-// (signInWorks): before, the name was checked only once the owner had
-// approved (a phone test on 21 Nov 2026: stripe_api_execute, renamed
-// stripe_api_write at Stripe). With no list read, the connection checks it,
-// as before.
-func serverToolsCheck(g *Grant, listed []mcpTool, tools []ToolRequest) *toolRefusal {
-	if len(listed) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(listed))
-	for _, t := range listed {
-		names = append(names, t.Name)
-	}
-	for _, t := range tools {
-		if !slices.Contains(names, t.Tool) {
-			return &toolRefusal{Code: refNotListed, Tool: refTool(t), Field: "tool", Want: strings.Join(names, ", "),
-				Msg: serverOf(g) + " has no tool named " + t.Tool + " now; it lists: " + strings.Join(names, ", ") + ". Read grant " + g.ID + "'s catalog and take a name from it"}
-		}
-	}
-	return nil
-}
-
 // setTools is the asking agent choosing, from the catalog, the tools a
 // listed grant gives the taf. The request, its text and its digest change,
 // and the owner approves them on the phone; the sign-in is already held.
@@ -2102,10 +2027,8 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	}
 	// Setup's reads alone are never an approval of their own (the Eval's
 	// third tap): they come with the taf's tools.
-	if r := setupReadsAlone(req.Tools); r != nil {
-		writeRefusal(w, r)
-		return
-	}
+	ask := askedTools{tenant: g.Tenant, agent: g.Request.Agent, kind: g.Request.Kind, server: g.Request.Server, field: "tool", on: g, classed: true}
+	ask.already.add(setupReadsAlone(req.Tools))
 	// A direct Stripe connection that asks for the refund takes planque's
 	// whole request, its case reads and its reviewed profile: a refund's
 	// money rules are never a model's draft (stripe_refunds.go).
@@ -2144,10 +2067,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if g.Request.Connector != nil {
 		// A reused sign-in's first tools take the Setup reads asked with it.
 		if g.Status == StatusListed && g.Request.Reuse != "" && len(g.Request.SetupReads) > 0 {
-			if r := keptSetupReads(g.Request.Connector.Toolkit, req.Tools, g.Request.SetupReads); r != nil {
-				writeRefusal(w, r)
-				return
-			}
+			ask.already.add(keptSetupReads(g.Request.Connector.Toolkit, req.Tools, g.Request.SetupReads))
 		}
 		// A tool asked by its provider's slug is the one the catalog lists.
 		asked := make([]string, len(req.Tools))
@@ -2155,10 +2075,12 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			asked[i] = label(req.Tools[i].Tool)
 			req.Tools[i].Tool = connectorToolName(g.Request.Connector.Toolkit, req.Tools[i].Tool)
 		}
-		if err := s.selectConnectorTools(r.Context(), g, req.Tools, asked); err != nil {
+		refused, err := s.selectConnectorTools(r.Context(), g, req.Tools, asked)
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		ask.already.add(refused)
 	}
 	if g.Request.Connector == nil && len(g.Catalog) == 0 {
 		// A tool it lacks, a write most often, comes in one new request with
@@ -2182,8 +2104,8 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	case adding:
 		has = g.Connected
 	}
-	if len(req.Tools) == 0 || len(has)+len(req.Tools) > 20 {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("tools must name 1 to %d of the catalog's tools", 20-len(has)))
+	if len(req.Tools) == 0 || len(has)+len(req.Tools) > maxTools {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("tools must name 1 to %d of the catalog's tools", maxTools-len(has)))
 		return
 	}
 	all := append(slices.Clone(has), req.Tools...)
@@ -2193,127 +2115,15 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if adding {
 		req.Profile = withApprovedOperations(activeProfile(g), req.Profile, req.Tools)
 	}
-	if g.Request.Connector != nil && len(req.Profile) == 0 {
-		writeErr(w, http.StatusBadRequest, "a connector connection requires an owner-approved profile")
-		return
-	}
+	ask.byProfile = len(req.Profile) > 0
+	misfit := error(nil)
 	if c := g.Request.Connector; c != nil {
-		if err := connectorProfileVendor(req.Profile, c.Title); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+		if misfit = connectorProfileVendor(req.Profile, c.Title); len(req.Profile) == 0 {
+			misfit = errors.New("a connector connection requires an owner-approved profile")
 		}
 	}
-	if req.Profile, err = deriveProfileFields(req.Profile, all, reviewed); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	for i := range has {
-		if !sameToolSettings(has[i], all[i]) {
-			writeErr(w, http.StatusConflict, "adding tools cannot change the existing tools' measurements")
-			return
-		}
-	}
-	req.Tools = all[len(has):]
-	originalNames := toolNames(req.Tools)
-
-	refused := faults{
-		checkTools(g.Request.Agent, req.Tools),
-		toolsCheck(req.Tools, "tool"),
-		unitInvalid(req.Tools),
-		moneyUnitRefusal(req.Tools, pinnedOperations(g), len(req.Profile) > 0),
-		inWords(oneOfWithoutKey(g.Request.Kind, req.Tools)),
-		inWords(untitledTools(req.Tools)),
-	}.refusal()
-	if refused != nil {
-		if g.Request.API != nil && g.Request.Connector == nil {
-			// What its description says of the same tools, in the same answer, when it can be read.
-			if snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID); err == nil {
-				refused = faults{refused, apiToolsCheck(snap, req.Tools)}.refusal()
-			}
-		}
-		writeRefusal(w, refused)
-		return
-	}
-	for i := range req.Tools {
-		j := slices.IndexFunc(g.Catalog, func(c CatalogTool) bool { return c.Name == req.Tools[i].Tool })
-		if j < 0 {
-			writeCoded(w, http.StatusBadRequest, CodeCoachRequest, serverOf(g)+" lists no tool named "+req.Tools[i].Tool)
-			return
-		}
-		// Read-only is the vendor's word, never the asking agent's: the owner
-		// reads "reads only", and KIFF treats it as a read (kiff/agents#139).
-		if req.Tools[i].ReadOnly && !readOnlyAsAsked(req.Tools[i], g.Catalog[j]) {
-			writeErr(w, http.StatusBadRequest, notReadOnly(g, req.Tools[i].Tool))
-			return
-		}
-		if req.Tools[i].Name == "" {
-			req.Tools[i].Name = toolKey(req.Tools[i].Tool, g.ID)
-		}
-		if n := req.Tools[i].Name; slices.ContainsFunc(has, func(h ToolRequest) bool { return h.Name == n }) {
-			writeErr(w, http.StatusConflict, "this grant already has "+n+": send only the tools to add; what it has stays as it is")
-			return
-		}
-	}
-	// Each tool narrowed to one operation takes only the operation's fields,
-	// read with the vendor's describing tool. A refund connection's are
-	// planque's own, checked before the refund is first sent (fieldsHold).
-	if reviewed && stripeRefundsGrant(g) {
-		// checked at first use
-	} else if msg := pinAccount(g, req.Tools); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
-	} else if msg, err := s.operationsCheck(r.Context(), g, has, req.Tools); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	} else if msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
-	}
-	// An API grant's tools set after it's listed are read against its
-	// description as its first request's are (readAPI): each one an operation
-	// it takes, and its text fields planque's own reading (markTextFields),
-	// never left unread. A write whose message fields go unread is taken as
-	// one that carries no message, so its AI disclosure would be skipped. A
-	// managed connector's grant keeps no description of its own: its tools
-	// are its provider's (reuseConnector), as on a first request.
-	if g.Request.API != nil && g.Request.Connector == nil {
-		snap, err := s.loadSnapshot(r.Context(), g.Tenant, g.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if rf := apiToolsCheck(snap, req.Tools); rf != nil {
-			writeRefusal(w, rf)
-			return
-		}
-		if rf := markTextFields(snap, req.Tools); rf != nil {
-			writeRefusal(w, rf)
-			return
-		}
-	}
-	// The money floor (money_floor.go), last, with each tool's schema as the
-	// server listed it.
-	if floorRoute(g) {
-		if r := s.floorCheck(g.Tenant, g.Request.Server, req.Tools, "tool", g.Catalog); r != nil {
-			writeRefusal(w, r)
-			return
-		}
-	}
-	signed := req.Profile
-	if len(signed) == 0 {
-		signed = g.Request.Profile
-	}
-	if r := fixedWordsListed(req.Tools, g.Catalog, func(t ToolRequest) bool { return s.lineDue(r.Context(), byKey(g), signed, t) }); r != nil {
-		writeRefusal(w, r)
-		return
-	}
-	if err := s.freeNames(r.Context(), tenant, g.ID, g.Tools, req.Tools); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if req.Profile, err = renameProfile(req.Profile, originalNames, req.Tools); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	if misfit == nil {
+		req.Profile, misfit = deriveProfileFields(req.Profile, all, reviewed)
 	}
 	header := ""
 	if g.Request.API != nil && g.Request.API.VersionPin != nil {
@@ -2322,7 +2132,59 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if g.Request.Application != nil {
 		header = g.Request.Application.Definition.VersionHeader
 	}
-	if err := bindProfileTransport(req.Profile, g.Request.API, g.Request.Server, header); err != nil {
+	if misfit == nil {
+		misfit = bindProfileTransport(req.Profile, g.Request.API, g.Request.Server, header)
+	}
+	if misfit != nil {
+		ask.misfit = profileMisfit(misfit)
+	} else {
+		for i := range has {
+			if !sameToolSettings(has[i], all[i]) {
+				writeErr(w, http.StatusConflict, "adding tools cannot change the existing tools' measurements")
+				return
+			}
+		}
+		req.Tools = all[len(has):]
+	}
+	originalNames := toolNames(req.Tools)
+	if pinnedAPI(g) {
+		if ask.snap, err = s.loadSnapshot(r.Context(), g.Tenant, g.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	ask.tools, ask.approved, ask.listed, ask.profile = req.Tools, has, g.Catalog, req.Profile
+	if len(ask.profile) == 0 {
+		ask.profile = g.Request.Profile
+	}
+	for _, c := range g.Catalog {
+		ask.names = append(ask.names, c.Name)
+	}
+	// A refund connection's fields are planque's own, checked before the refund is first sent.
+	ask.fieldsLater = reviewed && stripeRefundsGrant(g)
+	refused, err := s.refused(r.Context(), ask)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if refused != nil {
+		writeRefusal(w, refused)
+		return
+	}
+	for i := range req.Tools {
+		if req.Tools[i].Name == "" {
+			req.Tools[i].Name = toolKey(req.Tools[i].Tool, g.ID)
+		}
+		if n := req.Tools[i].Name; slices.ContainsFunc(has, func(h ToolRequest) bool { return h.Name == n }) {
+			writeErr(w, http.StatusConflict, "this grant already has "+n+": send only the tools to add; what it has stays as it is")
+			return
+		}
+	}
+	if err := s.freeNames(r.Context(), tenant, g.ID, g.Tools, req.Tools); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if req.Profile, err = renameProfile(req.Profile, originalNames, req.Tools); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
