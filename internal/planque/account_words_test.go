@@ -65,8 +65,7 @@ func stringOf(v any) string {
 
 // Coach reusing a connection for a new taf reads it from the account's
 // connections, not the grant: so that view says on_demand as the grant view
-// does, by the same rule. Neither ever says a managed connection is
-// unproved: keeping the provider's connections working is the provider's job.
+// does, by the same rule.
 func TestTheAccountsConnectionsSayOnDemandAsTheGrantDoes(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
@@ -86,15 +85,6 @@ func TestTheAccountsConnectionsSayOnDemandAsTheGrantDoes(t *testing.T) {
 		t.Helper()
 		_, view := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, nil, "k_setup")
 		return view
-	}
-	slug := g.Request.Connector.Toolkit
-	// No proof for the app, or one through tafs's own client only: neither
-	// says unproved.
-	for _, proved := range []map[string]Proof{{}, {provedKey(slug): {At: "2026-11-20", How: "oauth", Route: "own"}}} {
-		e.s.Proved = proved
-		if c, v := listed(), grant(); c["unproved"] != nil || v["unproved"] != nil {
-			t.Fatalf("proofs %v: connection %v, grant %v", proved, c["unproved"], v["unproved"])
-		}
 	}
 	// The connection says on_demand exactly when its grant does: not yet,
 	// then once the app was set up on the owner's pick.

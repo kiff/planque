@@ -266,10 +266,6 @@ type catalogEntryView struct {
 	Login bool   `json:"login,omitempty"`
 	State string `json:"state"`
 	Grant string `json:"grant,omitempty"`
-	// Proved: the app connects today this entry's way, as a check connected
-	// it, since when and where that's recorded (proved.json). None for an
-	// app no check has connected this way.
-	Proved *Proof `json:"proved,omitempty"`
 }
 
 // vendorCatalog combines configured entries with paginated provider discovery.
@@ -360,7 +356,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 			// connect through it (managedAllowed), so Connect never offers
 			// what it would then refuse. A connection made to one before
 			// stays listed, so it can be disconnected.
-			if _, made := states[id]; (provedKey(app.Slug) == stripeToolkit || !s.managedAllowed(tenant, app.Slug)) && !made {
+			if _, made := states[id]; (foldedName(app.Slug) == stripeToolkit || !s.managedAllowed(tenant, app.Slug)) && !made {
 				continue
 			}
 			v := catalogEntryView{Entry: id, Vendor: app.Slug, Title: label(app.Name), Icon: app.Icon, How: "oauth", State: "available"}
@@ -380,13 +376,7 @@ func (s *Server) vendorCatalog(w http.ResponseWriter, r *http.Request) {
 	// order; "more" says how many were left out (a search finds the others).
 	entries, more := capCatalog(entries)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Entry < entries[j].Entry })
-	proved := s.provedMap(r.Context())
-	for i := range entries {
-		entries[i].Proved = proofOf(proved, entries[i].Entry, entries[i].How)
-	}
-	// Every proof, by app: an app proved by key with no key entry (Stripe's,
-	// Shippo's) is proved on by_key, the way it was run, and on no entry.
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "by_key": true, "proved": proved, "provider": providerID, "next_cursor": next, "skipped": skipped, "partial": partial, "more": more})
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "by_key": true, "provider": providerID, "next_cursor": next, "skipped": skipped, "partial": partial, "more": more})
 }
 
 // entryStates is each catalog entry the tenant has a connection to, with its
@@ -471,7 +461,7 @@ func (s *Server) requestCatalogGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		if provider, toolkit, match := connectorEntry(id); match {
-			switch provedKey(toolkit) { // as the platform reads it, however it's written
+			switch foldedName(toolkit) { // as the platform reads it, however it's written
 			case stripeToolkit:
 				// A proof test account connects Stripe only by a test key.
 				if a := s.testTenantManaged(r.PathValue("tenant"), toolkit); a != nil {

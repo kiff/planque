@@ -105,39 +105,6 @@ func TestTheToolSearchFindsReviewedEntries(t *testing.T) {
 	}
 }
 
-// A managed app is never said to be unproved, whatever proof is or isn't
-// recorded for it: keeping the provider's connections working is the
-// provider's job, so Coach asks a new taf's rules for it as for any app.
-func TestTheToolSearchNeverSaysAManagedAppIsUnproved(t *testing.T) {
-	e := newInProcessEnv(t)
-	e.enrol()
-	e.s.Connectors = map[string]connector.Provider{"fake": fakeCatalogProvider{}}
-	desk := func() map[string]any {
-		t.Helper()
-		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=list", nil, nil, "k_setup")
-		if st != 200 {
-			t.Fatalf("search: %d %v", st, out)
-		}
-		for _, x := range out["tools"].([]any) {
-			if m := x.(map[string]any); m["app"] == "desk_demo" {
-				return m
-			}
-		}
-		t.Fatalf("desk_demo not found: %v", out)
-		return nil
-	}
-	for _, proved := range []map[string]Proof{
-		{},
-		{"deskdemo": {At: "2026-11-20", How: "oauth", Route: "own"}},
-		{"deskdemo": {At: "2026-11-20", How: "key"}},
-	} {
-		e.s.Proved = proved
-		if got := desk(); got["unproved"] != nil {
-			t.Fatalf("proofs %v: %v", proved, got)
-		}
-	}
-}
-
 // planque's own sign-in entries (stripe) have no tools until the owner
 // signs in, so the search finds them by the vendor's name, first, as the app
 // itself, ahead of the same vendor's key entries: found after them, Coach

@@ -218,7 +218,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		// through it (managedAllowed: not on the published list, or reached
 		// by the account's own client), so Coach never proposes an app the
 		// connection would then refuse.
-		if !ok || provedKey(t.Toolkit) == stripeToolkit || !s.managedAllowed(tenant, t.Toolkit) {
+		if !ok || foldedName(t.Toolkit) == stripeToolkit || !s.managedAllowed(tenant, t.Toolkit) {
 			continue
 		}
 		entry := "connector:" + providerID + ":" + t.Toolkit

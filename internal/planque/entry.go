@@ -110,7 +110,7 @@ func (s *Server) entryVendor(id string) string {
 // ("connector:<provider>:stripe" for mcp.stripe.com).
 func builtinVendor(id string) string {
 	if _, toolkit, ok := connectorEntry(id); ok {
-		id = provedKey(toolkit)
+		id = foldedName(toolkit)
 	}
 	if id == StripeEntry {
 		return stripeVendor

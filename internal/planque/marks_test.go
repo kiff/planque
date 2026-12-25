@@ -23,15 +23,15 @@ func markAsk(t *testing.T, e *env, dev catalogDevice, operator, name string, hos
 	nonce := fmt.Sprintf("n%019d", markNonce.Add(1))
 	at := e.s.now().UTC().Format(time.RFC3339)
 	return e.do("POST", "/v1/marks/managed", map[string]any{"name": name, "hosts": hosts, "follows": follows, "operator": operator, "nonce": nonce, "signed_at": at,
-		"signature": dev.sign(t, e.s.BaseURL, "mark-managed", provedKey(name), digest, nonce, at)}, nil, "")
+		"signature": dev.sign(t, e.s.BaseURL, "mark-managed", foldedName(name), digest, nonce, at)}, nil, "")
 }
 
 func markWithdraw(t *testing.T, e *env, dev catalogDevice, operator, name, digest string) (int, map[string]any) {
 	t.Helper()
 	nonce := fmt.Sprintf("n%019d", markNonce.Add(1))
 	at := e.s.now().UTC().Format(time.RFC3339)
-	return e.do("POST", "/v1/marks/managed/"+provedKey(name)+"/withdraw", map[string]any{"operator": operator, "nonce": nonce, "signed_at": at,
-		"signature": dev.sign(t, e.s.BaseURL, "unmark-managed", provedKey(name), digest, nonce, at)}, nil, "")
+	return e.do("POST", "/v1/marks/managed/"+foldedName(name)+"/withdraw", map[string]any{"operator": operator, "nonce": nonce, "signed_at": at,
+		"signature": dev.sign(t, e.s.BaseURL, "unmark-managed", foldedName(name), digest, nonce, at)}, nil, "")
 }
 
 var intercomHosts = []string{"api.intercom.io", "api.eu.intercom.io", "api.au.intercom.io"}

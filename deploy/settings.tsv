@@ -80,8 +80,6 @@ PLANQUE_PICTURES_KEY	own	no try needs pictures kept
 PLANQUE_PICTURES_URL	own	no try needs pictures kept
 PLANQUE_PICTURE_HOSTS	own	a picture's host is told to KIFF by one planque
 PLANQUE_PRODUCT	same
-PLANQUE_PROOF_STATE_TOKEN	own	a check of ours reads one server
-PLANQUE_PROOF_STATE_URL	own	a check of ours reads one server
 PLANQUE_PROOF_TEST_TENANTS	own	accounts, by name
 PLANQUE_SEALED_FILL	same
 PLANQUE_SECRET	own	its own keys, held in one secret or in several

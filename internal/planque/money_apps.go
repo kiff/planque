@@ -76,12 +76,12 @@ func (a MoneyApp) check() error {
 }
 
 // moneyAppByToolkit is the row whose managed toolkit is toolkit, folded as
-// proofs are (provedKey), or nil.
+// proofs are (foldedName), or nil.
 func moneyAppByToolkit(toolkit string) *MoneyApp {
-	k := provedKey(toolkit)
+	k := foldedName(toolkit)
 	for i := range moneyApps {
 		for _, t := range moneyApps[i].Toolkits {
-			if k != "" && provedKey(t) == k {
+			if k != "" && foldedName(t) == k {
 				return &moneyApps[i]
 			}
 		}

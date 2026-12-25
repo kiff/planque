@@ -256,7 +256,7 @@ func TestAMoneyAccountIsToldByItsDomainAndName(t *testing.T) {
 	}
 	// What the subprocessors page is given to say.
 	for _, m := range moneyAccounts {
-		if !ManagedExcept[provedKey(m.Name)] {
+		if !ManagedExcept[foldedName(m.Name)] {
 			t.Errorf("managed_apps.json doesn't except %s", m.Name)
 		}
 	}

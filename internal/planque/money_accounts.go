@@ -49,14 +49,14 @@ func moneyAccountAt(raw string) string {
 }
 
 // moneyAccountNamed is the service an app or an entry is named for, however it's written, or "".
-func moneyAccountNamed(app string) string { return moneyAccountNames[provedKey(app)] }
+func moneyAccountNamed(app string) string { return moneyAccountNames[foldedName(app)] }
 
 // moneyAccountNames are the services by each of their names, folded once: every row of an owner's list asks several times.
 var moneyAccountNames = func() map[string]string {
 	names := map[string]string{}
 	for _, m := range moneyAccounts {
 		for _, name := range append([]string{m.Name}, m.Apps...) {
-			names[provedKey(name)] = m.Name
+			names[foldedName(name)] = m.Name
 		}
 	}
 	return names

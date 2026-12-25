@@ -60,8 +60,7 @@ No agent request can enable a provider or supply its project key.
 Or put the key in planque's one secret (`PLANQUE_SECRET`, a JSON object) as
 `composio_api_key`: it's read there first, and from `PLANQUE_COMPOSIO_SECRET`
 while the one secret lacks it or can't be read. The one secret also holds
-`door_secret`, `kiff_event_secret`, `proof_state_token` (the read-only
-token for `PLANQUE_PROOF_STATE_URL`, else `PLANQUE_PROOF_STATE_TOKEN`) and
+`door_secret`, `kiff_event_secret` and
 `apps` (`{id: {client_id, client_secret}}`), each read the same way.
 
 For the AWS deployment, pass the same reference as `PLANQUE_COMPOSIO_SECRET`
@@ -92,8 +91,8 @@ two forms, the page's own file's:
   field doesn't read. This is the mode shipped: blocking an app is the
   person's own choice, and what keeps a connection safe is the person's Card,
   KIFF's class on every call (money and delete refused until the Card opens
-  them, the irreversible asked, a tool KIFF hasn't answered for never served),
-  and every change on an app no run has proved asking the owner first. The services that hold their person's own
+  them, the irreversible asked, a tool KIFF hasn't answered for never served).
+  The services that hold their person's own
   money are excepted ([which](connections.md#mcp-client-identity)), for the test
   accounts too, and no mark opens them. Two apps are parked until they're tested: Moneybird and QuickBooks. The test accounts still reach those two, which is how
   they get tested, and Moneybird's key entry is `test_only` for the same
@@ -119,7 +118,7 @@ mode this copy's `except` holds at least the page's (kiff/cloud's
 `managed-apps.yml` checks it hourly). Connections made before stay as
 they are: their calls, tools added to them and a new sign-in on them go on.
 
-The accounts KIFF tests with (Evals, phone proofs) may connect any app, to try
+The accounts KIFF tests with (tries by hand) may connect any app, to try
 one before it's published: `PLANQUE_MANAGED_TEST_TENANTS=tenants:<id>[,<id>]`,
 set at deploy from the deployer's environment and never kept in this
 repository. It widens only this check; a value that isn't that form stops

@@ -36,7 +36,7 @@ func gatedFixture(t *testing.T, apps, tenants []string) (*env, *connectorFixture
 	e.s.Connectors = map[string]connector.Provider{"composio": &composio.Client{HTTP: &http.Client{Transport: c}, Secret: func(context.Context) (string, error) { return "synthetic-project-key", nil }}}
 	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{}, map[string]bool{}
 	for _, a := range apps {
-		e.s.ManagedApps[provedKey(a)] = true
+		e.s.ManagedApps[foldedName(a)] = true
 	}
 	for _, id := range tenants {
 		e.s.ManagedTestTenants[id] = true
@@ -151,7 +151,7 @@ func TestTheShippedListsRead(t *testing.T) {
 		t.Fatal("managed_apps.json:", err)
 	}
 	for _, bad := range []string{`{}`, `null`, `[""]`, `["Gmail","gmail"]`, `["Google Sheets","GoogleSheets"]`, `[] []`} {
-		if _, err := DecodeNames([]byte(bad), provedKey); err == nil {
+		if _, err := DecodeNames([]byte(bad), foldedName); err == nil {
 			t.Errorf("%s read as a list", bad)
 		}
 	}
@@ -176,7 +176,7 @@ func TestTheShippedFileAllowsEveryApp(t *testing.T) {
 		t.Fatalf("the shipped file names %d apps, the page %d: %v", len(ManagedApps), len(names), ManagedApps)
 	}
 	for _, name := range names {
-		if !ManagedApps[provedKey(name)] {
+		if !ManagedApps[foldedName(name)] {
 			t.Errorf("%s isn't named", name)
 		}
 	}

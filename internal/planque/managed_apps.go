@@ -31,7 +31,7 @@ import (
 //go:embed managed_apps.json
 var managedAppsJSON []byte
 
-// ManagedApps is managed_apps.json's names by folded name (provedKey):
+// ManagedApps is managed_apps.json's names by folded name (foldedName):
 // the apps allowed in the list mode, "named" in the all mode. ManagedAll is
 // the all mode, and ManagedExcept its exceptions by folded name. A file that
 // doesn't read stops the build's tests, never a request.
@@ -42,7 +42,7 @@ var ManagedApps, ManagedAll, ManagedExcept = mustManagedList(managedAppsJSON, "m
 // say "all": true, name its exceptions ([] for none), and have no other field.
 func DecodeManagedList(raw []byte) (named map[string]bool, all bool, except map[string]bool, err error) {
 	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '[' {
-		named, err = DecodeNames(t, provedKey)
+		named, err = DecodeNames(t, foldedName)
 		return named, false, map[string]bool{}, err
 	}
 	var m struct {
@@ -60,7 +60,7 @@ func DecodeManagedList(raw []byte) (named map[string]bool, all bool, except map[
 	}
 	named = map[string]bool{}
 	if len(m.Named) > 0 {
-		if named, err = DecodeNames(m.Named, provedKey); err != nil {
+		if named, err = DecodeNames(m.Named, foldedName); err != nil {
 			return nil, false, nil, fmt.Errorf("named: %w", err)
 		}
 	}
@@ -69,7 +69,7 @@ func DecodeManagedList(raw []byte) (named map[string]bool, all bool, except map[
 	if len(m.Except) == 0 {
 		return nil, false, nil, fmt.Errorf(`the all mode names its "except" list, [] for none`)
 	}
-	if except, err = DecodeNames(m.Except, provedKey); err != nil {
+	if except, err = DecodeNames(m.Except, foldedName); err != nil {
 		return nil, false, nil, fmt.Errorf("except: %w", err)
 	}
 	return named, true, except, nil
@@ -157,7 +157,7 @@ func (s *Server) managedListed(tenant, toolkit string) bool {
 	if on, marked := s.managedByMark(toolkit); marked {
 		return on
 	}
-	key := provedKey(toolkit)
+	key := foldedName(toolkit)
 	switch {
 	case s.ManagedApps != nil: // tests: the list mode, with this list
 		return s.ManagedApps[key]
@@ -181,9 +181,9 @@ func (s *Server) ownClientFor(tenant, toolkit string) bool {
 	if !s.OwnClientTenants[tenant] {
 		return false
 	}
-	key := provedKey(toolkit)
+	key := foldedName(toolkit)
 	for _, e := range newestRevisions(s.catalogEntries()) {
-		if e.Application != "" && provedKey(e.Application) == key {
+		if e.Application != "" && foldedName(e.Application) == key {
 			return true
 		}
 	}

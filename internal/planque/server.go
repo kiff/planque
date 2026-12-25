@@ -242,12 +242,6 @@ type Server struct {
 	// ServerApps is the reviewed list of which app a vendor's own server
 	// is: its server, and the catalog entry it belongs to (entry.go).
 	ServerApps map[string]string
-	// Proved is which apps connect today (proved.go); nil is the reviewed
-	// proved.json shipped in the binary.
-	Proved map[string]Proof
-	// ProofState, when set, makes KIFF's proof monitor the only source of
-	// proved marks (proof_state.go); nil keeps Proved.
-	ProofState *ProofState
 	// DescriberServers are the servers, besides Stripe's own, whose first
 	// request gets these describing tools as setup reads with its sign-in
 	// (PLANQUE_DESCRIBER_SERVERS): the Eval's vendor, on a host we run.
@@ -440,9 +434,6 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
-	// The apps that connect today, the way a check ran them (proved.json), for
-	// readers with no account: kiff.dev's apps list. Public, reviewed data only.
-	mux.HandleFunc("GET /v1/proved", s.servePublicProofs)
 	// planque-pay's task (thune_pay.go): its IAM-signed caller is checked in
 	// the handlers, so through the public URL these answer 404.
 	mux.HandleFunc("POST /thune/pay/claim", s.payClaim)

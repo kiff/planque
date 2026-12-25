@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/kiff/planque/internal/secretstore"
@@ -23,4 +24,12 @@ func TestTheProductKeysComeFromTheirOwnPart(t *testing.T) {
 	if got, err := productsKeys(other)(ctx); err == nil {
 		t.Errorf("another part read as the product keys: %q", got)
 	}
+}
+
+// oneSecret answers GetSecretValue with raw, as planque's one secret.
+type oneSecret struct{ raw string }
+
+func (o oneSecret) Do(_ context.Context, _ string, _ any, out any) error {
+	b, _ := json.Marshal(map[string]string{"SecretString": o.raw})
+	return json.Unmarshal(b, out)
 }

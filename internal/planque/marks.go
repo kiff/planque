@@ -117,7 +117,7 @@ var markFollows = regexp.MustCompile(`^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0
 
 // managedMark is a mark as kept and as signed.
 type managedMark struct {
-	Vendor  string         `json:"vendor"`  // the folded name (provedKey)
+	Vendor  string         `json:"vendor"`  // the folded name (foldedName)
 	Name    string         `json:"name"`    // as people know it ("Google Sheets")
 	Hosts   []string       `json:"hosts"`   // exact, sorted
 	Follows string         `json:"follows"` // the published list's date
@@ -228,7 +228,7 @@ func (s *Server) managedByMark(vendor string) (on, ok bool) {
 	if r.failed {
 		return false, true
 	}
-	key := provedKey(vendor)
+	key := foldedName(vendor)
 	if m, found := r.valid[key]; found {
 		return m.State == markActive, true
 	}
@@ -294,7 +294,7 @@ func (s *Server) entryEndpoints(e CatalogEntry) []string {
 // entryManaged says whether the reviewed entry is served as managed: its
 // vendor has an active mark and every endpoint it has is on the mark's hosts.
 func (s *Server) entryManaged(e CatalogEntry) bool {
-	m, ok := s.managedMarks()[provedKey(e.Vendor)]
+	m, ok := s.managedMarks()[foldedName(e.Vendor)]
 	if !ok || m.State != markActive {
 		return false
 	}
@@ -361,7 +361,7 @@ func (s *Server) setManagedMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "send {name, hosts, follows, operator, nonce, signed_at, signature}")
 		return
 	}
-	vendor := provedKey(in.Name)
+	vendor := foldedName(in.Name)
 	if vendor == "" || label(in.Name) != in.Name || len(in.Name) > 128 {
 		writeErr(w, http.StatusBadRequest, "name is the vendor as people know it, on one line")
 		return
@@ -399,7 +399,7 @@ func (s *Server) withdrawManagedMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "send {operator, nonce, signed_at, signature}")
 		return
 	}
-	vendor := provedKey(r.PathValue("vendor"))
+	vendor := foldedName(r.PathValue("vendor"))
 	cur, ok := s.managedMarks()[vendor]
 	if !ok || cur.State != markActive {
 		writeErr(w, http.StatusConflict, "no active managed mark for "+r.PathValue("vendor"))

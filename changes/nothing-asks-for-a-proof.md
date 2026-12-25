@@ -1,0 +1,1 @@
+- Connect apps no longer asks KIFF whether each app is "proved": no answer ever came, and the list waited for it, up to a second. `GET /v1/proved` and the `proved` marks are gone.
