@@ -3928,12 +3928,12 @@ func (s *Server) dropAddition(ctx context.Context, g *Grant, why string) error {
 	return nil
 }
 
-// withdrawTools ends the tools waiting for the owner's approval on a
-// signed-in grant, when the owner declined them: what was declared for them
-// leaves KIFF at once, rather than after its day. An addition leaves the
-// grant connected with what it had; first tools leave it listed. Only the
-// agent that may set the grant's tools withdraws them; it takes access
-// away, never adds any.
+// withdrawTools ends what waits for the owner's approval on a grant, when
+// the owner declined it: at once, rather than after its days. An addition
+// leaves the grant connected with what it had; first tools leave it listed;
+// a request nobody signed in to ends. The person who says no ends it, or the
+// agent that may set the grant's tools and heard the no. It takes away, never
+// adds, so it needs no signature.
 func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	me, err := s.agentKey(r, tenant)
@@ -3950,8 +3950,8 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if !mayAct(me, g) {
-		writeErr(w, http.StatusForbidden, "only the agent that may set this grant's tools may withdraw them")
+	if !saysNo(me) && !mayAct(me, g) {
+		writeErr(w, http.StatusForbidden, "only the agent that may set this grant's tools, or a person who connects this account's tools, in their own session, may withdraw them")
 		return
 	}
 	if _, err := s.expire(r.Context(), g); err != nil {
@@ -3964,37 +3964,52 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-	case g.Status == StatusPending && g.SignedIn && g.Declared:
+	case g.Status == StatusPending && g.SignedIn:
 		// A grant's first tools, declined: they leave KIFF, and the grant
 		// is listed again with its sign-in held, for other tools or its end.
 		if err := s.dropFirstTools(r.Context(), g); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-	case g.Status == StatusPending && !g.SignedIn && g.Declared:
-		// A key grant declined before its key: its declared tools leave KIFF,
-		// and the request ends, as one nobody signed does. No key was given,
-		// so there's nothing to revoke.
-		was := *g
-		if err := s.undeclare(r.Context(), g); err != nil {
+	case g.waitsForApproval() || g.openedByATap():
+		if err := s.declineRequest(r.Context(), g); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		g.HeldUntil = time.Time{}
-		from := g.Status
-		g.Status, g.Reason = StatusFailed, "declined: the owner didn't give the key"
-		g.event(s.now(), "failed: "+g.Reason+"; its declared tools left KIFF")
-		if err := s.saveGrant(r.Context(), g); err != nil {
-			*g = was
-			s.fail(w, r, err)
-			return
-		}
-		s.logEnded(r.Context(), g, from, "the owner, who declined it")
 	default:
-		writeErr(w, http.StatusConflict, "no tools wait for the owner's approval on this grant; it's "+g.Status)
+		writeErr(w, http.StatusConflict, "nothing waits for the owner's approval on this grant; it's "+g.Status)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.view(r, g))
+}
+
+// declineRequest ends a request its owner said no to, before anybody signed
+// in: tools declared for it leave KIFF, and a sign-in page opened by a tap
+// connects nothing afterwards, at the provider either. No sign-in or key was
+// given, so there's none to revoke. An error leaves g as stored.
+func (s *Server) declineRequest(ctx context.Context, g *Grant) error {
+	declared := g.Declared
+	if err := s.undeclare(ctx, g); err != nil {
+		return err
+	}
+	if g.Status == StatusApproved {
+		if err := s.revokeNow(ctx, g); err != nil {
+			return err
+		}
+	}
+	g.HeldUntil = time.Time{}
+	from := g.Status
+	g.Status, g.Reason = StatusFailed, "declined: the owner said no to this request"
+	what := "failed: " + g.Reason
+	if declared {
+		what += "; its declared tools left KIFF"
+	}
+	g.event(s.now(), what)
+	if err := s.saveGrant(ctx, g); err != nil {
+		return err
+	}
+	s.logEnded(ctx, g, from, "the owner, who declined it")
+	return nil
 }
 
 // dropFirstTools ends a signed-in grant's first tools, declined before the
