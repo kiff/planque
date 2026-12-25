@@ -202,3 +202,61 @@ func TestWhoSignedInOutlastsALaterYes(t *testing.T) {
 		t.Errorf("a reused one from before names %q", unknown.signedInBy())
 	}
 }
+
+// Somebody signed in to an app, or gave its key, and a request uses that again with no tool named. Nothing is asked of them: a
+// card had said "You will sign in", to somebody who was, and a yes had connected no tool at all. Whoever asks is told to name
+// the job's tools, and where they are.
+func TestAConnectionUsedAgainIsAskedWithItsTools(t *testing.T) {
+	e := newEnv(t)
+	signedIn := e.detailsGrant()
+	v := newRESTVendor(t)
+	key := e.connectAPI(v)
+	for how, c := range map[string]struct{ id, where string }{
+		"a sign-in": {signedIn, "grant " + signedIn + "'s catalog"},
+		"a key":     {key.ID, v.URL + "/openapi.json"},
+	} {
+		before := len(listed(t, e, ""))
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": c.id, "agent": "agt_next", "tools": []any{}}, nil, "k_setup")
+		if said, _ := out["error"].(string); st != 400 || out["code"] != CodeCoachRequest || out["field"] != "tools" || !strings.Contains(said, c.where) {
+			t.Errorf("%s: %d %v", how, st, out)
+		}
+		if now := len(listed(t, e, "")); now != before {
+			t.Errorf("%s: it left a request: %d, were %d", how, now, before)
+		}
+	}
+	// A request that's still waiting was never read: its answer doesn't pass for an app that offers nothing.
+	st, asked := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_other", "tools": []any{}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("a new sign-in: %d %v", st, asked)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+asked["id"].(string)+"/catalog", nil, nil, "k_setup"); st != 409 || !strings.Contains(mustJSONString(out), "Nothing was read here") {
+		t.Errorf("the list of one that waits: %d %v", st, out)
+	}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+signedIn+"/catalog", nil, nil, "k_setup"); st != 200 || !strings.Contains(mustJSONString(out), stripeWrite) {
+		t.Errorf("the catalog it's sent to: %d %v", st, out)
+	}
+}
+
+// A taf's own connection that only looked gains a tool that does more: where that's signed, it says so, as on another taf's.
+// Declined, it's a connection that looks, and says nothing of it.
+func TestAToolAddedToAConnectionThatOnlyLookedSaysSo(t *testing.T) {
+	e := newEnv(t)
+	line := words.FirstChangeIn("en")
+	id, out := e.addToDetails(map[string]any{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2})
+	if text, _ := out["text"].(string); !strings.Contains(text, line) {
+		t.Errorf("a refund added to a look: %q", text)
+	}
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Request.Tools = g.Connected
+	if _, text := g.sayingIn(saidChosen, "en"); strings.Contains(text, line) {
+		t.Errorf("one that only looks: %q", text)
+	}
+	e.approveAddition(id, out)
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{map[string]any{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true}}}, nil, "k_setup")
+	if text, _ := out["text"].(string); st != 200 || strings.Contains(text, line) {
+		t.Errorf("a look added after: %d %v", st, out)
+	}
+}

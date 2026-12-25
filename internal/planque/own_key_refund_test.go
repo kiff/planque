@@ -122,7 +122,12 @@ func TestTheNextJobOnAKeyTakesOtherOperations(t *testing.T) {
 	// Held to the description as a new key's tools are: an operation it hasn't, and money with no amount to count.
 	for why, tools := range map[string][]map[string]any{
 		"PostNothing": {{"tool": "PostNothing", "title": "Do nothing"}},
-		"total":       {{"tool": "PostRefunds", "name": "refund_payment", "title": "Refund a payment", "amount_argument": "total", "amount_unit": "EUR", "amount_scale": 2}},
+		"unit_lookup": func() []map[string]any {
+			tools := refundsOnAKey()
+			delete(tools[1], "unit_lookup")
+			return tools
+		}(),
+		"total": {{"tool": "PostRefunds", "name": "refund_payment", "title": "Refund a payment", "amount_argument": "total", "amount_unit": "EUR", "amount_scale": 2}},
 	} {
 		if st, out := next(tools); st != 400 || !strings.Contains(mustJSONString(out), why) {
 			t.Errorf("%s: %d %v", why, st, out)

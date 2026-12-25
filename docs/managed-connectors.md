@@ -745,10 +745,14 @@ another account at the app, or none of these can do the job.
   approved, and its tools are checked as a new key's are: what the description
   says then is what the new yes signs, and the key goes only where it went. A
   connection cut to operations signed by name (`api.operations`) stays cut.
+- **A sign-in or key used again is asked for with its tools.** `reuse` with
+  `tools: []` is 400 `coach_request`, field `tools`, and nothing is made: they're
+  signed in, so there's nothing to connect first. Only a managed app's sign-in
+  is reused with none.
 - **The first to do more than look says so.** Where nothing approved on a
   sign-in or key could do more than look, ended connections included, one that
   would has a line on its approval: until now it was only for looking
-  (`only_looked`).
+  (`only_looked`). So does a taf's own connection that gains its first such tool.
 - **A change through somebody's sign-in takes their own yes:** a connection that
   uses another's sign-in or key and has a tool that does more than look is
   approved only by who gave it (`signed_in_by`), however the yes comes. Anyone
