@@ -998,6 +998,9 @@ type browserArgs struct {
 	// approved call is re-bound from it only if it's one kept as shown
 	// (approvedRebind); never an argument.
 	named string
+	// showing is the showing of its read the call names (cutShowing); never
+	// an argument.
+	showing string
 	// saysSendsNothing: a select, a check or back among the steps says
 	// submits: false, as the call was written (a Step keeps no difference
 	// between false and left out); never an argument.
@@ -1054,6 +1057,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
 	a.saysSendsNothing = saysSendsNothing(raw)
+	a.Read, a.showing = cutShowing(a.Read)
 	if a.Catalog && tool.Tool != productData {
 		return OpNotSent, browserRefusal(CodeBadArguments, "catalog is browse_product_data's alone", false)
 	}
@@ -1341,8 +1345,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
-		s.keepShown(ctx, g, page)
-		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
+		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
 		if tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{}); err == nil {
@@ -1851,10 +1854,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
 	s.keepMasked(ctx, g, page)
-	if !chromeSess(sess) {
-		s.keepShown(ctx, g, page)
-	}
-	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
+	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	if rb != nil {
 		answer["rebound"] = rb

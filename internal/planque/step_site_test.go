@@ -136,26 +136,12 @@ func TestALateYesSendsOnlyWhatWasApproved(t *testing.T) {
 			}
 		})
 		t.Run("the owner's Chrome: "+name, func(t *testing.T) {
-			rig := newChromeRig(t)
-			g := rig.grant(t, browseOpen, browseAct)
-			page, acts := latePage(), 0
-			rig.answer = func(step map[string]any) (bool, map[string]any, string) {
-				if step["op"] == "act" {
-					acts++
-				}
-				raw, _ := json.Marshal(page)
-				p := map[string]any{}
-				_ = json.Unmarshal(raw, &p)
-				p["read_id"] = "rd_" + step["id"].(string)
-				return true, p, ""
-			}
-			rig.online(t)
-			rig.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
-			read := latestOf(t, rig, g).Read
-			c.change(&page)
-			out, sc := rig.callApproved(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": read, "steps": press})
-			if code(sc) != want || (acts == 1) != c.runs {
-				t.Fatalf("%s (%d acts)", out, acts)
+			rig, g, page, acts := showingChrome(t, latePage())
+			_, sc := rig.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+			c.change(page)
+			out, sc := rig.callApproved(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": press})
+			if code(sc) != want || (*acts == 1) != c.runs {
+				t.Fatalf("%s (%d acts)", out, *acts)
 			}
 		})
 	}
@@ -174,36 +160,108 @@ func TestALateYesOverAnotherTotalIsRefused(t *testing.T) {
 	}
 }
 
-// Invariant: what's kept of a page for a late yes holds no word of it, no value and no address, and two reads of one page can't be matched by it
+// Invariant: a page shown again under the same read with other values in it isn't the one an earlier call was approved on: a call signed on the first showing runs nothing on the second, in either browser, and one signed on the second runs
+func TestALateYesIsForTheShowingItsCallNames(t *testing.T) {
+	press := []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}}
+	first, second := latePage(), latePage()
+	second.Fields[0].Value = "10"
+	if browser.Read(first) != browser.Read(second) {
+		t.Fatal("the read tells them apart by itself: this test holds nothing")
+	}
+	for _, c := range []struct {
+		name string
+		read func(one, two string) string
+		runs bool
+	}{
+		{"the first showing", func(one, _ string) string { return one }, false},
+		{"the second", func(_, two string) string { return two }, true},
+		{"no showing said", func(one, _ string) string { read, _ := cutShowing(one); return read }, false},
+		{"one never given", func(one, _ string) string { read, _ := cutShowing(one); return read + ".000000000000" }, false},
+	} {
+		want := browser.CodePageChanged
+		if c.runs {
+			want = ""
+		}
+		t.Run("hosted: "+c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			show := func(p browser.Page) string {
+				e.b.Pages = map[string]browser.Page{fakes.ShopItem: p}
+				_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+				return sc["read"].(string)
+			}
+			one, two := show(first), show(second)
+			if one == two || show(second) != two {
+				t.Fatalf("the showings: %s, %s", one, two)
+			}
+			out, sc := e.callOn(g, "", "exc_late", time.Now(), browseAct, map[string]any{"url": fakes.ShopItem, "read": c.read(one, two), "steps": press})
+			if code(sc) != want || (e.added() == 1) != c.runs {
+				t.Fatalf("%s (pressed %d times)", out, e.added())
+			}
+		})
+		t.Run("the owner's Chrome: "+c.name, func(t *testing.T) {
+			rig, g, page, acts := showingChrome(t, first)
+			show := func(p browser.Page) string {
+				*page = p
+				_, sc := rig.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+				return sc["read"].(string)
+			}
+			one, two := show(first), show(second)
+			out, sc := rig.callApproved(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": c.read(one, two), "steps": press})
+			if code(sc) != want || (*acts == 1) != c.runs {
+				t.Fatalf("%s (%d acts)", out, *acts)
+			}
+		})
+	}
+}
+
+// showingChrome is a paired Chrome that shows *page, and counts its acts.
+func showingChrome(t *testing.T, first browser.Page) (*chromeRig, *Grant, *browser.Page, *int) {
+	rig := newChromeRig(t)
+	g := rig.grant(t, browseOpen, browseAct)
+	page, acts := first, 0
+	rig.answer = func(step map[string]any) (bool, map[string]any, string) {
+		if step["op"] == "act" {
+			acts++
+		}
+		raw, _ := json.Marshal(page)
+		p := map[string]any{}
+		_ = json.Unmarshal(raw, &p)
+		p["read_id"] = "rd_" + step["id"].(string)
+		return true, p, ""
+	}
+	rig.online(t)
+	return rig, g, &page, &acts
+}
+
+// Invariant: what's kept of a page for a late yes, and the name of its showing, hold no word of it, no value and no address, and two tafs' showings of one page can't be matched by them
 func TestAShownPageIsKeptWithoutItsWords(t *testing.T) {
 	c := newChromeRig(t)
-	g := c.grant(t, browseOpen, browseAct)
 	ctx := context.Background()
 	page := latePage()
 	page.Fields[1].Value = "someone in particular"
-	var kept []string
-	for range 2 {
-		c.s.keepShown(ctx, g, page)
-		r, err := c.s.shownNamed(ctx, g, browser.Read(page))
-		if err != nil || r == nil {
-			t.Fatalf("not kept: %v", err)
+	var names []string
+	for _, agent := range []string{"agt_one", "agt_two"} {
+		g := c.grantAs(t, agent, browseOpen, browseAct)
+		read, showing := cutShowing(c.s.keepShown(ctx, g, page))
+		r, err := c.s.shownNamed(ctx, g, read, showing)
+		if err != nil || r == nil || showing == "" {
+			t.Fatalf("not kept: %q %v", showing, err)
 		}
 		raw, _ := json.Marshal(r)
-		kept = append(kept, string(raw))
 		for _, word := range []string{"someone", "Quantity", "Add to cart", "shop.example", "basket"} {
 			if strings.Contains(string(raw), word) {
 				t.Errorf("%q is kept: %s", word, raw)
 			}
 		}
+		names = append(names, showing)
 	}
-	a, b := kept[0], kept[1]
-	if a == b {
-		t.Fatal("two reads of one page are kept alike")
+	if names[0] == names[1] {
+		t.Fatal("two tafs' showings of one page have one name")
 	}
 	// A taf that can't act on a page has none kept.
 	looks := c.grantAs(t, "agt_looks", browseOpen)
-	c.s.keepShown(ctx, looks, page)
-	if r, _ := c.s.shownNamed(ctx, looks, browser.Read(page)); r != nil {
+	if read, showing := cutShowing(c.s.keepShown(ctx, looks, page)); showing != "" || read != browser.Read(page) {
 		t.Fatal("kept for a taf that only looks")
 	}
 }

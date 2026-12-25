@@ -105,7 +105,7 @@ func TestAnActThatRanWithItsPageDroppedIsDoneNeverAFailure(t *testing.T) {
 	// The read the act was planned from is still the latest one kept: no page
 	// after the act was read or kept.
 	latest, err := c.s.latestChromeRead(t.Context(), g)
-	if err != nil || latest == nil || latest.Read != read {
+	if err != nil || latest == nil || !strings.HasPrefix(read, latest.Read+".") {
 		t.Errorf("latest read: %+v %v", latest, err)
 	}
 }

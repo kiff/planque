@@ -841,11 +841,11 @@ func TestBrowserActStepsRunOnlyOnThePageTheyWereReadFrom(t *testing.T) {
 	}
 	// browse_open gives the read browse_act names, and the page's read after.
 	_, sc = e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
-	if sc["read"] != e.b.ReadOf(fakes.ShopItem) {
+	if read, showing := cutShowing(sc["read"].(string)); read != e.b.ReadOf(fakes.ShopItem) || showing == "" {
 		t.Fatalf("browse_open's read: %v", sc["read"])
 	}
 	_, sc = e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": []map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}}})
-	if code(sc) != "" || sc["read"] != e.b.ReadOf(fakes.ShopItem) {
+	if read, _ := cutShowing(sc["read"].(string)); code(sc) != "" || read != e.b.ReadOf(fakes.ShopItem) {
 		t.Fatalf("a fill keeps the read (values aren't in it): %v", sc)
 	}
 }

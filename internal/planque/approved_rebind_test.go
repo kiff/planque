@@ -165,11 +165,12 @@ func TestAKeptReadFitsOneItemOnABusyPage(t *testing.T) {
 	ctx := context.Background()
 	page := busyPage(1)
 	c.s.keepChromeRead(ctx, g, page, "", "", true, nil)
+	c.s.keepShown(ctx, g, page)
 	r := latestOf(t, c, g)
 	if r.Read != browser.Read(page) || len(r.Parts) != 600 {
 		t.Fatalf("the latest read isn't kept whole: %q, %d parts", r.Read, len(r.Parts))
 	}
-	shown, err := c.s.shownNamed(ctx, g, r.Read)
+	shown, err := c.s.shownNamed(ctx, g, r.Read, "")
 	if err != nil || shown == nil || len(shown.Parts) != 600 {
 		t.Fatalf("the shown page isn't kept whole: %+v %v", shown, err)
 	}

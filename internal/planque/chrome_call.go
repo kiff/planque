@@ -241,7 +241,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
-		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
+		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the extension reads one (0.2.28):
 		// an open answers all the same when it doesn't.
 		s.dropTree(ctx, g)
@@ -480,9 +480,6 @@ func (s *Server) keepChromeRead(ctx context.Context, g *Grant, page browser.Page
 	if err := putDoc(ctx, s.KV, it, r, store.Cond{}); err != nil {
 		s.log().WarnContext(ctx, "chrome read not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
-	if shown {
-		s.keepShown(ctx, g, page)
-	}
 }
 
 // readParts are page's fields, controls and links by ref, kind and label: a
@@ -694,7 +691,7 @@ var recoverable = map[string]bool{
 // own value. The page becomes the taf's latest read, as an answer's does.
 func (s *Server) withPage(ctx context.Context, g *Grant, c *chromeSession, res map[string]any, page browser.Page) map[string]any {
 	s.keepChromeRead(ctx, g, page, c.readID, "", true, nil)
-	read := browser.Read(page)
+	read := s.keepShown(ctx, g, page)
 	s.keepMasked(ctx, g, page)
 	v := neutral(map[string]any{"site": browser.Site(page.URL), "read": read, "page": browser.Mask(page, maxPageText)}).(map[string]any)
 	v["note"] = strings.TrimSpace(dataNotInstructions)

@@ -20,11 +20,12 @@ type rebound struct {
 // (its words and kind), the text typed, and what a submit sends. A page moves
 // while its owner reads the card (tiles, a clock), and reads under a new id;
 // it can also change what a button sends, and read under the same one, since
-// a read leaves values out. So it runs under all of these, else nothing does,
+// a read leaves values out: the call names the showing it was built on. So it runs under all of these, else nothing does,
 // and the taf reads the page again and asks again:
 //   - the permit names the owner's approval (KIFF's signed release, never
 //     anything the taf sends);
-//   - the read the steps name was shown to the taf, and is kept;
+//   - the read the steps name was shown to the taf, and that showing of it is
+//     kept (keepShown);
 //   - the page is at the same origin and path as that read (query and hash
 //     may differ);
 //   - the page takes no payment if that read didn't;
@@ -55,12 +56,12 @@ func (s *Server) approvedRebind(ctx context.Context, g *Grant, p permit.Permit, 
 		// named, which counts only if it was shown with its refs and is kept.
 		from = a.named
 	}
-	was, err := s.shownNamed(ctx, g, from)
+	was, err := s.shownNamed(ctx, g, from, a.showing)
 	if err != nil {
 		return nil, CodeRecordUnavailable, "planque could not read the page the owner approved this on"
 	}
 	if was == nil {
-		return changed("the page the owner approved this on isn't kept any more")
+		return changed("the page the owner approved this on isn't kept, or the call doesn't say which showing of it (its read, whole)")
 	}
 	is := shownAs(page, was.Salt)
 	if is.Where != was.Where {
