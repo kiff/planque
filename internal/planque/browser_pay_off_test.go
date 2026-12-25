@@ -152,7 +152,7 @@ func TestAPayThatRedirectsToAShopNotListedPaysNothing(t *testing.T) {
 	}
 	clicks := e.b.Sent()
 	out, sc := e.call(g, browsePay, map[string]any{"url": fakes.Away, "ref": "place"})
-	if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sent() != clicks || !strings.Contains(out, "redirected to a shop") {
+	if code(sc) != browser.CodeOtherSite || sc["sent"] != false || sc["url"] != fakes.OtherSite || len(e.b.Orders) != 0 || e.b.Sent() != clicks {
 		t.Fatalf("a pay redirected off the listed shop: %s %v", out, sc)
 	}
 }

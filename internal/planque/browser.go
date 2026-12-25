@@ -1995,16 +1995,13 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
 	}
+	// Never on another host than the call's: its url is what was decided on,
+	// and what the list of shops was asked about.
 	if at := browser.Site(page.URL); at != browser.Site(a.URL) {
 		return OpNotSent, s.otherSite(ctx, g, sess, page, at, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
 		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
-	}
-	// The page it landed on, too: a test shop that redirects to a real one
-	// pays nothing there.
-	if !s.paysAt(page.URL) {
-		return OpNotSent, browserRefusal(CodePayOff, "the checkout redirected to a shop the hosted browser doesn't pay at: nothing was paid", false)
 	}
 	co := page.Checkout
 	if co != nil {
