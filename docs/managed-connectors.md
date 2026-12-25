@@ -72,7 +72,6 @@ The deployment identity needs permission to describe that secret and update
 the function's existing role/configuration. Fake-service deployments receive
 no connector-secret permission or runtime setting.
 
-
 ## Connect an app
 
 ### Only the apps the subprocessors page allows
