@@ -31,6 +31,10 @@ func (k keptOutside) Put(ctx context.Context, it store.Item, c store.Cond) error
 	if !strings.HasPrefix(it.SK, "GRANT#") && !strings.HasPrefix(it.SK, "LIVE#") || json.Unmarshal(it.Doc, &g) != nil || g.ID == "" {
 		return k.KV.Put(ctx, it, c)
 	}
+	// A record that a test wrote in an older form stays as it came.
+	if same, err := json.Marshal(&g); err != nil || !jsonEqual(same, it.Doc) {
+		return k.KV.Put(ctx, it, c)
+	}
 	for d := range g.definitions() {
 		if *d.kept != nil {
 			continue
