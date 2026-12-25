@@ -1380,7 +1380,7 @@ func Matches(p Page, step Step) (code, why string) {
 	return "", ""
 }
 
-// SendsTo is the host of the form step sends on p, by the read's mark of it:
+// SendsTo is the origin of the form step sends on p, by the read's mark of it:
 // "" for a step that submits none, for a form that takes no mark, and for a
 // dialog's, which sends nothing.
 func SendsTo(p Page, step Step) string {
@@ -1404,7 +1404,7 @@ func SendsTo(p Page, step Step) string {
 	if mark == nil || mark.Method == "dialog" {
 		return ""
 	}
-	return Site(mark.Action)
+	return Origin(mark.Action)
 }
 
 // formOff says why a step's form isn't what its submit sends: form_mismatch
@@ -1651,6 +1651,22 @@ func endsInANumber(host string) bool {
 		return strings.Trim(last, "0123456789abcdef") == ""
 	}
 	return strings.Trim(last, "0123456789") == ""
+}
+
+// Origin is a URL's scheme, host and port, the port left out where it's the
+// scheme's own; "" when it names no host. Another port or scheme of one host is
+// another place to send to, and so is another subdomain: nothing is cut to a
+// registrable domain.
+func Origin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Host), u.Port()
+	if port == "" || scheme == "https" && port == "443" || scheme == "http" && port == "80" {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return scheme + "://" + host
 }
 
 // Site is the host a URL names, lower case; "" when it isn't a URL.

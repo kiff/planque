@@ -405,7 +405,30 @@ all, a `dirname` or a form-associated custom element takes no mark;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
 `form`, exactly as the read gave it; planque refuses it before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
-sends no form (a fill, a select, a scroll, back, a link). In the hosted
+sends no form (a fill, a select, a scroll, back, a link).
+
+**Where a step runs.** On the origin (scheme, host and port) of the call's
+`url`, and nowhere else: that address is what the Card was asked about. A page
+that opens elsewhere, by a redirect or in the browser's kept session, gets no
+step and no pay; the answer is `other_site`, with the page's own `site` and
+`url`, so the next call names that one and is decided on it. A step whose form,
+by the read's mark, goes to another origin than the call's says `form`, exactly
+as the read gave it, or is refused with `other_site` and that origin, nothing
+sent.
+
+**What a late yes sends.** `browse_open` and `browse_act` answer a page's `read`
+as the page's own fingerprint and, after a dot, the name of this showing of it:
+the fingerprint leaves values out, so the same page with other values in its
+fields has the same one, and another showing. A call names both, so what its
+person says yes to is one showing. When that yes comes later, in either browser,
+its steps run only when everything they would send is as it was in that showing:
+the address, the form, each of its fields and what's in it, the control, and the
+total where the page has one. Anything else is `page_changed`, nothing sent, and
+so is a showing that isn't kept, or a call that names none on a page shown more
+than one way. planque keeps a showing seven days, as salted digests: none of the
+page's words, values or addresses.
+
+In the hosted
 browser the click is then held to the mark twice: at the submit, in the
 page, a submit whose own submitter and form now send otherwise (the page's
 script moved the action, changed the method or added a field after the

@@ -1637,8 +1637,8 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
-	if at := browser.Site(page.URL); len(a.Steps) > 0 && at != browser.Site(a.URL) {
-		return OpNotSent, s.otherSite(ctx, g, sess, page, at, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
+	if len(a.Steps) > 0 && browser.Origin(page.URL) != browser.Origin(a.URL) {
+		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
 	}
 	// No step runs on a worker that wouldn't hold its sends.
 	if len(a.Steps) > 0 {
@@ -1686,7 +1686,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
 		}
-		if to := browser.SendsTo(page, st); code == "" && to != "" && to != browser.Site(a.URL) && len(st.Form) == 0 {
+		if to := browser.SendsTo(page, st); code == "" && to != "" && to != browser.Origin(a.URL) && len(st.Form) == 0 {
 			// The form goes to another site than the call's: the call says so,
 			// with the read's own form, before anything is sent there.
 			code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to "+to+", another site than the call's url: call again with the form the read gives it"
@@ -1872,14 +1872,14 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 	return OpDone, browserAnswer(answer)
 }
 
-// otherSite refuses a call whose page is on another host than its url: what
+// otherSite refuses a call whose page is on another origin than its url: what
 // was decided on was the url's. The answer names the page's own address, so the
 // next call does too, and is decided on that one.
-func (s *Server) otherSite(ctx context.Context, g *Grant, sess browser.Session, page browser.Page, at, why string) map[string]any {
+func (s *Server) otherSite(ctx context.Context, g *Grant, sess browser.Session, page browser.Page, why string) map[string]any {
 	s.keepMasked(ctx, g, page)
 	res := browserRefusal(browser.CodeOtherSite, why, false)
 	sc := res["structuredContent"].(map[string]any)
-	sc["site"], sc["url"] = at, answerURL(page.URL)
+	sc["site"], sc["url"] = browser.Site(page.URL), answerURL(page.URL)
 	if c, ok := sess.(*chromeSession); ok {
 		res = s.withPage(ctx, g, c, res, page)
 	}
@@ -1995,10 +1995,10 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if code, why := grantAllowed(g, page.URL); code != "" {
 		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
 	}
-	// Never on another host than the call's: its url is what was decided on,
+	// Never on another origin than the call's: its url is what was decided on,
 	// and what the list of shops was asked about.
-	if at := browser.Site(page.URL); at != browser.Site(a.URL) {
-		return OpNotSent, s.otherSite(ctx, g, sess, page, at, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
+	if browser.Origin(page.URL) != browser.Origin(a.URL) {
+		return OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
 		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)

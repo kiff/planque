@@ -77,3 +77,24 @@ func TestRebindChecksKindWordsAndRefuseEachOnItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: an origin is the whole of scheme, host and port, so no other place of a shop's is taken for the one a call names
+func TestAnOriginIsTheWholeOfIt(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Shop.example/a?b#c":      "https://shop.example",
+		"https://shop.example:443/":       "https://shop.example",
+		"http://shop.example:80/":         "http://shop.example",
+		"https://shop.example:/":          "https://shop.example",
+		"https://shop.example:8443/":      "https://shop.example:8443",
+		"http://shop.example:443/":        "http://shop.example:443",
+		"https://pay.shop.example/":       "https://pay.shop.example",
+		"https://name@shop.example/":      "https://shop.example",
+		"about:blank":                     "",
+		"/basket":                         "",
+		"https://shop.example:not-a-port": "",
+	} {
+		if got := Origin(raw); got != want {
+			t.Errorf("Origin(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

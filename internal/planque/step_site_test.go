@@ -61,6 +61,9 @@ func TestAFormThatGoesToAnotherSiteIsNamedFirst(t *testing.T) {
 	}{
 		{"its own site", "https://shop.example/basket", false, ""},
 		{"another site, unsaid", "https://other.example/basket", false, browser.CodeOtherSite},
+		{"its own site, the port written out", "https://shop.example:443/basket", false, ""},
+		{"another port of it", "https://shop.example:8443/basket", false, browser.CodeOtherSite},
+		{"another subdomain", "https://pay.shop.example/basket", false, browser.CodeOtherSite},
 		{"another site, said", "https://other.example/basket", true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -77,7 +80,7 @@ func TestAFormThatGoesToAnotherSiteIsNamedFirst(t *testing.T) {
 			if code(sc) != c.want || (e.added() == 1) != (c.want == "") {
 				t.Fatalf("%s (pressed %d times)", out, e.added())
 			}
-			if c.want != "" && !strings.Contains(out, "other.example") {
+			if c.want != "" && !strings.Contains(out, browser.Origin(c.action)) {
 				t.Fatalf("it doesn't say where the form goes: %s", out)
 			}
 		})
