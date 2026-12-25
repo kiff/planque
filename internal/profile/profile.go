@@ -350,13 +350,16 @@ func Parse(raw []byte) (Profile, error) {
 	return p, p.Validate()
 }
 
+// MaxVendor bounds a profile's vendor, as KIFF does.
+const MaxVendor = 80
+
 // Validate checks the profile's shape and the floor rules a profile
 // itself can break. Every message names the operation and field.
 func (p Profile) Validate() error {
 	if p.V != Version {
 		return fmt.Errorf("profile: v must be %q", Version)
 	}
-	if strings.TrimSpace(p.Vendor) == "" || len(p.Vendor) > 80 {
+	if strings.TrimSpace(p.Vendor) == "" || len(p.Vendor) > MaxVendor {
 		return errors.New("profile: vendor is the vendor's name, 1 to 80 characters")
 	}
 	switch p.Transport {

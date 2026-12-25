@@ -12,6 +12,8 @@ fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
 
 # The origin: this tree as main.
 git -C "$here" ls-files -z --cached --others --exclude-standard | (cd "$here" && tar --null -T - -cf -) | (mkdir -p "$t/src" && tar -x -C "$t/src")
+# Without the re-pins that wait here to be gathered, this one's own among them: each case below makes its own.
+rm -f "$t/src"/changes/repin-*.md
 git -C "$t/src" init --quiet -b main
 git -C "$t/src" add -A
 git -C "$t/src" -c user.name=t -c user.email=t@t commit --quiet -m main
