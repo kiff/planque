@@ -14,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -218,9 +217,7 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 		// A refusal of the tools goes as an error, so it's answered with its code.
 		return nil, nil, "", r
 	}
-	if r := markTextFields(snap, tools); r != nil {
-		return nil, nil, "", r
-	}
+	markTextFields(snap, tools)
 	if err := s.saveSnapshot(ctx, tenant, grant, snap); err != nil {
 		return nil, nil, "", err
 	}
@@ -233,26 +230,19 @@ func (s *Server) readAPI(ctx context.Context, tenant, grant string, a apiAsk, to
 // set (settable): the AI disclosure goes in one of them, and KIFF refuses a call
 // with an argument the tool doesn't list. None on a read (GET or HEAD, by the
 // method, never a vendor's flag), and whatever the asking agent sent is
-// replaced, never kept. Run once apiToolsCheck passed; a write planque can't
-// read is refused (refTextUnclear), never let through as having no text.
-func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
+// replaced, never kept. Run once apiToolsCheck passed.
+func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) {
 	for i := range tools {
 		tools[i].TextFields = nil
 		j := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == tools[i].Tool })
 		if j < 0 || snap.Operations[j].ReadOnly {
 			continue
 		}
-		fields, ok := textFields(snap.Operations[j].InputSchema, tools[i].settable)
-		if !ok {
-			return &toolRefusal{Code: refTextUnclear, Tool: refTool(tools[i]), Field: "tool", Want: "an operation whose message field planque can tell",
-				Msg: tools[i].Tool + " reaches someone, but planque can't tell which of its fields carries the message, so the AI disclosure couldn't be put on it; leave it out, or use an operation that names its message (body, text, message)"}
-		}
-		tools[i].TextFields = fields
+		tools[i].TextFields = textFields(snap.Operations[j].InputSchema, tools[i].settable)
 	}
 	// The same reading of the schema says whether a create makes a draft that
 	// nothing sends (draft_fixed.go).
 	markDraftFixed(snap, tools)
-	return nil
 }
 
 // textWords are the words of an argument's name that say it carries words a
@@ -262,15 +252,6 @@ func markTextFields(snap *openapi.Snapshot, tools []ToolRequest) *toolRefusal {
 var textWords = map[string]bool{"subject": true, "body": true, "message": true, "comment": true, "note": true, "notes": true,
 	"text": true, "content": true, "html": true, "reply": true, "description": true, "title": true, "summary": true,
 	"caption": true, "commentary": true, "markdown": true, "plain": true}
-
-// recipientWords say an operation reaches someone: with one of them and no
-// text-named argument, its free strings are what it says (textFields).
-var recipientWords = map[string]bool{"to": true, "cc": true, "bcc": true, "recipient": true, "recipients": true,
-	"email": true, "phone": true, "channel": true, "thread": true, "conversation": true}
-
-// idWords make a string an identifier or a code, never words a person reads.
-var idWords = map[string]bool{"id": true, "ids": true, "key": true, "slug": true, "sku": true, "code": true,
-	"currency": true, "locale": true, "timezone": true}
 
 // nameWords splits an argument's name into its lower-case words.
 func nameWords(name string) []string {
@@ -305,21 +286,16 @@ func anyWord(name string, set map[string]bool) bool {
 // textFields are the dotted paths of schema's free-text arguments, sorted:
 // a string (or a list of strings) with no enum and no format, whose name has
 // a word of textWords, at the top level or inside an object or a list of
-// objects (its path with "[]"), three levels deep at most. An operation with
-// a recipient (recipientWords) and no such argument counts its free strings
-// (no enum, no format, no id- or recipient-shaped name) as what it says: the longest
-// maxLength first, at most disclose's 4; more than that, it can't be told,
-// and ok is false. Unreadable JSON is no text. settable says what the taf calls
-// a field, and whether it can set it at all: one it can't is never counted,
-// while a recipient counts whoever sets it, the grant's fixed one included. An
-// operation that names its message is never read for its other strings, set or
-// not: a payment's customer isn't its words because its description is fixed.
-func textFields(schema json.RawMessage, settable func(path string) (string, bool)) (fields []string, ok bool) {
+// objects (its path with "[]"), three levels deep at most. An operation that
+// names none has none: its other strings say which record it is about, such as
+// a refund's charge or a contact's name, and are never taken for a message.
+// Unreadable JSON is no text. settable says what the taf calls a field, and
+// whether it can set it at all: one it can't is never counted.
+func textFields(schema json.RawMessage, settable func(path string) (string, bool)) (fields []string) {
 	type node struct {
 		Type       json.RawMessage  `json:"type"`
 		Enum       []any            `json:"enum"`
 		Format     string           `json:"format"`
-		MaxLength  *int             `json:"maxLength"`
 		Properties map[string]*node `json:"properties"`
 		Items      *node            `json:"items"`
 	}
@@ -334,15 +310,8 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 	free := func(n *node) bool { return is(n, "string") && len(n.Enum) == 0 && n.Format == "" }
 	var root node
 	if json.Unmarshal(schema, &root) != nil {
-		return nil, true
+		return nil
 	}
-	type str struct {
-		path string
-		max  int
-	}
-	var texts []string
-	var strs []str
-	reaches, named := false, false
 	var walk func(n *node, prefix string, depth int, textParent bool)
 	walk = func(n *node, prefix string, depth int, textParent bool) {
 		for name, p := range n.Properties {
@@ -350,7 +319,6 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 				continue
 			}
 			text := anyWord(name, textWords) || textParent && slices.Contains(nameWords(name), "value")
-			reaches = reaches || anyWord(name, recipientWords)
 			switch {
 			case len(p.Properties) > 0:
 				if depth < 3 {
@@ -361,40 +329,19 @@ func textFields(schema json.RawMessage, settable func(path string) (string, bool
 					walk(p.Items, prefix+name+"[].", depth+1, text)
 				}
 			case p.Items != nil && free(p.Items) && text:
-				named = true
 				if as, can := settable(prefix + name + "[]"); can {
-					texts = append(texts, as)
+					fields = append(fields, as)
 				}
 			case free(p) && text:
-				named = true
 				if as, can := settable(prefix + name); can {
-					texts = append(texts, as)
-				}
-			case free(p) && !anyWord(name, idWords) && !anyWord(name, recipientWords):
-				m := math.MaxInt
-				if p.MaxLength != nil {
-					m = *p.MaxLength
-				}
-				if as, can := settable(prefix + name); can {
-					strs = append(strs, str{as, m})
+					fields = append(fields, as)
 				}
 			}
 		}
 	}
 	walk(&root, "", 1, false)
-	if named || !reaches {
-		slices.Sort(texts)
-		return texts, true
-	}
-	if len(strs) > 4 {
-		return nil, false
-	}
-	slices.SortFunc(strs, func(a, b str) int { return cmp.Or(cmp.Compare(b.max, a.max), cmp.Compare(a.path, b.path)) })
-	for _, x := range strs {
-		texts = append(texts, x.path)
-	}
-	slices.Sort(texts)
-	return texts, true
+	slices.Sort(fields)
+	return fields
 }
 
 // apiToolsCheck says everything that keeps tools from being asked for from snap, nil when nothing does.
