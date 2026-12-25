@@ -279,10 +279,6 @@ func (s *session) assetsOnly(m cdpMessage) {
 	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
 		return
 	}
-	if s.rest.resting() {
-		s.abortAtRest(m.SessionID, p.RequestID)
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), assetWait+5*time.Second)
 	defer cancel()
 	host, https := "", false
@@ -291,6 +287,12 @@ func (s *session) assetsOnly(m cdpMessage) {
 	}
 	if !slices.Contains(s.assets, host) || listed(host, s.sites) {
 		s.goOn(ctx, m.SessionID, p)
+		return
+	}
+	// The worker fetches a page host's file itself, past the proxy that a
+	// rest shuts.
+	if s.rest.resting() {
+		s.abortAtRest(m.SessionID, p.RequestID)
 		return
 	}
 	s.fence.seen()
