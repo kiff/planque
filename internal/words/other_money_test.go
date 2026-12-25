@@ -13,3 +13,15 @@ func TestEveryLanguageSaysAKeyIsForOtherMoney(t *testing.T) {
 		t.Errorf("%d languages of %d", len(otherMoney), len(Languages))
 	}
 }
+
+// Who may not approve a change through somebody else's sign-in reads so in every language, with what to do instead.
+func TestEveryLanguageSaysASignInIsSomebodyElses(t *testing.T) {
+	for _, lang := range Languages {
+		if s := notYourSignIn[lang]; s == "" || lang != "en" && s == notYourSignIn["en"] {
+			t.Errorf("%s: %q", lang, s)
+		}
+	}
+	if len(notYourSignIn) != len(Languages) || NotYourSignInIn("sv") != notYourSignIn["en"] {
+		t.Errorf("%d languages of %d", len(notYourSignIn), len(Languages))
+	}
+}

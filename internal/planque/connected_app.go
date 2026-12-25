@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -11,7 +12,7 @@ import (
 // it's for has connected already, whichever way, before anybody is asked for anything. They read which one it uses on the
 // card, choose where there are several, and a new one is theirs to ask for (new_sign_in).
 //
-// It's told only of connections that the same person approved. An account can be shared: somebody else's isn't named, and never
+// It's told only of sign-ins and keys that the same person gave. An account can be shared: somebody else's isn't named, and never
 // serves another person's taf by this. An asker that doesn't say who it's for, and an app planque isn't sure of, are answered
 // as if nothing were connected.
 
@@ -21,6 +22,33 @@ type forWhom struct {
 	Person string `json:"person"`
 	// NewSignIn asks for a sign-in or key of its own although the app is connected: their word.
 	NewSignIn bool `json:"new_sign_in"`
+}
+
+// CodeNotTheirSignIn: a taf would change something through a sign-in that somebody else on the account made.
+const CodeNotTheirSignIn = "not_their_sign_in"
+
+var errNotTheirSignIn = errors.New("this lets a taf change things through a sign-in or key that somebody else on the account gave: only they can approve it, and nothing was granted")
+
+// signedInBy is who gave g's sign-in or key, "" where that isn't known: on a record from before it was kept, who approved the
+// connection, and for one that uses another's, nobody.
+func (g *Grant) signedInBy() string {
+	if g.SignedInBy != "" || g.Request.Reuse != "" || g.Approval == nil {
+		return g.SignedInBy
+	}
+	return g.Approval.Subject
+}
+
+// isSomebodyElses says g's sign-in or key was given by another person than this one, where both are known.
+func (g *Grant) isSomebodyElses(person string) bool {
+	by := g.signedInBy()
+	return person != "" && by != "" && by != person
+}
+
+// waitsForItsPerson says a's yes isn't enough for g: it uses a sign-in or key that somebody else gave, and has a tool that does
+// more than look. Whose it is decides what a taf may change with it. Where that isn't known, it's as it was.
+func (g *Grant) waitsForItsPerson(a Approval) bool {
+	return g.Request.Reuse != "" && g.SignedInBy != "" && a.Subject != g.SignedInBy &&
+		slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly })
 }
 
 // sameApp says whether two requests are for one app: at the same address, or by the name of the app that planque knows both by.
@@ -60,7 +88,7 @@ func (s *Server) connectedFor(ctx context.Context, tenant, person string, want *
 		}
 		// The index finds it, and its own record says how it stands.
 		now, err := s.loadGrant(ctx, tenant, g.ID)
-		if err != nil || now.Status != StatusConnected || !now.SignedIn || now.Approval == nil || now.Approval.Subject != person || moneyAccountOf(now) != "" {
+		if err != nil || now.Status != StatusConnected || !now.SignedIn || now.signedInBy() != person || moneyAccountOf(now) != "" {
 			continue
 		}
 		// A managed app's own sign-in is found, or passed over for what it can't do, before this (heldSignIn).

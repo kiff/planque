@@ -400,6 +400,9 @@ type Grant struct {
 	// the sign-in's accounts said it (Stripe's livemode), or the key does by
 	// how it begins (keyLive); nil when unsaid.
 	AccountLive *bool `json:"account_live,omitempty"`
+	// SignedInBy is the person who signed in or gave the key, by their KIFF subject, kept as others approve what comes after.
+	// A connection that uses another's has the same (signedInBy).
+	SignedInBy string `json:"signed_in_by,omitempty"`
 	// AccountName is that account's name as the same list gives it, "" when
 	// it gave none.
 	AccountName string `json:"account_name,omitempty"`

@@ -8,7 +8,7 @@ reference and operation ids, invoicing docs and published server tools.
 
 - **The Stripe the account already has comes first,** for whatever it can do. The
   owner's own key does payments, refunds and what's looked up for them. A sign-in
-  looks things up and refunds; it takes no payment.
+  looks things up, and refunds test money; it takes no payment.
 - **Only a sign-in there, and it can't do the job?** Say so before you ask for a
   key, and that a key can.
 - Before a card that moves money, say whether it's test or real, by the
@@ -73,6 +73,8 @@ Checked: 2026-12-24.
 - **On a sign-in,** the same two, by `stripe_api_write` and `stripe_api_read` with
   `stripe_api_operation_id` fixed to each; what the taf gives goes under
   `parameters`, a charge read by `id`.
+- **Real money needs a key:** over a sign-in, Stripe has a person approve each
+  refund, and a taf can't finish it then.
 
 ## Invoices: chasing overdue ones
 
@@ -83,16 +85,12 @@ approved.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
-| `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open` (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
+| `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
 | `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails the invoice to its customer now, outside Stripe's own schedule | write, reaches the customer | the invoice |
 
-**Overdue** means `open` with a due date in the past.
-
 **Read the invoice again just before sending:** Stripe sends a paid one too.
-Send only while it's still `open`.
-A draft gets finalized first, which locks its amount and customer: never
-send a draft.
+Send only while it's still `open`, never a draft.
 
 **What to keep:** each invoice's id and its reminders sent. Offer sending only when the owner asked for reminders, and say
 each waits for their yes.
@@ -122,7 +120,7 @@ Errors arrive as "… returned an error: …".
 | Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros, so this taf can't refund it. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That payment was already refunded, or the amount is more than what's left. Nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that payment (or invoice) in this Stripe account. Is it a test one?" |
-| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf tries again soon." |
+| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf tries again." |
 | The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is already paid or closed, so no reminder went out." |
 | Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card automatically, so I didn't send a reminder for it." |
 | Sent, but no email arrived | A test-mode invoice | "That's a test invoice, so Stripe didn't email anyone." |

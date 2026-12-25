@@ -507,6 +507,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if err == nil && refusedMoneyAccount(w, moneyAccountOf(from)) {
 			return
 		}
+		if err == nil && from.isSomebodyElses(req.Person) {
+			// As one that isn't there: whose it is, or that it is, isn't said.
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "the person this is for has no connection "+req.Reuse+" to reuse: ask for one of their own")
+			return
+		}
 		if err == nil && from.Status == StatusConnected && from.SignedIn &&
 			from.Request.Connector == nil && (strings.TrimSpace(req.Server) == "" || strings.TrimSpace(req.Server) == from.Request.Server) {
 			listed, err := s.signInWorks(r.Context(), from)
@@ -768,6 +773,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// Held as the other grant's: approving connects with no second sign-in.
 		g.Request.Kind = reused.Request.Kind
 		g.TokenOf, g.SignedIn, g.ClientID, g.Account, g.VendorName = tokenOwner(reused), true, reused.ClientID, reused.Account, reused.VendorName
+		g.SignedInBy = reused.signedInBy()
 	}
 	if application != nil {
 		g.VendorName = application.Definition.Name
@@ -858,7 +864,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	held.Tools, held.Revocation = nil, nil
 	now := s.now()
 	g := &Grant{ID: id, Tenant: tenant, Status: StatusListed, VendorName: from.VendorName, OnDemand: from.OnDemand, AskedIn: askedIn,
-		SignedIn: true, Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
+		SignedIn: true, SignedInBy: from.signedInBy(), Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
 		Request: Request{Version: "planque.grant.v1", Grant: id, Tenant: tenant, Server: from.Request.Server, SignInAt: from.Request.SignInAt,
 			Agent: agent, AgentName: agentName, Tools: []ToolRequest{}, AskedBy: asked, CreatedAt: now.UTC().Format(time.RFC3339), Kind: from.Request.Kind,
 			CatalogEntry: from.Request.CatalogEntry, Connector: &conn, API: &api, Reuse: from.ID},
@@ -1037,6 +1043,10 @@ func accountLabel(g *Grant) string {
 			return g.Connector.AccountName
 		}
 		return ""
+	}
+	if name := label(g.AccountName); name != "" && name != g.Account {
+		// The vendor's own list gave it a name: said with its id, since two can have one name.
+		return name + " · " + g.Account
 	}
 	return g.Account
 }
@@ -2341,6 +2351,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if !adding {
 		g.Request.Tools = req.Tools
 		g.says(saidChosen)
+		g.SignedInBy = g.signedInBy()
 		g.Status, g.Approval = StatusPending, nil
 		g.event(s.now(), "tools set by "+me.AgentID+"; waiting for the owner's approval")
 	} else {
@@ -2832,6 +2843,12 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 
+	if g.waitsForItsPerson(sr.approval) {
+		lang, _ := speech(r, g)
+		writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+		return
+	}
+
 	if fresh {
 		s.connectFreshConnector(w, r, sr, g)
 		return
@@ -3320,7 +3337,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 			s.fail(w, r, err)
 			return
 		}
-		g.SignedIn = true
+		g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 		s.nameAccount(r.Context(), g)
 		if g.Reconnect && g.FreshFrom != "" {
 			// A fresh sign-in: not held to the old account, which the
@@ -3356,7 +3373,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
-	g.SignedIn = true
+	g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 	if g.Reconnect {
 		// Signed in again: the same tools, still in KIFF, now with this token.
 		g.Reconnect, g.Reason = false, ""
@@ -3547,7 +3564,7 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 	if rn.Account != "" {
 		g.Account = rn.Account
 	}
-	g.Renewal, g.Reason = nil, ""
+	g.Renewal, g.Reason, g.SignedInBy = nil, "", sr.approval.Subject
 	g.event(s.now(), "signed in again "+sr.approval.Who()+": the new sign-in replaced the one in use, and its tools are as they were"+note)
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.fail(w, r, err)
@@ -3609,6 +3626,9 @@ func noneServed(server string, all int) string {
 func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	if g.Approval != nil && g.Approval.Tap {
 		return errors.New("nobody approved these tools: the sign-in was opened by a tap") // each caller signs first; this is the last to look
+	}
+	if g.Approval != nil && g.waitsForItsPerson(*g.Approval) {
+		return errNotTheirSignIn // each caller says so first; this is the last to look
 	}
 	if g.Declared {
 		return s.connectDeclared(ctx, g)
@@ -3734,8 +3754,12 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 // anything fails, the grant goes back to connected with those alone, and
 // its sign-in stays: an addition never takes a taf's tools away.
 func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
+	if g.waitsForItsPerson(a) {
+		return errNotTheirSignIn // each caller says so first; this is the last to look
+	}
 	had, hadTools, hadTransports, hadApproval := g.Connected, g.Tools, g.Transports, g.Approval
 	hadProfile, hadRevision := g.ConnectedProfile, g.ProfileRevision
+	g.SignedInBy = g.signedInBy() // before another person's yes stands in its place
 	g.Approval = &a
 	g.event(s.now(), "added tools approved "+a.Who())
 	back := func(registered []string, reason string) error {

@@ -491,7 +491,7 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 	// The new connection is listed with no tools, and gets only those the
 	// owner approves for the new taf, never the other connection's.
 	if !ask.NewSignIn {
-		held, err := s.heldSignIn(r.Context(), tenant, providerID, toolkit, ask.Tools, ask.ReuseGrant)
+		held, err := s.heldSignIn(r.Context(), tenant, providerID, toolkit, ask.Tools, ask.ReuseGrant, ask.Person)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -1597,7 +1597,7 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 // The live index only finds the candidates: it's eventually consistent, so
 // a grant just disconnected or narrowed may still read there as it was.
 // Each candidate is read again from its own record, and checked as that.
-func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit string, asked []string, named string) (*Grant, error) {
+func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit string, asked []string, named, person string) (*Grant, error) {
 	items, err := s.liveGrants(ctx, tenant)
 	if err != nil {
 		return nil, err
@@ -1633,6 +1633,10 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		}
 		c := g.Request.Connector
 		if c == nil || c.Provider != providerID || c.Toolkit != toolkit || !g.holdsSignIn(s.now()) {
+			continue
+		}
+		// Somebody else's on the account isn't used for this person's taf, nor said to be there.
+		if g.isSomebodyElses(person) {
 			continue
 		}
 		// A sign-in marked never to be used is never reused, by any grant on

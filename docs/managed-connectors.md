@@ -736,8 +736,14 @@ another account at the app, or none of these can do the job.
 - **The same app** is one at the same address, or the one planque knows both by
   (its guide's name): a sign-in at the vendor's own page, a key and a managed
   sign-in are one app then. Where that isn't sure, nothing is said.
-- **Only theirs:** an account can be shared, so a connection that somebody else
-  approved, or one from before the approver was kept, isn't named.
+- **Only theirs:** an account can be shared, so a sign-in or key that somebody
+  else gave isn't named, nor used for this person's taf, a managed app's held
+  one included. One asked for by its id is answered as if it weren't there.
+- **A change through somebody's sign-in takes their own yes:** a connection that
+  uses another's sign-in or key and has a tool that does more than look is
+  approved only by who gave it (`signed_in_by`), however the yes comes. Anyone
+  else gets 403 `not_their_sign_in`, with `words` for them, and nothing is
+  granted. On a record from before that was kept, it's as it was.
 - A managed app's own held sign-in is used by itself, as before.
 
 **A write by an app's broad tool, on a sign-in that's there** (Stripe's
@@ -745,7 +751,9 @@ another account at the app, or none of these can do the job.
 read through that sign-in with the app's describing tool, which is approved
 there, and held to before anybody is asked. The describing tool goes with the
 new connection as Setup's read, on the same yes. A refund is asked so for any
-account: its amount counted, its currency read from the charge.
+account: its amount counted, its currency read from the charge. With real money,
+Stripe has a person approve each refund made over a sign-in, on its own page,
+before it's retried with a token no taf has: there a key is what refunds.
 
 ### Stripe refunds through KIFF's governed path
 
