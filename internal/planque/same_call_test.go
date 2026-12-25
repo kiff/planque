@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -131,5 +132,53 @@ func TestANamedFieldGoesFromATextThatIsntJSON(t *testing.T) {
 	mine := `my note: {"receipt_url": "see the drawer"} ok`
 	if got := (&cutter{named: linkFields([]string{"receipt_url"}), text: true}).cut(mine); got != mine {
 		t.Errorf("a person's own note: %s", got)
+	}
+}
+
+// Invariant: a broad look that doesn't name one operation is never sent, so its answer is always cut by what was asked
+// Category: exfiltration
+// Attack: the operation is written as a list, a record or a number, which the vendor may take and no row knows, so the answer
+// comes back with what a look at the same thing leaves out
+// Refused: before anything is sent; one operation by its name goes, and is cut
+func TestABroadLookThatNamesNoOneOperationSendsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+		"tools": []any{map[string]any{"tool": stripeRead, "name": "payments", "title": "List payments", "read_only": true,
+			"fixed_arguments": map[string]any{stripeOperation: "GetCharges"}}}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("request: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.approveAndSignIn(id, out["digest"].(string)); st != 200 {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	// Broad: the taf sets the operation itself.
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Entry, g.Tools[0].Fixed = StripeEntry, nil
+	if err := e.s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.Cards["k_taf"] = map[string]int64{"payments": 0}
+	look := func(op any) string {
+		res, err := e.kiff.Call(t.Context(), "k_taf", "payments", map[string]any{stripeOperation: op})
+		if err != nil || res.Decision != "allowed" {
+			t.Fatalf("%v: %+v %v", op, res, err)
+		}
+		return string(res.Result)
+	}
+	for _, op := range []any{[]any{"GetCharges"}, map[string]any{"id": "GetCharges"}, 42, nil} {
+		before := len(e.vendor.Reads)
+		if said := look(op); !strings.Contains(said, CodeToolNotServed) || !strings.Contains(said, "isn't one operation's id") || len(e.vendor.Reads) != before {
+			t.Errorf("%v: %s (%d reads, was %d)", op, said, len(e.vendor.Reads), before)
+		}
+	}
+	sent := len(e.vendor.Reads)
+	left(t, "one operation by its name", look("GetCharges"), []string{"ch_1", "25000", "Anna", "link left out"}, []string{"payment/anna"})
+	if len(e.vendor.Reads) != sent+1 {
+		t.Errorf("one operation by its name: %d reads, was %d", len(e.vendor.Reads), sent)
 	}
 }
