@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Dërgoje",
 		SentTitleF:           "U dërgua te %s",
 		SentNote:             "U dërgua vetëm ajo që ishte mbajtur, një herë. Çdo gjë tjetër që kjo faqe përpiqet të dërgojë mbahet përsëri.",
+		SendWaits:            "Ky sajt është në përdorim tani. Mbajeni këtë faqe të hapur: dërgohet sapo sajti të lirohet.",
 		NotSent:              "Nuk u dërgua asgjë",
 		NotSentDeclined:      "Zgjodhët të mos dërgohej.",
 		NotSentNotNow:        "Zgjodhët të mos përgjigjeni tani, ndaj u hodh poshtë. Nëse taf provon përsëri, do të pyeteni sërish.",

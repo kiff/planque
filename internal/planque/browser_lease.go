@@ -260,8 +260,14 @@ func (s *Server) waitEnd(ctx context.Context, p permit.Permit) time.Time {
 	if p.Approval == "" {
 		return s.now()
 	}
+	return s.waitEndAt(ctx, p.Expires)
+}
+
+// waitEndAt is until when something its person said yes to waits: up to
+// browserLeaseWait, and never past exp, when that yes ends.
+func (s *Server) waitEndAt(ctx context.Context, exp time.Time) time.Time {
 	end := s.now().Add(browserLeaseWait)
-	if exp := p.Expires; !exp.IsZero() && exp.Before(end) {
+	if !exp.IsZero() && exp.Before(end) {
 		end = exp
 	}
 	// And never so late that the run itself can't finish before the request's

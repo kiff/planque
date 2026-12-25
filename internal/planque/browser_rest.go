@@ -40,6 +40,9 @@ func (s *Server) rests(ctx context.Context) bool {
 // since it took its sites. After an error the session may be cut from its
 // sites with its pace untold: its caller ends it.
 func (s *Server) restSession(ctx context.Context, sess browser.Session, l *browserLease, sent browser.Pace, until time.Time) (bool, error) {
+	if l.Rests != nil {
+		return true, nil
+	}
 	if !s.rests(ctx) {
 		return false, nil
 	}

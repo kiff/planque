@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Pošalji",
 		SentTitleF:           "Poslato na %s",
 		SentNote:             "Poslato je samo ono što je bilo zadržano, jednom. Sve ostalo što ova stranica pokuša da pošalje ponovo se zadržava.",
+		SendWaits:            "Ovaj sajt se trenutno koristi. Ostavite ovu stranicu otvorenu: biće poslato čim se sajt oslobodi.",
 		NotSent:              "Ništa nije poslato",
 		NotSentDeclined:      "Odlučili ste da to ne pošaljete.",
 		NotSentNotNow:        "Izabrali ste da sada ne odgovorite, pa je odbačeno. Ako taf pokuša ponovo, bićete ponovo upitani.",

@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Pošlji",
 		SentTitleF:           "Poslano na %s",
 		SentNote:             "Poslano je bilo le to, kar je bilo zadržano, in to enkrat. Vse drugo, kar bo ta stran poskušala poslati, bo spet zadržano.",
+		SendWaits:            "To spletno mesto je trenutno v uporabi. Pustite to stran odprto: poslano bo takoj, ko bo mesto prosto.",
 		NotSent:              "Nič ni bilo poslano",
 		NotSentDeclined:      "Odločili ste se, da tega ne pošljete.",
 		NotSentNotNow:        "Izbrali ste »Ne zdaj«, zato je bilo opuščeno. Če bo taf poskusil znova, vas bo KIFF spet vprašal.",

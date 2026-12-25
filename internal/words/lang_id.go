@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Kirim",
 		SentTitleF:           "Terkirim ke %s",
 		SentNote:             "Hanya yang ditahan yang dikirim, satu kali. Apa pun lainnya yang coba dikirim halaman ini akan ditahan lagi.",
+		SendWaits:            "Situs ini sedang digunakan. Biarkan halaman ini terbuka: ini akan dikirim begitu situsnya bebas.",
 		NotSent:              "Tidak ada yang dikirim",
 		NotSentDeclined:      "Anda memilih untuk tidak mengirimnya.",
 		NotSentNotNow:        "Anda memilih \"Nanti saja\", jadi dibatalkan. Jika taf mencoba lagi, Anda akan ditanya lagi.",

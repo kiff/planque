@@ -93,6 +93,7 @@ type Lines struct {
 	SendIt           string
 	SentTitleF       string // where it went
 	SentNote         string
+	SendWaits        string // its site is in use: the page waits and sends it by itself
 	NotSent          string
 	NotSentDeclined  string // Don't send
 	NotSentNotNow    string // Not now, quoting the Needs you button

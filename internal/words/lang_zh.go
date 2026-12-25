@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "傳送",
 		SentTitleF:           "已傳送到 %s",
 		SentNote:             "只傳送了暫留的內容，且只傳送一次。此頁面嘗試傳送的其他任何內容都會再次暫留。",
+		SendWaits:            "此網站目前正在使用中。請保持此頁面開啟：網站一空出來就會傳送。",
 		NotSent:              "未傳送任何內容",
 		NotSentDeclined:      "您選擇了不傳送。",
 		NotSentNotNow:        "您選擇了「稍後再說」，因此已捨棄。如果 taf 再次嘗試，會再次詢問您。",

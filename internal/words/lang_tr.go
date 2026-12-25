@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Gönder",
 		SentTitleF:           "%s sitesine gönderildi",
 		SentNote:             "Yalnızca tutulan şey, bir kez gönderildi. Bu sayfanın göndermeye çalıştığı başka her şey yeniden tutulur.",
+		SendWaits:            "Bu site şu anda kullanılıyor. Bu sayfayı açık tutun: site boşalır boşalmaz gönderilir.",
 		NotSent:              "Hiçbir şey gönderilmedi",
 		NotSentDeclined:      "Göndermemeyi seçtiniz.",
 		NotSentNotNow:        "\"Şimdi değil\"i seçtiniz, bu yüzden iptal edildi. taf yeniden denerse size yeniden sorulur.",

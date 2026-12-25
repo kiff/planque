@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Gửi",
 		SentTitleF:           "Đã gửi tới %s",
 		SentNote:             "Chỉ những gì bị giữ lại mới được gửi, một lần. Mọi thứ khác mà trang này cố gửi sẽ lại bị giữ.",
+		SendWaits:            "Trang web này đang được sử dụng. Hãy giữ trang này mở: nội dung sẽ được gửi ngay khi trang web rảnh.",
 		NotSent:              "Không có gì được gửi",
 		NotSentDeclined:      "Bạn đã chọn không gửi.",
 		NotSentNotNow:        "Bạn đã chọn \"Để sau\", nên nó đã bị hủy. Nếu taf thử lại, bạn sẽ được hỏi lại.",

@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Küldd el",
 		SentTitleF:           "Elküldve ide: %s",
 		SentNote:             "Csak a visszatartott tartalom ment el, egyszer. Minden mást, amit ez az oldal küldeni próbál, a KIFF újra visszatart.",
+		SendWaits:            "Ez a webhely most használatban van. Hagyd nyitva ezt az oldalt: amint a webhely felszabadul, elküldjük.",
 		NotSent:              "Semmi sem ment el",
 		NotSentDeclined:      "Úgy döntöttél, hogy nem küldöd el.",
 		NotSentNotNow:        "A „Most nem” lehetőséget választottad, ezért törlődött. Ha a taf újra próbálkozik, ismét eléd kerül.",
