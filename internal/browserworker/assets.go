@@ -279,6 +279,10 @@ func (s *session) assetsOnly(m cdpMessage) {
 	if json.Unmarshal(m.Params, &p) != nil || p.RequestID == "" {
 		return
 	}
+	if s.rest.resting() {
+		s.abortAtRest(m.SessionID, p.RequestID)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), assetWait+5*time.Second)
 	defer cancel()
 	host, https := "", false

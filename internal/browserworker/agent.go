@@ -108,6 +108,10 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	if s.rest.resting() {
+		s.abortAtRest(sid, p.RequestID)
+		return
+	}
 	s.fence.seen()
 	// A click that says what its form sends (formhold.go): the tab's pages
 	// are held to that mark while it runs.
@@ -145,6 +149,11 @@ var errNotSent = errors.New("the request was refused before it left")
 // its method, address and body are never given again. It answers whether it
 // went on.
 func (s *session) proceed(ctx context.Context, sid string, p requestPaused) error {
+	turn := s.rest.now()
+	if s.rest.resting() {
+		s.abortAtRest(sid, p.RequestID)
+		return errNotSent
+	}
 	cont := map[string]any{"requestId": p.RequestID}
 	// Global Privacy Control rides every request of a session that sends it
 	// (gpcHeaders), signed or not.
@@ -159,7 +168,14 @@ func (s *session) proceed(ctx context.Context, sid string, p requestPaused) erro
 		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
 	if p.ResourceType == "Document" {
-		switch s.robotsAllow(ctx, u) {
+		answer := s.robotsAllow(ctx, u)
+		// The session went to rest while the page waited for its slot: the
+		// slot was reserved among pages that others have added to since.
+		if s.rest.now() != turn {
+			s.abortAtRest(sid, p.RequestID)
+			return errNotSent
+		}
+		switch answer {
 		case robotsRefuse:
 			s.blocked.Add(1)
 			s.robotsRefused.Store(true)
@@ -389,6 +405,12 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		}
 	}
 	defer release()
+	// A resting session takes no slot: the pace it was handed back with
+	// (rest.go) is read under this lock, after the rest began.
+	turn := s.rest.now()
+	if s.rest.resting() {
+		return robotsBusy
+	}
 	keep := robotsKept
 	if h.none {
 		keep = robotsRetry
@@ -397,8 +419,12 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		// robots.txt is read on its own time, not the call's: a call that
 		// ends mid-read mustn't leave every later call refused (as "couldn't
 		// be read") for robotsRetry.
-		h.rules, h.none = s.fetchRobots(context.WithoutCancel(ctx), u)
-		h.read = time.Now()
+		rules, none := s.fetchRobots(context.WithoutCancel(ctx), u)
+		if none && s.rest.now() != turn {
+			// The rest cut the read: that says nothing of the host.
+			return robotsBusy
+		}
+		h.rules, h.none, h.read = rules, none, time.Now()
 	}
 	path := u.EscapedPath()
 	if path == "" {

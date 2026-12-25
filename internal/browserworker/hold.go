@@ -645,6 +645,9 @@ func (s *session) Release(ctx context.Context, hold, digest string) (browser.Pag
 	if s.closed {
 		return browser.Page{}, browser.ErrHeldGone
 	}
+	if s.rest.resting() {
+		return browser.Page{}, browser.ErrResting
+	}
 	if err := s.releaseHeld(ctx, hold, digest); err != nil {
 		return browser.Page{}, err
 	}
