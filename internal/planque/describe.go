@@ -77,15 +77,15 @@ func neverSent(tool, op string) bool {
 }
 
 // neverSentCall says why planque never sends a call through tool, a
-// vendor's broad write, or "": it names an operation that moves money or closes a bill for good
+// vendor's broad write or read, or "": it names an operation that moves money or closes a bill for good
 // (the pinned one of a narrowed tool, or the one the taf set on a broad
 // one). It fails closed: arguments that aren't an object, or an operation
 // that isn't one string, are never sent either, so the guard never rests on
-// how the vendor reads them. A call that names no operation is left to the
+// how the vendor reads them, and nor does how a read's answer is cut (cutAs). A call that names no operation is left to the
 // vendor, which refuses it.
 func neverSentCall(tool string, vendorArgs json.RawMessage) string {
 	for _, d := range describers {
-		if !slices.Contains(d.Writes, tool) {
+		if !slices.Contains(d.Writes, tool) && !slices.Contains(d.Reads, tool) {
 			continue
 		}
 		var args map[string]json.RawMessage

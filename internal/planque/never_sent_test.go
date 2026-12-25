@@ -170,9 +170,6 @@ func TestACallToAnOperationThatCantBeUndoneIsNotSent(t *testing.T) {
 	if why := neverSentCall("stripe_api_write", json.RawMessage(`{"parameters":{}}`)); why != "" {
 		t.Errorf("no operation: %q", why)
 	}
-	if why := neverSentCall("stripe_api_read", json.RawMessage(`["x"]`)); why != "" {
-		t.Errorf("a read: %q", why)
-	}
 
 	// A narrowed write pinned, before this check, to an operation that closes a bill for good.
 	if g, err = e.s.loadGrant(ctx, tenant, id); err != nil {
