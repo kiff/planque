@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Veure una pàgina tal com es mostra",
 		TitleProduct:        "Llegir una pàgina de producte",
 		BrowserLooks:        "enviar a la IA una imatge d'una pàgina tal com es mostra, amb els camps de contrasenya, targeta i codi tapats; mai d'una pàgina que rep un pagament",
-		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació",
+		BrowserPaysF:        "paga una comanda només en %s, amb el total llegit de la pàgina, retingut cada vegada per a la teva aprovació, tret que el Card que vas signar per a aquest taf el deixi comprar tot sol, fins a l'import que hi consta",
 		BrowserTail:         "\nQuan un lloc demana iniciar la sessió, la inicies tu mateix, al telèfon; el taf no veu mai una contrasenya, un número de targeta, un codi ni una galeta. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment, cosa que elimina els inicis de sessió conservats.",
 		TelegramHookF:       "En donar-lo, el webhook del bot apunta a planque, substituint el que tenia el bot: els missatges que la gent envia al bot en un xat privat, i els missatges de grup que el mencionen, van a %s tan bon punt arriben. Els altres missatges es descarten.",
 		TelegramVault:       "El token es guarda en una caixa forta segellada i no es torna a mostrar mai; el taf no el veu. Només s'envia a Telegram.",

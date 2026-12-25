@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Vezi o pagină așa cum apare",
 		TitleProduct:        "Citește o pagină de produs",
 		BrowserLooks:        "trimite AI-ului o imagine a unei pagini așa cum apare, cu câmpurile de parolă, card și cod acoperite; niciodată a unei pagini care primește o plată",
-		BrowserPaysF:        "plătește o comandă în %s doar, cu totalul citit din pagină, reținută pentru aprobarea dvs. de fiecare dată",
+		BrowserPaysF:        "plătește o comandă în %s doar, cu totalul citit din pagină, reținută pentru aprobarea dvs. de fiecare dată, cu excepția cazului în care Card-ul pe care l-ați semnat pentru acest taf îi permite să cumpere singur, până la suma înscrisă pe el",
 		BrowserTail:         "\nCând un site cere o conectare, vă conectați dvs. înșivă, pe telefon; taful nu vede niciodată o parolă, un număr de card, un cod sau un cookie. Fiecare apel este trimis doar cu autorizarea KIFF pentru exact acel apel. Vă puteți deconecta oricând, ceea ce șterge conectările păstrate.",
 		TelegramHookF:       "Dând-o, webhook-ul botului este îndreptat spre planque, înlocuind pe cel pe care îl avea botul: mesajele pe care oamenii le trimit botului într-un chat privat și mesajele de grup care îl menționează merg la %s pe măsură ce sosesc. Celelalte mesaje sunt ignorate.",
 		TelegramVault:       "Tokenul este păstrat într-un seif sigilat și nu se mai arată niciodată; taful nu îl vede. Este trimis doar către Telegram.",

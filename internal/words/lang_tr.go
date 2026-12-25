@@ -168,7 +168,7 @@ func init() {
 		TitleLook:           "Bir sayfayı göründüğü gibi gör",
 		TitleProduct:        "Bir ürün sayfasını oku",
 		BrowserLooks:        "yapay zekâya bir sayfanın göründüğü gibi resmini gönderir, parola, kart ve kod alanları örtülü olarak; asla ödeme alan bir sayfanın değil",
-		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur",
+		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur; bu taf için imzaladığınız Card, üzerindeki tutara kadar kendi başına almasına izin veriyorsa bu durum hariç",
 		BrowserTail:         "\nBir site oturum açmayı istediğinde oturumu kendiniz açarsınız, telefonunuzda; taf asla bir parola, kart numarası, kod veya çerez görmez. Her çağrı yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, tutulan oturumları siler.",
 		TelegramHookF:       "Bunu vermek, botun webhook'unu planque'a yönlendirir ve botun sahip olduğu webhook'un yerine geçer: insanların bota özel sohbette gönderdiği mesajlar ve onu anan grup mesajları, geldikleri gibi %s adresine gider. Diğer mesajlar atılır.",
 		TelegramVault:       "Belirteç mühürlü bir kasada tutulur ve bir daha gösterilmez; taf onu görmez. Yalnızca Telegram'a gönderilir.",
