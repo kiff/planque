@@ -194,7 +194,12 @@ addresses, checked when each connection is made.
 fetch), the relay's audience, the account, the tool, the RFC 8785 hash of
 the arguments, and a lifetime of at most 60 seconds. Each operation runs
 at most once: a replay gets the first answer, and a call whose answer was
-lost is never sent again. Nor is one that waits at the app for its owner's
+lost is never sent again: when no answer came, or one that says nothing of
+the call (a 5xx, a redirect), it's answered with `code: answer_lost` and
+`sent: "unknown"`, by a key, the app's own server or a managed connection
+alike. KIFF then keeps it counted, and holds the same change until its person
+says what became of this one. A step in a browser says how far it got
+instead. Nor is one that waits at the app for its owner's
 approval (an error whose own code is `approval_required`): it's answered
 with `code: waits_at_app` and `sent: "unknown"`, neither refused nor done,
 since the app does it by itself once it's approved. The vendor's answer is kept 24 hours, sealed
