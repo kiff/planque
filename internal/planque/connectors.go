@@ -1379,7 +1379,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		s.scopesRefused(ctx, g)
 	}
 	if result.Unknown {
-		return OpUnknown, toolResult("The connector did not return a confirmed result"+providerSaid(result)+". This operation will not be sent again.", true)
+		return OpUnknown, answerLost("The connector did not return a confirmed result" + providerSaid(result) + ". This operation will not be sent again.")
 	}
 	if result.Refused {
 		return OpDone, toolResult(refusedWords(vendorName(g), result)+" No claim is made about whether an effect occurred.", true)

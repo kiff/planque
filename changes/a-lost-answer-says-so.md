@@ -1,0 +1,1 @@
+- **An app's answer that was lost is said to be lost.** planque sent the call once and never again, and told KIFF of it as of any error, so a taf that asked again could make the same change twice. Now the answer says that nobody knows what became of it, and KIFF asks the person before one like it goes. ([docs/api.md](../docs/api.md))

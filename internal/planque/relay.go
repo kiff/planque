@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/cloud/contract"
+
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/permit"
@@ -81,6 +83,14 @@ const (
 func refusal(code, text string) map[string]any {
 	r := toolResult(text, true)
 	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": code, "sent": false}
+	return r
+}
+
+// answerLost is a call that was sent and whose answer was lost, so nobody knows whether the app did it. KIFF keeps it as that:
+// it stays counted, and one like it waits until its person says what became of the first.
+func answerLost(text string) map[string]any {
+	r := toolResult(text, true)
+	r["structuredContent"] = map[string]any{"refused_by": contract.RefusedByConnection, "code": contract.CodeAnswerLost, "sent": contract.SentUnknown}
 	return r
 }
 
@@ -529,7 +539,7 @@ func sentTo(g *Grant) string {
 }
 
 func unknownResult(g *Grant) map[string]any {
-	return toolResult("Sent to "+serverOf(g)+", but its answer was lost. planque will not send it again; check the account before making a new call.", true)
+	return answerLost("Sent to " + serverOf(g) + ", but its answer was lost. planque will not send it again; check the account before making a new call.")
 }
 
 // maxKeptResult is the largest answer kept in an operation's record, well

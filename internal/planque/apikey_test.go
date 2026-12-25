@@ -336,6 +336,37 @@ func TestAnAPIKeyGrantKeepsItsSnapshot(t *testing.T) {
 	}
 }
 
+// saysItWasLost is whether an answer says to KIFF, in planque's own fields, that nobody knows what the app did.
+func saysItWasLost(res json.RawMessage) bool {
+	var r struct {
+		IsError    bool `json:"isError"`
+		Structured struct {
+			By   string `json:"refused_by"`
+			Code string `json:"code"`
+			Sent any    `json:"sent"`
+		} `json:"structuredContent"`
+	}
+	return json.Unmarshal(res, &r) == nil && r.IsError && r.Structured.By == contract.RefusedByConnection && r.Structured.Code == contract.CodeAnswerLost && r.Structured.Sent == contract.SentUnknown
+}
+
+// An app's answer that was lost is said so whichever way the app is called, and goes on being said once the kept answer is gone.
+// A call that's known, or that never left, isn't one.
+func TestALostAnswerSaysSo(t *testing.T) {
+	raw := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+	g := &Grant{}
+	g.Request.Server = "https://app.example/mcp"
+	if !saysItWasLost(raw(unknownResult(g))) || saysItWasLost(raw(refusal(CodeVendorUnreachable, "Not sent."))) {
+		t.Error("what was lost, and what never left")
+	}
+	for state, lost := range map[string]bool{OpUnknown: true, OpDone: false, OpNotSent: false} {
+		op := operation{State: state, Result: raw(unknownResult(g))}
+		dropAnswer(&op)
+		if saysItWasLost(op.Result) != lost {
+			t.Errorf("%s, once its answer is gone: %s", state, op.Result)
+		}
+	}
+}
+
 // The vendor's answers, as the gateway reads them: a refusal is done, with
 // its words; a 5xx or a redirect is unknown, and a redirect isn't followed.
 func TestAnAPIKeyCallsAnswers(t *testing.T) {
@@ -344,16 +375,16 @@ func TestAnAPIKeyCallsAnswers(t *testing.T) {
 	e.connectAPI(v)
 	ctx := context.Background()
 	res, _ := e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_1", "amount": 499})
-	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "refused it (402)") || !strings.Contains(text, "insufficient funds") ||
+	if text, isErr := resultText(t, res.Result); !isErr || saysItWasLost(res.Result) || !strings.Contains(text, "refused it (402)") || !strings.Contains(text, "insufficient funds") ||
 		strings.Contains(text, v.key) || !strings.Contains(text, "[key]") {
 		t.Fatalf("%s", text)
 	}
 	res, _ = e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_boom", "amount": 5})
-	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "may or may not have done it") {
+	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "may or may not have done it") || !saysItWasLost(res.Result) {
 		t.Fatalf("%s", text)
 	}
 	res, _ = e.kiff.Call(ctx, "k_taf", "create_refund", map[string]any{"charge": "ch_away", "amount": 5})
-	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "redirect planque doesn't follow") {
+	if text, isErr := resultText(t, res.Result); !isErr || !strings.Contains(text, "redirect planque doesn't follow") || !saysItWasLost(res.Result) {
 		t.Fatalf("%s", text)
 	}
 	v.mu.Lock()

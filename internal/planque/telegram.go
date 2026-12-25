@@ -498,7 +498,7 @@ func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, t
 			return OpDone, toolResult(fmt.Sprintf("Telegram refused it (%d): %s", status, err.Error()), true)
 		case i == 0:
 			s.log().WarnContext(ctx, "telegram answer lost", slog.String("grant", g.ID), logerr.Err(err))
-			return OpUnknown, toolResult("Sent to Telegram, but its answer was lost: the message may or may not be in the chat. planque will not send it again.", true)
+			return OpUnknown, answerLost("Sent to Telegram, but its answer was lost: the message may or may not be in the chat. planque will not send it again.")
 		}
 		return OpDone, toolResult(fmt.Sprintf("Sent %d of %d parts (messages %s); part %d failed: %s. planque will not send the rest again.",
 			len(sent), len(parts), strings.Join(sent, ", "), i+1, err.Error()), true)

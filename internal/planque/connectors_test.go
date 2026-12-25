@@ -1354,7 +1354,7 @@ func TestARefusedCallSaysWhoRefusedAndWhy(t *testing.T) {
 		t.Fatalf("the provider's refusal: %s", got)
 	}
 	f.executeStatus, f.executeBody = 502, `{"message":"upstream timed out"}`
-	if got := call("op_unknown"); !strings.Contains(got, "The connector did not return a confirmed result (it answered 502): upstream timed out. This operation will not be sent again.") {
+	if got := call("op_unknown"); !strings.Contains(got, "The connector did not return a confirmed result (it answered 502): upstream timed out. This operation will not be sent again.") || !strings.Contains(got, `"code":"answer_lost"`) {
 		t.Fatalf("no confirmed result: %s", got)
 	}
 }

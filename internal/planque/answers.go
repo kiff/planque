@@ -65,7 +65,11 @@ func dropAnswer(op *operation) {
 		_ = json.Unmarshal(op.Result, &was)
 		isError = was.IsError
 	}
-	op.Result, _ = json.Marshal(answerGone(isError))
+	gone := answerGone(isError)
+	if op.State == OpUnknown {
+		gone["structuredContent"] = answerLost("")["structuredContent"] // what became of it is still not known
+	}
+	op.Result, _ = json.Marshal(gone)
 	op.SealedResult, op.ResultIsError = nil, false
 	op.ResultUntil, op.AnswerDropped = time.Time{}, true
 }
