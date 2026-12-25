@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kiff/planque/internal/connector"
@@ -215,19 +216,19 @@ func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {
 // readsOf counts what is read of the definitions.
 type readsOf struct {
 	store.KV
-	definitions int
+	definitions atomic.Int32
 }
 
 func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
 	if strings.HasPrefix(sk, skDefinition("")) {
-		r.definitions++
+		r.definitions.Add(1)
 	}
 	return r.KV.Get(ctx, pk, sk)
 }
 
 func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
 	if strings.HasPrefix(prefix, skDefinition("")) {
-		r.definitions++
+		r.definitions.Add(1)
 	}
 	return r.KV.Query(ctx, pk, prefix)
 }
@@ -246,16 +247,16 @@ func TestAConnectionWhoseDefinitionsAreKeptOutside(t *testing.T) {
 	e.s.KV = kv
 	// The first list tells KIFF again what an older connection's tools are, once, and so reads them; no list after it does.
 	e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin")
-	kv.definitions = 0
-	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin"); st != 200 || len(out["connections"].([]any)) != 1 || kv.definitions != 0 {
-		t.Fatalf("the connections: %d, %d reads of a definition, %v", st, kv.definitions, out)
+	kv.definitions.Store(0)
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin"); st != 200 || len(out["connections"].([]any)) != 1 || kv.definitions.Load() != 0 {
+		t.Fatalf("the connections: %d, %d reads of a definition, %v", st, kv.definitions.Load(), out)
 	}
 	_, after := e.do("GET", "/v1/accounts/"+tenant+"/grants?n=2", nil, e.phone, "")
 	if before["grants"] == nil || after["grants"] == nil {
 		t.Fatalf("the owner's list: %v", after)
 	}
 	was, now := before["grants"].([]any)[0].(map[string]any), after["grants"].([]any)[0].(map[string]any)
-	if kv.definitions == 0 || !reflect.DeepEqual(was["request"], now["request"]) || was["digest"] != now["digest"] || !reflect.DeepEqual(was["tools"], now["tools"]) {
+	if kv.definitions.Load() == 0 || !reflect.DeepEqual(was["request"], now["request"]) || was["digest"] != now["digest"] || !reflect.DeepEqual(was["tools"], now["tools"]) {
 		t.Fatalf("the owner's list changed:\n%v\n%v", was, now)
 	}
 	call := func() string {
