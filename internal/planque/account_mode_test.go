@@ -98,6 +98,10 @@ func TestAModeThatCantBeReadIsNeverGuessed(t *testing.T) {
 		"it lists another account": func() (any, string) {
 			return toolResult(`{"accounts":[{"stripe_context":"acct_other","livemode":true}]}`, false), ""
 		},
+		"it lists it as both": func() (any, string) {
+			one := `{"stripe_context":"` + e.vendor.Account + `","livemode":`
+			return toolResult(`{"accounts":[`+one+`false},`+one+`true}]}`, false), ""
+		},
 		"it lists no mode": func() (any, string) {
 			return toolResult(`{"accounts":[{"stripe_context":"`+e.vendor.Account+`"}]}`, false), ""
 		},

@@ -397,7 +397,7 @@ func actsIn(tool string) (describer, bool) {
 // knowsMode has g know whether its account is a test one or moves real money, where one of tools acts in it: a sign-in's mode
 // is planque's to know, and nobody's to be asked. It's kept as the sign-in is made (signedInAccount); a connection from before
 // that, or whose vendor named its account and not its mode, has it read here, once, with the vendor's own accounts tool through
-// the sign-in, and kept. Never an asker's word. Where the read fails, or lists no such account, it stays unknown and is read
+// the sign-in, and kept. Never an asker's word. Where the read fails, or lists no one mode for it, it stays unknown and is read
 // again the next time.
 func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
 	if g.AccountLive != nil || g.Account == "" || s.MCP == nil || !ownSignIn(g) {
@@ -415,7 +415,8 @@ func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
 	}
 	accounts, _ := sessionAccounts(res)
 	at := slices.IndexFunc(accounts, func(a sessionAccount) bool { return a.Context == g.Account })
-	if at < 0 {
+	// One listed as both says neither.
+	if at < 0 || slices.ContainsFunc(accounts, func(a sessionAccount) bool { return a.Context == g.Account && a.Live != accounts[at].Live }) {
 		s.log().WarnContext(ctx, "the vendor lists no mode for the connection's account", slog.String("grant", g.ID))
 		return
 	}
