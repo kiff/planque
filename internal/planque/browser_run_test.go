@@ -20,20 +20,23 @@ import (
 // call made in none.
 func (e *browserEnv) callAt(g *Grant, run string, at time.Time, tool string, args map[string]any) (string, map[string]any) {
 	e.t.Helper()
+	defer e.clock(func() time.Time { return at })()
 	return e.callOn(g, run, "", at, tool, args)
 }
 
-// callOn is callAt on a permit that names the person's approval, if any.
+// clock sets planque's clock, until back.
+func (e *browserEnv) clock(now func() time.Time) (back func()) {
+	e.s.Now, e.s.Permits.Now = now, now
+	return func() { e.s.Now, e.s.Permits.Now = nil, nil }
+}
+
+// callOn makes one call on a permit of at that names the person's approval,
+// if any.
 func (e *browserEnv) callOn(g *Grant, run, approval string, at time.Time, tool string, args map[string]any) (string, map[string]any) {
 	e.t.Helper()
 	op := "op_" + strings.ToLower(tool) + "_" + randomSuffix()
 	args[IdempotencyArg] = op
 	raw := mustJSON(args)
-	// The clock goes on from at: a call that waits its turn sees its wait end.
-	began := time.Now()
-	e.s.Now = func() time.Time { return at.Add(time.Since(began)) }
-	e.s.Permits.Now = e.s.Now
-	defer func() { e.s.Now, e.s.Permits.Now = nil, nil }()
 	return textOf(e.s.call(context.Background(), g, tool, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool,
 		Sub: g.Request.Agent, Op: op, Args: raw, Run: run, Approval: approval, IssuedAt: at})))
 }

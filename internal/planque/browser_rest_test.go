@@ -411,7 +411,11 @@ func TestALateYesGoesOnWhereTheRunWas(t *testing.T) {
 		t.Fatalf("sign in: %s", out)
 	}
 	e.gone()
-	out, sc := e.callOn(g, "run_a", "exc_late", asked.Add(browserRunKeep+2*time.Minute), browseAct, e.addToCart())
+	// The clock goes on from there: a call that waits sees its wait end.
+	at := asked.Add(browserRunKeep + 2*time.Minute)
+	began := time.Now()
+	defer e.clock(func() time.Time { return at.Add(time.Since(began)) })()
+	out, sc := e.callOn(g, "run_a", "exc_late", at, browseAct, e.addToCart())
 	if code(sc) != "" || e.added() != 1 {
 		t.Fatalf("a yes after the browser had gone: %s (pressed %d times)", out, e.added())
 	}
