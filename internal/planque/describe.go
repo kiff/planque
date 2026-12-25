@@ -308,6 +308,22 @@ func (s *Server) operationsCheck(ctx context.Context, g *Grant, approved, tools 
 	return "", nil
 }
 
+// withDescribers is tools with the describing tool of each write among them that is narrowed to one operation, as the sign-in
+// they're asked on has it approved: a write's fields are held to it before the first call too (fieldsHold), so the new
+// connection has it as Setup's own read. One the request has already, or the sign-in hasn't, isn't added.
+func withDescribers(tools, approved []ToolRequest) []ToolRequest {
+	for _, t := range tools {
+		d, _, write, ok := narrowedTo(t)
+		if !ok || !write || slices.ContainsFunc(tools, func(h ToolRequest) bool { return h.Tool == d.Tool }) {
+			continue
+		}
+		if i := slices.IndexFunc(approved, func(h ToolRequest) bool { return h.Tool == d.Tool && h.ReadOnly && !h.narrowed() }); i >= 0 {
+			tools = append(slices.Clone(tools), ToolRequest{Tool: d.Tool, Title: approved[i].Title, ReadOnly: true, SetupReads: true})
+		}
+	}
+	return tools
+}
+
 // describe reads op's fields with d's tool, with g's token, in the account
 // the narrowed tool pins (fixed, d.Context), and puts the read on g's
 // record. why is the vendor's refusal.
