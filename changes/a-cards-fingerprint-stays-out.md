@@ -1,0 +1,1 @@
+- **A taf that looks at your payments isn't given what recognises a customer's card.** Stripe's answers carry a card's `fingerprint`, the same at every payment of that card. planque leaves it out of them all, whichever way Stripe is connected. The name, the amount, the card's brand and its last four digits stay.

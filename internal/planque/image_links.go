@@ -177,10 +177,13 @@ func stripsThumbnailLinks(toolkit, slug string) bool {
 }
 
 // heldField is a field that lets whoever holds it act, by its app's own reference. alone says that the name tells by itself:
-// it goes from every app's answers, since a shop's own server can pass on a payment of its Stripe.
+// it goes from every app's answers, since a shop's own server can pass on a payment of its Stripe. follows says that the
+// field lets nobody in and tells one card at every payment: words of its own stand in its place, and in a text
+// its name counts only as a field's, in quotation marks, since a shop may sell what the word means.
 type heldField struct {
 	app, name string
 	alone     bool
+	follows   bool
 }
 
 // neverHandedOver are those fields, wherever in an answer they stand. They go by whatever door the answer came: a managed
@@ -192,11 +195,14 @@ type heldField struct {
 //   - GitHub's temp_clone_token, on a repository: "a temporary credential for read-only Git access".
 //   - ClickUp's token, in a task's sharing: the end of its public link, which opens the task with no sign-in once shared.
 //   - Sentry's shareId, on an issue: the end of its public link, the same.
+//   - Stripe's fingerprint, on a card or a bank account: "Uniquely identifies this particular card number", so it's the same
+//     at each payment of one card, whoever pays with it. No job needs it: the brand and the last four digits stay.
 var neverHandedOver = []heldField{
 	{app: "stripe", name: "client_secret", alone: true},
 	{app: "github", name: "temp_clone_token", alone: true},
 	{app: "clickup", name: "token"},
 	{app: "sentry", name: "share_id"},
+	{app: "stripe", name: "fingerprint", follows: true},
 }
 
 // heldFields are those of one app, or of one planque doesn't know. The app is told by KIFF's name for it or by the vendor's own address, so a
@@ -223,12 +229,24 @@ func (f heldField) is(k string) bool {
 // held in a text with its quotes escaped. The value goes, and what names it stays.
 func (f heldField) inText() *regexp.Regexp { return heldInText()[f.name] }
 
+// leftOut is what stands in the field's place in a text.
+func (f heldField) leftOut() string {
+	if f.follows {
+		return holeOpens + " left out: it tells one card at every payment" + holeCloses
+	}
+	return linkLeftOut
+}
+
 var heldInText = sync.OnceValue(func() map[string]*regexp.Regexp {
 	out := map[string]*regexp.Regexp{}
 	for _, f := range neverHandedOver {
 		name := strings.ReplaceAll(regexp.QuoteMeta(f.name), "_", "[_-]?")
 		if f.alone {
 			name = "[a-z0-9_-]*" + name
+		}
+		if f.follows {
+			out[f.name] = regexp.MustCompile(`(?i)(["']` + name + `\\*["']\s*:\s*\\*["']?)[^\s"'\\,;&}\]]+`)
+			continue
 		}
 		out[f.name] = regexp.MustCompile(`(?i)((?:^|[^a-z0-9_-])` + name + `\\*["']?\s*[:=]\s*\\*["']?)[^\s"'\\,;&}\]]+`)
 	}
@@ -444,7 +462,7 @@ func (c *cutter) cut(v any) any {
 			held = slices.Concat(held, c.keys)
 		}
 		for _, f := range held {
-			if out := f.inText().ReplaceAllString(x, "${1}"+linkLeftOut); out != x {
+			if out := f.inText().ReplaceAllString(x, "${1}"+f.leftOut()); out != x {
 				x, c.changed = out, true
 			}
 		}
