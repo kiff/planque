@@ -27,6 +27,7 @@ import (
 	"github.com/kiff/planque/internal/openapi"
 	"github.com/kiff/planque/internal/rest"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // An API-key grant (kiff/planque#64) reaches a vendor that has a REST API
@@ -799,7 +800,9 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	if why := s.otherMode(r.Context(), g, key); why != "" {
-		writeErr(w, http.StatusConflict, why)
+		// The person who gave it reads their own line, whichever app they're in.
+		lang, _ := speech(r, g)
+		writeJSON(w, http.StatusConflict, map[string]string{"error": why, "words": words.OtherMoneyIn(lang)})
 		return
 	}
 	a := sr.approval
@@ -837,7 +840,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
-	g.Approval, g.SignedIn, g.AccountLive = &a, true, keyLive(g, key)
+	g.Approval, g.SignedIn, g.SignedInBy, g.AccountLive = &a, true, a.Subject, keyLive(g, key)
 	if reconnect {
 		g.Status, g.Reason = StatusConnected, ""
 		g.event(s.now(), "a new key was given "+a.Who()+": connected again")
@@ -950,7 +953,7 @@ func (s *Server) replaceKey(w http.ResponseWriter, r *http.Request, a Approval, 
 		s.fail(w, r, err)
 		return
 	}
-	g.Reason, g.AccountLive = "", keyLive(g, key)
+	g.Reason, g.SignedInBy, g.AccountLive = "", a.Subject, keyLive(g, key)
 	g.event(s.now(), "key replaced "+a.Who()+": "+checked+"; its tools are as they were")
 	if err := s.saveGrant(ctx, g); err != nil {
 		undo()
