@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -134,6 +135,16 @@ func TestARefundNamesTheReadOfItsChargesCurrency(t *testing.T) {
 // nothing reaches KIFF; the connection stays as it was, nothing pending.
 func TestAMoneyToolAddedWithoutItsCurrencyReadIsRefused(t *testing.T) {
 	e := newEnv(t)
+	e.vendor.ChangeTools = func(tools []map[string]any) []map[string]any {
+		for _, t := range tools {
+			if t["name"] == "create_refund" {
+				capture := maps.Clone(t)
+				capture["name"] = "capture_charge"
+				return append(tools, capture)
+			}
+		}
+		return tools
+	}
 	id := e.connectedRefunds()
 	acct := "/v1/accounts/" + tenant + "/grants/" + id
 	capture := map[string]any{"tool": "capture_charge", "name": "capture_charge", "title": "Capture a charge", "resource_argument": "charge", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2}

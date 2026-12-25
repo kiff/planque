@@ -436,6 +436,7 @@ func vendorSchema(g *Grant, t GrantedTool) json.RawMessage {
 // floorCheck refuses, before the owner sees anything, a requested tool the
 // money floor holds.
 func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field string, catalog []CatalogTool) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
 		// A tool the listing doesn't have has no schema: held. With no
 		// listing yet, it's judged once there is one.
@@ -449,11 +450,12 @@ func (s *Server) floorCheck(tenant, server string, tools []ToolRequest, field st
 			// "not served", which reads as final (the owner's Refunds, "€50
 			// each, 5 a day", was told it can't be done).
 			if noAmount {
-				return &toolRefusal{Code: refAmountArgument, Tool: refTool(t), Field: "amount_argument",
-					Want: "the argument that carries the amount it moves (amount_argument, with amount_unit and, for a charge's currency, unit_lookup), or amount_lookup", Msg: why}
+				refused.add(&toolRefusal{Code: refAmountArgument, Tool: refTool(t), Field: "amount_argument",
+					Want: "the argument that carries the amount it moves (amount_argument, with amount_unit and, for a charge's currency, unit_lookup), or amount_lookup", Msg: why})
+				continue
 			}
-			return &toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why}
+			refused.add(&toolRefusal{Code: refToolNotServed, Tool: refTool(t), Field: field, Want: "a tool with a reviewed row on this server; one that moves money needs its declared amount, on a K4 account", Msg: why})
 		}
 	}
-	return nil
+	return refused.refusal()
 }

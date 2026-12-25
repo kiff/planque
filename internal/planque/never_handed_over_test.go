@@ -135,7 +135,7 @@ func TestNoDoorHandsAFieldThatActsOver(t *testing.T) {
 				e.connect()
 			}
 			e.vendor.Answers = func(called string) (any, string) {
-				if called == "stripe_api_details" { // what a narrowed tool's fields are, which planque reads for itself
+				if called == stripeDetails || called == stripeAccountsTool { // a narrowed tool's fields and the account's mode, which planque reads for itself
 					return nil, ""
 				}
 				return answers(called)

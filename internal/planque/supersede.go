@@ -14,9 +14,10 @@ import (
 // Each time Coach asks again (a refusal, a new answer) the old request would
 // otherwise stay "waiting for your approval" until its seven days ran out, and
 // the person would read one waiting row per try. An earlier request that holds
-// a sign-in, a connection, or another taf's sign-in is left alone; so is one
-// from another agent or for another app. The ended request keeps its record,
-// as disconnected, with tools declared for it taken out of KIFF first.
+// a sign-in or a connection is left alone; so is one from another agent or for
+// another app. The ended request keeps its record, as disconnected, with tools
+// declared for it taken out of KIFF first; a sign-in or key it was to share
+// stays with the connections that use it.
 func (s *Server) supersedePending(ctx context.Context, g *Grant) {
 	if g.Request.Agent == "" || g.Request.CatalogEntry == "" {
 		return
@@ -32,11 +33,15 @@ func (s *Server) supersedePending(ctx context.Context, g *Grant) {
 			continue
 		}
 		old.ver = it.Ver
-		if !old.waitsForApproval() || old.TokenOf != "" || old.Request.Agent != g.Request.Agent || old.Request.CatalogEntry != g.Request.CatalogEntry {
+		if !old.waitsForApproval() || old.Request.Agent != g.Request.Agent || old.Request.CatalogEntry != g.Request.CatalogEntry {
 			continue
 		}
 		if err := s.undeclare(ctx, &old); err != nil {
 			s.log().WarnContext(ctx, "an earlier request's declared tools stayed in KIFF", slog.String("grant", old.ID), logerr.Err(err))
+			continue
+		}
+		if err := s.letGo(ctx, &old); err != nil {
+			s.log().WarnContext(ctx, "an earlier request's hold on a shared sign-in wasn't ended", slog.String("grant", old.ID), logerr.Err(err))
 			continue
 		}
 		old.HeldUntil = time.Time{}

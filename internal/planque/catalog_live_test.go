@@ -59,7 +59,7 @@ func TestAReusedServersToolItDoesntListIsRefusedWhenAsked(t *testing.T) {
 			"tools": []any{map[string]any{"tool": tool, "name": "list_payments", "title": "List payments", "read_only": true}}}, nil, "k_setup")
 	}
 	st, out := ask("stripe_api_execute")
-	if st != 400 || out["code"] != refNotListed || out["field"] != "tool" || !strings.Contains(out["error"].(string), "has no tool named stripe_api_execute now; it lists: ") ||
+	if st != 400 || out["code"] != CodeCoachRequest || out["field"] != "tool" || !strings.Contains(out["error"].(string), "has no tool named stripe_api_execute now; it lists: ") ||
 		!strings.Contains(out["error"].(string), "stripe_api_read") || !strings.Contains(out["error"].(string), "Read grant "+first.ID+"'s catalog") {
 		t.Fatalf("an unlisted tool: %d %v", st, out)
 	}
