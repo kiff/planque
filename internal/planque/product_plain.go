@@ -54,6 +54,9 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, raw); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
+	// The browser its grant's run keeps holds the shop, and a read with no browser doesn't take it up again: it ends first, its
+	// sign-ins kept (browser_run.go).
+	s.endRunOf(ctx, g)
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)

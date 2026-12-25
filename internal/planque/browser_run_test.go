@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/browserpool"
 	"github.com/kiff/planque/internal/fakes"
 )
@@ -112,6 +113,51 @@ func TestAnotherRunEndsTheKeptSession(t *testing.T) {
 	if _, found, _ := e.s.KV.Get(context.Background(), tenantPK(tenant), skRunKeep(g.ID)); found {
 		t.Fatal("a run's record outlived its session")
 	}
+}
+
+// A product's page read with no browser, after the same run opened the shop: the run's kept session is what holds the shop, so
+// it ends first, as before any start that doesn't resume it, and the read isn't told that its own browser is busy with another
+// call. What the session held is kept: the run's next page starts from the sign-ins it ended with.
+func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product = true
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Text: "the page's words", Product: productRead()}}
+	at := time.Now()
+	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	opened := e.b.LastSession()
+	if !e.sessionOpen(opened) {
+		t.Fatal("the open's session wasn't kept, so this proves nothing")
+	}
+	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" || sc["way"] != wayPlainGet {
+		t.Fatalf("the same run's product read: %s", out)
+	}
+	if e.sessionOpen(opened) {
+		t.Error("the open's session is still held at the worker, with no record of it")
+	}
+	if out, sc := e.callAt(g, "run_a", at.Add(10*time.Second), browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("the run's next page: %s", out)
+	}
+	if out, sc := e.callAt(g, "run_b", at.Add(15*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("another run of the same taf: %s", out)
+	}
+	// A session that isn't its own run's isn't its to end: it's waited for.
+	now := at.Add(20 * time.Second)
+	e.s.Now = func() time.Time { return now }
+	theirs, _, err := e.s.takeBrowserLease(context.Background(), tenant, []string{"shop.example"}, now.Add(time.Minute))
+	e.s.Now = nil
+	if err != nil {
+		t.Fatalf("another taf's session: %v", err)
+	}
+	if _, sc := e.callAt(g, "run_b", now.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != browser.CodeBrowserBusy {
+		t.Errorf("a product read ran over another taf's browser: %v", sc)
+	}
+	e.s.dropBrowserLease(context.Background(), theirs)
 }
 
 // A run that called nothing for longer than browserRunKeep has let its
