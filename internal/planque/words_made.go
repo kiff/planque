@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/words"
@@ -69,7 +70,7 @@ func (g *Grant) UnmarshalJSON(doc []byte) error {
 // its steps say.
 func (g *Grant) saidFrom() string {
 	for _, one := range []string{saidAsked, saidNamed, saidChosen, saidAdded} {
-		if _, text := g.sayingIn(one, "en"); words.Named(text) == words.Named(g.Text) {
+		if _, text := g.sentenceIn(one, "en"); words.Named(text) == words.Named(g.Text) {
 			return one
 		}
 	}
@@ -79,9 +80,34 @@ func (g *Grant) saidFrom() string {
 	return saidChosen
 }
 
-// sayingIn is that sentence of g in lang, and the language it's in: English for one planque doesn't speak. A record no words
-// can be made from is shown in the English ones it keeps, so it never takes an owner's list down.
+// sayingIn is what g says in lang: its sentence, and whether the money its tools move is real.
 func (g *Grant) sayingIn(said, lang string) (in, text string) {
+	in, text = g.sentenceIn(said, lang)
+	if real := g.moneyMode(in); real != "" {
+		text = strings.TrimRight(text, "\n") + "\n" + real
+	}
+	return in, text
+}
+
+// moneyMode is the line that says whether the money g's tools move is real, in lang, or "" where none moves any. Where nobody
+// says, for an app whose keys never do too, it's to be taken as real. A page in a browser has no mode of its own.
+func (g *Grant) moneyMode(lang string) string {
+	if g.Request.Kind == KindBrowser || !slices.ContainsFunc(g.Request.Tools, func(t ToolRequest) bool { return !t.ReadOnly && (t.AmountArg != "" || t.AmountLookup != nil) }) {
+		return ""
+	}
+	w := words.MoneyModeIn(lang)
+	switch g.mode() {
+	case "live":
+		return w.Real
+	case "test":
+		return w.Test
+	}
+	return w.Unknown
+}
+
+// sentenceIn is that sentence of g in lang, and the language it's in: English for one planque doesn't speak. A record no words
+// can be made from is shown in the English ones it keeps, so it never takes an owner's list down.
+func (g *Grant) sentenceIn(said, lang string) (in, text string) {
 	defer func() {
 		if recover() != nil {
 			in, text = "en", g.Text

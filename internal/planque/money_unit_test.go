@@ -98,6 +98,8 @@ func TestAProfilesToolMismatchNamesTheTool(t *testing.T) {
 func TestAFixedUnitMoneyToolIsTheCurrencysCodeAtItsScale(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
+	// A new payment to somebody, with no money there to read a currency from.
+	v.desc = strings.NewReplacer(`"/charges/{charge}/refunds"`, `"/tips"`, `{"name": "charge", "in": "path"`, `{"name": "to", "in": "query"`).Replace(restDesc)
 	e.enrol()
 	payout := func(unit any, scale any) []map[string]any {
 		t := map[string]any{"tool": "createRefund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": unit}

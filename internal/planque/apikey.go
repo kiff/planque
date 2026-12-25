@@ -798,6 +798,10 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		writeTestTenant(w, why)
 		return
 	}
+	if why := s.otherMode(r.Context(), g, key); why != "" {
+		writeErr(w, http.StatusConflict, why)
+		return
+	}
 	a := sr.approval
 	if err := profileApproval(g.Request.Profile, req.Profile); err != nil {
 		s.fail(w, r, err)
@@ -833,7 +837,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
-	g.Approval, g.SignedIn = &a, true
+	g.Approval, g.SignedIn, g.AccountLive = &a, true, keyLive(g, key)
 	if reconnect {
 		g.Status, g.Reason = StatusConnected, ""
 		g.event(s.now(), "a new key was given "+a.Who()+": connected again")
@@ -867,6 +871,27 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 		return
 	}
 	writeJSON(w, http.StatusOK, s.view(r, g))
+}
+
+// otherMode says why key isn't taken in place of g's: it's for real money where the one held is for test money, or the other
+// way. What a person signed says which it is, on g and on every connection that uses its key, so it stays as they signed it.
+// The key held says it, also where the record is from before; "" where the app's keys say none, or none is held.
+func (s *Server) otherMode(ctx context.Context, g *Grant, key string) string {
+	live := keyLive(g, key)
+	if live == nil || !g.SignedIn {
+		return ""
+	}
+	had := g.AccountLive
+	if tok, _, err := s.openToken(ctx, g); err == nil {
+		had = keyLive(g, tok.Access)
+	}
+	switch {
+	case had == nil || *had == *live:
+		return ""
+	case *live:
+		return "this key is for real money, and the connection was approved for test money: nothing was kept, and the key it has stays. Ask for a new connection with this key"
+	}
+	return "this key is for test money, and the connection was approved for real money: nothing was kept, and the key it has stays. Ask for a new connection with this key"
 }
 
 // replaceKey is a new key for a connected API-key grant (gap 13 of
@@ -925,7 +950,7 @@ func (s *Server) replaceKey(w http.ResponseWriter, r *http.Request, a Approval, 
 		s.fail(w, r, err)
 		return
 	}
-	g.Reason = ""
+	g.Reason, g.AccountLive = "", keyLive(g, key)
 	g.event(s.now(), "key replaced "+a.Who()+": "+checked+"; its tools are as they were")
 	if err := s.saveGrant(ctx, g); err != nil {
 		undo()

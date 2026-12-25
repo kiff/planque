@@ -397,7 +397,8 @@ type Grant struct {
 	ClientID string         `json:"client_id,omitempty"`
 	Account  string         `json:"account,omitempty"` // the vendor account the token is bound to
 	// AccountLive is the account's mode, where the vendor's own list of
-	// the sign-in's accounts said it (Stripe's livemode); nil when unsaid.
+	// the sign-in's accounts said it (Stripe's livemode), or the key does by
+	// how it begins (keyLive); nil when unsaid.
 	AccountLive *bool `json:"account_live,omitempty"`
 	// AccountName is that account's name as the same list gives it, "" when
 	// it gave none.

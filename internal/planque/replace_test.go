@@ -100,8 +100,8 @@ func TestAConnectedKeyIsReplacedAfterOneReadWithIt(t *testing.T) {
 func TestAKeyThatCantBeCheckedIsNotReplaced(t *testing.T) {
 	e := newEnv(t)
 	v := newRESTVendor(t)
-	v.desc = strings.Replace(restDesc, `"parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}]`,
-		`"parameters": [{"name": "customer", "in": "query", "required": true, "schema": {"type": "string"}}]`, 1)
+	v.desc = strings.Replace(restDesc, `"parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}, `,
+		`"parameters": [{"name": "customer", "in": "query", "required": true, "schema": {"type": "string"}}, `, 1)
 	g := e.connectAPI(v)
 	before := len(v.seen())
 	st, out := e.giveKey(g.ID, g.Digest, "sk_test_rotated_456")

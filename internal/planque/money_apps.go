@@ -131,6 +131,21 @@ func testKey(key string) bool {
 	return false
 }
 
+// saysItsMode is whether the keys of g's app say which mode they're for, by how they begin.
+func saysItsMode(g *Grant) bool {
+	a := moneyAppByAPI(g)
+	return a != nil && len(a.TestKeyPrefixes) > 0
+}
+
+// keyLive is whether key, given for g, moves real money: nil where its app's keys don't say. One that doesn't say test is live.
+func keyLive(g *Grant, key string) *bool {
+	if !saysItsMode(g) {
+		return nil
+	}
+	live := !testKey(key)
+	return &live
+}
+
 // liveKeyApp is the row whose live key key is, given for any vendor, or nil.
 func liveKeyApp(key string) *MoneyApp {
 	for i := range moneyApps {
