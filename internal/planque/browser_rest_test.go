@@ -40,7 +40,7 @@ func (e *browserEnv) openIn(g *Grant, run string) string {
 // does: it answers what frees it.
 func (e *browserEnv) onShop() (free func()) {
 	e.t.Helper()
-	l, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, time.Now().Add(time.Minute))
+	l, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, time.Now().Add(5*time.Minute))
 	if err != nil {
 		e.t.Fatalf("the shop isn't free: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestABusyBrowserSaysWhyInTheLogAlone(t *testing.T) {
 	}{
 		{busySite, func(e *browserEnv) { e.onShop() }},
 		{busySpacing, func(e *browserEnv) {
-			l, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, time.Now().Add(time.Minute))
+			l, _, err := e.s.takeBrowserLease(context.Background(), "t_other", []string{"shop.example"}, time.Now().Add(5*time.Minute))
 			if err != nil {
 				e.t.Fatal(err)
 			}
@@ -400,8 +400,8 @@ func (e *browserEnv) added() (n int) {
 // sent once, on the page opened again, with what the run had there, and at
 // once, since a browser that rested had no shop to give back.
 // Plants: the state not sealed as it rests starts the next one signed out;
-// a rested lease that keeps its sites starts the shop's longest spacing as
-// the gone browser is let go, and the step is refused.
+// sites not given back as it rests start the shop's longest spacing as the
+// gone browser is let go, and the step is refused.
 func TestALateYesGoesOnWhereTheRunWas(t *testing.T) {
 	e, g, _ := shopEnv(t)
 	e.b.Holds = nil // its Add to cart sends nothing that is held
