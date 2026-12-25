@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/mcp"
+	"github.com/kiff/planque/internal/profile"
 )
 
 // A browser grant is called by its sites, never its worker's host. A listing
@@ -39,5 +40,25 @@ func TestABrowserGrantIsCalledByItsSites(t *testing.T) {
 	other := &Grant{Request: Request{Server: "https://mcp.vendor.example/mcp"}}
 	if got := vendorName(other); got != "mcp.vendor.example" {
 		t.Errorf("another grant: %q", got)
+	}
+}
+
+// A browser's name fits the profile named by it, which bounds its vendor: a
+// longer list of sites was refused at the request for the length of its name.
+// It holds whole sites, and says when there are more.
+func TestABrowsersNameFitsItsProfile(t *testing.T) {
+	long := strings.Repeat("shop", 15) + ".example"
+	for want, sites := range map[string][]string{
+		"shop.example, docs.example.org":  {"shop.example", "docs.example.org"},
+		long + ", …":                      {long, "docs.example.org", "other.example"},
+		strings.Repeat("shop", 19) + "s…": {strings.Repeat("shop", 25) + ".example", "docs.example.org"},
+	} {
+		b := &BrowserRequest{Sites: sites, Currency: "EUR"}
+		if got := browserVendorName(b); got != want || len(got) > profile.MaxVendor {
+			t.Errorf("%v: %q, %d long, want %q", sites, got, len(got), want)
+		}
+		if _, err := browserProfile(b, nil); err != nil && strings.Contains(err.Error(), "vendor") {
+			t.Errorf("%v: %v", sites, err)
+		}
 	}
 }
