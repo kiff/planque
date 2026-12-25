@@ -90,9 +90,8 @@ The codes: `agent_required`, `too_many_tools`, `tool_name`, `tool_twice`,
 `tool_title`, `title_twice`, `read_only_moves_amount`,
 `idempotency_reserved`, `setup_reads_not_read`, `setup_reads_alone`
 (setting tools that are all `setup_reads`: they go in the request that sets
-the taf's tools, approved once with its Card; a vendor's describing tool,
-`stripe_api_details`, alone is still taken, as a narrowed write needs it
-approved first), `setup_reads_left_out` (a reused sign-in's first tools without the Setup reads asked with it) (the request and its tools); `pin_shape`, `argument_name`, `argument_type`, `argument_schema`,
+the taf's tools, approved once with its Card, a vendor's describing tool with
+them; and so in a request with `reuse`), `setup_reads_left_out` (a reused sign-in's first tools without the Setup reads asked with it) (the request and its tools); `pin_shape`, `argument_name`, `argument_type`, `argument_schema`,
 `argument_one_of`, `argument_path`, `argument_overlap`, `amount_argument`,
 `resource_argument` (a tool's pins and arguments); `lookup` (a
 `unit_lookup` or `amount_lookup`), `one_of` (an argument's `one_of` read);
@@ -227,11 +226,11 @@ which stays in the request. The phone signs the whole request either way:
 The fields a narrowed tool may reach are the operation's own: planque reads
 them with the vendor's describing tool and
 refuses a path into `parameters` the operation doesn't take, with the list
-it does, before the owner is asked. It reads nothing through a vendor's
-tools before the owner approves them, so that tool is connected first (with
-`setup_reads`), and a broad write is added once it's approved; a narrowed
-broad write asked for any other way is refused. The read is on the grant's
-record.
+it does, before the owner is asked. That look is planque's own, through a
+sign-in that's there, and nobody is asked for it: it reads the operation's
+field names, and nothing of the account. With no sign-in yet, a narrowed write
+is refused: connect first, with no tools, and ask for it then. The read is on
+the grant's record.
 
 A tool that moves money names the read that says its currency
 (`unit_lookup`), so a refund in another currency is refused. A **new payment**

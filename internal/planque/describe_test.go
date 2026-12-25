@@ -14,15 +14,12 @@ import (
 // on, once the owner approved it.
 func (e *env) detailsGrant() string {
 	e.t.Helper()
-	id := e.listedGrant()
-	acct := "/v1/accounts/" + tenant + "/grants/" + id
-	details := map[string]any{"tool": "stripe_api_details", "title": "Fields ab12", "name": "fields_ab12", "read_only": true, "setup_reads": true}
-	st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{details}}, nil, "k_setup")
-	if st != 200 {
-		e.t.Fatalf("set tools: %d %v", st, out)
-	}
-	if st, out := e.do("POST", acct+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, ""); st != 200 || out["status"] != StatusConnected {
-		e.t.Fatalf("approve: %d %v", st, out)
+	e.enrol()
+	_, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "tools": []any{},
+		"setup_reads": []string{stripeDetails}}, nil, "k_setup")
+	id := out["id"].(string)
+	if st, out := e.approveAndSignIn(id, out["digest"].(string)); st != 200 || out["status"] != StatusConnected {
+		e.t.Fatalf("connect: %d %v", st, out)
 	}
 	return id
 }
@@ -59,19 +56,24 @@ func TestANarrowedWriteTakesOnlyTheOperationsFields(t *testing.T) {
 	good := map[string]any{"charge": arg("parameters.charge", "string"), "amount": arg("parameters.amount", "integer"),
 		"note": arg("parameters.metadata.note", "string"), "approval_token": arg("human_confirmation.approval_token", "string")}
 
-	// Asked for at once, nothing is approved yet: the describing tool comes first.
+	// Asked for at once, there's no sign-in to read the fields through: the app is connected first.
 	e := newEnv(t)
 	e.enrol()
 	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
 		"tools": []any{refund(good)}}, nil, "k_setup")
-	if st != 400 || !strings.Contains(out["error"].(string), "connect stripe_api_details first (with setup_reads), and add refund_cd34 once the owner approved it") {
+	if st != 400 || !strings.Contains(out["error"].(string), "connect the app first, with no tools, and ask for refund_cd34 once its person signed in") {
 		t.Fatalf("at once: %d %v", st, out)
 	}
-	// So on a listed grant, before the owner approved the describing tool.
+	// Signed in, it's asked at once, and nobody is asked for the describing tool: a made-up field is refused with the ones there are.
 	id := e.listedGrant()
-	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{refund(good)}}, nil, "k_setup"); st != 400 ||
-		!strings.Contains(out["error"].(string), "connect stripe_api_details first") {
-		t.Fatalf("listed: %d %v", st, out)
+	madeUp := map[string]any{"payment": arg("parameters.payment", "string"), "amount": arg("parameters.amount", "integer")}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{refund(madeUp)}}, nil, "k_setup"); st != 400 ||
+		!strings.Contains(out["error"].(string), "PostRefunds takes no field payment: stripe_api_details lists amount, charge, metadata, payment_intent") {
+		t.Fatalf("signed in, a made-up field: %d %v", st, out)
+	}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []any{refund(good)}}, nil, "k_setup"); st != 200 ||
+		strings.Contains(out["text"].(string), "Setup reads") {
+		t.Fatalf("signed in: %d %v", st, out)
 	}
 
 	for name, c := range map[string]struct {
@@ -250,10 +252,10 @@ func TestSetupsListingMarksItsOwnReads(t *testing.T) {
 	marked := map[string]any{}
 	for _, raw := range gs[0].(map[string]any)["tools"].([]any) {
 		tool := raw.(map[string]any)
-		marked[tool["name"].(string)] = tool["setup_reads"]
+		marked[tool["tool"].(string)] = tool["setup_reads"]
 	}
 	// Always said, false too, so a reader knows the listing marks them.
-	if marked["fields_ab12"] != true || marked["refund_cd34"] != false || len(marked) != 2 {
+	if marked[stripeDetails] != true || marked["create_refund"] != false || len(marked) != 2 {
 		t.Fatalf("the tools as Setup reads them: %v", marked)
 	}
 }
@@ -335,8 +337,8 @@ func TestAFieldCheckOnAnEndedSignInSaysSignInAgain(t *testing.T) {
 
 // Setup's reads alone are never an approval of their own: the owner would
 // tap once for them and again for the taf's tools and Card (the Eval's
-// third tap). They go in the request that sets the taf's tools. A vendor's
-// describing tool alone still connects first, as a narrowed write needs.
+// third tap). They go in the request that sets the taf's tools, a vendor's
+// describing tool with them, and so on a sign-in that's used again.
 func TestSetupReadsAloneAreRefused(t *testing.T) {
 	e := newEnv(t)
 	id := e.listedGrant()
@@ -364,8 +366,13 @@ func TestSetupReadsAloneAreRefused(t *testing.T) {
 	if st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{more}}, nil, "k_setup"); st != 400 || out["code"] != "setup_reads_alone" {
 		t.Fatalf("setup reads alone, connected: %d %v", st, out)
 	}
-	// A describing tool alone still connects first (detailsGrant).
-	_ = e.detailsGrant()
+	fields := map[string]any{"tool": stripeDetails, "title": "Fields", "name": "fields_ef56", "read_only": true, "setup_reads": true}
+	if st, out := e.do("POST", acct+"/tools", map[string]any{"tools": []any{fields}}, nil, "k_setup"); st != 400 || out["code"] != "setup_reads_alone" {
+		t.Fatalf("a look at the fields alone: %d %v", st, out)
+	}
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": "agt_next", "tools": []any{fields}}, nil, "k_setup"); st != 400 || out["code"] != "setup_reads_alone" {
+		t.Fatalf("a look at the fields alone, on a sign-in that's used again: %d %v", st, out)
+	}
 }
 
 // A narrowed Stripe tool that leaves its account open gets the connection's
