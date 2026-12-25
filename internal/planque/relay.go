@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/permit"
@@ -70,8 +71,6 @@ const (
 	CodeDefinitionLost    = "definition_unread"      // what the grant's tools are couldn't be read, by planque's own fault
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
-	CodeAnswerLost        = "answer_lost"            // sent, and nothing that came back says whether it was done (answerLost): never sent again
-	CodeWaitsAtApp        = "waits_at_app"           // sent, and it waits at the app for its owner's approval (waitsAtApp): not refused, and never sent again
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
 	CodeWaitsForApproval  = "waits_for_approval"     // a tool that's declared, and the owner hasn't approved it yet
@@ -89,14 +88,15 @@ func refusal(code, text string) map[string]any {
 
 // notKnown is what's answered to a call that was sent and whose end nobody knows, with why. It's no refusal, and no proof that
 // nothing happened: KIFF keeps it counted, and holds a second one like it until its person says what became of the first.
+// The codes are KIFF's, which reads them (contract).
 func notKnown(code, text string) map[string]any {
 	r := toolResult(text, true)
-	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": code, "sent": "unknown"}
+	r["structuredContent"] = map[string]any{"refused_by": contract.RefusedByConnection, "code": code, "sent": contract.SentUnknown}
 	return r
 }
 
 // answerLost is notKnown where no answer came, or one that says nothing of the call: a server's own fault, or a redirect.
-func answerLost(text string) map[string]any { return notKnown(CodeAnswerLost, text) }
+func answerLost(text string) map[string]any { return notKnown(contract.CodeAnswerLost, text) }
 
 // tokenCode is the code for a sign-in that couldn't give a token: one the
 // vendor ended, or none held, is the owner's to sign in again; anything

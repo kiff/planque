@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/fakes"
 )
 
@@ -21,7 +22,7 @@ func saysLost(t *testing.T, way string, res []byte) {
 		Structured map[string]any `json:"structuredContent"`
 	}
 	if err := json.Unmarshal(res, &said); err != nil || !said.IsError || said.Structured["refused_by"] != "connection" ||
-		said.Structured["code"] != CodeAnswerLost || said.Structured["sent"] != "unknown" {
+		said.Structured["code"] != contract.CodeAnswerLost || said.Structured["sent"] != "unknown" {
 		t.Errorf("%s: KIFF isn't told that nobody knows the end of it: %s", way, res)
 	}
 	var app any
@@ -95,7 +96,7 @@ func TestACallWhoseAnswerWasLostSaysSo(t *testing.T) {
 		f.executeBody = `{"data":{},"successful":false,"error":"No such ticket"}`
 		args = json.RawMessage(`{"ticket":"ticket_demo","text":"hello","planque_op":"op_no"}`)
 		permit = e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: "op_no", Args: args})
-		if no := mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit)); strings.Contains(no, CodeAnswerLost) || !strings.Contains(no, "refused it") {
+		if no := mustJSONString(e.s.call(ctx, g, "reply_ticket", args, permit)); strings.Contains(no, contract.CodeAnswerLost) || !strings.Contains(no, "refused it") {
 			t.Errorf("the app's own no: %s", no)
 		}
 	})

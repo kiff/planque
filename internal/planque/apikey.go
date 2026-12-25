@@ -1132,7 +1132,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 
 // waitsAtApp is notKnown for a call that waits at the app for its owner's approval.
 func waitsAtApp(host string, status int, said string) map[string]any {
-	return notKnown(CodeWaitsAtApp, fmt.Sprintf("Sent to %s, where it waits for its owner's approval (%d): neither refused nor done. Once it's approved there, %s does it by itself. "+
+	return notKnown(contract.CodeWaitsAtApp, fmt.Sprintf("Sent to %s, where it waits for its owner's approval (%d): neither refused nor done. Once it's approved there, %s does it by itself. "+
 		"Don't make this call again, or it can be done twice. Tell the person it waits for their approval at %s. It said: %s", host, status, host, host, said))
 }
 
