@@ -1,0 +1,1 @@
+- **A look through a vendor's one tool for its whole API names one operation, or it isn't sent.** Its answer is cut by the operation that was asked, so one written as a list, a record or a number could come back with a link or a card's fingerprint that the same look leaves out. planque already held a change to this. ([docs/api.md](../docs/api.md))

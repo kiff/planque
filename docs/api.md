@@ -111,8 +111,8 @@ key, and on an app signed in to, one its profile says sends or drafts to people
 outside. A tool that declares its amount may fix its description);
 `app_closed` (403), an account of somebody's own money asked for or approved,
 which nobody can connect ([why](connections.md#mcp-client-identity));
-`tool_not_served`, a broad tool that isn't fixed to one operation, or a
-bank's own approval (`docs/managed-connectors.md`). A code is never renamed or reused.
+`tool_not_served`, a broad tool that isn't fixed to one operation, a call
+through one whose operation isn't one string, or a bank's own approval (`docs/managed-connectors.md`). A code is never renamed or reused.
 
 A signed call carries `Planque-Device-Signature: t=<signed_at>,v1=<sig>,d=<device id>`:
 the device's P-256 key (tafs' `ApprovalSigner`) signs, as base64 DER ECDSA
