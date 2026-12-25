@@ -472,7 +472,15 @@ the last two and a half minutes. A worker that can't be reached with no
 recent end is still `browser_unavailable`: only a recent end tells the gap
 from an outage.
 
-Money goes only through `browse_pay`. Its profile takes the amount from
+Money goes only through `browse_pay`. A purchase paid with a card made for the
+order has that card, and the name on it, entered by the pay itself; the page's
+masked card fields are never the taf's, nor its person's, to fill. `browse_pay`
+says so, and so does a checkout's answer (`card`) where the grant can pay at
+that shop and its page asks for a card, since a connection keeps the tool words
+it was made with. A sign-in, a code from the bank or the shop, and a card the
+person keeps are the person's.
+
+Its profile takes the amount from
 planque's signed checkout block for the pay (`amount.from:
 "checkout_block"`, `integer_minor` at the grant's currency's ISO 4217
 exponent), not from a read or an argument: KIFF's gateway describes the pay
