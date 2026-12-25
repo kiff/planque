@@ -140,8 +140,8 @@ var connections = map[string]Connections{
 		UnfinishedOnF: "Onvoltooid · ingelogd op %s, geen tools gekozen, geen taf gebruikt deze koppeling", Unfinished: "Onvoltooid · geen tools gekozen, geen taf gebruikt deze koppeling",
 		Months:    [12]string{"jan.", "feb.", "mrt.", "apr.", "mei", "jun.", "jul.", "aug.", "sep.", "okt.", "nov.", "dec."},
 		DayMonthF: "%d %s", TimeOnlyLayout: "15:04",
-		OtherAccountF:    "Je bent bij %s ingelogd als %s, niet het account van deze koppeling, dus er is niets veranderd. Log opnieuw in als %s, het account dat deze taf gebruikt.",
-		OtherAccountAnyF: "Niet aan te tonen dat die inlog bij %s bij het account van deze koppeling hoort, dus er is niets veranderd. Log opnieuw in als %s, het account dat deze taf gebruikt.",
+		OtherAccountF:    "Je bent bij %s ingelogd als %s, niet het account van deze koppeling, dus er is niets veranderd. Log opnieuw in als %s, het account dat dit taf gebruikt.",
+		OtherAccountAnyF: "Niet aan te tonen dat die inlog bij %s bij het account van deze koppeling hoort, dus er is niets veranderd. Log opnieuw in als %s, het account dat dit taf gebruikt.",
 		CantSignInAgainF: "%s kan op deze koppeling niet opnieuw inloggen: trek de toegang in en koppel %s daarna opnieuw.",
 	},
 	"pl": {
