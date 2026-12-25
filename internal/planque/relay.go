@@ -436,7 +436,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if err != nil {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
-	// A call through a vendor's broad write whose operation can't be read as one id isn't sent.
+	// A call through a vendor's broad write or read whose operation can't be read as one id isn't sent.
 	if why := operationUnread(tool.Tool, vendorArgs); why != "" {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeToolNotServed, "Not sent: "+why+"."))
 	}

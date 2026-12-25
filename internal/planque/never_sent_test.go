@@ -117,10 +117,10 @@ func TestABroadWriteGoesOnlyFixedToOneOperation(t *testing.T) {
 	if why := operationUnread(stripeWrite, json.RawMessage(`["x"]`)); !strings.Contains(why, "whose arguments aren't an object") {
 		t.Errorf("not an object: %q", why)
 	}
-	// None named is the vendor's to refuse, and a read isn't a write's to check.
-	for tool, args := range map[string]string{stripeWrite: `{"parameters":{}}`, stripeRead: `["x"]`} {
-		if why := operationUnread(tool, json.RawMessage(args)); why != "" {
-			t.Errorf("%s %s: %q", tool, args, why)
+	// None named is the vendor's to refuse, of a write and of a read.
+	for _, tool := range []string{stripeWrite, stripeRead} {
+		if why := operationUnread(tool, json.RawMessage(`{"parameters":{}}`)); why != "" {
+			t.Errorf("%s with none named: %q", tool, why)
 		}
 	}
 }
