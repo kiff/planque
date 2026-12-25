@@ -146,16 +146,11 @@ func notServed(slug, field string) *toolRefusal {
 // setupReadsAlone refuses setting tools that are all the asking agent's own
 // reads: an approval for those alone is one more tap for the owner, and
 // gives the taf nothing. They ride the request that sets the taf's tools,
-// which the owner approves once, with its Card. The one exception is a
-// vendor's describing tool (stripe_api_details): a narrowed write's fields
-// are read with it, so planque asks for it approved first (operationsCheck).
+// which the owner approves once, with its Card. A vendor's describing tool
+// (stripe_api_details) is no exception: planque reads an operation's fields
+// with it by itself (operationsCheck).
 func setupReadsAlone(tools []ToolRequest) *toolRefusal {
 	if len(tools) == 0 || slices.ContainsFunc(tools, func(t ToolRequest) bool { return !t.SetupReads }) {
-		return nil
-	}
-	if !slices.ContainsFunc(tools, func(t ToolRequest) bool {
-		return !slices.ContainsFunc(describers, func(d describer) bool { return d.Tool == t.Tool })
-	}) {
 		return nil
 	}
 	return &toolRefusal{Code: refSetupReadsAlone, Field: "setup_reads", Want: "the taf's tools in the same request",

@@ -575,6 +575,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeRefusal(w, reuseNamesTools(g))
 			return
 		}
+		if r := setupReadsAlone(*req.Tools); r != nil {
+			writeRefusal(w, r)
+			return
+		}
 		if r := serverToolsCheck(g, reusedTools, *req.Tools); r != nil {
 			writeRefusal(w, r)
 			return
@@ -585,9 +589,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			writeErr(w, http.StatusBadRequest, msg)
 			return
 		}
-		// Each tool narrowed to one operation takes only the operation's fields, read through this sign-in, as on an addition. Its
-		// describing tool, approved here, goes with a write that needs it, on the same yes.
-		*req.Tools = withDescribers(*req.Tools, g.Request.Tools)
+		// Each tool narrowed to one operation takes only the operation's fields, read through this sign-in, as on an addition.
 		if msg, err := s.operationsCheck(r.Context(), g, g.Request.Tools, *req.Tools); err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
@@ -2250,10 +2252,8 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Each tool narrowed to one operation takes only the operation's fields,
-	// read with the describing tool the owner approved on this grant. A
-	// refund connection's are planque's own, asked with that tool: they're
-	// checked once the owner approved it, before the refund is first sent
-	// (fieldsHold).
+	// read with the vendor's describing tool. A refund connection's are
+	// planque's own, checked before the refund is first sent (fieldsHold).
 	if reviewed && stripeRefundsGrant(g) {
 		// checked at first use
 	} else if msg := pinAccount(g, req.Tools); msg != "" {

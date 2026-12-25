@@ -28,8 +28,8 @@ func aRefund(charge string) []any {
 }
 
 // Somebody signed in to an app whose broad tools do any operation, and has a taf on it. Another taf's refund goes on the sign-in
-// that's there, by the app's own tools as Coach narrows them: one yes, no second sign-in, and the refund is made. A write was
-// refused there until the app's describing tool was approved, which it was, on that very sign-in.
+// that's there, by the app's own tools as Coach narrows them: one yes, no second sign-in, and the refund is made. The look at the
+// operation's fields is planque's own, and nobody is asked for it.
 func TestAnotherTafsRefundGoesOnTheSignInThatsThere(t *testing.T) {
 	e := newEnv(t)
 	from := e.detailsGrant()
@@ -45,7 +45,7 @@ func TestAnotherTafsRefundGoesOnTheSignInThatsThere(t *testing.T) {
 	if st != 201 || out["status"] != StatusPending {
 		t.Fatalf("on the sign-in: %d %v", st, out)
 	}
-	if text := out["text"].(string); strings.Contains(text, "You will sign in") || !strings.Contains(text, "no second sign-in") || !strings.Contains(text, "Refund a payment") {
+	if text := out["text"].(string); strings.Contains(text, "You will sign in") || !strings.Contains(text, "no second sign-in") || !strings.Contains(text, "Refund a payment") || strings.Contains(text, "Setup reads") {
 		t.Errorf("the card: %q", text)
 	}
 	id := out["id"].(string)
@@ -60,7 +60,7 @@ func TestAnotherTafsRefundGoesOnTheSignInThatsThere(t *testing.T) {
 	for _, tool := range g.Tools {
 		names = append(names, tool.Tool)
 	}
-	if want := []string{stripeRead, stripeWrite, stripeDetails}; !slices.Equal(names, want) || g.TokenOf != from || len(g.Request.Profile) != 0 {
+	if want := []string{stripeRead, stripeWrite}; !slices.Equal(names, want) || g.TokenOf != from || len(g.Request.Profile) != 0 {
 		t.Fatalf("its tools: %v, on %q's sign-in, profile %s", names, g.TokenOf, g.Request.Profile)
 	}
 	e.kiff.Keys["k_refunds"] = kiff.Me{APIKey: true, TenantID: tenant, AgentID: "agt_refunds"}

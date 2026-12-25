@@ -762,9 +762,9 @@ another account at the app, or none of these can do the job.
 
 **A write by an app's broad tool, on a sign-in that's there** (Stripe's
 `stripe_api_write` narrowed to one operation, asked with `reuse`): its fields are
-read through that sign-in with the app's describing tool, which is approved
-there, and held to before anybody is asked. The describing tool goes with the
-new connection as Setup's read, on the same yes. A refund is asked so for any
+read through that sign-in with the app's describing tool, and held to before
+anybody is asked. Nobody is asked for that look: it reads an operation's field
+names, and nothing of the account. A refund is asked so for any
 account: its amount counted, its currency read from the charge. With real money,
 Stripe has a person approve each refund made over a sign-in, on its own page,
 before it's retried with a token no taf has: there a key is what refunds.
