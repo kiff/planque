@@ -78,10 +78,9 @@ Checked: 2026-12-24.
 
 ## Invoices: chasing overdue ones
 
-On Stripe's own server, with Coach's profile. Connect `stripe_api_details`
-first (a setup read), then each tool below, its `fixed_arguments` pinning
-`stripe_api_operation_id`, account and `livemode`; the send once that read is
-approved.
+On Stripe's own server, with Coach's profile: each tool below, all in one
+request, its `fixed_arguments` pinning `stripe_api_operation_id`, account and
+`livemode`.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
