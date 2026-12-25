@@ -40,10 +40,23 @@ func (g *Grant) opensByATap() bool {
 		g.Connected == nil && len(g.Tools) == 0 && !g.SignedIn && !g.Reconnect
 }
 
+// openedByATap says a person opened g's sign-in page with a tap and didn't finish: nobody approved anything, and planque holds
+// no sign-in. To every reader it's a request that still waits (statusSaid).
+func (g *Grant) openedByATap() bool {
+	return g.Status == StatusApproved && g.Approval != nil && g.Approval.Tap && !g.SignedIn && g.Connected == nil
+}
+
+// saysNo says me is a person who may connect this account's tools, in their own session: whoever may say yes to a request may
+// end it, with no signature and from any device, since a no only takes away. Never an API key, nor a key or session bound to
+// an agent.
+func saysNo(me kiff.Me) bool {
+	return !me.APIKey && me.AgentID == "" && slices.Contains(me.Capabilities, capConnect)
+}
+
 // tapsOnTheirDevice says me is a person who may connect tools, in their own session on a device KIFF names: never an API
 // key, nor a key or session bound to an agent. The device is what the sign-in is finished from.
 func tapsOnTheirDevice(me kiff.Me) bool {
-	return !me.APIKey && me.AgentID == "" && me.DeviceID != "" && slices.Contains(me.Capabilities, capConnect)
+	return saysNo(me) && me.DeviceID != ""
 }
 
 // goesOnElsewhere says a is the same person's as the tap that opened g's sign-in, from another device of theirs. The rule
