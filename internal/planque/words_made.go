@@ -84,7 +84,7 @@ func (g *Grant) saidFrom() string {
 // its tools move is real.
 func (g *Grant) sayingIn(said, lang string) (in, text string) {
 	in, text = g.sentenceIn(said, lang)
-	if g.OnlyLooked {
+	if g.OnlyLooked && g.changes() {
 		text = strings.TrimRight(text, "\n") + "\n" + words.FirstChangeIn(in)
 	}
 	if real := g.moneyMode(in); real != "" {

@@ -571,6 +571,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		application = g.Request.Application
+		if len(*req.Tools) == 0 {
+			writeRefusal(w, reuseNamesTools(g))
+			return
+		}
 		if r := serverToolsCheck(g, reusedTools, *req.Tools); r != nil {
 			writeRefusal(w, r)
 			return
@@ -2325,6 +2329,18 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	}
 	if adding && g.Status == StatusConnected {
 		g.ConnectedProfile = slices.Clone(g.Request.Profile)
+	}
+	if len(has) > 0 {
+		// The same widening as another connection's on this sign-in or key, said the same way, and once.
+		g.OnlyLooked = false
+		if !changing(has) {
+			with := *g
+			with.Request.Tools = all
+			if g.OnlyLooked, err = s.onlyLooked(r.Context(), &with); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 	}
 	// Tools revised before their approval: what was declared for them goes, and the new ones are declared below.
 	// It goes before the grant is saved: if the save fails, the record still names tools KIFF no longer has,
