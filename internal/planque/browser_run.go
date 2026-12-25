@@ -230,6 +230,18 @@ func (s *Server) endRunOf(ctx context.Context, g *Grant) {
 	}
 }
 
+// endRunWithSites ends the grant's kept run session where it still holds its
+// sites: one kept by a worker that rests none, or kept before the worker
+// could. By the kept one's own lease, never by what the worker can do now: a
+// product read of the same run would be refused for its own browser.
+func (s *Server) endRunWithSites(ctx context.Context, g *Grant) {
+	var k runKeep
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skRunKeep(g.ID), &k); err != nil || k.Lease == nil || k.Lease.Rests != nil {
+		return
+	}
+	s.endRunOf(ctx, g)
+}
+
 // endIdleRun ends one of tenant's kept run sessions, the one that has waited
 // longest, for a call that finds the account at its cap: its sign-ins are
 // sealed as at any end, and its run's next call starts from them. Only one

@@ -54,11 +54,7 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, raw); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
-	if !s.rests(ctx) {
-		// A worker that rests no session yet: the browser its grant's run
-		// keeps holds the shop, so it ends first, its sign-ins kept.
-		s.endRunOf(ctx, g)
-	}
+	s.endRunWithSites(ctx, g)
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)

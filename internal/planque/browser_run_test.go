@@ -136,6 +136,37 @@ func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
 	}
 }
 
+// Invariant: a browser kept before its worker could rest one doesn't keep its own run's product read out once the worker can
+func TestAProductReadIsntKeptOutByABrowserKeptBeforeTheRoll(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
+	e.b.Contract = browser.RestContract - 1
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Text: "the page's words", Product: productRead()}}
+	at := time.Now()
+	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	opened := e.b.LastSession()
+	if !e.sessionOpen(opened) {
+		t.Fatal("the open's session wasn't kept, so this proves nothing")
+	}
+	e.b.Contract = browser.RestContract
+	e.s.worker = workerCheck{} // asked again
+	if !e.s.rests(context.Background()) {
+		t.Fatal("the worker doesn't rest a session now, so this proves nothing")
+	}
+	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" || sc["way"] != wayPlainGet {
+		t.Fatalf("the same run's product read: %s", out)
+	}
+	if e.sessionOpen(opened) {
+		t.Error("the browser that held the shop is still open")
+	}
+}
+
 func productReadInARun(t *testing.T, rests bool) {
 	e := newBrowserEnv(t)
 	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
