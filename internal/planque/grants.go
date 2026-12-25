@@ -741,6 +741,13 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// a grant asked by server, key or application, not from the catalog.
 		g.Request.CatalogEntry = s.deriveEntry(g)
 	}
+	if reused != nil {
+		// Whose account it is and its mode, said before the yes: a key's by the key itself, also where its record is from before.
+		g.AccountName, g.AccountLive = reused.AccountName, reused.AccountLive
+		if tok, _, err := s.openToken(r.Context(), reused); err == nil && saysItsMode(reused) {
+			g.AccountLive = keyLive(reused, tok.Access)
+		}
+	}
 	g.says(saidAsked)
 	if reused != nil {
 		g.says(saidChosen)
@@ -1354,14 +1361,11 @@ func takesApproval(status string) bool {
 // to resume a sign-in it never confirmed. An account's name inside other
 // words never stands for it; "" when g names no account.
 func namesAccount(g *Grant, lang string) string {
-	account := accountLabel(g)
-	if account == "" {
+	if accountLabel(g) == "" {
 		return ""
 	}
-	if lang == "" {
-		lang = "en"
-	}
-	return accountWords(words.Approve(lang), g.Request, account)
+	_, text := g.sayingIn(saidNamed, lang)
+	return text
 }
 
 // accountWords are q's words once its sign-in is in account, naming it. A
@@ -1630,8 +1634,8 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.AccountName = st.AccountName
 		}
 		v.ModeWords = modeWords[v.Mode]
-	} else if g.SignedIn && g.AccountLive != nil {
-		v.AccountName, v.Mode = g.AccountName, signInMode(g)
+	} else if m := signInMode(g); g.SignedIn && m != "" || saysItsMode(g) {
+		v.AccountName, v.Mode = g.AccountName, m
 		v.ModeWords = modeWords[v.Mode]
 	}
 	if g.Request.Kind == KindBrowser {
@@ -2058,7 +2062,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
 		details, fresh := stripeRefundsFresh(g)
 		if !fresh {
-			writeCoded(w, http.StatusConflict, CodeStripeRefundsOwnConnection, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
 			return
 		}
 		if req.Tools, req.Profile, err = stripeRefundsAsk(req.Tools, req.Profile, g.Account, g.AccountLive, g.ID, vendorName(g)); err != nil {
@@ -4518,15 +4522,27 @@ func connectorMode(g *Grant) string {
 }
 
 // signInMode is the mode of the account a vendor's own sign-in covers, "live"
-// or "test", as the vendor lists it; "" when it never said.
+// or "test", as the vendor lists it, or a key's as it says itself; "" when it never said, and ModeUnknown, which is treated as
+// live, for a key whose app's say it.
 func signInMode(g *Grant) string {
 	switch {
+	case g.AccountLive == nil && saysItsMode(g):
+		return ModeUnknown
 	case g.AccountLive == nil:
 		return ""
 	case *g.AccountLive:
 		return "live"
 	}
 	return "test"
+}
+
+// mode is g's, however it's connected: what a permitted call showed, what the vendor lists, or what its key says; "" where
+// nobody says one.
+func (g *Grant) mode() string {
+	if g.Request.Connector != nil {
+		return connectorMode(g)
+	}
+	return signInMode(g)
 }
 
 // agentGrants are the grants the asking agent asked for a taf's agent, by
@@ -4701,6 +4717,8 @@ func connectionOf(g *Grant) connection {
 		if a := g.Request.API; a != nil {
 			c.API = &grantAPI{URL: a.URL, Base: a.Base, Auth: a.Auth}
 		}
+		c.Mode = signInMode(g)
+		c.ModeWords = modeWords[c.Mode]
 	case KindBrowser:
 		// As a call reads it (browser.Allowed): no list is any public site.
 		if b := g.Request.Browser; b != nil && len(b.Sites) > 0 {

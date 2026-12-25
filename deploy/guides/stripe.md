@@ -6,26 +6,27 @@ reference and operation ids, invoicing docs and published server tools.
 
 ## How it connects
 
-- **A sign-in on Stripe's own page**, to Stripe's own server: no key is pasted.
-  The owner picks the Stripe account, and test or live mode, on that page.
-- **One account per connection.** If the sign-in reaches exactly one account,
-  planque sets it. With several, or none, planque refuses the tools and the
-  owner signs in again choosing one account.
-- **No new managed Stripe connection:** every job uses Stripe's own
-  server, narrowed to named operations.
-- **Taking a payment** goes over the owner's own Stripe key instead.
-- **Refunds are a reviewed entry** (`stripe-refunds@1`), switched on per
-  deployment, and **test mode only** for now: a live object is refused.
+- **The Stripe the account already has comes first.** The owner's own key does
+  payments, refunds and what's looked up for them: ask for no sign-in beside
+  it, unless the owner wants another Stripe account.
+- **Taking a payment or refunding one** goes over that key, or a new one. Before
+  its card, say whether that's test or real money, by the connection's mode; not
+  known is real.
+- **To look things up or chase invoices, with no Stripe yet:** a sign-in on
+  Stripe's own page, with no key to paste. The owner picks the account, and
+  test or live mode, there. If it reaches several accounts, or none, planque
+  refuses the tools and the owner signs in again choosing one.
+- **No new managed Stripe connection.**
 
 ## Tools a job usually needs
+
+On Stripe's own server; on a key, a tool is Stripe's operation by its name.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
 | `stripe_api_details` | Describes one Stripe operation's fields, before a call | read | the fields |
 | `stripe_api_read` (the account) | Reads the account the sign-in is in | read | the account id, its country, its mode |
 | `stripe_api_read` (a charge) | Reads one payment | read | the charge id, amount, currency |
-| `stripe_api_read` (refunds) | Lists recent refunds, at most 100 | read | refund ids, amounts, the charge each is for |
-| `stripe_api_write` (a refund) | Refunds a payment, whole or in part | write, money out | the refund id and its status |
 
 **What to keep:** a refund's id, to report it and never refund twice; the
 charge id the owner named. Look a payment up by its id, never by searching
@@ -45,8 +46,8 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-If it's a link, say in one sentence that it can't be done yet. Never set up the saved card
-instead unless the customer agrees.
+Say in the question that a link can't be done yet, and leave it out of the answers to pick from.
+Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -61,12 +62,22 @@ instead unless the customer agrees.
   payment again later, never make another. `authentication_required`: the bank
   wants the customer there, so nothing was paid. Say so, and don't try again.
 
+## Refunding a payment
+
+Checked: 2026-12-24, on the owner's key.
+
+- **`PostRefunds`:** the taf gives `charge` (its `resource_argument`) and
+  `amount`, which KIFF counts (scale 2 for euros).
+- **Its currency is the charge's:** ask for `GetChargesCharge` with it, and name
+  that read in `unit_lookup`, at `currency`. `amount_refunded` there is what was
+  refunded before.
+
 ## Invoices: chasing overdue ones
 
-On a direct connection of their own, not the refunds one, with Coach's
-profile. Connect `stripe_api_details` first (a setup read), then each tool
-below, its `fixed_arguments` pinning `stripe_api_operation_id`, account and
-`livemode`; the send once that read is approved.
+On Stripe's own server, with Coach's profile. Connect `stripe_api_details`
+first (a setup read), then each tool below, its `fixed_arguments` pinning
+`stripe_api_operation_id`, account and `livemode`; the send once that read is
+approved.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
@@ -98,7 +109,8 @@ each waits for their yes.
 ## Access and plans
 
 - A refund doesn't return Stripe's fee.
-- **Test mode first:** every refund job starts on a test-mode sign-in.
+- **Test mode first,** with a new key. One that's connected has its mode: don't
+  ask which.
 - **A refund can't be undone by a taf:** treat every one as final.
 
 ## When it fails
@@ -108,7 +120,6 @@ Errors arrive as "… returned an error: …".
 | What the taf gets | Why | Tell the owner |
 |---|---|---|
 | Refused: several accounts, or none | The sign-in reaches more than one Stripe account | "Your Stripe sign-in reaches several accounts. Sign in again and pick the one this taf should use." |
-| Refused: a live object | The refund entry is test mode only | "This taf only works with test payments for now. Nothing was refunded." |
 | Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros, so this taf can't refund it. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That payment was already refunded, or the amount is more than what's left. Nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that payment (or invoice) in this Stripe account. Is it a test one?" |

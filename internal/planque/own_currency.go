@@ -95,6 +95,23 @@ func (t ToolRequest) otherCurrency(own string) bool {
 // onMoneyThere says t acts on money that's there: its address says so (/refunds, /charges/{id}), or it sends something
 // named after such money, wherever in its arguments.
 func (t ToolRequest) onMoneyThere(address string) bool {
+	return addressedToMoney(address) || t.sendsMoneysName()
+}
+
+// needsMoneysCurrency says the currency of the money that a call of t acts on is to be read. Where the operation itself requires a currency and t fixes that to its amount's, only its address says so,
+// and not a field that's named after such money (a new payment's transfer_data).
+func (t ToolRequest) needsMoneysCurrency(op CatalogTool) bool {
+	if addressedToMoney(op.Path) {
+		return true
+	}
+	return t.sendsMoneysName() && !slices.ContainsFunc(requiredArgs(op.InputSchema), func(name string) bool {
+		pin, fixed := t.Fixed[name]
+		return fixed && currencyName(name) && isCurrency(pin, t.AmountUnit)
+	})
+}
+
+// addressedToMoney says a call at address is made on money that's there.
+func addressedToMoney(address string) bool {
 	parts := strings.Split(address, "/")
 	for i, p := range parts {
 		if !strings.Contains(p, "{") {
@@ -107,6 +124,11 @@ func (t ToolRequest) onMoneyThere(address string) bool {
 			return true
 		}
 	}
+	return false
+}
+
+// sendsMoneysName says t sends something named after money that's there, wherever in its arguments.
+func (t ToolRequest) sendsMoneysName() bool {
 	for path, pin := range t.Fixed {
 		if namesMoney(path) || holdsName(pin, namesMoney) {
 			return true
@@ -336,9 +358,14 @@ func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
 	case own && t.UnitLookup != nil:
 		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "no unit_lookup",
 			Msg: t.Tool + " makes a new payment in the currency it fixes, so there is nothing to read yet: leave out unit_lookup, and the read too if nothing else needs it"}
-	case !own && t.UnitLookup == nil && t.ResourceArg != "":
-		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "the read that says the " + t.ResourceArg + "'s currency",
-			Msg: t.Tool + " moves money on a " + t.ResourceArg + " in " + t.AmountUnit + " but names no unit_lookup: add the read that takes the " + t.ResourceArg +
+	case !own && t.UnitLookup == nil && (t.ResourceArg != "" || t.needsMoneysCurrency(op)):
+		// What the call is made on decides, by the operation itself, and not whether whoever asked named it.
+		on, of, name := "a "+t.ResourceArg, "the "+t.ResourceArg, ""
+		if t.ResourceArg == "" {
+			on, of, name = "money that's there", "it", "name the argument that says which payment in resource_argument, "
+		}
+		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "the read that says the currency of " + of,
+			Msg: t.Tool + " moves money on " + on + " in " + t.AmountUnit + " but names no unit_lookup: " + name + "add the read that takes " + of +
 				" (one read of it, in this request) and name it in unit_lookup with the path of its currency, so KIFF refuses a payment in another currency. " +
 				"A new payment has nothing to read yet: on an API with a key, use the operation that requires its currency, fix that to " + t.AmountUnit +
 				" in fixed_arguments, send no other amount or currency, and leave out unit_lookup"}

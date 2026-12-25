@@ -292,7 +292,7 @@ func TestAStripeRefundConnectionTakesPlanquesReviewedRequest(t *testing.T) {
 		t.Fatalf("the grant's tools: %+v", g.Request.Tools)
 	}
 	// Once it has tools, refunds aren't added to it.
-	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 409 || out["code"] != CodeStripeRefundsOwnConnection {
+	if st, out := ask(map[string]any{"tools": refundAsk(false)}); st != 409 || out["code"] != CodeCoachRequest {
 		t.Fatalf("asked again: %d %v", st, out)
 	}
 
@@ -611,7 +611,7 @@ func TestARefundAfterALiveSignInKeepsSetupsRead(t *testing.T) {
 		}
 	}
 	// Asked again once it holds them: a new connection, by its code.
-	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || out["code"] != CodeStripeRefundsOwnConnection {
+	if st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup"); st != 409 || out["code"] != CodeCoachRequest {
 		t.Fatalf("asked again: %d %v", st, out)
 	}
 }
@@ -699,7 +699,7 @@ func TestARefundOnAConnectionThatHoldsToolsSaysSoInItsCode(t *testing.T) {
 			}
 			st, out := e.do("POST", path+"/tools", map[string]any{"tools": refundAsk(false)}, nil, "k_setup")
 			// The code's own spelling is what the agent matches, so it's pinned here as written.
-			if st != 409 || out["code"] != "stripe_refunds_own_connection" || !strings.Contains(out["error"].(string), "a new Stripe connection") {
+			if st != 409 || out["code"] != CodeCoachRequest || !strings.Contains(out["error"].(string), "a new Stripe connection") {
 				t.Fatalf("the refund: %d %v", st, out)
 			}
 			after, err := e.s.loadGrant(context.Background(), tenant, "grt_stripe1")
