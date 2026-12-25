@@ -17,6 +17,7 @@ reference and operation ids, invoicing docs and published server tools.
   before you ask for a key.
 - **To look things up or chase invoices, with no Stripe yet:** a sign-in on
   Stripe's own page. The owner picks one account there, in test or live mode.
+  It lasts 14 days; then they sign in again. A key stays.
 - **No new managed Stripe connection.**
 
 ## Tools a job usually needs
