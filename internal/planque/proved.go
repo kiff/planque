@@ -102,8 +102,10 @@ func mustDecodeProved(raw []byte) map[string]Proof {
 // are one app).
 func provedKey(name string) string {
 	name = strings.TrimLeft(strings.ToLower(name), "_")
-	return strings.NewReplacer(" ", "", ".", "", "-", "", "_", "", "\t", "").Replace(name)
+	return provedDrops.Replace(name)
 }
+
+var provedDrops = strings.NewReplacer(" ", "", ".", "", "-", "", "_", "", "\t", "")
 
 // proofOf is the proof an entry carries: the app it names, by its slug (after
 // connector:<provider>:, or before @ in a reviewed entry) or as one of a
