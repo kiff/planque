@@ -1,0 +1,1 @@
+- **A payment's receipt link is left out whichever way Stripe is connected.** The look at one's payments or invoices on Stripe's own page, or by a key, is now cut as the managed connection's is: the link that opens for anyone goes, and who paid, how much and when stay. It also goes from an answer too long to be read whole. See [Managed connectors](../docs/managed-connectors.md).

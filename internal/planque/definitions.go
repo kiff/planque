@@ -231,9 +231,6 @@ func (s *Server) dropUnnamed(ctx context.Context, tenant string) error {
 	return nil
 }
 
-// definitionsAsked is how many definitions are read one by one; more are read as the account's all, in one query.
-const definitionsAsked = 8
-
 // putBack gives each of an account's grants the definitions its record names. They're looked for under pk, the key the
 // records themselves were read at, and nowhere else. One that isn't there, or whose bytes aren't what its name says, leaves
 // its name standing, so the grant isn't whole, and a save loses nothing of it.
@@ -261,7 +258,11 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 	if len(names) == 0 {
 		return nil
 	}
-	found, err := s.definitionsNamed(ctx, pk, names)
+	read := s.definitionsNamed
+	if len(gs) > 1 {
+		read = s.definitionsOfAll
+	}
+	found, err := read(ctx, pk, names)
 	if err != nil {
 		return err
 	}
@@ -296,29 +297,33 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 	return nil
 }
 
-// definitionsNamed are the bytes under each name in the account at pk, those alone that are what their name says.
+// definitionsNamed are the definitions under names in the account at pk, each read by its key: one connection's call never reads
+// what the account's others are.
 func (s *Server) definitionsNamed(ctx context.Context, pk string, names []string) (map[string][]byte, error) {
 	items := make([]store.Item, len(names))
-	if len(names) > definitionsAsked {
-		all, err := s.KV.Query(ctx, pk, skDefinition(""))
-		if err != nil {
-			return nil, err
-		}
-		items = all
-	} else if err := sideBySide(len(names), func(i int) error {
+	err := sideBySide(len(names), func(i int) error {
 		it, ok, err := s.KV.Get(ctx, pk, skDefinition(names[i]))
 		if ok {
 			items[i] = it
 		}
 		return err
-	}); err != nil {
-		return nil, err
-	}
+	})
+	return asNamed(items), err
+}
+
+// definitionsOfAll are every definition of the account at pk, in one query: for a list, whose connections name most of them.
+func (s *Server) definitionsOfAll(ctx context.Context, pk string, _ []string) (map[string][]byte, error) {
+	items, err := s.KV.Query(ctx, pk, skDefinition(""))
+	return asNamed(items), err
+}
+
+// asNamed are the bytes of items by name, those alone that are what their name says.
+func asNamed(items []store.Item) map[string][]byte {
 	out := make(map[string][]byte, len(items))
 	for _, it := range items {
 		if n := definitionName(it.Doc); it.SK == skDefinition(n) {
 			out[n] = it.Doc
 		}
 	}
-	return out, nil
+	return out
 }

@@ -397,7 +397,7 @@ func actsIn(tool string) (describer, bool) {
 // knowsMode has g know whether its account is a test one or moves real money, where one of tools acts in it: a sign-in's mode
 // is planque's to know, and nobody's to be asked. It's kept as the sign-in is made (signedInAccount); a connection from before
 // that, or whose vendor named its account and not its mode, has it read here, once, with the vendor's own accounts tool through
-// the sign-in, and kept. Never an asker's word. Where the read fails, or lists no such account, it stays unknown and is read
+// the sign-in, and kept. Never an asker's word. Where the read fails, or lists no one mode for it, it stays unknown and is read
 // again the next time.
 func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
 	if g.AccountLive != nil || g.Account == "" || s.MCP == nil || !ownSignIn(g) {
@@ -415,7 +415,8 @@ func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
 	}
 	accounts, _ := sessionAccounts(res)
 	at := slices.IndexFunc(accounts, func(a sessionAccount) bool { return a.Context == g.Account })
-	if at < 0 {
+	// One listed as both says neither.
+	if at < 0 || slices.ContainsFunc(accounts, func(a sessionAccount) bool { return a.Context == g.Account && a.Live != accounts[at].Live }) {
 		s.log().WarnContext(ctx, "the vendor lists no mode for the connection's account", slog.String("grant", g.ID))
 		return
 	}
@@ -444,7 +445,8 @@ func (s *Server) knowsMode(ctx context.Context, g *Grant, tools []string) {
 // approved that tool (operationsCheck), so a wrong field is refused
 // before anything is sent, naming the one to use, and never remapped: the
 // Card stays as signed. A describing tool that can't be read, or doesn't
-// describe the operation, refuses the call. It returns the refusal's code
+// describe the operation, refuses the call, and so does an account whose
+// mode can't be read (knowsMode). It returns the refusal's code
 // and reason, or "". A tool that holds is marked so; that mark failing to
 // save only means it is checked again next time.
 func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why string) {
@@ -453,6 +455,11 @@ func (s *Server) fieldsHold(ctx context.Context, g *Grant, i int) (code, why str
 		return "", ""
 	}
 	s.knowsMode(ctx, g, []string{t.Tool})
+	// One that acts in an account whose mode is still unread isn't sent by guess, whoever fixed the mode it names (pinAccount
+	// refuses it so at a request).
+	if _, ok := actsIn(t.Tool); ok && g.AccountLive == nil && g.Account != "" && ownSignIn(g) {
+		return CodeDefinitionUnread, modeUnread(g, t.Name)
+	}
 	approved := make([]ToolRequest, len(g.Tools))
 	for j, gt := range g.Tools {
 		approved[j] = gt.ToolRequest
@@ -571,7 +578,7 @@ func pinAccount(g *Grant, tools []ToolRequest) (held []ToolRequest, refused *too
 			if !said {
 				said = true
 				wrong.add(&toolRefusal{Tool: name, Field: stripeLivemode, Want: "no " + stripeLivemode,
-					Msg: name + " acts in this connection's account, and whether that's a test one couldn't be read from " + serverOf(g) + " just now: nothing is asked by guess, so ask again. It's planque's to read, and nobody's to be asked"})
+					Msg: modeUnread(g, name) + ", so ask again. It's planque's to read, and nobody's to be asked"})
 			}
 			continue
 		}
@@ -581,6 +588,11 @@ func pinAccount(g *Grant, tools []ToolRequest) (held []ToolRequest, refused *too
 		held = append(held, tools[i])
 	}
 	return held, wrong.refusal()
+}
+
+// modeUnread says that tool can't be asked for or sent, since nobody could read whether g's account is a test one.
+func modeUnread(g *Grant, tool string) string {
+	return tool + " acts in this connection's account, and whether that's a test one couldn't be read from " + serverOf(g) + " just now: nothing is asked or sent by guess"
 }
 
 // actsInOf is what a tool of g that acts in one account is given for it: the account, and its mode once that's known.
@@ -612,8 +624,8 @@ func isModeOf(g *Grant, given json.RawMessage) bool {
 // was asked before the owner signed in, when no account could be pinned.
 // A missing account or mode is the connection's;
 // another is refused, and so is any call on a connection that doesn't cover
-// exactly one account. Where the mode isn't known, a call goes with the one its
-// owner signed, or with none. It returns the arguments to send, or why not.
+// exactly one account. A tool whose first call was checked (fieldsHold) goes
+// with the mode its owner signed, or with none, where the mode isn't known. It returns the arguments to send, or why not.
 func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, string, string) {
 	if _, ok := actsIn(tool); !ok {
 		return args, "", ""

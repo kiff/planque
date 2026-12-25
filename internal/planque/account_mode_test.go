@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // modeReads is how often planque asked the vendor for the sign-in's accounts.
@@ -95,6 +97,10 @@ func TestAModeThatCantBeReadIsNeverGuessed(t *testing.T) {
 		"the vendor refuses the look": func() (any, string) { return nil, "try later" },
 		"it lists another account": func() (any, string) {
 			return toolResult(`{"accounts":[{"stripe_context":"acct_other","livemode":true}]}`, false), ""
+		},
+		"it lists it as both": func() (any, string) {
+			one := `{"stripe_context":"` + e.vendor.Account + `","livemode":`
+			return toolResult(`{"accounts":[`+one+`false},`+one+`true}]}`, false), ""
 		},
 		"it lists no mode": func() (any, string) {
 			return toolResult(`{"accounts":[{"stripe_context":"`+e.vendor.Account+`"}]}`, false), ""
@@ -186,5 +192,89 @@ func TestAToolSignedBeforeTheModeWasPinnedIsSentWithIt(t *testing.T) {
 	}
 	if n := e.modeReads() - before; n != 1 {
 		t.Errorf("read %d times", n)
+	}
+}
+
+// Invariant: a call that acts in an account is sent in the mode its account was read to have, never in one a request named
+// Category: authority
+// Attack: a refund's request fixes test mode itself, nobody could read whether the account is a test one, and its first call goes
+// out as a test one, on an account that may move real money
+// Refused: while the mode is unread the call isn't sent; once it's read, a test account's goes, once, and a live one's never as a test
+func TestAFirstCallWaitsForItsAccountsMode(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		e := newEnv(t)
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": e.detailsGrant(), "agent": "agt_refunds", "agent_name": "Refunds", "tools": aRefund("charge")}, nil, "k_setup")
+		if st != 201 {
+			t.Fatalf("asked: %d %v", st, out)
+		}
+		id := out["id"].(string)
+		if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, ""); st != 200 {
+			t.Fatalf("approved: %d %v", st, out)
+		}
+		e.kiff.Keys["k_refunds"] = kiff.Me{APIKey: true, TenantID: tenant, AgentID: "agt_refunds"}
+		e.kiff.Cards["k_refunds"] = map[string]int64{"refund_payment": 5000}
+		// As the reviewed refund is left by its request: test mode fixed, its fields unchecked, its account's mode unread.
+		unread := func(account string) {
+			t.Helper()
+			g, err := e.s.loadGrant(t.Context(), tenant, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.Account, g.AccountLive = account, nil
+			for i := range g.Tools {
+				g.Tools[i].FieldsChecked = false
+				g.Tools[i].Fixed[stripeLivemode] = json.RawMessage(`false`)
+			}
+			if err := e.s.saveGrant(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// refund makes one, and says what was answered and how many the vendor got by it.
+		refund := func() (string, int) {
+			t.Helper()
+			count := func() (n int) {
+				calls, err := e.vendor.CallsSoFar(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range calls {
+					if c.Tool == stripeWrite {
+						n++
+					}
+				}
+				return n
+			}
+			before := count()
+			res, err := e.kiff.Call(t.Context(), "k_refunds", "refund_payment", map[string]any{"charge": "ch_1", "amount": 300})
+			return fmt.Sprintf("%s %v", res.Result, err), count() - before
+		}
+		unread(e.vendor.Account)
+		e.vendor.Answers = func(tool string) (any, string) {
+			if tool == stripeAccountsTool {
+				return nil, "try later"
+			}
+			return nil, ""
+		}
+		if said, sent := refund(); sent != 0 || !strings.Contains(said, "couldn't be read from") {
+			t.Fatalf("unread: %d sent, %s", sent, said)
+		}
+		e.vendor.Answers = func(tool string) (any, string) {
+			if tool == stripeAccountsTool {
+				return toolResult(`{"accounts":[{"stripe_context":"`+e.vendor.Account+`","livemode":`+fmt.Sprint(live)+`}]}`, false), ""
+			}
+			return nil, ""
+		}
+		want := 1
+		if live {
+			want = 0
+		}
+		if said, sent := refund(); sent != want || live != strings.Contains(said, "another mode than this connection's, which is live") {
+			t.Fatalf("read, live %v: %d sent, %s", live, sent, said)
+		}
+		// With no account at all it's the sign-in that has to be done again, and the call says so.
+		unread("")
+		if said, sent := refund(); sent != 0 || !strings.Contains(said, "signs in again") {
+			t.Fatalf("no account: %d sent, %s", sent, said)
+		}
 	}
 }

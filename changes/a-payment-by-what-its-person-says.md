@@ -1,0 +1,1 @@
+- **A refund finds its payment by what somebody says about it.** The guide for Stripe has the list of payments asked for with a refund, so that "the payment of 250 euros of 13 December" is enough, and nobody is asked for a payment's id. It used to say never to look for a payment by its amount.

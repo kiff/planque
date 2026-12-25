@@ -466,7 +466,17 @@ func (c *cutter) cut(v any) any {
 				x, c.changed = out, true
 			}
 		}
-		for _, link := range c.gone {
+		gone := c.gone
+		if c.said {
+			held := c.named.valuesIn(x)
+			for _, v := range held {
+				gone = append(slices.Clone(gone), linkInText.FindAllString(x[v.from:v.to], -1)...)
+			}
+			var cut bool
+			x, cut = leaveOut(x, held)
+			c.changed = c.changed || cut
+		}
+		for _, link := range gone {
 			// As the field held it, and as a page's own code writes the same address.
 			for _, written := range []string{link, strings.ReplaceAll(link, "&", "&amp;"), strings.ReplaceAll(link, "&", "&#38;")} {
 				if strings.Contains(x, written) {

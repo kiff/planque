@@ -35,11 +35,16 @@ func TestARefundGoesOnThePersonsOwnKey(t *testing.T) {
 	e, v := stripeShop(t)
 	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc, 1)
 	guide, _, _ := guides.Adapted("stripe")
-	for _, says := range []string{"**The Stripe the account already has comes first,**", "**`PostRefunds`:**", "**On a sign-in,** the same two", "Say so before you ask for a", "`GetChargesCharge`", "`unit_lookup`",
-		"Leave the link out of the answers to pick from", "One that's connected has its mode", "say whether it's test or real"} {
+	for _, says := range []string{"**The Stripe the account already has comes first,** and a job there is on its\n  money", "**`PostRefunds`:**", "**On a sign-in,** the same three", "for the taf to set. It finds the\n  payment and refunds it by that id", "it asks which, never for\n  an id", "Say so\n  before you ask for a key", "`GetChargesCharge`", "`unit_lookup`",
+		"Leave the link out of the answers to pick from", "planque pins\n  the mode and the account: leave both out", "Before a card that moves money, say\n  which it is"} {
 		if !strings.Contains(guide, says) {
 			t.Errorf("the guide doesn't say %q", says)
 		}
+	}
+	// Which money a connection moves is said once, with how it connects: lines about it in three places read as a choice, and
+	// somebody whose sign-in is in test mode was asked "Test first" or "Real refunds", which it can't do.
+	if _, after, _ := strings.Cut(guide, "\n## Tools a job usually needs"); strings.Contains(after, "eal money") || strings.Contains(after, "ask which") {
+		t.Error("the guide speaks of real money again after it said how Stripe connects")
 	}
 	st, out := e.askAPIGrant(v, refundsOnAKey(), nil)
 	if st != 201 {

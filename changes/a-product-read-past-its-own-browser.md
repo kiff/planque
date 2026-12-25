@@ -1,0 +1,1 @@
+- **A taf reads a product's page right after it opened the shop.** It was told that the browser was busy with another call, for about six minutes, and the other call was its own: a run keeps its browser between its calls, and that one read didn't end it first.

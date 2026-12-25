@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -206,10 +207,31 @@ func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {
 	}
 }
 
+// KIFF is told of a connection's tools only while each can be read.
+func TestAToolNobodyCanReadIsntListed(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	putOutside(t, e.kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+	listed := func() int {
+		g, err := e.s.loadGrant(ctx, tenant, "grt_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(e.s.relayTools(ctx, g))
+	}
+	if n := listed(); n != 2 {
+		t.Fatalf("%d tools listed, not its one and the one that waits", n)
+	}
+	_, _, _ = e.kv.Delete(ctx, tenantPK(tenant), skDefinition(definitionName([]byte("Reads the mails"))))
+	if n := listed(); n != 0 {
+		t.Fatalf("%d tools listed that nobody can read", n)
+	}
+}
+
 // readsOf counts what is read of the definitions.
 type readsOf struct {
 	store.KV
-	definitions atomic.Int32
+	definitions, all atomic.Int32 // each read of one or of all; and those of all alone
 }
 
 func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
@@ -222,8 +244,43 @@ func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, err
 func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
 	if strings.HasPrefix(prefix, skDefinition("")) {
 		r.definitions.Add(1)
+		r.all.Add(1)
 	}
 	return r.KV.Query(ctx, pk, prefix)
+}
+
+// One connection is read with its own definitions, however many they are, and never with all of the account's; a list reads the
+// account's all at once, and none by itself.
+func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
+	ctx, kv := context.Background(), &readsOf{KV: &store.Memory{}}
+	s := &Server{KV: kv}
+	many := fullRecord(tenant, "grt_1", "Reads the mails")
+	for i := range 20 {
+		many.Catalog = append(many.Catalog, CatalogTool{Name: "MAIL_" + strconv.Itoa(i), Description: "Does thing " + strconv.Itoa(i), InputSchema: json.RawMessage(longNumber)})
+	}
+	was := putOutside(t, kv.KV, many)
+	putOutside(t, kv.KV, fullRecord(tenant, "grt_2", "Another app's"))
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := json.Marshal(g); !g.whole() || !bytes.Equal(now, was) {
+		t.Fatalf("not as it was: %s", now)
+	}
+	if got := kv.definitions.Load(); got != 23 || kv.all.Load() != 0 {
+		t.Fatalf("one connection of 23 definitions: %d reads, %d of all the account's", got, kv.all.Load())
+	}
+	kv.definitions.Store(0)
+	gs := []*Grant{{}, {}}
+	for i, id := range []string{"grt_1", "grt_2"} {
+		it, _, _ := kv.Get(ctx, tenantPK(tenant), skGrant(id))
+		if err := json.Unmarshal(it.Doc, gs[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.putBack(ctx, tenantPK(tenant), gs...); err != nil || !gs[0].whole() || !gs[1].whole() || kv.definitions.Load() != 1 || kv.all.Load() != 1 {
+		t.Fatalf("a list of two: %d reads, %d of all: %v", kv.definitions.Load(), kv.all.Load(), err)
+	}
 }
 
 // Through the server: the account's connections read no definition; the owner's list and a taf's call do, as they were; and
