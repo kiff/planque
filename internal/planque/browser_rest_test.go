@@ -242,7 +242,7 @@ func TestAPaymentKeepsItsSiteAndLeavesNoBrowser(t *testing.T) {
 		}
 		kept := e.b.LastSession()
 		e.b.LoseAnswer = lost
-		if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		if _, sc := e.callAt(g, "run_a", time.Now(), "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" || !e.sessionOpen(kept) {
 			t.Fatalf("read: %v", sc)
 		}
 		// Another session tries the shop as the payment is clicked, and as
