@@ -468,8 +468,8 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 			op.Resource = &profile.Resource{Arg: "url", Noun: "page"}
 		}
 		if t.Tool == browsePay {
-			// Every pay waits for its owner, whatever a Card's room.
-			op.AskEachCall = true
+			// Every pay waits for its owner, but for one that the Card they signed buys by itself, up to its figure (casePay).
+			op.AskEachCall, op.CardMayBuy = true, true
 			// Its amount is planque's signed block for the pay (checkout_describe.go), in
 			// minor units at the currency's ISO 4217 exponent: KIFF counts total_minor.
 			scale, _ := isoExponent(b.Currency)
@@ -484,14 +484,18 @@ func browserProfile(b *BrowserRequest, tools []ToolRequest) (json.RawMessage, er
 }
 
 // browserVendorName names the connection for people: the sites it is
-// limited to, else "Websites".
+// limited to, else "Websites". Its profile is named so too, so sites past
+// what a profile's vendor holds are left out whole, and "…" says so.
 func browserVendorName(b *BrowserRequest) string {
 	if b == nil || len(b.Sites) == 0 {
 		return browserVendor
 	}
 	name := strings.Join(b.Sites, ", ")
-	if len(name) > MaxLabel-3 {
-		name = name[:MaxLabel-3] + "…"
+	for n := len(b.Sites) - 1; n > 0 && len(name) > profile.MaxVendor; n-- {
+		name = strings.Join(b.Sites[:n], ", ") + ", …"
+	}
+	if len(name) > profile.MaxVendor {
+		name = name[:profile.MaxVendor-len("…")] + "…"
 	}
 	return name
 }

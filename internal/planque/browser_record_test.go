@@ -26,6 +26,10 @@ func TestABrowserGrantsRecordNamesItsSites(t *testing.T) {
 	// A new ask names no server, but a grant stored before that rule holds
 	// its worker's address, as run 1's did.
 	g.Request.Server = worker
+	// Nor were its tools in KIFF before its yes.
+	if err := e.s.undeclare(ctx, g); err != nil {
+		t.Fatal(err)
+	}
 	// A tool the browser doesn't serve fails the connect, and the reason
 	// names where its tools are.
 	g.Request.Tools = append(g.Request.Tools, ToolRequest{Tool: "browse_fly", Title: "Browse fly"})

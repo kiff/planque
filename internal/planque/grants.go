@@ -4380,7 +4380,7 @@ func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item
 		g.ver = it.Ver
 		out = append(out, &g)
 	}
-	return out, nil
+	return out, s.putBack(ctx, tenantPK(tenant), out...)
 }
 
 // grantViews are an account's grants as the owner reads them.

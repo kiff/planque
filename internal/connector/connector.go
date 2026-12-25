@@ -158,6 +158,16 @@ type Tool struct {
 	// Output is what a call returns, as the provider describes it, read
 	// for the catalog only: never kept with a grant's signed definitions.
 	Output json.RawMessage `json:"-"`
+	// Kept names what of the definition stands outside the record that holds the tool; nil when it's whole.
+	Kept *Kept `json:"kept,omitempty"`
+}
+
+// Kept is, for each part of a tool's definition that an account keeps once beside its records, the SHA-256 of its bytes, in
+// hex. The part itself is then empty. The names stand on their own tool, so none can come to stand for another's.
+type Kept struct {
+	Description       string `json:"description,omitempty"`
+	InputSchema       string `json:"input_schema,omitempty"`
+	VendorInputSchema string `json:"vendor_input_schema,omitempty"`
 }
 
 // UnreadOutput stands for a response schema the provider sent that couldn't

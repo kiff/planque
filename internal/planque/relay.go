@@ -67,11 +67,12 @@ const (
 	CodeDefinitionUnread  = "definition_unread"      // the operation's fields couldn't be read to check the action
 	CodeSignedOut         = "signed_out"             // the vendor ended the sign-in; the owner signs in again
 	CodeOperationChanged  = "operation_changed"      // a tool the owner approved changed at the vendor; the grant is paused
+	CodeDefinitionLost    = "definition_unread"      // what the grant's tools are couldn't be read, by planque's own fault
 	CodeConnectionDown    = "connection_unavailable" // the approved managed connection or its account couldn't be used
 	CodeVendorUnreachable = "vendor_unreachable"     // the vendor couldn't be reached before anything was sent; the same call can go again later
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
-	CodeWaitsForApproval  = "waits_for_approval"     // an addition's tool, declared, and the owner hasn't approved it yet
+	CodeWaitsForApproval  = "waits_for_approval"     // a tool that's declared, and the owner hasn't approved it yet
 	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
 )
@@ -214,8 +215,9 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	out := make([]mcp.Tool, 0, len(g.Tools)+len(g.Pending))
 	var listed []GrantedTool
+	whole := g.whole()
 	for _, t := range g.inKIFF() {
-		if moneyAccountOf(g) == "" && s.servedTool(g, t) {
+		if whole && moneyAccountOf(g) == "" && s.servedTool(g, t) {
 			listed = append(listed, t) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
 		}
 	}
@@ -273,6 +275,10 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if moneyAccountOf(g) != "" {
 		return refused(CodeAppClosed, errAppClosed)
 	}
+	// A tool whose definition isn't there, or isn't the one that was signed, is planque's own fault, and is never guessed at.
+	if !g.whole() {
+		return refused(CodeDefinitionLost, "planque can't read what this connection's tools are. It's planque's fault, not yours or "+sentTo(g)+"'s")
+	}
 	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == name })
 	// An addition's tool, declared while it waits: nothing is usable until the owner approves it.
 	if i < 0 && slices.ContainsFunc(g.Pending, func(t GrantedTool) bool { return t.Name == name }) {
@@ -292,13 +298,12 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 			return refused(CodeToolNotServed, why)
 		}
 	}
-	// Declared before its key: nothing is usable until the owner gives the
-	// key and the grant connects.
-	if g.Declared && g.Status != StatusConnected && g.SignedIn {
-		return refused(CodeWaitsForApproval, name+" waits for the owner's approval: it isn't usable yet")
-	}
+	// Declared before its key or its yes: nothing is usable until the grant connects.
 	if g.Declared && g.Status != StatusConnected {
-		return refused(CodeWaitsForKey, name+" waits for its key: the owner hasn't given it yet")
+		if waitsForKey(g) {
+			return refused(CodeWaitsForKey, name+" waits for its key: the owner hasn't given it yet")
+		}
+		return refused(CodeWaitsForApproval, name+" waits for the owner's approval: it isn't usable yet")
 	}
 	tool := g.Tools[i]
 	if len(raw) == 0 {

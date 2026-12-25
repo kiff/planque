@@ -3,8 +3,6 @@ package planque
 import (
 	"hash/maphash"
 	"log/slog"
-
-	"github.com/kiff/planque/internal/connector"
 )
 
 // keptBytes says, for a list's own log line, where its records' size lies: what tools are, in the vendor's words and fields,
@@ -23,32 +21,13 @@ func keptBytes(gs []*Grant) slog.Attr {
 		}
 		return n
 	}
-	vendors := func(ts []connector.Tool) (n int) {
-		for _, t := range ts {
-			n += size(t.Description, string(t.InputSchema))
-		}
-		return n
-	}
-	granted := func(ts []GrantedTool) (n int) {
-		for _, t := range ts {
-			n += size(t.Description, string(t.InputSchema), string(t.VendorInputSchema))
-			if t.Connector != nil {
-				n += vendors([]connector.Tool{*t.Connector})
-			}
-		}
-		return n
-	}
+	at := map[string]*int{"request": &request, "account": &account, "tools": &tools, "pending": &pending, "catalog": &catalog}
 	for _, g := range gs {
-		if c := g.Request.Connector; c != nil {
-			request += vendors(c.Tools)
-		}
-		if c := g.Connector; c != nil {
-			account += vendors(c.Tools)
-		}
-		tools += granted(g.Tools)
-		pending += granted(g.Pending)
-		for _, t := range g.Catalog {
-			catalog += size(t.Description, string(t.InputSchema))
+		for d := range g.definitions() {
+			*at[d.place] += size(*d.description, string(*d.fields))
+			if d.vendorsOwn != nil {
+				*at[d.place] += size(string(*d.vendorsOwn))
+			}
 		}
 		for _, a := range []*Approval{g.Approval, g.SitesApproval} {
 			if a != nil {
