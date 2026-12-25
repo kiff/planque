@@ -207,6 +207,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// runner names it (never the model): kept beside the grant, outside
 		// its Request (AskedIn), so a chat's delete can end what it asked.
 		Session string `json:"session"`
+		forWhom
 	}
 	fromCatalog := entry != nil
 	if entry == nil {
@@ -223,11 +224,13 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			Browser   *BrowserRequest `json:"browser"`
 			Tools     *[]ToolRequest  `json:"tools"`
 			Session   string          `json:"session"`
+			forWhom
 		}
 		if err := decodeStrict(body, &ask); err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		req.forWhom = ask.forWhom
 		req.Agent, req.AgentName, req.Kind, req.Browser, req.Tools, req.Session = ask.Agent, ask.AgentName, KindBrowser, ask.Browser, ask.Tools, ask.Session
 		if req.Tools == nil {
 			req.Tools = &[]ToolRequest{}
@@ -257,12 +260,13 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			// runner names it (never the model): kept beside the grant, outside
 			// its Request (AskedIn), so a chat's delete can end what it asked.
 			Session string `json:"session"`
+			forWhom
 		}
 		if err := decodeStrict(body, &ask); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		req.SetupReads, req.Session = ask.SetupReads, ask.Session
+		req.SetupReads, req.Session, req.forWhom = ask.SetupReads, ask.Session, ask.forWhom
 		tools, prof, err := entryTools(entry, ask.Tools)
 		if err != nil {
 			s.fail(w, r, err)
@@ -283,6 +287,25 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	if req.Tools == nil {
 		writeErr(w, http.StatusBadRequest, "tools is required: the server's tools for the taf, or [] to connect first and see what it offers")
 		return
+	}
+	if req.Reuse == "" && !req.NewSignIn {
+		want := &Grant{Tenant: tenant, Request: Request{Kind: req.Kind, Server: req.Server}}
+		if d, ok := s.Applications[req.Application]; ok {
+			want.Request.Kind, want.Request.Server = d.Kind, d.Server
+		}
+		if req.API != nil {
+			want.Request.Kind, want.Request.API = KindAPIKey, &APIRequest{Base: req.API.Base}
+		}
+		if entry != nil {
+			want.Request.CatalogEntry = entry.ID
+		}
+		if refused, err := s.alreadyConnected(r.Context(), tenant, req.Person, want); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if refused != nil {
+			writeRefusal(w, refused)
+			return
+		}
 	}
 	// Stripe's own server, connected first, gets its describing tool as a
 	// setup read with the sign-in when the request names none: its catalog
@@ -458,8 +481,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	}
 	// Nothing is approved on a grant not made yet: a broad write narrowed
 	// to an operation waits for the vendor's describing tool.
-	waits, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools)
-	wrong.add(inWords(waits))
+	// On a sign-in it names, it's checked through that one, once its tools are pinned to its account.
+	if req.Reuse == "" {
+		waits, _ := s.operationsCheck(r.Context(), nil, nil, *req.Tools)
+		wrong.add(inWords(waits))
+	}
 	// An API's own description says more of the same tools: what's wrong by it goes in the same answer (readAPI), so a
 	// request isn't refused once for each fault.
 	refused := wrong.refusal()
@@ -479,6 +505,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	if req.Reuse != "" {
 		from, err := s.loadGrant(r.Context(), tenant, req.Reuse)
 		if err == nil && refusedMoneyAccount(w, moneyAccountOf(from)) {
+			return
+		}
+		if err == nil && from.isSomebodyElses(req.Person) {
+			// As one that isn't there: whose it is, or that it is, isn't said.
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "the person this is for has no connection "+req.Reuse+" to reuse: ask for one of their own")
 			return
 		}
 		if err == nil && from.Status == StatusConnected && from.SignedIn &&
@@ -547,6 +578,16 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// before the owner's words, as on an addition (pinAccount).
 		if msg := pinAccount(g, *req.Tools); msg != "" {
 			writeErr(w, http.StatusBadRequest, msg)
+			return
+		}
+		// Each tool narrowed to one operation takes only the operation's fields, read through this sign-in, as on an addition. Its
+		// describing tool, approved here, goes with a write that needs it, on the same yes.
+		*req.Tools = withDescribers(*req.Tools, g.Request.Tools)
+		if msg, err := s.operationsCheck(r.Context(), g, g.Request.Tools, *req.Tools); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		} else if msg != "" {
+			writeCoded(w, http.StatusBadRequest, CodeCoachRequest, msg)
 			return
 		}
 		if api != nil {
@@ -732,6 +773,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		// Held as the other grant's: approving connects with no second sign-in.
 		g.Request.Kind = reused.Request.Kind
 		g.TokenOf, g.SignedIn, g.ClientID, g.Account, g.VendorName = tokenOwner(reused), true, reused.ClientID, reused.Account, reused.VendorName
+		g.SignedInBy = reused.signedInBy()
 	}
 	if application != nil {
 		g.VendorName = application.Definition.Name
@@ -822,7 +864,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 	held.Tools, held.Revocation = nil, nil
 	now := s.now()
 	g := &Grant{ID: id, Tenant: tenant, Status: StatusListed, VendorName: from.VendorName, OnDemand: from.OnDemand, AskedIn: askedIn,
-		SignedIn: true, Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
+		SignedIn: true, SignedInBy: from.signedInBy(), Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
 		Request: Request{Version: "planque.grant.v1", Grant: id, Tenant: tenant, Server: from.Request.Server, SignInAt: from.Request.SignInAt,
 			Agent: agent, AgentName: agentName, Tools: []ToolRequest{}, AskedBy: asked, CreatedAt: now.UTC().Format(time.RFC3339), Kind: from.Request.Kind,
 			CatalogEntry: from.Request.CatalogEntry, Connector: &conn, API: &api, Reuse: from.ID},
@@ -1001,6 +1043,10 @@ func accountLabel(g *Grant) string {
 			return g.Connector.AccountName
 		}
 		return ""
+	}
+	if name := label(g.AccountName); name != "" && name != g.Account {
+		// The vendor's own list gave it a name: said with its id, since two can have one name.
+		return name + " · " + g.Account
 	}
 	return g.Account
 }
@@ -2062,7 +2108,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if s.stripeRefundsFor(g.Tenant) && stripeRefundsGrant(g) && asksStripeRefund(req.Tools) {
 		details, fresh := stripeRefundsFresh(g)
 		if !fresh {
-			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a Stripe connection of their own, with their case reads: ask for them on a new Stripe connection")
+			writeCoded(w, http.StatusConflict, CodeCoachRequest, "refunds go on a connection of their own here: ask for them on this sign-in, with request {reuse: \""+g.ID+"\"}, the read of the charge and the refund with it in unit_lookup, or on a new Stripe connection")
 			return
 		}
 		if req.Tools, req.Profile, err = stripeRefundsAsk(req.Tools, req.Profile, g.Account, g.AccountLive, g.ID, vendorName(g)); err != nil {
@@ -2305,6 +2351,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if !adding {
 		g.Request.Tools = req.Tools
 		g.says(saidChosen)
+		g.SignedInBy = g.signedInBy()
 		g.Status, g.Approval = StatusPending, nil
 		g.event(s.now(), "tools set by "+me.AgentID+"; waiting for the owner's approval")
 	} else {
@@ -2796,6 +2843,12 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 
+	if g.waitsForItsPerson(sr.approval) {
+		lang, _ := speech(r, g)
+		writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+		return
+	}
+
 	if fresh {
 		s.connectFreshConnector(w, r, sr, g)
 		return
@@ -3284,7 +3337,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 			s.fail(w, r, err)
 			return
 		}
-		g.SignedIn = true
+		g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 		s.nameAccount(r.Context(), g)
 		if g.Reconnect && g.FreshFrom != "" {
 			// A fresh sign-in: not held to the old account, which the
@@ -3320,7 +3373,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		s.fail(w, r, err)
 		return
 	}
-	g.SignedIn = true
+	g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 	if g.Reconnect {
 		// Signed in again: the same tools, still in KIFF, now with this token.
 		g.Reconnect, g.Reason = false, ""
@@ -3511,7 +3564,7 @@ func (s *Server) confirmRenewal(w http.ResponseWriter, r *http.Request, sr signe
 	if rn.Account != "" {
 		g.Account = rn.Account
 	}
-	g.Renewal, g.Reason = nil, ""
+	g.Renewal, g.Reason, g.SignedInBy = nil, "", sr.approval.Subject
 	g.event(s.now(), "signed in again "+sr.approval.Who()+": the new sign-in replaced the one in use, and its tools are as they were"+note)
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.fail(w, r, err)
@@ -3573,6 +3626,9 @@ func noneServed(server string, all int) string {
 func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	if g.Approval != nil && g.Approval.Tap {
 		return errors.New("nobody approved these tools: the sign-in was opened by a tap") // each caller signs first; this is the last to look
+	}
+	if g.Approval != nil && g.waitsForItsPerson(*g.Approval) {
+		return errNotTheirSignIn // each caller says so first; this is the last to look
 	}
 	if g.Declared {
 		return s.connectDeclared(ctx, g)
@@ -3698,8 +3754,12 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 // anything fails, the grant goes back to connected with those alone, and
 // its sign-in stays: an addition never takes a taf's tools away.
 func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
+	if g.waitsForItsPerson(a) {
+		return errNotTheirSignIn // each caller says so first; this is the last to look
+	}
 	had, hadTools, hadTransports, hadApproval := g.Connected, g.Tools, g.Transports, g.Approval
 	hadProfile, hadRevision := g.ConnectedProfile, g.ProfileRevision
+	g.SignedInBy = g.signedInBy() // before another person's yes stands in its place
 	g.Approval = &a
 	g.event(s.now(), "added tools approved "+a.Who())
 	back := func(registered []string, reason string) error {
