@@ -45,8 +45,11 @@ func cutAs(app string, t ToolRequest, args json.RawMessage) string {
 			op = pinnedOperation(called)
 		}
 	}
-	if _, _, listed := connector.KIFFLookLinks(app, op); listed {
-		return op
+	// By its letters and digits alone, as KIFF reads it.
+	if op = linkFieldName(op); op != "" {
+		if _, _, listed := connector.KIFFLookLinks(app, op); listed {
+			return op
+		}
 	}
 	return t.Tool
 }

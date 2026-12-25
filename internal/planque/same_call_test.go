@@ -43,6 +43,7 @@ func TestAnOperationIsCutAsTheNamedToolItsTheSameCallAs(t *testing.T) {
 	}{
 		{"on Stripe's own page, narrowed to the list", own, pinned("GetCharges"), `{}`},
 		{"on Stripe's own page, narrowed to the search", own, pinned("GetChargesSearch"), `{}`},
+		{"on Stripe's own page, its name written another way", own, pinned("get_charges"), `{}`},
 		{"on Stripe's own page, not narrowed", own, ToolRequest{Tool: stripeRead, Name: stripeRead}, `{"stripe_api_operation_id":"GetCharges"}`},
 		{"by a key", &Grant{Request: Request{Kind: KindAPIKey, API: &APIRequest{Base: "https://api.stripe.com"}, CatalogEntry: StripeEntry}}, ToolRequest{Tool: "GetCharges", Name: "list_payments"}, `{}`},
 	} {
