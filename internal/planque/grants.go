@@ -603,7 +603,10 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 				writeRefusal(w, r)
 				return
 			}
-			markTextFields(snap, *req.Tools)
+			if r := markTextFields(snap, *req.Tools); r != nil {
+				writeRefusal(w, r)
+				return
+			}
 		}
 	case req.Application != "":
 		if req.API != nil {
@@ -2277,7 +2280,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			writeRefusal(w, rf)
 			return
 		}
-		markTextFields(snap, req.Tools)
+		if rf := markTextFields(snap, req.Tools); rf != nil {
+			writeRefusal(w, rf)
+			return
+		}
 	}
 	// The money floor (money_floor.go), last, with each tool's schema as the
 	// server listed it.

@@ -63,8 +63,11 @@ func (t ToolRequest) fixedWhole(schema json.RawMessage) bool {
 	if len(t.Fixed) == 0 || t.ReadOnly || movesAmount(t) {
 		return false
 	}
-	return len(textFields(schema, t.settable)) == 0 &&
-		len(textFields(schema, func(path string) (string, bool) { return path, t.fixes(path) })) > 0
+	if own, sure := textFields(schema, t.settable, t.readBy); !sure || len(own) > 0 {
+		return false
+	}
+	fixed, sure := textFields(schema, func(path string) (string, bool) { return path, t.fixes(path) }, t.readBy)
+	return !sure || len(fixed) > 0
 }
 
 // wordsFixed logs a call refused for that: a taf at work was stopped. At setup
