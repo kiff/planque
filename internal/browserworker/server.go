@@ -32,7 +32,7 @@ import (
 //	POST   /sessions/{id}/held/release {hold, digest}       → {page}: it goes on, once
 //	POST   /sessions/{id}/held/drop    {hold}               → {}: it's failed
 //	POST   /sessions/{id}/keep         {seconds}            → {}: not ended for idleness until then
-//	POST   /sessions/{id}/rest         {seconds}            → {pace}: its network shut, the page as it was
+//	POST   /sessions/{id}/rest         {seconds}            → {state, pace}: its network shut, the page as it was
 //	POST   /sessions/{id}/wake         {seconds, pace}      → {}: its network open again
 //	DELETE /sessions/{id}                                   → {state, pace}
 type Server struct {

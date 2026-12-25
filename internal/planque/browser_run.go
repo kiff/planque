@@ -60,9 +60,9 @@ import (
 // A run that makes no call for browserRunKeep lets its session go by
 // itself: the worker ends it once the keep is past and it's idle, and the
 // lease and the pool record lapse. Nothing is charged for it: no hold was
-// open. Its sign-ins aren't sealed then, so
-// a site's refreshed session cookie from that run is lost: the grant's next
-// session starts from the version before it, as after a lost close.
+// open. Its sign-ins were sealed as it went to rest, so the grant's next
+// session starts from them; with a worker that rests no session they're the
+// version before its run's, as after a lost close.
 //
 // A call whose session holds a send the person wasn't handed isn't kept:
 // it's closed at the call's end, which fails that send, as before.
