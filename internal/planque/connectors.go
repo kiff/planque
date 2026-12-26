@@ -472,12 +472,6 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	for _, t := range ask.Tools {
-		if connector.NeverServed(toolkit, t) {
-			writeRefusal(w, notServed(t, "tools"))
-			return
-		}
-	}
 	if r := checkTools(ask.Agent, nil); r != nil {
 		writeRefusal(w, r)
 		return
@@ -960,10 +954,6 @@ func (s *Server) connectorTools(ctx context.Context, g *Grant) ([]mcpTool, mcp.S
 	listed := make([]mcpTool, 0, len(definitions))
 	aliases := map[string]bool{}
 	for _, t := range definitions {
-		// One approved before planque stopped serving it isn't listed; the rest still are.
-		if connector.NeverServed(t.Toolkit, t.Slug) {
-			continue
-		}
 		if t.Validate() != nil || t.Toolkit != g.Request.Connector.Toolkit || aliases[t.Alias()] {
 			return nil, mcp.Server{}, connector.ErrDefinition
 		}
@@ -1204,23 +1194,14 @@ func (s *Server) selectConnectorTools(ctx context.Context, g *Grant, tools []Too
 		return nil, err
 	}
 	var refused faults
-	var ask []ToolRequest
-	var named []string
-	for i, t := range tools {
-		if slug, ok := connector.NeverServedAlias(g.Request.Connector.Toolkit, t.Tool); ok {
-			refused.add(notServed(slug, "tool"))
-			continue
-		}
-		ask, named = append(ask, t), append(named, asked[i])
-	}
-	definitions, unlisted, err := s.chosenDefinitions(ctx, g, ask, named)
+	definitions, unlisted, err := s.chosenDefinitions(ctx, g, tools, asked)
 	if err != nil {
 		return nil, err
 	}
 	refused.add(unlisted)
 	g.Catalog = nil
 	g.Connector.Tools = nil
-	for _, t := range ask {
+	for _, t := range tools {
 		definition, ok := definitions[t.Tool]
 		if !ok {
 			continue
@@ -1265,10 +1246,6 @@ func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 					break
 				}
 			}
-		}
-		// One the grant holds from before planque stopped serving it isn't bound again.
-		if found != nil && connector.NeverServed(found.Toolkit, found.Slug) {
-			return notServed(found.Slug, "tool")
 		}
 		if found == nil || found.Validate() != nil || found.Toolkit != g.Request.Connector.Toolkit {
 			return connector.ErrDefinition
@@ -1318,10 +1295,6 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 	// The app was taken off the published list: a connection made while it was on is closed.
 	if s.managedClosed(g) {
 		return OpNotSent, refusal(CodeAppClosed, errAppClosed)
-	}
-	// Approved before planque stopped serving it: never sent, whatever the grant holds.
-	if connector.NeverServed(t.Connector.Toolkit, t.Connector.Slug) {
-		return OpNotSent, refusal(CodeToolNotServed, "Not sent: planque never serves "+t.Connector.Slug+", since it moves money or closes a bill for good.")
 	}
 	result, err := p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	end := endingOf(ctx)
@@ -1581,8 +1554,8 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 	if len(q.Tools) == 0 {
 		return text + w.SignInThenChoose
 	}
-	// The account's id, and each action's exact version, are under Details
-	// (requestTerms): the words name them as people do (kiff/tafs#476).
+	// Each action is named as people name it (kiff/tafs#476): its exact version
+	// is in the request the phone signs.
 	text += fmt.Sprintf(w.OnlyYourAccountF, c.Title)
 	// Each action by the title the taf's request gives it, in the owner's
 	// words, the same the card's own lines use: one list, from one source.
@@ -1594,7 +1567,7 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 		}
 		text += " " + name + "."
 	}
-	return text
+	return text + setupReadWords(w, setupReadTitles(q))
 }
 
 // heldSignIn is the account's grant to the provider's app that holds a

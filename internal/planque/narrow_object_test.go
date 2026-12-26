@@ -265,3 +265,20 @@ func TestARefusedArgumentsShapeHasNoValues(t *testing.T) {
 		t.Fatalf("a type refusal's shape: %+v", r)
 	}
 }
+
+// A narrowed tool's description in KIFF names the vendor's tool, its fixed
+// values and what the taf sets: a kept definition is held against it, so it
+// reads the same at every version of planque.
+func TestANarrowedToolsDescriptionInKIFF(t *testing.T) {
+	arg := map[string]Argument{"amount": {Path: "parameters.amount", Type: "integer"}}
+	fixed := map[string]json.RawMessage{"operation": json.RawMessage(`"PostRefunds"`), "livemode": json.RawMessage(`false`)}
+	for want, tool := range map[string]ToolRequest{
+		` (api_write with livemode = false, operation = "PostRefunds"; the taf sets only amount)`: {Tool: "api_write", Fixed: fixed, Arguments: arg},
+		` (api_write with livemode = false, operation = "PostRefunds"; the taf sets nothing)`:     {Tool: "api_write", Fixed: fixed},
+		` (api_write; the taf sets only amount)`:                                                  {Tool: "api_write", Arguments: arg},
+	} {
+		if got := narrowingText(tool); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

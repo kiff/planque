@@ -1,7 +1,7 @@
 # planque-pay's task image (cmd/paytask): Chromium's headless shell, the
 # task binary, nothing else. One task per payment; it never outlives
 # `timeout -s KILL 300`, whatever the binary does. Bases pinned as the
-# browser worker's (deploy/browserworker/Dockerfile).
+# browser worker's (deploy/browserworker/Dockerfile), which says why Perl goes.
 
 FROM golang:1.26.12-trixie@sha256:a4e5273a163a48d467ecdf092c9c56e64c3c5d239912fd283b6185c7876da915 AS build
 WORKDIR /src
@@ -11,9 +11,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/paytask ./cmd/paytask
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation ca-certificates tini \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && dpkg --purge --force-depends --force-remove-essential perl-base \
  && chromium-headless-shell --version \
  && useradd --create-home --uid 10001 pay
 COPY --from=build /out/paytask /usr/local/bin/paytask

@@ -2,10 +2,13 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/words"
 )
@@ -112,14 +115,15 @@ func TestManagedActionsAreNamedInWords(t *testing.T) {
 			t.Errorf("text shows %q: %q", id, text)
 		}
 	}
-	terms := out["terms"].([]any)
-	for _, want := range []string{"Only the connected account " + g.Request.Connector.Account, action.Name + " (" + action.Slug + ", " + action.Version + ")"} {
-		if !slices.Contains(terms, any(want)) {
-			t.Errorf("terms lack %q: %v", want, terms)
-		}
+	// The text names no account, so Details say which one, and nothing else: never an action's own name or version.
+	if terms, _ := out["terms"].([]any); len(terms) != 1 || terms[0] != "Only the connected account "+g.Request.Connector.Account {
+		t.Fatalf("Details: %v", out["terms"])
 	}
-	if s := mustJSONString(terms); strings.Contains(s, "agt_taf") {
-		t.Errorf("Details show the agent id: %s", s)
+	signed := mustJSONString(out["request"])
+	for _, id := range []string{g.Request.Connector.Account, action.Slug, action.Version, "agt_taf"} {
+		if !strings.Contains(signed, id) {
+			t.Errorf("the signed request lacks %q: %s", id, signed)
+		}
 	}
 }
 
@@ -147,44 +151,41 @@ func TestAManagedProfileNamesTheConnectionsOwnApp(t *testing.T) {
 }
 
 // What the owner reads names each tool by its title, Details included: never
-// the name KIFF gives the tool (a grant prefix the owner can't read), and never
-// an argument's name. The signed request keeps both.
+// the name KIFF or the vendor gives the tool, and never an argument's name in
+// the text. Details say what a tool is held to, and nothing of one that isn't.
+// The signed request keeps every name.
 func TestApprovalWordsNameNoToolOrArgument(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
 	refund := map[string]any{"tool": "create_refund", "name": "refund_charge_kiff", "title": "Refund a charge", "amount_argument": "amount"}
+	read := map[string]any{"tool": "stripe_api_read", "name": "read_charge_kiff", "title": "Read one charge", "read_only": true,
+		"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetChargesCharge", "livemode": false},
+		"arguments":       map[string]any{"charge": map[string]any{"path": "parameters.id", "type": "string", "required": true}}}
 	grants := "/v1/accounts/" + tenant + "/grants"
 	st, out := e.do("POST", grants, map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf", "agent_name": "Refunds",
-		"tools": []any{refund}}, nil, "k_setup")
+		"tools": []any{refund, read}}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("request: %d %v", st, out)
 	}
 	text := out["text"].(string)
-	if !strings.Contains(text, "• Refund a charge: moves money, only within the taf's Card") || strings.Contains(text, "(amount)") {
+	if !strings.Contains(text, "• Refund a charge: moves money, only within the taf's Card") || !strings.Contains(text, "• Read one charge: ") || strings.Contains(text, "(amount)") {
 		t.Fatalf("text names an argument:\n%s", text)
 	}
 	terms, _ := out["terms"].([]any)
-	if len(terms) == 0 {
-		t.Fatalf("no Details: %v", out["terms"])
+	if len(terms) != 1 || terms[0] != `Read one charge (livemode = false, stripe_api_operation_id = "GetChargesCharge"; the taf sets only charge)` {
+		t.Fatalf("Details: %v", out["terms"])
 	}
-	for _, l := range terms {
-		line := l.(string)
-		if strings.Contains(line, "refund_charge_kiff") {
-			t.Fatalf("Details name KIFF's tool: %q", line)
+	tools := mustJSONString(out["request"].(map[string]any)["tools"])
+	for _, name := range []string{"refund_charge_kiff", "create_refund", "read_charge_kiff", "stripe_api_read"} {
+		if !strings.Contains(tools, name) {
+			t.Fatalf("the signed request lost %s: %s", name, tools)
 		}
-	}
-	if !strings.HasPrefix(terms[0].(string), "Refund a charge") {
-		t.Fatalf("Details don't open with the title: %q", terms[0])
-	}
-	tools := out["request"].(map[string]any)["tools"].([]any)
-	if tools[0].(map[string]any)["name"] != "refund_charge_kiff" {
-		t.Fatalf("the signed request lost KIFF's name: %v", tools[0])
 	}
 }
 
 // In every language: a tool, named by KIFF with a name of its own and its
 // amount in an argument, is read by its title alone; neither that name nor the
-// argument's reaches the words or Details.
+// argument's reaches the words, and it has no Details.
 func TestAToolIsReadByItsTitleInEveryLanguage(t *testing.T) {
 	for _, q := range []ToolRequest{
 		{Tool: "list_orders", Name: "kiffname_list", Title: "Title of it", ReadOnly: true},
@@ -198,9 +199,60 @@ func TestAToolIsReadByItsTitleInEveryLanguage(t *testing.T) {
 				t.Fatalf("%s in %s:\n%s", q.Tool, lang, text)
 			}
 		}
-		terms := requestTerms(r)
-		if len(terms) != 1 || !strings.HasPrefix(terms[0], "Title of it") || strings.Contains(terms[0], "kiffname_") {
-			t.Fatalf("%s's Details: %q", q.Tool, terms)
+		if terms := requestTerms(words.Approve("en"), &Grant{Request: r}, ""); len(terms) != 0 {
+			t.Fatalf("%s isn't held to anything, and its Details say: %q", q.Tool, terms)
+		}
+	}
+}
+
+// A managed app's sign-in, reused for another taf, says which of its tools
+// Setup reads too, in the words and in the person's language, never under
+// Details alone.
+func TestAReusedManagedSignInSaysWhatSetupReads(t *testing.T) {
+	q := Request{Reuse: "grt_first", AgentName: "Mail digest", Connector: &ConnectorRequest{Title: "Outlook", Toolkit: "outlook", Provider: "composio", Account: "ca_demo",
+		Tools: []connector.Tool{{Name: "Query emails", Slug: "OUTLOOK_QUERY_EMAILS", Version: "20260901_00"}, {Name: "Send email", Slug: "OUTLOOK_SEND_EMAIL", Version: "20260901_00"}}}}
+	for _, c := range q.Connector.Tools {
+		q.Tools = append(q.Tools, ToolRequest{Tool: c.Alias(), Title: map[string]string{"Query emails": "Read inbox emails", "Send email": "Send an email"}[c.Name]})
+	}
+	for _, lang := range append([]string{"en"}, words.Languages...) {
+		w := words.Approve(lang)
+		without := connectionText(w, q, true, "Desk")
+		q.Tools[0].ReadOnly, q.Tools[0].SetupReads = true, true
+		with := connectionText(w, q, true, "Desk")
+		q.Tools[0].ReadOnly, q.Tools[0].SetupReads = false, false
+		if with != without+fmt.Sprintf(w.SetupReadF, "Read inbox emails", SetupReadsPerDay) {
+			t.Errorf("%s:\n%s", lang, with)
+		}
+	}
+}
+
+// A managed app's account leaves Details only where the words name it, in
+// whichever language they're read, and a value a tool is held to never does,
+// an id like any other.
+func TestDetailsSayWhatTheWordsDont(t *testing.T) {
+	held := ToolRequest{Tool: "list_files", Title: "List a folder's files", ReadOnly: true, Fixed: map[string]json.RawMessage{"folder": json.RawMessage(`"fld_demo_1"`)}}
+	free := ToolRequest{Tool: "read_file", Title: "Read a file", ReadOnly: true}
+	line := `List a folder's files (folder = "fld_demo_1"; the taf sets nothing)`
+	account := "Only the connected account ca_demo"
+	for name, c := range map[string]struct {
+		said    string // the account's name, as its app shows it
+		sayings string
+		want    []string
+	}{
+		"named in the words":              {"Demo Shop", saidNamed, []string{line}},
+		"named, and the words don't":      {"Demo Shop", saidAsked, []string{line, account}},
+		"a name with nothing to read":     {"***", saidNamed, []string{line, account}},
+		"no name known":                   {"", saidAsked, []string{line, account}},
+		"a name that is in the app's own": {"Files", saidAsked, []string{line, account}},
+	} {
+		g := &Grant{Request: Request{AgentName: "Digest", Tools: []ToolRequest{held, free}, Connector: &ConnectorRequest{Title: "Files", Toolkit: "files", Provider: "composio", Account: "ca_demo",
+			Tools: []connector.Tool{{Name: "List files", Slug: "FILES_LIST", Version: "20260901_00"}, {Name: "Read file", Slug: "FILES_READ", Version: "20260901_00"}}}},
+			Connector: &ConnectorState{Account: "ca_demo", AccountName: c.said}}
+		for _, lang := range words.Languages {
+			_, text := g.sayingIn(c.sayings, lang)
+			if got := requestTerms(words.Approve(lang), g, text); !slices.Equal(got, c.want) {
+				t.Errorf("%s, in %s: %q, want %q, under:\n%s", name, lang, got, c.want, text)
+			}
 		}
 	}
 }

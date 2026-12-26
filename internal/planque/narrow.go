@@ -77,13 +77,7 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 		}
 		return r
 	}
-	// A broad write narrowed to an operation that moves money or closes a bill for good (voiding,
-	// paying, writing off, deleting or finalizing a bill or a credit):
-	// refused before anything is asked, as a managed app's never-served tool.
-	if d, op, write, ok := narrowedTo(t); ok && write && neverSent(t.Tool, op) {
-		refused.add(&toolRefusal{Code: refToolNotServed, Tool: tool, Field: d.OpArg, Want: "another operation",
-			Msg: fmt.Sprintf("%s: planque never narrows %s to %s: it moves money or closes a bill for good (voiding, paying, writing off, deleting or finalizing a bill or a credit), so it is refused; leave it out", tool, t.Tool, strings.TrimSpace(op))})
-	}
+	refused.add(checkHeld(t))
 	paths := map[string]bool{}
 	// In a set order, so a request names the same pin each time.
 	for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
@@ -397,18 +391,24 @@ func shapeNames(schema json.RawMessage, rest string) bool {
 // (takeKIFFFixed), and planque sets its own pin into the vendor's body as
 // before. With it goes the currency a new payment is fixed to (OwnCurrency),
 // so KIFF knows what the amount is in: never a refund's, which is paid in its
-// charge's currency whatever the grant fixes. A dotted pin, or any other,
-// stays planque's alone. nil when there is none.
+// charge's currency whatever the grant fixes, and the field an operation's
+// row holds (actHolds). A dotted pin, or any other, stays planque's alone. nil when there is none.
 func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	var f map[string]json.RawMessage
-	hold := func(name string) {
+	put := func(name string, pin json.RawMessage) {
 		if f == nil {
 			f = map[string]json.RawMessage{}
 		}
-		f[name] = t.Fixed[name]
+		f[name] = pin
 	}
+	hold := func(name string) { put(name, t.Fixed[name]) }
 	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
 		hold(d.OpArg)
+		// And the field that decides what the vendor does by itself after it (actHolds), as the grant holds it.
+		if h, ok := actHoldOf(t.ToolRequest); ok && sameJSON(t.Fixed[h.path], h.value) {
+			text, _ := json.Marshal(h.text)
+			put(h.name, text)
+		}
 	}
 	if t.OwnCurrency != "" {
 		hold(t.OwnCurrency)
@@ -619,41 +619,46 @@ func hasType(v any, typ string) bool {
 	return false
 }
 
-// narrowingText says, in the owner's words, how a tool is narrowed. A
-// pinned argument the vendor's catalog describes comes with the vendor's own
-// words for it (kiff/tafs#89), so the owner reads what the value means
-// whatever the vendor calls it, and the words aren't the asking agent's.
-func narrowingText(t ToolRequest, catalog ...CatalogTool) string {
-	if !t.narrowed() {
-		return ""
+// narrowingText says how a tool is narrowed, by the vendor's own name for it:
+// a narrowed tool's description in KIFF.
+func narrowingText(t ToolRequest) string {
+	fixed, sets := narrowing(t)
+	if fixed != "" {
+		fixed = " with " + fixed
 	}
+	return " (" + t.Tool + fixed + "; " + sets + ")"
+}
+
+// narrowing is what a narrowed tool is held to: its fixed values, "" for
+// none, and what the taf sets. A fixed argument the vendor's catalog
+// describes comes with the vendor's own words for it (kiff/tafs#89), so the
+// owner reads what the value means whatever the vendor calls it, and the
+// words aren't the asking agent's.
+func narrowing(t ToolRequest, catalog ...CatalogTool) (fixed, sets string) {
 	var schema json.RawMessage
 	if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 		schema = catalog[i].InputSchema
 	}
-	var fixed []string
+	var values []string
 	for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
 		f := p + " = " + string(t.Fixed[p])
 		if d := argDescription(schema, p); d != "" {
 			f += ` (the vendor says: "` + d + `")`
 		}
-		fixed = append(fixed, f)
+		values = append(values, f)
 	}
-	s := " (" + t.Tool
-	if len(fixed) > 0 {
-		s += " with " + strings.Join(fixed, ", ")
-	}
+	fixed = strings.Join(values, ", ")
 	if len(t.Arguments) == 0 {
-		return s + "; the taf sets nothing)"
+		return fixed, "the taf sets nothing"
 	}
-	var sets []string
+	var names []string
 	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 		if fields := objectFields(t.Arguments[name]); len(fields) > 0 {
 			name += " (" + strings.Join(fields, ", ") + ")"
 		}
-		sets = append(sets, name)
+		names = append(names, name)
 	}
-	return s + "; the taf sets only " + strings.Join(sets, ", ") + ")"
+	return fixed, "the taf sets only " + strings.Join(names, ", ")
 }
 
 // argDescription is the vendor's description of the argument at a dotted

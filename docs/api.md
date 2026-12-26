@@ -111,9 +111,8 @@ key, and on an app signed in to, one its profile says sends or drafts to people
 outside. A tool that declares its amount may fix its description);
 `app_closed` (403), an account of somebody's own money asked for or approved,
 which nobody can connect ([why](connections.md#mcp-client-identity));
-`tool_not_served`, a managed app's tool planque never serves,
-or a vendor's broad write narrowed to an operation it never sends
-(`docs/managed-connectors.md`). A code is never renamed or reused.
+`tool_not_served`, a broad tool that isn't fixed to one operation, or a
+bank's own approval (`docs/managed-connectors.md`). A code is never renamed or reused.
 
 A signed call carries `Planque-Device-Signature: t=<signed_at>,v1=<sig>,d=<device id>`:
 the device's P-256 key (tafs' `ApprovalSigner`) signs, as base64 DER ECDSA
@@ -222,10 +221,13 @@ narrows it with `fixed_arguments` (sent on every call, never set by the
 agent) and `arguments` (the only ones the agent sets, each placed at a path
 in the vendor's arguments, at the top level where KIFF's Card can govern
 them). A `title` says what the tool does in the owner's words: the approval
-text, KIFF's Card and the record name the tool by it. The exact terms, the
-narrowing included, are in the grant's `terms`, which the app shows under
-Details: each line opens with the tool's title, never the `name` KIFF gives it,
-which stays in the request. The phone signs the whole request either way:
+text, KIFF's Card and the record name the tool by it. What the text doesn't
+say is in the grant's `terms`, which the app shows under Details, and which is
+absent where the text says everything: what each narrowed tool is held to, by
+the tool's title and with each fixed value word for word, and a managed app's
+account by its id where the text names no account. The names KIFF and the
+vendor give a tool stay in the request. The phone signs the whole request
+either way:
 
 ```json
 {"tool": "api_write", "name": "refund", "title": "Refund a payment", "amount_argument": "amount",

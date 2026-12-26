@@ -1,0 +1,1 @@
+- **One more of the same can be bought once the first went through.** A purchase that ordered kept its checkout marked for a day, as if nobody knew how it had ended, so buying the same things again was stopped for a day. The mark goes once the order is known; one whose outcome nobody knows keeps it, and nothing is bought twice from one yes.

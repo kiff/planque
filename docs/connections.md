@@ -529,7 +529,9 @@ and `checkout_currency`; a permit with neither approves no amount;
 order (`ref_unknown`). The amount pins are no argument's, so an account that
 enforces pins doesn't compare them with the call's arguments. Then it marks the checkout and
 clicks once; a replay answers as the first call did. The mark is written
-before the click, as a conditional write, and a success removes it: a click
+before the click, as a conditional write, and a success removes it, a purchase's
+too once its pay reports that it ordered. The read goes with it, so the same
+things are bought once more only by a new read and a new pay. A click
 whose outcome is not known (it errors, or never returns) leaves it for 24
 hours, so a pay on the same lines, total and currency, from any operation or
 at the same moment, is refused (`outcome_unknown`) and a new read of it gives
@@ -1638,7 +1640,7 @@ in each language tafs ships: en, de, fr, es, it, pt, nl and pl
 of a grant, wherever planque shows one, is in the language its app asks in
 (`Accept-Language`, by q), and says which (`lang`). A language planque
 doesn't speak reads in
-English (`lang: "en"`). The exact terms under Details (`terms`), the
+English (`lang: "en"`). What the words don't say, under Details (`terms`), the
 vendor's, the app's and the taf's own names, and a managed connection made
 before titles stay as signed.
 
