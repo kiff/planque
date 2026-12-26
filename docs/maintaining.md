@@ -77,6 +77,15 @@ When any differs it prints the names (never a value), moves nothing, and refuses
 `--with-config` is added after those settings were read on both versions. To keep today's
 settings on earlier code, deploy that commit instead.
 
+KIFF lets some looks run without asking because planque takes the way in out of their answers
+(a download that signs its reader in, a page that lets its holder pay). An earlier version that
+leaves out fewer of them would hand those to a taf. So each version carries the list of what it
+takes out (`links-left-out.tsv`, the file that KIFF's own tables are held to), and `rollback`
+compares the two versions' lists: when the earlier one lacks a line, it names the app, the tool
+and the field, moves nothing, and refuses. Have KIFF ask for each of those looks again, read
+that back, then add `--with-links`. A version published before the lists were carried can't be
+compared, and is refused the same way.
+
 It reads the alias back and prints `/healthz` (its `commit`). planque's records only gain
 fields, so an earlier version reads what a later one wrote. A change that can't be rolled
 back over its data says so in its pull request.

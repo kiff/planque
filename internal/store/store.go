@@ -378,8 +378,8 @@ const getAllMax = 100
 
 // GetAll reads by TransactGetItems, which the role's GetItem allows. DynamoDB
 // refuses one whole where any of its items is just being written, or where
-// together they pass 4 MB. Then each is read by itself, so a refusal costs
-// time and never an item.
+// together they pass 4 MB. Then each is read by itself, side by side, so a
+// refusal costs time and never an item.
 func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, error) {
 	var items []Item
 	for some := range slices.Chunk(sks, getAllMax) {
@@ -395,15 +395,17 @@ func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, e
 		err := d.read(ctx, "TransactGetItems", av{"TransactItems": gets}, &out)
 		var answered *awsapi.Error
 		if errors.As(err, &answered) {
-			for _, sk := range some {
-				it, ok, err := d.Get(ctx, pk, sk)
-				if err != nil {
-					return nil, err
-				}
+			each := make([]Item, len(some))
+			if err := SideBySide(len(some), func(i int) error {
+				it, ok, err := d.Get(ctx, pk, some[i])
 				if ok {
-					items = append(items, it)
+					each[i] = it
 				}
+				return err
+			}); err != nil {
+				return nil, err
 			}
+			items = append(items, slices.DeleteFunc(each, func(it Item) bool { return it.SK == "" })...)
 			continue
 		}
 		if err != nil {
@@ -416,6 +418,31 @@ func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, e
 		}
 	}
 	return items, nil
+}
+
+// sideBySideMax is how many of an account's reads or writes are under way at once.
+const sideBySideMax = 16
+
+// SideBySide does n things, a few at a time, and answers their first error
+// once none is under way.
+func SideBySide(n int, do func(i int) error) error {
+	errs := make([]error, n)
+	free := make(chan struct{}, sideBySideMax)
+	var wg sync.WaitGroup
+	for i := range n {
+		free <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-free }()
+			errs[i] = do(i)
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *Dynamo) Put(ctx context.Context, it Item, c Cond) error {

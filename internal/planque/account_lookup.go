@@ -81,7 +81,7 @@ func (s *Server) lookUpAccounts(ctx context.Context, tenant string, gs []*Grant)
 	lctx, cancel := context.WithTimeout(ctx, accountLookupWithin)
 	defer cancel()
 	gone := make([]bool, len(due))
-	_ = sideBySide(len(due), func(i int) error {
+	_ = store.SideBySide(len(due), func(i int) error {
 		gone[i] = errors.Is(s.checkConnector(lctx, due[i]), connector.ErrAccount)
 		return nil
 	})

@@ -80,7 +80,7 @@ func coveredDigest(view map[string]json.RawMessage, request json.RawMessage) (st
 	if !ok {
 		return "", false
 	}
-	sum, err := digestV2(request, lang, text)
+	sum, err := asPlanqueDigests(request, lang, text)
 	return sum, err == nil
 }
 

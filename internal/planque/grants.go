@@ -1276,19 +1276,41 @@ func digest(q Request) (string, error) {
 	return jcs.SHA256(b)
 }
 
+// canonical is the request's canonical JSON, which each digest is over.
+func (q Request) canonical() ([]byte, error) {
+	b, err := json.Marshal(q)
+	if err != nil {
+		return nil, err
+	}
+	return jcs.Canonical(b)
+}
+
 // digestV2 is the SHA-256 of the canonical JSON of {"lang", "request",
 // "text"}: what the phone signs with digest_v 2, the words it showed and
-// their language with the request, the very object planque sent.
-func digestV2(request json.RawMessage, lang, text string) (string, error) {
-	b, err := json.Marshal(struct {
-		Lang    string          `json:"lang"`
-		Request json.RawMessage `json:"request"`
-		Text    string          `json:"text"`
-	}{lang, request, text})
-	if err != nil {
-		return "", err
+// their language with the request, the very object planque sent. The request
+// comes canonical, and the three keys stand in their canonical order, so it's
+// worked out once for any number of languages.
+func digestV2(request []byte, lang, text string) (string, error) {
+	sum := sha256.New()
+	for _, part := range []struct {
+		key  string
+		said any
+	}{{`{"lang":`, lang}, {`,"request":`, nil}, {`,"text":`, text}} {
+		value := request
+		if part.said != nil {
+			b, err := json.Marshal(part.said)
+			if err != nil {
+				return "", err
+			}
+			if value, err = jcs.Canonical(b); err != nil {
+				return "", err
+			}
+		}
+		sum.Write([]byte(part.key))
+		sum.Write(value)
 	}
-	return jcs.SHA256(b)
+	sum.Write([]byte("}"))
+	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // shown is g's words in lang, made from its record as it stands, and the
@@ -1299,7 +1321,7 @@ func (g *Grant) shown(lang string) (string, string) {
 
 // digestIn is g's digest_v 2 over its words in lang, as shown.
 func (g *Grant) digestIn(lang string) (string, error) {
-	request, err := json.Marshal(g.Request)
+	request, err := g.Request.canonical()
 	if err != nil {
 		return "", err
 	}
@@ -1314,7 +1336,7 @@ func (g *Grant) signed(sum string) (lang, text string, ok bool) {
 	if sum != "" && sum == g.Digest {
 		return "", "", true
 	}
-	request, err := json.Marshal(g.Request)
+	request, err := g.Request.canonical()
 	if err != nil {
 		return "", "", false
 	}

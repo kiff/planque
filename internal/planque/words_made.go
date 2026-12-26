@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/logerr"
+	"github.com/kiff/planque/internal/store"
 	"github.com/kiff/planque/internal/words"
 )
 
@@ -127,7 +128,7 @@ func (g *Grant) sentenceIn(said, lang string) (in, text string) {
 // every language. One that can't be written now is written at the next list.
 func (s *Server) leaveKeptWords(ctx context.Context, gs []*Grant) {
 	old := slices.DeleteFunc(slices.Clone(gs), func(g *Grant) bool { return !g.before })
-	_ = sideBySide(len(old), func(i int) error {
+	_ = store.SideBySide(len(old), func(i int) error {
 		saved := *old[i]
 		saved.says(saved.saying())
 		saved.before = false

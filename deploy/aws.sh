@@ -15,14 +15,17 @@
 #   deploy/aws.sh hand-key  make the hand-note key (once); prints its public half
 #   deploy/aws.sh down    remove everything (the KMS key is scheduled
 #                         for deletion after 7 days, AWS's minimum)
-#   deploy/aws.sh rollback [version] [--with-config]
+#   deploy/aws.sh rollback [version] [--with-config] [--with-links]
 #                         with PLANQUE_ALIAS: point the live alias back at
 #                         version (by default the newest published one
 #                         older than the one live), in a second, and read
 #                         /healthz's commit back. A version keeps its
 #                         settings as well as its code: when the two
 #                         versions' settings differ, it names them (never a
-#                         value) and refuses, unless --with-config
+#                         value) and refuses, unless --with-config.
+#                         When version takes fewer ways in out of an app's
+#                         answers, it names them and refuses, unless
+#                         --with-links
 #
 # CODE=keep (with PLANQUE_ALIAS): up sets the settings and moves the alias
 # without uploading code, for a settings change after CI's deploy put the
@@ -230,7 +233,9 @@ build() {
     cp "$ROOT/deploy/chrome-builds.txt" "$out/chrome-builds.txt"
     # The reviewed apps planque signs in to with KIFF's own client.
     cp "$ROOT/deploy/apps.json" "$out/apps.json"
-    (cd "$out" && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt)
+    # Where this code takes a way in out of an app's answer: a rollback compares it, nothing reads it at start.
+    cp "$ROOT/internal/connector/testdata/links-left-out.tsv" "$out/links-left-out.tsv"
+    (cd "$out" && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt links-left-out.tsv)
   else
     (cd "$out" && zip -q function.zip bootstrap)
   fi
@@ -588,7 +593,29 @@ for n in sorted(set(a) | set(b)):
         print(n)' "$1" "$2"
 }
 
-# rollback [version] [--with-config] points the live alias back at version,
+# version_code fetches a published version's code, as a zip, into file $2.
+version_code() {
+  local at
+  at=$(aws lambda get-function --function-name "$FN" --qualifier "$1" --query Code.Location) && curl -sf --max-time 60 "$at" -o "$2"
+}
+
+# links_fewer prints, one a line, what the code in zip $1 takes out of an app's
+# answer and the code in zip $2 doesn't: the lines of the first's own
+# links-left-out.tsv that the second's lacks. 3 when either carries no such
+# list, so nobody can say.
+links_fewer() {
+  python3 -I -c '
+import sys, zipfile
+def left_out(path):
+    with zipfile.ZipFile(path) as z:
+        if "links-left-out.tsv" not in z.namelist():
+            sys.exit(3)
+        return {l for l in z.read("links-left-out.tsv").decode().splitlines() if l and not l.startswith("#")}
+now, then = map(left_out, sys.argv[1:3])
+print("\n".join(sorted(now - then)))' "$1" "$2"
+}
+
+# rollback [version] [--with-config] [--with-links] points the live alias back at version,
 # by default the newest published version older than the one live, and
 # reads /healthz back. Instant: no build, no upload. A rollback target must
 # read the current data: planque's records only gain fields, so an earlier
@@ -597,17 +624,23 @@ for n in sorted(set(a) | set(b)):
 # on since would go off): when any setting differs, the names are printed and
 # the rollback refuses, unless --with-config says they were read. Any
 # difference, not a list of safety settings, since a list falls behind.
+# And KIFF lets some looks run without asking because planque takes the way in
+# out of their answers: a version that leaves out fewer would hand it to a
+# taf. Then each one is named and the rollback refuses, unless --with-links
+# says that KIFF asks again for those looks. The two versions say it
+# themselves, by the list each carries, so nobody has to name a commit.
 rollback() {
   if [[ -z "$LIVE" ]]; then
     echo "a rollback needs PLANQUE_ALIAS: without a live alias, roll back by deploying the earlier commit" >&2
     exit 2
   fi
-  local cur want="" now with_config="" a
+  local cur want="" now with_config="" with_links="" a
   for a in "$@"; do
     case "$a" in
       --with-config) with_config=1 ;;
+      --with-links) with_links=1 ;;
       *)
-        if [[ -n "$want" ]]; then echo "usage: $0 rollback [version] [--with-config]" >&2; exit 2; fi
+        if [[ -n "$want" ]]; then echo "usage: $0 rollback [version] [--with-config] [--with-links]" >&2; exit 2; fi
         want=$a ;;
     esac
   done
@@ -632,6 +665,31 @@ rollback() {
       exit 1
     fi
     echo "with version $want's settings for: $(echo $differ)" >&2
+  fi
+  local codes fewer rc=0
+  codes=$(mktemp -d)
+  if ! version_code "$cur" "$codes/cur.zip" || ! version_code "$want" "$codes/want.zip"; then
+    rm -rf "$codes"
+    echo "the code of versions $cur and $want couldn't be read, so nobody can say which links each leaves out: nothing was moved" >&2
+    exit 1
+  fi
+  fewer=$(links_fewer "$codes/cur.zip" "$codes/want.zip") || rc=$?
+  rm -rf "$codes"
+  if [[ $rc != 0 && $rc != 3 ]]; then
+    echo "the links that the two versions leave out couldn't be compared: nothing was moved" >&2
+    exit 1
+  fi
+  if [[ $rc == 3 || -n "$fewer" ]]; then
+    if [[ $rc == 3 ]]; then
+      echo "version $cur or version $want carries no list of the links it leaves out (links-left-out.tsv), so they can't be compared" >&2
+    else
+      echo "version $want leaves these in an app's answer, and version $cur takes them out:" >&2
+      sed 's/^/  /' <<<"$fewer" >&2
+    fi
+    if [[ -z "$with_links" ]]; then
+      echo "nothing was moved. KIFF may let such a look run without asking because planque takes its way in out: have KIFF ask for each of them again, read that back, then add --with-links" >&2
+      exit 1
+    fi
   fi
   aws lambda update-alias --function-name "$FN" --name "$LIVE" --function-version "$want" --query FunctionVersion >/dev/null
   now=$(aws lambda get-alias --function-name "$FN" --name "$LIVE" --query FunctionVersion)
@@ -1109,5 +1167,5 @@ case "${1:-}" in
   rollback) shift; rollback "$@" ;;
   hand-key) hand_key ;;
   health-alarm) health_alarm ;;
-  *) echo "usage: $0 up|down|hand-key|health-alarm|rollback [version] [--with-config]" >&2; exit 2 ;;
+  *) echo "usage: $0 up|down|hand-key|health-alarm|rollback [version] [--with-config] [--with-links]" >&2; exit 2 ;;
 esac
