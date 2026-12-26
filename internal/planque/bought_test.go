@@ -147,3 +147,26 @@ func TestADirectPayThatOrderedIsBought(t *testing.T) {
 		t.Fatalf("read again: %s", out)
 	}
 }
+
+// A purchase known to have gone through isn't undone by a word.
+// Category: money
+// Attack: "it wasn't ordered" said of a pay that's known to have ordered
+// Refused: its card isn't ended, and its mark stands
+func TestAWordDoesntUndoAPurchaseThatWentThrough(t *testing.T) {
+	ctx := context.Background()
+	e, l := newBrowserEnv(t), sharedLateYes(t)
+	g := e.connect()
+	start := time.Now().Truncate(time.Second)
+	boughtOnce(t, e, g, l, start, start.Add(25*time.Second))
+	e.nowIs(start.Add(30 * time.Minute))
+	if kept, refused := e.s.settlePays(ctx, g, []string{l.op}); refused != nil || len(kept) != 0 {
+		t.Fatalf("settled: %v %v", kept, refused)
+	}
+	var card issuedCard
+	if _, err := getDoc(ctx, e.kv, pkIssuing, skCaseCard(tenant, "pc_1", 1), &card); err != nil || !card.EndedAt.IsZero() {
+		t.Fatalf("the card: %+v, %v", card, err)
+	}
+	if _, done, err := e.s.paysBeside(ctx, g, fakes.ShopCheckout, nil, ""); err != nil || done == nil {
+		t.Fatalf("its mark: %v, %v", done, err)
+	}
+}
