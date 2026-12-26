@@ -766,12 +766,25 @@ read described for it. `testdata/checkout-v2.json` (in `internal/planque`)
 is the shared test vector: a block, its signature and signed bytes under a
 test key, and blocks each refused for one reason, validly signed.
 It's signed with planque's describe key
-under its own label, so it never passes for a sealed fill's block. No
-browser starts and nothing reaches the site; the taf is told nothing. A pay
-with no kept read, one read too long ago, or one whose earlier pay ended
-unknown gets no block, and KIFF opens no case. Which way it pays (token or
+under its own label, so it never passes for a sealed fill's block. The taf is
+told nothing. A pay with no kept read, one read too long ago, or one whose
+earlier pay ended unknown gets no block, and KIFF opens no case. Which way it pays (token or
 card fill) is the case's, decided by KIFF; the pay itself is still checked
 against the same record.
+
+**A yes that comes late.** A first describe starts no browser: it's the kept
+read, signed. With it planque keeps what the owner is asked about for 7 days,
+the longest a question waits, as a salted digest and no words: the page, the
+control that pays, the lines, the total and currency, shipping, tax, the shop,
+the delivery address and the seller's Stripe profile. KIFF's later describe
+(`<op>:describe:<n>`) comes with the owner's answer. If the read has run out by
+then, planque opens the checkout again and reads it, clicking nothing. Where
+all of that is the same it signs a new block, and the pay goes on under the yes
+already given. Where any of it differs, or the taf's own newer read does, the
+answer is `checkout_changed`: no block, nothing bought, and the taf asks again.
+A checkout that can't be read then says so by its own code (`total_unread`,
+`browser_busy`, `browser_unavailable`, `site_refused`), never as changed, and
+one whose earlier pay ended unknown stays `outcome_unknown`.
 
 ### The live sign-in view
 

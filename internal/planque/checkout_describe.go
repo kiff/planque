@@ -40,9 +40,12 @@ func registrableOf(u string) (string, bool) {
 // the checkout it read and kept at browse_checkout (lines, total, currency,
 // shipping, tax, merchant, delivery address, and the seller's Stripe profile
 // with the host it was read from), signed with its describe key under its own
-// label. No browser starts and nothing reaches the site; the taf is told
-// nothing. At the pay itself planque still checks the page against the same
-// record, so what runs is what was described.
+// label. A first describe starts no browser and reaches no site. A later one,
+// made once the owner has answered, opens the checkout again when that read
+// has run out, and is signed only where the page still asks for what the
+// owner was asked about. The taf is told nothing. At the pay itself planque
+// still checks the page against the same record, so what runs is what was
+// described.
 
 // CheckoutDescribeHeader asks a browse_pay to describe its checkout: the
 // pay's operation. A taf can't set it: the gateway sends only its own.
