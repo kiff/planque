@@ -11,6 +11,7 @@ RUN apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && dpkg --purge --force-depends --force-remove-essential perl-base \
  && useradd --uid 10001 payproxy
 COPY --from=build /out/payproxy /usr/local/bin/payproxy
 USER payproxy
