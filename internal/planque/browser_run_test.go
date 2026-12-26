@@ -2,7 +2,7 @@ package planque
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -131,8 +131,43 @@ func TestAnotherRunEndsTheKeptSession(t *testing.T) {
 // read isn't told that its own browser is busy with another call, and the run's next page goes on in it. With a worker that
 // rests no session yet, the kept one holds the shop: it ends first, and the next page starts from the sign-ins it ended with.
 func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
-	for _, rests := range []bool{true, false} {
-		t.Run("rests "+strconv.FormatBool(rests), func(t *testing.T) { productReadInARun(t, rests) })
+	for _, browsers := range []int{1, 2} {
+		for _, rests := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d browsers, rests %v", browsers, rests), func(t *testing.T) { productReadInARun(t, browsers, rests) })
+		}
+	}
+}
+
+// Invariant: an account's plain reads go one at a time, and one that waits for another ends no browser of the account's
+func TestAPlainReadIsCountedApart(t *testing.T) {
+	e := newBrowserEnv(t)
+	e.s.Product, e.s.BrowserWarm = true, true
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Text: "the page's words", Product: productRead()}}
+	at := time.Now()
+	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	opened := e.b.LastSession()
+	other, _, err := e.s.takeBrowserLease(withPlainRead(context.Background()), tenant, []string{"other.example"}, at.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("a plain read beside the account's one browser: %v", err)
+	}
+	if _, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != browser.CodeBrowserBusy {
+		t.Errorf("a second plain read at once: %v", sc)
+	}
+	if !e.sessionOpen(opened) {
+		t.Error("a plain read that had to wait ended the run's browser")
+	}
+	e.s.dropBrowserLease(context.Background(), other)
+	if out, sc := e.callAt(g, "run_a", at.Add(10*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Errorf("once the other had ended: %s", out)
+	}
+	if !e.sessionOpen(opened) {
+		t.Error("the plain read ended the run's browser")
 	}
 }
 
@@ -167,9 +202,9 @@ func TestAProductReadIsntKeptOutByABrowserKeptBeforeTheRoll(t *testing.T) {
 	}
 }
 
-func productReadInARun(t *testing.T, rests bool) {
+func productReadInARun(t *testing.T, browsers int, rests bool) {
 	e := newBrowserEnv(t)
-	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, browsers
 	if !rests {
 		e.b.Contract = browser.RestContract - 1
 	}

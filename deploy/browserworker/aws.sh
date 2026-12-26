@@ -37,6 +37,8 @@
 #     task. The worker (PLANQUE_WORKER_ONE_SESSION=1) serves one session, a
 #     health check included, then exits, and ECS starts a fresh task for the
 #     next; so a page that broke out never meets another account's session.
+#     A plain read runs no browser, so it doesn't count: it's served alone,
+#     before the task's browser session and never after it.
 #     A fresh task waits out the longest spacing the agent keeps (a minute)
 #     before its session, so a site's spacing holds from task to task. The
 #     service stops the old task before it starts a new one, on a deploy too

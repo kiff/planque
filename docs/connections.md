@@ -431,7 +431,7 @@ or three; with credit holds and a pool that grows, as many as its credits
 cover): a taf's call, a pay or the owner's sign-in view. A call that finds
 them all at work is refused before anything starts (`browser_busy`, with
 `retry_after` in seconds); one the owner approved waits for one, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
-The worker can be busy too: each of its tasks serves one session, and a
+The worker can be busy too: each of its tasks serves one browser session, and a
 fresh task keeps a site's spacing for a minute before its first. A start
 the worker refuses as busy (its 503, "every session is in use") is the same
 `browser_busy`, sent false, with `retry_after` the fresh task's wait, on
@@ -482,8 +482,11 @@ window is a second hold, from where the call's ends, and with no hold for it
 there's no hand-over. A sign-in's health check holds nothing (planque's own
 cost), nor does the owner's own Chrome. Off (the default), nothing is held.
 
-The hosted worker serves one session in a task's life: when a session ends,
-its task ends and a fresh one starts, which takes about a minute, and then
+The hosted worker serves one browser session in a task's life. A plain read
+(`browse_product_data`) runs no browser, so it leaves the task as it was: it's
+served alone, never beside a session or after a browser's, and the worker says
+as it closes that it takes the next start (`goes_on`). When a browser session
+ends, its task ends and a fresh one starts, which takes about a minute, and then
 waits out the longest spacing between pages on a site (60 seconds) before it
 takes a session. So a call that comes right after another, as a taf's second
 call in one message does, finds no task ready. Its start waits for one within
@@ -1067,7 +1070,7 @@ by the worker. Deployed (`deploy/browserworker/aws.sh`), a network ACL on
 the worker's subnets is the second line behind the proxy: inside the VPC it
 lets through only planque's calls to the worker's port and their replies,
 and out of it only TCP 443 to public addresses; private, link-local and
-shared ranges are denied. Each task runs one session, so a page that broke
+shared ranges are denied. Each task runs one browser session, so a page that broke
 out of Chromium would hold no other account's session, and the image is
 rebuilt each week for the browser's security updates.
 

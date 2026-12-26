@@ -58,7 +58,7 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
+	lease, left, err := s.leaseForCall(withPlainRead(ctx), g.Tenant, sites, p)
 	if err != nil {
 		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
@@ -79,6 +79,9 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	}
 	page, err := sess.Open(ctx, raw)
 	if pe := (*browser.PlainReadError)(nil); errors.As(err, &pe) {
+		// With the page's own status: "page_status" alone hides whether the
+		// shop turned the agent away or had no such page.
+		s.log().InfoContext(ctx, "browse_product_data refused", slog.String("grant", g.ID), slog.String("code", pe.Code), slog.Int("status", pe.Status))
 		return OpNotSent, plainRefusal(host, pe)
 	}
 	if err != nil {
