@@ -21,7 +21,8 @@ type actHold struct {
 	method, address string
 	// name and text are the field as KIFF holds it: an argument at the top, given text, the one form KIFF takes from a relay.
 	name, text string
-	// unsaid is an operation that leaves the field as it was where a call doesn't name it, so a request may leave it out.
+	// unsaid is an operation on a thing that has the field already, so a request may leave it out: held, each call would set it,
+	// also where its person had set it otherwise.
 	unsaid bool
 	// why ends the refusal of a request that doesn't hold it.
 	why string

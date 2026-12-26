@@ -88,7 +88,7 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 | `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill, for good | write | the invoice, now `open` |
 | `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails it to its customer now | write, reaches the customer | the invoice |
 
-**Read it again just before sending:** Stripe sends a paid one too.
+**Read it again before sending:** Stripe sends paid ones.
 
 **"Send the invoice when the job is done":** the draft, finalized, then sent, each a line on the Card.
 
