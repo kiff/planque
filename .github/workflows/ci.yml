@@ -82,8 +82,8 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
         run: go vet ./... && go vet -tags live ./live
-      - name: When the worker's image is built (tools/worker-image-changed.sh)
-        run: bash tools/worker-image-changed_test.sh
+      - name: When the worker's and the pay task's images are built (tools/image-changed.sh)
+        run: bash tools/image-changed_test.sh
       - name: Which changed parts fail the deploy job, and which are a warning (tools/parts-left.sh)
         run: bash tools/parts-left_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
@@ -180,13 +180,28 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           BASE_REF: ${{ github.base_ref || inputs.base || 'main' }}
-        run: bash tools/worker-image-changed.sh
+        run: bash tools/image-changed.sh worker
       - if: steps.parts.outputs.build == 'yes'
         name: Build the worker's image
         run: docker build -q -f deploy/browserworker/Dockerfile -t browserworker:check .
       - if: steps.parts.outputs.build == 'yes'
         name: No process in the running image holds the agent's seeds
         run: bash deploy/browserworker/environ-check.sh browserworker:check
+      - name: Does this change touch the pay task's images?
+        id: pay
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref || inputs.base || 'main' }}
+        run: bash tools/image-changed.sh pay
+      - if: steps.pay.outputs.build == 'yes'
+        name: Build the pay task's image and its proxy's
+        run: |
+          docker build -q -f deploy/pay/Dockerfile.task -t paytask:check .
+          docker build -q -f deploy/pay/Dockerfile.proxy -t payproxy:check .
+      - if: steps.pay.outputs.build == 'yes'
+        name: They start as they are, and have no Perl
+        run: bash deploy/pay/image-check.sh paytask:check payproxy:check
   # One result for the whole: green only when the checks, every shard and the worker's image are.
   test:
     needs: [checks, shard, worker-image]
