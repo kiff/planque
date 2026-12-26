@@ -808,6 +808,14 @@ func (s *browserSession) Sent() browser.Pace {
 	return maps.Clone(s.last)
 }
 
+// GoesOn is what the hosted worker says as a session closes: after a plain
+// one, which ran no browser, it takes the next start.
+func (s *browserSession) GoesOn() bool {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	return s.closed && s.plain
+}
+
 func (s *browserSession) ClosePace(ctx context.Context) ([]byte, browser.Pace, error) {
 	state, err := s.Close(ctx)
 	return state, s.Sent(), err
