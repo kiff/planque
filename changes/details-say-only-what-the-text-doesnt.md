@@ -1,0 +1,1 @@
+- Details on a connection's approval say only what its text doesn't: what a tool is held to, by the tool's title, and which account where the text names none. The vendor's own names for a tool are gone from there, and a reused sign-in's text says which tools Coach's setup reads too, in the person's language.
