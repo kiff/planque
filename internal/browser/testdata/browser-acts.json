@@ -1,9 +1,10 @@
 {
-  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends: `{method, action}`; or `{host}` alone, the whole origin and no more, for a form that holds a personal, password, card, code or file field, or that shows nothing to type or choose, with an empty host when it can't be read; or null when the control is in no form) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, forms that say their host alone, and the rule that a GET form says more only when it shows a field to type in or choose from (a text or search field, a textarea or a select: enabled, not read-only, not inert, rendered and unclipped, and on a part of the page the person can reach). `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
+  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends: `{method, action}`, with `enctype` and `fields`, each name a GET can send and how many times, where it has any; or `{host}` alone, the whole origin and no more, for a form that holds a personal, password, card, code or file field, or that shows nothing to type or choose, with an empty host when it can't be read; or null when the control is in no form; `chrome` is what the owner's Chrome says in its place where it says less: a POST's body is read by no extension, so there a POST says its host alone) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, forms that say their host alone, and the rule that a GET form says more only when it shows a field to type in or choose from (a text or search field, a textarea or a select: enabled, not read-only, not inert, rendered and unclipped, and on a part of the page the person can reach). `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
   "notes": [
     "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
-    "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
-    "Marks may say `places_order`: whether the read marks the control as placing an order (a payment provider's button, or a form's own submit in a form with a card field). Left out, it isn't checked."
+    "In the hosted browser, a limit and not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
+    "Marks may say `places_order`: whether the read marks the control as placing an order (a payment provider's button, or a form's own submit in a form with a card field). Left out, it isn't checked.",
+    "In the extension, the send fence holds after an act that submits nothing until the run's next step starts or the run ends. A page that sends later (on a timer, a delayed save of what a fill typed, a sendBeacon, a keepalive fetch) is stopped, and the next step (or the close, after the last one) answers sent_data with the act's kind as late. A send the fence stopped during the act answers the act sent_data, as before."
   ],
   "submit_words": {
     "en": [
@@ -226,6 +227,11 @@
         "label": "Phone",
         "kind": "tel",
         "personal": true
+      },
+      {
+        "ref": "f3",
+        "label": "Message",
+        "kind": "textarea"
       }
     ],
     "controls": [
@@ -536,6 +542,54 @@
       },
       "submitting": false,
       "answer": null
+    },
+    {
+      "name": "a line break typed key by key into a textarea is text, not Enter",
+      "act": {
+        "kind": "fill",
+        "ref": "f3",
+        "value": "The shirt came in the wrong size.\nCould you send a large?",
+        "keys": true,
+        "label": "Message"
+      },
+      "submitting": false,
+      "answer": null
+    },
+    {
+      "name": "a textarea's line break typed key by key that says submits",
+      "act": {
+        "kind": "fill",
+        "ref": "f3",
+        "value": "Thanks\r\n",
+        "keys": true,
+        "submits": true,
+        "label": "Message"
+      },
+      "submitting": false,
+      "answer": "label_mismatch"
+    },
+    {
+      "name": "Enter pressed in a textarea still sends: it says submits",
+      "act": {
+        "kind": "press",
+        "ref": "f3",
+        "value": "Enter",
+        "submits": true,
+        "label": "Message"
+      },
+      "submitting": true,
+      "answer": null
+    },
+    {
+      "name": "Enter pressed in a textarea that leaves submits out",
+      "act": {
+        "kind": "press",
+        "ref": "f3",
+        "value": "Enter",
+        "label": "Message"
+      },
+      "submitting": true,
+      "answer": "label_mismatch"
     }
   ],
   "forms": [
@@ -562,6 +616,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/vzkaz"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
@@ -569,6 +626,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/ulozit"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
@@ -576,6 +636,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/ulozit"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         }
       ]
@@ -603,6 +666,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/chumon"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
@@ -630,6 +696,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/pay"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         }
       ]
@@ -643,13 +712,21 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/save"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
           "control": "Look",
           "form": {
             "method": "get",
-            "action": "https://shop.example/find"
+            "action": "https://shop.example/find",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "method": 1,
+              "action": 1
+            }
           }
         }
       ]
@@ -819,6 +896,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/bestellen"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
@@ -858,14 +938,22 @@
           "control": "Filtruj",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kod"
+            "action": "https://shop.example/kod",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "z": 1
+            }
           }
         },
         {
           "field": "Miasto",
           "form": {
             "method": "get",
-            "action": "https://shop.example/kod"
+            "action": "https://shop.example/kod",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "z": 1
+            }
           }
         },
         {

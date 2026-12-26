@@ -1344,13 +1344,13 @@ func Matches(p Page, step Step) (code, why string) {
 		}
 		return CodeLabelMismatch, fmt.Sprintf("%s is the %s %q on this page, not %q: give each step the label the read gives its ref", ref, kind, want, step.Label)
 	}
-	enter := enters(step)
+	enter := enters(p, step)
 	for _, f := range p.Fields {
 		if f.Ref != ref {
 			continue
 		}
 		// Enter in a field submits its form on most pages, and so does a line
-		// break typed key by key; a fill into a personal field sends it.
+		// break typed key by key into a field of one line; a fill into a personal field sends it.
 		sends := enter || step.Fill != "" && f.Personal
 		switch {
 		case step.To != "":
@@ -1429,7 +1429,7 @@ func SendsTo(p Page, step Step) *FormMark {
 			mark = c.Form
 		}
 	}
-	if enters(step) {
+	if enters(p, step) {
 		for _, f := range p.Fields {
 			if f.Ref == ref {
 				mark = f.Form
@@ -1527,9 +1527,14 @@ func SaidForm(said json.RawMessage) (FormMark, bool) {
 }
 
 // enters says a step sends a line: Enter pressed, or a value typed key by
-// key that carries a line break.
-func enters(s Step) bool {
-	return s.Press != "" && s.Key == "Enter" || s.Fill != "" && s.Keys && strings.ContainsAny(s.Value, "\r\n")
+// key that carries a line break into a field of one line. In a textarea of
+// the page a line break is text, as the page types it.
+func enters(p Page, s Step) bool {
+	if s.Press != "" {
+		return s.Key == "Enter"
+	}
+	text := func(f Field) bool { return f.Ref == s.Fill && f.Kind == "textarea" }
+	return s.Fill != "" && s.Keys && strings.ContainsAny(s.Value, "\r\n") && !slices.ContainsFunc(p.Fields, text)
 }
 
 // ControlSubmits says a control submits, as the page decides: the read
@@ -1543,7 +1548,7 @@ func ControlSubmits(c Control) bool {
 // declares: a click on a control that submits (ControlSubmits), any Enter,
 // or a fill into a personal field.
 func Submitting(p Page, step Step) bool {
-	if enters(step) {
+	if enters(p, step) {
 		return true
 	}
 	ref := step.Ref()

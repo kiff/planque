@@ -1909,7 +1909,7 @@ func (s *Server) keepEvidence(ctx context.Context, g *Grant, op string, sess bro
 // refuses true.
 var browseActStep = `{"type":"object","oneOf":[` +
 	`{"type":"object","required":["fill","label"],"additionalProperties":false,"properties":{"fill":{"type":"string","description":"A field's ref"},"value":{"type":"string"},` +
-	`"label":` + stepLabel + `,"submits":{"type":"boolean","description":"A fill into a field the read marks personal, or with keys a value holding a line break: true"},` +
+	`"label":` + stepLabel + `,"submits":{"type":"boolean","description":"A fill into a field the read marks personal, or with keys a value holding a line break into any field but a textarea: true"},` +
 	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"}}},` +
 	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["click","label"],"additionalProperties":false,"properties":{"click":{"type":"string","description":"A control's or link's ref"},"label":` + stepLabel + `,` +
