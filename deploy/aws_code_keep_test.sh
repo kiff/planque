@@ -39,7 +39,7 @@ if ! run "" live abc xyz || ! uploaded; then echo "FAIL: without CODE=keep, noth
 fn=$(sed -n '/^MEMORY=/,/^if .*MEMORY=/p;/^set_function() {$/,/^}$/p' "$here/aws.sh")
 sized() { # FAKE SIZE
   : >"$bin/log"
-  PATH="$bin:$PATH" FAKE_LOG="$bin/log" FAKE=$1 FN=planque bash -c "set -euo pipefail; function_env() { echo env; }; $fn"$'\n'"set_function https://x" &&
+  PATH="$bin:$PATH" FAKE_LOG="$bin/log" FAKE=$1 FN=planque bash -c "set -euo pipefail; $fn"$'\n'"set_function env" &&
     grep -q -- "update-function-configuration .*--memory-size $2 .*--environment env" "$bin/log"
 }
 if ! sized "" 1024; then echo "FAIL: planque's settings go without its memory" >&2; fail=1; fi

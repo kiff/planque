@@ -962,9 +962,9 @@ upload_code() {
   aws lambda wait function-updated-v2 --function-name "$FN"
 }
 
-# set_function <url>: the function's settings and its memory, together, so one set by hand doesn't outlive a deploy.
+# set_function <environment>: the function's settings and its memory, together, so one set by hand doesn't outlive a deploy.
 set_function() {
-  aws lambda update-function-configuration --function-name "$FN" --memory-size "$MEMORY" --environment "$(function_env "$1")" \
+  aws lambda update-function-configuration --function-name "$FN" --memory-size "$MEMORY" --environment "$1" \
     --query FunctionName >/dev/null
 }
 
@@ -1016,7 +1016,7 @@ up() {
     ws="$(wsapi_id).execute-api.$REGION.amazonaws.com/$WS_STAGE"
     export PLANQUE_CHROME_STEP_KEY="$STEP_ALIAS" PLANQUE_CHROME_WS_ENDPOINT="https://$ws"
   fi
-  set_function "$url"
+  set_function "$(function_env "$url")"
   aws lambda wait function-updated-v2 --function-name "$FN"
   if [[ -z "$FAKE" ]]; then settings_alike; fi
   # This code and these settings go live as one published version.
