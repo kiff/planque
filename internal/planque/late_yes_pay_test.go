@@ -327,6 +327,7 @@ func TestAPayLooksForAnotherRightBeforeItsClick(t *testing.T) {
 	}
 	e.b.Pages = nil
 	later := start.Add(25 * time.Hour)
+	e.nowIs(later)
 	third.op, third.asked = "op_fourth", "op_fourth:describe"
 	if out, sc := e.describePay(g, second.op, second.op+":describe:2", maps.Clone(args)); code(sc) != browser.CodeOutcomeUnknown {
 		t.Fatalf("the old yes: %s", out)
