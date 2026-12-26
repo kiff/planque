@@ -200,6 +200,16 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		default:
 			rpcResult(w, req.ID, out)
 		}
+	case contract.MethodPayRefused:
+		// KIFF's ask for planque's signed word on a case's pay it refused (pay_refused.go): no tool, as purchase_result is none.
+		switch out, err := s.relayPayRefused(r.Context(), g, req.Params); {
+		case errors.Is(err, errOutcomeNotFound):
+			rpcError(w, http.StatusOK, req.ID, -32004, "no refusal of such a pay for this lease")
+		case err != nil:
+			rpcError(w, http.StatusOK, req.ID, -32603, "the refusal couldn't be read")
+		default:
+			rpcResult(w, req.ID, out)
+		}
 	case "planque/issue_card":
 		// A Thune case's card (thune_cards.go), for KIFF's gateway as it
 		// executes a case: not a tool, so no taf, Card or catalog sees it.

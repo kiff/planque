@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/issuing"
@@ -886,7 +887,7 @@ func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
 	keepCard("ic_1", "t1", "pc_1")
 	keepCard("ic_2", "t2", "pc_2")
 	g := &Grant{ID: "g1", Tenant: "t1"}
-	lease := payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example"}
+	lease := payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "tc-1", Amount: 250, Currency: "EUR", Host: "shop.example", Digest: "sha256:x"}
 	args := func(l payjob.Lease) browserArgs {
 		return browserArgs{URL: u, Purchase: &purchaseArg{Lease: l, Checkout: co, CardID: "ic_1"}}
 	}
@@ -915,6 +916,61 @@ func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
 	f.mu.Unlock()
 	if op, _ := s.browsePay(ctx, g, approved, args(lease), undescribed, 1); op != OpNotSent || len(f.calls) != calls {
 		t.Fatalf("again: op %s, Stripe calls %d → %d", op, calls, len(f.calls))
+	}
+
+	// planque's word on it, for that pay alone, signed as KIFF reads it.
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if _, err := s.payRefused(ctx, g, "pc_1", 1, "tc-1"); !errors.Is(err, errOutcomeNotFound) {
+		t.Fatalf("a word with nothing to sign it: %v", err)
+	}
+	s.ChromeSigner = stepkey.Local{Key: key}
+	word, err := s.payRefused(ctx, g, "pc_1", 1, "tc-1")
+	if _, nothing := word.Block.NothingLeft(); err != nil || !nothing || word.Block.Tenant != "t1" || word.Block.Case != "pc_1" || word.Block.Version != 1 ||
+		word.Block.Holder != "tc-1" || word.Block.Digest != lease.Digest || word.Block.Code != browser.CodeCheckoutChanged ||
+		!stepkey.Verify(stepkey.Local{Key: key}.PublicKey(), contract.PayRefusedLabel, word.Block, word.Sig) {
+		t.Fatalf("planque's word: %+v, %v", word, err)
+	}
+	keepCard("ic_3", "t1", "pc_paying")
+	keepCard("ic_4", "t1", "pc_window")
+	keepCard("ic_5", "t1", "pc_stuck")
+	set := func(caseID string, change func(*issuedCard)) {
+		t.Helper()
+		var c issuedCard
+		it, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard("t1", caseID, 1), &c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&c)
+		if err := putDoc(ctx, s.KV, it, c, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One whose pay is under way, one whose window passed, and one whose card Stripe wouldn't cancel: refused later, each has no word.
+	set("pc_paying", func(c *issuedCard) { c.PayingAt = now })
+	set("pc_window", func(c *issuedCard) { c.EndedAt, c.Ended = now, cardEndedWindow })
+	f.mu.Lock()
+	delete(f.cards, "ic_5")
+	f.mu.Unlock()
+	for _, id := range []string{"pc_paying", "pc_window", "pc_stuck"} {
+		l := lease
+		l.Case = id
+		if op, _ := s.browsePay(ctx, g, approved, args(l), undescribed, 1); op != OpNotSent {
+			t.Fatalf("%s: op %s", id, op)
+		}
+		if word, err := s.payRefused(ctx, g, id, 1, "tc-1"); !errors.Is(err, errOutcomeNotFound) {
+			t.Errorf("%s: planque's word %+v, %v", id, word, err)
+		}
+	}
+	for name, ask := range map[string]func() (signedPayRefusal, error){
+		"another pay's":     func() (signedPayRefusal, error) { return s.payRefused(ctx, g, "pc_1", 1, "tc-2") },
+		"another version's": func() (signedPayRefusal, error) { return s.payRefused(ctx, g, "pc_1", 2, "tc-1") },
+		"another account's": func() (signedPayRefusal, error) {
+			return s.payRefused(ctx, &Grant{ID: "g2", Tenant: "t2"}, "pc_1", 1, "tc-1")
+		},
+	} {
+		if word, err := ask(); !errors.Is(err, errOutcomeNotFound) {
+			t.Errorf("%s: %+v, %v", name, word, err)
+		}
 	}
 }
 
