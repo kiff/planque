@@ -738,6 +738,7 @@ const (
 	CodeCheckoutChanged  = "checkout_changed"    // the checkout isn't what was read before
 	CodeDeliveryConflict = "delivery_conflict"   // the page holds a delivery address its read doesn't show
 	CodeOutcomeUnknown   = "outcome_unknown"     // an earlier pay on this checkout ended without a known outcome
+	CodeAlreadyBought    = "already_bought"      // the same was bought at this shop after this checkout was read: a new read says so, and a new pay can be asked for
 	CodeCurrencyOther    = "currency_other"      // the checkout isn't in the connection's currency
 	CodeBrowserDown      = "browser_unavailable" // the worker couldn't run the browser
 	CodePageChanged      = "page_changed"        // the page isn't the read the steps were built from

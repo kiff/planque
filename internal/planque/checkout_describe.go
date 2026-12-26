@@ -147,7 +147,7 @@ type askedPay struct {
 	Salt string `json:"salt"`
 	Asks string `json:"asks"`
 	// At is when: a pay for the same things made since, with an outcome that
-	// isn't known, stops this one (unknownSince).
+	// isn't known, stops this one (stoppedBy).
 	At time.Time `json:"at"`
 }
 
@@ -203,22 +203,26 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	if stale && first {
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout was read too long ago: read it again first", false)
 	}
-	// held refuses this pay beside another for the same things whose outcome
-	// isn't known, made since since.
-	held := func(lines []browser.Line, since time.Time) (any, bool) {
-		at, err := s.unknownSince(ctx, g, a.URL, lines, since, "")
+	// held refuses this pay beside another for the same things: one made since
+	// made whose outcome isn't known, or one that ordered, known since known.
+	held := func(lines []browser.Line, made, known time.Time) (any, bool) {
+		lost, done, err := s.paysBeside(ctx, g, a.URL, lines, "")
 		if err != nil {
 			return browserRefusal(CodeRecordUnavailable, "planque could not read the pays made at this shop", false), true
 		}
-		if out := settled.at(at); out != nil {
+		m := stoppedBy(lost, done, made, known)
+		if m == nil {
+			return nil, false
+		}
+		if out := settled.at(m.At); out != nil {
 			return out, true
 		}
-		return besideUnknown(at), !at.IsZero()
+		return m.refusal(), true
 	}
 	if first {
 		// A new ask waits as long as the checkout's own mark lasts, on whatever
 		// address the shop gives the cart: a Card may let it go by itself.
-		if out, stop := held(rec.Checkout.Lines, s.now().Add(-unknownKept)); stop {
+		if out, stop := held(rec.Checkout.Lines, s.now().Add(-unknownKept), rec.ReadAt); stop {
 			return OpNotSent, out
 		}
 	} else {
@@ -230,7 +234,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		}
 		// Where the page isn't what was asked any more, another pay on this
 		// address may be why, and that's what is said.
-		beside, lost := held(nil, was.At)
+		beside, lost := held(nil, was.At, time.Time{})
 		if stale {
 			now, state, out := s.openCheckout(ctx, g, p, a.URL)
 			if now == nil && lost {
@@ -249,7 +253,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		if a.asks(rec.Checkout, was.Salt) != was.Asks {
 			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout isn't what the owner was asked about any more (its lines, its total, the shop or the address): nothing was paid; read it with "+checkoutName(g)+", and ask for the pay again", false)
 		}
-		if out, stop := held(rec.Checkout.Lines, was.At); stop {
+		if out, stop := held(rec.Checkout.Lines, was.At, time.Time{}); stop {
 			return OpNotSent, out
 		}
 	}

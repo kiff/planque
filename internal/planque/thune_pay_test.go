@@ -1030,15 +1030,19 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 	for outcome, unknown := range map[string]bool{"unknown": true, "issuer_check": true, "ordered": false, "not_ordered": false} {
 		t.Run(outcome+", for a late yes to another pay", func(t *testing.T) {
 			s, id := pay(t)
-			if lost, err := s.unknownSince(ctx, g, u, nil, now, ""); err != nil || lost.IsZero() {
-				t.Fatalf("handed over, and its pay isn't marked: %v %v", lost, err)
+			if lost, done, err := s.paysBeside(ctx, g, u, nil, ""); err != nil || lost == nil || done != nil {
+				t.Fatalf("handed over, and its pay isn't marked: %v %v %v", lost, done, err)
 			}
 			report(t, s, id, outcome)
-			if lost, err := s.unknownSince(ctx, g, u, nil, now, ""); err != nil || lost.IsZero() == unknown {
-				t.Fatalf("after %s: unknown %v (%v), want %v", outcome, lost, err, unknown)
+			lost, done, err := s.paysBeside(ctx, g, u, nil, "")
+			if err != nil || (lost != nil) != unknown || (done != nil) != (outcome == "ordered") {
+				t.Fatalf("after %s: unknown %v, bought %v (%v)", outcome, lost, done, err)
 			}
-			if lost, err := s.unknownSince(ctx, g, u, nil, now.Add(time.Second), ""); err != nil || !lost.IsZero() {
-				t.Fatalf("a pay made before the question counts against it: %v %v", lost, err)
+			if stops := stoppedBy(lost, done, now, now) != nil; stops != (outcome != "not_ordered") {
+				t.Fatalf("after %s, a new pay on the read before it is stopped: %v", outcome, stops)
+			}
+			if later := now.Add(time.Second); stoppedBy(lost, done, later, later) != nil {
+				t.Fatal("a pay made before the question counts against it")
 			}
 		})
 	}
@@ -1049,7 +1053,24 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 			t.Fatalf("a not_ordered pay left its checkout marked: %+v", after)
 		}
 	})
-	for _, outcome := range []string{"unknown", "issuer_check", "ordered"} {
+	t.Run("ordered clears it", func(t *testing.T) {
+		s, id := pay(t)
+		report(t, s, id, "ordered")
+		if after := kept(t, s); !after.UnknownAt.IsZero() || after.ArmedFor != "" {
+			t.Fatalf("a pay known to have ordered left its checkout marked unknown: %+v", after)
+		}
+	})
+	t.Run("ordered keeps it where that can't be written", func(t *testing.T) {
+		s, id := pay(t)
+		if _, _, err := s.KV.Delete(ctx, tenantPK("t1"), skPayMark(g.ID, leaseKey(lease))); err != nil {
+			t.Fatal(err)
+		}
+		report(t, s, id, "ordered")
+		if after := kept(t, s); after.UnknownAt.IsZero() {
+			t.Fatal("the checkout can be paid again, and nothing says that it was bought")
+		}
+	})
+	for _, outcome := range []string{"unknown", "issuer_check"} {
 		t.Run(outcome+" keeps it", func(t *testing.T) {
 			s, id := pay(t)
 			report(t, s, id, outcome)

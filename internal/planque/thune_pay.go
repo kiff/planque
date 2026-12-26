@@ -180,10 +180,10 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotOrdered)
 		s.unarm(ctx, rec)
 	}
-	// Known to have ordered: the pay's own mark goes, as a direct pay's does
-	// (payKnown), so a yes to another purchase counts. The checkout's stays.
-	if r.Outcome == "ordered" {
-		s.unmark(ctx, rec)
+	// Known to have ordered: its mark says so, and only then its checkout can be
+	// read and paid again.
+	if r.Outcome == "ordered" && s.markBought(ctx, rec.Lease.Tenant, rec.Grant, leaseKey(rec.Lease)) {
+		s.unarmCheckout(ctx, rec)
 	}
 	return nil
 }
@@ -206,10 +206,15 @@ func leaseKey(l payjob.Lease) string {
 // pay is known to have clicked nothing (not_ordered, or never started), so a
 // failed pay doesn't leave the cart unbuyable. Only the arm this case set, on
 // the record as it was armed: a read since, another case's arm, or a direct
-// pay's (no ArmedFor, which no leaseKey equals) is left as it is. An unknown, issuer_check or ordered
-// outcome never comes here: the order may exist.
+// pay's (no ArmedFor, which no leaseKey equals) is left as it is. An unknown or issuer_check
+// outcome never comes here, since the order may exist; an ordered one clears the checkout alone (markBought).
 func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
 	s.unmark(ctx, a)
+	s.unarmCheckout(ctx, a)
+}
+
+// unarmCheckout clears a's arm on its checkout (unarm).
+func (s *Server) unarmCheckout(ctx context.Context, a assignmentRecord) {
 	var rec checkoutRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(a.Lease.Tenant), skCheckout(a.Grant, a.Checkout), &rec)
 	if err != nil {

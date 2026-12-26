@@ -1462,12 +1462,21 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 	}
 	// The seller's Stripe profile, from its own site, for a token purchase.
 	s.withStripeProfile(ctx, co, page.URL)
+	unkept := browserRefusal(CodeRecordUnavailable, "the checkout was read but couldn't be kept for a pay", true)
+	_, done, err := s.paysBeside(ctx, g, u, co.Lines, "")
+	if err != nil {
+		return OpDone, unkept
+	}
 	rec := checkoutRecord{Site: site, Checkout: *co, ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1, TTL: s.now().Add(checkoutKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
-		return OpDone, browserRefusal(CodeRecordUnavailable, "the checkout was read but couldn't be kept for a pay", true)
+		return OpDone, unkept
 	}
-	return OpDone, browserAnswer(checkoutAnswer(site, page.URL, *co))
+	out := checkoutAnswer(site, page.URL, *co)
+	if done != nil {
+		out["bought"] = "the same was bought at this shop already, as far as this page says, known since " + done.Bought.UTC().Format(time.RFC3339) + ": a pay now buys it once more, which is right where once more is what was asked for"
+	}
+	return OpDone, browserAnswer(out)
 }
 
 // checkoutAnswer is a read checkout as answered, and as KIFF builds a
@@ -1573,18 +1582,22 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 		_, _, _ = s.KV.Delete(ctx, pk, own)
 		return out, false
 	}
+	// Where nobody was asked, what counts is when the checkout was read. What
+	// was asked stands beside another that ordered: both were said yes to.
+	made, known := rec.ReadAt, rec.ReadAt
 	var was askedPay
 	switch _, err := getDoc(ctx, s.KV, pk, skAsked(g, op), &was); {
 	case err != nil && !errors.Is(err, errNotFound):
 		return refuse(unmarked(err))
 	case err == nil:
-		at, err := s.unknownSince(ctx, g, u, rec.Checkout.Lines, was.At, own)
-		if err != nil {
-			return refuse(unmarked(err))
-		}
-		if !at.IsZero() {
-			return refuse(besideUnknown(at), false)
-		}
+		made, known = was.At, time.Time{}
+	}
+	lost, done, err := s.paysBeside(ctx, g, u, rec.Checkout.Lines, own)
+	if err != nil {
+		return refuse(unmarked(err))
+	}
+	if m := stoppedBy(lost, done, made, known); m != nil {
+		return refuse(m.refusal(), false)
 	}
 	rec.UnknownAt, rec.ArmedFor = now, armedFor
 	it := store.Item{PK: pk, SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: now.Add(unknownKept).Unix()}
@@ -1600,16 +1613,20 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 // payMark is a pay whose click was about to be made, and whose outcome isn't
 // known: the checkout's own mark ends in a day or with another read, and a
 // shop can give the same cart a new checkout, so a yes given to another pay
-// for the same things is held to this one (unknownSince). It holds no words of
-// the page, is kept as long as a question waits, and goes once the outcome is
-// known, by the pay itself or by its person's word (settlePay): until then
-// nothing lifts it, no read and no retry.
+// for the same things is held to this one (stoppedBy). It holds no words of
+// the page and is kept as long as a question waits. Where the pay ordered
+// nothing it goes, by the pay's own report or by its person's word
+// (settlePay); no read and no retry lifts it.
 type payMark struct {
-	At   time.Time `json:"at"`
-	Salt string    `json:"salt"`
-	On   string    `json:"on"`   // the checkout, by its address
-	Buys string    `json:"buys"` // the shop and what's bought, whatever the address
-	Op   string    `json:"op"`   // the pay's operation, as KIFF names it once its person has said (settlePay)
+	At time.Time `json:"at"`
+	// Bought is when the pay was known to have ordered. From then on it stops
+	// only a pay nobody was asked about yet on a checkout read before: whoever
+	// reads it again is told, and can buy the same things once more.
+	Bought time.Time `json:"bought,omitzero"`
+	Salt   string    `json:"salt"`
+	On     string    `json:"on"`   // the checkout, by its address
+	Buys   string    `json:"buys"` // the shop and what's bought, whatever the address
+	Op     string    `json:"op"`   // the pay's operation, as KIFF names it once its person has said (settlePay)
 	// Case and Version are the purchase whose card it pays with; none for a direct pay.
 	Case    string `json:"case,omitempty"`
 	Version int    `json:"version,omitempty"`
@@ -1641,21 +1658,39 @@ func skPayMark(grant, by string) string { return payMarks(grant) + hashOf(by) }
 // payMarks begins the marks of every pay of grant.
 func payMarks(grant string) string { return "CHECKOUT#" + grant + "#PAY#" }
 
-// payKnown ends the checkout's record and the mark of the pay op on it: that
-// pay's outcome is known.
-func (s *Server) payKnown(ctx context.Context, g *Grant, u, op string) {
+// markBought says on the mark of the pay by of grant that it ordered, and since
+// when that's known (payMark.Bought). Where it can't be written, the pay goes
+// on counting as one whose outcome isn't known.
+func (s *Server) markBought(ctx context.Context, tenant, grant, by string) bool {
+	var m payMark
+	it, err := getDoc(ctx, s.KV, tenantPK(tenant), skPayMark(grant, by), &m)
+	if err == nil {
+		m.Bought = s.now().UTC()
+		ver := it.Ver
+		it.Ver = ver + 1
+		err = putDoc(ctx, s.KV, it, m, store.Cond{Ver: &ver})
+	}
+	if err != nil {
+		s.log().WarnContext(ctx, "a pay's mark doesn't say that it ordered", slog.String("grant", grant), logerr.Err(err))
+	}
+	return err == nil
+}
+
+// payUnsent ends the checkout's record and the mark of the pay op on it: that
+// pay sent nothing.
+func (s *Server) payUnsent(ctx context.Context, g *Grant, u, op string) {
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, u))
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skPayMark(g.ID, op))
 }
 
-// unknownSince is when a pay was made, since since, for lines at u's shop, whose
-// outcome isn't known; zero when there's none. A shop can keep one address for
-// every cart, so the address decides only where no lines are given.
-// except is the mark of the pay that asks.
-func (s *Server) unknownSince(ctx context.Context, g *Grant, u string, lines []browser.Line, since time.Time, except string) (time.Time, error) {
+// paysBeside are the other pays for lines at u's shop: the last one made whose
+// outcome isn't known, and the last one known to have ordered, each nil where
+// there's none. A shop can keep one address for every cart, so the address
+// decides only where no lines are given. except is the mark of the pay that asks.
+func (s *Server) paysBeside(ctx context.Context, g *Grant, u string, lines []browser.Line, except string) (lost, done *payMark, err error) {
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), payMarks(g.ID))
 	if err != nil {
-		return time.Time{}, err
+		return nil, nil, err
 	}
 	for _, it := range items {
 		if it.SK == except {
@@ -1663,23 +1698,37 @@ func (s *Server) unknownSince(ctx context.Context, g *Grant, u string, lines []b
 		}
 		var m payMark
 		if err := json.Unmarshal(it.Doc, &m); err != nil {
-			return time.Time{}, err
+			return nil, nil, err
 		}
-		if m.At.Before(since) {
-			continue
-		}
-		if len(lines) == 0 && m.On == bought(m.Salt, u, nil) || len(lines) > 0 && m.Buys == bought(m.Salt, u, lines) {
-			return m.At, nil
+		switch {
+		case len(lines) == 0 && m.On != bought(m.Salt, u, nil) || len(lines) > 0 && m.Buys != bought(m.Salt, u, lines):
+		case m.Bought.IsZero() && (lost == nil || m.At.After(lost.At)):
+			lost = &m
+		case !m.Bought.IsZero() && (done == nil || m.Bought.After(done.Bought)):
+			done = &m
 		}
 	}
-	return time.Time{}, nil
+	return lost, done, nil
+}
+
+// stoppedBy is which of paysBeside stops a pay for the same things, or nil: one
+// made since made whose outcome isn't known, or one known since known to have
+// ordered (none, where known is zero).
+func stoppedBy(lost, done *payMark, made, known time.Time) *payMark {
+	switch {
+	case lost != nil && !lost.At.Before(made):
+		return lost
+	case done != nil && !known.IsZero() && !done.Bought.Before(known):
+		return done
+	}
+	return nil
 }
 
 // settledPays is what settlePays couldn't lift yet: by when each of those pays
 // was made, what it answers to somebody who asks for the same things.
 type settledPays map[int64]any
 
-// at is what the pay made at at answers in place of besideUnknown, or nil for
+// at is what the pay made at at answers in place of its mark, or nil for
 // one nobody has spoken of.
 func (p settledPays) at(at time.Time) any { return p[at.UnixNano()] }
 
@@ -1708,7 +1757,7 @@ func (s *Server) settlePays(ctx context.Context, g *Grant, ops []string) (kept s
 		if err := json.Unmarshal(it.Doc, &m); err != nil {
 			return nil, s.markUnread(ctx, g, err)
 		}
-		if !slices.ContainsFunc(ops, func(op string) bool { return m.Op == hashOf(m.Salt+" "+op) }) {
+		if !m.Bought.IsZero() || !slices.ContainsFunc(ops, func(op string) bool { return m.Op == hashOf(m.Salt+" "+op) }) {
 			continue
 		}
 		if out := s.settlePay(ctx, g, it, m, items); out != nil {
@@ -1760,9 +1809,12 @@ func (s *Server) markUnread(ctx context.Context, g *Grant, err error) any {
 	return browserRefusal(CodeRecordUnavailable, "planque could not lift the earlier pay's mark: nothing was paid", false)
 }
 
-// besideUnknown refuses a pay because of another made at at.
-func besideUnknown(at time.Time) any {
-	return browserRefusal(browser.CodeOutcomeUnknown, "another pay for the same things at this shop, made at "+at.UTC().Format(time.RFC3339)+", ended without a known outcome: it may have bought them, so this one isn't placed. Ask the owner whether that one happened: if it didn't, the same things can be asked for again; if nobody can say, a day after it", false)
+// refusal refuses a pay because of m, another one beside it (stoppedBy).
+func (m *payMark) refusal() any {
+	if !m.Bought.IsZero() {
+		return browserRefusal(browser.CodeAlreadyBought, "another purchase at this shop went through, known since "+m.Bought.UTC().Format(time.RFC3339)+", after this checkout was read, so this one isn't placed and nothing more was paid. Where the same is wanted once more, read the checkout again and make a new call", false)
+	}
+	return browserRefusal(browser.CodeOutcomeUnknown, "another pay for the same things at this shop, made at "+m.At.UTC().Format(time.RFC3339)+", ended without a known outcome: it may have bought them, so this one isn't placed. Ask the owner whether that one happened: if it didn't, the same things can be asked for again; if nobody can say, a day after it", false)
 }
 
 // evidence is what a write kept of the page before and after, and the
@@ -2307,14 +2359,15 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		// The click's send was failed before it left the browser: no order
 		// was placed, so the checkout isn't marked unknown. It's read again
 		// before any new pay.
-		s.payKnown(ctx, g, a.URL, p.Op)
+		s.payUnsent(ctx, g, a.URL, p.Op)
 		return OpNotSent, browserRefusal(browser.CodeHeldSend, fmt.Sprintf("the click that places the order tried to send (%s to %s), and planque held it before it left the browser, so no order was placed; read the checkout again before a new call", held.Method, held.Origin), false)
 	}
 	if err != nil {
 		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)
 	}
-	s.payKnown(ctx, g, a.URL, p.Op)
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+	s.markBought(ctx, g.Tenant, g.ID, p.Op)
 	return OpDone, browserAnswer(map[string]any{"site": rec.Site, "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency,
 		"confirmation": noteOf(after), "evidence": s.keepEvidence(ctx, g, p.Op, sess, page, after)})
 }

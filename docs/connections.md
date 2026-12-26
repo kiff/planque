@@ -790,10 +790,18 @@ So does a pay for the same things at the same shop as another one made since the
 owner was asked, whose outcome isn't known: that one may have bought them. It
 goes by the shop's domain, the items and how many, whatever address the shop gives
 the cart and whatever they cost now. Each pay leaves such a mark right before its click, as a salted digest and
-no words, kept those 7 days and taken away only when its outcome is known. No
+no words, kept those 7 days and taken away only once it's known that nothing was ordered. No
 read, no retry and no time lifts it for a question already asked. A new pay for
 those things can be asked for a day after the other one, and it's the new yes that
 counts.
+
+A pay known to have ordered has an end, and its mark says so (`Bought`), with when that was
+known. The checkout is read and paid as before: the read gives its total, and says in
+`bought` that the same was bought there and since when that's known, for those 7 days.
+So the same things can be bought once more, by a new read and a new pay, which KIFF decides
+like any other. What it stops is a pay on a read from before, that nobody was asked about
+yet: `already_bought`, and nothing is paid. A question asked by then stands, since its person
+answers for that one too.
 
 Its person can say how that pay ended, and then nobody waits for the day. KIFF
 signs their word into the permit of the next describe, `settled_pays`: a list, each
