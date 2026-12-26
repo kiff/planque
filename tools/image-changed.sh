@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# worker-image-changed.sh: whether CI builds and checks the browser worker's image for this change. It
-# writes build=yes or build=no to $GITHUB_OUTPUT (stdout when unset) and prints why.
+# image-changed.sh <worker|pay>: whether CI builds and checks that part's images for this change: the browser
+# worker's, or the pay task's and its proxy's. It writes build=yes or build=no to $GITHUB_OUTPUT (stdout when unset) and prints why.
 #
 # The base: a pull request's merge base with its target (BASE_REF), a push's previous main (BEFORE), or,
-# for a run by hand, the merge base with BASE_REF. It builds when the change touches a path the worker is
-# built from (tools/parts.sh worker: its packages, the modules in its program, deploy/browserworker/), this script, or
+# for a run by hand, the merge base with BASE_REF. It builds when the change touches a path the part is
+# built from (tools/parts.sh: its packages, the modules in its programs, its folder in deploy/), this script, or
 # the workflow that runs it. It fails closed: no base, a base it can't read, or a diff that fails, builds.
 # REMOTE names where the target is fetched from (origin; the tests fetch a ref of this repository, ".").
 set -uo pipefail
 cd "$(dirname "$0")/.."
+part=${1:-}
+[[ "$part" == worker || "$part" == pay ]] || { echo "usage: image-changed.sh <worker|pay>" >&2; exit 2; }
 
 out=${GITHUB_OUTPUT:-/dev/stdout}
-build() { echo "build=yes" >>"$out"; echo "the worker's image is built: $1"; exit 0; }
+build() { echo "build=yes" >>"$out"; echo "$part: its images are built: $1"; exit 0; }
 
 base=""
 case "${EVENT:-}" in
@@ -29,12 +31,12 @@ esac
 git cat-file -e "$base^{commit}" 2>/dev/null || build "base ${base:0:7} isn't in this checkout"
 
 changed=$(git diff --name-only "$base" HEAD) || build "the diff from ${base:0:7} failed"
-if grep -qxE '\.github/workflows/ci\.yml|tools/worker-image-changed\.sh|tools/parts\.sh' <<<"$changed"; then
+if grep -qxE '\.github/workflows/ci\.yml|tools/image-changed\.sh|tools/parts\.sh' <<<"$changed"; then
 	build "the workflow or the scripts that decide it changed"
 fi
 parts=$(bash tools/parts.sh "$base" HEAD) || build "tools/parts.sh failed"
-if grep -q '^worker ' <<<"$parts"; then
-	build "$(grep '^worker ' <<<"$parts")"
+if grep -q "^$part " <<<"$parts"; then
+	build "$(grep "^$part " <<<"$parts")"
 fi
 echo "build=no" >>"$out"
-echo "the worker's image isn't built: nothing it's built from changed since ${base:0:7}"
+echo "$part: its images aren't built: nothing they're built from changed since ${base:0:7}"

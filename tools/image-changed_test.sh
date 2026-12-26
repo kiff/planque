@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests tools/worker-image-changed.sh in a throwaway worktree of this checkout: each case commits one change
+# Tests tools/image-changed.sh in a throwaway worktree of this checkout: each case commits one change
 # on top of HEAD and checks the build=yes or build=no the script writes for a push from HEAD, or for a pull
 # request whose target is a ref of this repository, fetched from "." (no network, and it works in a shallow clone).
 set -euo pipefail
@@ -13,11 +13,12 @@ start=$(git -C "$wt" rev-parse HEAD)
 tref="refs/worker-image-test/target-$$"
 fail=0
 
-# want <yes|no> <name> <event> <before> [base_ref]: runs the script in the worktree and checks its answer.
+# want <yes|no> <name> <event> <before> [base_ref]: runs the script in the worktree and checks its answer, for the
+# worker unless PART says pay.
 want() {
 	local got
 	: >"$tmp/out"
-	(cd "$wt" && GITHUB_OUTPUT="$tmp/out" EVENT="$3" BEFORE="$4" BASE_REF="${5:-}" REMOTE=. bash tools/worker-image-changed.sh >/dev/null)
+	(cd "$wt" && GITHUB_OUTPUT="$tmp/out" EVENT="$3" BEFORE="$4" BASE_REF="${5:-}" REMOTE=. bash tools/image-changed.sh "${PART:-worker}" >/dev/null)
 	got=$(sed -n 's/^build=//p' "$tmp/out")
 	if [[ "$got" != "$1" ]]; then echo "FAIL $2: build=$got, want $1"; fail=1; else echo "ok   $2"; fi
 }
@@ -59,6 +60,10 @@ change internal/browserworker/zz_case.go;         want yes "a new file in a work
 change internal/browserworker/zz_case_test.go;    want no  "a test file in a worker package"              push "$start"
 change internal/browser/browser.go;               want yes "a package the worker imports"                 push "$start"
 change deploy/browserworker/Dockerfile;           want yes "the image's Dockerfile"                       push "$start"
+change deploy/pay/Dockerfile.task;                PART=pay want yes "pay: the task image's Dockerfile"       push "$start"
+change internal/payproxy/zz_case.go;              PART=pay want yes "pay: a new file in a package of the proxy"  push "$start"
+change deploy/browserworker/Dockerfile;           PART=pay want no  "pay: the worker's Dockerfile"           push "$start"
+change deploy/pay/Dockerfile.task;                want no  "the pay task's Dockerfile"                      push "$start"
 change go.sum;                                    want no  "go.sum alone"                                   push "$start"
 module 's#^\(.*golang.org/x/net\) v.*#\1 v0.1.0#';  want yes "a module in the worker's program"            push "$old"
 module 's#^\(.*kiff/cloud/contract\) v.*#\1 v0.0.1#'; want no  "a module that is in planque alone"           push "$old"
@@ -69,7 +74,7 @@ change README.md;  PATH="$broken:$PATH"            want yes "a package list that
 halfway="$tmp/halfway"; mkdir "$halfway"; printf '#!/bin/sh\ncase "$*" in *.Module*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v go)" >"$halfway/go"; chmod +x "$halfway/go"
 module 's#^\(.*kiff/cloud/contract\) v.*#\1 v0.0.1#'; PATH="$halfway:$PATH" want yes "a module list that can't be read" push "$old"
 change .github/workflows/ci.yml;                  want yes "the workflow itself"                          push "$start"
-change tools/worker-image-changed.sh;             want yes "this script"                                  push "$start"
+change tools/image-changed.sh;             want yes "this script"                                  push "$start"
 change tools/parts.sh;                            want yes "the script that lists what the worker is built from" push "$start"
 change README.md;                                 want yes "a push with no previous commit"               push 0000000000000000000000000000000000000000
 change README.md;                                 want yes "a push with no BEFORE"                        push ""
