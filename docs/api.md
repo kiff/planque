@@ -269,6 +269,13 @@ whose list is its own. What a field takes is the vendor's schema's to say, so
 with an id that isn't money's (`/accounts/{id}/payments`) is a new one. A tool
 that names no `resource_argument` and leaves its currency to the taf is refused.
 
+**Where a call on a person's own key goes is planque's to say,** never the asking agent's: there a tool is an operation of
+the vendor's description, and its name says nothing that holds. KIFF is told `calls` as the tool is made, its `method` and its
+`address`: the host and path as they're sent, with `{}` for each whole part that a call fills in
+(`api.stripe.com/v1/invoices/{}/finalize`). KIFF finds the reviewed row of the call by it. It's left out wherever one address
+can't be said (a query in the path, a parameter that's a piece of a part, an escape), and KIFF then takes the call for one that
+nobody reviewed. A call that would go anywhere else than KIFF was told isn't sent. A tool made before has none, and isn't given one.
+
 A tool that moves money (one with an `amount_argument`) and names no
 `resource_argument` gets one from the vendor's own schema when it's
 registered in KIFF: its one required string argument, other than the

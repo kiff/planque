@@ -7,7 +7,7 @@
   {"name": "the host in capitals, with https's own port", "base": "https://API.Example.com:443", "method": "DELETE", "path": "/Notes/{id}", "calls": {"method": "DELETE", "address": "api.example.com/Notes/{}"}},
   {"name": "another port", "base": "https://api.example.com:8443", "method": "POST", "path": "/notes:archive", "calls": {"method": "POST", "address": "api.example.com:8443/notes:archive"}},
   {"name": "a query in the path", "base": "https://api.example.com", "method": "POST", "path": "/notes?send=true", "calls": null},
-  {"name": "a query in the base", "base": "https://api.example.com/?send=true", "method": "POST", "path": "/notes", "calls": null},
+  {"name": "a query in the base", "base": "https://api.example.com/v1?send=true", "method": "POST", "path": "/notes", "calls": null},
   {"name": "a parameter that's a piece of a part", "base": "https://api.example.com", "method": "POST", "path": "/notes/{id}{format}", "calls": null},
   {"name": "a step up", "base": "https://api.example.com", "method": "POST", "path": "/notes/../payments", "calls": null},
   {"name": "an empty part", "base": "https://api.example.com", "method": "POST", "path": "/notes//send", "calls": null},
