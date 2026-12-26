@@ -60,7 +60,7 @@ owner. That's an approval to ask for, not a failure.
 | `vendor_unreachable` | {app} couldn't be reached, so nothing was sent | "I couldn't reach {app} just now, and nothing was sent. The taf will try again later." |
 | `signed_out` | {app} no longer accepts this sign-in, or it's marked never to be used | "{app} signed this taf out, so nothing was sent. Please connect {app} again." |
 | `app_closed` | The app was taken off the list tafs offers, so connections made before are closed | "{app} isn't offered through tafs any more, so this connection is closed. Nothing was sent." |
-| `tool_not_served` | planque never runs this tool: it moves money, or closes a bill for good | Don't offer it. If a job needs it, the owner does it in {app}. |
+| `tool_not_served` | This tool isn't run as it was asked for: a broad tool with no operation fixed, or a bank's own approval | Fix the tool to the one operation the job needs, and ask again. A bank's approval is the owner's, in {app}. |
 | `halted`, `halted_before` | The owner halted this taf, or the whole account | "Your taf is halted, so nothing was sent to {app}." |
 | `halt_unknown`, `record_unavailable`, `permit_expired`, `definition_unread` | A check before sending couldn't finish | Try once more. Then: "That step didn't go through, and nothing was sent. The taf will try again later." |
 | `not_listening` | The call finishes on an event from {app} that the taf doesn't listen for | Subscribe to the event first; tell the owner only if that's refused. |
