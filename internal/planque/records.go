@@ -1025,8 +1025,8 @@ func (s *Server) indexGrants(ctx context.Context, tenant string) ([]store.Item, 
 
 // listRecords are the records of the owner's list (inList), in key order: a
 // read of what the list shows, that stays flat as ended grants grow. The
-// index says which they are, and each is read from the table itself, so a
-// grant just signed never reads as it was. One asked for a moment ago may
+// index says which they are, and they're read from the table itself, in one
+// request, so a grant just signed never reads as it was. One asked for a moment ago may
 // not be in the index yet: the next read has it. Without the index, the
 // account's records are all read, the ended ones too, and it's the caller
 // that leaves those out.
@@ -1053,15 +1053,7 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 			keys[it.SK] = true // a grant that just failed may be under both keys
 		}
 	}
-	sks := slices.Sorted(maps.Keys(keys))
-	items := make([]store.Item, len(sks))
-	if err := sideBySide(len(sks), func(i int) (err error) {
-		items[i], _, err = s.KV.Get(ctx, tenantPK(tenant), sks[i])
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(items, func(it store.Item) bool { return it.SK == "" }), nil // deleted since
+	return s.KV.GetAll(ctx, tenantPK(tenant), slices.Sorted(maps.Keys(keys)))
 }
 
 // sideBySideMax is how many of a list's reads or writes are under way at once.
