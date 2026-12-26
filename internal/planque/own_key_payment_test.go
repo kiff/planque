@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -20,8 +21,10 @@ const shopDesc = `{
    "amount": {"type": "integer"}, "currency": {"type": "string"}, "payment_method": {"type": "string"}, "description": {"type": "string"}, "capture_method": {"type": "string"}, "return_url": {"type": "string"}, "error_on_requires_action": {"type": "boolean"}, "confirm": {"type": "boolean"}, "on_behalf_of": {"type": "string"}, "receipt_email": {"type": "string"}, "application_fee_amount": {"type": "integer"}, "review_note": {"type": "string"}, "transfer_data": {"type": "object", "properties": {"destination": {"type": "string"}}}}}}}}}},
   "/invoices/{invoice}/finalize": {"post": {"operationId": "PostInvoicesInvoiceFinalize", "summary": "Finalise an invoice", "parameters": [{"name": "invoice", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
    "auto_advance": {"type": "boolean"}}}}}}}},
+  "/invoices/{invoice}": {"post": {"operationId": "PostInvoicesInvoice", "summary": "Change an invoice", "parameters": [{"name": "invoice", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
+   "auto_advance": {"type": "boolean"}, "description": {"type": "string"}}}}}}}},
   "/invoices": {"post": {"operationId": "PostInvoices", "summary": "Make an invoice", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-   "customer": {"type": "string"}, "collection_method": {"type": "string"}, "from_invoice": {"type": "object", "properties": {"action": {"type": "string"}, "invoice": {"type": "string"}}}}}}}}}},
+   "customer": {"type": "string"}, "auto_advance": {"type": "boolean"}, "collection_method": {"type": "string"}, "from_invoice": {"type": "object", "properties": {"action": {"type": "string"}, "invoice": {"type": "string"}}}}}}}}}},
   "/checkout/sessions": {"post": {"operationId": "PostCheckoutSessions", "summary": "Open a checkout", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
    "success_url": {"type": "string"}, "cancel_url": {"type": "string"}, "payment_intent_data": {"type": "object", "properties": {"capture_method": {"type": "string"}}}}}}}}}},
   "/payment_links": {"post": {"operationId": "PostPaymentLinks", "summary": "Make a payment link", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
@@ -140,7 +143,7 @@ func TestAPaymentIsServedOnlyAsItsRowTakesIt(t *testing.T) {
 // asked for, with what to leave out, never after the person gave their key. So does the payment's own shape anywhere but at
 // Stripe's address.
 func TestWhatHasNoRowIsRefusedBeforeTheKey(t *testing.T) {
-	for op, leaves := range map[string]string{"PostProxy": "leave out request.httpMethod, request.url", "PostInvoices": "leave out from_invoice.action",
+	for op, leaves := range map[string]string{"PostProxy": "leave out request.httpMethod, request.url", "PostInvoices": "only with auto_advance fixed to false",
 		"PostCheckoutSessions": "leave out cancel_url", "PostPaymentLinks": "leave out after_completion.redirect.url"} {
 		e, v := stripeShop(t)
 		if st, out := e.askAPIGrant(v, []map[string]any{{"tool": op, "name": "do_it", "title": "Do it"}}, nil); st != 400 || !strings.Contains(mustJSONString(out), leaves) {
@@ -223,11 +226,11 @@ func TestAnOperationIsHeldForTheFieldsItsTafIsGiven(t *testing.T) {
 		args, fixed map[string]any
 		says        string
 	}{
-		"an invoice, from its customer":                 {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string")}, fixed: map[string]any{"collection_method": "send_invoice"}},
-		"and the invoice it's made from":                {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string"), "from": arg("from_invoice.invoice", "string")}},
-		"with the action left to the taf":               {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string"), "do": arg("from_invoice.action", "string")}, says: "leave out from_invoice.action"},
-		"with all that the action is in":                {op: "PostInvoices", args: map[string]any{"from": arg("from_invoice", "object")}, says: "leave out from_invoice.action"},
-		"with the action fixed, for its person to read": {op: "PostInvoices", args: map[string]any{"from": arg("from_invoice.invoice", "string")}, fixed: map[string]any{"from_invoice.action": "revision"}},
+		"an invoice, from its customer":                 {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string")}, fixed: map[string]any{"collection_method": "send_invoice", "auto_advance": false}},
+		"and the invoice it's made from":                {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string"), "from": arg("from_invoice.invoice", "string")}, fixed: map[string]any{"auto_advance": false}},
+		"with the action left to the taf":               {op: "PostInvoices", args: map[string]any{"customer": arg("customer", "string"), "do": arg("from_invoice.action", "string")}, fixed: map[string]any{"auto_advance": false}, says: "leave out from_invoice.action"},
+		"with all that the action is in":                {op: "PostInvoices", args: map[string]any{"from": arg("from_invoice", "object")}, fixed: map[string]any{"auto_advance": false}, says: "leave out from_invoice.action"},
+		"with the action fixed, for its person to read": {op: "PostInvoices", args: map[string]any{"from": arg("from_invoice.invoice", "string")}, fixed: map[string]any{"from_invoice.action": "revision", "auto_advance": false}},
 		"a request sent on, by the taf":                 {op: "PostProxy", args: map[string]any{"url": arg("request.url", "string"), "how": arg("request.httpMethod", "string")}, says: "leave out request.httpMethod, request.url"},
 		"a request sent on, to where it says":           {op: "PostProxy", args: map[string]any{"url": arg("request.url", "string"), "body": arg("request.body", "string")}},
 	} {
@@ -245,45 +248,83 @@ func TestAnOperationIsHeldForTheFieldsItsTafIsGiven(t *testing.T) {
 	}
 }
 
-// Finalising is the same act on a person's own key as on a sign-in: only making the draft a bill, and never the start of its
-// collection, so it's granted with that field held off, wherever the call's address is filled in.
-func TestFinalisingOnAKeyHoldsItsCollectionOff(t *testing.T) {
-	invoice := map[string]any{"path": "invoice", "type": "string", "required": true}
-	for name, c := range map[string]struct {
-		args, fixed map[string]any
-		ok          bool
-	}{
-		"held off":         {map[string]any{"invoice": invoice}, map[string]any{"auto_advance": false}, true},
-		"left out":         {map[string]any{"invoice": invoice}, nil, false},
-		"held on":          {map[string]any{"invoice": invoice}, map[string]any{"auto_advance": true}, false},
-		"held as text":     {map[string]any{"invoice": invoice}, map[string]any{"auto_advance": "false"}, false},
-		"left to the taf":  {map[string]any{"invoice": invoice, "collect": map[string]any{"path": "auto_advance", "type": "boolean"}}, nil, false},
-		"asked for, whole": {nil, nil, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e, v := stripeShop(t)
-			tl := map[string]any{"tool": "PostInvoicesInvoiceFinalize", "name": "finalise", "title": "Finalise an invoice"}
-			if c.args != nil {
-				tl["arguments"] = c.args
-			}
-			if c.fixed != nil {
-				tl["fixed_arguments"] = c.fixed
-			}
-			st, out := e.askAPIGrant(v, []map[string]any{tl}, nil)
-			if said := mustJSONString(out); c.ok && st != 201 || !c.ok && (st != 400 || !strings.Contains(said, "only with auto_advance fixed to false")) {
-				t.Fatalf("%d %.600s", st, said)
-			}
-		})
-	}
-	hold := actHolds[0]
-	for path, held := range map[string]bool{"/v1/invoices/{invoice}/finalize": true, "/v1/invoices/in_1/finalize": true, "/v1/invoices/{a}/{b}": true, "/{all}": true,
-		"/V1/Invoices/{invoice}/finali%7Ae/": true, "/v1/invoices/{invoice}/void": false, "/v1/invoices": false} {
-		op := CatalogTool{Name: "Any", Method: "post", Path: path}
-		if got := heldAt("https://api.stripe.com", op, ToolRequest{Tool: "Any"}); (got != "") != held {
-			t.Errorf("%s: %q", path, got)
+// A draft is only a draft, and finalising it only makes it a bill, on a person's own key as on a sign-in: Stripe goes on by itself
+// where auto_advance is on. So each is granted with it held off, wherever the call's address is filled in; a change of an invoice
+// may leave it as it was, and never set it.
+func TestAnInvoiceNeverGoesOnByItself(t *testing.T) {
+	collect := Argument{Type: "boolean", Path: "auto_advance"}
+	for op, id := range map[string]bool{"PostInvoices": false, "PostInvoicesInvoice": true, "PostInvoicesInvoiceFinalize": true} {
+		for name, c := range map[string]struct {
+			taf   map[string]Argument
+			fixed string
+			ok    bool
+		}{
+			"held off":            {nil, "false", true},
+			"left out":            {nil, "", op == "PostInvoicesInvoice"},
+			"held on":             {nil, "true", false},
+			"held as text":        {nil, `"false"`, false},
+			"left to the taf":     {map[string]Argument{"collect": collect}, "", false},
+			"off, and to the taf": {map[string]Argument{"collect": collect}, "false", false},
+		} {
+			t.Run(op+", on a key, "+name, func(t *testing.T) {
+				e, v := stripeShop(t)
+				args, fixed := map[string]any{}, map[string]any{}
+				if id {
+					args["invoice"] = map[string]any{"path": "invoice", "type": "string", "required": true}
+				} else {
+					args["customer"] = map[string]any{"path": "customer", "type": "string", "required": true}
+				}
+				for n, a := range c.taf {
+					args[n] = map[string]any{"path": a.Path, "type": a.Type}
+				}
+				if c.fixed != "" {
+					fixed["auto_advance"] = json.RawMessage(c.fixed)
+				}
+				st, out := e.askAPIGrant(v, []map[string]any{{"tool": op, "name": "do_it", "title": "Do it", "arguments": args, "fixed_arguments": fixed}}, nil)
+				if said := mustJSONString(out); c.ok && st != 201 || !c.ok && st != 400 || !c.ok && c.fixed != "false" && !strings.Contains(said, "only with auto_advance fixed to false") {
+					t.Fatalf("%d %.600s", st, said)
+				}
+			})
+			t.Run(op+", on a sign-in, "+name, func(t *testing.T) {
+				pinned, _ := json.Marshal(op)
+				tl := ToolRequest{Tool: stripeWrite, Name: "do_ab12", Title: "Do it", Arguments: map[string]Argument{"what": {Type: "string", Path: "parameters.what"}},
+					Fixed: map[string]json.RawMessage{stripeOperation: pinned}}
+				for n, a := range c.taf {
+					tl.Arguments[n] = Argument{Type: a.Type, Path: "parameters." + a.Path}
+				}
+				if c.fixed != "" {
+					tl.Fixed["parameters.auto_advance"] = json.RawMessage(c.fixed)
+				}
+				if r := checkNarrowing(tl); (r == nil) != c.ok {
+					t.Fatalf("%+v", r)
+				}
+			})
 		}
 	}
-	if hold.method != "POST" || heldAt("https://api.stripe.com", CatalogTool{Method: "GET", Path: "/v1/invoices/{invoice}/finalize"}, ToolRequest{}) != "" {
-		t.Error("another method is held")
+	for path, held := range map[string]string{"/v1/invoices/{invoice}/finalize": "PostInvoicesInvoiceFinalize", "/v1/invoices/in_1/finalize": "PostInvoicesInvoiceFinalize",
+		"/v1/invoices/{a}/{b}": "PostInvoicesInvoiceFinalize", "/{all}": "PostInvoices", "/V1/Invoices/{invoice}/finali%7Ae/": "PostInvoicesInvoiceFinalize",
+		"/v1/invoices": "PostInvoices", "/v1/{things}": "PostInvoices", "/v1/invoices/{invoice}": "PostInvoicesInvoice",
+		"/v1/invoices/{invoice}/void": "PostInvoicesInvoice", "/v1/customers": "", "/v1/invoiceitems": ""} {
+		at, _, _ := addressOf("https://api.stripe.com", CatalogTool{Path: path})
+		if h, _ := heldAct(at, "post"); h.operation != held {
+			t.Errorf("%s: %q, want %q", path, h.operation, held)
+		}
+	}
+	if h, ok := heldAct("api.stripe.com/v1/invoices", "GET"); ok {
+		t.Errorf("a look is held: %+v", h)
+	}
+}
+
+// A field that the grant doesn't give is never sent: a call that carries it is refused, and nothing leaves.
+func TestAFieldOutsideTheGrantIsNeverSent(t *testing.T) {
+	tl := ToolRequest{Tool: "PostInvoices", Name: "make_draft", Arguments: map[string]Argument{"customer": {Type: "string", Path: "customer"}},
+		Fixed: map[string]json.RawMessage{"auto_advance": json.RawMessage(`false`)}}
+	if b, err := tl.vendorArgs(map[string]any{"customer": "cus_1"}); err != nil || string(b) != `{"auto_advance":false,"customer":"cus_1"}` {
+		t.Fatalf("%s %v", b, err)
+	}
+	for name, v := range map[string]any{"auto_advance": true, "from_invoice": map[string]any{"action": "revision"}, "from_invoice.action": "revision", "metadata": map[string]any{}} {
+		if b, err := tl.vendorArgs(map[string]any{"customer": "cus_1", name: v}); err == nil {
+			t.Errorf("%s was sent on: %s", name, b)
+		}
 	}
 }

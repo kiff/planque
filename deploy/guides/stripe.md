@@ -45,14 +45,13 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-Leave the link out of the answers to pick from, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
+Leave the link out of the answers, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
   to true: without `confirm`, nobody is charged. With them, fix
   `automatic_payment_methods.enabled` to true and
-  `automatic_payment_methods.allow_redirects` to `never`, or Stripe refuses the
-  payment for want of a return address. No `unit_lookup`.
+  `automatic_payment_methods.allow_redirects` to `never`, or Stripe refuses it. No `unit_lookup`.
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.
@@ -87,20 +86,17 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 | `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
 | `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill the customer owes, for good | write | the invoice, now `open` |
-| `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails the invoice to its customer now, outside Stripe's own schedule | write, reaches the customer | the invoice |
+| `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails it to its customer now | write, reaches the customer | the invoice |
 
 **Read the invoice again just before sending:** Stripe sends a paid one too.
 
-**"Send the invoice when the job is done":** the draft, finalized, then sent: two tools, each a line on the
-Card. On the first, fix `parameters.auto_advance` to false (`auto_advance` on a key): Stripe could charge saved cards.
+**"Send the invoice when the job is done":** the draft, finalized, then sent: two tools, each a line on the Card.
 
-**The draft made from what they say, on a key,** each a tool of its own:
+**The draft made from what they say, on a key,** each its own tool, and each asks: `GetCustomers` by `email`,
+or `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_method` fixed to `send_invoice`);
+`PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
 
-1. `GetCustomers`, by `email`; `PostCustomers` (`name`, `email`) only where there's none.
-2. `PostInvoices`: `customer`, `days_until_due`; fix `collection_method` to `send_invoice` and `auto_advance` to
-   false. Give the taf no other field.
-3. `PostInvoiceitems`: `customer`, `invoice` (the draft's id), `amount` in `amount_argument`, `description`;
-   fix `currency`.
+**Fix `auto_advance` to false** on the draft and on finalizing: Stripe goes on by itself otherwise.
 
 **What to keep:** each invoice's id and its reminders sent. Each send waits for the owner's yes.
 
