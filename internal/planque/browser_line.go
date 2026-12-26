@@ -74,6 +74,9 @@ type lineWait struct {
 	// Reason is why it waits, for the words: browser.ReasonSettling while a
 	// fresh task gets ready, else "waiting".
 	Reason string
+	// Why is planque's own reason, for its log alone (busySite and the
+	// rest).
+	Why string
 }
 
 func (w *lineWait) Error() string {
@@ -366,11 +369,11 @@ func (s *Server) takeInLine(ctx context.Context, tenant, grant string, sites []s
 		running = 0
 	}
 	if ok, _ := lineTurn(lineOrder(places), grant, domains, browserpool.Spare(running)); !ok {
-		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, lineRetryLeast, nil)
+		return nil, 0, lineWhy(s.lineJoin(ctx, tenant, grant, domains, until, false, lineRetryLeast, nil), busyTurn)
 	}
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if errors.Is(err, errBrowserBusy) {
-		return nil, 0, s.lineJoin(ctx, tenant, grant, domains, until, false, left, nil)
+		return nil, 0, lineWhy(s.lineJoin(ctx, tenant, grant, domains, until, false, left, nil), busyWhy(err))
 	}
 	if err != nil {
 		return nil, left, err
@@ -409,9 +412,17 @@ func (s *Server) lineNoTask(ctx context.Context, l *browserLease, retry time.Dur
 		now := s.now()
 		kept = &linePlace{Joined: now.UnixMilli(), Bound: holdBound(now, time.UnixMilli(l.LineUntil))}
 	}
-	err := s.lineJoin(ctx, l.Tenant, l.LineGrant, l.LineSites, time.UnixMilli(l.LineUntil), true, retry, kept)
+	err := lineWhy(s.lineJoin(ctx, l.Tenant, l.LineGrant, l.LineSites, time.UnixMilli(l.LineUntil), true, retry, kept), busyTask)
 	if w := (*lineWait)(nil); errors.As(err, &w) {
 		w.Reason = reason
+	}
+	return err
+}
+
+// lineWhy is err with why, when it's a place in the line.
+func lineWhy(err error, why string) error {
+	if w := (*lineWait)(nil); errors.As(err, &w) {
+		w.Why = why
 	}
 	return err
 }

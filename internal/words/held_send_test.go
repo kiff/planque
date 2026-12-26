@@ -30,7 +30,7 @@ func TestHeldSendLinesInEveryLanguage(t *testing.T) {
 		for name, s := range map[string]string{
 			"SendTitleF": l.SendTitleF, "SendNote": l.SendNote, "SendFields": l.SendFields,
 			"SendMaskedF": l.SendMaskedF, "SendMaskedShortF": l.SendMaskedShortF, "DontSend": l.DontSend,
-			"SendIt": l.SendIt, "SentTitleF": l.SentTitleF, "SentNote": l.SentNote, "NotSent": l.NotSent,
+			"SendIt": l.SendIt, "SentTitleF": l.SentTitleF, "SentNote": l.SentNote, "SendWaits": l.SendWaits, "NotSent": l.NotSent,
 			"NotSentDeclined": l.NotSentDeclined, "NotSentNotNow": l.NotSentNotNow,
 			"NotSentLapsedF": l.NotSentLapsedF, "NotSentGaveUp": l.NotSentGaveUp, "NotSentMoved": l.NotSentMoved,
 		} {

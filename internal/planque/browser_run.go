@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -30,8 +32,10 @@ import (
 //
 //   - the worker is asked to keep the session that long however idle
 //     (browser.Keeper), which also says it's still there;
-//   - the account's lease and its sites' leases are held for that window
-//     (holdBrowserLease). Its credits aren't: the call's own hold settles at
+//   - the session rests, its sites given back (browser_rest.go): another
+//     taf's call goes to the same shop while this one waits;
+//   - the account's lease is held for that window (holdBrowserLease). Its
+//     credits aren't: the call's own hold settles at
 //     the call's end, at the seconds from its lease to then, and the run's
 //     next call holds its own. The person's wait between calls, and the keep
 //     after the last one, are never charged (the owner's browser-minute rate:
@@ -39,25 +43,26 @@ import (
 //     per run);
 //   - its pool record stays live for the window and its task is protected
 //     for it, so the count can't fall under it (poolKeep);
-//   - the grant's record names the run, the session, the lease, the
-//     sign-in version it started from and the hosts it was sent to.
+//   - the grant's record names the run, the session, the lease and the
+//     sign-in version it started from.
 //
 // The run's next call takes that record and resumes the session at the task
 // that holds it, if the fence the worker started it with is the one the call
-// would start with now (runFence): no new start and no new lease, only its own seconds' hold.
-// It keeps it again at its end. Any other call of the grant (another run, a call in no run, a
-// pay, a hand-over, the owner's sign-in view, a product read with no browser) ends the kept session first:
-// closed, its sign-ins sealed over the version it started from, its pace
-// handed on and its lease freed; it holds no credits by then.
+// would start with now (runFence): no new start, its sites taken again and its own seconds' hold.
+// While another session is on one of them the call is answered busy, or waits when its owner
+// approved it, and the session stays kept. It keeps it again at its end. Any other call of the grant (another run, a call in no run, a
+// pay, a hand-over, the owner's sign-in view) ends the kept session first:
+// closed, its sign-ins sealed over the version it started from
+// and its lease freed; it holds no credits by then.
 // A session the worker no longer has is let go the same way, without a
 // close, and the call starts afresh, as every call did before.
 //
 // A run that makes no call for browserRunKeep lets its session go by
 // itself: the worker ends it once the keep is past and it's idle, and the
-// leases and the pool record lapse. Nothing is charged for it: no hold was
-// open. Its sign-ins aren't sealed then, so
-// a site's refreshed session cookie from that run is lost: the grant's next
-// session starts from the version before it, as after a lost close.
+// lease and the pool record lapse. Nothing is charged for it: no hold was
+// open. Its sign-ins were sealed as it went to rest, so the grant's next
+// session starts from them; with a worker that rests no session they're the
+// version before its run's, as after a lost close.
 //
 // A call whose session holds a send the person wasn't handed isn't kept:
 // it's closed at the call's end, which fails that send, as before.
@@ -82,6 +87,7 @@ type runKeep struct {
 	// Sent is each host planque's calls sent the session to, with the time
 	// before the latest call that loaded a page there (browser.Paced.Sent),
 	// across the run's calls: a resumed handle knows only its own call's.
+	// None once the session rests: its pace is handed on by then.
 	Sent  browser.Pace `json:"sent,omitempty"`
 	Until time.Time    `json:"until"`
 	// Fence is the digest of the session's start fence (runFence): a call
@@ -151,15 +157,17 @@ func (s *Server) takeRunKeep(ctx context.Context, g *Grant) *runKeep {
 // resumeRun is the session p's run kept, for this call: nil when the run
 // kept none, or the one kept was another run's, or lapsed, or was started
 // with another fence than this call's (runFence), or is gone from the
-// worker. Whatever was kept and isn't resumed is ended first.
-func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence string) *runSession {
+// worker. Whatever was kept and isn't resumed is ended first, but for one
+// whose sites another session is on: it stays kept as it was, and the call
+// is refused (errBrowserBusy) with how long that session may take.
+func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence string) (*runSession, time.Duration, error) {
 	k := s.takeRunKeep(ctx, g)
 	if k == nil {
-		return nil
+		return nil, 0, nil
 	}
 	if !s.keepsRun(p) || k.Run != p.Run || !s.now().Before(k.Until) || k.Fence != fence {
 		s.endRun(ctx, g, k)
-		return nil
+		return nil, 0, nil
 	}
 	var sess browser.Session
 	err := errors.New("the worker resumes no session")
@@ -177,7 +185,19 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence
 	if err != nil {
 		s.log().InfoContext(ctx, "a run's kept browser session is gone: the call starts afresh", slog.String("grant", g.ID), logerr.Err(err))
 		s.dropBrowserLease(context.WithoutCancel(ctx), k.Lease)
-		return nil
+		return nil, 0, nil
+	}
+	left, err := s.untilFree(ctx, s.waitEnd(ctx, p), func() (time.Duration, error) { return s.retakeSites(ctx, k.Lease, s.callLeaseUntil(ctx)) })
+	if errors.Is(err, errBrowserBusy) {
+		if s.putRunKeep(context.WithoutCancel(ctx), g, k) != nil {
+			s.endRun(ctx, g, k)
+		}
+		// It takes no place in the line, and is told the line's wait: the
+		// other session's lease is the most it may take, far past a call.
+		return nil, lineRetry(1, left), err
+	} else if err != nil {
+		s.endRun(ctx, g, k)
+		return nil, 0, err
 	}
 	// The call's own seconds are held, as a fresh call's are: the kept
 	// session held none while it waited. KIFF refusing them ends the run's
@@ -185,19 +205,78 @@ func (s *Server) resumeRun(ctx context.Context, g *Grant, p permit.Permit, fence
 	if s.BrowserHolds {
 		if err := s.holdCredits(ctx, k.Lease, g.Tenant, s.now(), s.callLeaseUntil(ctx), ""); err != nil {
 			s.endRun(ctx, g, k)
-			return nil
+			return nil, 0, nil
 		}
 	}
-	return &runSession{sess: sess, keep: k}
+	if err := s.wakeSession(ctx, sess, k.Lease, s.now().Add(browserRunKeep)); err != nil {
+		s.log().WarnContext(ctx, "a run's kept browser session didn't wake: the call starts afresh", slog.String("grant", g.ID), logerr.Err(err))
+		s.endRun(ctx, g, k)
+		return nil, 0, nil
+	}
+	return &runSession{sess: sess, keep: k}, 0, nil
+}
+
+// putRunKeep keeps k as the grant's kept run session, unless it keeps one.
+func (s *Server) putRunKeep(ctx context.Context, g *Grant, k *runKeep) error {
+	return putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skRunKeep(g.ID), Ver: 1, TTL: k.Until.Add(time.Hour).Unix()}, k, store.Cond{NotExists: true})
 }
 
 // endRunOf ends the grant's kept run session, if any: before a start that
-// doesn't resume it (a pay, a hand-over, the sign-in view, a plain product read), so it starts
+// doesn't resume it (a pay, a hand-over, the sign-in view), so it starts
 // from the sign-ins the run's session ended with.
 func (s *Server) endRunOf(ctx context.Context, g *Grant) {
 	if k := s.takeRunKeep(ctx, g); k != nil {
 		s.endRun(ctx, g, k)
 	}
+}
+
+// endRunWithSites ends the grant's kept run session where it still holds its
+// sites: one kept by a worker that rests none, or kept before the worker
+// could. By the kept one's own lease, never by what the worker can do now: a
+// product read of the same run would be refused for its own browser.
+func (s *Server) endRunWithSites(ctx context.Context, g *Grant) {
+	var k runKeep
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skRunKeep(g.ID), &k); err != nil || k.Lease == nil || k.Lease.Rests != nil {
+		return
+	}
+	s.endRunOf(ctx, g)
+}
+
+// endIdleRun ends one of tenant's kept run sessions, the one that has waited
+// longest, for a call that finds the account at its cap: its sign-ins are
+// sealed as at any end, and its run's next call starts from them. Only one
+// that rests is ended: it's between two calls. A send that waits for its
+// person isn't among them (send_hand.go).
+func (s *Server) endIdleRun(ctx context.Context, tenant string) bool {
+	items, err := s.KV.Query(ctx, tenantPK(tenant), skRunKeep(""))
+	if err != nil {
+		s.log().WarnContext(ctx, "an account's kept browser sessions weren't read", logerr.Err(err))
+		return false
+	}
+	type kept struct {
+		grant string
+		until time.Time
+	}
+	var idle []kept
+	for _, it := range items {
+		var k runKeep
+		if json.Unmarshal(it.Doc, &k) == nil && k.Lease != nil && k.Lease.Rests != nil {
+			idle = append(idle, kept{strings.TrimPrefix(it.SK, skRunKeep("")), k.Until})
+		}
+	}
+	slices.SortFunc(idle, func(a, b kept) int { return a.until.Compare(b.until) })
+	for _, i := range idle {
+		g, err := s.loadGrant(ctx, tenant, i.grant)
+		if err != nil {
+			continue
+		}
+		// Its run's own call may have taken it since: then it's at work.
+		if k := s.takeRunKeep(ctx, g); k != nil {
+			s.endRun(ctx, g, k)
+			return true
+		}
+	}
+	return false
 }
 
 // endRun closes k's session at its task, seals its sign-ins over the
@@ -248,11 +327,6 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 	// The call's seconds settle at its end: the wait that follows is never
 	// charged, so no hold stays open over it (see above).
 	s.settleHolds(ctx, lease)
-	if err := s.holdBrowserLease(ctx, lease, until); err != nil {
-		s.log().InfoContext(ctx, "a run's browser session wasn't kept: its window couldn't be held", slog.String("grant", g.ID), logerr.Err(err))
-		return false
-	}
-	s.poolKeep(ctx, lease, until)
 	sent := browser.Pace{}
 	if prev != nil {
 		for host, ms := range prev.Sent {
@@ -266,8 +340,23 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 			sent[host] = max(sent[host], ms)
 		}
 	}
-	k := runKeep{Run: p.Run, Session: sess.ID(), Lease: lease, From: from, Sent: sent, Until: until.UTC(), Fence: fence, Read: read}
-	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skRunKeep(g.ID), Ver: 1, TTL: until.Add(time.Hour).Unix()}, k, store.Cond{NotExists: true}); err != nil {
+	state, rested, err := s.restSession(ctx, sess, lease, sent, until)
+	if err != nil {
+		s.log().WarnContext(ctx, "a run's browser session wasn't kept: it didn't rest", slog.String("grant", g.ID), logerr.Err(err))
+		return false
+	} else if rested {
+		sent = nil
+		// Sealed now, and again as it ends: a person may take an hour over a
+		// yes, and what the run had there (its cart, its sign-in) is there
+		// for the browser that goes on, though this one is gone.
+		from = s.keepSessionState(ctx, g, state, &from, read == readPerson)
+	}
+	if err := s.holdBrowserLease(ctx, lease, until); err != nil {
+		s.log().InfoContext(ctx, "a run's browser session wasn't kept: its window couldn't be held", slog.String("grant", g.ID), logerr.Err(err))
+		return false
+	}
+	s.poolKeep(ctx, lease, until)
+	if err := s.putRunKeep(ctx, g, &runKeep{Run: p.Run, Session: sess.ID(), Lease: lease, From: from, Sent: sent, Until: until.UTC(), Fence: fence, Read: read}); err != nil {
 		// Another call of the grant kept its own meanwhile: this one ends.
 		s.log().InfoContext(ctx, "a run's browser session wasn't kept: the grant keeps another", slog.String("grant", g.ID), logerr.Err(err))
 		return false

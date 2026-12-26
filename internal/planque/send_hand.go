@@ -147,6 +147,15 @@ func (s *Server) handSend(ctx context.Context, g *Grant, p permit.Permit, call *
 	if err := s.holdBrowserLease(ctx, call.lease, expires); err != nil {
 		return drop("the account's browser couldn't be held for it")
 	}
+	// It waits for its person with its sites given back (browser_rest.go):
+	// the paused request stays where it is, in the browser.
+	var sent browser.Pace
+	if paced, ok := sess.(browser.Paced); ok {
+		sent = paced.Sent()
+	}
+	if _, _, err := s.restSession(ctx, sess, call.lease, sent, expires); err != nil {
+		return drop("its browser couldn't rest until the person answers")
+	}
 	id := "hh_" + rand.Text()
 	send := &handSend{Method: held.Method, Origin: origin, Digest: held.Digest}
 	if err := s.keepHandAt(ctx, pkHostedHand(g.ID, id), chromeHand{Tenant: g.Tenant, Grant: g.ID, Opened: now, Op: p.Op, Site: browser.Site(page.URL), Send: send, Hand: id, AgentRun: p.Run}); err != nil {
@@ -217,7 +226,8 @@ func digestShort(d string) string {
 }
 
 // holdBrowserLease keeps l held until until: a held send's hand-over holds
-// the account's browser, and its sites' leases, for its window.
+// the account's browser for its window, and its sites' leases where its
+// session doesn't rest (browser_rest.go).
 func (s *Server) holdBrowserLease(ctx context.Context, l *browserLease, until time.Time) error {
 	if l == nil {
 		return errors.New("no lease")
@@ -418,7 +428,8 @@ func (s *Server) endClaimed(ctx context.Context, g *Grant, rec *signInRecord, ou
 // sendHeld lets the held send rec names go, as it was held, once: only with
 // the hold's digest, from a view opened for this hold, within its window.
 // It answers the page after, or why nothing was sent (a sendLapsed,
-// sendGaveUp or sendMoved reason, or "mismatch").
+// sendGaveUp or sendMoved reason, "mismatch", or "waits": another session is
+// on its site, and the hold stays as it was for the same yes to ask again).
 func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, digest string) (*browser.Page, string) {
 	if rec.Send == nil || rec.TokenSHA256 == "" {
 		return nil, "unviewed"
@@ -440,6 +451,25 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 		// Not checked now: nothing is sent, and the hold stays for a retry.
 		return nil, "unchecked"
 	}
+	// Its site is taken first, inside the person's yes: another call may be
+	// on it (browser_rest.go). The record keeps the lease as it rests, so
+	// whatever ends the hold has no site to give back.
+	var lease browserLease
+	if rec.Lease != nil {
+		lease = *rec.Lease
+	}
+	rested := lease.Rests != nil
+	if rested {
+		left, err := s.untilFree(ctx, s.waitEndAt(ctx, rec.Expires), func() (time.Duration, error) { return s.retakeSites(ctx, &lease, s.callLeaseUntil(ctx)) })
+		switch {
+		case errors.Is(err, errBrowserBusy):
+			s.log().InfoContext(ctx, "a held send waits for its site", slog.String("grant", g.ID), slog.Int("left", int(left/time.Second)))
+			return nil, "waits"
+		case err != nil:
+			return nil, "unchecked"
+		}
+		defer func() { s.dropSiteLeases(context.WithoutCancel(ctx), lease.Sites) }()
+	}
 	// One answer only: a second Send it, or a Don't send at the same moment,
 	// finds it taken and sends nothing.
 	if !s.claimSend(ctx, g, rec) {
@@ -459,7 +489,19 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, sendGaveUp
 	}
+	if err := s.wakeSession(ctx, sess, &lease, rec.Expires); err != nil {
+		s.log().WarnContext(ctx, "a held send's browser didn't wake", slog.String("grant", g.ID), logerr.Err(err))
+		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
+		return nil, sendGaveUp
+	}
 	page, err := holder.Release(ctx, rec.Hold, digest)
+	if rested {
+		// The send was the one thing its yes was for: the site goes back,
+		// with the page it loaded there, if it loaded one.
+		if _, _, rerr := s.restSession(context.WithoutCancel(ctx), sess, &lease, nil, rec.Expires); rerr != nil {
+			s.log().WarnContext(ctx, "a sent send's browser didn't rest: its sites wait the longest spacing", slog.String("grant", g.ID), logerr.Err(rerr))
+		}
+	}
 	switch {
 	case errors.Is(err, browser.ErrHeldLapsed):
 		s.endClaimed(ctx, g, rec, handExpired, sendLapsed)
@@ -518,6 +560,11 @@ func (s *Server) answerSend(w http.ResponseWriter, r *http.Request, g *Grant, re
 	case "unchecked":
 		writeErr(w, http.StatusConflict, "the page couldn't be checked, so nothing was sent; try again in a moment")
 		return
+	case "waits":
+		// Nothing was sent, and the person's yes stands: the view asks again
+		// by itself until the site is free or the hold ends.
+		writeJSON(w, http.StatusConflict, map[string]any{"sent": false, "code": codeSendWaits, "retry_after": sendWaitsRetry, "words": l.SendWaits})
+		return
 	case "taken":
 		writeErr(w, http.StatusGone, "this send is already answered")
 		return
@@ -529,6 +576,13 @@ func (s *Server) answerSend(w http.ResponseWriter, r *http.Request, g *Grant, re
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "title": l.SentTitle(to), "words": l.SentNote})
 }
+
+// codeSendWaits is Send it's answer while another session is on the send's
+// site; sendWaitsRetry, in how many seconds the same yes asks again.
+const (
+	codeSendWaits  = "send_waits"
+	sendWaitsRetry = 2
+)
 
 // notSentCode is how a Send it that sent nothing is named to the app.
 func notSentCode(why string) string {
@@ -611,7 +665,7 @@ func (s *Server) sendViewPage(w http.ResponseWriter, r *http.Request, g *Grant, 
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = sendTmpl.Execute(w, map[string]any{"Lang": lang, "Dir": words.Dir(lang), "Title": l.SendTitle(v.To), "Note": l.SendNote, "L": l,
+	_ = sendTmpl.Execute(w, map[string]any{"Waits": codeSendWaits, "Lang": lang, "Dir": words.Dir(lang), "Title": l.SendTitle(v.To), "Note": l.SendNote, "L": l,
 		"Where": v.Method + " " + v.Origin + v.Path, "Fields": show(v.Fields), "Query": show(v.Query), "Digest": v.Digest})
 }
 
@@ -705,6 +759,18 @@ dt{color:#9bd}
   document.getElementById('up').onclick = () => scroll(-400);
   document.getElementById('down').onclick = () => scroll(400);
   document.getElementById('dont').onclick = async () => { const r = await post('/dont-send'); end(await r.json().catch(() => ({}))); };
-  document.getElementById('send').onclick = async (e) => { const r = await post('/send', {digest: e.target.dataset.digest}); end(await r.json().catch(() => ({}))); };
+  // One tap is the whole yes: while another task is on the site, the view asks again by itself.
+  document.getElementById('send').onclick = async (e) => {
+    const send = e.target;
+    send.disabled = true;
+    while (!stopped) {
+      let j;
+      try { j = await (await post('/send', {digest: send.dataset.digest})).json(); } catch (err) { j = {}; }
+      if (stopped) return;
+      if (j.code !== {{.Waits}}) { end(j); return; }
+      note.textContent = j.words;
+      await new Promise((go) => setTimeout(go, j.retry_after * 1000));
+    }
+  };
 })();
 </script></body></html>`))

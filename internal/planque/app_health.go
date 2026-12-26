@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/cloud/contract"
+	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
 )
@@ -40,6 +41,7 @@ type ending struct {
 	signedOut   bool                 // the app refused the sign-in itself
 	withheld    bool                 // the app answered and planque couldn't pass it on
 	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
+	busy        string               // why it was answered browser_busy, never said in the answer
 	out         wayOut               // whose words the answer holds, once the tool is known
 }
 
@@ -131,6 +133,9 @@ func (s *Server) noteCall(ctx context.Context, g *Grant, e *ending, res any, too
 		slog.Int64("ms", took.Milliseconds()), slog.Bool("sent", e.ended && e.state != OpNotSent)}
 	if code != "" {
 		line = append(line, slog.String("code", code))
+	}
+	if code == browser.CodeBrowserBusy && e.busy != "" {
+		line = append(line, slog.String("busy", e.busy))
 	}
 	if end == endByApp && e.status != 0 {
 		line = append(line, slog.Int("status", e.status))
