@@ -179,6 +179,56 @@ func broadOpen(onStripe bool, t ToolRequest, schema json.RawMessage) bool {
 	return sc.unreadable || sc.openOp || sc.takesMethod && sc.takesPath && (sc.openMethod || sc.openPath)
 }
 
+// picksAnother says why t, an operation of a vendor's own description, could make another call than the one it names, or "".
+// Its method and its path are the description's, so only a field of its body could: one that names an operation, or a method and
+// a path to send on (shapeScan). A field that no call of t can set, and that the grant doesn't fix, is the vendor's own to leave
+// at rest, so it isn't one: an invoice can be made from another by an "action", and a taf that isn't given that field never does.
+func picksAnother(t ToolRequest, schema json.RawMessage) string {
+	sc := shapeScan{fixed: t.Fixed}
+	if t.narrowed() {
+		sc.reached = func(at string) bool {
+			for _, a := range t.Arguments {
+				if over(a.Path, at) {
+					return true
+				}
+			}
+			for p := range t.Fixed {
+				if over(p, at) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	sc.walk(schema, "", false, 0)
+	switch {
+	case sc.unreadable && !t.narrowed():
+		return t.Tool + "'s fields can't all be read, so it's held whole: name the ones the step needs in arguments"
+	case sc.unreadable:
+		return t.Tool + " takes a field that planque can't read, so it's held: name single fields in arguments, and no object that holds others"
+	case sc.openOp || sc.takesMethod && sc.takesPath && (sc.openMethod || sc.openPath):
+		if !(sc.takesMethod && sc.takesPath) {
+			sc.sends = nil
+		}
+		sc.open = append(sc.open, sc.sends...)
+		slices.Sort(sc.open)
+		return t.Tool + " has fields that could make another call of it, so it's held with them: name the fields the step needs in arguments, and leave out " +
+			strings.Join(slices.Compact(sc.open), ", ")
+	}
+	return ""
+}
+
+// over says one of two paths is the other, or holds it.
+func over(a, b string) bool {
+	pa, oka := pathParts(a)
+	pb, okb := pathParts(b)
+	if !oka || !okb {
+		return true
+	}
+	n := min(len(pa), len(pb))
+	return slices.Equal(pa[:n], pb[:n])
+}
+
 // isStripeServer says server is Stripe's own MCP server, where its
 // describer's tools are Stripe's (broadOpen). stripeAt stands in for it in
 // tests, which run a fake Stripe; it's never set otherwise.
@@ -195,6 +245,10 @@ type shapeScan struct {
 	unreadable                     bool
 	openOp, takesMethod, takesPath bool
 	openMethod, openPath           bool
+	// reached, where it's set, says whether a call can carry anything at a path: what it can't isn't read. open are the
+	// fields found that nothing fixes and that name an operation, sends those that name a method or a path.
+	reached     func(path string) bool
+	open, sends []string
 }
 
 // shaped says name is one of set, whole or as its last part. The part
@@ -279,14 +333,26 @@ func (sc *shapeScan) walk(raw json.RawMessage, path string, loose bool, depth in
 			if path != "" {
 				at = path + "." + name
 			}
+			if sc.reached != nil && !sc.reached(at) {
+				continue
+			}
 			open := loose || !sc.pinned(at)
 			switch {
 			case shaped(opShaped, name):
 				sc.openOp = sc.openOp || open
+				if open {
+					sc.open = append(sc.open, at)
+				}
 			case shaped(methodShaped, name):
 				sc.takesMethod, sc.openMethod = true, sc.openMethod || open
+				if open {
+					sc.sends = append(sc.sends, at)
+				}
 			case shaped(pathShaped, name):
 				sc.takesPath, sc.openPath = true, sc.openPath || open
+				if open {
+					sc.sends = append(sc.sends, at)
+				}
 			}
 			sc.walk(child, at, loose, depth+1)
 		}
@@ -372,6 +438,12 @@ func (s *Server) moneyFloorWhy(tenant, server string, t ToolRequest, op CatalogT
 		if row, whole, ok := describedRowOf(server, op); ok {
 			why := row.why(t, whole)
 			return why, why != "" && row.never == ""
+		}
+		if why := heldAt(server, op, t); why != "" {
+			return why, false
+		}
+		if listed {
+			return picksAnother(t, op.InputSchema), false // KIFF asks on each of its calls
 		}
 	}
 	if listed && broadOpen(s.isStripeServer(server), t, op.InputSchema) {

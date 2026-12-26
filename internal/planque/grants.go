@@ -1253,12 +1253,15 @@ func additionText(w words.Approval, added, has []ToolRequest, catalog []CatalogT
 // toolTitle names a tool for the owner: the title the asking agent gave it,
 // else the vendor's own label, else its vendor tool's name, never the name
 // planque or the agent gave it (a grant prefix the owner can't read).
+// A title is one line of visible characters, whoever wrote it (safeLine).
 func toolTitle(t ToolRequest, catalog ...CatalogTool) string {
-	if t.Title != "" {
-		return t.Title
+	if title := safeLine(t.Title); title != "" {
+		return title
 	}
-	if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 && catalog[i].Title != "" {
-		return catalog[i].Title
+	if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
+		if title := safeLine(catalog[i].Title); title != "" {
+			return title
+		}
 	}
 	return t.Tool
 }
