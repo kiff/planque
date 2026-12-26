@@ -10,8 +10,9 @@
 //	PLANQUE_CHROME             the browser's path (default: looked up)
 //	PLANQUE_WORKER_IDLE        how long an unused session lives (default 2m)
 //	PLANQUE_WORKER_MAX_SESSIONS how many sessions run at once (default 3)
-//	PLANQUE_WORKER_ONE_SESSION  "1": serve one session, then end (the hosted
-//	                            worker: each session gets a fresh task)
+//	PLANQUE_WORKER_ONE_SESSION  "1": serve one browser session, then end (the
+//	                            hosted worker: each gets a fresh task; a plain
+//	                            read runs no browser, and doesn't count)
 //	PLANQUE_WORKER_TLS          its TLS certificate and private key, PEM: set,
 //	                            it serves TLS 1.3 only (planque pins the key)
 //	PLANQUE_WORKER_INIT         an init (the image's tini) the worker, as a
