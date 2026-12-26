@@ -16,7 +16,8 @@ const maxFormMarksLogged = 8
 
 // logFormMarks logs a read page's form marks as names alone, one line each:
 // the method, the action's host, the enctype, each field's name with how
-// many times it goes, and how many of the mark's four keys it carries. Never
+// many times it goes, and how many of the mark's keys it carries: four, two, or
+// one, the host alone. Never
 // a field's value or label, nor the action's path or query. So a mark's
 // shape on a live page reads from the log, with no run record read.
 func (s *Server) logFormMarks(ctx context.Context, g *Grant, tool string, page browser.Page) {
@@ -32,8 +33,11 @@ func (s *Server) logFormMarks(ctx context.Context, g *Grant, tool string, page b
 		if m == nil || !browser.FormFields(*m) || len(seen) == maxFormMarksLogged {
 			continue
 		}
-		host := ""
-		if u, err := url.Parse(m.Action); err == nil {
+		host, to := "", m.Action
+		if m.HostOnly() {
+			to = m.Host
+		}
+		if u, err := url.Parse(to); err == nil {
 			host = u.Hostname()
 		}
 		fields := make([]string, 0, len(m.Fields))
@@ -48,7 +52,7 @@ func (s *Server) logFormMarks(ctx context.Context, g *Grant, tool string, page b
 		}
 		seen[key] = true
 		keys := 0
-		for _, set := range []bool{m.Method != "", m.Action != "", m.Enctype != "", len(m.Fields) > 0} {
+		for _, set := range []bool{m.Method != "", m.Action != "" || m.HostOnly(), m.Enctype != "", len(m.Fields) > 0} {
 			if set {
 				keys++
 			}

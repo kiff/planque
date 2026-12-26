@@ -103,12 +103,16 @@ type Field struct {
 // field the page names method or action never stands in for them. Method
 // is get, post or dialog (one that can't be read is post, the strictest);
 // Action is the https address with no query or fragment (a GET's fields
-// replace its query), masked as a read masks any address. A form holding a
-// password, card, code, personal or file field, a GET form showing no field
-// to type in or choose from (an enabled, editable, rendered text or search
-// field, textarea or select on the page: page.js shownField; KIFF lowers a
-// GET form's submit to a write only with its mark), or a form whose action
-// isn't https, takes no mark, so no step can name it. The page's structure
+// replace its query), masked as a read masks any address.
+//
+// Some forms say Host alone, which is where they go and nothing of what's
+// in them: one holding a password, card, code, personal or file field, and a
+// GET form showing no field to type in or choose from (an enabled, editable,
+// rendered text or search field, textarea or select on the page: page.js
+// shownField; KIFF lowers a GET form's submit to a write only with its whole
+// mark). Host is the whole origin, or "" when it can't be read (an action
+// that isn't https): no step can name that one (SaidForm), and it goes only
+// on its person's own yes. The page's structure
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 //
@@ -126,6 +130,29 @@ type FormMark struct {
 	Action  string         `json:"action"`
 	Enctype string         `json:"enctype,omitempty"`
 	Fields  map[string]int `json:"fields,omitempty"`
+	// Host is where the form goes, for one that says that alone: HostOnly.
+	Host string `json:"host,omitempty"`
+}
+
+// HostOnly says f is the mark of a form that says its host and no more.
+func (f FormMark) HostOnly() bool { return f.Method == "" }
+
+// Origin is where f's form goes, as an origin: "" when it can't be read.
+func (f FormMark) Origin() string {
+	if f.HostOnly() {
+		return f.Host
+	}
+	return Origin(f.Action)
+}
+
+// MarshalJSON writes a mark that says its host alone as that one key, an
+// empty host too: what a reader sees is whole.
+func (f FormMark) MarshalJSON() ([]byte, error) {
+	if f.HostOnly() {
+		return json.Marshal(map[string]string{"host": f.Host})
+	}
+	type whole FormMark
+	return json.Marshal(whole(f))
 }
 
 // FormURLEncoded is the one enctype a mark names.
@@ -142,10 +169,10 @@ const (
 	MaxFormNames  = 2048
 )
 
-// Same says f and g are the same mark: the same method, action and
-// enctype, and the same names with the same counts.
+// Same says f and g are the same mark: the same method, action, enctype
+// and host, and the same names with the same counts.
 func (f FormMark) Same(g FormMark) bool {
-	return f.Method == g.Method && f.Action == g.Action && f.Enctype == g.Enctype && maps.Equal(f.Fields, g.Fields)
+	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && maps.Equal(f.Fields, g.Fields)
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
@@ -910,8 +937,15 @@ func Mask(p Page, maxText int) Page {
 // address is. A mark whose method isn't get, post or dialog, or whose action
 // isn't an https address, isn't one: no step can name it. A masked action
 // is no address the form sends to, so a step that names it fails at the
-// request, never elsewhere.
+// request, never elsewhere. One that says its host alone keeps it only where
+// it's a whole https origin, exactly: anything else can't be read.
 func maskForm(f *FormMark) *FormMark {
+	if f != nil && f.HostOnly() && f.Action == "" && f.Enctype == "" && f.Fields == nil {
+		if !httpsOrigin(f.Host) {
+			return &FormMark{}
+		}
+		return &FormMark{Host: f.Host}
+	}
 	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) || !FormFields(*f) {
 		return nil
 	}
@@ -1380,12 +1414,12 @@ func Matches(p Page, step Step) (code, why string) {
 	return "", ""
 }
 
-// SendsTo is the origin of the form step sends on p, by the read's mark of it:
-// "" for a step that submits none, for a form that takes no mark, and for a
-// dialog's, which sends nothing.
-func SendsTo(p Page, step Step) string {
+// SendsTo is the read's mark of the form step sends on p: nil for a step that
+// submits none, and for a dialog's, which sends nothing. Its Origin is where
+// the form goes, "" where that can't be read.
+func SendsTo(p Page, step Step) *FormMark {
 	if !Submitting(p, step) {
-		return ""
+		return nil
 	}
 	ref := step.Ref()
 	var mark *FormMark
@@ -1402,9 +1436,15 @@ func SendsTo(p Page, step Step) string {
 		}
 	}
 	if mark == nil || mark.Method == "dialog" {
-		return ""
+		return nil
 	}
-	return Origin(mark.Action)
+	return mark
+}
+
+// httpsOrigin says raw is a whole https origin and no more, as a browser
+// writes one: no path, query or name in it.
+func httpsOrigin(raw string) bool {
+	return strings.HasPrefix(raw, "https://") && Origin(raw) == raw
 }
 
 // formOff says why a step's form isn't what its submit sends: form_mismatch
@@ -1420,12 +1460,18 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 		return CodeFormMismatch, ref + " sends no form here: form goes with the act that submits one"
 	case mark == nil:
 		return CodeFormMismatch, ref + " has no form a step may name"
+	case mark.HostOnly() && mark.Host == "":
+		return CodeFormMismatch, ref + " sends its form where it can't be read, so no step names it"
 	case !SameForm(*mark, step.Form):
 		said := string(step.Form)
 		if len(said) > 300 {
 			said = said[:300] + "…"
 		}
-		return CodeFormMismatch, fmt.Sprintf("%s sends {\"method\":%q,\"action\":%q}, not %s", ref, mark.Method, mark.Action, said)
+		sends := fmt.Sprintf("{\"method\":%q,\"action\":%q}", mark.Method, mark.Action)
+		if mark.HostOnly() {
+			sends = fmt.Sprintf("{\"host\":%q}", mark.Host)
+		}
+		return CodeFormMismatch, fmt.Sprintf("%s sends %s, not %s", ref, sends, said)
 	}
 	return "", ""
 }
@@ -1433,7 +1479,7 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 // SameForm says said, a step's form as written, is exactly mark: an object
 // with method and action, each a string equal to the mark's (get in lower
 // case, the same action), with enctype and fields exactly the mark's when
-// it has them, and no other key.
+// it has them, or the host of a mark that says it alone, and no other key.
 func SameForm(mark FormMark, said json.RawMessage) bool {
 	f, ok := SaidForm(said)
 	return ok && f.Same(mark)
@@ -1441,14 +1487,21 @@ func SameForm(mark FormMark, said json.RawMessage) bool {
 
 // SaidForm is a step's form as a mark, when it is one: an object with a
 // string method and action and nothing else, or with also a string
-// enctype and fields of whole counts (FormFields). The worker holds a
+// enctype and fields of whole counts (FormFields), or with a whole https
+// origin as its host and nothing else. The worker holds a
 // submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
 	var m map[string]json.RawMessage
-	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 2 && len(m) != 4 {
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 1 && len(m) != 2 && len(m) != 4 {
 		return FormMark{}, false
 	}
 	var f FormMark
+	if len(m) == 1 {
+		if json.Unmarshal(m["host"], &f.Host) != nil || !httpsOrigin(f.Host) {
+			return FormMark{}, false
+		}
+		return f, true
+	}
 	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
 		return FormMark{}, false
 	}

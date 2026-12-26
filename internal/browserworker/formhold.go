@@ -45,6 +45,14 @@ import (
 // hold it as well; the mark's check stands on its own, so what KIFF signed
 // is what the request is held to.
 //
+// A mark that says its host alone (browser.FormMark HostOnly: a form with an
+// address, a password or a card in it) holds the act to that host, by any
+// method and path: the tab's first page request must go there, or it's
+// failed before it leaves. No page request at all is no fault there: such a
+// form is often sent by its page's script, whose own request the send fence
+// sees and holds, with the host it goes to. A frame's page load isn't held:
+// what a page opens in a frame beside such a form is as often its own.
+//
 // A post mark's request still meets the send fence after the hold: with no
 // reviewed row it's held there (held_send), as any form post is.
 type formHold struct {
@@ -99,16 +107,20 @@ func sends(p requestPaused, u *url.URL) (string, bool) {
 }
 
 // arm holds the act to mark. It answers false, holding nothing, for a mark
-// that isn't one: a method other than get, post or dialog, an action that
-// isn't an https address with a host, or fields that aren't a mark's
+// that isn't one: a method other than get, post or dialog, an action or a
+// host that isn't an https address with a host, or fields that aren't a mark's
 // (browser.FormFields).
 func (h *formHold) arm(mark browser.FormMark) bool {
-	u, err := url.Parse(mark.Action)
+	to := mark.Action
+	if mark.HostOnly() {
+		to = mark.Host
+	}
+	u, err := url.Parse(to)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
 		return false
 	}
 	switch mark.Method {
-	case "get", "post", "dialog":
+	case "get", "post", "dialog", "":
 	default:
 		return false
 	}
@@ -147,6 +159,9 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	if !st.on || p.ResourceType != "Document" {
 		return false
 	}
+	if p.FrameID != mainFrame && st.mark.HostOnly() {
+		return false
+	}
 	if p.FrameID != mainFrame {
 		if st.mark.Method == "dialog" || !st.went {
 			st.frameOff = true
@@ -161,6 +176,11 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	}
 	if !st.seen {
 		st.seen = true
+		if st.mark.HostOnly() {
+			st.went = formOrigin(u) == st.origin
+			st.off = !st.went
+			return st.off
+		}
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
 			if st.mark.Fields != nil && !withinFields(u.RawQuery, st.mark.Fields) {
 				// A name the mark doesn't name, or one sent more often than

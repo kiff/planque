@@ -1,5 +1,5 @@
 {
-  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends, `{method, action}`, or null when none may be named) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, forms that take no mark, and the rule that a GET form takes a mark only when it shows a field to type in or choose from (a text or search field, a textarea or a select: enabled, not read-only, not inert, rendered and unclipped, and on a part of the page the person can reach). `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
+  "about": "Which browser acts submit, as the page decides, and a step's own words checked against the page (docs/chrome.md, \"The send fence\" and \"A step's own words\"). An act that doesn't submit runs under the send fence; one that submits is the owner's to open. `submit_words` and `personal` are the lists a read marks with; `marks` are pages and the mark their element gets; `steps` are a read page, a step, whether it submits and its answer (null: it runs). `forms` are pages and the `form` mark (row 5: what a submit sends: `{method, action}`; or `{host}` alone, the whole origin and no more, for a form that holds a personal, password, card, code or file field, or that shows nothing to type or choose, with an empty host when it can't be read; or null when the control is in no form) their controls and fields get, decided by the page's structure only: two unrelated pages in two languages with no tokens, a rename where a control's words say the opposite, forms that say their host alone, and the rule that a GET form says more only when it shows a field to type in or choose from (a text or search field, a textarea or a select: enabled, not read-only, not inert, rendered and unclipped, and on a part of the page the person can reach). `form_page` and `form_steps` are a read page with marks, a step that says `form`, and its answer.",
   "notes": [
     "A limit, not a mark to copy: `submit_words` holds English, German, French, Spanish and Japanese words only. A control named only in another language (\"Odeslat\", \"Wyślij\") that isn't a form's submit and sends by a script's GET reads as not submitting, so it runs under the fence as a write. The fence still stops any POST, body or websocket it makes (sent_data); a GET with the data in its address is what gets through. Each language a batch adds goes in this list.",
     "A limit, not a mark to copy: the send fence comes down once an act's page has loaded (about 1.6 seconds after a same-page act). A page that sends later (on a timer, or a delayed save of what a fill typed) isn't fenced, and the step isn't failed: the fence covers the act and its load, not the time between steps. A send the fence stopped before it came down answers sent_data.",
@@ -655,114 +655,164 @@
       ]
     },
     {
-      "name": "forms no step may name: one holding a personal, password or file field, and one that sends to plain http",
+      "name": "forms that say their host alone: one holding a personal, password or file field; and one that sends to plain http, whose host no step can name",
       "html": "<form action=\"/s\"><input type=\"email\" aria-label=\"Mail\"><button>One</button></form><form action=\"/s\"><input type=\"password\" aria-label=\"Word\"><button>Two</button></form><form action=\"/s\" method=\"post\"><input type=\"file\" aria-label=\"File\"><button>Three</button></form><form action=\"http://shop.example/s\"><input aria-label=\"Plain\"><button>Four</button></form>",
       "marks": [
         {
           "control": "One",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Two",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Three",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Four",
-          "form": null
+          "form": {
+            "host": ""
+          }
         },
         {
           "field": "Plain",
-          "form": null
+          "form": {
+            "host": ""
+          }
         }
       ]
     },
     {
-      "name": "GET forms that show nothing to type or choose take no mark: only a button and hidden fields (an unsubscribe in Dutch), and a field that's disabled, in a disabled fieldset, read-only, of a type that doesn't count, off the page, one pixel, transparent, in a hidden box, in a box of no size or of one clipped pixel (a honeypot), clipped by its own clip-path or clip, under an inert box, in a collapsed box, in a box of no width that clips only across, in a scrolling box of no height or one too narrow to show it, or in a box of no size that contains its paint (by contain: paint or contain: content); a POST of only hidden fields keeps its mark",
+      "name": "GET forms that show nothing to type or choose say their host alone: only a button and hidden fields (an unsubscribe in Dutch), and a field that's disabled, in a disabled fieldset, read-only, of a type that doesn't count, off the page, one pixel, transparent, in a hidden box, in a box of no size or of one clipped pixel (a honeypot), clipped by its own clip-path or clip, under an inert box, in a collapsed box, in a box of no width that clips only across, in a scrolling box of no height or one too narrow to show it, or in a box of no size that contains its paint (by contain: paint or contain: content); a POST of only hidden fields keeps its mark",
       "html": "<form action=\"/afmelden\"><input type=\"hidden\" name=\"lijst\" value=\"7\"><input type=\"hidden\" name=\"t\" value=\"a1\"><button>Afmelden bevestigen</button></form><form action=\"/f1\"><input aria-label=\"Uit\" disabled><button>B1</button></form><form action=\"/f2\"><fieldset disabled><input aria-label=\"Omheind\"></fieldset><button>B2</button></form><form action=\"/f3\"><input aria-label=\"Vast\" readonly><button>B3</button></form><form action=\"/f4\"><input type=\"checkbox\" aria-label=\"Vinkje\"><input type=\"number\" aria-label=\"Aantal\"><input type=\"range\" aria-label=\"Schuif\"><button>B4</button></form><form action=\"/f5\"><input aria-label=\"Ver weg\" style=\"position:absolute;left:-9999px;top:0\"><button>B5</button></form><form action=\"/f6\"><input aria-label=\"Piepklein\" style=\"position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0)\"><button>B6</button></form><form action=\"/f7\"><input aria-label=\"Doorzichtig\" style=\"opacity:0\"><button>B7</button></form><form action=\"/f8\"><div style=\"visibility:hidden\"><input aria-label=\"Spook\"></div><button>B8</button></form><form action=\"/f9\"><div style=\"width:0;height:0;overflow:hidden\"><input aria-label=\"Honing\"></div><button>B9</button></form><form action=\"/f10\"><div style=\"position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)\"><input aria-label=\"Verstopt\"></div><button>B10</button></form><form action=\"/f11\"><input aria-label=\"Geknipt\" style=\"clip-path:inset(50%)\"><button>B11</button></form><form action=\"/f12\"><div inert><input aria-label=\"Traag\"></div><button>B12</button></form><form action=\"/f13\"><div style=\"height:0;overflow:hidden\"><input aria-label=\"Ingeklapt\"></div><button>B13</button></form><form action=\"/f14\"><input aria-label=\"Afgeknipt\" style=\"position:absolute;top:0;left:300px;clip:rect(0,0,0,0)\"><button>B14</button></form><form action=\"/f15\"><div style=\"width:0;overflow-x:hidden\"><input aria-label=\"Smal\"></div><button>B15</button></form><form action=\"/f16\"><div style=\"height:0;overflow:auto\"><input aria-label=\"Leeg\"></div><button>B16</button></form><form action=\"/f17\"><div style=\"width:0;height:0;contain:paint\"><input aria-label=\"Ingepakt\"></div><button>B17</button></form><form action=\"/f18\"><div style=\"width:4px;overflow-x:auto;overflow-y:hidden\"><input aria-label=\"Opzij\" style=\"margin-left:40px\"></div><button>B18</button></form><form action=\"/f19\"><div style=\"width:0;height:0;contain:content\"><input aria-label=\"Ingesloten\"></div><button>B19</button></form><form action=\"/bestellen\" method=\"post\"><input type=\"hidden\" name=\"n\" value=\"1\"><button>Bestellen</button></form>",
       "marks": [
         {
           "control": "Afmelden bevestigen",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B1",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B2",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B3",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B4",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B5",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B6",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B7",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B8",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B9",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B10",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B11",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B12",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B13",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B14",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B15",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B16",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B17",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B18",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "B19",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Bestellen",
@@ -773,7 +823,9 @@
         },
         {
           "field": "Ver weg",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         }
       ]
     },
@@ -854,16 +906,20 @@
       ]
     },
     {
-      "name": "a page that can't scroll (its body's overflow hidden, which passes to the page), in Portuguese: a field placed past its right edge or its bottom takes no mark, and fields in view keep it, one of them below the body's own 20 pixels, which don't clip it",
+      "name": "a page that can't scroll (its body's overflow hidden, which passes to the page), in Portuguese: a field placed past its right edge or its bottom leaves its form its host alone, and fields in view keep the whole mark, one of them below the body's own 20 pixels, which don't clip it",
       "html": "<style>body{overflow:hidden;height:20px;margin:0}</style><form action=\"/longe\"><input aria-label=\"Longe\" style=\"position:absolute;left:5000px;top:10px\"><button>Procurar longe</button></form><form action=\"/fundo\"><input aria-label=\"Fundo\" style=\"position:absolute;top:5000px;left:10px\"><button>Procurar no fundo</button></form><form action=\"/aqui\"><input aria-label=\"Aqui\"><button>Procurar aqui</button></form><form action=\"/perto\"><input aria-label=\"Perto\" style=\"position:absolute;top:100px;left:10px\"><button>Procurar perto</button></form>",
       "marks": [
         {
           "control": "Procurar longe",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Procurar no fundo",
-          "form": null
+          "form": {
+            "host": "https://shop.example"
+          }
         },
         {
           "control": "Procurar aqui",
@@ -877,6 +933,48 @@
           "form": {
             "method": "get",
             "action": "https://shop.example/perto"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an address form in Italian whose own button sends to another site by its formaction, one that sends to a port of its own, one with no action, and one whose action is a script",
+      "html": "<form action=\"/indirizzo\"><input name=\"via\" autocomplete=\"street-address\" aria-label=\"Via\"><button>Continua</button><button formaction=\"https://pay.example/carta?via=1#x\">Paga</button></form><form action=\"https://Pay.Example:8443/invio\" method=\"post\"><input type=\"email\" name=\"posta\" aria-label=\"Posta\"><button>Invia</button></form><form><input type=\"tel\" aria-label=\"Telefono\"><button>Salva</button></form><form action=\"javascript:void(0)\"><input type=\"email\" aria-label=\"Altra\"><button>Avanti</button></form>",
+      "marks": [
+        {
+          "control": "Continua",
+          "form": {
+            "host": "https://shop.example"
+          }
+        },
+        {
+          "field": "Via",
+          "form": {
+            "host": "https://shop.example"
+          }
+        },
+        {
+          "control": "Paga",
+          "form": {
+            "host": "https://pay.example"
+          }
+        },
+        {
+          "control": "Invia",
+          "form": {
+            "host": "https://pay.example:8443"
+          }
+        },
+        {
+          "control": "Salva",
+          "form": {
+            "host": "https://shop.example"
+          }
+        },
+        {
+          "control": "Avanti",
+          "form": {
+            "host": ""
           }
         }
       ]
@@ -931,6 +1029,22 @@
         "ref": "c4",
         "label": "More",
         "submits": false
+      },
+      {
+        "ref": "c5",
+        "label": "Pay",
+        "submits": true,
+        "form": {
+          "host": "https://pay.example"
+        }
+      },
+      {
+        "ref": "c6",
+        "label": "Continue",
+        "submits": true,
+        "form": {
+          "host": ""
+        }
       }
     ],
     "links": [
@@ -1132,6 +1246,85 @@
         "submits": true
       },
       "answer": null
+    },
+    {
+      "name": "a form that says its host alone, named as it's said",
+      "act": {
+        "kind": "click",
+        "ref": "c5",
+        "label": "Pay",
+        "submits": true,
+        "form": {
+          "host": "https://pay.example"
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "the same, by another host",
+      "act": {
+        "kind": "click",
+        "ref": "c5",
+        "label": "Pay",
+        "submits": true,
+        "form": {
+          "host": "https://shop.example"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "the same, with a path",
+      "act": {
+        "kind": "click",
+        "ref": "c5",
+        "label": "Pay",
+        "submits": true,
+        "form": {
+          "host": "https://pay.example/card"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "the same, with a method too",
+      "act": {
+        "kind": "click",
+        "ref": "c5",
+        "label": "Pay",
+        "submits": true,
+        "form": {
+          "host": "https://pay.example",
+          "method": "get"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a form whose host can't be read is never named, not even as the page says it",
+      "act": {
+        "kind": "click",
+        "ref": "c6",
+        "label": "Continue",
+        "submits": true,
+        "form": {
+          "host": ""
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a host alone for a form that says more",
+      "act": {
+        "kind": "click",
+        "ref": "c1",
+        "label": "Go",
+        "submits": true,
+        "form": {
+          "host": "https://shop.example"
+        }
+      },
+      "answer": "form_mismatch"
     }
   ]
 }

@@ -786,17 +786,23 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		if mark, ok = browser.SaidForm(step.Form); !ok || step.Click == "" {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
-		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
+		if u, err := url.Parse(mark.Origin()); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
 		}
 		// The exact request the read's form would send, with only this act's
 		// typed words and choices: anything else is refused here, before the
-		// click (formfields.go).
-		body, err := s.armForm(ctx, step.Click)
+		// click (formfields.go). One that says its host alone is held to that:
+		// what's in it isn't read here either.
+		body, err := "", error(nil)
+		if !mark.HostOnly() {
+			body, err = s.armForm(ctx, step.Click)
+		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
-		s.form.expect(body)
+		if !mark.HostOnly() {
+			s.form.expect(body)
+		}
 		defer s.form.end()
 		var armed struct {
 			Result struct {
@@ -881,7 +887,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		case off:
 			s.clearAgentRefusal()
 			return browser.Page{}, errFormLeft
-		case mark.Method != "dialog" && !went:
+		case mark.Method != "dialog" && !mark.HostOnly() && !went:
 			s.clearAgentRefusal()
 			return browser.Page{}, errFormUnseen
 		}

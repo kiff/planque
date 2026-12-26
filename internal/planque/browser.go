@@ -1986,10 +1986,24 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
 		}
-		if to := browser.SendsTo(page, st); code == "" && to != "" && to != browser.Origin(a.URL) && len(st.Form) == 0 {
-			// The form goes to another site than the call's: the call says so,
-			// with the read's own form, before anything is sent there.
-			code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to "+to+", another site than the call's url: call again with the form the read gives it"
+		if mark := browser.SendsTo(page, st); code == "" && mark != nil && len(st.Form) == 0 {
+			switch to := mark.Origin(); {
+			case to == "" && p.Approval == "":
+				// Nobody can say where the form goes, so no Card's figure
+				// answers for it: only its person's own yes to this call does.
+				code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form where it can't be read, so it goes only once your person has approved this step"
+			case to != "" && to != browser.Origin(a.URL):
+				// The form goes to another site than the call's: the call says so,
+				// with the read's own form, before anything is sent there.
+				code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to "+to+", another site than the call's url: call again with the form the read gives it"
+			case to != "" && mark.HostOnly():
+				// The hosted browser holds it to the site the read found, named
+				// or not: a page's script that changes it after the read sends
+				// nothing (formhold.go).
+				if _, chrome := sess.(*chromeSession); !chrome {
+					st.Form, _ = json.Marshal(mark)
+				}
+			}
 		}
 		// On a full-scope grant, a write-class step runs only on a site the
 		// Card names for that kind of write: anywhere else it's held for the

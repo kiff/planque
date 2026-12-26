@@ -146,14 +146,17 @@
   // form's, read with the prototypes' own getters so a field the page names
   // method or action never stands in. method is get, post or dialog (one
   // that can't be read is post); action is the absolute address with no
-  // query or fragment, which planque masks and holds to https. Null when the
+  // query or fragment, which planque masks and holds to https. {host} alone,
+  // the whole origin the form goes to and nothing of what's in it, when the
   // form holds a password, card, code, personal or file field, or is a GET
   // that shows no field to type in or choose from (shownField: KIFF lowers a
-  // GET form's submit to a write only with its mark, and a GET of only
+  // GET form's submit to a write only with its whole mark, and a GET of only
   // buttons and hidden fields, an unsubscribe or a confirm, sends what the
-  // page chose, not a search). A POST or a dialog keeps its mark: KIFF never
-  // lowers one, and a reviewed order's POST is held to it. The page's
-  // structure decides, never a word on it.
+  // page chose, not a search); the host is empty when it can't be read (an
+  // action that isn't an https address). Any other POST keeps its whole mark:
+  // KIFF never lowers one, and a reviewed order's POST is held to it. Null
+  // for what's no form, and a held form's dialog, which sends nothing. The
+  // page's structure decides, never a word on it.
   const formSubmits = el => {
     if (el.tagName === 'BUTTON') return (el.type || 'submit') === 'submit' && !!el.form;
     return el.tagName === 'INPUT' && (el.type === 'submit' || el.type === 'image');
@@ -254,15 +257,15 @@
   // button as name.x and name.y). Never a value. Null for a form with a
   // custom element or a dirname, and when it passes KIFF's bounds (FORM_MAX:
   // 64 names, each sent at most 64 times, each at most 128 bytes of UTF-8
-  // with no control character, 2,048 bytes in all): such a form takes no
-  // mark.
+  // with no control character, 2,048 bytes in all): such a form says its
+  // host alone.
   const FORM_MAX = {names: 64, count: 64, name: 128, total: 2048};
   const FORM_ELEMENTS = getterOf(HTMLFormElement.prototype, 'elements');
   const NAME_OF = el => Element.prototype.getAttribute.call(el, 'name') || '';
   const formNames = (submitter, fields, form) => {
     // A form-associated custom element sends whatever names its script sets
     // (setFormValue), and a dirname sends a name the structure doesn't show
-    // for every input type: either takes no mark.
+    // for every input type: either says its host alone.
     const listed = [...FORM_ELEMENTS.call(form)];
     if (listed.some(e => e.localName.includes('-'))) return null;
     if ([...fields, ...(submitter ? [submitter] : [])].some(x => Element.prototype.hasAttribute.call(x, 'dirname'))) return null;
@@ -322,29 +325,29 @@
       if (t === 'file') return true;
       return secret(kindOf(x)) || personalField(x);
     });
-    if (held) return null;
     const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
     let method, action;
     try {
       method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
       action = own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form);
     } catch (e) {
-      return null;
+      return {host: ''};
     }
     method = typeof method === 'string' ? method.toLowerCase() : '';
     if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
-    if (method === 'get' && !fields.some(shownField)) return null;
-    let to;
+    if (held && method === 'dialog') return null;
+    let to = null;
     try {
       to = new URL(String(action));
-    } catch (e) {
-      return null;
-    }
+    } catch (e) {}
+    const host = {host: to && to.protocol === 'https:' ? to.origin : ''};
+    if (method !== 'dialog' && !host.host || held || method === 'get' && !fields.some(shownField)) return host;
+    if (!to) return null;
     to.search = '';
     to.hash = '';
     if (method !== 'get') return {method, action: to.href};
     const names = formNames(submitter, fields, form);
-    if (names === null) return null;
+    if (names === null) return host;
     if (Object.keys(names).length === 0) return {method, action: to.href};
     return {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
   };
@@ -364,8 +367,10 @@
     // A mark that names its fields is held to them too (what the form can
     // send now must be what the read found); planque takes a step's form only
     // when it is the read's own mark (Matches), so a two-key mark here is one
-    // the read gave.
-    const same = m => !!m && m.method === formWant.method && m.action === formWant.action &&
+    // the read gave. A mark that says its host alone holds the form to that
+    // host, whatever else the form says by then.
+    const hostOf = m => m.host !== undefined ? m.host : new URL(m.action).origin;
+    const same = m => formWant.host !== undefined ? !!m && hostOf(m) === formWant.host : !!m && m.method === formWant.method && m.action === formWant.action &&
       (!formWant.fields || (m.enctype || '') === (formWant.enctype || '') && sameNames(m.fields, formWant.fields));
     const guard = e => {
       if (same(formMark(e.submitter || null, e.target))) return;
