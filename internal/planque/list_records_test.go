@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kiff/planque/internal/store"
@@ -31,6 +32,28 @@ func (k countingList) QueryLive(ctx context.Context, live string) ([]store.Item,
 func (k countingList) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
 	k.c <- <-k.c + 1
 	return k.KV.Get(ctx, pk, sk)
+}
+
+func (k countingList) GetAll(ctx context.Context, pk string, sks []string) ([]store.Item, error) {
+	items, err := k.KV.GetAll(ctx, pk, sks)
+	k.c <- <-k.c + len(items)
+	return items, err
+}
+
+// asking counts the requests a route makes for records of the store, whatever each brings.
+type asking struct {
+	store.KV
+	n *atomic.Int64
+}
+
+func (k asking) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	k.n.Add(1)
+	return k.KV.Get(ctx, pk, sk)
+}
+
+func (k asking) GetAll(ctx context.Context, pk string, sks []string) ([]store.Item, error) {
+	k.n.Add(1)
+	return k.KV.GetAll(ctx, pk, sks)
 }
 
 // listed is the owner's list, each grant with its status.
@@ -90,6 +113,29 @@ func TestTheListReadsWhatItShows(t *testing.T) {
 	}
 	if few != many {
 		t.Fatalf("a list read %d records at 5 ended connections and %d at 200", few, many)
+	}
+}
+
+// Invariant: the list's connections are read in one request, however many there are
+// Category: reliability
+// Attack: somebody connects eighty apps; each opening of their list signs and sends eighty reads, and a card in a chat waits for them
+// Refused: the index says which they are, and one request brings them
+func TestTheListAsksForItsConnectionsOnce(t *testing.T) {
+	asked := func(n int) int64 {
+		e, f := newConnectorFixture(t)
+		connectConnector(t, e, f)
+		e.s.LiveIndex = true
+		ends(t, e.s, n-1, StatusFailed)
+		listed(t, e, "") // the account's records from before the index, keyed once
+		k := asking{KV: e.s.KV, n: new(atomic.Int64)}
+		e.s.KV = k
+		if got := listed(t, e, ""); len(got) != n {
+			t.Fatalf("%d of %d listed", len(got), n)
+		}
+		return k.n.Load()
+	}
+	if few, many := asked(3), asked(80); few != many {
+		t.Fatalf("%d requests for 3 connections, and %d for 80", few, many)
 	}
 }
 

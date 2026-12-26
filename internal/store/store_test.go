@@ -312,7 +312,10 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	ctx := context.Background()
 	var asked []string
 	var refuse string
+	var mu sync.Mutex // each by itself is side by side
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "DynamoDB_20120810.")
 		var in struct {
 			Key           map[string]attr
@@ -386,7 +389,7 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	}
 	// Refused whole, for one that's being written or for their size: each by itself, and none is lost.
 	for _, refuse = range []string{"TransactionCanceledException", "ValidationException"} {
-		if got := read("a", "gone", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 3,one,one,one" {
+		if got := read("a", "gone", "expired", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 4,one,one,one,one" {
 			t.Fatalf("%s: %q by %v", refuse, got, asked)
 		}
 	}

@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -1005,7 +1004,7 @@ func (s *Server) indexGrants(ctx context.Context, tenant string) ([]store.Item, 
 		}
 		out = append(out, it)
 	}
-	if err := sideBySide(len(unkeyed), func(i int) error {
+	if err := store.SideBySide(len(unkeyed), func(i int) error {
 		it := unkeyed[i]
 		if err := s.KV.Put(ctx, it, store.Cond{Ver: &it.Ver}); err != nil && !errors.Is(err, store.ErrCondition) {
 			return err
@@ -1026,10 +1025,10 @@ func (s *Server) indexGrants(ctx context.Context, tenant string) ([]store.Item, 
 // listRecords are the records of the owner's list (inList), in key order: a
 // read of what the list shows, that stays flat as ended grants grow. The
 // index says which they are, and they're read from the table itself, in one
-// request, so a grant just signed never reads as it was. One asked for a moment ago may
-// not be in the index yet: the next read has it. Without the index, the
-// account's records are all read, the ended ones too, and it's the caller
-// that leaves those out.
+// request, so a grant just signed never reads as it was. One asked for a
+// moment ago may not be in the index yet: the next read has it. Without the
+// index, the account's records are all read, the ended ones too, and it's the
+// caller that leaves those out.
 func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, error) {
 	if !s.LiveIndex {
 		return s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
@@ -1041,7 +1040,7 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 	}
 	which := []string{tenant, doneKey(tenant)}
 	found := make([][]store.Item, len(which))
-	if err := sideBySide(len(which), func(i int) (err error) {
+	if err := store.SideBySide(len(which), func(i int) (err error) {
 		found[i], err = s.KV.QueryLiveKeys(ctx, which[i])
 		return err
 	}); err != nil {
@@ -1054,31 +1053,6 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 		}
 	}
 	return s.KV.GetAll(ctx, tenantPK(tenant), slices.Sorted(maps.Keys(keys)))
-}
-
-// sideBySideMax is how many of a list's reads or writes are under way at once.
-const sideBySideMax = 16
-
-// sideBySide does n things, a few at a time, and answers their first error
-// once none is under way.
-func sideBySide(n int, do func(i int) error) error {
-	errs := make([]error, n)
-	free := make(chan struct{}, sideBySideMax)
-	var wg sync.WaitGroup
-	for i := range n {
-		free <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-free }()
-			errs[i] = do(i)
-		})
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // liveGrants are the account's grants that still count, as their records: it

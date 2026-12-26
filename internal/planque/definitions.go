@@ -146,7 +146,7 @@ func (s *Server) keptOutside(ctx context.Context, g *Grant) (record json.RawMess
 			*d.kept = k
 		}
 	}
-	if err := sideBySide(len(beside), func(i int) error { return s.KV.Put(ctx, beside[i], store.Cond{}) }); err != nil {
+	if err := store.SideBySide(len(beside), func(i int) error { return s.KV.Put(ctx, beside[i], store.Cond{}) }); err != nil {
 		return nil, nil, err
 	}
 	record, err = json.Marshal(&out)
@@ -167,7 +167,7 @@ func (s *Server) moveOutside(ctx context.Context, gs []*Grant) {
 			old = append(old, g)
 		}
 	}
-	_ = sideBySide(len(old), func(i int) error {
+	_ = store.SideBySide(len(old), func(i int) error {
 		saved := *old[i]
 		if err := s.saveGrant(ctx, &saved); err != nil {
 			s.log().InfoContext(ctx, "a record's definitions not kept beside it yet", slog.String("grant", saved.ID), logerr.Err(err))
