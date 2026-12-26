@@ -128,6 +128,31 @@ func endedLines(e *env) func() []map[string]any {
 	}
 }
 
+// slowRecord is a store whose clock goes on by a second as a connection is read.
+type slowRecord struct {
+	store.KV
+	read func()
+}
+
+func (k slowRecord) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
+	if strings.HasPrefix(sk, "GRANT#") {
+		k.read()
+	}
+	return k.KV.Get(ctx, pk, sk)
+}
+
+// A call's line counts what planque reads before it knows what's asked: a call waits for that as for the app.
+func TestACallsTimeBeginsWithItsConnection(t *testing.T) {
+	e, _, call, lines := appHealthEnv(t)
+	now := time.Now()
+	e.s.Now = func() time.Time { return now }
+	e.s.KV = slowRecord{e.s.KV, func() { now = now.Add(time.Second) }}
+	call("op_1")
+	if said := lines(); len(said) != 1 || said[0]["ms"].(float64) < 1000 {
+		t.Fatalf("%v, for a connection that took a second to read", said)
+	}
+}
+
 // An app reached with a key, and one on its own server, say their status too: without it their 5xx would read as a plain
 // refusal, and an app that's down for everybody would never count.
 func TestEveryWayToAnAppSaysItsStatus(t *testing.T) {
