@@ -77,7 +77,7 @@ Checked: 2026-12-25.
   `stripe_api_operation_id` fixed to each; what the taf gives goes under
   `parameters`, a charge read by `id`.
 
-## Invoices: chasing overdue ones
+## Invoices: sending one, chasing overdue ones
 
 On Stripe's own server, with Coach's profile: each tool below, all in one
 request, its `fixed_arguments` pinning `stripe_api_operation_id`.
@@ -86,27 +86,26 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 |---|---|---|---|
 | `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
+| `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill the customer owes, for good | write | the invoice, now `open` |
 | `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails the invoice to its customer now, outside Stripe's own schedule | write, reaches the customer | the invoice |
 
 **Read the invoice again just before sending:** Stripe sends a paid one too.
-Send only while it's still `open`, never a draft.
 
-**What to keep:** each invoice's id and its reminders sent. Offer sending only when the owner asked for reminders, and say
-each waits for their yes.
+**"Send the invoice when the job is done":** the owner's draft, finalized, then sent: two tools, each its own line on the
+Card. Fix `auto_advance` to false, or Stripe may charge a saved card.
+
+**What to keep:** each invoice's id and its reminders sent. Each send waits for the owner's yes.
 
 ## Don't offer
 
-- Creating customers, products, prices, payment links or subscriptions: none
-  is reviewed.
-- Cancelling subscriptions, closing disputes, or payouts: the same.
-- Charging, settling, voiding, writing off, deleting or finalizing an
-  invoice, or voiding a credit note: planque refuses each.
+- Creating customers, products, prices, payment links or subscriptions,
+  cancelling subscriptions, closing disputes, or payouts: none is reviewed.
+- Voiding, deleting or writing off an invoice, unless the owner asks for it.
 
 ## Access and plans
 
-- A refund doesn't return Stripe's fee.
 - **Test mode first,** with a new key.
-- **A refund is final:** a taf can't undo it.
+- **A refund is final,** and Stripe keeps its fee.
 
 ## When it fails
 
@@ -114,14 +113,14 @@ Errors arrive as "… returned an error: …".
 
 | What the taf gets | Why | Tell the owner |
 |---|---|---|
-| Refused: several accounts, or none | The sign-in reaches more than one Stripe account | "Your Stripe sign-in reaches several accounts. Sign in again and pick the one this taf should use." |
-| Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros, so this taf can't refund it. Refund it in Stripe directly." |
-| Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That payment was already refunded, or the amount is more than what's left. Nothing new was refunded." |
-| Not found | A wrong id, or one in the other mode | "I can't find that payment (or invoice) in this Stripe account. Is it a test one?" |
+| Refused: several accounts, or none | The sign-in reaches more than one Stripe account | "Your Stripe sign-in reaches several accounts. Sign in again and pick one." |
+| Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros. Refund it in Stripe directly." |
+| Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That's more than what's left to refund, so nothing new was refunded." |
+| Not found | A wrong id, or one in the other mode | "I can't find that in this Stripe account. Is it a test one?" |
 | Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf tries again." |
-| The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is already paid or closed, so no reminder went out." |
-| Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card automatically, so I didn't send a reminder for it." |
-| Sent, but no email arrived | A test-mode invoice | "That's a test invoice, so Stripe didn't email anyone." |
+| The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is paid or closed, so nothing went out." |
+| Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card by itself, so I sent nothing." |
+| Sent, but no email arrived | A test-mode invoice | "It's a test invoice, so Stripe emailed nobody." |
 | The send is refused | Stripe's server doesn't offer it | "Stripe doesn't let this taf send invoices. It can list overdue ones for you." |
 
 A refused refund is never tried again with a different amount.
