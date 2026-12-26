@@ -30,7 +30,8 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		AmountPath: t.AmountPath, AmountFormat: t.AmountFormat, ResourcePath: t.ResourcePath,
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
 		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource(), t.replyRecord()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, RecipientLookup: t.RecipientLookup, VendorTool: vendorToolOf(t),
-		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed, VendorArgs: sendsAsNamed(g, t)}
+		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed, VendorArgs: sendsAsNamed(g, t),
+		Calls: vendorCallOf(g, t)}
 }
 
 // kiffConnection is kiffConnection with g's app, and its name for people.

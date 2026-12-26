@@ -1,0 +1,1 @@
+- **An app connected by your own key says what each call is.** KIFF is told the method and address of each of its calls, from the app's own description, so a call it has reviewed no longer asks as an unknown one. A connection you made before stays as you approved it. ([docs/api.md](docs/api.md))

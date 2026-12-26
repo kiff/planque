@@ -3642,6 +3642,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		if pinnedAPI(g) && t.UnitLookup == nil {
 			gt.OwnCurrency = t.ownCurrency(CatalogTool{Name: t.Tool, InputSchema: listed[i].InputSchema, Path: listed[i].Path})
 		}
+		if pinnedAPI(g) {
+			gt.OwnHold = ownHold(g.Request.Server, CatalogTool{Method: listed[i].Method, Path: listed[i].Path}, t)
+		}
 	}
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()

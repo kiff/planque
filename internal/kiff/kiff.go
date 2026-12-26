@@ -366,6 +366,17 @@ type Connection struct {
 	// the vendor's names, and all that's sent beside FixedArgs: KIFF then holds a
 	// call for what it sends (a guest, a folder), not for what the tool could.
 	VendorArgs bool `json:"vendor_args,omitempty"`
+	// Calls is where the tool's calls go at its vendor, for one reached with a person's own key: KIFF finds the reviewed row of
+	// a call by it, where the tool's name is only the description's. Taken only when the tool is created. nil where planque can't
+	// say one address, and KIFF then knows nothing of the call.
+	Calls *VendorCall `json:"calls,omitempty"`
+}
+
+// VendorCall is one call on a vendor's API: its method, and its host and path as they're sent, with {} for each part of the path
+// that a call fills in.
+type VendorCall struct {
+	Method  string `json:"method"`
+	Address string `json:"address"`
 }
 
 // Update is what a relay may change on a tool it registered (PATCH): only

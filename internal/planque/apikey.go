@@ -1095,6 +1095,11 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	if hostOf(target) != host {
 		return OpNotSent, refusal(CodeDefinitionInvalid, "Refused by planque: the call would leave "+host+". Nothing was sent.")
 	}
+	// KIFF classed the call by where planque said it goes, when the tool was made. The description is read by the operation's name,
+	// so what's about to be sent is held against that.
+	if said := vendorCallOf(g, tool); said != nil && !goesTo(said, method, target) {
+		return OpNotSent, refusal(CodeDefinitionInvalid, "Refused by planque: the call would go somewhere else than "+said.Method+" "+said.Address+", which its person approved. Nothing was sent.")
+	}
 	ctx, err = s.withSecretHeader(ctx, g)
 	if err != nil {
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: planque couldn't read this app's credentials.")

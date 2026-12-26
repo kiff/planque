@@ -392,7 +392,7 @@ func shapeNames(schema json.RawMessage, rest string) bool {
 // before. With it goes the currency a new payment is fixed to (OwnCurrency),
 // so KIFF knows what the amount is in: never a refund's, which is paid in its
 // charge's currency whatever the grant fixes, and the field an operation's
-// row holds (actHolds). A dotted pin, or any other, stays planque's alone. nil when there is none.
+// row holds (actHolds; OwnHold on a person's own key). A dotted pin, or any other, stays planque's alone. nil when there is none.
 func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	var f map[string]json.RawMessage
 	put := func(name string, pin json.RawMessage) {
@@ -412,6 +412,10 @@ func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	}
 	if t.OwnCurrency != "" {
 		hold(t.OwnCurrency)
+	}
+	if t.OwnHold != "" {
+		text, _ := json.Marshal(string(t.Fixed[t.OwnHold]))
+		put(t.OwnHold, text)
 	}
 	return f
 }

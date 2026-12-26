@@ -34,6 +34,8 @@ type restVendor struct {
 
 type restCall struct {
 	Method, Path, Query, Key string
+	// Escaped is the path as it came.
+	Escaped string
 	// Sent is the body as it came, a form's too.
 	Sent string
 	Body map[string]any
@@ -71,7 +73,7 @@ func newRESTVendor(t *testing.T) *restVendor {
 			_, _ = io.WriteString(w, "openapi: 3.0.3\n")
 			return
 		}
-		c := restCall{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Key: r.Header.Get("X-API-Key")}
+		c := restCall{Method: r.Method, Path: r.URL.Path, Escaped: r.URL.EscapedPath(), Query: r.URL.RawQuery, Key: r.Header.Get("X-API-Key")}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &c.Body)
 		c.Sent = string(b)

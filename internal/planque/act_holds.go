@@ -119,6 +119,19 @@ func heldAt(base string, op CatalogTool, t ToolRequest) string {
 	return h.says(t.Tool, h.name)
 }
 
+// ownHold is the field of a held act that t fixes as its row holds it, on an operation of the vendor's own description at base;
+// "" where the operation is no held act, or its request leaves the field out (unsaid).
+func ownHold(base string, op CatalogTool, t ToolRequest) string {
+	at, _, ok := addressOf(base, op)
+	if !ok {
+		return ""
+	}
+	if h, ok := heldAct(at, op.Method); ok && sameJSON(t.Fixed[h.name], h.value) {
+		return h.name
+	}
+	return ""
+}
+
 // heldAct is the row of the call that goes to at: the one written so, part for part, or else any that a call could be made to
 // reach by what it fills in.
 func heldAct(at, method string) (actHold, bool) {
