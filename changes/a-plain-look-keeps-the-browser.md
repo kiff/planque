@@ -1,0 +1,1 @@
+- **A page opens right after a look at a product.** The look runs no browser, and still used one up, so the page opened after it waited up to two minutes for a fresh one.

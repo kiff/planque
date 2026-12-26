@@ -50,6 +50,14 @@ type Paced interface {
 	Sent() Pace
 }
 
+// Continuing is a session whose worker says, as it closes, whether it takes
+// another start. A worker that doesn't say has ended with the session.
+type Continuing interface {
+	// GoesOn is true once the session is closed and its worker said it goes
+	// on: the session ran no browser, or the worker serves many.
+	GoesOn() bool
+}
+
 // sentHosts records Sent, and the host of the last page any answer named.
 type sentHosts struct {
 	mu   sync.Mutex
