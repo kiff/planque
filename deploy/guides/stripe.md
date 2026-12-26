@@ -91,14 +91,22 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 
 **Read the invoice again just before sending:** Stripe sends a paid one too.
 
-**"Send the invoice when the job is done":** the owner's draft, finalized, then sent: two tools, each a line on the
-Card. On the first, fix `parameters.auto_advance` to false: Stripe could charge saved cards.
+**"Send the invoice when the job is done":** the draft, finalized, then sent: two tools, each a line on the
+Card. On the first, fix `parameters.auto_advance` to false (`auto_advance` on a key): Stripe could charge saved cards.
+
+**The draft made from what they say, on a key,** each a tool of its own:
+
+1. `GetCustomers`, by `email`; `PostCustomers` (`name`, `email`) only where there's none.
+2. `PostInvoices`: `customer`, `days_until_due`; fix `collection_method` to `send_invoice` and `auto_advance` to
+   false. Give the taf no other field.
+3. `PostInvoiceitems`: `customer`, `invoice` (the draft's id), `amount` in `amount_argument`, `description`;
+   fix `currency`.
 
 **What to keep:** each invoice's id and its reminders sent. Each send waits for the owner's yes.
 
 ## Don't offer
 
-- Creating customers, products, prices, payment links or subscriptions,
+- Creating products, prices, payment links or subscriptions,
   cancelling subscriptions, closing disputes, or payouts: none is reviewed.
 - Voiding, deleting or writing off an invoice, unless the owner asks for it.
 
