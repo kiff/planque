@@ -631,8 +631,13 @@ func TestConnectorConcurrentReplayAndAbandonedSignIn(t *testing.T) {
 		p := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "reply_ticket", Sub: "agt_taf", Op: "concurrent", Args: args})
 		var wg sync.WaitGroup
 		for i := 0; i < 8; i++ {
+			// Each call reads the connection's record for itself, as each request does.
+			own, err := e.s.loadGrant(context.Background(), tenant, g.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
 			wg.Add(1)
-			go func() { defer wg.Done(); e.s.call(context.Background(), g, "reply_ticket", args, p) }()
+			go func() { defer wg.Done(); e.s.call(context.Background(), own, "reply_ticket", args, p) }()
 		}
 		wg.Wait()
 		if f.executions != 1 {
