@@ -30,7 +30,7 @@ func TestAnAsksGrantIsReadInTheWordsOfItsDigest(t *testing.T) {
 	german, _ := g.digestIn("de")
 	others, _ := other.digestIn("fr")
 	request, _ := json.Marshal(g.Request)
-	relabeled, _ := digestV2(request, "de", wordsIn(g, "fr"))
+	relabeled, _ := asAPhoneDigests(request, "de", wordsIn(g, "fr"))
 
 	read := func(grant, digest string) (int, map[string]any) {
 		return e.do("GET", "/v1/accounts/"+tenant+"/grants?grant="+grant+"&digest="+digest, nil, e.phone, "")
@@ -47,7 +47,7 @@ func TestAnAsksGrantIsReadInTheWordsOfItsDigest(t *testing.T) {
 		}
 		// The phone works it out again over what came, and draws its own frame.
 		sent, _ := json.Marshal(v["request"])
-		if sum, _ := digestV2(sent, v["lang"].(string), v["text"].(string)); sum != want.digest {
+		if sum, _ := asAPhoneDigests(sent, v["lang"].(string), v["text"].(string)); sum != want.digest {
 			t.Errorf("%s: what was sent gives %s, not the ask's %s", name, sum, want.digest)
 		}
 		if v["status_words"] != words.Approve("de").WaitingForYou {
@@ -110,7 +110,7 @@ func TestAnAsksGrantIsNeverReadInWordsItHadBefore(t *testing.T) {
 	g.says(saidNamed)
 	_, before := g.sayingIn(saidAsked, "fr")
 	request, _ := json.Marshal(g.Request)
-	old, _ := digestV2(request, "fr", before)
+	old, _ := asAPhoneDigests(request, "fr", before)
 	if _, text, ok := g.signed(old); !ok || text != before {
 		t.Fatalf("the words as asked aren't known: %q %v", text, ok)
 	}

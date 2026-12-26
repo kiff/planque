@@ -89,7 +89,7 @@ func TestARecordFromBeforeSaysWhatItSaid(t *testing.T) {
 	request, _ := json.Marshal(g.Request)
 	for _, lang := range words.Languages {
 		_, kept[lang] = g.sentenceIn(g.saying(), lang)
-		digests[lang], _ = digestV2(request, lang, kept[lang])
+		digests[lang], _ = asAPhoneDigests(request, lang, kept[lang])
 	}
 	signed := *g.Approval
 	// As the version before wrote it.

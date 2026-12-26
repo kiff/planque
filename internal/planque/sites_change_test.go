@@ -55,7 +55,7 @@ func TestASiteChangeAppliesInPlaceOnlyOnceSigned(t *testing.T) {
 	if err := json.Unmarshal(mustJSON(offer["request"]), &request); err != nil || !slices.Equal(request.Browser.Sites, []string{"shop.example", "other.example"}) {
 		t.Fatalf("the offered request's sites: %v (%v)", request.Browser, err)
 	}
-	if want, _ := digestV2(mustJSON(offer["request"]), offer["lang"].(string), offer["text"].(string)); offer["digest"] != want {
+	if want, _ := asAPhoneDigests(mustJSON(offer["request"]), offer["lang"].(string), offer["text"].(string)); offer["digest"] != want {
 		t.Fatalf("the offered digest %v isn't digest_v 2 over its request and words (%s)", offer["digest"], want)
 	}
 	if !strings.Contains(offer["text"].(string), "other.example") {
