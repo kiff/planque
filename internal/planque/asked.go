@@ -55,8 +55,7 @@ func (q *askedTools) lists(t ToolRequest) bool {
 // ofApp are those of tools more can be said of: the app lists it, and planque would serve it.
 func (q *askedTools) ofApp(tools []ToolRequest) []ToolRequest {
 	return slices.DeleteFunc(slices.Clone(tools), func(t ToolRequest) bool {
-		_, op, _, narrowed := narrowedTo(t)
-		return !q.lists(t) || bankApproval(t.Tool) || narrowed && neverSent(t.Tool, op)
+		return !q.lists(t) || bankApproval(t.Tool)
 	})
 }
 

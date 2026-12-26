@@ -43,47 +43,16 @@ type describer struct {
 	// Accounts is the vendor's own tool that lists the accounts a sign-in covers, each with its mode: how planque knows what
 	// Context is on a sign-in that's there (knowsMode).
 	Accounts string
-	// Never are the operations a broad write is never narrowed to, and a
-	// call through it never sends: each voids, deletes, finalizes, pays or
-	// writes off a bill or a credit, and none can be taken back. As a
-	// managed app's never-served tools (connector.NeverServedTools).
-	Never []string
 }
 
 var describers = []describer{{Tool: "stripe_api_details", OpArg: "stripe_api_operation_id", Params: narrowedParams,
-	Writes: []string{"stripe_api_write"}, Reads: []string{"stripe_api_read"}, Context: []string{stripeContext, stripeLivemode}, Accounts: stripeAccountsTool,
-	Never: []string{
-		"PostInvoicesInvoiceVoid",              // voids an invoice
-		"PostInvoicesInvoicePay",               // charges the customer now
-		"PostInvoicesInvoiceMarkUncollectible", // writes the debt off
-		"DeleteInvoicesInvoice",                // deletes a draft
-		"PostInvoicesInvoiceFinalize",          // makes a draft a bill the customer owes
-		"PostInvoicesInvoiceAttachPayment",     // pays an invoice with a payment
-		"PostCreditNotesIdVoid",                // voids a credit note
-		"PostBillingCreditGrantsIdVoid",        // voids a credit grant
-	}}}
+	Writes: []string{"stripe_api_write"}, Reads: []string{"stripe_api_read"}, Context: []string{stripeContext, stripeLivemode}, Accounts: stripeAccountsTool}}
 
-// neverSent says planque never sends op through tool, a vendor's broad
-// write (describer.Never). Matched without case or surrounding spaces, so
-// no spelling of one gets through.
-func neverSent(tool, op string) bool {
-	op = strings.TrimSpace(op)
-	for _, d := range describers {
-		if slices.Contains(d.Writes, tool) && slices.ContainsFunc(d.Never, func(n string) bool { return strings.EqualFold(n, op) }) {
-			return true
-		}
-	}
-	return false
-}
-
-// neverSentCall says why planque never sends a call through tool, a
-// vendor's broad write, or "": it names an operation that moves money or closes a bill for good
-// (the pinned one of a narrowed tool, or the one the taf set on a broad
-// one). It fails closed: arguments that aren't an object, or an operation
-// that isn't one string, are never sent either, so the guard never rests on
-// how the vendor reads them. A call that names no operation is left to the
+// operationUnread says why a call through tool, a vendor's broad write, isn't sent, or "": its arguments aren't an object, or
+// its operation isn't one string, so what KIFF decided on and what the vendor would run may not be one thing. It rests on no
+// operation's name: what each does is KIFF's to class and its Card's to open. A call that names no operation is left to the
 // vendor, which refuses it.
-func neverSentCall(tool string, vendorArgs json.RawMessage) string {
+func operationUnread(tool string, vendorArgs json.RawMessage) string {
 	for _, d := range describers {
 		if !slices.Contains(d.Writes, tool) {
 			continue
@@ -100,9 +69,6 @@ func neverSentCall(tool string, vendorArgs json.RawMessage) string {
 		// null decodes to "" without an error: it names no operation, and it isn't one string either.
 		if json.Unmarshal(raw, &op) != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return "planque never sends a call through " + tool + " whose " + d.OpArg + " isn't one operation's id"
-		}
-		if neverSent(tool, op) {
-			return "planque never sends " + strings.TrimSpace(op) + " through " + tool + ", since it moves money or closes a bill for good"
 		}
 	}
 	return ""
