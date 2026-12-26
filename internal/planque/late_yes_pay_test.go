@@ -3,8 +3,10 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +55,18 @@ func (e *browserEnv) askedToPay(g *Grant, l lateYes, at time.Time) {
 		e.t.Fatalf("read: %v", sc)
 	}
 	e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: l.op, Args: mustJSON(l.args), IssuedAt: at})
+}
+
+// asked reads the checkout, has the pay described, and answers its block.
+func (e *browserEnv) asked(g *Grant, l lateYes, at time.Time) map[string]any {
+	e.t.Helper()
+	e.askedToPay(g, l, at)
+	_, sc := e.describePay(g, l.op, l.asked, maps.Clone(l.args))
+	block, _ := sc["browser_block"].(map[string]any)
+	if block == nil {
+		e.t.Fatalf("described: %v", sc)
+	}
+	return block
 }
 
 // payNow is the approved pay, sent once it's described.
@@ -179,7 +193,7 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test"); !ok {
+			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test"); !ok {
 				t.Fatal("not armed")
 			}
 		}, browser.CodeOutcomeUnknown},
@@ -201,53 +215,139 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 	}
 }
 
-// Two questions can wait on one checkout. Once one of them was paid and nobody
-// knows how it ended, a yes to the other buys nothing, however late it comes
-// and whatever was read since: the checkout's own mark lasts a day.
+// Two questions can wait for the same things at one shop. Once one of them was
+// paid and nobody knows how it ended, a yes to the other buys nothing, however
+// late it comes, whatever was read since and whatever address the shop gives
+// the cart: the checkout's own mark lasts a day, on its address alone.
 // Category: money
-// Attack: a second pay on a checkout whose first may have placed the order, approved days later
-// Refused: outcome_unknown, no browser, no block
+// Attack: a second pay for what a first may have bought, approved days later or on a new checkout
+// Refused: outcome_unknown, no block, no order
 func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 	first := sharedLateYes(t)
-	second := lateYes{op: "op_second", asked: "op_second:describe", again: "op_second:describe:2", args: first.args}
+	at := func(op, url string) lateYes {
+		return lateYes{op: op, asked: op + ":describe", again: op + ":describe:2", args: map[string]any{"url": url, "ref": first.args["ref"]}}
+	}
+	same, anew := at("op_second", fakes.ShopCheckout), at("op_second", fakes.ShopCheckout+"?checkout_session_id=cs_2")
 	for name, c := range map[string]struct {
-		lose bool
-		read bool
-		late time.Duration
-		code string
+		second lateYes
+		lose   bool
+		read   bool
+		item   string // what the second question's cart holds instead
+		late   time.Duration
+		code   string
 	}{
-		"an hour later":                     {true, false, time.Hour, browser.CodeOutcomeUnknown},
-		"two days later":                    {true, false, 48 * time.Hour, browser.CodeOutcomeUnknown},
-		"six days later, read again since":  {true, true, 6 * 24 * time.Hour, browser.CodeOutcomeUnknown},
-		"the first one's outcome was known": {false, false, 48 * time.Hour, ""},
+		"an hour later":                                 {second: same, lose: true, late: time.Hour, code: browser.CodeOutcomeUnknown},
+		"25 hours later":                                {second: same, lose: true, late: 25 * time.Hour, code: browser.CodeOutcomeUnknown},
+		"six days later, read again since":              {second: same, lose: true, read: true, late: 6 * 24 * time.Hour, code: browser.CodeOutcomeUnknown},
+		"a new checkout, an hour later":                 {second: anew, lose: true, late: time.Hour, code: browser.CodeOutcomeUnknown},
+		"a new checkout, 25 hours later":                {second: anew, lose: true, late: 25 * time.Hour, code: browser.CodeOutcomeUnknown},
+		"a new checkout, read again since":              {second: anew, lose: true, read: true, late: 6 * 24 * time.Hour, code: browser.CodeOutcomeUnknown},
+		"other things on the same address":              {second: same, lose: true, item: "Red pen", late: 25 * time.Hour},
+		"a new checkout with other things":              {second: anew, lose: true, item: "Red pen", late: 25 * time.Hour},
+		"the first one's outcome was known":             {second: same, late: 48 * time.Hour},
+		"a new checkout, the first one's outcome known": {second: anew, late: 48 * time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newBrowserEnv(t)
 			g := e.connect()
 			start := time.Now().Truncate(time.Second)
-			e.askedToPay(g, second, start)
-			_, sc := e.describePay(g, first.op, first.asked, map[string]any{"url": first.args["url"], "ref": first.args["ref"]})
-			block, _ := sc["browser_block"].(map[string]any)
+			e.b.LineItem = c.item
+			e.askedToPay(g, c.second, start)
+			e.b.LineItem = ""
+			block := e.asked(g, first, start)
 			e.b.LoseAnswer = c.lose
 			e.payNow(g, first, block, start)
 			e.b.LoseAnswer = false
 			orders := len(e.b.Orders)
+			if orders != 1 {
+				t.Fatalf("the first pay: %v", e.b.Orders)
+			}
 			yes := start.Add(c.late)
 			e.nowIs(yes)
+			e.b.LineItem = c.item
 			if c.read {
-				if _, sc := e.callOn(g, "", "", yes, "browse_checkout", map[string]any{"url": first.args["url"]}); sc["total"] != "2.50" {
+				if _, sc := e.callOn(g, "", "", yes, "browse_checkout", map[string]any{"url": c.second.args["url"]}); sc["total"] != "2.50" {
 					t.Fatalf("read: %v", sc)
 				}
 			}
-			sessions := e.b.Sessions
-			out, sc := e.describePay(g, second.op, second.again, map[string]any{"url": second.args["url"], "ref": second.args["ref"]})
+			out, sc := e.describePay(g, c.second.op, c.second.again, maps.Clone(c.second.args))
 			if code(sc) != c.code || (sc["browser_block"] != nil) != (c.code == "") || len(e.b.Orders) != orders {
 				t.Fatalf("described again: %s", out)
 			}
-			if c.code != "" && e.b.Sessions != sessions {
-				t.Fatal("the shop was opened for a pay that can't go")
+			if c.code != "" && !strings.Contains(out, start.UTC().Format(time.RFC3339)) {
+				t.Fatalf("it doesn't say when the other was made: %s", out)
 			}
 		})
+	}
+}
+
+// A yes inside the read's 15 minutes isn't described again, so the pay itself
+// looks for another's mark, right before its click. A new ask for the same
+// things waits a day, on a new checkout too, since a Card may let it go with
+// nobody asked; then it goes on the new yes, and the old one still doesn't.
+// Category: money
+// Attack: two questions for the same cart on two checkouts, both approved within minutes
+// Refused: outcome_unknown, nothing clicked
+func TestAPayLooksForAnotherRightBeforeItsClick(t *testing.T) {
+	first := sharedLateYes(t)
+	args := map[string]any{"url": fakes.ShopCheckout + "?checkout_session_id=cs_2", "ref": first.args["ref"]}
+	second := lateYes{op: "op_second", asked: "op_second:describe", args: args}
+	third := lateYes{op: "op_third", asked: "op_third:describe", args: args}
+	e := newBrowserEnv(t)
+	g := e.connect()
+	start := time.Now().Truncate(time.Second)
+	block2 := e.asked(g, second, start)
+	block1 := e.asked(g, first, start)
+	e.nowIs(start.Add(time.Minute))
+	e.b.LoseAnswer = true
+	if out, _ := e.payNow(g, first, block1, start.Add(time.Minute)); len(e.b.Orders) != 1 {
+		t.Fatalf("the first pay: %s (orders %v)", out, e.b.Orders)
+	}
+	e.b.LoseAnswer = false
+	soon := start.Add(5 * time.Minute)
+	e.nowIs(soon)
+	if out, sc := e.payNow(g, second, block2, soon); code(sc) != browser.CodeOutcomeUnknown || len(e.b.Orders) != 1 {
+		t.Fatalf("the second, five minutes on: %s (orders %v)", out, e.b.Orders)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, second.op)); ok {
+		t.Fatal("a pay that clicked nothing left its mark")
+	}
+	e.nowIs(soon)
+	if _, sc := e.callOn(g, "", "", soon, "browse_checkout", map[string]any{"url": args["url"]}); sc["total"] != "2.50" {
+		t.Fatalf("read: %v", sc)
+	}
+	if out, sc := e.describePay(g, third.op, third.asked, maps.Clone(args)); code(sc) != browser.CodeOutcomeUnknown || sc["browser_block"] != nil {
+		t.Fatalf("asked for again within the day: %s", out)
+	}
+	later := start.Add(25 * time.Hour)
+	third.op, third.asked = "op_fourth", "op_fourth:describe"
+	if out, sc := e.describePay(g, second.op, second.op+":describe:2", maps.Clone(args)); code(sc) != browser.CodeOutcomeUnknown {
+		t.Fatalf("the old yes: %s", out)
+	}
+	if out, sc := e.payNow(g, third, e.asked(g, third, later), later); code(sc) != "" || len(e.b.Orders) != 2 {
+		t.Fatalf("asked afresh: %s (orders %v)", out, e.b.Orders)
+	}
+}
+
+// A pay's mark holds no words of what was bought, and goes with the connection.
+func TestAPaysMarkHoldsNoWordsAndGoesWithItsGrant(t *testing.T) {
+	l := sharedLateYes(t)
+	e := newBrowserEnv(t)
+	g := e.connect()
+	start := time.Now().Truncate(time.Second)
+	block := e.asked(g, l, start)
+	e.b.LoseAnswer = true
+	e.payNow(g, l, block, start)
+	it, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, l.op))
+	var kept map[string]string
+	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 4 || len(kept["salt"]) != 32 || len(kept["on"]) != 64 || len(kept["buys"]) != 64 || kept["on"] == kept["buys"] {
+		t.Fatalf("kept: %v %s", ok, it.Doc)
+	}
+	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {
+		t.Fatalf("disconnect: %d %v", st, out)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, l.op)); ok {
+		t.Fatal("still kept once disconnected")
 	}
 }
 

@@ -784,10 +784,16 @@ already given. Where any of it differs, or the taf's own newer read does, the
 answer is `checkout_changed`: no block, nothing bought, and the taf asks again.
 A checkout that can't be read then says so by its own code (`total_unread`,
 `browser_busy`, `browser_unavailable`, `site_refused`), never as changed, and
-one whose earlier pay ended unknown stays `outcome_unknown`. So does one where
-another pay on the same checkout, made since the owner was asked, may have
-placed the order: each pay leaves a mark of its own before its click, kept those
-7 days and taken away once its outcome is known.
+one whose earlier pay ended unknown stays `outcome_unknown`.
+
+So does a pay for the same things at the same shop as another one made since the
+owner was asked, whose outcome isn't known: that one may have bought them. It
+goes by the shop's domain, the items and how many, whatever address the shop gives
+the cart and whatever they cost now. Each pay leaves such a mark right before its click, as a salted digest and
+no words, kept those 7 days and taken away only when its outcome is known. No
+read, no retry and no time lifts it for a question already asked. A new pay for
+those things can be asked for a day after the other one, and it's the new yes that
+counts.
 
 ### The live sign-in view
 

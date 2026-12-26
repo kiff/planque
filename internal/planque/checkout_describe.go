@@ -146,7 +146,7 @@ type describedPay struct {
 type askedPay struct {
 	Salt string `json:"salt"`
 	Asks string `json:"asks"`
-	// At is when: a pay on the same checkout made since, with an outcome that
+	// At is when: a pay for the same things made since, with an outcome that
 	// isn't known, stops this one (unknownSince).
 	At time.Time `json:"at"`
 }
@@ -191,27 +191,42 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	case none && first:
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total was read on this checkout: read it with "+checkoutName(g)+" first", false)
 	case !rec.UnknownAt.IsZero():
-		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it isn't described again", false)
+		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout, made at "+rec.UnknownAt.UTC().Format(time.RFC3339)+", ended without a known outcome, so it isn't described again", false)
 	}
 	stale := none || !s.now().Before(rec.ReadAt.Add(min(checkoutKept, describedKept)))
 	if stale && first {
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout was read too long ago: read it again first", false)
 	}
-	if !first {
+	// held refuses this pay beside another for the same things whose outcome
+	// isn't known, made since since.
+	held := func(lines []browser.Line, since time.Time) (any, bool) {
+		at, err := s.unknownSince(ctx, g, a.URL, lines, since, "")
+		if err != nil {
+			return browserRefusal(CodeRecordUnavailable, "planque could not read the pays made at this shop", false), true
+		}
+		return besideUnknown(at), !at.IsZero()
+	}
+	if first {
+		// A new ask waits as long as the checkout's own mark lasts, on whatever
+		// address the shop gives the cart: a Card may let it go by itself.
+		if out, stop := held(rec.Checkout.Lines, s.now().Add(-unknownKept)); stop {
+			return OpNotSent, out
+		}
+	} else {
 		var was askedPay
 		if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skAsked(g, op), &was); errors.Is(err, errNotFound) {
 			return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout this pay was asked on isn't kept: read it with "+checkoutName(g)+", and ask for the pay again", false)
 		} else if err != nil {
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read what this pay was asked on", false)
 		}
-		switch lost, err := s.unknownSince(ctx, g, a.URL, was.At); {
-		case err != nil:
-			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the pays made on this checkout", false)
-		case lost:
-			return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "another pay on this checkout ended without a known outcome since the owner was asked about this one, so it isn't placed: check the account for the order before a new call", false)
-		}
+		// Where the page isn't what was asked any more, another pay on this
+		// address may be why, and that's what is said.
+		beside, lost := held(nil, was.At)
 		if stale {
 			now, state, out := s.openCheckout(ctx, g, p, a.URL)
+			if now == nil && lost {
+				return OpNotSent, beside
+			}
 			if now == nil {
 				return state, out
 			}
@@ -219,8 +234,14 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 			rec = checkoutRecord{Site: browser.Site(now.page.URL), Checkout: *now.checkout, ReadAt: s.now().UTC()}
 			it = store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, a.URL), Ver: it.Ver, TTL: s.now().Add(checkoutKept).Unix()}
 		}
+		if a.asks(rec.Checkout, was.Salt) != was.Asks && lost {
+			return OpNotSent, beside
+		}
 		if a.asks(rec.Checkout, was.Salt) != was.Asks {
 			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout isn't what the owner was asked about any more (its lines, its total, the shop or the address): nothing was paid; read it with "+checkoutName(g)+", and ask for the pay again", false)
+		}
+		if out, stop := held(rec.Checkout.Lines, was.At); stop {
+			return OpNotSent, out
 		}
 	}
 	expires := rec.ReadAt.UTC().Add(describedKept)

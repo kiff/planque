@@ -570,8 +570,16 @@ func TestAnUnknownPayBlocksTheSameCheckoutUnderAnyOperation(t *testing.T) {
 	if third := pay("op_third"); code(last) != browser.CodeOutcomeUnknown || len(e.b.Orders) != 1 {
 		t.Fatalf("after a read: %s (orders %v)", third, e.b.Orders)
 	}
-	// A different cart (another total) is a new checkout: read, then paid once.
+	// Another price for the same things is held the same.
 	e.b.Total = "9.00"
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] != "9.00" {
+		t.Fatalf("another price's read: %v", sc)
+	}
+	if out := pay("op_other_price"); !strings.Contains(out, "Refused") || len(e.b.Orders) != 1 {
+		t.Fatalf("the same things at another price: %s (orders %v)", out, e.b.Orders)
+	}
+	// A cart with other things is a new checkout: read, then paid once.
+	e.b.LineItem = "Red pen"
 	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] != "9.00" {
 		t.Fatalf("a different cart's read: %v", sc)
 	}
@@ -654,10 +662,10 @@ func TestOnlyOnePayArmsACheckoutItBothRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Both pays hold the same record at the same version.
-	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test"); !ok {
+	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test"); !ok {
 		t.Fatal("the first pay couldn't arm the checkout")
 	}
-	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test")
+	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test")
 	if ok {
 		t.Fatal("the second pay armed a checkout the first already armed")
 	}

@@ -191,7 +191,7 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 // unmark ends the mark of a's pay on its checkout (payMark): its outcome is
 // known. One that can't be cleared is logged, and stops a late yes there.
 func (s *Server) unmark(ctx context.Context, a assignmentRecord) {
-	if _, _, err := s.KV.Delete(ctx, tenantPK(a.Lease.Tenant), skPayMark(a.Grant, a.Checkout, leaseKey(a.Lease))); err != nil {
+	if _, _, err := s.KV.Delete(ctx, tenantPK(a.Lease.Tenant), skPayMark(a.Grant, leaseKey(a.Lease))); err != nil {
 		s.log().WarnContext(ctx, "pay: the pay's own mark wasn't cleared", slog.String("grant", a.Grant), logerr.Err(err))
 	}
 }
@@ -694,7 +694,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	if !s.markCardPaying(ctx, card) {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
 	}
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, leaseKey(pa.Lease), leaseKey(pa.Lease)); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, leaseKey(pa.Lease), leaseKey(pa.Lease), pa.Lease.Holder); !ok {
 		return OpNotSent, refusal
 	}
 	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
