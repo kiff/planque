@@ -984,7 +984,7 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		// Who signs what a window is for, beside each refusal above: without it, a day with no refusal can't be told from a
 		// day when no computer came. It's read to decide whether phones need a window too (WindowRequired), and goes then.
 		s.log().InfoContext(r.Context(), "routine act signed", slog.String("tenant", tenant), slog.String("platform", a.Platform),
-			slog.String("key", a.Key), slog.Bool("in_window", a.Window != ""))
+			slog.Bool("in_window", a.Window != ""))
 	}
 	return a, nil
 }

@@ -466,8 +466,8 @@ func TestARoutineActIsLoggedWithTheKindOfDeviceThatSigned(t *testing.T) {
 		status       int
 		want         map[string]any
 	}{
-		{"a phone, no window", "", phone, 200, map[string]any{"msg": "routine act signed", "platform": "ios", "key": "device", "in_window": false}},
-		{"a computer in its window", window, pc, 200, map[string]any{"msg": "routine act signed", "platform": "windows", "key": "device", "in_window": true}},
+		{"a phone, no window", "", phone, 200, map[string]any{"msg": "routine act signed", "platform": "ios", "in_window": false}},
+		{"a computer in its window", window, pc, 200, map[string]any{"msg": "routine act signed", "platform": "windows", "in_window": true}},
 		{"a computer, no window", "", pc, 403, map[string]any{"msg": "device key short of the route", "platform": "windows", "key": "device"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

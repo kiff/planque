@@ -24,6 +24,7 @@ func TestARefusedChromeBuildLogsWhatItSaidOfItself(t *testing.T) {
 		if st != 201 {
 			t.Fatalf("open: %d %v", st, out)
 		}
+		logs.Reset() // the phone's own act isn't the extension's: only what the extension sent is read below
 		key, _ := p256Key(t)
 		st, _ = e.do("POST", "/v1/extension/pairings/"+out["lookup"].(string), map[string]any{"key": key, "version": version,
 			"manifest_hash": hash, "browser": "Chrome 131", "os": os, "proof": b64(32)}, nil, "")
@@ -43,7 +44,6 @@ func TestARefusedChromeBuildLogsWhatItSaidOfItself(t *testing.T) {
 		t.Errorf("the log carries the key or proof:\n%s", line)
 	}
 	// What isn't in its shape is logged as malformed, never as sent.
-	logs.Reset()
 	if st := post("<script>"+strings.Repeat("a", 60), "0.2.24\nINFO forged", "macOS\x00"); st != 403 && st != 400 {
 		t.Fatalf("a malformed build: %d", st)
 	}
