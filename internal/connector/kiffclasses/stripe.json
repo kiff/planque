@@ -2502,6 +2502,7 @@
   {
    "name": "STRIPE_RETRIEVE_CHARGE",
    "hands_out": "link",
+   "link_in": ["receipt_url"],
    "class": "money",
    "kind": "money",
    "why": "A read, but the rule classes it by its whole name, and a money word in it makes it money; a table never lowers the rule. It answers the charge with its receipt_url, the receipt page Stripe hosts, which opens with no sign-in (Stripe's Charge object: \"the URL of a page that shows the receipt\"): anyone holding it reads the payment: its amount, and the card's brand and last four digits, so it hands out access."
@@ -2905,6 +2906,35 @@
    "class": "write",
    "kind": "write",
    "why": "A read, but the rule classes it by its whole name, and no read verb makes it write; a table never lowers the rule."
+  }
+ ],
+ "called": [
+  {"method": "POST", "address": "api.stripe.com/v1/customers", "class": "write", "kind": "write", "why": "Stripe's API reference, create a customer: the same call as STRIPE_CREATE_CUSTOMER. Creates a record that nobody is told of and nobody is charged by; it can be edited and deleted."},
+  {"method": "POST", "address": "api.stripe.com/v1/invoices", "class": "write", "kind": "write", "only_fixed": {"auto_advance": "false"}, "why": "Stripe's API reference, create an invoice: it makes a draft, which stays one until it's finalized, can be edited and deleted, and is neither sent nor charged. auto_advance controls whether Stripe finalizes and collects it by itself, so the row holds only where the connection fixes it at false. Any other way of making one bills a customer (STRIPE_CREATE_INVOICE), and asks as before."},
+  {"address": "mcp.stripe.com", "tool": "stripe_api_write", "operation": "PostCustomers", "class": "write", "kind": "write", "why": "The same call as POST /v1/customers, made by Stripe's own server: stripe_api_write runs any operation of Stripe's API, and is marked destructive for that; fixed to this one, it only makes a customer."},
+  {"address": "mcp.stripe.com", "tool": "stripe_api_write", "operation": "PostInvoices", "class": "write", "kind": "write", "only_fixed": {"auto_advance": "false"}, "why": "The same call as POST /v1/invoices, made by Stripe's own server: fixed to this operation and with auto_advance fixed at false, it only makes a draft that stays one."}
+ ],
+ "pinned_acts": [
+  {
+   "tool": "stripe_api_write",
+   "operation": "PostInvoicesInvoiceFinalize",
+   "as": "STRIPE_FINALIZE_INVOICE",
+   "unless_fixed": {
+    "auto_advance": "false"
+   },
+   "why": "Stripe's API reference, finalize an invoice: auto_advance controls whether Stripe performs automatic collection of the invoice. With it false the invoice's state doesn't advance without an explicit action, so nobody is charged; left out, the reference doesn't say, so it's money."
+  },
+  {
+   "tool": "stripe_api_write",
+   "operation": "PostInvoicesInvoiceMarkUncollectible",
+   "as": "STRIPE_MARK_INVOICE_UNCOLLECTIBLE",
+   "why": "The same call in Stripe's API: it decides on money owed."
+  },
+  {
+   "tool": "stripe_api_write",
+   "operation": "PostBillingCreditGrantsIdVoid",
+   "as": "STRIPE_POST_BILLING_CREDIT_GRANTS_VOID_CREDIT_GRANT",
+   "why": "The same call in Stripe's API: it changes what the customer is billed."
   }
  ],
  "pinned_twins": [
