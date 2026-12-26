@@ -17,7 +17,7 @@
 # named worker, the planque-browser-exec execution role, no task role, an image of planque-browser in this account), so
 # a hand change is never carried forward without being seen. The image is tagged live-<time> (aws.sh live) so its
 # repository keeps it. The read-back needs all of: the service's one deployment on the new revision with every task
-# running; each task on that revision, running that digest, and healthy; and planque's /healthz naming that commit as
+# running; each task on that revision, running that digest; and planque's /healthz, which asks the worker, naming that commit as
 # browser_commit with the worker current. When any fails, the service goes back to the revision it ran, and the job is
 # red.
 #
@@ -111,7 +111,8 @@ readback() { # sha digest arn
   done
   [ "$state" = done ] || { log "the service didn't settle on revision ${arn##*:} in 15 minutes"; return 1; }
   log "the service runs revision ${arn##*:} alone"
-  for i in $(seq 1 24); do # 6 minutes, for the tasks' health checks
+  state=""
+  for i in $(seq 1 24); do # 6 minutes: a task ends with its session, and the next one takes a while to start
     arns=$(aws ecs list-tasks --cluster "$CLUSTER" --service-name "$SERVICE" --desired-status RUNNING --query taskArns --output text)
     [ -n "$arns" ] && [ "$arns" != None ] || { sleep 15; continue; }
     # shellcheck disable=SC2086 # the task ARNs, one word each
@@ -120,8 +121,8 @@ readback() { # sha digest arn
     [ "$state" = ok ] && break
     sleep 15
   done
-  [ "$state" = ok ] || { log "the worker's tasks weren't healthy in 6 minutes"; return 1; }
-  log "every task runs $digest, healthy"
+  [ "$state" = ok ] || { log "no task of the worker ran in 6 minutes"; return 1; }
+  log "every task runs $digest"
   for i in $(seq 1 20); do # 5 minutes: planque reads the worker's build at most once a minute
     live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '[.browser // "none", .browser_commit // ""] | join(" ")' || true)
     if [ "$live" = "current $sha" ]; then log "planque's /healthz: browser current, browser_commit ${sha:0:12}"; return 0; fi
