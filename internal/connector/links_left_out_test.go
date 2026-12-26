@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+// oneCharge is Stripe's read of one charge. No row of KIFF's says yet where its link is, and this build leaves it out all the
+// same, by a cut of its own (internal/planque/stripe_charge_read.go, held by TestAStripeChargeReadAnswersNoLink there). Its line
+// is said here until its row in KIFF's tables says it, and that cut goes with this line.
+const oneCharge = "GetChargesCharge"
+
 // linksLeftOut is each tool whose link this build leaves out of its answer, and where its row says that link is. It's made
 // from what readKiffTables decided, and not from the rows: KIFF holds a copy of it, and lets a look run with no question
 // only when the look is in it, so a row that says a place this build does nothing with opens nothing.
@@ -17,8 +22,12 @@ func linksLeftOut() string {
 	b.WriteString("# app\ttool\twhere the way in is taken out of its answer: signed, the fields it's in, and those whose link is kept\n")
 	rows := kiffRows()
 	for _, app := range slices.Sorted(maps.Keys(rows)) {
-		for _, name := range slices.Sorted(maps.Keys(rows[app])) {
-			r := rows[app][name]
+		looks := maps.Clone(rows[app])
+		if _, pinned := looks[oneCharge]; app == "stripe" && !pinned {
+			looks[oneCharge] = kiffRow{Name: oneCharge, LinkIn: []string{"receipt_url"}, linkGoes: true}
+		}
+		for _, name := range slices.Sorted(maps.Keys(looks)) {
+			r := looks[name]
 			if !r.linkGoes {
 				continue
 			}
