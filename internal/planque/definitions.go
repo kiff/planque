@@ -295,17 +295,14 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 	return nil
 }
 
-// definitionsNamed are the definitions under names in the account at pk, each read by its key: one connection's call never reads
-// what the account's others are.
+// definitionsNamed are the definitions under names in the account at pk, and no other: one connection's call never reads what the
+// account's others are.
 func (s *Server) definitionsNamed(ctx context.Context, pk string, names []string) (map[string][]byte, error) {
-	items := make([]store.Item, len(names))
-	err := sideBySide(len(names), func(i int) error {
-		it, ok, err := s.KV.Get(ctx, pk, skDefinition(names[i]))
-		if ok {
-			items[i] = it
-		}
-		return err
-	})
+	sks := make([]string, len(names))
+	for i, n := range names {
+		sks[i] = skDefinition(n)
+	}
+	items, err := s.KV.GetAll(ctx, pk, sks)
 	return asNamed(items), err
 }
 

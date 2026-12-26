@@ -258,7 +258,7 @@ func TestAToolNobodyCanReadIsntListed(t *testing.T) {
 // readsOf counts what is read of the definitions.
 type readsOf struct {
 	store.KV
-	definitions, all atomic.Int32 // each read of one or of all; and those of all alone
+	definitions, all atomic.Int32 // each request for some of them; and those for all of an account's alone
 }
 
 func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
@@ -266,6 +266,13 @@ func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, err
 		r.definitions.Add(1)
 	}
 	return r.KV.Get(ctx, pk, sk)
+}
+
+func (r *readsOf) GetAll(ctx context.Context, pk string, sks []string) ([]store.Item, error) {
+	if len(sks) > 0 && strings.HasPrefix(sks[0], skDefinition("")) {
+		r.definitions.Add(1)
+	}
+	return r.KV.GetAll(ctx, pk, sks)
 }
 
 func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
@@ -276,7 +283,7 @@ func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, e
 	return r.KV.Query(ctx, pk, prefix)
 }
 
-// One connection is read with its own definitions, however many they are, and never with all of the account's; a list reads the
+// One connection is read with its own definitions, however many they are, in one request, and never with all of the account's; a list reads the
 // account's all at once, and none by itself.
 func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
 	ctx, kv := context.Background(), &readsOf{KV: &store.Memory{}}
@@ -294,8 +301,8 @@ func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
 	if now, _ := json.Marshal(g); !g.whole() || !bytes.Equal(now, was) {
 		t.Fatalf("not as it was: %s", now)
 	}
-	if got := kv.definitions.Load(); got != 23 || kv.all.Load() != 0 {
-		t.Fatalf("one connection of 23 definitions: %d reads, %d of all the account's", got, kv.all.Load())
+	if got := kv.definitions.Load(); got != 1 || kv.all.Load() != 0 {
+		t.Fatalf("one connection of 23 definitions: %d requests, %d of all the account's", got, kv.all.Load())
 	}
 	kv.definitions.Store(0)
 	gs := []*Grant{{}, {}}

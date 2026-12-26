@@ -98,6 +98,15 @@ func (c *Client) Do(ctx context.Context, action string, in, out any) error {
 	return err
 }
 
+// kept is the client for every call that has none of its own. planque reads up to 16 things side by side (sideBySideMax), and Go's
+// own transport keeps two connections to a host and closes the rest: each read past the second opened one anew, and agreeing on
+// its keys cost far more of a small server's processor than the read.
+var kept = func() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = 16
+	return &http.Client{Timeout: 10 * time.Second, Transport: t}
+}()
+
 // retryWait is the least wait before a dropped call is sent again.
 var retryWait = 100 * time.Millisecond
 
@@ -119,7 +128,7 @@ func (c *Client) do(ctx context.Context, action string, body []byte, out any) er
 	Sign(req, body, creds, c.Service, c.Region, time.Now())
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = kept
 	}
 	resp, err := hc.Do(req)
 	if err != nil {

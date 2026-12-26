@@ -748,7 +748,7 @@ func putDoc(ctx context.Context, kv store.KV, it store.Item, v any, c store.Cond
 	return kv.Put(ctx, it, c)
 }
 
-// loadGrant is a connection whole: its record, and what each of its tools is, which is read one by one (definitions.go).
+// loadGrant is a connection whole: its record, and what each of its tools is (definitions.go).
 func (s *Server) loadGrant(ctx context.Context, tenant, id string) (*Grant, error) {
 	g, err := s.loadRecord(ctx, tenant, id)
 	if err != nil {

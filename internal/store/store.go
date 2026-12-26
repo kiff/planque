@@ -48,6 +48,9 @@ var ErrCondition = errors.New("store: condition failed")
 // KV is the table.
 type KV interface {
 	Get(ctx context.Context, pk, sk string) (Item, bool, error)
+	// GetAll are the items under pk at sks, those of them that are there, in
+	// as few requests as the table takes.
+	GetAll(ctx context.Context, pk string, sks []string) ([]Item, error)
 	Put(ctx context.Context, it Item, c Cond) error
 	// Delete removes the item and returns it as it was, if it existed.
 	Delete(ctx context.Context, pk, sk string) (Item, bool, error)
@@ -99,6 +102,16 @@ func (m *Memory) Get(_ context.Context, pk, sk string) (Item, bool, error) {
 	}
 	it.Doc = slices.Clone(it.Doc)
 	return it, true, nil
+}
+
+func (m *Memory) GetAll(ctx context.Context, pk string, sks []string) ([]Item, error) {
+	var items []Item
+	for _, sk := range sks {
+		if it, ok, _ := m.Get(ctx, pk, sk); ok {
+			items = append(items, it)
+		}
+	}
+	return items, nil
 }
 
 func (m *Memory) Put(_ context.Context, it Item, c Cond) error {
@@ -358,6 +371,51 @@ func (d *Dynamo) Get(ctx context.Context, pk, sk string) (Item, bool, error) {
 	}
 	it := decode(out.Item)
 	return it, d.live(it), nil
+}
+
+// getAllMax is how many items DynamoDB reads in one TransactGetItems.
+const getAllMax = 100
+
+// GetAll reads by TransactGetItems, which the role's GetItem allows. DynamoDB
+// refuses one whole where any of its items is just being written, or where
+// together they pass 4 MB. Then each is read by itself, so a refusal costs
+// time and never an item.
+func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, error) {
+	var items []Item
+	for some := range slices.Chunk(sks, getAllMax) {
+		gets := make([]av, len(some))
+		for i, sk := range some {
+			gets[i] = av{"Get": av{"TableName": d.Table, "Key": d.key(pk, sk)}}
+		}
+		var out struct {
+			Responses []struct {
+				Item map[string]attr `json:"Item"`
+			} `json:"Responses"`
+		}
+		err := d.read(ctx, "TransactGetItems", av{"TransactItems": gets}, &out)
+		var answered *awsapi.Error
+		if errors.As(err, &answered) {
+			for _, sk := range some {
+				it, ok, err := d.Get(ctx, pk, sk)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					items = append(items, it)
+				}
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range out.Responses {
+			if it := decode(r.Item); r.Item != nil && d.live(it) {
+				items = append(items, it)
+			}
+		}
+	}
+	return items, nil
 }
 
 func (d *Dynamo) Put(ctx context.Context, it Item, c Cond) error {
