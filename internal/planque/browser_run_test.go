@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,14 +20,25 @@ import (
 // call made in none.
 func (e *browserEnv) callAt(g *Grant, run string, at time.Time, tool string, args map[string]any) (string, map[string]any) {
 	e.t.Helper()
+	defer e.clock(func() time.Time { return at })()
+	return e.callOn(g, run, "", at, tool, args)
+}
+
+// clock sets planque's clock, until back.
+func (e *browserEnv) clock(now func() time.Time) (back func()) {
+	e.s.Now, e.s.Permits.Now = now, now
+	return func() { e.s.Now, e.s.Permits.Now = nil, nil }
+}
+
+// callOn makes one call on a permit of at that names the person's approval,
+// if any.
+func (e *browserEnv) callOn(g *Grant, run, approval string, at time.Time, tool string, args map[string]any) (string, map[string]any) {
+	e.t.Helper()
 	op := "op_" + strings.ToLower(tool) + "_" + randomSuffix()
 	args[IdempotencyArg] = op
 	raw := mustJSON(args)
-	e.s.Now = func() time.Time { return at }
-	e.s.Permits.Now = e.s.Now
-	defer func() { e.s.Now, e.s.Permits.Now = nil, nil }()
 	return textOf(e.s.call(context.Background(), g, tool, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool,
-		Sub: g.Request.Agent, Op: op, Args: raw, Run: run, IssuedAt: at})))
+		Sub: g.Request.Agent, Op: op, Args: raw, Run: run, Approval: approval, IssuedAt: at})))
 }
 
 func (e *browserEnv) addToCart() map[string]any {
@@ -115,12 +127,52 @@ func TestAnotherRunEndsTheKeptSession(t *testing.T) {
 	}
 }
 
-// A product's page read with no browser, after the same run opened the shop: the run's kept session is what holds the shop, so
-// it ends first, as before any start that doesn't resume it, and the read isn't told that its own browser is busy with another
-// call. What the session held is kept: the run's next page starts from the sign-ins it ended with.
+// A product's page read with no browser, after the same run opened the shop: the run's kept session gave the shop back, so the
+// read isn't told that its own browser is busy with another call, and the run's next page goes on in it. With a worker that
+// rests no session yet, the kept one holds the shop: it ends first, and the next page starts from the sign-ins it ended with.
 func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
+	for _, rests := range []bool{true, false} {
+		t.Run("rests "+strconv.FormatBool(rests), func(t *testing.T) { productReadInARun(t, rests) })
+	}
+}
+
+// Invariant: a browser kept before its worker could rest one doesn't keep its own run's product read out once the worker can
+func TestAProductReadIsntKeptOutByABrowserKeptBeforeTheRoll(t *testing.T) {
 	e := newBrowserEnv(t)
-	e.s.Product = true
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
+	e.b.Contract = browser.RestContract - 1
+	g, st, out := e.connectTools(browseOpen, productData)
+	if st != 200 {
+		t.Fatalf("connect: %d %v", st, out)
+	}
+	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Text: "the page's words", Product: productRead()}}
+	at := time.Now()
+	if out, sc := e.callAt(g, "run_a", at, browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
+		t.Fatalf("the open: %s", out)
+	}
+	opened := e.b.LastSession()
+	if !e.sessionOpen(opened) {
+		t.Fatal("the open's session wasn't kept, so this proves nothing")
+	}
+	e.b.Contract = browser.RestContract
+	e.s.worker = workerCheck{} // asked again
+	if !e.s.rests(context.Background()) {
+		t.Fatal("the worker doesn't rest a session now, so this proves nothing")
+	}
+	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" || sc["way"] != wayPlainGet {
+		t.Fatalf("the same run's product read: %s", out)
+	}
+	if e.sessionOpen(opened) {
+		t.Error("the browser that held the shop is still open")
+	}
+}
+
+func productReadInARun(t *testing.T, rests bool) {
+	e := newBrowserEnv(t)
+	e.s.Product, e.s.BrowserWarm, e.s.BrowserSessions = true, true, 2
+	if !rests {
+		e.b.Contract = browser.RestContract - 1
+	}
 	g, st, out := e.connectTools(browseOpen, productData)
 	if st != 200 {
 		t.Fatalf("connect: %d %v", st, out)
@@ -137,8 +189,8 @@ func TestAProductReadIsntKeptOutByItsOwnRun(t *testing.T) {
 	if out, sc := e.callAt(g, "run_a", at.Add(5*time.Second), productData, map[string]any{"url": productPage}); code(sc) != "" || sc["way"] != wayPlainGet {
 		t.Fatalf("the same run's product read: %s", out)
 	}
-	if e.sessionOpen(opened) {
-		t.Error("the open's session is still held at the worker, with no record of it")
+	if e.sessionOpen(opened) != rests {
+		t.Errorf("the open's session after it: open %v", !rests)
 	}
 	if out, sc := e.callAt(g, "run_a", at.Add(10*time.Second), browseOpen, map[string]any{"url": productPage}); code(sc) != "" {
 		t.Fatalf("the run's next page: %s", out)

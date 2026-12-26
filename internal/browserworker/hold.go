@@ -645,6 +645,9 @@ func (s *session) Release(ctx context.Context, hold, digest string) (browser.Pag
 	if s.closed {
 		return browser.Page{}, browser.ErrHeldGone
 	}
+	if s.rest.resting() {
+		return browser.Page{}, browser.ErrResting
+	}
 	if err := s.releaseHeld(ctx, hold, digest); err != nil {
 		return browser.Page{}, err
 	}
@@ -681,7 +684,7 @@ func (s *session) releaseHeld(ctx context.Context, hold, digest string) error {
 	h.timer.Stop()
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := s.proceed(cctx, h.sid, h.req); err != nil {
+	if err := s.proceed(cctx, h.sid, h.req, s.rest.now()); err != nil {
 		// The page stopped waiting (a navigation, its own timeout, a closed
 		// frame), or robots.txt refused the page: nothing was sent.
 		s.log().Info("a held send couldn't be released: nothing was sent", slog.String("origin", h.origin), logerr.Err(err))

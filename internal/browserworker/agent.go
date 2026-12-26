@@ -108,6 +108,11 @@ type requestPaused = assetPaused
 // here, so nothing goes on unsigned that could be signed, and nothing
 // refused is signed.
 func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
+	turn := s.rest.now()
+	if turn.resting() {
+		s.abortAtRest(sid, p.RequestID)
+		return
+	}
 	s.fence.seen()
 	// A click that says what its form sends (formhold.go): the tab's pages
 	// are held to that mark while it runs.
@@ -133,7 +138,7 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}
-	_ = s.proceed(ctx, sid, p)
+	_ = s.proceed(ctx, sid, p, turn)
 }
 
 // errNotSent is a request proceed failed: robots.txt, or the site's spacing.
@@ -143,8 +148,9 @@ var errNotSent = errors.New("the request was refused before it left")
 // has an agent, after robots.txt allowed a page. A held send's release comes
 // here too (hold.go), so it goes on as every request does, and nothing else:
 // its method, address and body are never given again. It answers whether it
-// went on.
-func (s *session) proceed(ctx context.Context, sid string, p requestPaused) error {
+// went on. turn is the session's when its caller let it through: a page goes
+// on in that turn or not at all.
+func (s *session) proceed(ctx context.Context, sid string, p requestPaused, turn turn) error {
 	cont := map[string]any{"requestId": p.RequestID}
 	// Global Privacy Control rides every request of a session that sends it
 	// (gpcHeaders), signed or not.
@@ -159,7 +165,10 @@ func (s *session) proceed(ctx context.Context, sid string, p requestPaused) erro
 		return s.c.call(ctx, sid, "Fetch.continueRequest", cont, nil)
 	}
 	if p.ResourceType == "Document" {
-		switch s.robotsAllow(ctx, u) {
+		switch s.robotsAllow(ctx, u, turn) {
+		case robotsRested:
+			s.abortAtRest(sid, p.RequestID)
+			return errNotSent
 		case robotsRefuse:
 			s.blocked.Add(1)
 			s.robotsRefused.Store(true)
@@ -369,13 +378,17 @@ const (
 	robotsBusy
 	// robotsClosed: the host's crawl-delay is longer than the agent honours.
 	robotsClosed
+	// robotsRested: the session went to rest since its page was let through
+	// (rest.go). A plain read's never does.
+	robotsRested
 )
 
 // robotsAllow reads u's host's robots.txt (kept by the worker for
 // robotsKept), says whether it allows u, and when it does, waits until the
 // host's spacing (its crawl-delay, at least the agent's MinGap) has passed
-// since the last page opened there by any session of this worker.
-func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
+// since the last page opened there by any session of this worker. turn is
+// the session's when the page was let through: it goes on in that one.
+func (s *session) robotsAllow(ctx context.Context, u *url.URL, turn turn) robotsAnswer {
 	h, ok := s.lockHost(ctx, webbotauth.Authority(u.Scheme, u.Host))
 	if !ok {
 		s.paceWait.Store(1)
@@ -389,6 +402,12 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		}
 	}
 	defer release()
+	// The session went to rest while the page waited for the host: the pace
+	// the rest handed back (rest.go) is read under this lock, so the page
+	// takes no slot after it.
+	if s.rest.now() != turn {
+		return robotsRested
+	}
 	keep := robotsKept
 	if h.none {
 		keep = robotsRetry
@@ -397,8 +416,12 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 		// robots.txt is read on its own time, not the call's: a call that
 		// ends mid-read mustn't leave every later call refused (as "couldn't
 		// be read") for robotsRetry.
-		h.rules, h.none = s.fetchRobots(context.WithoutCancel(ctx), u)
-		h.read = time.Now()
+		rules, none := s.fetchRobots(context.WithoutCancel(ctx), u)
+		if none && s.rest.now() != turn {
+			// The rest cut the read: that says nothing of the host.
+			return robotsRested
+		}
+		h.rules, h.none, h.read = rules, none, time.Now()
 	}
 	path := u.EscapedPath()
 	if path == "" {
@@ -434,6 +457,10 @@ func (s *session) robotsAllow(ctx context.Context, u *url.URL) robotsAnswer {
 			s.paceWait.Store(1)
 			return robotsBusy
 		}
+	}
+	// The slot was reserved among pages that others have added to since.
+	if s.rest.now() != turn {
+		return robotsRested
 	}
 	return robotsGo
 }

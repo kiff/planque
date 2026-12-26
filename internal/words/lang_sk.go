@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Odoslať",
 		SentTitleF:           "Odoslané na %s",
 		SentNote:             "Odoslané bolo len to, čo bolo zadržané, a to raz. Čokoľvek ďalšie, čo sa táto stránka pokúsi odoslať, bude znova zadržané.",
+		SendWaits:            "Tento web sa práve používa. Nechajte túto stránku otvorenú: odošle sa to hneď, ako bude web voľný.",
 		NotSent:              "Nič nebolo odoslané",
 		NotSentDeclined:      "Rozhodli ste sa to neodoslať.",
 		NotSentNotNow:        "Zvolili ste „Teraz nie“, takže to bolo zahodené. Ak to taf skúsi znova, otázka sa vám vráti.",

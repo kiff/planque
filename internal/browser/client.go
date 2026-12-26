@@ -274,6 +274,9 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 		if e.Error == CodeHeldSend {
 			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed, Hold: e.Hold, Digest: e.Digest, Unshown: e.Unshown}
 		}
+		if e.Error == ErrResting.Error() {
+			return ErrResting
+		}
 		if held := HeldError(e.Error); held != nil {
 			return held
 		}
