@@ -88,6 +88,8 @@ jobs:
         run: bash tools/parts-left_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
         run: bash deploy/aws_code_keep_test.sh
+      - name: A rollback refuses a version that leaves out fewer links (deploy/aws.sh rollback)
+        run: bash deploy/aws_rollback_test.sh
       - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
         run: bash deploy/browserworker/environ-check_test.sh
       - name: The pool setter's deploy plans without writing, needs its go, and reads its roles back (deploy/browsersetter/aws.sh)
@@ -259,8 +261,8 @@ jobs:
           set -euo pipefail
           mkdir -p out
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags=-s -o out/bootstrap ./cmd/planque
-          cp deploy/server-apps.json deploy/catalog.json deploy/apps.json deploy/chrome-builds.txt out/
-          (cd out && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt)
+          cp deploy/server-apps.json deploy/catalog.json deploy/apps.json deploy/chrome-builds.txt internal/connector/testdata/links-left-out.tsv out/
+          (cd out && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt links-left-out.tsv)
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           # The account id stays out of this public repository.
