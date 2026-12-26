@@ -74,7 +74,7 @@ func TestAnActWithItsReadLeftOutRunsOnTheTafsLatestReadOfThatPageOnly(t *testing
 		t.Fatalf("an act left without its read on a page that changed: %s", out)
 	}
 	read := checkRefusedWithPage(t, out, sc, "Search 2")
-	if latestOf(t, c, g).Read != read {
+	if at, _ := cutShowing(read); latestOf(t, c, g).Read != at {
 		t.Fatal("the page the refusal gave isn't the latest read")
 	}
 	// Built from it, the next one runs.
@@ -176,12 +176,13 @@ func TestEveryCodeTheChromeSendsHasPlanquesWordsNamingNoTool(t *testing.T) {
 			t.Errorf("%s's words name a tool: %q", c, why)
 		}
 	}
-	// label_mismatch and form_mismatch are also planque's own refusals, before
+	// other_site is planque's own, before a step is sent; label_mismatch and
+	// form_mismatch are also planque's own refusals, before
 	// a step is sent (browser.Matches). The Chrome's form_mismatch may come
 	// after something was sent (its runner stops a submit that went elsewhere),
 	// so it's never read as a step not run; the hosted one is (unsent).
 	for c := range recoverable {
-		if !chromeNotRun[c] && c != browser.CodePageChanged && c != browser.CodeLabelMismatch && c != browser.CodeFormMismatch {
+		if !chromeNotRun[c] && c != browser.CodePageChanged && c != browser.CodeOtherSite && c != browser.CodeLabelMismatch && c != browser.CodeFormMismatch {
 			t.Errorf("%s is read again after it, but isn't a step the Chrome refused before doing anything", c)
 		}
 	}

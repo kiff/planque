@@ -450,7 +450,7 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 	}
 	if h.Page != nil {
 		tag := fenceTag()
-		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), browser.Read(*h.Page), browser.Mask(*h.Page, maxPageText)
+		out["site"], out["read"], out["page"] = browser.Site(h.Page.URL), s.keepShown(ctx, g, *h.Page), browser.Mask(*h.Page, maxPageText)
 		// What the page said of the order after Done: the page's claim, which a page can fake, never a purchase.
 		switch h.Page.PageSays {
 		case "order_confirmed":

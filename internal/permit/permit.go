@@ -50,6 +50,10 @@ type Permit struct {
 	// DecidedBy is DecidedByCard where KIFF signed that a purchase's own Card decided it, inside the figure and the total its
 	// owner signed; "" everywhere else, a permit that names an approval too. Only a purchase KIFF built whole is paid on it.
 	DecidedBy string
+	// NotOrdered are the operations of earlier pays that their owner told KIFF never ordered (claim "settled_pays", each with
+	// the outcome "not_ordered"): the account's, so not all of them planque's to know here, nor this purchase's. None where
+	// KIFF signed no such word.
+	NotOrdered []string
 	// Run is the kiff/agents run the call was made in, as KIFF signed it
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
@@ -149,8 +153,10 @@ type claims struct {
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
 		DecidedBy  string `json:"decided_by"`
-		Run        string `json:"run"`
-		Does       string `json:"does"`
+		// SettledPays is read entry by entry (notOrdered).
+		SettledPays json.RawMessage `json:"settled_pays"`
+		Run         string          `json:"run"`
+		Does        string          `json:"does"`
 		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
 		Pins map[string]json.RawMessage `json:"pins"`
 	} `json:"authorization_details"`
@@ -217,8 +223,28 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 		return Permit{}, ErrLifetime
 	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, Run: runOf(d.Run), Does: d.Does,
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, NotOrdered: notOrdered(d.SettledPays), Run: runOf(d.Run), Does: d.Does,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
+}
+
+// notOrdered are the operations a permit's settled pays say weren't ordered. An entry that can't be read, or says anything
+// else, names none and leaves the others as they are.
+func notOrdered(raw json.RawMessage) []string {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var ops []string
+	for _, one := range list {
+		var p struct {
+			Op      string `json:"op"`
+			Outcome string `json:"outcome"`
+		}
+		if json.Unmarshal(one, &p) == nil && p.Outcome == "not_ordered" && p.Op != "" {
+			ops = append(ops, p.Op)
+		}
+	}
+	return ops
 }
 
 // pinsOf is a permit's pins as the relay compares them: each a string or a boolean, as KIFF signs them; a

@@ -924,7 +924,7 @@ func TestAnApprovedActRunsOnlyOnThePageItWasReadFrom(t *testing.T) {
 	c.mu.Unlock()
 	before := len(c.sent())
 	_, sc = c.callApproved(g, browseAct, map[string]any{"url": "https://shop.example/", "read": read, "steps": []any{map[string]any{"click": "c1", "label": "Search"}}})
-	if code(sc) != browser.CodeApprovedStepGone || sc["sent"] != false {
+	if code(sc) != browser.CodePageChanged || sc["sent"] != false {
 		t.Fatalf("approved, page changed: %v", sc)
 	}
 	waitFor(t, func() bool { return len(c.sent()) >= before+1 })
