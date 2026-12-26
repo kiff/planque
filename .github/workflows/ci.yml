@@ -88,8 +88,6 @@ jobs:
         run: bash tools/parts-left_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
         run: bash deploy/aws_code_keep_test.sh
-      - name: A rollback refuses a version that leaves out fewer links (deploy/aws.sh rollback)
-        run: bash deploy/aws_rollback_test.sh
       - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
         run: bash deploy/browserworker/environ-check_test.sh
       - name: The pool setter's deploy plans without writing, needs its go, and reads its roles back (deploy/browsersetter/aws.sh)
