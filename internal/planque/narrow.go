@@ -77,6 +77,7 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 		}
 		return r
 	}
+	refused.add(checkHeld(t))
 	paths := map[string]bool{}
 	// In a set order, so a request names the same pin each time.
 	for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
@@ -390,18 +391,24 @@ func shapeNames(schema json.RawMessage, rest string) bool {
 // (takeKIFFFixed), and planque sets its own pin into the vendor's body as
 // before. With it goes the currency a new payment is fixed to (OwnCurrency),
 // so KIFF knows what the amount is in: never a refund's, which is paid in its
-// charge's currency whatever the grant fixes. A dotted pin, or any other,
-// stays planque's alone. nil when there is none.
+// charge's currency whatever the grant fixes, and the field an operation's
+// row holds (actHolds). A dotted pin, or any other, stays planque's alone. nil when there is none.
 func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	var f map[string]json.RawMessage
-	hold := func(name string) {
+	put := func(name string, pin json.RawMessage) {
 		if f == nil {
 			f = map[string]json.RawMessage{}
 		}
-		f[name] = t.Fixed[name]
+		f[name] = pin
 	}
+	hold := func(name string) { put(name, t.Fixed[name]) }
 	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
 		hold(d.OpArg)
+		// And the field that decides what the vendor does by itself after it (actHolds), as the grant holds it.
+		if h, ok := actHoldOf(t.ToolRequest); ok && sameJSON(t.Fixed[h.path], h.value) {
+			text, _ := json.Marshal(h.text)
+			put(h.name, text)
+		}
 	}
 	if t.OwnCurrency != "" {
 		hold(t.OwnCurrency)

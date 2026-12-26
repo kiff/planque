@@ -19,13 +19,17 @@ func TestAnOperationIsNeverRefusedByItsName(t *testing.T) {
 		pinned, _ := json.Marshal(op)
 		tool := ToolRequest{Tool: stripeWrite, Name: "bill_ab12", Title: "Act on an invoice", Fixed: map[string]json.RawMessage{stripeOperation: pinned},
 			Arguments: map[string]Argument{"invoice": {Type: "string", Path: "parameters.id"}}}
+		told := `{"stripe_api_operation_id":` + string(pinned) + `}`
+		if h, ok := actHoldOf(tool); ok { // granted only with its field held, and KIFF is told so
+			tool.Fixed[h.path], told = h.value, `{"`+h.name+`":"`+h.text+`","stripe_api_operation_id":`+string(pinned)+`}`
+		}
 		if r := checkNarrowing(tool); r != nil {
 			t.Errorf("%s: %+v", op, r)
 		}
 		if why := operationUnread(stripeWrite, json.RawMessage(`{"stripe_api_operation_id":`+string(pinned)+`}`)); why != "" {
 			t.Errorf("%s isn't sent: %s", op, why)
 		}
-		if c := kiffConnection(&Grant{Audience: "https://planque.test/v1/relay"}, GrantedTool{ToolRequest: tool}, "transport", "stripe"); string(c.FixedArgs) != `{"stripe_api_operation_id":`+string(pinned)+`}` || c.ReadOnly {
+		if c := kiffConnection(&Grant{Audience: "https://planque.test/v1/relay"}, GrantedTool{ToolRequest: tool}, "transport", "stripe"); string(c.FixedArgs) != told || c.ReadOnly {
 			t.Errorf("%s reaches KIFF as %s, read only %v", op, c.FixedArgs, c.ReadOnly)
 		}
 	}
@@ -117,6 +121,63 @@ func TestABroadWriteGoesOnlyFixedToOneOperation(t *testing.T) {
 	for tool, args := range map[string]string{stripeWrite: `{"parameters":{}}`, stripeRead: `["x"]`} {
 		if why := operationUnread(tool, json.RawMessage(args)); why != "" {
 			t.Errorf("%s %s: %q", tool, args, why)
+		}
+	}
+}
+
+// Finalising an invoice is granted only with Stripe's own collection held off: left out, held on, given to the taf, or under
+// another spelling of the operation, it's refused before its person is asked. KIFF is told the value, and a call that carries
+// another one is refused, whoever put it there.
+func TestAnInvoiceIsFinalisedOnlyWithItsCollectionOff(t *testing.T) {
+	ask := func(op string, more map[string]json.RawMessage, args map[string]Argument) GrantedTool {
+		pinned, _ := json.Marshal(op)
+		fixed := map[string]json.RawMessage{stripeOperation: pinned}
+		for k, v := range more {
+			fixed[k] = v
+		}
+		if args == nil {
+			args = map[string]Argument{}
+		}
+		args["invoice"] = Argument{Type: "string", Path: "parameters.id"}
+		return GrantedTool{ToolRequest: ToolRequest{Tool: stripeWrite, Name: "finalise_ab12", Title: "Finalise an invoice", Fixed: fixed, Arguments: args}}
+	}
+	const finalise = "PostInvoicesInvoiceFinalize"
+	off := map[string]json.RawMessage{"parameters.auto_advance": json.RawMessage(`false`)}
+	good := ask(finalise, off, nil)
+	if r := checkNarrowing(good.ToolRequest); r != nil {
+		t.Fatalf("held off: %+v", r)
+	}
+	for name, bad := range map[string]GrantedTool{
+		"left out":               ask(finalise, nil, nil),
+		"held on":                ask(finalise, map[string]json.RawMessage{"parameters.auto_advance": json.RawMessage(`true`)}, nil),
+		"the word false":         ask(finalise, map[string]json.RawMessage{"parameters.auto_advance": json.RawMessage(`"false"`)}, nil),
+		"left to the taf":        ask(finalise, nil, map[string]Argument{"auto_advance": {Type: "boolean", Path: "parameters.auto_advance"}}),
+		"a name of the taf's":    ask(finalise, off, map[string]Argument{"auto_advance": {Type: "string", Path: "parameters.description"}}),
+		"in small letters":       ask(strings.ToLower(finalise), off, nil),
+		"other capitals":         ask("POSTInvoicesInvoiceFinalize", off, nil),
+		"a space before it":      ask(" "+finalise, off, nil),
+		"another, small letters": ask("postinvoicesinvoicepay", nil, nil),
+	} {
+		if r := checkNarrowing(bad.ToolRequest); r == nil {
+			t.Errorf("%s: granted", name)
+		}
+	}
+	held := good.kiffFixed()
+	if string(held["auto_advance"]) != `"false"` || string(held[stripeOperation]) != `"`+finalise+`"` || len(held) != 2 {
+		t.Fatalf("KIFF is told %s", held)
+	}
+	// KIFF sends what it holds with each call; planque takes it back at that value alone, and sends its own.
+	call := map[string]any{"invoice": "in_1", "auto_advance": "false", stripeOperation: finalise}
+	if err := good.takeKIFFFixed(call); err != nil {
+		t.Fatal(err)
+	}
+	body, err := good.vendorArgs(call)
+	if err != nil || string(body) != `{"parameters":{"auto_advance":false,"id":"in_1"},"stripe_api_operation_id":"`+finalise+`"}` {
+		t.Fatalf("%s %v", body, err)
+	}
+	for _, v := range []any{"true", true, false, ""} {
+		if err := good.takeKIFFFixed(map[string]any{"invoice": "in_1", "auto_advance": v}); err == nil {
+			t.Errorf("a call that says %v goes on", v)
 		}
 	}
 }
