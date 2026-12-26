@@ -1,0 +1,1 @@
+- **A purchase that was refused before anything was sent is over.** Where planque refuses a pay for good, because the checkout changed or its yes was gone, it cancels the card it had made and gives KIFF its signed word on it. So the person reads that nothing was bought, and isn't asked whether it happened. A tool's title is one line of an approval, whoever wrote it.

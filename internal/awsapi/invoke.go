@@ -45,7 +45,7 @@ func (v *Invoker) Invoke(ctx context.Context, payload []byte) ([]byte, error) {
 	Sign(req, payload, creds, "lambda", v.Region, time.Now())
 	hc := v.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = kept
 	}
 	resp, err := hc.Do(req)
 	if err != nil {

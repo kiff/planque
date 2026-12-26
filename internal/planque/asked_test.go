@@ -79,9 +79,10 @@ func TestARequestOnAKeyIsRefusedOnceForAllOfIt(t *testing.T) {
 			delete(m, "title")
 		}),
 			map[string]any{"tool": "PostNothing", "name": "nothing", "title": "Do nothing"},
-			map[string]any{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "fixed_arguments": map[string]any{"colour": "red"}})
+			map[string]any{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "fixed_arguments": map[string]any{"colour": "red"}},
+			map[string]any{"tool": "PostProxy", "name": "send_on", "title": "Send a request"})
 	}
-	words := []string{"takes a payment, so it's served narrowed", "Narrow it to one operation", "each tool needs a title", "no operation named PostNothing", "fixed argument colour isn't one of"}
+	words := []string{"takes a payment, so it's served narrowed", "leave out request.httpMethod", "each tool needs a title", "no operation named PostNothing", "fixed argument colour isn't one of"}
 	e, v, id := onAKey(t)
 	before := len(mustQuery(t, e))
 	st, out := e.again(id, wrong())
@@ -175,6 +176,7 @@ func TestABigAPIsMissingOperationIsSaidWithTheRest(t *testing.T) {
 	}
 	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc+more.String(), 1)
 	st, out := e.askAPIGrant(v, []map[string]any{{"tool": "PostNothing", "name": "nothing", "title": "Do nothing"},
-		{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "fixed_arguments": map[string]any{"colour": "red"}}}, nil)
-	saidOnce(t, st, out, "no operation named PostNothing", "fixed argument colour isn't one of", "Narrow it to one operation")
+		{"tool": "PostPaymentLinks", "name": "make_link", "title": "Make a link", "fixed_arguments": map[string]any{"colour": "red"}},
+		{"tool": "PostProxy", "name": "send_on", "title": "Send a request"}}, nil)
+	saidOnce(t, st, out, "no operation named PostNothing", "fixed argument colour isn't one of", "leave out request.httpMethod")
 }

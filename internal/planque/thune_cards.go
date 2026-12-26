@@ -71,6 +71,9 @@ type issuedCard struct {
 	// (purchasePay, before the checkout is armed): from then, a later call's
 	// refusal doesn't cancel it.
 	PayingAt time.Time `json:"paying_at,omitzero"`
+	// Refused is the refusal it was canceled for (cardEndedRefused), for
+	// planque's word on it to KIFF (payRefused).
+	Refused *payRefusal `json:"refused,omitempty"`
 }
 
 // cardsFor is the Issuing client tenant's cards are made with: on its own

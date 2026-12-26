@@ -54,30 +54,46 @@ var pathParameter = regexp.MustCompile(`\{[^{}]*\}`)
 // describedRowOf is the row of the call op makes at base, if one could be: a path with a parameter in it is every address
 // the parameter can make. whole says it goes to the row's address and nowhere else, with nothing added in the query.
 func describedRowOf(base string, op CatalogTool) (row describedRow, whole, found bool) {
-	b, err := url.Parse(strings.TrimSpace(base))
-	if err != nil {
+	at, asks, ok := addressOf(base, op)
+	if !ok {
 		return describedRow{}, false, false
 	}
-	// A parameter's place is kept through the parsing by a letter no address of ours has.
-	const filled = "\uE000"
-	written, _, asks := strings.Cut(pathParameter.ReplaceAllString(op.Path, filled), "?")
-	p, err := url.PathUnescape(written)
-	if err != nil {
-		return describedRow{}, false, false // no call can be made of it either (openapi's Request)
-	}
-	at := *b
-	at.Path, at.RawPath = b.Path+"/"+p, ""
-	parts := strings.Split(whereItGoes(&at), filled)
-	for i := range parts {
-		parts[i] = regexp.QuoteMeta(parts[i])
-	}
-	goes := regexp.MustCompile("^" + strings.Join(parts, ".+") + "$")
+	goes := filledIn(at)
 	for _, r := range describedRows {
 		if strings.EqualFold(r.method, op.Method) && goes.MatchString(r.address) {
-			return r, len(parts) == 1 && b.RawQuery == "" && !asks, true
+			return r, !strings.Contains(at, filled) && !asks, true
 		}
 	}
 	return describedRow{}, false, false
+}
+
+// filled keeps the place of a path's parameter through the parsing, by a letter no address of ours has.
+const filled = "\uE000"
+
+// addressOf is where op's call goes at base, as whereItGoes writes it, with filled for each parameter; asks says something is
+// added in the query. Not ok is an address no call can be made of either (openapi's Request).
+func addressOf(base string, op CatalogTool) (at string, asks, ok bool) {
+	b, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return "", false, false
+	}
+	written, _, asks := strings.Cut(pathParameter.ReplaceAllString(op.Path, filled), "?")
+	p, err := url.PathUnescape(written)
+	if err != nil {
+		return "", false, false
+	}
+	u := *b
+	u.Path, u.RawPath = b.Path+"/"+p, ""
+	return whereItGoes(&u), asks || b.RawQuery != "", true
+}
+
+// filledIn matches every address that at can be, once its parameters are filled in.
+func filledIn(at string) *regexp.Regexp {
+	parts := strings.Split(at, filled)
+	for i := range parts {
+		parts[i] = regexp.QuoteMeta(parts[i])
+	}
+	return regexp.MustCompile("^" + strings.Join(parts, ".+") + "$")
 }
 
 // why says what t must change to be served by the row, every fault at once, or "". whole is describedRowOf's.
