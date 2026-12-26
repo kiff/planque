@@ -136,6 +136,12 @@ func TestAFormThatSaysItsHostAloneIsNamedFirst(t *testing.T) {
 			if code(sc) != c.want || (e.added() == 1) != (c.want == "") {
 				t.Fatalf("%s (pressed %d times)", out, e.added())
 			}
+			// The browser is told the site to hold the form to, said by the step or not.
+			if c.want == "" && c.host != "" {
+				if last := e.b.Steps[len(e.b.Steps)-1]; string(last.Step.Form) != `{"host":"`+c.host+`"}` {
+					t.Fatalf("the browser holds the form to %s", last.Step.Form)
+				}
+			}
 			if c.want == browser.CodeOtherSite && !strings.Contains(out, c.host) || c.host == "" && c.want == browser.CodeOtherSite && !strings.Contains(out, browseHand) {
 				t.Fatalf("it doesn't say where the form goes, or what to do: %s", out)
 			}
