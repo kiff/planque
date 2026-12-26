@@ -1740,7 +1740,7 @@ func (s *Server) settlePay(ctx context.Context, g *Grant, op string) (refused an
 
 // besideUnknown refuses a pay because of another made at at.
 func besideUnknown(at time.Time) any {
-	return browserRefusal(browser.CodeOutcomeUnknown, "another pay for the same things at this shop, made at "+at.UTC().Format(time.RFC3339)+", ended without a known outcome: it may have bought them, so this one isn't placed. Ask the owner whether that one happened; the same things can be asked for again a day after it", false)
+	return browserRefusal(browser.CodeOutcomeUnknown, "another pay for the same things at this shop, made at "+at.UTC().Format(time.RFC3339)+", ended without a known outcome: it may have bought them, so this one isn't placed. Ask the owner whether that one happened: if it didn't, the same things can be asked for again; if nobody can say, a day after it", false)
 }
 
 // evidence is what a write kept of the page before and after, and the
