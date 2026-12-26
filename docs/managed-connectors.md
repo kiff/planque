@@ -815,16 +815,10 @@ supplies the whole request itself (`stripe-refunds@1`,
   with `id`, `amount`, `status` and `metadata.kiff_op` from the refunds list.
   Stripe writes the currency in lower case (`eur`), and KIFF compares it
   without case. KIFF refuses a refund on a charge in another currency.
-  The charge read answers only the charge's own fields, from planque's
-  allow-list (`internal/planque/stripe_charge_read.go`): `id`, `object`,
-  `amount`, `amount_captured`, `amount_refunded`, `currency`, `status`,
-  `paid`, `captured`, `refunded`, `disputed`, `created`, `livemode`,
-  `customer`, `payment_intent` and `failure_code`, each as a plain value.
-  Nothing else in Stripe's charge reaches the taf or the operation's record:
-  not `receipt_url`, the receipt page anyone holding it opens with no
-  sign-in, not the payer's billing details or card, not `metadata`, and not
-  a field Stripe adds later. An answer planque can't read as one charge is
-  withheld, and Stripe's own error goes on as it came.
+  The charge read answers the charge as a look at one does on any Stripe
+  connection: `receipt_url`, the receipt page anyone holding it opens with no
+  sign-in, is left out, and so is the card's `fingerprint`. Who paid, the
+  card's last four digits and `metadata` stay, as in the list of charges.
 - **Checked against Stripe's own description:** the narrowed tools' paths,
   the marker included, are checked against the fields `stripe_api_details`
   lists for each operation, once the owner approved it, before the refund is

@@ -440,11 +440,6 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if why := operationUnread(tool.Tool, vendorArgs); why != "" {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeToolNotServed, "Not sent: "+why+"."))
 	}
-	// Stripe's charge read answers its allow-list alone (stripe_charge_read.go).
-	chargeRead := s.stripeChargeCall(g, tool.Tool, vendorArgs)
-	if chargeRead && stripeChargeUncut(g) {
-		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeToolNotServed, "Not sent: Stripe's charge read is answered only on a direct Stripe connection."))
-	}
 	// A call that acts in one account goes only to the connection's own,
 	// whatever the grant pinned (callAccount).
 	held, code, why := callAccount(g, tool.Tool, vendorArgs)
@@ -516,8 +511,6 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	var ce *mcp.CallError
 	var rpc *mcp.RPCError
 	switch {
-	case err == nil && chargeRead:
-		return s.completed(ctx, g, name, claim, op, OpDone, stripeChargeAnswer(res))
 	case err == nil:
 		return s.completed(ctx, g, name, claim, op, OpDone, res)
 	case errors.As(err, &rpc):

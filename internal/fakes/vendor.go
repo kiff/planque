@@ -586,7 +586,7 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 				"currency": "eur", "livemode": false, "disputed": false, "status": "succeeded", "paid": true, "captured": true, "refunded": false,
 				"receipt_url":            "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF9mYWtl",
 				"billing_details":        map[string]any{"email": "customer@example.com", "name": "A Customer"},
-				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242"}},
+				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242", "fingerprint": "Xt5EWLLDS7FJjR1c"}},
 				"metadata":               map[string]any{"order": "https://shop.example/orders/1?key=secret"}}
 			if v.ChargeStructured {
 				return vendorStructured(charge), true
