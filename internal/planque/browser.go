@@ -887,8 +887,8 @@ type checkoutRecord struct {
 	// order may have been placed, so this checkout is never paid again.
 	UnknownAt time.Time `json:"unknown_at,omitzero"`
 	// ArmedFor is the case whose pay armed it (leaseKey: case, version and
-	// holder), "" for a direct pay: only that case's pay, once known to have
-	// clicked nothing, clears UnknownAt (unarm).
+	// holder), "" for a direct pay: only that case's pay, once its end is
+	// known, clears UnknownAt (unarm).
 	ArmedFor string `json:"armed_for,omitempty"`
 	// Described is each pay op's signed describe of this read
 	// (checkout_describe.go): the total the owner approved.

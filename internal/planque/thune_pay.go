@@ -172,13 +172,18 @@ func (s *Server) reportPay(ctx context.Context, id, task, token string, r payjob
 	// past its window), so no later call of the case starts a pay on it
 	// (caseCardRefusal), and the checkout's mark is cleared, so it can be read
 	// again and paid under a case approved again. A card that couldn't be
-	// canceled is logged, and the window's sweep cancels it. Only not_ordered:
-	// after ordered, issuer_check or unknown the order or the card's hold may
-	// exist.
-	if r.Outcome == "not_ordered" {
+	// canceled is logged, and the window's sweep cancels it. Ordered is a
+	// known end too: the mark goes, with the read this pay was made on, so the
+	// same things are bought once more only by a new read and a new pay. After
+	// issuer_check or unknown the order or the card's hold may exist, and the
+	// mark stays.
+	switch r.Outcome {
+	case "not_ordered":
 		l := rec.Lease
 		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedNotOrdered)
-		s.unarm(ctx, rec)
+		s.unarm(ctx, rec, false)
+	case "ordered":
+		s.unarm(ctx, rec, true)
 	}
 	return nil
 }
@@ -190,12 +195,14 @@ func leaseKey(l payjob.Lease) string {
 }
 
 // unarm clears the unknown mark a case's pay put on its checkout once that
-// pay is known to have clicked nothing (not_ordered, or never started), so a
-// failed pay doesn't leave the cart unbuyable. Only the arm this case set, on
-// the record as it was armed: a read since, another case's arm, or a direct
-// pay's (no ArmedFor, which no leaseKey equals) is left as it is. An unknown, issuer_check or ordered
-// outcome never comes here: the order may exist.
-func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
+// pay's end is known: it clicked nothing (not_ordered, or never started), or
+// it ordered. Only the arm this case set, on the record as it was armed: a
+// read since, another case's arm, or a direct pay's (no ArmedFor, which no
+// leaseKey equals) is left as it is. Where it ordered, the read goes with the
+// mark, and each describe of it: a pay asked for before then finds no read to
+// be made on. An unknown or issuer_check outcome never comes here: the order
+// may exist.
+func (s *Server) unarm(ctx context.Context, a assignmentRecord, ordered bool) {
 	var rec checkoutRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(a.Lease.Tenant), skCheckout(a.Grant, a.Checkout), &rec)
 	if err != nil {
@@ -208,6 +215,9 @@ func (s *Server) unarm(ctx context.Context, a assignmentRecord) {
 		return
 	}
 	rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
+	if ordered {
+		rec = checkoutRecord{Site: rec.Site}
+	}
 	ver := it.Ver
 	it.Ver = ver + 1
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); err != nil && !errors.Is(err, store.ErrCondition) {
@@ -760,7 +770,7 @@ func (s *Server) purchaseResult(ctx context.Context, g *Grant, assignment, holde
 				return nil, err
 			}
 			// Never claimed, so never clicked: the checkout can be paid again.
-			s.unarm(ctx, rec)
+			s.unarm(ctx, rec, false)
 			return map[string]string{"outcome": "not_started"}, nil
 		case rec.ClaimedBy != "" && now.After(rec.ClaimedAt.Add(payTaskLife)):
 			return map[string]string{"outcome": "unknown"}, nil
