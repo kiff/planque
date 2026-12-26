@@ -367,7 +367,9 @@ func (s *Server) casePay(ctx context.Context, g *Grant, p permit.Permit, a brows
 	op, out := s.purchasePayDescribed(ctx, g, p, a, rec, ver)
 	if op == OpNotSent && finalCaseRefusal(out) && a.Purchase.Lease.Tenant == g.Tenant {
 		l := a.Purchase.Lease
-		s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedRefused)
+		if s.endCaseCard(ctx, l.Tenant, l.Case, l.Version, cardEndedRefused) {
+			s.noteRefused(ctx, l, refusalCode(out))
+		}
 	}
 	return op, out
 }
@@ -383,10 +385,7 @@ func (s *Server) purchasePayDescribed(ctx context.Context, g *Grant, p permit.Pe
 // finalCaseRefusal says a case pay's answer is a refusal no retry of the same
 // call gets past. Anything else, an answer with no code included, isn't.
 func finalCaseRefusal(out any) bool {
-	r, _ := out.(map[string]any)
-	sc, _ := r["structuredContent"].(map[string]any)
-	code, _ := sc["code"].(string)
-	switch code {
+	switch refusalCode(out) {
 	case browser.CodeCheckoutChanged, browser.CodePayNotApproved, CodePayOff, CodeBadArguments:
 		return true
 	}
