@@ -26,7 +26,7 @@ On Stripe's own server; on a key, a tool is Stripe's operation by its name.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
-| `stripe_api_details` | Describes one Stripe operation's fields, before a call | read | the fields |
+| `stripe_api_details` | Describes one operation's fields | read | the fields |
 | `stripe_api_read` (the account) | Reads the account the sign-in is in | read | the account id, its country, its mode |
 | `stripe_api_read` (`GetChargesCharge`, `GetCharges`) | Reads one payment, or lists them, at most 100 a page | read | id, amount, currency, day, who paid |
 
@@ -85,20 +85,20 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 |---|---|---|---|
 | `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
-| `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill the customer owes, for good | write | the invoice, now `open` |
+| `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill, for good | write | the invoice, now `open` |
 | `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails it to its customer now | write, reaches the customer | the invoice |
 
 **Read the invoice again just before sending:** Stripe sends a paid one too.
 
-**"Send the invoice when the job is done":** the draft, finalized, then sent: two tools, each a line on the Card.
+**"Send the invoice when the job is done":** the draft, finalized, then sent, each a line on the Card.
 
 **The draft made from what they say, on a key,** each its own tool, and each asks: `GetCustomers` by `email`,
 or `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_method` fixed to `send_invoice`);
 `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
 
-**Fix `auto_advance` to false** on the draft and on finalizing: Stripe goes on by itself otherwise.
+**Fix `auto_advance` to false** on the draft and on finalizing, or Stripe goes on by itself.
 
-**What to keep:** each invoice's id and its reminders sent. Each send waits for the owner's yes.
+**What to keep:** each invoice's id and its reminders sent. Each send asks.
 
 ## Don't offer
 
