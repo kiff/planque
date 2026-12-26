@@ -369,7 +369,8 @@ click on a control the read marks `submits` (a form's submit, or a control
 whose own words are a refused word or one that sends or books: send,
 submit, book, reserve, apply, post, publish, share, save, in English,
 German, French, Spanish and Japanese), any Enter (on a field, control or
-link, or a line break typed key by key), or a fill into a field the read
+link, or a line break typed key by key into any field but a textarea,
+where it's text), or a fill into a field the read
 marks `personal` (an email or phone by its input type, or an autocomplete
 token for an email, phone, name, street address or birthday), as a page's
 suggest-as-you-type request would carry it. Escape or an arrow on a
