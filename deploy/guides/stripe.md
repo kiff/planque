@@ -92,7 +92,7 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 **Read the invoice again just before sending:** Stripe sends a paid one too.
 
 **"Send the invoice when the job is done":** the owner's draft, finalized, then sent: two tools, each its own line on the
-Card. Fix `parameters.auto_advance` to false on the first, or it's refused: with it Stripe may charge a saved card.
+Card. On the first, fix `parameters.auto_advance` to false: Stripe could charge a saved card.
 
 **What to keep:** each invoice's id and its reminders sent. Each send waits for the owner's yes.
 
