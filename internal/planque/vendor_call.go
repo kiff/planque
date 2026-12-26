@@ -21,12 +21,12 @@ var aFilledPart = regexp.MustCompile(`^\{[^{}]+\}$`)
 // server makes the call, it's that server, its tool and the one operation the grant pins. nil wherever that isn't one call read
 // one way by everybody: a managed app, a browser, a tool of a server's that pins none, a query in the path, a parameter that's a
 // piece of a part, a path that somebody could tidy into another.
-func vendorCallOf(g *Grant, t GrantedTool) *kiff.VendorCall {
+func vendorCallOf(g *Grant, t ToolRequest, method, path string) *kiff.VendorCall {
 	switch {
 	case pinnedAPI(g) && !isTelegram(g):
-		return apiCall(g.Request.API.Base, t.Method, t.Path)
+		return apiCall(g.Request.API.Base, method, path)
 	case g.Request.Server != "" && g.Request.API == nil && g.Request.Connector == nil && g.Request.Kind != KindBrowser:
-		if _, op, _, ok := narrowedTo(t.ToolRequest); ok {
+		if _, op, _, ok := narrowedTo(t); ok {
 			return serverCall(g.Request.Server, t.Tool, op)
 		}
 	}
@@ -41,11 +41,8 @@ func apiCall(base, method, path string) *kiff.VendorCall {
 	}
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
-		switch {
-		case aFilledPart.MatchString(p):
+		if aFilledPart.MatchString(p) {
 			parts[i] = contract.FilledPart
-		case strings.ContainsAny(p, "{}"):
-			return nil
 		}
 	}
 	return oneCall(kiff.VendorCall{Method: method, Address: at + strings.Join(parts, "/")})

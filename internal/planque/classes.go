@@ -250,7 +250,7 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 	}
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
-	c.Calls = vendorCallOf(g, GrantedTool{ToolRequest: t, Method: listed[i].Method, Path: listed[i].Path})
+	c.Calls = vendorCallOf(g, t, listed[i].Method, listed[i].Path)
 	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
 	class := classes[0]
 	return class.Reads() || !t.SetupReads && lookupOf(c, class)

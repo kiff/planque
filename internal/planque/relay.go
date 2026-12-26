@@ -515,7 +515,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		return s.completed(ctx, g, name, claim, op, state, res)
 	}
 	// KIFF classed the call by the operation it was told of when the tool was made, so that one is sent, or nothing.
-	if said := vendorCallOf(g, tool); said != nil && !runsThere(said, g.Request.Server, tool.Tool, vendorArgs) {
+	if said := tool.Calls; said != nil && !runsThere(said, g.Request.Server, tool.Tool, vendorArgs) {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeDefinitionInvalid, "Refused by planque: the call would run something else than "+said.Operation+", which its person approved. Nothing was sent."))
 	}
 	var res json.RawMessage

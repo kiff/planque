@@ -34,7 +34,7 @@ func TestWhereACallGoesIsSaidAsItsSent(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			g := &Grant{Request: Request{API: &APIRequest{Base: c.Base}}}
 			tool := GrantedTool{Method: c.Method, Path: c.Path}
-			got := vendorCallOf(g, tool)
+			got := vendorCallOf(g, tool.ToolRequest, tool.Method, tool.Path)
 			if mustJSONString(got) != mustJSONString(c.Calls) {
 				t.Fatalf("%s, want %s", mustJSONString(got), mustJSONString(c.Calls))
 			}
@@ -55,7 +55,7 @@ func TestWhereACallGoesIsSaidAsItsSent(t *testing.T) {
 				"a vendor's own server": {Request: Request{Server: c.Base}},
 				"a bot's token":         {Request: Request{API: &APIRequest{Base: c.Base, URL: TelegramDescription}}},
 			} {
-				if got := vendorCallOf(other, tool); got != nil {
+				if got := vendorCallOf(other, tool.ToolRequest, tool.Method, tool.Path); got != nil {
 					t.Errorf("%s says %+v", name, got)
 				}
 			}
@@ -204,6 +204,19 @@ func TestASignInsCallRunsWhatKIFFWasTold(t *testing.T) {
 	if n := writes(); n != 1 {
 		t.Fatalf("sent %d", n)
 	}
+	// KIFF was told of a refund, and the connection now holds another operation.
+	g, err := e.s.loadGrant(t.Context(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == "refund_payment" })
+	g.Tools[i].Fixed["stripe_api_operation_id"] = json.RawMessage(`"PostPayouts"`)
+	if err := e.s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := refund(); !isErr || !strings.Contains(text, "something else than PostRefunds") || writes() != 1 {
+		t.Errorf("sent %d: %s", writes(), text)
+	}
 	// What would be sent is held against what was said, by the server, the tool and the operation in it.
 	for args, same := range map[string]bool{
 		`{"stripe_api_operation_id":"PostRefunds","parameters":{}}`: true, `{"stripe_api_operation_id":"PostPayouts"}`: false,
@@ -233,7 +246,7 @@ func TestASignInsCallIsSaidWhereItsOne(t *testing.T) {
 		"Stripe's":                     {Request{Server: "https://mcp.stripe.com"}, post, "mcp.stripe.com"},
 		"with a slash":                 {Request{Server: "https://MCP.Stripe.com:443/"}, post, "mcp.stripe.com"},
 		"with a path":                  {Request{Server: "https://mcp.stripe.com/mcp"}, post, "mcp.stripe.com/mcp"},
-		"a query":                      {Request{Server: "https://mcp.stripe.com/?mode=live"}, post, ""},
+		"a query":                      {Request{Server: "https://mcp.stripe.com/mcp?mode=live"}, post, ""},
 		"no operation pinned":          {Request{Server: "https://mcp.stripe.com"}, GrantedTool{ToolRequest: ToolRequest{Tool: stripeWrite}}, ""},
 		"an operation that isn't one":  {Request{Server: "https://mcp.stripe.com"}, pinned(stripeWrite, `"Post Customers"`), ""},
 		"a tool that does one thing":   {Request{Server: "https://mcp.stripe.com"}, pinned("create_refund", `"PostCustomers"`), ""},
@@ -241,7 +254,7 @@ func TestASignInsCallIsSaidWhereItsOne(t *testing.T) {
 		"a managed app":                {Request{Server: "https://mcp.stripe.com", Connector: &ConnectorRequest{}}, post, ""},
 		"an API with a key of its own": {Request{Server: "https://mcp.stripe.com", API: &APIRequest{Base: "https://api.stripe.com"}}, post, ""},
 	} {
-		got := vendorCallOf(&Grant{Request: c.req}, c.tool)
+		got := vendorCallOf(&Grant{Request: c.req}, c.tool.ToolRequest, "", "")
 		if c.want == "" && got != nil || c.want != "" && (got == nil || *got != kiff.VendorCall{Address: c.want, Tool: stripeWrite, Operation: "PostCustomers"}) {
 			t.Errorf("%s: %s", name, mustJSONString(got))
 		}

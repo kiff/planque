@@ -201,6 +201,14 @@ func TestAnAgentsOwnWordOfAReadingIsDropped(t *testing.T) {
 	if got := e.loads(id).Request.Tools[1].DescriptionSHA256; got != "" {
 		t.Fatalf("kept: %q", got)
 	}
+	// A server's own tool is held to no description of ours.
+	e = newEnv(t)
+	look = map[string]any{"tool": "stripe_api_read", "name": "one_charge", "title": "Read one charge", "description_sha256": strings.Repeat("1", 64),
+		"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetChargesCharge"}, "arguments": map[string]any{"charge": arg("charge", "string")}}
+	id, _ = e.addToDetails(look)
+	if got := e.loads(id).Request.Tools[0].DescriptionSHA256; got != "" {
+		t.Fatalf("kept on a sign-in: %q", got)
+	}
 }
 
 // A taf has one connection on a sign-in or key. A request for a second one asks nobody, leaves nothing, and says which to add

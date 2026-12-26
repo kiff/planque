@@ -3692,6 +3692,7 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()
 	}
+	gt.Calls = vendorCallOf(g, t, gt.Method, gt.Path)
 	return gt, ""
 }
 

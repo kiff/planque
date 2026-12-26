@@ -274,6 +274,9 @@ type GrantedTool struct {
 	// OwnHold is the field of a held act (actHolds) that the grant fixes on an operation of a person's own key, told to KIFF as
 	// it is for a broad tool (kiffFixed). Set when the tool is granted: KIFF takes a fixed argument only as a tool is made.
 	OwnHold string `json:"own_hold,omitempty"`
+	// Calls is where its calls go, as KIFF was told when the tool was made (vendorCallOf): what's sent is held against it. A
+	// tool made before has none, and KIFF classes it as before.
+	Calls *kiff.VendorCall `json:"calls,omitempty"`
 	// FieldsChecked says planque read this narrowed write's operation and
 	// found every field it names there: set at its first call once checked,
 	// so a tool defined before the check (kiff/planque#61) is checked too.
