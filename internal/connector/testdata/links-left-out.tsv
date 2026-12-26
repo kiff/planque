@@ -212,6 +212,7 @@ stripe	STRIPE_GET_INVOICES_INVOICE	in hosted_invoice_url, in invoice_pdf, in rec
 stripe	STRIPE_LIST_CHARGES	in receipt_url
 stripe	STRIPE_LIST_FILES	in links.url, kept url
 stripe	STRIPE_LIST_INVOICES	in hosted_invoice_url, in invoice_pdf, in receipt_url, in next_action, in client_secret
+stripe	STRIPE_RETRIEVE_CHARGE	in receipt_url
 stripe	STRIPE_SEARCH_CHARGES	in receipt_url
 stripe	STRIPE_SEARCH_INVOICES	in hosted_invoice_url, in invoice_pdf, in receipt_url, in next_action, in client_secret
 supabase	SUPABASE_DOWNLOAD_PRIVATE_OBJECT	signed
