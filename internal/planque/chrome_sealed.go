@@ -311,6 +311,7 @@ func (s *Server) closeSealedRun(ctx context.Context, r sealedRun) {
 // call's own step 1 and kept open, answered with the signed block. The taf
 // is told nothing: the answer goes to the gateway.
 func (s *Server) describeSealed(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, d *sealedDescribe) (string, any) {
+	d.Read, _ = cutShowing(d.Read)
 	switch {
 	case !s.SealedFill:
 		return OpNotSent, browserRefusal(CodeSealedOff, "filling a saved sign-in isn't turned on", false)
@@ -542,7 +543,7 @@ func (s *Server) actSealed(ctx context.Context, g *Grant, p permit.Permit, a bro
 	}
 	page := cp.Page
 	s.keepChromeRead(ctx, g, page, sess.readID, "", true, nil)
-	return OpDone, fencedAnswer(map[string]any{"site": browser.Site(page.URL), "steps_run": 1, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}, fenceTag())
+	return OpDone, fencedAnswer(map[string]any{"site": browser.Site(page.URL), "steps_run": 1, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText)}, fenceTag())
 }
 
 // blockWords is s on one line, with no control or direction characters, cut

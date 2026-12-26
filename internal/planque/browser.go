@@ -17,6 +17,7 @@ import (
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
+	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/store"
@@ -1004,6 +1005,9 @@ type browserArgs struct {
 	// approved call is re-bound from it only if it's one kept as shown
 	// (approvedRebind); never an argument.
 	named string
+	// showing is the showing of its read the call names (cutShowing); never
+	// an argument.
+	showing string
 	// saysSendsNothing: a select, a check or back among the steps says
 	// submits: false, as the call was written (a Step keeps no difference
 	// between false and left out); never an argument.
@@ -1060,6 +1064,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
 	a.saysSendsNothing = saysSendsNothing(raw)
+	a.Read, a.showing = cutShowing(a.Read)
 	if a.Catalog && tool.Tool != productData {
 		return OpNotSent, browserRefusal(CodeBadArguments, "catalog is browse_product_data's alone", false)
 	}
@@ -1347,7 +1352,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
-		v := map[string]any{"site": site, "read": browser.Read(page), "page": browser.Mask(page, maxPageText)}
+		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
 		if tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{}); err == nil {
@@ -1463,16 +1468,24 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 	}
 	// The seller's Stripe profile, from its own site, for a token purchase.
 	s.withStripeProfile(ctx, co, page.URL)
+	unkept := browserRefusal(CodeRecordUnavailable, "the checkout was read but couldn't be kept for a pay", true)
+	_, done, err := s.paysBeside(ctx, g, u, co.Lines, "")
+	if err != nil {
+		return OpDone, unkept
+	}
 	rec := checkoutRecord{Site: site, Checkout: *co, ReadAt: s.now().UTC()}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1, TTL: s.now().Add(checkoutKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, rec, store.Cond{}); err != nil {
-		return OpDone, browserRefusal(CodeRecordUnavailable, "the checkout was read but couldn't be kept for a pay", true)
+		return OpDone, unkept
 	}
-	a := checkoutAnswer(site, page.URL, *co)
+	out := checkoutAnswer(site, page.URL, *co)
+	if done != nil {
+		out["bought"] = "the same was bought at this shop already, as far as this page says, known since " + done.Bought.UTC().Format(time.RFC3339) + ": a pay now buys it once more, which is right where once more is what was asked for"
+	}
 	if card := s.cardOnPage(g, page); card != "" {
-		a["card"] = card
+		out["card"] = card
 	}
-	return OpDone, browserAnswer(a)
+	return OpDone, browserAnswer(out)
 }
 
 // cardOnPage is payEntersCard on a checkout this grant can pay, when its page
@@ -1555,18 +1568,284 @@ func maskedAddress(d browser.Address) *browser.Address {
 // pay on the same checkout (browsePay) is refused, and a new read doesn't
 // clear it (browseCheckout). A lost condition means another pay armed it
 // first: this one clicks nothing. A record that can't be written fails closed.
-func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, armedFor string) (any, bool) {
-	rec.UnknownAt, rec.ArmedFor = s.now().UTC(), armedFor
-	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: s.now().Add(unknownKept).Unix()}
-	switch err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); {
-	case err == nil:
-		return nil, true
-	case errors.Is(err, store.ErrCondition):
-		return browserRefusal(browser.CodeOutcomeUnknown, "another pay on this checkout is under way or ended without a known outcome, so it is not placed again: check the account for the order before a new call", false), false
-	default:
+//
+// Before it, the pay op, or its case's l, leaves a mark of its own (payMark)
+// and looks for another's: one made since the owner was asked about op, for
+// the same things at this shop, may have bought them, so this one clicks
+// nothing. Its own goes first, so of two at one moment none passes
+// the other unseen. approved is whether the owner said yes to this pay, and
+// not their Card alone.
+func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, l *payjob.Lease, op string, approved bool) (any, bool) {
+	armedFor, by := "", op
+	if l != nil {
+		armedFor, by = leaseKey(*l), leaseKey(*l)
+	}
+	unmarked := func(err error) (any, bool) {
 		s.log().WarnContext(ctx, "the pay's checkout wasn't armed", slog.String("grant", g.ID), logerr.Err(err))
 		return browserRefusal(CodeRecordUnavailable, "planque could not mark the checkout before paying", false), false
 	}
+	underWay := "another pay on this checkout is under way or ended without a known outcome, so it is not placed again: check the account for the order before a new call"
+	now := s.now().UTC()
+	salt, err := randomHex(16)
+	if err != nil {
+		return unmarked(err)
+	}
+	pk, own := tenantPK(g.Tenant), skPayMark(g.ID, by)
+	mark := payMark{At: now, Salt: salt, On: bought(salt, u, nil), Buys: bought(salt, u, rec.Checkout.Lines), Op: hashOf(salt + " " + op)}
+	if l != nil {
+		mark.Case, mark.Version = l.Case, l.Version
+	}
+	switch err := putDoc(ctx, s.KV, store.Item{PK: pk, SK: own, Ver: 1, TTL: now.Add(shownKept).Unix()}, mark, store.Cond{NotExists: true}); {
+	case errors.Is(err, store.ErrCondition):
+		return browserRefusal(browser.CodeOutcomeUnknown, underWay, false), false
+	case err != nil:
+		return unmarked(err)
+	}
+	// Nothing is clicked from here to the end of this function, so where it
+	// refuses, its own mark goes.
+	refuse := func(out any, _ bool) (any, bool) {
+		_, _, _ = s.KV.Delete(ctx, pk, own)
+		return out, false
+	}
+	// What counts is when this pay was asked for, or its checkout read. Only one
+	// its owner approved stands beside another that ordered since: they said yes
+	// to both. Where their Card decided, one request may have been made twice.
+	made := rec.ReadAt
+	var was askedPay
+	switch _, err := getDoc(ctx, s.KV, pk, skAsked(g, op), &was); {
+	case err != nil && !errors.Is(err, errNotFound):
+		return refuse(unmarked(err))
+	case err == nil:
+		made = was.At
+	}
+	known := made
+	if approved && !was.At.IsZero() {
+		known = time.Time{}
+	}
+	lost, done, err := s.paysBeside(ctx, g, u, rec.Checkout.Lines, own)
+	if err != nil {
+		return refuse(unmarked(err))
+	}
+	if m := stoppedBy(lost, done, made, known); m != nil {
+		return refuse(m.refusal(), false)
+	}
+	rec.UnknownAt, rec.ArmedFor = now, armedFor
+	it := store.Item{PK: pk, SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: now.Add(unknownKept).Unix()}
+	switch err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); {
+	case errors.Is(err, store.ErrCondition):
+		return refuse(browserRefusal(browser.CodeOutcomeUnknown, underWay, false), false)
+	case err != nil:
+		return refuse(unmarked(err))
+	}
+	return nil, true
+}
+
+// payMark is a pay whose click was about to be made, and whose outcome isn't
+// known: the checkout's own mark ends in a day or with another read, and a
+// shop can give the same cart a new checkout, so a yes given to another pay
+// for the same things is held to this one (stoppedBy). It holds no words of
+// the page and is kept as long as a question waits. Where the pay ordered
+// nothing it goes, by the pay's own report or by its person's word
+// (settlePay); no read and no retry lifts it.
+type payMark struct {
+	At time.Time `json:"at"`
+	// Bought is when the pay was known to have ordered. From then on it stops
+	// only a pay read or asked for before, that its owner didn't approve
+	// themselves: whoever reads the checkout again is told, and can buy the
+	// same things once more.
+	Bought time.Time `json:"bought,omitzero"`
+	Salt   string    `json:"salt"`
+	On     string    `json:"on"`   // the checkout, by its address
+	Buys   string    `json:"buys"` // the shop and what's bought, whatever the address
+	Op     string    `json:"op"`   // the pay's operation, as KIFF names it once its person has said (settlePay)
+	// Case and Version are the purchase whose card it pays with; none for a direct pay.
+	Case    string `json:"case,omitempty"`
+	Version int    `json:"version,omitempty"`
+}
+
+// bought is a digest under salt of the checkout at u, or, with lines, of what's
+// bought there: the shop's domain, each item and how many. A price that moved
+// is still the same thing bought.
+func bought(salt, u string, lines []browser.Line) string {
+	if lines == nil {
+		return hashOf(salt + " " + u)
+	}
+	shop, ok := registrableOf(u)
+	if !ok {
+		shop = browser.Site(u)
+	}
+	what := []any{salt, shop}
+	for _, l := range lines {
+		what = append(what, l.Item, l.Quantity)
+	}
+	b, _ := json.Marshal(what)
+	return hashOf(string(b))
+}
+
+// skPayMark is where the pay by of grant has its mark, beside the checkouts
+// read, so it goes with them when the connection does.
+func skPayMark(grant, by string) string { return payMarks(grant) + hashOf(by) }
+
+// payMarks begins the marks of every pay of grant.
+func payMarks(grant string) string { return "CHECKOUT#" + grant + "#PAY#" }
+
+// markBought says on the mark of the pay by of grant that it ordered, and since
+// when that's known (payMark.Bought). Where it can't be written, the pay goes
+// on counting as one whose outcome isn't known.
+func (s *Server) markBought(ctx context.Context, tenant, grant, by string) bool {
+	var m payMark
+	it, err := getDoc(ctx, s.KV, tenantPK(tenant), skPayMark(grant, by), &m)
+	if err == nil {
+		m.Bought = s.now().UTC()
+		ver := it.Ver
+		it.Ver = ver + 1
+		err = putDoc(ctx, s.KV, it, m, store.Cond{Ver: &ver})
+	}
+	if err != nil {
+		s.log().WarnContext(ctx, "a pay's mark doesn't say that it ordered", slog.String("grant", grant), logerr.Err(err))
+	}
+	return err == nil
+}
+
+// payUnsent ends the checkout's record and the mark of the pay op on it: that
+// pay sent nothing.
+func (s *Server) payUnsent(ctx context.Context, g *Grant, u, op string) {
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, u))
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skPayMark(g.ID, op))
+}
+
+// paysBeside are the other pays for lines at u's shop: the last one made whose
+// outcome isn't known, and the last one known to have ordered, each nil where
+// there's none. A shop can keep one address for every cart, so the address
+// decides only where no lines are given. except is the mark of the pay that asks.
+func (s *Server) paysBeside(ctx context.Context, g *Grant, u string, lines []browser.Line, except string) (lost, done *payMark, err error) {
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), payMarks(g.ID))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, it := range items {
+		if it.SK == except {
+			continue
+		}
+		var m payMark
+		if err := json.Unmarshal(it.Doc, &m); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case len(lines) == 0 && m.On != bought(m.Salt, u, nil) || len(lines) > 0 && m.Buys != bought(m.Salt, u, lines):
+		case m.Bought.IsZero() && (lost == nil || m.At.After(lost.At)):
+			lost = &m
+		case !m.Bought.IsZero() && (done == nil || m.Bought.After(done.Bought)):
+			done = &m
+		}
+	}
+	return lost, done, nil
+}
+
+// stoppedBy is which of paysBeside stops a pay for the same things, or nil: one
+// made since made whose outcome isn't known, or one known since known to have
+// ordered (none, where known is zero).
+func stoppedBy(lost, done *payMark, made, known time.Time) *payMark {
+	switch {
+	case lost != nil && !lost.At.Before(made):
+		return lost
+	case done != nil && !known.IsZero() && !done.Bought.Before(known):
+		return done
+	}
+	return nil
+}
+
+// settledPays is what settlePays couldn't lift yet: by when each of those pays
+// was made, what it answers to somebody who asks for the same things.
+type settledPays map[int64]any
+
+// at is what the pay made at at answers in place of its mark, or nil for
+// one nobody has spoken of.
+func (p settledPays) at(at time.Time) any { return p[at.UnixNano()] }
+
+// settlePays lifts the marks of the pays ops, on their person's word that they
+// never ordered (permit.Permit.NotOrdered): the same things can be asked for
+// again, and are never sent on an older yes. A pay that may still be at work
+// isn't lifted yet, and a case's card ends first, so that what the person said
+// didn't happen can't be charged after they said it. What isn't lifted holds
+// the same things and nothing else (settledPays), and the same word lifts it
+// when it comes again. refused is an answer for any pay: the marks weren't read.
+func (s *Server) settlePays(ctx context.Context, g *Grant, ops []string) (kept settledPays, refused any) {
+	if len(ops) == 0 {
+		return nil, nil
+	}
+	// The marks and the checkouts they were made on, under one prefix.
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "CHECKOUT#"+g.ID+"#")
+	if err != nil {
+		return nil, s.markUnread(ctx, g, err)
+	}
+	kept = settledPays{}
+	for _, it := range items {
+		if !strings.HasPrefix(it.SK, payMarks(g.ID)) {
+			continue
+		}
+		var m payMark
+		if err := json.Unmarshal(it.Doc, &m); err != nil {
+			return nil, s.markUnread(ctx, g, err)
+		}
+		if !m.Bought.IsZero() || !slices.ContainsFunc(ops, func(op string) bool { return m.Op == hashOf(m.Salt+" "+op) }) {
+			continue
+		}
+		if out := s.settlePay(ctx, g, it, m, items); out != nil {
+			kept[m.At.UnixNano()] = out
+		}
+	}
+	return kept, nil
+}
+
+// settlePay lifts one mark (settlePays), or says why it can't yet.
+func (s *Server) settlePay(ctx context.Context, g *Grant, it store.Item, m payMark, items []store.Item) (refused any) {
+	// A direct pay ends with its call. A case's is claimed, and then runs.
+	working := browserLeaseLongest
+	if m.Case != "" {
+		working = assignmentLife + payTaskLife
+	}
+	if left := m.At.Add(working).Sub(s.now()); left > 0 {
+		secs := int((left + time.Second - 1) / time.Second)
+		r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the earlier pay may still be at work: nothing was paid; try again in about %d seconds", secs), false)
+		r["structuredContent"].(map[string]any)["retry_after"] = secs
+		return r
+	}
+	if m.Case != "" && !s.endCaseCard(ctx, g.Tenant, m.Case, m.Version, cardEndedNotOrdered) {
+		return browserRefusal(CodeRecordUnavailable, "the earlier purchase's card couldn't be ended, so it could still be charged: nothing was paid", false)
+	}
+	// The checkout it armed first, and its own mark last: a stop between
+	// the two leaves the mark for the next try.
+	for _, on := range items {
+		var rec checkoutRecord
+		if json.Unmarshal(on.Doc, &rec) != nil || !rec.UnknownAt.Equal(m.At) {
+			continue
+		}
+		rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
+		ver := on.Ver
+		on.Ver = ver + 1
+		if err := putDoc(ctx, s.KV, on, rec, store.Cond{Ver: &ver}); err != nil {
+			return s.markUnread(ctx, g, err)
+		}
+	}
+	if _, _, err := s.KV.Delete(ctx, it.PK, it.SK); err != nil {
+		return s.markUnread(ctx, g, err)
+	}
+	return nil
+}
+
+// markUnread refuses a pay because an earlier one's mark wasn't lifted.
+func (s *Server) markUnread(ctx context.Context, g *Grant, err error) any {
+	s.log().WarnContext(ctx, "an unknown pay's mark wasn't lifted", slog.String("grant", g.ID), logerr.Err(err))
+	return browserRefusal(CodeRecordUnavailable, "planque could not lift the earlier pay's mark: nothing was paid", false)
+}
+
+// refusal refuses a pay because of m, another one beside it (stoppedBy).
+func (m *payMark) refusal() any {
+	if !m.Bought.IsZero() {
+		return browserRefusal(browser.CodeAlreadyBought, "another purchase at this shop went through, known since "+m.Bought.UTC().Format(time.RFC3339)+", after this checkout was read, so this one isn't placed and nothing more was paid. Where the same is wanted once more, read the checkout again and make a new call", false)
+	}
+	return browserRefusal(browser.CodeOutcomeUnknown, "another pay for the same things at this shop, made at "+m.At.UTC().Format(time.RFC3339)+", ended without a known outcome: it may have bought them, so this one isn't placed. Ask the owner whether that one happened: if it didn't, the same things can be asked for again; if nobody can say, a day after it", false)
 }
 
 // evidence is what a write kept of the page before and after, and the
@@ -1658,6 +1937,9 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
+	if len(a.Steps) > 0 && browser.Origin(page.URL) != browser.Origin(a.URL) {
+		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
+	}
 	// No step runs on a worker that wouldn't hold its sends.
 	if len(a.Steps) > 0 {
 		if r := s.unfenced(ctx, sess); r != nil {
@@ -1667,16 +1949,17 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 	// Steps the owner approved run on the page as it is when the yes lands:
 	// a page that moves (tiles, carousels) re-reads under a new id while the
 	// owner reads the card, and the approved call would otherwise be refused
-	// and the taf ask again for the same step. Each step is put on the one
-	// field, control or link its words fit now (browser.Rebind), on the same
-	// address; if any fits none or more than one, nothing runs, once, in
-	// words, and the taf doesn't ask again. A call allowed without an ask
-	// keeps the exact read.
-	rb, code, why := s.approvedRebind(ctx, g, p, sess, &a, page)
+	// for nothing. What it sends has to be what the owner approved
+	// (approvedRebind). A call allowed without an ask keeps the exact read.
+	rb, code, why := s.approvedRebind(ctx, g, p, &a, page)
 	if code != "" {
-		g.event(s.now(), "an approved step wasn't run: the page changed and the step couldn't be found again ("+code+")")
+		g.event(s.now(), "an approved step wasn't run ("+code+")")
 		_ = s.saveGrant(ctx, g)
-		return OpNotSent, browserRefusal(code, why, false)
+		res := browserRefusal(code, why, false)
+		if c, ok := sess.(*chromeSession); ok && recoverable[code] {
+			res = s.withPage(ctx, g, c, res, page)
+		}
+		return OpNotSent, res
 	}
 	if rb != nil {
 		g.event(s.now(), "an approved step was put on the page as it reads now: read "+rb.From+" → "+rb.To)
@@ -1691,17 +1974,22 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			code, why = browser.CodePageChanged, "the read named isn't the one last shown with its fields and controls: build the steps from the page as it reads now"
 		} else if a.Read == "" {
 			code, why = browser.CodePageChanged, "browse_act needs the read from browse_open: open the page with browse_open and pass its read with the steps"
-		} else if got := browser.Read(page); got != a.Read {
+		} else if browser.Read(page) != a.Read {
 			// Refs restart on each new document: after a navigation, or a
 			// change to the page's fields and controls, a ref the taf read can
 			// name another element, so no step runs on a page it didn't read.
-			code, why = browser.CodePageChanged, "the page isn't the read the steps were built from ("+a.Read+"; it's "+got+" now): build the steps from the page as it reads now, or read it again with "+s.openToolName(ctx, g)
+			code, why = browser.CodePageChanged, "the page isn't the read the steps were built from ("+a.Read+"): build the steps from the page as it reads now, or read it again with "+s.openToolName(ctx, g)
 		} else if _, chrome := sess.(*chromeSession); !chrome && st.ChromeOnly() {
 			code, why = CodeBadArguments, "check, press, scroll, back and keys are steps in the owner's Chrome only; the hosted browser fills, selects and clicks"
 		} else if code, why = browser.Refuse(page, st); code == "" {
 			// The step's words for its ref are the page's: what the owner
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
+		}
+		if to := browser.SendsTo(page, st); code == "" && to != "" && to != browser.Origin(a.URL) && len(st.Form) == 0 {
+			// The form goes to another site than the call's: the call says so,
+			// with the read's own form, before anything is sent there.
+			code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to "+to+", another site than the call's url: call again with the form the read gives it"
 		}
 		// On a full-scope grant, a write-class step runs only on a site the
 		// Card names for that kind of write: anywhere else it's held for the
@@ -1866,7 +2154,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
 	s.keepMasked(ctx, g, page)
-	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": browser.Read(page), "page": browser.Mask(page, maxPageText),
+	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	if rb != nil {
 		answer["rebound"] = rb
@@ -1882,6 +2170,20 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		}
 	}
 	return OpDone, browserAnswer(answer)
+}
+
+// otherSite refuses a call whose page is on another origin than its url: what
+// was decided on was the url's. The answer names the page's own address, so the
+// next call does too, and is decided on that one.
+func (s *Server) otherSite(ctx context.Context, g *Grant, sess browser.Session, page browser.Page, why string) map[string]any {
+	s.keepMasked(ctx, g, page)
+	res := browserRefusal(browser.CodeOtherSite, why, false)
+	sc := res["structuredContent"].(map[string]any)
+	sc["site"], sc["url"] = browser.Site(page.URL), answerURL(page.URL)
+	if c, ok := sess.(*chromeSession); ok {
+		res = s.withPage(ctx, g, c, res, page)
+	}
+	return res
 }
 
 // payDescribed says the pay runs on a read planque described for it. A plain
@@ -1910,7 +2212,7 @@ func (s *Server) payDescribed(rec checkoutRecord, p permit.Permit, a browserArgs
 // payOpSuffix ends a case pay's op: KIFF's purchase.PayOp(holder).
 const payOpSuffix = ":pay"
 
-// chromeSess says sess is the owner's Chrome's, which keeps its own files.// chromeSess says sess is the owner's Chrome's, which keeps its own files.
+// chromeSess says sess is the owner's Chrome's, which keeps its own files.
 func chromeSess(sess browser.Session) bool {
 	_, ok := sess.(*chromeSession)
 	return ok
@@ -1929,6 +2231,93 @@ func ranNoPage(step, ran, notSent int, openTool string) map[string]any {
 	r := toolResult(text, false)
 	r["structuredContent"] = map[string]any{"steps_run": ran, "steps_not_sent": notSent, "page_dropped": "page_too_large"}
 	return r
+}
+
+// openedCheckout is a checkout opened from the grant's sign-ins and read now:
+// the session it stands in until close, and what the page shows. ctx is the
+// call's, with its clock.
+type openedCheckout struct {
+	ctx      context.Context
+	sess     browser.Session
+	page     browser.Page
+	checkout *browser.Checkout
+	close    func()
+}
+
+// openCheckout opens the checkout at u and reads it, for a pay or for a
+// describe whose read has run out, and clicks nothing. Nil, with the answer,
+// when it isn't at u's own site, shows no total, or is in another currency
+// than the grant pays in.
+func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u string) (opened *openedCheckout, state string, refused any) {
+	if s.Browser == nil {
+		return nil, OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
+	}
+	sites := []string(nil)
+	currency := ""
+	if g.Request.Browser != nil {
+		sites, currency = g.Request.Browser.Sites, g.Request.Browser.Currency
+	}
+	// A run's kept session ends first: the pay starts from the sign-ins,
+	// and the cart, it ended with (browser_run.go).
+	s.endRunOf(ctx, g)
+	stateBefore, from, err := s.openBrowserState(ctx, g)
+	if err != nil {
+		return nil, OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
+	}
+	// The call's own clock, for KIFF's forward timeout: a start that waits
+	// for the worker counts the lease's wait too (browser_settle.go).
+	ctx = withCallBegan(ctx, time.Now())
+	// A taf's call keeps its place in the line by its grant (browser_line.go).
+	ctx = withLineGrant(ctx, g.ID)
+	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
+	if err != nil {
+		return nil, OpNotSent, leaseRefusal(ctx, err, left)
+	}
+	free := func() { s.dropBrowserLease(context.WithoutCancel(ctx), lease) }
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
+	if err != nil {
+		free()
+		return nil, OpNotSent, s.startRefused(ctx, g, browsePay, err)
+	}
+	c := &openedCheckout{ctx: ctx, sess: sess, close: func() {
+		s.endSession(ctx, g, sess, from, lease)
+		free()
+	}}
+	defer func() {
+		if opened == nil {
+			c.close()
+		}
+	}()
+	if !p.Live(s.now()) {
+		return nil, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
+	}
+	page, err := sess.Open(ctx, u)
+	if err != nil {
+		return nil, OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
+	}
+	if code, why := grantAllowed(g, page.URL); code != "" {
+		return nil, OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
+	}
+	// Never on another origin than the call's: its url is what was decided on,
+	// and what the list of shops was asked about.
+	if browser.Origin(page.URL) != browser.Origin(u) {
+		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
+	}
+	if page.Refused != "" {
+		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
+	}
+	co := page.Checkout
+	if co != nil {
+		s.withStripeProfile(ctx, co, page.URL)
+	}
+	switch {
+	case co == nil || co.Total == "" || co.Currency == "":
+		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
+	case co.Currency != currency:
+		return nil, OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
+	}
+	c.page, c.checkout = page, co
+	return c, "", nil
 }
 
 // browsePay completes a checkout once, with KIFF's permit for it: the
@@ -1953,63 +2342,13 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if p.Approval == "" {
 		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)
 	}
-	if s.Browser == nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
+	now, state, out := s.openCheckout(ctx, g, p, a.URL)
+	if now == nil {
+		return state, out
 	}
-	sites := []string(nil)
-	currency := ""
-	if g.Request.Browser != nil {
-		sites, currency = g.Request.Browser.Sites, g.Request.Browser.Currency
-	}
-	// A run's kept session ends first: the pay starts from the sign-ins,
-	// and the cart, it ended with (browser_run.go).
-	s.endRunOf(ctx, g)
-	stateBefore, from, err := s.openBrowserState(ctx, g)
-	if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
-	}
-	// The call's own clock, for KIFF's forward timeout: a start that waits
-	// for the worker counts the lease's wait too (browser_settle.go).
-	ctx = withCallBegan(ctx, time.Now())
-	// A taf's call keeps its place in the line by its grant (browser_line.go).
-	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
-	if err != nil {
-		return OpNotSent, leaseRefusal(ctx, err, left)
-	}
-	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
-	if err != nil {
-		return OpNotSent, s.startRefused(ctx, g, browsePay, err)
-	}
-	defer s.endSession(ctx, g, sess, from, lease)
-	if !p.Live(s.now()) {
-		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
-	}
-	page, err := sess.Open(ctx, a.URL)
-	if err != nil {
-		return OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
-	}
-	if code, why := grantAllowed(g, page.URL); code != "" {
-		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
-	}
-	if page.Refused != "" {
-		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
-	}
-	// The page it landed on, too: a test shop that redirects to a real one
-	// pays nothing there.
-	if !s.paysAt(page.URL) {
-		return OpNotSent, browserRefusal(CodePayOff, "the checkout redirected to a shop the hosted browser doesn't pay at: nothing was paid", false)
-	}
-	co := page.Checkout
-	if co != nil {
-		s.withStripeProfile(ctx, co, page.URL)
-	}
+	defer now.close()
+	ctx, sess, page, co := now.ctx, now.sess, now.page, now.checkout
 	switch {
-	case co == nil || co.Total == "" || co.Currency == "":
-		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
-	case co.Currency != currency:
-		return OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
 	case co.Same(rec.Checkout):
 	case changedPart(rec.Checkout, *co) != "":
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout's "+changedPart(rec.Checkout, *co)+" isn't what was read and approved: read it again", false)
@@ -2043,7 +2382,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, ""); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, nil, p.Op, p.Approval != ""); !ok {
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
@@ -2051,7 +2390,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		// The click's send was failed before it left the browser: no order
 		// was placed, so the checkout isn't marked unknown. It's read again
 		// before any new pay.
-		_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+		s.payUnsent(ctx, g, a.URL, p.Op)
 		return OpNotSent, browserRefusal(browser.CodeHeldSend, fmt.Sprintf("the click that places the order tried to send (%s to %s), and planque held it before it left the browser, so no order was placed; read the checkout again before a new call", held.Method, held.Origin), false)
 	}
 	if err != nil {
@@ -2059,6 +2398,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)
 	}
 	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+	s.markBought(ctx, g.Tenant, g.ID, p.Op)
 	return OpDone, browserAnswer(map[string]any{"site": rec.Site, "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency,
 		"confirmation": noteOf(after), "evidence": s.keepEvidence(ctx, g, p.Op, sess, page, after)})
 }
