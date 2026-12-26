@@ -10,9 +10,10 @@
 # itself). The headless shell needs none of them. Both bases are pinned by
 # digest (multi-arch indexes; the worker is built for linux/arm64). The
 # packages are not: apt installs what trixie and trixie-security carry at
-# build time, so a rebuild takes the newest Chromium security release (wanted
-# for a browser). The build prints that version, so a scan or a test names
-# the Chromium it checked.
+# build time, and brings what the base came with up to them (Chromium runs on
+# the base's libc), so a rebuild takes every security release there is, and the
+# newest Chromium. The build prints that version, so a scan or a test names the
+# Chromium it checked.
 #
 # Real fonts, so a page renders as it does for a person: Noto for the
 # world's scripts (Arabic, Hebrew, Devanagari, Thai and the rest), its CJK
@@ -36,6 +37,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -X github.com/kiff/planque/int
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates tini \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
