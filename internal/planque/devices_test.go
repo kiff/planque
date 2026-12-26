@@ -442,6 +442,68 @@ func TestAComputerApprovesOnlyInsideAWindow(t *testing.T) {
 	}
 }
 
+// Each routine act that's signed is logged with the kind of device and whether it was in a window, and each one refused for
+// want of a window with the kind of device too: so a day with no refusal says whether a computer came at all. A safe act
+// isn't logged, and a signature that's refused is never logged as signed.
+func TestARoutineActIsLoggedWithTheKindOfDeviceThatSigned(t *testing.T) {
+	e := newEnv(t)
+	phone := e.device("dev_phone")
+	if st, _ := e.enrolAs(phone); st != 201 {
+		t.Fatal("enrol")
+	}
+	e.s.ComputerWindowRequired = true
+	pc := e.device("dev_pc")
+	for id, platform := range map[string]string{"dev_phone": "ios", "dev_pc": "windows"} {
+		d := e.kiff.Devices[id]
+		d.Platform = platform
+		e.kiff.Devices[id] = d
+	}
+	window := "win_" + strings.Repeat("w", 26)
+	e.kiff.Windows[window] = "dev_pc"
+	for _, c := range []struct {
+		name, window string
+		who          *fakes.Phone
+		status       int
+		want         map[string]any
+	}{
+		{"a phone, no window", "", phone, 200, map[string]any{"msg": "routine act signed", "platform": "ios", "in_window": false}},
+		{"a computer in its window", window, pc, 200, map[string]any{"msg": "routine act signed", "platform": "windows", "in_window": true}},
+		{"a computer, no window", "", pc, 403, map[string]any{"msg": "device key short of the route", "platform": "windows", "key": "device"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var logs logLines
+			e.s.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			id, digest := e.request()
+			c.who.Window = c.window
+			if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": digest}, c.who, ""); st != c.status {
+				t.Fatalf("approve: %d %v, want %d", st, out, c.status)
+			}
+			c.who.Window = ""
+			if st, _ := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+id, nil, c.who, ""); st != 200 {
+				t.Fatalf("disconnect: %d", st)
+			}
+			var lines []map[string]any
+			for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				var m map[string]any
+				if err := json.Unmarshal([]byte(l), &m); err != nil {
+					t.Fatalf("a JSON log line: %q %v", l, err)
+				}
+				if m["msg"] == "routine act signed" || m["msg"] == "device key short of the route" {
+					lines = append(lines, m)
+				}
+			}
+			if len(lines) != 1 {
+				t.Fatalf("one line for the approval and none for the disconnect: %v", lines)
+			}
+			for k, want := range c.want {
+				if lines[0][k] != want {
+					t.Errorf("%s = %v, want %v", k, lines[0][k], want)
+				}
+			}
+		})
+	}
+}
+
 // An app enrols first with no connector key: planque answers kept while
 // KIFF still takes the enrolled key, and needs_key otherwise, writing
 // nothing either way. The app mints a key only on needs_key, so no key is

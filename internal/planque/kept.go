@@ -163,7 +163,7 @@ func (s *Server) settleKept(ctx context.Context, e keptEntry, living map[string]
 		}
 		return now, "", nil
 	}
-	g, err := s.loadGrant(ctx, e.tenant, e.id)
+	g, err := s.loadRecord(ctx, e.tenant, e.id)
 	if errors.Is(err, errNotFound) {
 		return drop(keptSettled)
 	}
@@ -176,7 +176,7 @@ func (s *Server) settleKept(ctx context.Context, e keptEntry, living map[string]
 		return drop(keptSettled)
 	}
 	if e.For != "" {
-		o, err := s.loadGrant(ctx, e.tenant, e.For)
+		o, err := s.loadRecord(ctx, e.tenant, e.For)
 		if err != nil && !errors.Is(err, errNotFound) {
 			return keptUnread, "", err
 		}
