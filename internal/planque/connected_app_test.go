@@ -143,9 +143,10 @@ func TestAChangeThroughSomebodysSignInTakesTheirOwnYes(t *testing.T) {
 	colleague.DeviceID = "dev_colleague"
 	d.Subject, d.Name, d.Phone = "a_colleague", "tafs on colleague", colleague
 	e.kiff.Devices["dev_colleague"] = d
+	agent := "agt_refunds"
 	ask := func(tools []any, person string) (int, map[string]any) {
 		t.Helper()
-		body := map[string]any{"reuse": from, "agent": "agt_refunds", "agent_name": "Refunds", "tools": tools}
+		body := map[string]any{"reuse": from, "agent": agent, "agent_name": "Refunds", "tools": tools}
 		if person != "" {
 			body["person"] = person
 		}
@@ -171,7 +172,8 @@ func TestAChangeThroughSomebodysSignInTakesTheirOwnYes(t *testing.T) {
 	if st, out := e.do("POST", at+"/approve", yes, e.phone, ""); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("their own yes: %d %v", st, out)
 	}
-	// Only a look: whoever may connect tools approves it.
+	// Only a look, for another taf: whoever may connect tools approves it.
+	agent = "agt_looks"
 	if st, out = ask(aRefund("charge")[:1], ""); st != 201 {
 		t.Fatalf("a look: %d %v", st, out)
 	}

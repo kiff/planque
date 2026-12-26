@@ -242,7 +242,7 @@ func TestAReusedSignInsListTakesNoReadAway(t *testing.T) {
 	if err := e.s.saveGrant(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", fields{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", fields{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_next",
 		"tools": []any{takeDeposit(func(m fields) { m["tool"] = "take_deposit" })}}, nil, "k_setup")
 	if st != 400 || !strings.Contains(mustJSONString(out), "names no unit_lookup") {
 		t.Fatalf("%d %v", st, out)

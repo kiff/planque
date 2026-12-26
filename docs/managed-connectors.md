@@ -740,6 +740,12 @@ another account at the app, or none of these can do the job.
   approved, and its tools are checked as a new key's are: what the description
   says then is what the new yes signs, and the key goes only where it went. A
   connection cut to operations signed by name (`api.operations`) stays cut.
+- **A taf has one connection on each sign-in or key.** Where the taf that's
+  set up for is connected through one already, the answer says to add to that
+  connection and what it has, and `reuse` for that taf is refused with the same
+  words. A second one would ask its person again for what they gave, and its
+  Card would show each of those lines twice. Nothing stops `new_sign_in: true`:
+  planque doesn't know which account a new sign-in is for until it's made.
 - **A sign-in or key used again is asked for with its tools.** `reuse` with
   `tools: []` is 400 `coach_request`, field `tools`, and nothing is made: they're
   signed in, so there's nothing to connect first. Only a managed app's sign-in

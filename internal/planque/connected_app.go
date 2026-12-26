@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // An app that's connected is used for the next job on it: a request for a new sign-in or key is answered with what the person
@@ -143,13 +145,21 @@ func (s *Server) connectedFor(ctx context.Context, tenant, person string, want *
 }
 
 // alreadyConnected is the answer to a request for a new sign-in or key, for an app that its person has connected, or nil.
-func (s *Server) alreadyConnected(ctx context.Context, tenant, person string, want *Grant) (*toolRefusal, error) {
+func (s *Server) alreadyConnected(ctx context.Context, tenant string, me kiff.Me, person string, want *Grant) (*toolRefusal, error) {
 	has, err := s.connectedFor(ctx, tenant, person, want)
 	if err != nil || len(has) == 0 {
 		return nil, err
 	}
 	rows := make([]string, 0, len(has))
 	for _, g := range has {
+		// The taf's own on it takes what's new: it isn't used again beside itself (addsToOwn).
+		own, err := s.ownConnection(ctx, tenant, me, want.Request.Agent, g)
+		if err != nil {
+			return nil, err
+		}
+		if own != nil {
+			g = own
+		}
 		how := "by a sign-in"
 		if g.Request.Kind == KindAPIKey {
 			how = "by a key"
@@ -161,7 +171,9 @@ func (s *Server) alreadyConnected(ctx context.Context, tenant, person string, wa
 		if w := modeWords[g.mode()]; w != "" {
 			row += ", mode: " + w
 		}
-		if n := label(g.Request.AgentName); n != "" {
+		if own != nil {
+			row = strings.Replace(row, "reuse ", "add to ", 1) + ", this taf's own. " + own.howToAdd()
+		} else if n := label(g.Request.AgentName); n != "" {
 			row += ", used by " + n
 		}
 		rows = append(rows, "- "+row)
@@ -171,6 +183,6 @@ func (s *Server) alreadyConnected(ctx context.Context, tenant, person string, wa
 		which = "Ask them which, then ask again with it: "
 	}
 	return &toolRefusal{Code: CodeCoachRequest, Field: "reuse", Want: has[0].ID, Msg: "nothing is asked for yet: the person this is for has connected this app already, so they give no new sign-in or key.\n" +
-		strings.Join(rows, "\n") + "\n" + which + "request {reuse}, with every tool this job needs: any of the app's, whichever that connection has. " +
+		strings.Join(rows, "\n") + "\n" + which + "for one to reuse, request {reuse}, with every tool this job needs: any of the app's, whichever that connection has. " +
 		"Ask again with new_sign_in: true only where they want another account at the app, or none of these can do the job, and tell them which it is."}, nil
 }

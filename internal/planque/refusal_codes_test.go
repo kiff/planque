@@ -16,14 +16,6 @@ func TestRefusalsOfTheAgentsOwnRequestCarryACode(t *testing.T) {
 	}
 	path := func(id string) string { return "/v1/accounts/" + tenant + "/grants/" + id + "/tools" }
 
-	t.Run("asked with its tools at once", func(t *testing.T) {
-		e := newEnv(t)
-		g := e.connect()
-		if st, out := e.do("POST", path(g.ID), tools("stripe_api_read"), nil, "k_setup"); st != 409 || out["code"] != CodeCoachRequest || out["error"] != askedAtOnce {
-			t.Fatalf("%d %v", st, out)
-		}
-	})
-
 	t.Run("a tool the server doesn't list", func(t *testing.T) {
 		e := newEnv(t)
 		id := e.connectedRefunds()
