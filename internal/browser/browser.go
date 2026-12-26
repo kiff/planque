@@ -93,7 +93,7 @@ type Field struct {
 	Personal bool `json:"personal,omitempty"`
 	// Form is what Enter in this one-line field sends (FormMark): its form's,
 	// with the form's default button as the submitter. Nil when the field is
-	// in no form, or its form takes no mark.
+	// in no form, or one that sends nothing.
 	Form *FormMark `json:"form,omitempty"`
 }
 
@@ -370,7 +370,8 @@ type Step struct {
 	Label   string `json:"label,omitempty"`
 	Submits bool   `json:"submits,omitempty"`
 	To      string `json:"to,omitempty"`
-	// Form is what the step says its submit sends, {method, action}, kept
+	// Form is what the step says its submit sends, {method, action} or a
+	// host alone (FormMark), kept
 	// exactly as written: it must be the read's mark for its ref (FormMark),
 	// with no other key, or the step answers form_mismatch (Matches), and
 	// the worker holds the submit to it (a click in the hosted browser). Only

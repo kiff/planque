@@ -390,8 +390,11 @@ gives a control that submits a form, and a field whose Enter submits one,
 its form's `form`: `{method, action}`, the method `get`, `post` or `dialog`
 and the action an https address without its query or fragment, read from
 the submitter's own `formmethod` and `formaction` first, then the form's. A
-form holding a password, code, card, file or personal field, or one whose
-action isn't https, takes none. A `get` mark also names what its form can
+form holding a password, code, card, file or personal field says only where it
+goes: `{host}`, that one key, the whole origin (`https://pay.example`), and
+nothing of what's in it. So does a `get` form that shows no field, or one past
+the bounds below. The host is `""` where it can't be read, as with an action
+that isn't https. A `get` mark also names what its form can
 send, so the permit KIFF signs names it: `{method, action, enctype, fields}`,
 `enctype` `application/x-www-form-urlencoded` and `fields` each name the
 form can send with the most times it can go out, from its structure at the
@@ -401,7 +404,7 @@ only the submitter (an image button as `name.x` and `name.y`).
 Never a value, and the act's own steps never change it. A `get` form with
 more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
 a control character or holding what a read masks, names over 2,048 bytes in
-all, a `dirname` or a form-associated custom element takes no mark;
+all, a `dirname` or a form-associated custom element says its `{host}` alone;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
 `form`, exactly as the read gave it; planque refuses it before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
@@ -414,7 +417,9 @@ step and no pay; the answer is `other_site`, with the page's own `site` and
 `url`, so the next call names that one and is decided on it. A step whose form,
 by the read's mark, goes to another origin than the call's says `form`, exactly
 as the read gave it, or is refused with `other_site` and that origin, nothing
-sent.
+sent. A form whose `host` is `""` can't be named by any step: it goes only on
+its person's own yes to that call, and never because a Card's figure let the
+call through.
 
 **What a late yes sends.** `browse_open` and `browse_act` answer a page's `read`
 as the page's own fingerprint and, after a dot, the name of this showing of it:
@@ -443,7 +448,15 @@ click that made no page load at all (the page stopped the submit) also
 answers `form_mismatch`, but not as unsent: what it sent can't be said. A `get` mark then keeps the tab on the form's host
 until the page settles: an answer that moves the page to another host is
 stopped there, and since the form did go, the step's outcome is one planque
-can't vouch for. A `dialog` mark sends nothing, so any page request fails
+can't vouch for. A `{host}` mark holds the click to that origin by any method
+and path, whether the step says it or not (planque tells the browser): a submit
+the page moves to another origin is stopped, or fails at its request, and
+answers `form_mismatch`. Such a form is often sent by its page's own script, so
+no page load at all is no fault there: what the script posts meets the send
+fence and is held with the site it goes to, and a frame's page load isn't held.
+What a page's script puts in an address it fetches from another site of the
+same connection isn't seen as the form's, with this mark or without it. A
+`dialog` mark sends nothing, so any page request fails
 the step. A `post` mark's request still meets the send fence after the
 hold: with no reviewed row it's held there (`held_send`), as any form post
 is. The hosted browser holds `form` on a click; a press with `form` is the
