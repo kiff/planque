@@ -589,6 +589,10 @@ type Grant struct {
 	// revokedShared: this grant was the last on a sign-in it reused, and
 	// its disconnect or expiry revoked that sign-in; not stored.
 	revokedShared bool
+	// inside: the record this was read from holds a definition itself, as those from before each was kept once do. beside are
+	// the names of those that were found beside it, which a save needn't write again.
+	inside bool
+	beside map[string]bool
 }
 
 // Renewal is a connected grant's new sign-in under way: who approved it, the
@@ -846,14 +850,18 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 	if err := s.markDue(ctx, g); err != nil {
 		return err
 	}
-	err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: g.ver + 1, Live: liveKey(g)}, g, c)
+	record, beside, err := s.keptOutside(ctx, g)
 	if err != nil {
 		return err
 	}
+	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: g.ver + 1, Live: liveKey(g)}, record, c); err != nil {
+		return err
+	}
 	g.ver++
+	g.inside, g.beside = false, beside
 	g.closed = closed
 	s.logStage(ctx, g)
-	if err := s.keepLive(ctx, g); err != nil {
+	if err := s.keepLive(ctx, g, record); err != nil {
 		return err
 	}
 	now := g.deadline()
@@ -870,12 +878,12 @@ func (g *Grant) event(now time.Time, what string) {
 
 // keepLive writes g's live row when it counts and deletes it when it's
 // finished: the one place a grant is written (saveGrant) keeps the two in step.
-func (s *Server) keepLive(ctx context.Context, g *Grant) error {
+func (s *Server) keepLive(ctx context.Context, g *Grant, record json.RawMessage) error {
 	if !g.live() {
 		_, _, err := s.KV.Delete(ctx, tenantPK(g.Tenant), skLive(g.ID))
 		return err
 	}
-	return putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skLive(g.ID), Ver: g.ver}, g, store.Cond{})
+	return putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skLive(g.ID), Ver: g.ver}, record, store.Cond{})
 }
 
 // ensureLive writes the live rows of an account's grants made before they
