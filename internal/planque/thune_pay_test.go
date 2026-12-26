@@ -1109,7 +1109,7 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := s.armPay(ctx, g, u, rec, 1, nil, "op_test"); !ok {
+		if _, ok := s.armPay(ctx, g, u, rec, 1, nil, "op_test", true); !ok {
 			t.Fatal("the direct arm")
 		}
 		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID})

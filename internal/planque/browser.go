@@ -1549,8 +1549,9 @@ func maskedAddress(d browser.Address) *browser.Address {
 // and looks for another's: one made since the owner was asked about op, for
 // the same things at this shop, may have bought them, so this one clicks
 // nothing. Its own goes first, so of two at one moment none passes
-// the other unseen.
-func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, l *payjob.Lease, op string) (any, bool) {
+// the other unseen. approved is whether the owner said yes to this pay, and
+// not their Card alone.
+func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, l *payjob.Lease, op string, approved bool) (any, bool) {
 	armedFor, by := "", op
 	if l != nil {
 		armedFor, by = leaseKey(*l), leaseKey(*l)
@@ -1582,15 +1583,20 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 		_, _, _ = s.KV.Delete(ctx, pk, own)
 		return out, false
 	}
-	// Where nobody was asked, what counts is when the checkout was read. What
-	// was asked stands beside another that ordered: both were said yes to.
-	made, known := rec.ReadAt, rec.ReadAt
+	// What counts is when this pay was asked for, or its checkout read. Only one
+	// its owner approved stands beside another that ordered since: they said yes
+	// to both. Where their Card decided, one request may have been made twice.
+	made := rec.ReadAt
 	var was askedPay
 	switch _, err := getDoc(ctx, s.KV, pk, skAsked(g, op), &was); {
 	case err != nil && !errors.Is(err, errNotFound):
 		return refuse(unmarked(err))
 	case err == nil:
-		made, known = was.At, time.Time{}
+		made = was.At
+	}
+	known := made
+	if approved && !was.At.IsZero() {
+		known = time.Time{}
 	}
 	lost, done, err := s.paysBeside(ctx, g, u, rec.Checkout.Lines, own)
 	if err != nil {
@@ -1620,8 +1626,9 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 type payMark struct {
 	At time.Time `json:"at"`
 	// Bought is when the pay was known to have ordered. From then on it stops
-	// only a pay nobody was asked about yet on a checkout read before: whoever
-	// reads it again is told, and can buy the same things once more.
+	// only a pay read or asked for before, that its owner didn't approve
+	// themselves: whoever reads the checkout again is told, and can buy the
+	// same things once more.
 	Bought time.Time `json:"bought,omitzero"`
 	Salt   string    `json:"salt"`
 	On     string    `json:"on"`   // the checkout, by its address
@@ -2351,7 +2358,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, nil, p.Op); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, nil, p.Op, p.Approval != ""); !ok {
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})

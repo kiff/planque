@@ -799,9 +799,9 @@ A pay known to have ordered has an end, and its mark says so (`Bought`), with wh
 known. The checkout is read and paid as before: the read gives its total, and says in
 `bought` that the same was bought there and since when that's known, for those 7 days.
 So the same things can be bought once more, by a new read and a new pay, which KIFF decides
-like any other. What it stops is a pay on a read from before, that nobody was asked about
-yet: `already_bought`, and nothing is paid. A question asked by then stands, since its person
-answers for that one too.
+like any other. What it stops is a pay read or asked for before that, which its Card alone let go or which
+nobody was asked about yet: `already_bought`, and nothing is paid, so a taf that asks twice
+for one request pays once. One that its person approved goes on: they said yes to both.
 
 Its person can say how that pay ended, and then nobody waits for the day. KIFF
 signs their word into the permit of the next describe, `settled_pays`: a list, each

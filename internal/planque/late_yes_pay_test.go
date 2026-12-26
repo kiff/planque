@@ -200,7 +200,7 @@ func TestALateYesPaysItsCaseOnTheFreshRead(t *testing.T) {
 				if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skCheckout(g.ID, cart), Ver: 1}, rec, store.Cond{}); err != nil {
 					t.Fatal(err)
 				}
-				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, nil, "op_other"); !ok {
+				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, nil, "op_other", true); !ok {
 					t.Fatalf("the other pay isn't armed: %v", out)
 				}
 			}
@@ -339,7 +339,7 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test"); !ok {
+			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test", true); !ok {
 				t.Fatal("not armed")
 			}
 		}, browser.CodeOutcomeUnknown},
@@ -709,7 +709,7 @@ func TestAnUnknownPaysCardEndsBeforeItsHoldGoes(t *testing.T) {
 				t.Fatal(err)
 			}
 			lease := payjob.Lease{Tenant: tenant, Case: "pc_1", Version: 1, Holder: "op_first", Amount: 250, Currency: "EUR", Host: "shop.example"}
-			if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, &lease, "op_first"); !ok {
+			if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, &lease, "op_first", true); !ok {
 				t.Fatalf("armed: %v", out)
 			}
 			e.nowIs(start.Add(c.late))

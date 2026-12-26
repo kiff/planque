@@ -699,7 +699,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	if !s.markCardPaying(ctx, card) {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
 	}
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, &pa.Lease, pa.Lease.Holder); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, &pa.Lease, pa.Lease.Holder, p.Approval != ""); !ok {
 		return OpNotSent, refusal
 	}
 	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
