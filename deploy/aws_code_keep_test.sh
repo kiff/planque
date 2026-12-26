@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aws_code_keep_test.sh: deploy/aws.sh's CODE=keep. With the function's current code the live alias's, up uploads
 # nothing; with any other code, or no alias, it refuses and changes nothing; without CODE=keep it uploads as before.
-# upload_code is taken from aws.sh as it is, with a fake aws that logs every call.
+# upload_code is taken from aws.sh as it is, with a fake aws that logs every call. So is set_function, for the memory.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,4 +34,14 @@ if run keep live abc xyz || uploaded; then echo "FAIL: other code than live's, a
 if run keep live "" "" || uploaded; then echo "FAIL: no code read, and CODE=keep went on" >&2; fail=1; fi
 if run keep "" abc abc || uploaded; then echo "FAIL: no alias, and CODE=keep went on" >&2; fail=1; fi
 if ! run "" live abc xyz || ! uploaded; then echo "FAIL: without CODE=keep, nothing was uploaded" >&2; fail=1; fi
+
+# The memory goes with the settings: planque's own size, and a fake's.
+fn=$(sed -n '/^MEMORY=/,/^if .*MEMORY=/p;/^set_function() {$/,/^}$/p' "$here/aws.sh")
+sized() { # FAKE SIZE
+  : >"$bin/log"
+  PATH="$bin:$PATH" FAKE_LOG="$bin/log" FAKE=$1 FN=planque bash -c "set -euo pipefail; function_env() { echo env; }; $fn"$'\n'"set_function https://x" &&
+    grep -q -- "update-function-configuration .*--memory-size $2 .*--environment env" "$bin/log"
+}
+if ! sized "" 1024; then echo "FAIL: planque's settings go without its memory" >&2; fail=1; fi
+if ! sized shop 256; then echo "FAIL: a fake's settings go without its memory" >&2; fail=1; fi
 exit $fail

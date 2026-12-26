@@ -209,6 +209,10 @@ if [[ "${FAKEVENDOR:-}" == 1 ]]; then FAKE=vendor; fi
 if [[ "${FAKESHOP:-}" == 1 ]]; then FAKE=shop; fi
 # A fake is one test Lambda: it runs unpublished, whatever PLANQUE_ALIAS says.
 if [[ -n "$FAKE" ]]; then LIVE=""; fi
+# On Lambda the memory sets the processor too. planque uses some 75 MB, and at 256 it had a seventh of a processor: a long
+# list of connections took 1.9 seconds, where a card waits 1.5. At 1,024 the same list took half a second.
+MEMORY=1024
+if [[ -n "$FAKE" ]]; then MEMORY=256; fi
 if [[ "$FAKE" == vendor ]]; then
   FN=$NAME-fakevendor ROLE=$NAME-fakevendor-lambda PKG=./internal/fakes/cmd/fakevendor TABLE=$NAME-fakevendor
 fi
@@ -958,6 +962,12 @@ upload_code() {
   aws lambda wait function-updated-v2 --function-name "$FN"
 }
 
+# set_function <url>: the function's settings and its memory, together, so one set by hand doesn't outlive a deploy.
+set_function() {
+  aws lambda update-function-configuration --function-name "$FN" --memory-size "$MEMORY" --environment "$(function_env "$1")" \
+    --query FunctionName >/dev/null
+}
+
 up() {
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
   RELAY=$(relay_setting) || exit 1
@@ -977,7 +987,7 @@ up() {
   else
     for i in 1 2 3 4 5; do # a new role takes a moment to be assumable
       if aws lambda create-function --function-name "$FN" --runtime provided.al2023 --architectures arm64 \
-        --handler bootstrap --role "$role_arn" --zip-file "fileb://$zip" --timeout 30 --memory-size 256 \
+        --handler bootstrap --role "$role_arn" --zip-file "fileb://$zip" --timeout 30 --memory-size "$MEMORY" \
         --query FunctionName >/dev/null 2>&1; then break; fi
       sleep 5
     done
@@ -1006,8 +1016,7 @@ up() {
     ws="$(wsapi_id).execute-api.$REGION.amazonaws.com/$WS_STAGE"
     export PLANQUE_CHROME_STEP_KEY="$STEP_ALIAS" PLANQUE_CHROME_WS_ENDPOINT="https://$ws"
   fi
-  aws lambda update-function-configuration --function-name "$FN" --environment "$(function_env "$url")" \
-    --query FunctionName >/dev/null
+  set_function "$url"
   aws lambda wait function-updated-v2 --function-name "$FN"
   if [[ -z "$FAKE" ]]; then settings_alike; fi
   # This code and these settings go live as one published version.
