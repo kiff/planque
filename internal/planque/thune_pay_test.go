@@ -2,6 +2,9 @@ package planque
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,16 +12,19 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/issuing"
 	"github.com/kiff/planque/internal/lambda"
 	"github.com/kiff/planque/internal/payjob"
 	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
 )
 
@@ -981,8 +987,9 @@ func TestARefusalNeverEndsTheCardOfAPayUnderWay(t *testing.T) {
 // claimed) clears the unknown mark it put on its checkout, so the cart can be
 // read and paid again (30 Nov, a test purchase: a not_ordered pay left its
 // checkout marked unknown, and the next try was refused before any hold).
-// Only that case's own arm, and only those outcomes: unknown keeps it, and
-// another case's report or a direct pay's arm is never cleared.
+// Only that case's own arm, and only a known end: unknown keeps it, and
+// another case's report or a direct pay's arm is never cleared. One that
+// ordered: TestTheSameIsBoughtOnceMoreAfterAPurchaseThatWentThrough.
 func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
@@ -1032,7 +1039,7 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 			t.Fatalf("a not_ordered pay left its checkout marked: %+v", after)
 		}
 	})
-	for _, outcome := range []string{"unknown", "issuer_check", "ordered"} {
+	for _, outcome := range []string{"unknown", "issuer_check"} {
 		t.Run(outcome+" keeps it", func(t *testing.T) {
 			s, id := pay(t)
 			report(t, s, id, outcome)
@@ -1060,9 +1067,9 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		s, _ := pay(t)
 		other := lease
 		other.Case, other.Holder = "pc_2", "exe_2"
-		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: other, Checkout: u}, Grant: g.ID})
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: other, Checkout: u}, Grant: g.ID}, true)
 		if after := kept(t, s); after.UnknownAt.IsZero() {
-			t.Fatal("another case's not_ordered cleared this case's mark")
+			t.Fatal("another case's end cleared this case's mark")
 		}
 	})
 	t.Run("a direct pay's arm is never cleared", func(t *testing.T) {
@@ -1074,11 +1081,125 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		if _, ok := s.armPay(ctx, g, u, rec, 1, ""); !ok {
 			t.Fatal("the direct arm")
 		}
-		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID})
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID}, true)
 		if after := kept(t, s); after.UnknownAt.IsZero() {
 			t.Fatal("a direct pay's mark was cleared")
 		}
 	})
+}
+
+// "Buy one more of the same", minutes after a purchase went through, at the
+// same shop's same checkout: it's read, described and paid like any other.
+// Before the first is known to have ordered, and after one whose outcome isn't
+// known, the same checkout gives no total and nothing is paid.
+// Invariant: what's bought twice at one checkout was read and asked for twice, and never beside a pay nobody knows the end of
+// Category: money
+// Attack: the first purchase is sent again, or one asked for before the first ended goes once the mark is gone
+// Refused: neither has a read to be made on, also after the checkout is read again
+func TestTheSameIsBoughtOnceMoreAfterAPurchaseThatWentThrough(t *testing.T) {
+	for name, by := range map[string]permit.Permit{"its owner says yes": {Approval: "exc_1"}, "its Card lets it go": {DecidedBy: permit.DecidedByCard}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			e := newBrowserEnv(t)
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.s.ChromeSigner = stepkey.Local{Key: key}
+			runner := &countRunner{}
+			e.s.Pay = runner
+			g := e.connect()
+			reads := 0
+			// read is the taf's read of the checkout, and whether it was given a total.
+			read := func() bool {
+				t.Helper()
+				reads++
+				e.run = "run_" + strconv.Itoa(reads)
+				_, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout})
+				if code(sc) != "" {
+					t.Fatalf("the read: %v", sc)
+				}
+				return sc["total"] == "2.50"
+			}
+			describe := func(op string) string {
+				t.Helper()
+				_, sc := e.describePay(g, op, op+":describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+				return code(sc)
+			}
+			// pay is the case's pay of op, with a card of its own.
+			pay := func(op string) (string, string) {
+				t.Helper()
+				var rec checkoutRecord
+				it, err := getDoc(ctx, e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				now := e.s.now()
+				card := issuedCard{Card: "ic_" + op, Tenant: tenant, Case: "pc_" + op, Version: 1, Ends: now.Add(time.Hour), Made: now}
+				if err := putDoc(ctx, e.kv, store.Item{PK: pkIssuing, SK: skCaseCard(tenant, card.Case, 1)}, card, store.Cond{NotExists: true}); err != nil && !errors.Is(err, store.ErrCondition) {
+					t.Fatal(err)
+				}
+				by := by
+				by.Op, by.PinsSigned, by.Pins = op+payOpSuffix, true, map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}
+				got, out := e.s.browsePay(ctx, g, by, browserArgs{URL: fakes.ShopCheckout, Purchase: &purchaseArg{CardID: card.Card, Checkout: rec.Checkout,
+					Lease: payjob.Lease{Tenant: tenant, Case: card.Case, Version: 1, Holder: op, Amount: 250, Currency: "EUR", Host: "shop.example"}}}, rec, it.Ver)
+				_, sc := textOf(out)
+				return got, code(sc)
+			}
+			report := func(outcome string) {
+				t.Helper()
+				id := runner.ids[len(runner.ids)-1]
+				_, token, err := e.s.claimAssignment(ctx, id, "arn:aws:sts::1:assumed-role/r/x")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.s.reportPay(ctx, id, "arn:aws:sts::1:assumed-role/r/x", token, payjob.PayResult{Outcome: outcome}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			none := func(op, when string) {
+				t.Helper()
+				started := len(runner.ids)
+				if got, why := pay(op); got != OpNotSent || why == "" || len(runner.ids) != started {
+					t.Fatalf("%s %s: %s %q, %d started", op, when, got, why, len(runner.ids)-started)
+				}
+			}
+
+			if !read() || describe("op_1") != "" || describe("op_early") != "" {
+				t.Fatal("the first purchase wasn't read and described")
+			}
+			if got, why := pay("op_1"); got != OpUnknown || len(runner.ids) != 1 {
+				t.Fatalf("the first purchase: %s %q", got, why)
+			}
+			if read() {
+				t.Fatal("a checkout was given its total while its pay was under way")
+			}
+			none("op_early", "while the first is under way")
+
+			report("ordered")
+			none("op_1", "again, once it ordered")
+			none("op_early", "once the first ordered")
+			if !read() {
+				t.Fatal("the checkout gives no total after a purchase that went through")
+			}
+			none("op_1", "again, on the new read")
+			none("op_early", "on the new read")
+
+			if why := describe("op_2"); why != "" {
+				t.Fatalf("one more of the same wasn't described: %s", why)
+			}
+			if got, why := pay("op_2"); got != OpUnknown || len(runner.ids) != 2 {
+				t.Fatalf("one more of the same: %s %q", got, why)
+			}
+			report("unknown")
+			if read() {
+				t.Fatal("a checkout was given its total after a pay whose outcome isn't known")
+			}
+			if why := describe("op_3"); why != browser.CodeOutcomeUnknown {
+				t.Fatalf("a third, after one whose outcome isn't known: %q", why)
+			}
+		})
+	}
 }
 
 // kept is the checkout record g1 keeps for the test shop's pay page.
