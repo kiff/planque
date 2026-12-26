@@ -61,6 +61,9 @@ const describedKept = 15 * time.Minute
 
 var describeOp = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
+// firstDescribe is the first describe's suffix: the one a pay is asked on.
+const firstDescribe = ":describe"
+
 // describeAgain is a later describe's suffix: KIFF describes a held pay again
 // once its block has expired, under "<op>:describe:<n>", n from 2 to 9999 with
 // no leading zero, counted on the pay's call (each operation answers once, and
@@ -133,9 +136,32 @@ type describedPay struct {
 	Expires    time.Time `json:"expires"`
 }
 
+// askedPay is a pay as its owner was first asked about it: the checkout its
+// first describe signed. A yes can come after that read has run out, and the
+// pay is then described again only on a checkout that's still this one. It
+// holds no words of the page: what was asked is a digest, salted for it alone.
+type askedPay struct {
+	Salt string `json:"salt"`
+	Asks string `json:"asks"`
+}
+
+// skAsked is where the pay op of g is kept as asked: beside the checkouts
+// read, so it goes with them when the connection does.
+func skAsked(g *Grant, op string) string { return "CHECKOUT#" + g.ID + "#ASKED#" + op }
+
+// asks is a's pay on co, under salt: the page, the control that pays, and all
+// that's paid (browser.Checkout.Key).
+func (a browserArgs) asks(co browser.Checkout, salt string) string {
+	b, _ := json.Marshal([]string{salt, a.URL, a.Ref, co.Key()})
+	return hashOf(string(b))
+}
+
 // describeCheckout answers the gateway's describe of the pay a: the kept
-// checkout read for a.URL, signed. A pay with no kept read, one past its
-// time, or one whose earlier pay ended unknown, gets no block.
+// checkout read for a.URL, signed. A first describe with no kept read, one
+// past its time, or one whose earlier pay ended unknown, gets no block. A
+// later describe comes with the owner's answer: when the read has run out
+// meanwhile, planque reads the checkout again itself, and it's signed only
+// where it's the one the owner was asked about, else nothing is.
 func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit, a browserArgs, op string) (string, any) {
 	switch {
 	case op == "\x00bad":
@@ -149,20 +175,43 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	case a.Ref == "" || len(a.Steps) > 0:
 		return OpNotSent, browserRefusal(CodeBadArguments, "a pay's describe names its url and the control that pays, and nothing else", false)
 	}
+	first := p.Op == op+firstDescribe
 	var rec checkoutRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skCheckout(g.ID, a.URL), &rec)
-	if errors.Is(err, errNotFound) {
-		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total was read on this checkout: read it with "+checkoutName(g)+" first", false)
-	} else if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the checkout's record", false)
-	}
-	expires := rec.ReadAt.UTC().Add(describedKept)
+	none := errors.Is(err, errNotFound)
 	switch {
-	case !s.now().Before(rec.ReadAt.Add(checkoutKept)) || !s.now().Before(expires):
-		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout was read too long ago: read it again first", false)
+	case err != nil && !none:
+		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the checkout's record", false)
+	case none && first:
+		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total was read on this checkout: read it with "+checkoutName(g)+" first", false)
 	case !rec.UnknownAt.IsZero():
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout ended without a known outcome, so it isn't described again", false)
 	}
+	stale := none || !s.now().Before(rec.ReadAt.Add(min(checkoutKept, describedKept)))
+	if stale && first {
+		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout was read too long ago: read it again first", false)
+	}
+	if !first {
+		var was askedPay
+		if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skAsked(g, op), &was); errors.Is(err, errNotFound) {
+			return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout this pay was asked on isn't kept: read it with "+checkoutName(g)+", and ask for the pay again", false)
+		} else if err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read what this pay was asked on", false)
+		}
+		if stale {
+			now, state, out := s.openCheckout(ctx, g, p, a.URL)
+			if now == nil {
+				return state, out
+			}
+			now.close()
+			rec = checkoutRecord{Site: browser.Site(now.page.URL), Checkout: *now.checkout, ReadAt: s.now().UTC()}
+			it = store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, a.URL), Ver: it.Ver, TTL: s.now().Add(checkoutKept).Unix()}
+		}
+		if a.asks(rec.Checkout, was.Salt) != was.Asks {
+			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout isn't what the owner was asked about any more (its lines, its total, the shop or the address): nothing was paid; read it with "+checkoutName(g)+", and ask for the pay again", false)
+		}
+	}
+	expires := rec.ReadAt.UTC().Add(describedKept)
 	co := rec.Checkout
 	// A page holding a delivery address its read doesn't show (a hidden
 	// ship_line1, or two address sets) is never described: KIFF would
@@ -212,7 +261,20 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	if len(rec.Described) > maxPayDescribes {
 		return OpNotSent, browserRefusal(CodeBadArguments, "this checkout was described for too many pays: read it again", false)
 	}
-	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, rec, store.Cond{Ver: &it.Ver}); err != nil {
+	if first {
+		salt, err := randomHex(16)
+		if err == nil {
+			err = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: skAsked(g, op), Ver: 1, TTL: s.now().Add(shownKept).Unix()}, askedPay{Salt: salt, Asks: a.asks(co, salt)}, store.Cond{})
+		}
+		if err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep what this pay is asked on", false)
+		}
+	}
+	cond := store.Cond{Ver: &it.Ver}
+	if none {
+		cond = store.Cond{NotExists: true}
+	}
+	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, rec, cond); err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the checkout changed while it was described: describe it again", false)
 	}
 	s.log().InfoContext(ctx, "checkout described", slog.String("grant", g.ID), slog.String("op", op), slog.String("site", rec.Site))

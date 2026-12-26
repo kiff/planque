@@ -33,7 +33,7 @@ func (e *browserEnv) describePay(g *Grant, header, op string, args map[string]an
 	}
 	raw := mustJSON(args)
 	ctx := withCheckoutHeader(context.Background(), h)
-	return textOf(e.s.call(ctx, g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: op, Args: raw})))
+	return textOf(e.s.call(ctx, g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: op, Args: raw, IssuedAt: e.s.now()})))
 }
 
 // The gateway's describe of a pay answers the checkout planque read and

@@ -290,25 +290,24 @@ type Line struct {
 	Price    string `json:"price"`
 }
 
-// Same says two checkouts show the same lines, total and currency, and
-// the same shipping, tax, merchant and delivery address, and that neither
-// holds a delivery conflict the other doesn't. Where the address was read
-// (DeliveryFrom) isn't compared: it isn't what's paid, and KIFF's case keeps
-// the checkout without it (purchase.CheckoutOf), so a case's checkout is Same
-// as the read it came from.
-func (c Checkout) Same(o Checkout) bool {
-	if c.Total != o.Total || c.Currency != o.Currency || len(c.Lines) != len(o.Lines) ||
-		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) ||
-		c.DeliveryConflict != o.DeliveryConflict ||
-		(c.TaxIncluded == nil) != (o.TaxIncluded == nil) || c.TaxIncluded != nil && *c.TaxIncluded != *o.TaxIncluded {
-		return false
+// Same says two checkouts would be paid as one: they have the same Key.
+func (c Checkout) Same(o Checkout) bool { return c.Key() == o.Key() }
+
+// Key is what a pay on this checkout rests on, as one value: its lines,
+// total and currency, its shipping, tax, merchant and delivery address,
+// whether it holds a delivery conflict, and the seller's Stripe profile. An
+// absent part is an empty one. Where the address and the profile were read
+// (DeliveryFrom, StripeProfileFrom) isn't in it: that isn't what's paid, and
+// KIFF's case keeps the checkout without the first (purchase.CheckoutOf), so
+// a case's checkout is Same as the read it came from.
+func (c Checkout) Key() string {
+	merchant, delivery := deref(c.Merchant), deref(c.Delivery)
+	c.Merchant, c.Delivery, c.DeliveryFrom, c.StripeProfileFrom = &merchant, &delivery, "", ""
+	if c.Lines == nil {
+		c.Lines = []Line{}
 	}
-	for i := range c.Lines {
-		if c.Lines[i] != o.Lines[i] {
-			return false
-		}
-	}
-	return true
+	b, _ := json.Marshal(c)
+	return string(b)
 }
 
 // Step is one thing the agent asks the browser to do on a page: fill a

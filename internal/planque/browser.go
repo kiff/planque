@@ -1912,7 +1912,7 @@ func (s *Server) payDescribed(rec checkoutRecord, p permit.Permit, a browserArgs
 // payOpSuffix ends a case pay's op: KIFF's purchase.PayOp(holder).
 const payOpSuffix = ":pay"
 
-// chromeSess says sess is the owner's Chrome's, which keeps its own files.// chromeSess says sess is the owner's Chrome's, which keeps its own files.
+// chromeSess says sess is the owner's Chrome's, which keeps its own files.
 func chromeSess(sess browser.Session) bool {
 	_, ok := sess.(*chromeSession)
 	return ok
@@ -1931,6 +1931,93 @@ func ranNoPage(step, ran, notSent int, openTool string) map[string]any {
 	r := toolResult(text, false)
 	r["structuredContent"] = map[string]any{"steps_run": ran, "steps_not_sent": notSent, "page_dropped": "page_too_large"}
 	return r
+}
+
+// openedCheckout is a checkout opened from the grant's sign-ins and read now:
+// the session it stands in until close, and what the page shows. ctx is the
+// call's, with its clock.
+type openedCheckout struct {
+	ctx      context.Context
+	sess     browser.Session
+	page     browser.Page
+	checkout *browser.Checkout
+	close    func()
+}
+
+// openCheckout opens the checkout at u and reads it, for a pay or for a
+// describe whose read has run out, and clicks nothing. Nil, with the answer,
+// when it isn't at u's own site, shows no total, or is in another currency
+// than the grant pays in.
+func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u string) (opened *openedCheckout, state string, refused any) {
+	if s.Browser == nil {
+		return nil, OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
+	}
+	sites := []string(nil)
+	currency := ""
+	if g.Request.Browser != nil {
+		sites, currency = g.Request.Browser.Sites, g.Request.Browser.Currency
+	}
+	// A run's kept session ends first: the pay starts from the sign-ins,
+	// and the cart, it ended with (browser_run.go).
+	s.endRunOf(ctx, g)
+	stateBefore, from, err := s.openBrowserState(ctx, g)
+	if err != nil {
+		return nil, OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
+	}
+	// The call's own clock, for KIFF's forward timeout: a start that waits
+	// for the worker counts the lease's wait too (browser_settle.go).
+	ctx = withCallBegan(ctx, time.Now())
+	// A taf's call keeps its place in the line by its grant (browser_line.go).
+	ctx = withLineGrant(ctx, g.ID)
+	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
+	if err != nil {
+		return nil, OpNotSent, leaseRefusal(ctx, err, left)
+	}
+	free := func() { s.dropBrowserLease(context.WithoutCancel(ctx), lease) }
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
+	if err != nil {
+		free()
+		return nil, OpNotSent, s.startRefused(ctx, g, browsePay, err)
+	}
+	c := &openedCheckout{ctx: ctx, sess: sess, close: func() {
+		s.endSession(ctx, g, sess, from, lease)
+		free()
+	}}
+	defer func() {
+		if opened == nil {
+			c.close()
+		}
+	}()
+	if !p.Live(s.now()) {
+		return nil, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
+	}
+	page, err := sess.Open(ctx, u)
+	if err != nil {
+		return nil, OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
+	}
+	if code, why := grantAllowed(g, page.URL); code != "" {
+		return nil, OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
+	}
+	// Never on another origin than the call's: its url is what was decided on,
+	// and what the list of shops was asked about.
+	if browser.Origin(page.URL) != browser.Origin(u) {
+		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
+	}
+	if page.Refused != "" {
+		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
+	}
+	co := page.Checkout
+	if co != nil {
+		s.withStripeProfile(ctx, co, page.URL)
+	}
+	switch {
+	case co == nil || co.Total == "" || co.Currency == "":
+		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
+	case co.Currency != currency:
+		return nil, OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
+	}
+	c.page, c.checkout = page, co
+	return c, "", nil
 }
 
 // browsePay completes a checkout once, with KIFF's permit for it: the
@@ -1955,63 +2042,13 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	if p.Approval == "" {
 		return OpNotSent, browserRefusal(browser.CodePayNotApproved, "a pay runs only once its owner approves it on the phone, and this call's permit names no approval: nothing was paid", false)
 	}
-	if s.Browser == nil {
-		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
+	now, state, out := s.openCheckout(ctx, g, p, a.URL)
+	if now == nil {
+		return state, out
 	}
-	sites := []string(nil)
-	currency := ""
-	if g.Request.Browser != nil {
-		sites, currency = g.Request.Browser.Sites, g.Request.Browser.Currency
-	}
-	// A run's kept session ends first: the pay starts from the sign-ins,
-	// and the cart, it ended with (browser_run.go).
-	s.endRunOf(ctx, g)
-	stateBefore, from, err := s.openBrowserState(ctx, g)
-	if err != nil {
-		return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
-	}
-	// The call's own clock, for KIFF's forward timeout: a start that waits
-	// for the worker counts the lease's wait too (browser_settle.go).
-	ctx = withCallBegan(ctx, time.Now())
-	// A taf's call keeps its place in the line by its grant (browser_line.go).
-	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
-	if err != nil {
-		return OpNotSent, leaseRefusal(ctx, err, left)
-	}
-	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
-	if err != nil {
-		return OpNotSent, s.startRefused(ctx, g, browsePay, err)
-	}
-	defer s.endSession(ctx, g, sess, from, lease)
-	if !p.Live(s.now()) {
-		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
-	}
-	page, err := sess.Open(ctx, a.URL)
-	if err != nil {
-		return OpNotSent, s.browserDown(ctx, g, browsePay, "the checkout couldn't be opened", err)
-	}
-	if code, why := grantAllowed(g, page.URL); code != "" {
-		return OpNotSent, browserRefusal(code, "the checkout redirected: "+why, false)
-	}
-	// Never on another origin than the call's: its url is what was decided on,
-	// and what the list of shops was asked about.
-	if browser.Origin(page.URL) != browser.Origin(a.URL) {
-		return OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
-	}
-	if page.Refused != "" {
-		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
-	}
-	co := page.Checkout
-	if co != nil {
-		s.withStripeProfile(ctx, co, page.URL)
-	}
+	defer now.close()
+	ctx, sess, page, co := now.ctx, now.sess, now.page, now.checkout
 	switch {
-	case co == nil || co.Total == "" || co.Currency == "":
-		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
-	case co.Currency != currency:
-		return OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
 	case co.Same(rec.Checkout):
 	case changedPart(rec.Checkout, *co) != "":
 		return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout's "+changedPart(rec.Checkout, *co)+" isn't what was read and approved: read it again", false)

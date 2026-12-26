@@ -1,0 +1,224 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+)
+
+// lateYes is a pay as KIFF makes it, by the case both systems keep
+// (checkout-v2.json): the call, the describe it's asked on, and the one KIFF
+// makes when its owner's answer comes after that read has run out.
+type lateYes struct {
+	op, asked, again string
+	args             map[string]any
+}
+
+func sharedLateYes(t *testing.T) lateYes {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/checkout-v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Pay struct {
+			Op, URL, Ref string
+		}
+		Ops struct{ Valid []string } `json:"describe_ops"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Ops.Valid) < 2 {
+		t.Fatalf("the shared case: %v", err)
+	}
+	return lateYes{op: v.Pay.Op, asked: v.Ops.Valid[0], again: v.Ops.Valid[1], args: map[string]any{"url": v.Pay.URL, "ref": v.Pay.Ref}}
+}
+
+// nowIs sets planque's clock and the table's.
+func (e *browserEnv) nowIs(now time.Time) {
+	e.clock(func() time.Time { return now })
+	e.kv.Now = func() time.Time { return now }
+}
+
+// askedToPay reads the shop's checkout and has the pay described, as when its
+// owner is asked.
+func (e *browserEnv) askedToPay(g *Grant, l lateYes, at time.Time) {
+	e.t.Helper()
+	e.nowIs(at)
+	if _, sc := e.callOn(g, "", "", at, "browse_checkout", map[string]any{"url": l.args["url"]}); sc["total"] != "2.50" {
+		e.t.Fatalf("read: %v", sc)
+	}
+	e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: l.op, Args: mustJSON(l.args), IssuedAt: at})
+}
+
+// payNow is the approved pay, sent once it's described.
+func (e *browserEnv) payNow(g *Grant, l lateYes, block map[string]any, at time.Time) (string, map[string]any) {
+	e.t.Helper()
+	var b checkoutBlock
+	if err := json.Unmarshal(mustJSON(block["block"]), &b); err != nil {
+		e.t.Fatal(err)
+	}
+	raw := mustJSON(map[string]any{"url": l.args["url"], "ref": l.args["ref"], IdempotencyArg: l.op})
+	return textOf(e.s.call(context.Background(), g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent,
+		Op: l.op, Args: raw, IssuedAt: at, Approval: "exc_late", Pins: map[string]any{PinApprovedMinor: json.Number(jsonInt(b.TotalMinor)).String(), PinApprovedCurrency: b.Currency}})))
+}
+
+func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// A yes can come long after the checkout was read, and its pay goes on only
+// where a fresh read shows what the owner was asked about.
+// Category: money
+// Attack: a pay approved on one total, one address or one shop, sent on another
+// Refused: checkout_changed, no block to decide on, and no order
+func TestALateYesPaysOnlyWhatWasAsked(t *testing.T) {
+	l := sharedLateYes(t)
+	other := &browser.Address{Name: "Ana", Line1: "2 rue du Port", PostalCode: "13002", City: "Marseille", Country: "FR"}
+	home := &browser.Address{Name: "Ana", Line1: "12 rue des Lilas", PostalCode: "75011", City: "Paris", Country: "FR"}
+	page := func(e *browserEnv, change func(*browser.Checkout)) {
+		p := e.b.PageOf(fakes.ShopCheckout)
+		co := *p.Checkout
+		co.Lines = slices.Clone(co.Lines)
+		change(&co)
+		p.Checkout = &co
+		e.b.Pages = map[string]browser.Page{fakes.ShopCheckout: p}
+	}
+	for name, c := range map[string]struct {
+		change func(*browserEnv)
+		code   string
+	}{
+		"the same":         {func(*browserEnv) {}, ""},
+		"a cent more":      {func(e *browserEnv) { e.b.Total = "2.51" }, browser.CodeCheckoutChanged},
+		"a cent less":      {func(e *browserEnv) { e.b.Total = "2.49" }, browser.CodeCheckoutChanged},
+		"another item":     {func(e *browserEnv) { e.b.LineItem = "Red pen" }, browser.CodeCheckoutChanged},
+		"another quantity": {func(e *browserEnv) { page(e, func(co *browser.Checkout) { co.Lines[0].Quantity = 1 }) }, browser.CodeCheckoutChanged},
+		"another address":  {func(e *browserEnv) { e.b.Delivery = other }, browser.CodeCheckoutChanged},
+		"no address":       {func(e *browserEnv) { e.b.Delivery = nil }, browser.CodeCheckoutChanged},
+		"another shop's name": {func(e *browserEnv) {
+			page(e, func(co *browser.Checkout) { co.Merchant = &browser.Merchant{Name: "Another shop"} })
+		}, browser.CodeCheckoutChanged},
+		"another currency": {func(e *browserEnv) { e.b.Currency = "USD" }, browser.CodeCurrencyOther},
+	} {
+		for _, late := range []time.Duration{16 * time.Minute, 25 * time.Hour, 6 * 24 * time.Hour} {
+			t.Run(name+" after "+late.String(), func(t *testing.T) {
+				e := newBrowserEnv(t)
+				g := e.connect()
+				e.b.Delivery = home
+				start := time.Now().Truncate(time.Second)
+				e.askedToPay(g, l, start)
+				yes := start.Add(late)
+				e.nowIs(yes)
+				c.change(e)
+				sessions := e.b.Sessions
+				out, sc := e.describePay(g, l.op, l.again, map[string]any{"url": l.args["url"], "ref": l.args["ref"]})
+				block, _ := sc["browser_block"].(map[string]any)
+				if code(sc) != c.code || (block != nil) != (c.code == "") || len(e.b.Orders) != 0 {
+					t.Fatalf("described again: %s (block %v, orders %v)", out, block != nil, e.b.Orders)
+				}
+				if e.b.Sessions != sessions+1 {
+					t.Fatalf("the checkout was read %d times", e.b.Sessions-sessions)
+				}
+				if c.code != "" {
+					return
+				}
+				var b checkoutBlock
+				if err := json.Unmarshal(mustJSON(block["block"]), &b); err != nil || !b.ReadAt.Equal(yes) || b.TotalMinor != 250 {
+					t.Fatalf("the block is of %v, for %d", b.ReadAt, b.TotalMinor)
+				}
+				if out, sc := e.payNow(g, l, block, yes); code(sc) != "" || len(e.b.Orders) != 1 {
+					t.Fatalf("the pay: %s (orders %v)", out, e.b.Orders)
+				}
+			})
+		}
+	}
+}
+
+// The taf may have read the checkout itself since: that read counts as a fresh
+// one, with no other, and only where it's the same.
+func TestALateYesTakesTheTafsOwnFreshRead(t *testing.T) {
+	l := sharedLateYes(t)
+	for total, want := range map[string]string{"2.50": "", "2.51": browser.CodeCheckoutChanged} {
+		e := newBrowserEnv(t)
+		g := e.connect()
+		start := time.Now().Truncate(time.Second)
+		e.askedToPay(g, l, start)
+		yes := start.Add(time.Hour)
+		e.nowIs(yes)
+		e.b.Total = total
+		if _, sc := e.callOn(g, "", "", yes, "browse_checkout", map[string]any{"url": l.args["url"]}); sc["total"] != total {
+			t.Fatalf("read: %v", sc)
+		}
+		sessions := e.b.Sessions
+		out, sc := e.describePay(g, l.op, l.again, map[string]any{"url": l.args["url"], "ref": l.args["ref"]})
+		if code(sc) != want || (sc["browser_block"] != nil) != (want == "") || e.b.Sessions != sessions {
+			t.Errorf("%s: %s, %d more sessions", total, out, e.b.Sessions-sessions)
+		}
+	}
+}
+
+// Nothing is described again for a pay nobody was asked about, past the
+// longest a question waits, for another control, or once a pay on the same
+// checkout may have placed the order.
+func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
+	l := sharedLateYes(t)
+	for name, c := range map[string]struct {
+		late   time.Duration
+		op     lateYes
+		before func(*browserEnv, *Grant, time.Time)
+		code   string
+	}{
+		"another pay":      {time.Hour, lateYes{op: "op_other", again: "op_other:describe:2", args: l.args}, nil, browser.CodeTotalUnread},
+		"after eight days": {8 * 24 * time.Hour, l, nil, browser.CodeTotalUnread},
+		"another control":  {time.Hour, lateYes{op: l.op, again: l.again, args: map[string]any{"url": l.args["url"], "ref": "apply"}}, nil, browser.CodeCheckoutChanged},
+		"an order that may exist": {time.Hour, l, func(e *browserEnv, g *Grant, at time.Time) {
+			var rec checkoutRecord
+			it, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, ""); !ok {
+				t.Fatal("not armed")
+			}
+		}, browser.CodeOutcomeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			start := time.Now().Truncate(time.Second)
+			e.askedToPay(g, l, start)
+			if c.before != nil {
+				c.before(e, g, start)
+			}
+			e.nowIs(start.Add(c.late))
+			out, sc := e.describePay(g, c.op.op, c.op.again, map[string]any{"url": c.op.args["url"], "ref": c.op.args["ref"]})
+			if code(sc) != c.code || sc["browser_block"] != nil || len(e.b.Orders) != 0 {
+				t.Fatalf("described: %s", out)
+			}
+		})
+	}
+}
+
+// What's kept of a question holds nothing of the page, and goes with the
+// connection.
+func TestWhatAPayWasAskedOnHoldsNoWordsAndGoesWithItsGrant(t *testing.T) {
+	l := sharedLateYes(t)
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.b.Delivery = &browser.Address{Name: "Ana", Line1: "12 rue des Lilas", PostalCode: "75011", City: "Paris", Country: "FR"}
+	e.askedToPay(g, l, time.Now().Truncate(time.Second))
+	it, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skAsked(g, l.op))
+	var kept map[string]string
+	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 2 || len(kept["salt"]) != 32 || len(kept["asks"]) != 64 {
+		t.Fatalf("kept: %v %s", ok, it.Doc)
+	}
+	e.nowIs(time.Now())
+	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {
+		t.Fatalf("disconnect: %d %v", st, out)
+	}
+	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skAsked(g, l.op)); ok {
+		t.Fatal("still kept once disconnected")
+	}
+}
