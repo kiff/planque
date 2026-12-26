@@ -748,13 +748,24 @@ func putDoc(ctx context.Context, kv store.KV, it store.Item, v any, c store.Cond
 	return kv.Put(ctx, it, c)
 }
 
+// loadGrant is a connection whole: its record, and what each of its tools is, which is read one by one (definitions.go).
 func (s *Server) loadGrant(ctx context.Context, tenant, id string) (*Grant, error) {
-	var g Grant
-	it, err := getDoc(ctx, s.KV, tenantPK(tenant), skGrant(id), &g)
+	g, err := s.loadRecord(ctx, tenant, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.putBack(ctx, tenantPK(tenant), &g); err != nil {
+	if err := s.putBack(ctx, tenantPK(tenant), g); err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// loadRecord is a connection as its record says, in one read: what its tools are is named in it, and not there. For whoever asks
+// whether it lives, whose it is or which sign-in it's on. A tool of it can't be listed or called, and a save loses nothing.
+func (s *Server) loadRecord(ctx context.Context, tenant, id string) (*Grant, error) {
+	var g Grant
+	it, err := getDoc(ctx, s.KV, tenantPK(tenant), skGrant(id), &g)
+	if err != nil {
 		return nil, err
 	}
 	g.ver = it.Ver

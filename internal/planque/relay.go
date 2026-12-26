@@ -114,7 +114,7 @@ func tokenCode(err error) string {
 // so.
 func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	tenant, id := r.PathValue("tenant"), r.PathValue("id")
-	g, err := s.loadGrant(r.Context(), tenant, id)
+	g, err := s.loadRecord(r.Context(), tenant, id)
 	if errors.Is(err, errNotFound) || (err == nil && !g.serves()) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		writeErr(w, http.StatusUnauthorized, "no connected grant here")
@@ -146,6 +146,13 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	if len(req.ID) == 0 { // a notification
 		w.WriteHeader(http.StatusAccepted)
 		return
+	}
+	// What the tools are is read for the two that name them, and not for what a client says before them.
+	if req.Method == "tools/list" || req.Method == "tools/call" {
+		if err := s.putBack(r.Context(), tenantPK(tenant), g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	switch req.Method {
 	case "initialize":

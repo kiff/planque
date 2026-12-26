@@ -154,6 +154,9 @@ of its bytes, and the records then name it (`internal/planque/definitions.go`).
   connection with no tool to list or call (`definition_unread`), and with its
   name kept, so nothing is lost. It can still be disconnected. The log says
   "a tool's definition isn't there, or isn't what its name says".
+- **They're read only for whoever lists or calls a tool** (`loadGrant`), one
+  read for each. Whoever asks whether a connection lives, or on which sign-in
+  it is, reads its record alone (`loadRecord`): the hourly sweep does.
 - **One that no record of its account names goes after a day,** at the
   owner's first list of a day. Where a record of the account can't be read,
   none goes.
