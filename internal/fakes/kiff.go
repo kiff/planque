@@ -971,8 +971,8 @@ type Permit struct {
 	Approval string
 	// DecidedBy is what KIFF signs of a purchase its Card decided (claim "decided_by"); "" for none.
 	DecidedBy string
-	// Settled is KIFF's word on an earlier pay (claim "settled_pay": its op and outcome); nil for none.
-	Settled map[string]string
+	// Settled is what KIFF signs of earlier pays (claim "settled_pays": a list, each its op and outcome); nil for none.
+	Settled any
 	// Run is the kiff/agents run the call was made in (claim "run"), as
 	// KIFF signs it from the caller's KIFF-Run header; "" for none.
 	Run string
@@ -1038,7 +1038,7 @@ func (k *KIFF) Mint(p Permit) string {
 			detail["pins"] = p.Pins
 		}
 		if p.Settled != nil {
-			detail["settled_pay"] = p.Settled
+			detail["settled_pays"] = p.Settled
 		}
 		claims["authorization_details"] = []map[string]any{detail}
 	}

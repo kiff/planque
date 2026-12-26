@@ -1675,67 +1675,89 @@ func (s *Server) unknownSince(ctx context.Context, g *Grant, u string, lines []b
 	return time.Time{}, nil
 }
 
-// settlePay lifts the mark of the pay op, on its person's word that it never
-// ordered (permit.Permit.NotOrdered): the same things can be asked for again,
-// and are never sent on an older yes. A pay that may still be at work isn't
-// lifted yet, and a case's card ends first, so that what the person said didn't
-// happen can't be charged after they said it. What refuses here lifts nothing,
-// and the same word lifts it when it comes again.
-func (s *Server) settlePay(ctx context.Context, g *Grant, op string) (refused any) {
-	unread := func(err error) any {
-		s.log().WarnContext(ctx, "an unknown pay's mark wasn't lifted", slog.String("grant", g.ID), logerr.Err(err))
-		return browserRefusal(CodeRecordUnavailable, "planque could not lift the earlier pay's mark: nothing was paid", false)
+// settledPays is what settlePays couldn't lift yet: by when each of those pays
+// was made, what it answers to somebody who asks for the same things.
+type settledPays map[int64]any
+
+// at is what the pay made at at answers in place of besideUnknown, or nil for
+// one nobody has spoken of.
+func (p settledPays) at(at time.Time) any { return p[at.UnixNano()] }
+
+// settlePays lifts the marks of the pays ops, on their person's word that they
+// never ordered (permit.Permit.NotOrdered): the same things can be asked for
+// again, and are never sent on an older yes. A pay that may still be at work
+// isn't lifted yet, and a case's card ends first, so that what the person said
+// didn't happen can't be charged after they said it. What isn't lifted holds
+// the same things and nothing else (settledPays), and the same word lifts it
+// when it comes again. refused is an answer for any pay: the marks weren't read.
+func (s *Server) settlePays(ctx context.Context, g *Grant, ops []string) (kept settledPays, refused any) {
+	if len(ops) == 0 {
+		return nil, nil
 	}
-	pk := tenantPK(g.Tenant)
 	// The marks and the checkouts they were made on, under one prefix.
-	items, err := s.KV.Query(ctx, pk, "CHECKOUT#"+g.ID+"#")
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "CHECKOUT#"+g.ID+"#")
 	if err != nil {
-		return unread(err)
+		return nil, s.markUnread(ctx, g, err)
 	}
+	kept = settledPays{}
 	for _, it := range items {
 		if !strings.HasPrefix(it.SK, payMarks(g.ID)) {
 			continue
 		}
 		var m payMark
 		if err := json.Unmarshal(it.Doc, &m); err != nil {
-			return unread(err)
+			return nil, s.markUnread(ctx, g, err)
 		}
-		if m.Op != hashOf(m.Salt+" "+op) {
+		if !slices.ContainsFunc(ops, func(op string) bool { return m.Op == hashOf(m.Salt+" "+op) }) {
 			continue
 		}
-		// A direct pay ends with its call. A case's is claimed, and then runs.
-		working := browserLeaseLongest
-		if m.Case != "" {
-			working = assignmentLife + payTaskLife
-		}
-		if left := m.At.Add(working).Sub(s.now()); left > 0 {
-			secs := int((left + time.Second - 1) / time.Second)
-			r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the earlier pay may still be at work: nothing was paid; try again in about %d seconds", secs), false)
-			r["structuredContent"].(map[string]any)["retry_after"] = secs
-			return r
-		}
-		if m.Case != "" && !s.endCaseCard(ctx, g.Tenant, m.Case, m.Version, cardEndedNotOrdered) {
-			return browserRefusal(CodeRecordUnavailable, "the earlier purchase's card couldn't be ended, so it could still be charged: nothing was paid", false)
-		}
-		// The checkout it armed first, and its own mark last: a stop between
-		// the two leaves the mark for the next try.
-		for _, on := range items {
-			var rec checkoutRecord
-			if json.Unmarshal(on.Doc, &rec) != nil || !rec.UnknownAt.Equal(m.At) {
-				continue
-			}
-			rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
-			ver := on.Ver
-			on.Ver = ver + 1
-			if err := putDoc(ctx, s.KV, on, rec, store.Cond{Ver: &ver}); err != nil {
-				return unread(err)
-			}
-		}
-		if _, _, err := s.KV.Delete(ctx, pk, it.SK); err != nil {
-			return unread(err)
+		if out := s.settlePay(ctx, g, it, m, items); out != nil {
+			kept[m.At.UnixNano()] = out
 		}
 	}
+	return kept, nil
+}
+
+// settlePay lifts one mark (settlePays), or says why it can't yet.
+func (s *Server) settlePay(ctx context.Context, g *Grant, it store.Item, m payMark, items []store.Item) (refused any) {
+	// A direct pay ends with its call. A case's is claimed, and then runs.
+	working := browserLeaseLongest
+	if m.Case != "" {
+		working = assignmentLife + payTaskLife
+	}
+	if left := m.At.Add(working).Sub(s.now()); left > 0 {
+		secs := int((left + time.Second - 1) / time.Second)
+		r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the earlier pay may still be at work: nothing was paid; try again in about %d seconds", secs), false)
+		r["structuredContent"].(map[string]any)["retry_after"] = secs
+		return r
+	}
+	if m.Case != "" && !s.endCaseCard(ctx, g.Tenant, m.Case, m.Version, cardEndedNotOrdered) {
+		return browserRefusal(CodeRecordUnavailable, "the earlier purchase's card couldn't be ended, so it could still be charged: nothing was paid", false)
+	}
+	// The checkout it armed first, and its own mark last: a stop between
+	// the two leaves the mark for the next try.
+	for _, on := range items {
+		var rec checkoutRecord
+		if json.Unmarshal(on.Doc, &rec) != nil || !rec.UnknownAt.Equal(m.At) {
+			continue
+		}
+		rec.UnknownAt, rec.ArmedFor = time.Time{}, ""
+		ver := on.Ver
+		on.Ver = ver + 1
+		if err := putDoc(ctx, s.KV, on, rec, store.Cond{Ver: &ver}); err != nil {
+			return s.markUnread(ctx, g, err)
+		}
+	}
+	if _, _, err := s.KV.Delete(ctx, it.PK, it.SK); err != nil {
+		return s.markUnread(ctx, g, err)
+	}
 	return nil
+}
+
+// markUnread refuses a pay because an earlier one's mark wasn't lifted.
+func (s *Server) markUnread(ctx context.Context, g *Grant, err error) any {
+	s.log().WarnContext(ctx, "an unknown pay's mark wasn't lifted", slog.String("grant", g.ID), logerr.Err(err))
+	return browserRefusal(CodeRecordUnavailable, "planque could not lift the earlier pay's mark: nothing was paid", false)
 }
 
 // besideUnknown refuses a pay because of another made at at.

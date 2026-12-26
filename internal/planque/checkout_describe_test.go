@@ -26,7 +26,7 @@ func (e *browserEnv) describePay(g *Grant, header, op string, args map[string]an
 
 // describeSettled is describePay under a permit that says how an earlier pay
 // ended.
-func (e *browserEnv) describeSettled(g *Grant, header, op string, args map[string]any, settled map[string]string) (string, map[string]any) {
+func (e *browserEnv) describeSettled(g *Grant, header, op string, args map[string]any, settled any) (string, map[string]any) {
 	e.t.Helper()
 	h := http.Header{}
 	h.Set(CheckoutDescribeHeader, header)

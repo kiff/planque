@@ -796,11 +796,11 @@ those things can be asked for a day after the other one, and it's the new yes th
 counts.
 
 Its person can say how that pay ended, and then nobody waits for the day. KIFF
-signs their word into the permit of the next describe, `settled_pay` with that
-pay's operation (`op`) and `outcome`. Only `not_ordered` lifts what the pay held,
+signs their word into the permit of the next describe, `settled_pays`: a list, each
+with a pay's operation (`op`) and `outcome`. Only `not_ordered` lifts what a pay held,
 and only that pay's: another one whose outcome isn't known goes on holding, and
 any other outcome, or a pay planque doesn't know, lifts nothing. A pay that may
-still be at work isn't lifted yet: the answer is `browser_busy` with `retry_after`,
+still be at work isn't lifted yet, and holds the same things alone: for those the answer is `browser_busy` with `retry_after`,
 five minutes from a direct pay and thirteen from a purchase's, the longest each
 can run. A purchase's one-time card is ended first, and where it can't be, the
 answer is `record_unavailable` and the hold stays, since it could still be charged.

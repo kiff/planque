@@ -181,10 +181,9 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	case a.Ref == "" || len(a.Steps) > 0:
 		return OpNotSent, browserRefusal(CodeBadArguments, "a pay's describe names its url and the control that pays, and nothing else", false)
 	}
-	if p.NotOrdered != "" {
-		if refused := s.settlePay(ctx, g, p.NotOrdered); refused != nil {
-			return OpNotSent, refused
-		}
+	settled, refused := s.settlePays(ctx, g, p.NotOrdered)
+	if refused != nil {
+		return OpNotSent, refused
 	}
 	first := p.Op == op+firstDescribe
 	var rec checkoutRecord
@@ -195,6 +194,8 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the checkout's record", false)
 	case none && first:
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total was read on this checkout: read it with "+checkoutName(g)+" first", false)
+	case !rec.UnknownAt.IsZero() && settled.at(rec.UnknownAt) != nil:
+		return OpNotSent, settled.at(rec.UnknownAt)
 	case !rec.UnknownAt.IsZero():
 		return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "an earlier pay on this checkout, made at "+rec.UnknownAt.UTC().Format(time.RFC3339)+", ended without a known outcome, so it isn't described again", false)
 	}
@@ -208,6 +209,9 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		at, err := s.unknownSince(ctx, g, a.URL, lines, since, "")
 		if err != nil {
 			return browserRefusal(CodeRecordUnavailable, "planque could not read the pays made at this shop", false), true
+		}
+		if out := settled.at(at); out != nil {
+			return out, true
 		}
 		return besideUnknown(at), !at.IsZero()
 	}

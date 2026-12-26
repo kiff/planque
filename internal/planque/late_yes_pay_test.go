@@ -537,9 +537,9 @@ func TestOnlyItsPersonsWordLiftsAnUnknownPay(t *testing.T) {
 	first := sharedLateYes(t)
 	args := map[string]any{"url": fakes.ShopCheckout + "?checkout_session_id=cs_2", "ref": first.args["ref"]}
 	second := lateYes{op: "op_second", asked: "op_second:describe", again: "op_second:describe:2", args: args}
-	said := func(op, outcome string) map[string]string { return map[string]string{"op": op, "outcome": outcome} }
+	said := func(op, outcome string) any { return []map[string]string{{"op": op, "outcome": outcome}} }
 	for name, c := range map[string]struct {
-		settled map[string]string
+		settled any
 		late    time.Duration
 		code    string
 	}{
@@ -549,6 +549,7 @@ func TestOnlyItsPersonsWordLiftsAnUnknownPay(t *testing.T) {
 		"a word not known here":       {said(first.op, "cancelled"), time.Hour, browser.CodeOutcomeUnknown},
 		"another pay wasn't ordered":  {said("op_other", "not_ordered"), time.Hour, browser.CodeOutcomeUnknown},
 		"no pay named":                {said("", "not_ordered"), time.Hour, browser.CodeOutcomeUnknown},
+		"it's the second one named":   {[]map[string]string{{"op": "op_other", "outcome": "not_ordered"}, {"op": first.op, "outcome": "not_ordered"}}, time.Hour, ""},
 		"while it may still be at it": {said(first.op, "not_ordered"), 4 * time.Minute, browser.CodeBrowserBusy},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -625,11 +626,48 @@ func TestAWordOnOnePayLiftsNoOther(t *testing.T) {
 		t.Fatalf("the two pays: %v", e.b.Orders)
 	}
 	e.nowIs(start.Add(time.Hour))
-	if out, sc := e.describeSettled(g, last.op, last.again, maps.Clone(last.args), map[string]string{"op": first.op, "outcome": "not_ordered"}); code(sc) != browser.CodeOutcomeUnknown {
+	if out, sc := e.describeSettled(g, last.op, last.again, maps.Clone(last.args), []map[string]string{{"op": first.op, "outcome": "not_ordered"}}); code(sc) != browser.CodeOutcomeUnknown {
 		t.Fatalf("a word on one: %s", out)
 	}
-	if out, sc := e.describeSettled(g, last.op, last.op+":describe:3", maps.Clone(last.args), map[string]string{"op": other.op, "outcome": "not_ordered"}); code(sc) != "" || sc["browser_block"] == nil {
+	if out, sc := e.describeSettled(g, last.op, last.op+":describe:3", maps.Clone(last.args), []map[string]string{{"op": first.op, "outcome": "not_ordered"}, {"op": other.op, "outcome": "not_ordered"}}); code(sc) != "" || sc["browser_block"] == nil {
 		t.Fatalf("a word on each: %s", out)
+	}
+}
+
+// KIFF names every pay its person said ordered nothing, whatever was bought. One that can't be lifted yet holds the same
+// things, and says when to come back; something else is bought meanwhile.
+// Category: money
+// Attack: none; somebody who said "it didn't happen" of the pens, kept from buying paper
+// Refused: the pens alone, browser_busy
+func TestAPayNotLiftedYetHoldsNothingElse(t *testing.T) {
+	first := sharedLateYes(t)
+	e := newBrowserEnv(t)
+	g := e.connect()
+	start := time.Now().Truncate(time.Second)
+	block := e.asked(g, first, start)
+	e.b.LoseAnswer = true
+	e.payNow(g, first, block, start)
+	e.b.LoseAnswer = false
+	at := start.Add(4 * time.Minute)
+	e.nowIs(at)
+	word := []map[string]string{{"op": first.op, "outcome": "not_ordered"}}
+	ask := func(op, cart string) (string, map[string]any) {
+		u := fakes.ShopCheckout + "?checkout_session_id=" + cart
+		if out, sc := e.callOn(g, "", "", at, "browse_checkout", map[string]any{"url": u}); sc["total"] != "2.50" {
+			t.Fatalf("read: %s", out)
+		}
+		return e.describeSettled(g, op, op+":describe", map[string]any{"url": u, "ref": first.args["ref"]}, word)
+	}
+	if out, sc := ask("op_pens", "cs_2"); code(sc) != browser.CodeBrowserBusy || sc["retry_after"] != float64(60) {
+		t.Fatalf("the same things: %s", out)
+	}
+	// On the checkout the first one was made on, too.
+	if out, sc := e.describeSettled(g, "op_again", "op_again:describe", maps.Clone(first.args), word); code(sc) != browser.CodeBrowserBusy {
+		t.Fatalf("the same checkout: %s", out)
+	}
+	e.b.LineItem = "Paper"
+	if out, sc := ask("op_paper", "cs_3"); code(sc) != "" || sc["browser_block"] == nil {
+		t.Fatalf("something else: %s", out)
 	}
 }
 
@@ -675,14 +713,17 @@ func TestAnUnknownPaysCardEndsBeforeItsHoldGoes(t *testing.T) {
 				t.Fatalf("armed: %v", out)
 			}
 			e.nowIs(start.Add(c.late))
-			refused := e.s.settlePay(ctx, g, "op_first")
-			var sc map[string]any
+			kept, refused := e.s.settlePays(ctx, g, []string{"op_other", "op_first"})
 			if refused != nil {
-				_, sc = textOf(refused)
+				t.Fatalf("every pay refused: %v", refused)
+			}
+			var sc map[string]any
+			if out := kept.at(start); out != nil {
+				_, sc = textOf(out)
 			}
 			_, held, _ := e.kv.Get(ctx, tenantPK(tenant), skPayMark(g.ID, leaseKey(lease)))
 			if code(sc) != c.code || held != (c.code != "") || f.status("ic_1") != c.status {
-				t.Fatalf("refused %v, the mark kept %v, the card %q", refused, held, f.status("ic_1"))
+				t.Fatalf("answered %v, the mark kept %v, the card %q", sc, held, f.status("ic_1"))
 			}
 		})
 	}
