@@ -113,8 +113,9 @@ func tokenCode(err error) string {
 // the gateway's server/discover gets "method not found", which tells it
 // so.
 func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
+	start := s.now() // a call's line counts what planque reads before it too
 	tenant, id := r.PathValue("tenant"), r.PathValue("id")
-	g, err := s.loadGrant(r.Context(), tenant, id)
+	g, err := s.loadRecord(r.Context(), tenant, id)
 	if errors.Is(err, errNotFound) || (err == nil && !g.serves()) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		writeErr(w, http.StatusUnauthorized, "no connected grant here")
@@ -147,6 +148,13 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	// What the tools are is read for the two that name them, and not for what a client says before them.
+	if req.Method == "tools/list" || req.Method == "tools/call" {
+		if err := s.putBack(r.Context(), tenantPK(tenant), g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	switch req.Method {
 	case "initialize":
 		var p struct {
@@ -172,7 +180,6 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 			rpcError(w, http.StatusOK, req.ID, -32602, "invalid params")
 			return
 		}
-		start := s.now()
 		ctx, end := withEnding(r.Context())
 		res := s.call(withCheckoutHeader(withSealedHeaders(ctx, r.Header), r.Header), g, p.Name, p.Arguments, r.Header.Get(permit.Header))
 		took := s.now().Sub(start)

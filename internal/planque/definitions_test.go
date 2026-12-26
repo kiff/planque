@@ -3,9 +3,12 @@ package planque
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -255,7 +258,7 @@ func TestAToolNobodyCanReadIsntListed(t *testing.T) {
 // readsOf counts what is read of the definitions.
 type readsOf struct {
 	store.KV
-	definitions, all atomic.Int32 // each read of one or of all; and those of all alone
+	definitions, all atomic.Int32 // each request for some of them; and those for all of an account's alone
 }
 
 func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
@@ -263,6 +266,13 @@ func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, err
 		r.definitions.Add(1)
 	}
 	return r.KV.Get(ctx, pk, sk)
+}
+
+func (r *readsOf) GetAll(ctx context.Context, pk string, sks []string) ([]store.Item, error) {
+	if len(sks) > 0 && strings.HasPrefix(sks[0], skDefinition("")) {
+		r.definitions.Add(1)
+	}
+	return r.KV.GetAll(ctx, pk, sks)
 }
 
 func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
@@ -273,7 +283,7 @@ func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, e
 	return r.KV.Query(ctx, pk, prefix)
 }
 
-// One connection is read with its own definitions, however many they are, and never with all of the account's; a list reads the
+// One connection is read with its own definitions, however many they are, in one request, and never with all of the account's; a list reads the
 // account's all at once, and none by itself.
 func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
 	ctx, kv := context.Background(), &readsOf{KV: &store.Memory{}}
@@ -291,8 +301,8 @@ func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
 	if now, _ := json.Marshal(g); !g.whole() || !bytes.Equal(now, was) {
 		t.Fatalf("not as it was: %s", now)
 	}
-	if got := kv.definitions.Load(); got != 23 || kv.all.Load() != 0 {
-		t.Fatalf("one connection of 23 definitions: %d reads, %d of all the account's", got, kv.all.Load())
+	if got := kv.definitions.Load(); got != 1 || kv.all.Load() != 0 {
+		t.Fatalf("one connection of 23 definitions: %d requests, %d of all the account's", got, kv.all.Load())
 	}
 	kv.definitions.Store(0)
 	gs := []*Grant{{}, {}}
@@ -304,6 +314,75 @@ func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
 	}
 	if err := s.putBack(ctx, tenantPK(tenant), gs...); err != nil || !gs[0].whole() || !gs[1].whole() || kv.definitions.Load() != 1 || kv.all.Load() != 1 {
 		t.Fatalf("a list of two: %d reads, %d of all: %v", kv.definitions.Load(), kv.all.Load(), err)
+	}
+}
+
+// Whoever asks only whether a connection lives, or on which sign-in it is, reads its record and nothing of its tools: the hourly
+// pass over kept sign-ins, and what a client says to the relay before it names a tool.
+func TestWhatNeedsNoToolReadsNoDefinition(t *testing.T) {
+	ctx, e := context.Background(), newEnv(t)
+	kv := &readsOf{KV: e.kv}
+	many := func(id string, status string) *Grant {
+		g := fullRecord(tenant, id, "Reads the mails of "+id)
+		g.Status, g.Request.Tenant = status, tenant
+		g.Request.Kind, g.Request.Server, g.Request.Connector, g.Connector = KindAPIKey, "https://api.example", nil, nil
+		for i := range 20 {
+			g.Catalog = append(g.Catalog, CatalogTool{Name: "MAIL_" + strconv.Itoa(i), Description: id + " does thing " + strconv.Itoa(i), InputSchema: json.RawMessage(longNumber)})
+		}
+		return g
+	}
+	var ended []*Grant
+	for i := range 5 {
+		g := many("grt_ended_"+strconv.Itoa(i), StatusDisconnected)
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		if err := putDoc(ctx, e.kv, store.Item{PK: pkKept, SK: keptSK(tenant, g.ID)}, keptFor{For: "grt_gone", Since: int64(1000 + i)}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		ended = append(ended, g)
+	}
+	e.s.KV = kv
+	if n, err := e.s.SweepKept(ctx); err != nil || n != 5 || kv.definitions.Load() != 0 {
+		t.Fatalf("a pass over 5: %d given back, %v, %d reads of a definition", n, err, kv.definitions.Load())
+	}
+	// Given back and saved with nothing of its tools read, each is whole for whoever reads it so.
+	for _, was := range ended {
+		if g, err := e.s.loadGrant(ctx, tenant, was.ID); err != nil || !g.whole() || !reflect.DeepEqual(g.Catalog, was.Catalog) || !reflect.DeepEqual(g.Tools, was.Tools) {
+			t.Fatalf("%s after the pass: %v", was.ID, err)
+		}
+	}
+
+	g := e.connect()
+	const transport = "transport-of-the-test"
+	sum := sha256.Sum256([]byte(transport))
+	g.Transports = append(g.Transports, hex.EncodeToString(sum[:]))
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	say := func(message string) string {
+		kv.definitions.Store(0)
+		r := httptest.NewRequest("POST", "/", strings.NewReader(message))
+		r.SetPathValue("tenant", tenant)
+		r.SetPathValue("id", g.ID)
+		r.Header.Set("Authorization", "Bearer "+transport)
+		w := httptest.NewRecorder()
+		e.s.relay(w, r)
+		return strconv.Itoa(w.Code) + " " + w.Body.String()
+	}
+	for _, m := range []string{"server/discover", "initialize", "ping", "planque/purchase_result"} {
+		if got := say(`{"jsonrpc":"2.0","id":1,"method":"` + m + `","params":{}}`); !strings.HasPrefix(got, "200 ") || kv.definitions.Load() != 0 {
+			t.Errorf("%s: %d reads of a definition, %s", m, kv.definitions.Load(), got)
+		}
+	}
+	if got := say(`{"jsonrpc":"2.0","method":"notifications/initialized"}`); !strings.HasPrefix(got, "202") || kv.definitions.Load() != 0 {
+		t.Errorf("a notification: %d reads of a definition, %s", kv.definitions.Load(), got)
+	}
+	if got := say(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); !strings.Contains(got, `"name":"create_refund"`) || kv.definitions.Load() == 0 {
+		t.Errorf("the tools: %d reads of a definition, %s", kv.definitions.Load(), got)
+	}
+	if got := say(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_refund","arguments":{}}}`); !strings.Contains(got, CodePermitInvalid) || kv.definitions.Load() == 0 {
+		t.Errorf("a call with no permit: %d reads of a definition, %s", kv.definitions.Load(), got)
 	}
 }
 

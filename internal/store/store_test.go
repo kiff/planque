@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -303,5 +304,91 @@ func TestDynamoLiveKeyAndIndexQuery(t *testing.T) {
 	if got["IndexName"] != nil || got["ConsistentRead"] != true || got["ProjectionExpression"] != "pk, sk, #ttl" ||
 		got["KeyConditionExpression"] != "pk = :pk AND begins_with(sk, :p)" {
 		t.Fatalf("queried a range's keys with %v", got)
+	}
+}
+
+// Many items are read in one request, up to the hundred that DynamoDB takes; one that isn't there, or has expired, is left out.
+func TestDynamoReadsManyInOneRequest(t *testing.T) {
+	ctx := context.Background()
+	var asked []string
+	var refuse string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "DynamoDB_20120810.")
+		var in struct {
+			Key           map[string]attr
+			TransactItems []struct{ Get struct{ Key map[string]attr } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		answer := func(key map[string]attr) map[string]any {
+			switch sk := *key["sk"].S; sk {
+			case "gone":
+				return map[string]any{}
+			case "expired":
+				return map[string]any{"Item": encode(Item{PK: *key["pk"].S, SK: sk, Doc: []byte("{}"), TTL: 1})}
+			default:
+				return map[string]any{"Item": encode(Item{PK: *key["pk"].S, SK: sk, Doc: []byte("doc of " + sk)})}
+			}
+		}
+		if action == "GetItem" {
+			asked = append(asked, "one")
+			_ = json.NewEncoder(w).Encode(answer(in.Key))
+			return
+		}
+		asked = append(asked, action+" "+strconv.Itoa(len(in.TransactItems)))
+		if refuse != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"__type": "com.amazonaws.dynamodb.v20120810#" + refuse})
+			return
+		}
+		var all []map[string]any
+		for _, g := range in.TransactItems {
+			all = append(all, answer(g.Get.Key))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Responses": all})
+	}))
+	defer srv.Close()
+	d := testDynamo(srv.URL)
+	read := func(sks ...string) string {
+		t.Helper()
+		asked = nil
+		items, err := d.GetAll(ctx, "A#t1", sks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, it := range items {
+			if it.PK != "A#t1" || string(it.Doc) != "doc of "+it.SK {
+				t.Fatalf("%+v", it)
+			}
+			got = append(got, it.SK)
+		}
+		return strings.Join(got, ",")
+	}
+	if got := read("a", "gone", "expired", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 4" {
+		t.Fatalf("%q by %v", got, asked)
+	}
+	if read(); len(asked) != 0 {
+		t.Fatalf("nothing asked for, and %v sent", asked)
+	}
+	var many []string
+	for i := range 101 {
+		many = append(many, "k"+strconv.Itoa(i))
+	}
+	if got := read(many...); got != strings.Join(many, ",") || strings.Join(asked, ",") != "TransactGetItems 100,TransactGetItems 1" {
+		t.Fatalf("101 items by %v", asked)
+	}
+	// Refused whole, for one that's being written or for their size: each by itself, and none is lost.
+	for _, refuse = range []string{"TransactionCanceledException", "ValidationException"} {
+		if got := read("a", "gone", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 3,one,one,one" {
+			t.Fatalf("%s: %q by %v", refuse, got, asked)
+		}
+	}
+	// One that can't be read at all is an error, and never "not there".
+	srv.CloseClientConnections()
+	srv.Close()
+	if items, err := d.GetAll(ctx, "A#t1", []string{"a"}); err == nil {
+		t.Fatalf("no answer read as %v", items)
 	}
 }
