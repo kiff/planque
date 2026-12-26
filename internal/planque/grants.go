@@ -1081,19 +1081,23 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 			// allow or refuse each call, not limit what it changes.
 			how = w.AnyChange
 		}
-		// In words: the exact terms are in Details (requestTerms), signed all the same.
+		// In words: what it's held to is in Details (requestTerms), signed all the same.
 		fmt.Fprintf(&b, "• %s: %s\n", toolTitle(t, catalog...), how)
 	}
-	// Setup's own reads go through this connection, not KIFF: said in so
-	// many words, once for all of them, and never naming planque (#82).
+	b.WriteString(setupReadWords(w, setupReadTitles(q, catalog...)))
+	return b.String()
+}
+
+// setupReadTitles are the titles of the tools Setup itself reads: said in so
+// many words, once for all of them, and never naming planque (#82).
+func setupReadTitles(q Request, catalog ...CatalogTool) []string {
 	var reads []string
 	for _, t := range q.Tools {
 		if t.SetupReads {
 			reads = append(reads, toolTitle(t, catalog...))
 		}
 	}
-	b.WriteString(setupReadWords(w, reads))
-	return b.String()
+	return reads
 }
 
 // setupReadWords says, once for all of them, what Setup reads through the
@@ -1199,40 +1203,35 @@ func apiKeyText(w words.Approval, q Request, held bool, account string, catalog 
 	return b.String()
 }
 
-// requestTerms are the exact terms of each tool asked for, one line each,
-// for the owner who opens Details: its name, the vendor's tool, what is
-// pinned (with the vendor's words for it) and what the taf sets. What the
-// phone signs is the request itself, these terms included.
-func requestTerms(q Request, catalog ...CatalogTool) []string {
-	out := make([]string, 0, len(q.Tools)+2)
-	for _, t := range q.Tools {
-		// The tool's title, as the words above name it: never the name KIFF
-		// gives it, a grant prefix the owner can't read (it stays in the
-		// request the phone signs).
-		line := toolTitle(t, catalog...)
+// requestTerms are what text, g's words in w's language, doesn't say, one
+// line each, for the owner who opens Details: what a tool is held to, its
+// fixed values word for word (with the vendor's words for them) and what the
+// taf sets, under the tool's title; and a managed app's account by its id,
+// where text names no account. A tool nothing narrows has no line, since text
+// says all of it, and an action's or a taf's id is only in the request the
+// phone signs. None where text says everything.
+func requestTerms(w words.Approval, g *Grant, text string) []string {
+	var out []string
+	for _, t := range g.Request.Tools {
 		if t.narrowed() {
-			line += narrowingText(t, catalog...)
-		} else {
-			line += " (" + t.Tool + ")"
+			fixed, sets := narrowing(t, g.Catalog...)
+			if fixed != "" {
+				fixed += "; "
+			}
+			out = append(out, toolTitle(t, g.Catalog...)+" ("+fixed+sets+")")
 		}
-		if t.SetupReads {
-			line += "; Setup reads it too"
-		}
-		out = append(out, line)
 	}
-	// Then the ids the words don't name (kiff/tafs#476): for a managed
-	// connection its account and each action's exact version. Never the
-	// taf's agent id: the words name the taf, and an id means nothing to
-	// the owner (it stays in the request the phone signs).
-	if q.Connector != nil {
-		if q.Connector.Account != "" {
-			out = append(out, "Only the connected account "+q.Connector.Account)
-		}
-		for _, t := range q.Connector.Tools {
-			out = append(out, t.Name+" ("+t.Slug+", "+t.Version+")")
-		}
+	if c := g.Request.Connector; c != nil && c.Account != "" && !textNamesAccount(w, g, text) {
+		out = append(out, "Only the connected account "+c.Account)
 	}
 	return out
+}
+
+// textNamesAccount says text has the sentence that names the account g acts
+// in: an account's name inside other words never stands for it.
+func textNamesAccount(w words.Approval, g *Grant, text string) bool {
+	account := accountLabel(g)
+	return words.Named(account) != "" && strings.Contains(text, signedInTo(w, account))
 }
 
 // additionText is what the owner reads first when tools are added to a
@@ -1465,8 +1464,9 @@ type grantView struct {
 	// nothing held at a vendor. The apps pick their disconnect words from it.
 	VendorRevoke string `json:"vendor_revoke,omitempty"`
 	Text         string `json:"text"`
-	// Terms are each tool's exact terms, for the owner who opens Details:
-	// the text names the tools in words (kiff/tafs#138, item 52).
+	// Terms are, for the owner who opens Details, what the text doesn't say:
+	// what each narrowed tool is held to, and an account it doesn't name
+	// (requestTerms).
 	Terms []string `json:"terms,omitempty"`
 	// Lang is Text's language: the one the app asked in (Accept-Language)
 	// when planque speaks it and the grant has its words in it, else "en".
@@ -1621,7 +1621,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
 	lang, text := g.shown(asked)
-	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(g.Request, g.Catalog...), Digest: g.Digest, Request: g.Request,
+	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}

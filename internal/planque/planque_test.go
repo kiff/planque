@@ -904,7 +904,7 @@ func TestSetupReads(t *testing.T) {
 	if b, _ := json.Marshal(g["events"]); !strings.Contains(string(b), "Setup reads through KIFF, on its own Card: at most 50 reads a day") {
 		t.Fatalf("events: %s", b)
 	}
-	if terms, _ := g["terms"].([]any); len(terms) != 3 || !strings.HasSuffix(terms[0].(string), "; Setup reads it too") || strings.Contains(mustJSONString(terms), "agt_taf") {
+	if terms, _ := g["terms"].([]any); len(terms) != 1 || !strings.HasPrefix(terms[0].(string), "Get charge (") || strings.Contains(mustJSONString(terms), "agt_taf") {
 		t.Fatalf("terms: %v", g["terms"])
 	}
 	// planque's own read is gone: nothing reaches the vendor that way.
@@ -975,7 +975,7 @@ func TestTitledTool(t *testing.T) {
 		}
 	}
 	if terms, _ := out["terms"].([]any); !slices.ContainsFunc(terms, func(t any) bool {
-		return strings.HasPrefix(t.(string), `Refund a payment (stripe_api_write with livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds"`)
+		return strings.HasPrefix(t.(string), `Refund a payment (livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds"`)
 	}) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
@@ -1010,7 +1010,7 @@ func TestNarrowedTool(t *testing.T) {
 	}
 	// The account it acts in and its mode are the connection's own, pinned by planque, and the owner reads them (an Eval run
 	// showed it).
-	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`Refund a payment (stripe_api_write with livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
+	if terms, _ := out["terms"].([]any); !slices.Contains(terms, any(`Refund a payment (livemode = false (the vendor says: "Live mode, or test mode when false."), stripe_api_operation_id = "PostRefunds", stripe_context = "acct_fake123" (the vendor says: "The account to act in, from list_accounts."); the taf sets only amount, approval_token, payment_intent)`)) {
 		t.Fatalf("terms: %v", out["terms"])
 	}
 	e.approveAddition(id, out)

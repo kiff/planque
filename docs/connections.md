@@ -1640,7 +1640,7 @@ in each language tafs ships: en, de, fr, es, it, pt, nl and pl
 of a grant, wherever planque shows one, is in the language its app asks in
 (`Accept-Language`, by q), and says which (`lang`). A language planque
 doesn't speak reads in
-English (`lang: "en"`). The exact terms under Details (`terms`), the
+English (`lang: "en"`). What the words don't say, under Details (`terms`), the
 vendor's, the app's and the taf's own names, and a managed connection made
 before titles stay as signed.
 

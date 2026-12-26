@@ -74,7 +74,7 @@ const (
 	CodeAppClosed         = "app_closed"             // the app was taken off the published list, or holds its person's own money: no connection, and no call sent
 	CodeWaitsForKey       = "waits_for_key"          // the tool is declared, and the owner hasn't given its key yet
 	CodeWaitsForApproval  = "waits_for_approval"     // a tool that's declared, and the owner hasn't approved it yet
-	CodeToolNotServed     = "tool_not_served"        // a managed app's tool planque never serves (connector.NeverServed), or a broad write's operation (describer.Never)
+	CodeToolNotServed     = "tool_not_served"        // a bank's own approval, a broad tool that isn't fixed to one operation, or a call whose operation can't be read
 	CodePinMismatch       = "pin_mismatch"           // what planque pins and what KIFF signed (or the body) differ, for an account that enforces pins
 )
 
@@ -446,10 +446,8 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	if err != nil {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
-	// An operation that moves money or closes a bill for good, through a vendor's broad write:
-	// never sent, whether a grant from before pins it or the taf set it on
-	// a broad tool (describer.Never); nor one it can't read as one id.
-	if why := neverSentCall(tool.Tool, vendorArgs); why != "" {
+	// A call through a vendor's broad write whose operation can't be read as one id isn't sent.
+	if why := operationUnread(tool.Tool, vendorArgs); why != "" {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeToolNotServed, "Not sent: "+why+"."))
 	}
 	// Stripe's charge read answers its allow-list alone (stripe_charge_read.go).

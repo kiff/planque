@@ -566,7 +566,7 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 	case "stripe_api_read":
 		op, _ := args["stripe_api_operation_id"].(string)
 		params, _ := args["parameters"].(map[string]any)
-		if _, known := operations[op]; !known || op == "PostRefunds" {
+		if _, known := operations[op]; !known || strings.HasPrefix(op, "Post") {
 			return vendorError(fmt.Sprintf("Unknown read operation %q. Use stripe_api_details to see an operation's parameters.", op)), true
 		}
 		if op == "GetRefunds" {
@@ -710,6 +710,9 @@ var operations = map[string]map[string]any{
 			{"name": "charge", "in": "query", "type": "string", "description": "Only the refunds of this charge."},
 			{"name": "created", "in": "query", "type": "object", "description": "Only the refunds made in this range: gte, gt, lte or lt, each a Unix time in seconds."},
 			{"name": "limit", "in": "query", "type": "integer", "description": "How many refunds to return, from 1 to 100. 10 by default; has_more says whether more matched."}}},
+	"PostInvoicesInvoiceFinalize": {"operation_id": "PostInvoicesInvoiceFinalize", "method": "POST", "path": "/v1/invoices/{id}/finalize", "summary": "Finalize an invoice",
+		"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "type": "string", "description": "The draft invoice's id."},
+			{"name": "auto_advance", "in": "body", "type": "boolean", "description": "Whether Stripe collects it by itself."}}},
 	"PostRefunds": {"operation_id": "PostRefunds", "method": "POST", "path": "/v1/refunds", "summary": "Create a refund",
 		"parameters": []map[string]any{
 			{"name": "amount", "in": "body", "type": "integer", "description": "In the charge currency's smallest unit."},

@@ -152,16 +152,9 @@ const (
 
 	// unlisted: the tools against the list of the app that's signed in to
 
-	// notServed: a managed app's tool planque never serves (connector.NeverServed)
-	refToolNotServed = "tool_not_served" // tool = its slug; field = "tools" (a catalog request) or "tool" (setting tools); a broad write narrowed to an operation in describer.Never: tool = its name, field = the operation's argument
+	// a tool that isn't served as asked: a bank's own approval (served.go), or a broad tool that isn't fixed to one operation (money_floor.go)
+	refToolNotServed = "tool_not_served" // tool = its name
 )
-
-// notServed refuses a managed app's tool planque never serves, slug the
-// tool and field where the request named it.
-func notServed(slug, field string) *toolRefusal {
-	return &toolRefusal{Code: refToolNotServed, Tool: slug, Field: field, Want: "another of the app's tools",
-		Msg: slug + " is never served: it moves money or closes a bill for good (voiding, deleting, finalizing, paying or writing off), so planque refuses it on this app; leave it out"}
-}
 
 // setupReadsAlone refuses setting tools that are all the asking agent's own
 // reads: an approval for those alone is one more tap for the owner, and
