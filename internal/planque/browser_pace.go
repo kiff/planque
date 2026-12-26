@@ -26,15 +26,17 @@ import (
 // passed. So with the warm browser on, the spacing lives in planque's store
 // (docs/browser-scale-out.md, section 1):
 //
-//   - Each site a session lists is leased while the session runs: one lease
-//     per registrable domain (BROWSERSITE#<domain> / LEASE), taken beside the
-//     account's own lease, for as long, in sorted order, and freed at once
+//   - Each site a session lists is leased while the session is at work: one
+//     lease per registrable domain (BROWSERSITE#<domain> / LEASE), taken
+//     beside the account's own lease, in sorted order, and given back while
+//     the session only waits (browser_rest.go). They're freed at once
 //     when one of the set is held. Two sessions on the same site, or on
 //     sites that nest, run one after the other; on different sites, at once.
 //   - Every host's spacing is one slot (BROWSERPACE#<domain> / <host>): the
 //     time of its last page and the spacing after it, in seconds, and nothing
-//     else. A session starts with the slots of the hosts it may reach, and
-//     its close writes back each host's last page, checked against
+//     else. A session starts, and wakes, with the slots of the hosts it may
+//     reach, and its rest and its close write back each host's last page,
+//     checked against
 //     planque's record of the hosts it sent the session to
 //     (browser.Paced.Sent): a host the pace leaves out, or names at a time
 //     before planque's call that first loaded a page there, counts as lost,
@@ -45,8 +47,8 @@ import (
 //     is held: the worker's browser reaches only its session's sites (its
 //     proxy), and a page host gets only the worker's own fetch of an asset,
 //     never a page, which the spacing doesn't count (browserworker's
-//     assets.go). So the slots need no write between a session's start and
-//     its close.
+//     assets.go), and a session at rest reaches nothing. So the slots need
+//     no write while a session is at work.
 //   - A session that never handed its pace back (a task that ended, a close
 //     that failed, a planque that stopped) leaves its sites' leases taken:
 //     each of those sites waits until its lease's end plus the longest
@@ -227,7 +229,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		return 0, 0, err
 	}
 	if found && it.Lease > now.UnixMilli() {
-		return 0, max(time.UnixMilli(it.Lease).Sub(now), time.Second), errBrowserBusy
+		return 0, max(time.UnixMilli(it.Lease).Sub(now), time.Second), &busyError{busySite}
 	}
 	var rec siteLeaseRecord
 	if found && json.Unmarshal(it.Doc, &rec) != nil {
@@ -240,7 +242,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		lost = max(lost, it.Lease)
 	}
 	if free := time.UnixMilli(lost).Add(browserPaceSpare); lost > 0 && now.Before(free) {
-		return 0, max(free.Sub(now), time.Second), errBrowserBusy
+		return 0, max(free.Sub(now), time.Second), &busyError{busySpacing}
 	}
 	doc, err := json.Marshal(siteLeaseRecord{Holder: holder, Taken: true})
 	if err != nil {
@@ -252,7 +254,7 @@ func (s *Server) takeSiteLease(ctx context.Context, domain, holder string, until
 		cond = store.Cond{Ver: &it.Ver, LeaseFreeAt: now.UnixMilli()}
 	}
 	if err := s.KV.Put(ctx, next, cond); errors.Is(err, store.ErrCondition) {
-		return 0, browserLeasePoll, errBrowserBusy
+		return 0, browserLeasePoll, &busyError{busySite}
 	} else if err != nil {
 		return 0, 0, err
 	}
@@ -401,9 +403,13 @@ func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLe
 // plus also: hosts other requests sent it to) and kept in its hosts'
 // slots, and its sites' leases freed.
 func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *browserLease, also browser.Pace) ([]byte, error) {
-	// The worker's task ends with its one session: the next start meets its
-	// fresh one (browser_settle.go).
-	defer s.noteHostedEnd(context.WithoutCancel(ctx))
+	// The worker's task ends with its one session, unless it says that it
+	// goes on: the next start meets its fresh one (browser_settle.go).
+	defer func() {
+		if c, ok := sess.(browser.Continuing); !ok || !c.GoesOn() {
+			s.noteHostedEnd(context.WithoutCancel(ctx))
+		}
+	}()
 	paced, ok := sess.(browser.Paced)
 	if l == nil || l.Sites == nil || !ok {
 		return sess.Close(ctx)

@@ -32,7 +32,9 @@ import (
 //	POST   /sessions/{id}/held/release {hold, digest}       → {page}: it goes on, once
 //	POST   /sessions/{id}/held/drop    {hold}               → {}: it's failed
 //	POST   /sessions/{id}/keep         {seconds}            → {}: not ended for idleness until then
-//	DELETE /sessions/{id}                                   → {state, pace}
+//	POST   /sessions/{id}/rest         {seconds}            → {state, pace}: its network shut, the page as it was
+//	POST   /sessions/{id}/wake         {seconds, pace}      → {}: its network open again
+//	DELETE /sessions/{id}                                   → {state, pace, goes_on}: goes_on, this worker takes the next start
 type Server struct {
 	// Local runs the sessions: the in-process worker.
 	Local browser.Worker
@@ -48,7 +50,9 @@ type Server struct {
 	// failed to start), Ended is called, so the task ends and a fresh one
 	// serves the next. Chromium runs without its sandbox here, so a page
 	// that broke out of it stays in this task and never meets the next
-	// session, another account's.
+	// session, another account's. A plain session (browser.Start.Plain) runs
+	// no browser, so nothing can break out of it: it's served alone, like any
+	// other, and the worker then takes the next start.
 	OneSession bool
 	// Ended is called once, in its own goroutine, when OneSession's session
 	// has ended.
@@ -101,8 +105,8 @@ func (s *Server) claimed() {
 	s.mu.Unlock()
 }
 
-// unclaim gives the session back: the browser never started (the worker
-// was busy), so nothing ran in this task.
+// unclaim gives the session back: no browser ran in this task, since the
+// worker was busy or the session was a plain one.
 func (s *Server) unclaim() {
 	if !s.OneSession {
 		return
@@ -157,6 +161,14 @@ func (s *Server) ended() {
 	})
 }
 
+// goesOn says this worker takes another start now that h has ended: it isn't
+// stopping, and h wasn't its one session.
+func (s *Server) goesOn(h *held) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.draining && (h.plain || !s.OneSession)
+}
+
 // pacer is a worker that gives its pace (Local.PaceNow).
 type pacer interface{ PaceNow() browser.Pace }
 
@@ -167,6 +179,8 @@ type held struct {
 	sess browser.Session
 	last time.Time
 	mu   sync.Mutex // one call at a time per session
+	// plain: it runs no browser, so its end isn't OneSession's.
+	plain bool
 }
 
 func (s *Server) log() *slog.Logger {
@@ -181,8 +195,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
-		// The worker speaks every contract up to the pace handed on.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.ProductCatalogContract, "commit": browser.WorkerCommit})
+		// The worker speaks every contract up to a session's rest.
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.RestContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -201,6 +215,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/held/release", s.keyed(s.releaseHeld))
 	mux.HandleFunc("POST /sessions/{id}/held/drop", s.keyed(s.dropHeld))
 	mux.HandleFunc("POST /sessions/{id}/keep", s.keyed(s.keep))
+	mux.HandleFunc("POST /sessions/{id}/rest", s.keyed(s.rest))
+	mux.HandleFunc("POST /sessions/{id}/wake", s.keyed(s.wake))
 	mux.HandleFunc("DELETE /sessions/{id}", s.keyed(s.close))
 	return s.traced(mux)
 }
@@ -292,8 +308,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		// A browser may have started and stopped: the task ends all the same.
-		defer s.ended()
+		if in.Plain {
+			s.unclaim()
+		} else {
+			// A browser may have started and stopped: the task ends all the same.
+			defer s.ended()
+		}
 		s.log().Warn("session not started", logerr.Err(err))
 		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started")
 		return
@@ -303,7 +323,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if s.sessions == nil {
 		s.sessions = map[string]*held{}
 	}
-	s.sessions[id] = &held{sess: sess, last: time.Now()}
+	s.sessions[id] = &held{sess: sess, last: time.Now(), plain: in.Plain}
 	s.mu.Unlock()
 	s.reapLater(id)
 	writeJSON(w, http.StatusCreated, map[string]string{"session": id})
@@ -341,7 +361,11 @@ func (s *Server) reapLater(id string) {
 			_, _ = h.sess.Close(context.Background())
 			h.mu.Unlock()
 			s.log().Info("idle session ended", slog.String("session", id))
-			s.ended()
+			if h.plain {
+				s.unclaim()
+			} else {
+				s.ended()
+			}
 			return
 		}
 	}()
@@ -663,16 +687,21 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such session")
 		return
 	}
-	// Ended once its answer is written: the task ends after the session.
-	defer s.ended()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st, err := h.sess.Close(r.Context())
+	if h.plain {
+		// Free before its answer: planque's next start may follow at once.
+		s.unclaim()
+	} else {
+		// Ended once its answer is written: the task ends after the session.
+		defer s.ended()
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	out := map[string]any{"state": json.RawMessage(st)}
+	out := map[string]any{"state": json.RawMessage(st), "goes_on": s.goesOn(h)}
 	// The task's pace after the session, for planque to hand to the next
 	// one, whichever task serves it.
 	if p, ok := s.Local.(pacer); ok {

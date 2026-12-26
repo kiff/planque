@@ -426,17 +426,43 @@ hold: with no reviewed row it's held there (`held_send`), as any form post
 is. The hosted browser holds `form` on a click; a press with `form` is the
 owner's Chrome's.
 
-An account's hosted browser runs one session at a time: a taf's call, a pay
-or the owner's sign-in view. A call that finds it busy is refused before
-anything starts (`browser_busy`, with `retry_after` in seconds); one the
-owner approved waits for it, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
-The worker can be busy too: each of its tasks serves one session, and a
+An account's hosted browser runs a set number of sessions at a time (one, two
+or three; with credit holds and a pool that grows, as many as its credits
+cover): a taf's call, a pay or the owner's sign-in view. A call that finds
+them all at work is refused before anything starts (`browser_busy`, with
+`retry_after` in seconds); one the owner approved waits for one, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
+The worker can be busy too: each of its tasks serves one browser session, and a
 fresh task keeps a site's spacing for a minute before its first. A start
 the worker refuses as busy (its 503, "every session is in use") is the same
 `browser_busy`, sent false, with `retry_after` the fresh task's wait, on
 `browse_open`, `browse_act`, `browse_pay` and the hand-over; the phone's
 sign-in view answers 409 `browser_busy` and gives its lease back. It's never
 `browser_unavailable`, which stays for a worker that can't start at all.
+
+**A browser that only waits keeps nobody out.** A run's browser is kept for
+the run's next call, and one whose send waits for its person is kept for
+their yes. Between two calls it rests (worker contract 12): its network is
+shut, so its page sends and loads nothing, the time of its last page on each
+host is written down, and its sites are free for any other session. A run's
+sign-ins and cart are sealed then too, so a step whose person says yes after
+the browser has gone goes on in a new one from there, once, or is refused
+with why (`browser_busy`, `page_changed`). What goes
+on with it takes the sites again first, with the pauses as they are by then,
+and only then is its network opened. If another session is on a site by then,
+the call is `browser_busy` and the browser stays as it was; a person's yes to
+a held send waits its turn inside that yes, and they aren't asked twice (the
+view answers 409 `send_waits`, sent false, and its page asks again by
+itself). A page is one connection's alone: no other call is ever answered
+from it. A call at work, a payment from its first step to its answer, and the
+person's own sign-in and hand-over keep their sites throughout. An account at
+its number of sessions ends the browser that has waited longest, its sign-ins
+kept, for a call that needs one, and never one with a send that waits. With an
+older worker, a kept browser keeps its sites, as before.
+
+planque's log says why a call was `browser_busy` (`busy` on the call's line):
+`site_in_use`, `site_spacing`, `account_sessions`, `turn`, `no_task`,
+`settling` or `page_spacing`. The answer never does, since a site in use may
+be another account's session.
 
 **Credits.** With `PLANQUE_BROWSER_HOLDS` on, a session is paid in the
 account's credits, 1 per browser minute (KIFF's `docs/browser-holds.md`).
@@ -456,8 +482,11 @@ window is a second hold, from where the call's ends, and with no hold for it
 there's no hand-over. A sign-in's health check holds nothing (planque's own
 cost), nor does the owner's own Chrome. Off (the default), nothing is held.
 
-The hosted worker serves one session in a task's life: when a session ends,
-its task ends and a fresh one starts, which takes about a minute, and then
+The hosted worker serves one browser session in a task's life. A plain read
+(`browse_product_data`) runs no browser, so it leaves the task as it was: it's
+served alone, never beside a session or after a browser's, and the worker says
+as it closes that it takes the next start (`goes_on`). When a browser session
+ends, its task ends and a fresh one starts, which takes about a minute, and then
 waits out the longest spacing between pages on a site (60 seconds) before it
 takes a session. So a call that comes right after another, as a taf's second
 call in one message does, finds no task ready. Its start waits for one within
@@ -1041,7 +1070,7 @@ by the worker. Deployed (`deploy/browserworker/aws.sh`), a network ACL on
 the worker's subnets is the second line behind the proxy: inside the VPC it
 lets through only planque's calls to the worker's port and their replies,
 and out of it only TCP 443 to public addresses; private, link-local and
-shared ranges are denied. Each task runs one session, so a page that broke
+shared ranges are denied. Each task runs one browser session, so a page that broke
 out of Chromium would hold no other account's session, and the image is
 rebuilt each week for the browser's security updates.
 

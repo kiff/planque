@@ -4,28 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/store"
 )
 
-// keptOutside is a table that keeps each definition of a grant's record once, beside it: the form that planque reads, and
-// doesn't write yet. With PLANQUE_TEST_KEPT_OUTSIDE set, every test of this package runs on it.
+// keptOutside is a table that keeps each definition of a grant's record beside it, whatever writes the record.
 type keptOutside struct{ store.KV }
-
-func testTable(kv store.KV) store.KV {
-	if os.Getenv("PLANQUE_TEST_KEPT_OUTSIDE") == "" {
-		return kv
-	}
-	return keptOutside{kv}
-}
 
 func (k keptOutside) Put(ctx context.Context, it store.Item, c store.Cond) error {
 	var g Grant
@@ -176,6 +170,30 @@ func TestADefinitionIsPutBackAsItWasOrNotAtAll(t *testing.T) {
 	}
 }
 
+// A definition that was lost is kept again as soon as its connection has it again, as its app says it: a name in the record
+// isn't taken for a definition that stands there.
+func TestALostDefinitionIsKeptAgain(t *testing.T) {
+	ctx, kv := context.Background(), &store.Memory{}
+	s := &Server{KV: kv}
+	putOutside(t, kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+	sk := skDefinition(definitionName([]byte("Reads the mails")))
+	if _, _, err := kv.Delete(ctx, tenantPK(tenant), sk); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil || g.whole() {
+		t.Fatalf("with its definition gone: whole %v, %v", err == nil && g.whole(), err)
+	}
+	again := fullRecord(tenant, "grt_1", "Reads the mails")
+	g.Request, g.Connector, g.Tools, g.Pending, g.Catalog = again.Request, again.Connector, again.Tools, again.Pending, again.Catalog
+	if err := s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if g, err = s.loadGrant(ctx, tenant, "grt_1"); err != nil || !g.whole() {
+		t.Fatalf("given again by its app, it isn't whole at the next read: %v", err)
+	}
+}
+
 // A grant that isn't whole loses nothing when it's saved: it's whole again once its definition is back. It gets no nearer to
 // being used meanwhile, and can be ended.
 func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {
@@ -213,10 +231,31 @@ func TestAGrantThatIsntWholeLosesNothing(t *testing.T) {
 	}
 }
 
+// KIFF is told of a connection's tools only while each can be read.
+func TestAToolNobodyCanReadIsntListed(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	putOutside(t, e.kv, fullRecord(tenant, "grt_1", "Reads the mails"))
+	listed := func() int {
+		g, err := e.s.loadGrant(ctx, tenant, "grt_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(e.s.relayTools(ctx, g))
+	}
+	if n := listed(); n != 2 {
+		t.Fatalf("%d tools listed, not its one and the one that waits", n)
+	}
+	_, _, _ = e.kv.Delete(ctx, tenantPK(tenant), skDefinition(definitionName([]byte("Reads the mails"))))
+	if n := listed(); n != 0 {
+		t.Fatalf("%d tools listed that nobody can read", n)
+	}
+}
+
 // readsOf counts what is read of the definitions.
 type readsOf struct {
 	store.KV
-	definitions atomic.Int32
+	definitions, all atomic.Int32 // each read of one or of all; and those of all alone
 }
 
 func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, error) {
@@ -229,8 +268,43 @@ func (r *readsOf) Get(ctx context.Context, pk, sk string) (store.Item, bool, err
 func (r *readsOf) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
 	if strings.HasPrefix(prefix, skDefinition("")) {
 		r.definitions.Add(1)
+		r.all.Add(1)
 	}
 	return r.KV.Query(ctx, pk, prefix)
+}
+
+// One connection is read with its own definitions, however many they are, and never with all of the account's; a list reads the
+// account's all at once, and none by itself.
+func TestOneConnectionReadsItsOwnDefinitionsAlone(t *testing.T) {
+	ctx, kv := context.Background(), &readsOf{KV: &store.Memory{}}
+	s := &Server{KV: kv}
+	many := fullRecord(tenant, "grt_1", "Reads the mails")
+	for i := range 20 {
+		many.Catalog = append(many.Catalog, CatalogTool{Name: "MAIL_" + strconv.Itoa(i), Description: "Does thing " + strconv.Itoa(i), InputSchema: json.RawMessage(longNumber)})
+	}
+	was := putOutside(t, kv.KV, many)
+	putOutside(t, kv.KV, fullRecord(tenant, "grt_2", "Another app's"))
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := json.Marshal(g); !g.whole() || !bytes.Equal(now, was) {
+		t.Fatalf("not as it was: %s", now)
+	}
+	if got := kv.definitions.Load(); got != 23 || kv.all.Load() != 0 {
+		t.Fatalf("one connection of 23 definitions: %d reads, %d of all the account's", got, kv.all.Load())
+	}
+	kv.definitions.Store(0)
+	gs := []*Grant{{}, {}}
+	for i, id := range []string{"grt_1", "grt_2"} {
+		it, _, _ := kv.Get(ctx, tenantPK(tenant), skGrant(id))
+		if err := json.Unmarshal(it.Doc, gs[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.putBack(ctx, tenantPK(tenant), gs...); err != nil || !gs[0].whole() || !gs[1].whole() || kv.definitions.Load() != 1 || kv.all.Load() != 1 {
+		t.Fatalf("a list of two: %d reads, %d of all: %v", kv.definitions.Load(), kv.all.Load(), err)
+	}
 }
 
 // Through the server: the account's connections read no definition; the owner's list and a taf's call do, as they were; and
@@ -269,13 +343,10 @@ func TestAConnectionWhoseDefinitionsAreKeptOutside(t *testing.T) {
 	if got := call(); strings.Contains(got, CodeDefinitionLost) || !strings.HasPrefix(got, "allowed") {
 		t.Fatalf("a call: %s", got)
 	}
-	// The call saved the grant, whole: this planque reads both forms and writes the one from before.
+	// The call saved the grant, its definitions beside it.
 	it, _, _ = e.kv.Get(context.Background(), tenantPK(tenant), skGrant(g.ID))
-	if bytes.Contains(it.Doc, []byte(`"kept"`)) {
-		t.Fatalf("saved in the new form: %s", it.Doc)
-	}
-	if err := (keptOutside{e.kv}).Put(context.Background(), it, store.Cond{}); err != nil {
-		t.Fatal(err)
+	if !bytes.Contains(it.Doc, []byte(`"kept"`)) || bytes.Contains(it.Doc, []byte(`"input_schema":{"type"`)) {
+		t.Fatalf("saved with a definition in it: %s", it.Doc)
 	}
 	sent := len(e.vendor.Calls)
 	all, _ := e.kv.Query(context.Background(), tenantPK(tenant), skDefinition(""))
@@ -288,4 +359,191 @@ func TestAConnectionWhoseDefinitionsAreKeptOutside(t *testing.T) {
 	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants?n=3", nil, e.phone, ""); st != http.StatusOK || len(out["grants"].([]any)) != 1 {
 		t.Fatalf("the list with one that isn't whole: %d %v", st, out)
 	}
+}
+
+// writesOf counts the definitions written, and refuses them while down.
+type writesOf struct {
+	store.KV
+	definitions atomic.Int32
+	down        bool
+}
+
+func (w *writesOf) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, skDefinition("")) {
+		if w.down {
+			return errors.New("the table is down")
+		}
+		w.definitions.Add(1)
+	}
+	return w.KV.Put(ctx, it, c)
+}
+
+func count(t *testing.T, kv store.KV, prefix string) int {
+	t.Helper()
+	items, err := kv.Query(context.Background(), tenantPK(tenant), prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(items)
+}
+
+// Each definition of an account is kept once, however many places and connections hold it, and a save writes only those that
+// its record didn't name. Where a definition can't be written, neither is the record that would name it.
+func TestADefinitionIsWrittenOnce(t *testing.T) {
+	ctx, kv := context.Background(), &writesOf{KV: &store.Memory{}}
+	s := &Server{KV: kv}
+	a, b := fullRecord(tenant, "grt_1", "Reads the mails"), fullRecord(tenant, "grt_2", "Reads the mails")
+	was, _ := json.Marshal(a)
+	for _, g := range []*Grant{a, b} {
+		if err := s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, kv, skDefinition("")); n != 3 {
+		t.Fatalf("%d definitions of two connections to one app, want the words, the fields and the app's own fields", n)
+	}
+	if now, _ := json.Marshal(a); !bytes.Equal(now, was) {
+		t.Fatalf("a save changed the grant in hand: %s", now)
+	}
+	g, err := s.loadGrant(ctx, tenant, "grt_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv.definitions.Store(0)
+	g.event(time.Now(), "called")
+	if err := s.saveGrant(ctx, g); err != nil || kv.definitions.Load() != 0 {
+		t.Fatalf("a save of the same tools wrote %d definitions, %v", kv.definitions.Load(), err)
+	}
+	g.Catalog[0].Description = "Reads the mails, and their files"
+	kv.down = true
+	if err := s.saveGrant(ctx, g); err == nil {
+		t.Fatal("saved, with a name and nothing behind it")
+	}
+	kv.down = false
+	if err := s.saveGrant(ctx, g); err != nil || kv.definitions.Load() != 1 {
+		t.Fatalf("one new definition: %d written, %v", kv.definitions.Load(), err)
+	}
+	if g, err = s.loadGrant(ctx, tenant, "grt_1"); err != nil || !g.whole() || g.Catalog[0].Description != "Reads the mails, and their files" {
+		t.Fatalf("%v, whole %v", err, g.whole())
+	}
+}
+
+// The records from before are written again a few at each list, and read the same all the while.
+func TestAListMovesAFewOlderRecords(t *testing.T) {
+	ctx, kv := context.Background(), &store.Memory{}
+	s := &Server{KV: kv}
+	was := map[string][]byte{}
+	for _, id := range []string{"grt_1", "grt_2", "grt_3", "grt_4", "grt_5", "grt_6"} {
+		doc, _ := json.Marshal(fullRecord(tenant, id, "Reads the mails"))
+		was[id] = doc
+		if err := kv.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skGrant(id), Doc: doc, Ver: 1}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for list, left := range []int{2, 0, 0} {
+		items, _ := kv.Query(ctx, tenantPK(tenant), "GRANT#")
+		gs, err := s.grantsOf(ctx, tenant, items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.moveOutside(ctx, gs)
+		inside := 0
+		for _, g := range gs {
+			if now, _ := json.Marshal(g); !bytes.Equal(now, was[g.ID]) {
+				t.Fatalf("list %d reads %s otherwise", list+1, g.ID)
+			}
+			it, _, _ := kv.Get(ctx, tenantPK(tenant), skGrant(g.ID))
+			if bytes.Contains(it.Doc, []byte("Reads the mails")) {
+				inside++
+			}
+			if it.Ver > 2 {
+				t.Errorf("%s was written %d times", g.ID, it.Ver-1)
+			}
+		}
+		if inside != left {
+			t.Errorf("after list %d, %d records hold their definitions, want %d", list+1, inside, left)
+		}
+	}
+}
+
+// Invariant: a definition that a record names is never taken away, and one that none has named for a day is
+// Category: integrity
+// Attack: a record comes to name it while the account is looked through, or a record can't be read
+// Refused: it stays, and so does everything where what is named isn't known
+func TestOnlyADefinitionNobodyNamesIsTakenAway(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now().Add(-25 * time.Hour) // the table goes by the clock
+	left := []byte("Reads what a tool did before")
+	for name, c := range map[string]struct {
+		after time.Duration
+		mend  func(kv *store.Memory)
+		stays bool
+	}{
+		"a day later":  {after: 25 * time.Hour},
+		"the same day": {after: 23 * time.Hour, stays: true},
+		"a record can't be read": {after: 25 * time.Hour, stays: true, mend: func(kv *store.Memory) {
+			_ = kv.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skGrant("grt_9"), Doc: []byte("{"), Ver: 1}, store.Cond{})
+		}},
+		"seen today already": {after: 25 * time.Hour, stays: true, mend: func(kv *store.Memory) {
+			_ = kv.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skDefinitionsSeen, Doc: []byte("{}"), Ver: 1}, store.Cond{})
+		}},
+		"another account names it": {after: 25 * time.Hour, mend: func(kv *store.Memory) { putOutside(t, kv, fullRecord("tnt_other", "grt_1", string(left))) }},
+	} {
+		kv, now := &store.Memory{}, start
+		s := &Server{KV: kv, Now: func() time.Time { return now }}
+		if err := s.saveGrant(ctx, fullRecord(tenant, "grt_1", "Reads the mails")); err != nil {
+			t.Fatal(err)
+		}
+		sk := skDefinition(definitionName(left))
+		_ = kv.Put(ctx, store.Item{PK: tenantPK(tenant), SK: sk, Doc: left, Ver: start.Unix()}, store.Cond{})
+		if c.mend != nil {
+			c.mend(kv)
+		}
+		now = start.Add(c.after)
+		err := s.dropUnnamed(ctx, tenant)
+		if (err != nil) != (name == "a record can't be read") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, there, _ := kv.Get(ctx, tenantPK(tenant), sk); there != c.stays {
+			t.Errorf("%s: it's there %v", name, there)
+		}
+		if g, err := s.loadGrant(ctx, tenant, "grt_1"); err != nil || !g.whole() {
+			t.Errorf("%s: a definition in use went, %v", name, err)
+		}
+	}
+	// A save names it between the look and the taking away.
+	kv, now := &store.Memory{}, start
+	late := &namedLate{KV: kv}
+	s := &Server{KV: late, Now: func() time.Time { return now }}
+	if err := s.saveGrant(ctx, fullRecord(tenant, "grt_1", "Reads the mails")); err != nil {
+		t.Fatal(err)
+	}
+	_ = kv.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skDefinition(definitionName(left)), Doc: left, Ver: start.Unix()}, store.Cond{})
+	now = start.Add(25 * time.Hour)
+	late.then = func() {
+		if err := (&Server{KV: kv, Now: s.Now}).saveGrant(ctx, fullRecord(tenant, "grt_2", string(left))); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := s.dropUnnamed(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := s.loadGrant(ctx, tenant, "grt_2"); err != nil || !g.whole() {
+		t.Fatalf("taken from under the record that came to name it: %v", err)
+	}
+}
+
+// namedLate runs then once, after the account's live rows were read: the last read before anything goes.
+type namedLate struct {
+	store.KV
+	then func()
+}
+
+func (n *namedLate) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	items, err := n.KV.Query(ctx, pk, prefix)
+	if prefix == "LIVE#" && n.then != nil {
+		n.then()
+		n.then = nil
+	}
+	return items, err
 }

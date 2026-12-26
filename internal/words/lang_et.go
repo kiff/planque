@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Saada",
 		SentTitleF:           "Saadetud saidile %s",
 		SentNote:             "Saadeti ainult see, mis oli kinni peetud, üks kord. Kõik muu, mida see leht püüab saata, peetakse taas kinni.",
+		SendWaits:            "Seda saiti kasutatakse praegu. Hoia see leht avatuna: see saadetakse kohe, kui sait vabaneb.",
 		NotSent:              "Midagi ei saadetud",
 		NotSentDeclined:      "Sa otsustasid seda mitte saata.",
 		NotSentNotNow:        "Sa valisid „Mitte praegu“, seega sellest loobuti. Kui taf proovib uuesti, küsitakse sinult uuesti.",

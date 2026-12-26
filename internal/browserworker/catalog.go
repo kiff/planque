@@ -88,7 +88,7 @@ func (p *plainSession) catalogGet(ctx context.Context, c *url.URL) ([]byte, erro
 		if why := p.resolveRefusal(ctx, c); why != "" {
 			return nil, &browser.PlainReadError{Code: why}
 		}
-		switch p.shim.robotsAllow(ctx, c) {
+		switch p.shim.robotsAllow(ctx, c, p.shim.rest.now()) {
 		case robotsRefuse:
 			p.log().Info("robots.txt refused a catalog read", slog.String("host", c.Hostname()))
 			return nil, &browser.PlainReadError{Code: browser.CodePlainRobots}

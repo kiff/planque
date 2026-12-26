@@ -4405,6 +4405,10 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 		s.recordEntry(ctx, g)
 	}
 	s.leaveKeptWords(ctx, all)
+	s.moveOutside(ctx, all)
+	if err := s.dropUnnamed(ctx, tenant); err != nil {
+		s.log().InfoContext(ctx, "definitions that nobody names not taken away yet", slog.String("tenant", tenant), logerr.Err(err))
+	}
 	// Each row's view once every grant is read, so a row names the others on
 	// its sign-in from this one read, with no read of its own.
 	for _, g := range all {

@@ -206,3 +206,148 @@ func TestAFailedStartEndsTheWorker(t *testing.T) {
 		t.Fatalf("a start after a failed one: %v", err)
 	}
 }
+
+// plainOneSession is a worker that serves one session and reads as an agent,
+// so it takes plain sessions too.
+func plainOneSession(t *testing.T, idle time.Duration) (*browser.Client, *Server, chan struct{}) {
+	t.Helper()
+	sh := newPlainShop(t)
+	sh.html("/pen", plainProductPage)
+	local, _ := plainLocal(t, sh)
+	sum := sha256.Sum256([]byte("worker-key"))
+	ended := make(chan struct{}, 4)
+	srv := &Server{Local: local, KeySHA256: hex.EncodeToString(sum[:]), Idle: idle, OneSession: true,
+		Ended: func() { ended <- struct{}{} }}
+	api := httptest.NewServer(srv.Handler())
+	t.Cleanup(api.Close)
+	t.Cleanup(func() { srv.Shutdown(context.Background()) })
+	return &browser.Client{URL: api.URL, Key: "worker-key"}, srv, ended
+}
+
+var plainStart = browser.Start{Grant: "grt_a", Sites: []string{"shop.test"}, Plain: true}
+
+func notEnded(t *testing.T, ended chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ended:
+		t.Fatalf("%s: the worker ended", what)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// A plain look runs no browser, so it isn't the worker's one session: once
+// it's closed the same worker takes the next start, and says so. While it's
+// open nothing runs beside it. The browser that comes after it is the one
+// session: the worker ends with it, as ever.
+func TestAPlainLookLeavesTheWorkerItsOneSession(t *testing.T) {
+	c, _, ended := plainOneSession(t, time.Minute)
+	ctx := context.Background()
+	for range 2 {
+		look, err := c.Start(ctx, plainStart)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := look.Open(ctx, "https://shop.test/pen"); err != nil || p.Product == nil {
+			t.Fatalf("the look: %+v, %v", p, err)
+		}
+		if _, err := c.Start(ctx, browser.Start{Grant: "grt_b"}); err == nil || !strings.Contains(err.Error(), "busy") {
+			t.Fatalf("a start beside an open look: %v", err)
+		}
+		if look.(browser.Continuing).GoesOn() {
+			t.Fatal("the worker goes on, said before the look closed")
+		}
+		if _, err := look.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !look.(browser.Continuing).GoesOn() {
+			t.Fatal("the worker didn't say that it goes on after a plain look")
+		}
+		notEnded(t, ended, "after a plain look")
+	}
+	sess, err := c.Start(ctx, browser.Start{Grant: "grt_b"})
+	if err != nil {
+		t.Fatalf("a browser right after a plain look: %v", err)
+	}
+	if _, err := sess.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sess.(browser.Continuing).GoesOn() {
+		t.Fatal("the worker said that it goes on after its one browser session")
+	}
+	endedWithin(t, ended, 5*time.Second, "after its browser session closed")
+	// Attack: a look in the task where a page ran.
+	if _, err := c.Start(ctx, plainStart); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("a plain look after the one browser session: %v", err)
+	}
+}
+
+// Attack: a plain look asked of a worker whose browser is open. A page that
+// broke out of that browser would be beside another account's look, so it's
+// refused as busy.
+func TestAPlainLookNeverRunsBesideABrowser(t *testing.T) {
+	c, _, _ := plainOneSession(t, time.Minute)
+	ctx := context.Background()
+	if _, err := c.Start(ctx, browser.Start{Grant: "grt_b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Start(ctx, plainStart); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("a plain look beside a browser: %v", err)
+	}
+}
+
+// A look left open (planque died mid-call) is reaped, and one that couldn't
+// start ran nothing: the worker takes the next start after each.
+func TestAPlainLookLeftOpenOrNotStartedKeepsTheWorker(t *testing.T) {
+	c, _, ended := plainOneSession(t, 400*time.Millisecond)
+	ctx := context.Background()
+	bad := plainStart
+	bad.HoldSends = true
+	if _, err := c.Start(ctx, bad); err == nil {
+		t.Fatal("a plain look that holds sends was started")
+	}
+	notEnded(t, ended, "after a look that couldn't start")
+	if _, err := c.Start(ctx, plainStart); err != nil {
+		t.Fatalf("a look after one that couldn't start: %v", err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		sess, err := c.Start(ctx, browser.Start{Grant: "grt_b"})
+		if err == nil {
+			_, _ = sess.Close(ctx)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after a look was reaped: %v", err)
+		}
+	}
+	endedWithin(t, ended, 5*time.Second, "after its browser session closed")
+}
+
+// A worker that's stopping takes no start, so it never says that it goes on.
+func TestAStoppingWorkerDoesntSayItGoesOn(t *testing.T) {
+	c, srv, _ := plainOneSession(t, time.Minute)
+	ctx := context.Background()
+	look, err := c.Start(ctx, plainStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drained := make(chan bool, 1)
+	go func() { drained <- srv.Drain(ctx) }()
+	for {
+		srv.mu.Lock()
+		on := srv.draining
+		srv.mu.Unlock()
+		if on {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := look.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if look.(browser.Continuing).GoesOn() {
+		t.Fatal("a stopping worker said that it goes on")
+	}
+	if !<-drained {
+		t.Fatal("the worker didn't drain")
+	}
+}

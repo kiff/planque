@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Göndər",
 		SentTitleF:           "%s saytına göndərildi",
 		SentNote:             "Yalnız saxlanılan göndərildi, bir dəfə. Bu səhifənin göndərməyə çalışdığı başqa hər şey yenidən saxlanılır.",
+		SendWaits:            "Bu sayt hazırda istifadə olunur. Bu səhifəni açıq saxlayın: sayt boşalan kimi göndəriləcək.",
 		NotSent:              "Heç nə göndərilmədi",
 		NotSentDeclined:      "Göndərməməyi seçdiniz.",
 		NotSentNotNow:        "İndi cavab verməməyi seçdiniz, ona görə də ləğv edildi. taf yenidən cəhd etsə, sizdən yenə soruşulacaq.",

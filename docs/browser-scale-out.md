@@ -30,7 +30,7 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **The spacing PR's tests** (`browser_site_test.go`, `browser_pace_test.go`):
   - two sessions listing `example.com` and `shop.example.com` don't run at once, and sites under other domains do;
   - a set taken halfway is freed before the wait;
-  - a session's site leases last as long as its own lease, and a held send's hand-over moves them;
+  - a session's site leases last as long as its call, and a session that rests holds none (`browser_rest_test.go`);
   - a slot keeps only its host and its time, and never moves earlier;
   - a session that never handed back leaves its sites waiting the longest spacing;
   - the worker's own tests already hold the rest: a redirect off the sites reaches nothing (`TestWorkerRefusesARedirectOffTheSites`), and a page host gets only asset fetches (`assets_test.go`).
@@ -44,14 +44,14 @@ The one global lease becomes **one lease per site**, in planque's store.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
 - **Turns on a busy site:** a session that finds a site held waits in the line of section 3, which takes accounts in turn for each site (section 8), so one account's sessions can't take a site again and again ahead of another's. Until that line is in (the third PR), it's refused as busy with its seconds, as today.
 - **Once spacing comes from the store, a fresh task no longer needs to wait a minute before its first session** (`NotBefore`): it's handed the spacing it needs. The wait stays until every running planque has this section, and goes in its own change after.
-- The account's own cap: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`) while browser holds are off. With them on (`PLANQUE_BROWSER_HOLDS`) and a pool setter (`PLANQUE_BROWSER_SETTER`), there's none: each session holds its own credits first, as section 8 has it, and takes its own lease record. Holds with no setter keep the cap, since a fixed pool can't grow.
+- The account's own cap: 1 to 3 sessions per account (`PLANQUE_BROWSER_SESSIONS`) while browser holds are off. With them on (`PLANQUE_BROWSER_HOLDS`) and a pool setter (`PLANQUE_BROWSER_SETTER`), there's none: each session holds its own credits first, as section 8 has it, and takes its own lease record. Holds with no setter keep the cap, since a fixed pool can't grow. A plain read runs no browser and isn't counted as one: it has a lease of its own, one at a time for each account (`skPlainLease`), so a look at a product never ends the browser its run is in.
 
 ## 2. Tasks from a minimum to a maximum, set by planque
 
 **The pick: planque sets the worker service's desired count itself (`UpdateService`), between a minimum and a maximum.** It doesn't use ECS target tracking.
 
 - **Why:**
-  - Each task serves one session and then ends, so the demand is exactly planque's leases: sessions running, plus sessions waiting, plus a few spare. planque knows that number the moment a session asks.
+  - Each task serves one browser session and then ends (a plain read runs no browser, and leaves its task as it was), so the demand is exactly planque's leases: sessions running, plus sessions waiting, plus a few spare. planque knows that number the moment a session asks.
   - ECS autoscaling works from CloudWatch metrics (CPU, or a custom metric), which lag one to three minutes. CPU says nothing about a task that serves one session.
   - The service still does what it does well: it replaces each task that ends, it spreads tasks over the two zones, and it's what planque's worker address resolves to (`browser.Client.tasks`).
 - **How:**
@@ -70,7 +70,8 @@ The one global lease becomes **one lease per site**, in planque's store.
       - it refuses a task that holds no live session from planque, read from that session's lease record (a read of that one kind of record, nothing else in the store).
       - **As built:** planque names the session's run, never a task. The setter reads that run's pool record (its role reads only the `BROWSERPOOL` key), takes the address the session started at, and finds the task at that address among the service's own running tasks (`ecs:ListTasks` and `ecs:DescribeTasks`, both reads on the worker's cluster). So an ask can only ever protect one of the service's tasks with a live session, and the worker reports nothing about itself. The protection lasts until the session's lease ends, at most 10 minutes, at least 1.
     - **Tested:** the setter refuses a task with no live session, clamps the expiry to 10 minutes and never sends protection off. The deploy's plan reads the worker's role back and refuses any ECS action on it.
-    - **A run's session outlives its call** (`internal/planque/browser_run.go`). Each task serves one session, so a session that ended with each call cost a task per call, and the pool record lived only as long as the call. A run's open then ended its task, the count fell, and the run's next call, minutes later once the person had approved it, met no ready task ("settling") or a fresh browser. So a call made in a run keeps its session for the run's next call, up to 6 minutes after it (the 5-minute approval window and a minute): the worker keeps it, the lease and the sites' leases are held for the window, and its pool record stays live with its task protected for the window. Its credits aren't held over the wait: each call's seconds settle at the call's end, and the next call holds its own, so the wait between calls and the keep after the last one are never charged. The run's next call resumes it at the same task. Any other call of the grant (another run, a call in no run, a pay, a hand-over, the sign-in view) ends it first, its sign-ins sealed.
+    - **A run's session outlives its call** (`internal/planque/browser_run.go`). Each task serves one browser session, so a session that ended with each call cost a task per call, and the pool record lived only as long as the call. A run's open then ended its task, the count fell, and the run's next call, minutes later once the person had approved it, met no ready task ("settling") or a fresh browser. So a call made in a run keeps its session for the run's next call, up to 6 minutes after it (the 5-minute approval window and a minute): the worker keeps it, its own lease is held for the window, its sites' leases are given back while it rests (below), and its pool record stays live with its task protected for the window. Its credits aren't held over the wait: each call's seconds settle at the call's end, and the next call holds its own, so the wait between calls and the keep after the last one are never charged. The run's next call resumes it at the same task. Any other call of the grant (another run, a call in no run, a pay, a hand-over, the sign-in view) ends it first, its sign-ins sealed.
+    - **A session that waits gives its sites back** (`internal/planque/browser_rest.go`, worker contract 12). Kept sites shut every other session out of a shop for the whole window, the same account's included, and a kept browser that lapsed added the longest spacing. So at a call's end the worker shuts the session's network and answers its hosts' last pages, planque writes them into the slots, and the sites' leases are freed. The next call takes them again, with the slots as they are by then, before the network is opened: no page moves in between, and the pause between two pages holds across the two sessions. It takes no place in the line for that, and a site in use is told as the line's wait. A held send rests the same way, and its person's yes takes the sites first. A payment, a call at work and the person's own view keep theirs.
 - **Not chosen for launch:**
   - **`RunTask` per session,** as the pay task runs. Every session would cold-start (about a minute) unless we kept a pool, and then we'd be writing the service ourselves.
   - **Fargate Spot.** It's about 70% cheaper, but an interruption ends a session mid-run, a form hold included.
@@ -99,7 +100,7 @@ The one global lease becomes **one lease per site**, in planque's store.
 
 ## 4. Isolation (unchanged, and stated)
 
-- One session per task. The task ends with it, and no state is kept between sessions.
+- One browser session per task. The task ends with it, and no state is kept between sessions. A plain read runs no browser and keeps no state: it's served alone, before the task's browser session and never after it.
 - A fresh browser profile each time, on the task's own `/tmp`, which ends with the task. The root filesystem is read-only.
 - The task has no public IP and goes out through the NAT. It is never reachable from outside.
 - The only things shared between sessions are each host's pace slot and each site's lease (times only). A session reads only the slots of the hosts it reaches.

@@ -54,15 +54,13 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, raw); code != "" {
 		return OpNotSent, browserRefusal(code, why, false)
 	}
-	// The browser its grant's run keeps holds the shop, and a read with no browser doesn't take it up again: it ends first, its
-	// sign-ins kept (browser_run.go).
-	s.endRunOf(ctx, g)
+	s.endRunWithSites(ctx, g)
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
+	lease, left, err := s.leaseForCall(withPlainRead(ctx), g.Tenant, sites, p)
 	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, Sites: sites, Plain: true, Catalog: catalog})
@@ -81,6 +79,9 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	}
 	page, err := sess.Open(ctx, raw)
 	if pe := (*browser.PlainReadError)(nil); errors.As(err, &pe) {
+		// With the page's own status: "page_status" alone hides whether the
+		// shop turned the agent away or had no such page.
+		s.log().InfoContext(ctx, "browse_product_data refused", slog.String("grant", g.ID), slog.String("code", pe.Code), slog.Int("status", pe.Status))
 		return OpNotSent, plainRefusal(host, pe)
 	}
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiff/planque/internal/trace"
@@ -274,6 +275,9 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 		if e.Error == CodeHeldSend {
 			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed, Hold: e.Hold, Digest: e.Digest, Unshown: e.Unshown}
 		}
+		if e.Error == ErrResting.Error() {
+			return ErrResting
+		}
 		if held := HeldError(e.Error); held != nil {
 			return held
 		}
@@ -449,6 +453,8 @@ type remote struct {
 	// resolved to reach it: part of ID, so a Resume reaches the same task.
 	addr string
 	sent sentHosts
+	// goesOn: its worker said, as it closed, that it takes another start.
+	goesOn atomic.Bool
 }
 
 func (c *Client) remoteAt(base, id string) *remote {
@@ -499,6 +505,9 @@ func (c *Client) Resume(ctx context.Context, id string) (Session, error) {
 }
 
 func (r *remote) Sent() Pace { return r.sent.copy() }
+
+// GoesOn is Continuing.GoesOn.
+func (r *remote) GoesOn() bool { return r.goesOn.Load() }
 
 func (r *remote) Input(ctx context.Context, in Input) error {
 	return r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/input", map[string]any{"input": in}, nil)
@@ -680,10 +689,12 @@ func (r *remote) Close(ctx context.Context) ([]byte, error) {
 
 func (r *remote) ClosePace(ctx context.Context) ([]byte, Pace, error) {
 	var out struct {
-		State json.RawMessage `json:"state"`
-		Pace  Pace            `json:"pace"`
+		State  json.RawMessage `json:"state"`
+		Pace   Pace            `json:"pace"`
+		GoesOn bool            `json:"goes_on"`
 	}
 	err := r.do(ctx, http.MethodDelete, "/sessions/"+r.id, nil, &out)
+	r.goesOn.Store(err == nil && out.GoesOn)
 	return out.State, out.Pace, err
 }
 
