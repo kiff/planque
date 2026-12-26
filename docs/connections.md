@@ -431,7 +431,7 @@ or three; with credit holds and a pool that grows, as many as its credits
 cover): a taf's call, a pay or the owner's sign-in view. A call that finds
 them all at work is refused before anything starts (`browser_busy`, with
 `retry_after` in seconds); one the owner approved waits for one, up to 20 seconds and never past its permit, so it and the call fit inside KIFF's 30-second forward timeout.
-The worker can be busy too: each of its tasks serves one session, and a
+The worker can be busy too: each of its tasks serves one browser session, and a
 fresh task keeps a site's spacing for a minute before its first. A start
 the worker refuses as busy (its 503, "every session is in use") is the same
 `browser_busy`, sent false, with `retry_after` the fresh task's wait, on
