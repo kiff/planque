@@ -27,6 +27,8 @@ type ClassifyTool struct {
 	// Operation is the vendor operation a narrowed tool pins
 	// (stripe_api_write's PostInvoicesInvoiceVoid).
 	Operation string `json:"operation,omitempty"`
+	// Calls is where the tool's calls would go, as Connection says it once the tool is made.
+	Calls *VendorCall `json:"calls,omitempty"`
 }
 
 // ToolClass is KIFF's class of one tool, in the order asked.

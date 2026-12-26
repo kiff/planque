@@ -1,5 +1,5 @@
-github.com/kiff/cloud/contract v0.0.0-20261226202739-d75a10a35559 h1:/XPLPs244c4clA/wpcbTggFX5qQUewl55SeCwL2FR6s=
-github.com/kiff/cloud/contract v0.0.0-20261226202739-d75a10a35559/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
+github.com/kiff/cloud/contract v0.0.0-20261226203931-f0e45e670902 h1:XI98SlphP8JxS7pQH8vL1nojLgwVAdANAIaZRulsZSY=
+github.com/kiff/cloud/contract v0.0.0-20261226203931-f0e45e670902/go.mod h1:64iKeVJlEAGbMtUP3pdKQXD+O+qSYht+8Qfxqx4ZZ8A=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=

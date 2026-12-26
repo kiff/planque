@@ -163,3 +163,87 @@ func TestAKeysCallGoesWhereKIFFWasTold(t *testing.T) {
 		t.Errorf("%s, %+v", text, v.seen()[before:])
 	}
 }
+
+// Signed in at the app, its own server makes the call: KIFF is told that server, its tool and the one operation the grant pins,
+// before the yes and as the tool is made. What's sent runs that operation, or nothing is sent.
+//
+// Refused: a pinned operation that was changed under its Card
+func TestASignInsCallRunsWhatKIFFWasTold(t *testing.T) {
+	e := newEnv(t)
+	server, _ := callBase(e.vendor.MCPURL())
+	want := kiff.VendorCall{Address: server, Tool: stripeWrite, Operation: "PostRefunds"}
+	id, out := e.addToDetails(map[string]any{"tool": stripeWrite, "name": "refund_payment", "title": "Refund a payment", "amount_argument": "amount",
+		"fixed_arguments": map[string]any{"stripe_api_operation_id": "PostRefunds"},
+		"arguments":       map[string]any{"charge": arg("charge", "string"), "amount": arg("amount", "integer")}})
+	e.approveAddition(id, out)
+	if c, ok := e.kiff.Connection(tenant, "refund_payment"); !ok || c.Calls == nil || *c.Calls != want {
+		t.Fatalf("told: %s, want %s", mustJSONString(c.Calls), mustJSONString(want))
+	}
+	if !slices.ContainsFunc(e.kiff.Asked, func(c kiff.ClassifyTool) bool { return c.Calls != nil && *c.Calls == want }) {
+		t.Error("KIFF wasn't told it when it was asked what the tool is")
+	}
+	e.kiff.Cards["k_taf"] = map[string]int64{"refund_payment": 5000}
+	refund := func() (string, bool) {
+		t.Helper()
+		res, err := e.kiff.Call(t.Context(), "k_taf", "refund_payment", map[string]any{"charge": "ch_1", "amount": 300})
+		if err != nil || res.Decision != "allowed" {
+			t.Fatalf("%+v %v", res, err)
+		}
+		return resultText(t, res.Result)
+	}
+	if text, isErr := refund(); isErr {
+		t.Fatal(text)
+	}
+	writes := func() int {
+		calls, err := e.vendor.CallsSoFar(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(slices.DeleteFunc(calls, func(c fakes.VendorCall) bool { return c.Tool != stripeWrite }))
+	}
+	if n := writes(); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
+	// What would be sent is held against what was said, by the server, the tool and the operation in it.
+	for args, same := range map[string]bool{
+		`{"stripe_api_operation_id":"PostRefunds","parameters":{}}`: true, `{"stripe_api_operation_id":"PostPayouts"}`: false,
+		`{"stripe_api_operation_id":["PostRefunds"]}`: false, `{"parameters":{"stripe_api_operation_id":"PostRefunds"}}`: false, `[]`: false,
+	} {
+		if got := runsThere(&want, e.vendor.MCPURL(), stripeWrite, json.RawMessage(args)); got != same {
+			t.Errorf("%s: %v", args, got)
+		}
+	}
+	good := json.RawMessage(`{"stripe_api_operation_id":"PostRefunds"}`)
+	if runsThere(&want, "https://mcp.other.example/mcp", stripeWrite, good) || runsThere(&want, e.vendor.MCPURL(), stripeRead, good) || runsThere(&want, e.vendor.MCPURL(), "create_refund", good) {
+		t.Error("another server or tool is that call too")
+	}
+}
+
+// A sign-in's call is said only where it's one: a server with an address of its own, and a broad tool narrowed to one operation.
+func TestASignInsCallIsSaidWhereItsOne(t *testing.T) {
+	pinned := func(tool, op string) GrantedTool {
+		return GrantedTool{ToolRequest: ToolRequest{Tool: tool, Fixed: map[string]json.RawMessage{"stripe_api_operation_id": json.RawMessage(op)}}}
+	}
+	post := pinned(stripeWrite, `"PostCustomers"`)
+	for name, c := range map[string]struct {
+		req  Request
+		tool GrantedTool
+		want string
+	}{
+		"Stripe's":                     {Request{Server: "https://mcp.stripe.com"}, post, "mcp.stripe.com"},
+		"with a slash":                 {Request{Server: "https://MCP.Stripe.com:443/"}, post, "mcp.stripe.com"},
+		"with a path":                  {Request{Server: "https://mcp.stripe.com/mcp"}, post, "mcp.stripe.com/mcp"},
+		"a query":                      {Request{Server: "https://mcp.stripe.com/?mode=live"}, post, ""},
+		"no operation pinned":          {Request{Server: "https://mcp.stripe.com"}, GrantedTool{ToolRequest: ToolRequest{Tool: stripeWrite}}, ""},
+		"an operation that isn't one":  {Request{Server: "https://mcp.stripe.com"}, pinned(stripeWrite, `"Post Customers"`), ""},
+		"a tool that does one thing":   {Request{Server: "https://mcp.stripe.com"}, pinned("create_refund", `"PostCustomers"`), ""},
+		"a browser":                    {Request{Server: "https://mcp.stripe.com", Kind: KindBrowser}, post, ""},
+		"a managed app":                {Request{Server: "https://mcp.stripe.com", Connector: &ConnectorRequest{}}, post, ""},
+		"an API with a key of its own": {Request{Server: "https://mcp.stripe.com", API: &APIRequest{Base: "https://api.stripe.com"}}, post, ""},
+	} {
+		got := vendorCallOf(&Grant{Request: c.req}, c.tool)
+		if c.want == "" && got != nil || c.want != "" && (got == nil || *got != kiff.VendorCall{Address: c.want, Tool: stripeWrite, Operation: "PostCustomers"}) {
+			t.Errorf("%s: %s", name, mustJSONString(got))
+		}
+	}
+}

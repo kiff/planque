@@ -320,3 +320,18 @@ func TestAnAdditionNamesAllItHasAlready(t *testing.T) {
 		}
 	}
 }
+
+// A managed app is no different: its next tools for the same taf go on the connection it has, picked from the app's list.
+func TestAManagedAppsNextToolsGoOnTheTafsConnection(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	g := connectConnector(t, e, f)
+	ask := func(agent string) (int, map[string]any) {
+		return e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": g.ID, "agent": agent, "tools": []any{}}, nil, "k_setup")
+	}
+	if st, out := ask(g.Request.Agent); st != 400 || out["code"] != CodeCoachRequest || out["want"] != g.ID {
+		t.Fatalf("%d %v", st, out)
+	}
+	if st, out := ask("agt_other"); st != 201 {
+		t.Fatalf("another taf: %d %v", st, out)
+	}
+}
