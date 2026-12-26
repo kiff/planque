@@ -19,6 +19,10 @@
 # set, and colour emoji, beside Liberation. Without them those pages draw
 # boxes, a broken browser rather than a true one. Nothing else about the
 # browser is changed.
+#
+# Perl goes once the packages are in: it's Debian's own, for installing them,
+# and nothing in the running image starts it. So its flaws aren't this image's,
+# and a page that broke out of Chromium finds no such interpreter.
 
 FROM golang:1.26.12-trixie@sha256:a4e5273a163a48d467ecdf092c9c56e64c3c5d239912fd283b6185c7876da915 AS build
 WORKDIR /src
@@ -35,6 +39,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates tini \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && dpkg --purge --force-depends --force-remove-essential perl-base \
  && chromium-headless-shell --version \
  && useradd --create-home --uid 10001 worker
 COPY --from=build /out/browserworker /usr/local/bin/browserworker

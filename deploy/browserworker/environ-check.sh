@@ -120,3 +120,10 @@ if ! grep -q 'PLANQUE_AGENT_KEYS_FD=' <<<"$below"; then
   exit 1
 fi
 echo "no process in $image holds the agent's seeds in its environment"
+
+# The browser ran above without Perl, which the image leaves out (the Dockerfile says why).
+if docker exec -u 0 "$name" env -i /bin/sh -c 'PATH=/usr/bin:/bin; command -v perl || dpkg-query -W -f "\${db:Status-Status}\n" perl-base 2>/dev/null | grep -x installed' >/dev/null; then
+  echo "$image has Perl in it, which nothing there runs" >&2
+  exit 1
+fi
+echo "$image has no Perl"
