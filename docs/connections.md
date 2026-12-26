@@ -784,7 +784,10 @@ already given. Where any of it differs, or the taf's own newer read does, the
 answer is `checkout_changed`: no block, nothing bought, and the taf asks again.
 A checkout that can't be read then says so by its own code (`total_unread`,
 `browser_busy`, `browser_unavailable`, `site_refused`), never as changed, and
-one whose earlier pay ended unknown stays `outcome_unknown`.
+one whose earlier pay ended unknown stays `outcome_unknown`. So does one where
+another pay on the same checkout, made since the owner was asked, may have
+placed the order: each pay leaves a mark of its own before its click, kept those
+7 days and taken away once its outcome is known.
 
 ### The live sign-in view
 

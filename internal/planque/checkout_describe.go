@@ -146,6 +146,9 @@ type describedPay struct {
 type askedPay struct {
 	Salt string `json:"salt"`
 	Asks string `json:"asks"`
+	// At is when: a pay on the same checkout made since, with an outcome that
+	// isn't known, stops this one (unknownSince).
+	At time.Time `json:"at"`
 }
 
 // skAsked is where the pay op of g is kept as asked: beside the checkouts
@@ -200,6 +203,12 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 			return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout this pay was asked on isn't kept: read it with "+checkoutName(g)+", and ask for the pay again", false)
 		} else if err != nil {
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read what this pay was asked on", false)
+		}
+		switch lost, err := s.unknownSince(ctx, g, a.URL, was.At); {
+		case err != nil:
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the pays made on this checkout", false)
+		case lost:
+			return OpNotSent, browserRefusal(browser.CodeOutcomeUnknown, "another pay on this checkout ended without a known outcome since the owner was asked about this one, so it isn't placed: check the account for the order before a new call", false)
 		}
 		if stale {
 			now, state, out := s.openCheckout(ctx, g, p, a.URL)
@@ -267,7 +276,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	if first {
 		salt, err := randomHex(16)
 		if err == nil {
-			err = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: skAsked(g, op), Ver: 1, TTL: s.now().Add(shownKept).Unix()}, askedPay{Salt: salt, Asks: a.asks(co, salt)}, store.Cond{})
+			err = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: skAsked(g, op), Ver: 1, TTL: s.now().Add(shownKept).Unix()}, askedPay{Salt: salt, Asks: a.asks(co, salt), At: s.now().UTC()}, store.Cond{})
 		}
 		if err != nil {
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep what this pay is asked on", false)

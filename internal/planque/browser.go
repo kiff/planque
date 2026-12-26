@@ -1534,10 +1534,17 @@ func maskedAddress(d browser.Address) *browser.Address {
 // pay on the same checkout (browsePay) is refused, and a new read doesn't
 // clear it (browseCheckout). A lost condition means another pay armed it
 // first: this one clicks nothing. A record that can't be written fails closed.
-func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, armedFor string) (any, bool) {
+// by names the pay (its op, or its case's leaseKey) in a mark of its own
+// (payMark), which a later read of the checkout doesn't replace.
+func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRecord, ver int64, armedFor, by string) (any, bool) {
 	rec.UnknownAt, rec.ArmedFor = s.now().UTC(), armedFor
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: ver + 1, TTL: s.now().Add(unknownKept).Unix()}
-	switch err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver}); {
+	err := putDoc(ctx, s.KV, it, rec, store.Cond{Ver: &ver})
+	if err == nil {
+		mark := store.Item{PK: it.PK, SK: skPayMark(g.ID, u, by), Ver: 1, TTL: s.now().Add(shownKept).Unix()}
+		err = putDoc(ctx, s.KV, mark, payMark{At: rec.UnknownAt}, store.Cond{})
+	}
+	switch {
 	case err == nil:
 		return nil, true
 	case errors.Is(err, store.ErrCondition):
@@ -1546,6 +1553,46 @@ func (s *Server) armPay(ctx context.Context, g *Grant, u string, rec checkoutRec
 		s.log().WarnContext(ctx, "the pay's checkout wasn't armed", slog.String("grant", g.ID), logerr.Err(err))
 		return browserRefusal(CodeRecordUnavailable, "planque could not mark the checkout before paying", false), false
 	}
+}
+
+// payMark is a pay whose click was about to be made, and whose outcome isn't
+// known: the checkout's own mark ends in a day or with another read, and a
+// yes given later than that must still not pay twice (describeCheckout). It's
+// kept as long as a question waits, and goes once the outcome is known.
+type payMark struct {
+	At time.Time `json:"at"`
+}
+
+// skPayMark is where the pay by has its mark on u's checkout.
+func skPayMark(grant, u, by string) string { return payMarks(grant, u) + hashOf(by) }
+
+// payMarks begins the marks of every pay on u's checkout.
+func payMarks(grant, u string) string { return skCheckout(grant, u) + "#PAY#" }
+
+// payKnown ends the checkout's record and the mark of the pay op on it: that
+// pay's outcome is known.
+func (s *Server) payKnown(ctx context.Context, g *Grant, u, op string) {
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, u))
+	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skPayMark(g.ID, u, op))
+}
+
+// unknownSince says a pay on u's checkout was made since at with an outcome
+// that isn't known.
+func (s *Server) unknownSince(ctx context.Context, g *Grant, u string, at time.Time) (bool, error) {
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), payMarks(g.ID, u))
+	if err != nil {
+		return false, err
+	}
+	for _, it := range items {
+		var m payMark
+		if err := json.Unmarshal(it.Doc, &m); err != nil {
+			return false, err
+		}
+		if !m.At.Before(at) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // evidence is what a write kept of the page before and after, and the
@@ -2082,7 +2129,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	// Armed before the click, never after its error: from here the checkout is marked unknown, so a click that never
 	// returns (the process dies, the worker is lost) or a second pay at the same moment finds it marked, and sends
 	// nothing. A conditional write on the record's version: the pay that loses it clicks nothing.
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, ""); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, "", p.Op); !ok {
 		return OpNotSent, refusal
 	}
 	after, err := sess.Do(ctx, browser.Step{Click: a.Ref})
@@ -2090,14 +2137,14 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 		// The click's send was failed before it left the browser: no order
 		// was placed, so the checkout isn't marked unknown. It's read again
 		// before any new pay.
-		_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+		s.payKnown(ctx, g, a.URL, p.Op)
 		return OpNotSent, browserRefusal(browser.CodeHeldSend, fmt.Sprintf("the click that places the order tried to send (%s to %s), and planque held it before it left the browser, so no order was placed; read the checkout again before a new call", held.Method, held.Origin), false)
 	}
 	if err != nil {
 		s.log().WarnContext(ctx, "pay click failed", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 		return OpUnknown, toolResult("The order was placed in the browser, but what the site did with it isn't known ("+err.Error()+"). planque will not place it again; check the account before a new call.", true)
 	}
-	_, _, _ = s.KV.Delete(ctx, tenantPK(g.Tenant), skCheckout(g.ID, a.URL))
+	s.payKnown(ctx, g, a.URL, p.Op)
 	return OpDone, browserAnswer(map[string]any{"site": rec.Site, "lines": maskedLines(co.Lines), "total": co.Total, "currency": co.Currency,
 		"confirmation": noteOf(after), "evidence": s.keepEvidence(ctx, g, p.Op, sess, page, after)})
 }

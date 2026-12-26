@@ -1025,6 +1025,23 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		}
 	}
 
+	// The pay's own mark, which stops a yes given later to another pay there,
+	// stays while nobody knows whether the shop has the order.
+	for outcome, unknown := range map[string]bool{"unknown": true, "issuer_check": true, "ordered": false, "not_ordered": false} {
+		t.Run(outcome+", for a late yes to another pay", func(t *testing.T) {
+			s, id := pay(t)
+			if lost, err := s.unknownSince(ctx, g, u, now); err != nil || !lost {
+				t.Fatalf("handed over, and its pay isn't marked: %v %v", lost, err)
+			}
+			report(t, s, id, outcome)
+			if lost, err := s.unknownSince(ctx, g, u, now); err != nil || lost != unknown {
+				t.Fatalf("after %s: unknown %v (%v), want %v", outcome, lost, err, unknown)
+			}
+			if lost, err := s.unknownSince(ctx, g, u, now.Add(time.Second)); err != nil || lost {
+				t.Fatalf("a pay made before the question counts against it: %v %v", lost, err)
+			}
+		})
+	}
 	t.Run("not_ordered clears it", func(t *testing.T) {
 		s, id := pay(t)
 		report(t, s, id, "not_ordered")
@@ -1071,7 +1088,7 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := s.armPay(ctx, g, u, rec, 1, ""); !ok {
+		if _, ok := s.armPay(ctx, g, u, rec, 1, "", "op_test"); !ok {
 			t.Fatal("the direct arm")
 		}
 		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID})
