@@ -27,7 +27,7 @@ On Stripe's own server; on a key, a tool is Stripe's operation by its name.
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
 | `stripe_api_details` | Describes one operation's fields | read | the fields |
-| `stripe_api_read` (the account) | Reads the account the sign-in is in | read | the account id, its country, its mode |
+| `stripe_api_read` (the account) | Reads the sign-in's account | read | its id, country, mode |
 | `stripe_api_read` (`GetChargesCharge`, `GetCharges`) | Reads one payment, or lists them, at most 100 a page | read | id, amount, currency, day, who paid |
 
 **What to keep:** a refund's id, to report it and never refund twice.
@@ -45,7 +45,7 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-Leave the link out of the answers, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
+Leave the link out of the answers to pick from, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
