@@ -1581,8 +1581,8 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 	if len(q.Tools) == 0 {
 		return text + w.SignInThenChoose
 	}
-	// The account's id, and each action's exact version, are under Details
-	// (requestTerms): the words name them as people do (kiff/tafs#476).
+	// Each action is named as people name it (kiff/tafs#476): its exact version
+	// is in the request the phone signs.
 	text += fmt.Sprintf(w.OnlyYourAccountF, c.Title)
 	// Each action by the title the taf's request gives it, in the owner's
 	// words, the same the card's own lines use: one list, from one source.
@@ -1594,7 +1594,7 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 		}
 		text += " " + name + "."
 	}
-	return text
+	return text + setupReadWords(w, setupReadTitles(q))
 }
 
 // heldSignIn is the account's grant to the provider's app that holds a

@@ -619,41 +619,46 @@ func hasType(v any, typ string) bool {
 	return false
 }
 
-// narrowingText says, in the owner's words, how a tool is narrowed. A
-// pinned argument the vendor's catalog describes comes with the vendor's own
-// words for it (kiff/tafs#89), so the owner reads what the value means
-// whatever the vendor calls it, and the words aren't the asking agent's.
-func narrowingText(t ToolRequest, catalog ...CatalogTool) string {
-	if !t.narrowed() {
-		return ""
+// narrowingText says how a tool is narrowed, by the vendor's own name for it:
+// a narrowed tool's description in KIFF.
+func narrowingText(t ToolRequest) string {
+	fixed, sets := narrowing(t)
+	if fixed != "" {
+		fixed = " with " + fixed
 	}
+	return " (" + t.Tool + fixed + "; " + sets + ")"
+}
+
+// narrowing is what a narrowed tool is held to: its fixed values, "" for
+// none, and what the taf sets. A fixed argument the vendor's catalog
+// describes comes with the vendor's own words for it (kiff/tafs#89), so the
+// owner reads what the value means whatever the vendor calls it, and the
+// words aren't the asking agent's.
+func narrowing(t ToolRequest, catalog ...CatalogTool) (fixed, sets string) {
 	var schema json.RawMessage
 	if i := slices.IndexFunc(catalog, func(c CatalogTool) bool { return c.Name == t.Tool }); i >= 0 {
 		schema = catalog[i].InputSchema
 	}
-	var fixed []string
+	var values []string
 	for _, p := range slices.Sorted(maps.Keys(t.Fixed)) {
 		f := p + " = " + string(t.Fixed[p])
 		if d := argDescription(schema, p); d != "" {
 			f += ` (the vendor says: "` + d + `")`
 		}
-		fixed = append(fixed, f)
+		values = append(values, f)
 	}
-	s := " (" + t.Tool
-	if len(fixed) > 0 {
-		s += " with " + strings.Join(fixed, ", ")
-	}
+	fixed = strings.Join(values, ", ")
 	if len(t.Arguments) == 0 {
-		return s + "; the taf sets nothing)"
+		return fixed, "the taf sets nothing"
 	}
-	var sets []string
+	var names []string
 	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 		if fields := objectFields(t.Arguments[name]); len(fields) > 0 {
 			name += " (" + strings.Join(fields, ", ") + ")"
 		}
-		sets = append(sets, name)
+		names = append(names, name)
 	}
-	return s + "; the taf sets only " + strings.Join(sets, ", ") + ")"
+	return fixed, "the taf sets only " + strings.Join(names, ", ")
 }
 
 // argDescription is the vendor's description of the argument at a dotted
