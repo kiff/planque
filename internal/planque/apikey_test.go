@@ -411,7 +411,7 @@ func TestASecondGrantReusesTheSignIn(t *testing.T) {
 		v := newRESTVendor(t)
 		first := e.connectAPI(v)
 		e.kiff.Cards["k_taf"]["list_charges_b"] = 0
-		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": first.ID, "agent": "agt_taf",
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": first.ID, "agent": "agt_next",
 			"tools": []map[string]any{{"tool": "listCharges", "title": "List charges b", "name": "list_charges_b", "read_only": true}}}, nil, "k_setup")
 		if st != 201 || !strings.Contains(out["text"].(string), "no second key") {
 			t.Fatalf("reuse: %d %v", st, out)
@@ -465,7 +465,7 @@ func TestASecondGrantReusesTheSignIn(t *testing.T) {
 		e := newEnv(t)
 		first := e.connect()
 		e.kiff.Cards["k_taf"]["list_charges_b"] = 0
-		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_next",
 			"tools": []map[string]any{{"tool": "list_charges", "title": "List charges b", "name": "list_charges_b", "read_only": true}}}, nil, "k_setup")
 		if st != 201 || !strings.Contains(out["text"].(string), "already signed in") {
 			t.Fatalf("reuse: %d %v", st, out)

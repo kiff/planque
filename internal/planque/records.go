@@ -81,6 +81,9 @@ type ToolRequest struct {
 	// draft and leaves nothing to send it (draftFixed), set as the request is
 	// checked, never the asking agent's: KIFF classes such a call a write.
 	DraftFixed *kiff.DraftFixed `json:"draft_fixed,omitempty"`
+	// DescriptionSHA256 is the reading of an API's description this tool is held to, where it was added later than its
+	// connection's own (markDescription): planque's, never the asking agent's, and signed with the tool.
+	DescriptionSHA256 string `json:"description_sha256,omitempty"`
 	// UnitLookup is the read of this grant that says which currency a call
 	// is in, so KIFF counts only calls in the Card's.
 	UnitLookup *kiff.UnitLookup `json:"unit_lookup,omitempty"`

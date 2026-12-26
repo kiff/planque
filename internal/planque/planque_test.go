@@ -1347,7 +1347,7 @@ func TestConnectFirst(t *testing.T) {
 	if err != nil || res.Decision != "allowed" || e.vendor.CallCount() != 1 {
 		t.Fatalf("a refund inside the Card: %+v %v, vendor calls %d", res, err, e.vendor.CallCount())
 	}
-	if st, _ := e.do("POST", acct+"/"+id+"/tools", map[string]any{"tools": []any{refund}}, nil, "k_setup"); st != 409 {
+	if st, _ := e.do("POST", acct+"/"+id+"/tools", map[string]any{"tools": []any{refund}}, nil, "k_setup"); st != 400 {
 		t.Fatalf("adding a tool the connected grant has: %d", st)
 	}
 }

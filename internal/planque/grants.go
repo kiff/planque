@@ -289,7 +289,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		return
 	}
 	if req.Reuse == "" && !req.NewSignIn {
-		want := &Grant{Tenant: tenant, Request: Request{Kind: req.Kind, Server: req.Server}}
+		want := &Grant{Tenant: tenant, Request: Request{Agent: req.Agent, Kind: req.Kind, Server: req.Server}}
 		if d, ok := s.Applications[req.Application]; ok {
 			want.Request.Kind, want.Request.Server = d.Kind, d.Server
 		}
@@ -299,7 +299,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		if entry != nil {
 			want.Request.CatalogEntry = entry.ID
 		}
-		if refused, err := s.alreadyConnected(r.Context(), tenant, req.Person, want); err != nil {
+		if refused, err := s.alreadyConnected(r.Context(), tenant, me, req.Person, want); err != nil {
 			s.fail(w, r, err)
 			return
 		} else if refused != nil {
@@ -521,7 +521,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	if req.Reuse != "" {
 		// A managed app's sign-in, reused for another taf (kiff/tafs#476, gap 2).
 		if from, err := s.loadGrant(r.Context(), tenant, req.Reuse); err == nil && from.Request.Connector != nil {
-			s.reuseConnector(w, r, tenant, me.AgentID, req.Agent, req.AgentName, req.Session, req.Server != "" || req.API != nil || req.Kind != "" ||
+			s.reuseConnector(w, r, tenant, me, req.Agent, req.AgentName, req.Session, req.Server != "" || req.API != nil || req.Kind != "" ||
 				req.Application != "" || len(req.Profile) > 0 || req.Browser != nil || len(*req.Tools) > 0, from, false)
 			return
 		}
@@ -550,6 +550,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 			return
 		}
 		application = g.Request.Application
+		if s.addsToOwn(w, r, tenant, me, req.Agent, g, *req.Tools) {
+			return
+		}
 		if len(*req.Tools) == 0 {
 			writeRefusal(w, reuseNamesTools(g))
 			return
@@ -790,7 +793,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 //
 // fromCatalog answers as a catalog request does ({grant, needs_key}): the
 // app was asked for by its entry, and the account already holds its sign-in.
-func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, asked, agent, agentName, askedIn string, more bool, from *Grant, fromCatalog bool, setupReads ...connector.Tool) {
+func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant string, me kiff.Me, agent, agentName, askedIn string, more bool, from *Grant, fromCatalog bool, setupReads ...connector.Tool) {
 	switch {
 	// A new connection on a held sign-in, by either route: only to an app
 	// the published list names (managed_apps.go).
@@ -803,10 +806,14 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant, 
 		writeErr(w, http.StatusConflict, "connection "+from.ID+" isn't connected now ("+from.Status+"), so its sign-in can't be reused: request the app again")
 		return
 	}
+	if s.addsToOwn(w, r, tenant, me, agent, from, nil) {
+		return
+	}
 	if _, err := s.provider(from); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	asked := me.AgentID
 	if asked == "" {
 		asked = askedByAccountKey
 	}
@@ -1987,8 +1994,8 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 // setTools is the asking agent choosing, from the catalog, the tools a
 // listed grant gives the taf. The request, its text and its digest change,
 // and the owner approves them on the phone; the sign-in is already held.
-// askedAtOnce is the refusal of more tools on a grant asked for with its
-// tools at once (no catalog to add from): how to go on in one approval.
+// askedAtOnce is the refusal of more tools on a browser: how to go on in one
+// approval.
 const askedAtOnce = "this grant was asked for with its tools at once, so it takes no more: ask one new request naming every tool the job needs, its writes too, with the taf's Card drafted in the same approval, never a request for one tool alone"
 
 func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
@@ -2113,18 +2120,23 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 	}
-	if g.Request.Connector == nil && len(g.Catalog) == 0 {
-		// A tool it lacks, a write most often, comes in one new request with
-		// every tool the job needs and the taf's Card drafted, so the owner
-		// approves once: never a request for the write alone (the Eval's
-		// four approvals for one sheet).
-		writeCoded(w, http.StatusConflict, CodeCoachRequest, askedAtOnce)
-		return
-	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.
 	if !s.currentCatalog(w, r, g) {
 		return
+	}
+	// One asked for with its tools at once kept no list: what its app lists now stands for it.
+	listed := g.Catalog
+	if g.Request.Connector == nil && g.Request.API == nil && len(listed) == 0 {
+		if listed, err = s.listedNow(r.Context(), g); err != nil {
+			s.log().WarnContext(r.Context(), "tools to add weren't listed", slog.String("grant", g.ID), logerr.Attr("error", err))
+			writeErr(w, http.StatusBadGateway, "couldn't list the tools at "+serverOf(g)+": "+err.Error())
+			return
+		}
+		if len(listed) == 0 {
+			writeErr(w, http.StatusConflict, "nothing can be added to this grant: "+noneServed(serverOf(g), -1))
+			return
+		}
 	}
 	// What it has: on a connected grant, its tools; while an addition waits,
 	// the tools it had before it (the addition is revised).
@@ -2178,17 +2190,23 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		req.Tools = all[len(has):]
 	}
 	originalNames := toolNames(req.Tools)
+	moreOfAPI := false
 	if pinnedAPI(g) {
-		if ask.snap, err = s.loadSnapshot(r.Context(), g.Tenant, g.ID); err != nil {
+		if ask.snap, moreOfAPI, ask.unread, err = s.widenAPI(r.Context(), g, has, req.Tools); err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		if len(listed) == 0 {
+			// Whether one only looks is its description's to say (apiToolsCheck).
+			listed, ask.classed = listedOperations(ask.snap), false
+		}
 	}
-	ask.tools, ask.approved, ask.listed, ask.profile = req.Tools, has, g.Catalog, req.Profile
+	ask.already.add(hadAlready(has, req.Tools, g.ID))
+	ask.tools, ask.approved, ask.listed, ask.profile = req.Tools, has, listed, req.Profile
 	if len(ask.profile) == 0 {
 		ask.profile = g.Request.Profile
 	}
-	for _, c := range g.Catalog {
+	for _, c := range listed {
 		ask.names = append(ask.names, c.Name)
 	}
 	// A refund connection's fields are planque's own, checked before the refund is first sent.
@@ -2205,10 +2223,6 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	for i := range req.Tools {
 		if req.Tools[i].Name == "" {
 			req.Tools[i].Name = toolKey(req.Tools[i].Tool, g.ID)
-		}
-		if n := req.Tools[i].Name; slices.ContainsFunc(has, func(h ToolRequest) bool { return h.Name == n }) {
-			writeErr(w, http.StatusConflict, "this grant already has "+n+": send only the tools to add; what it has stays as it is")
-			return
 		}
 	}
 	if err := s.freeNames(r.Context(), tenant, g.ID, g.Tools, req.Tools); err != nil {
@@ -2280,6 +2294,13 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if g.Digest, err = digest(g.Request); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	// Kept first: its tools are read from it as they're declared. An operation nobody was given yet is of no use to a call.
+	if moreOfAPI {
+		if err := s.saveSnapshot(r.Context(), tenant, g.ID, ask.snap); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if err := s.saveGrant(r.Context(), g); err != nil {
 		s.fail(w, r, err)

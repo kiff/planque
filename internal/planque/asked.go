@@ -62,6 +62,7 @@ func (q *askedTools) ofApp(tools []ToolRequest) []ToolRequest {
 // refused is everything that keeps q's tools from being asked for, in one answer, or nil. It pins each tool to its
 // connection's account and mode and marks its text fields, as they're signed. The error is a failed read of planque's own.
 func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error) {
+	markDescription(q.snap, q.tools)
 	wrong := append(slices.Clone(q.already), q.unread, q.misfit)
 	if q.misfit == nil {
 		wrong.add(checkTools(q.agent, q.tools))

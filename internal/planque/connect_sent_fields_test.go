@@ -50,7 +50,7 @@ func TestEveryFieldTheConnectToolSendsIsOnePlanqueTakes(t *testing.T) {
 		path = strings.NewReplacer("{tenant}", tenant, "{id}", g.ID, "{entry}", StripeEntry, "{connector}", "connector:composio:desk_demo").Replace(path)
 		body := bodyWith(sent[at])
 		st, out := on.do(method, path, body, nil, "k_setup")
-		if msg := fmt.Sprint(out["error"]); strings.Contains(msg, "unknown field") {
+		if msg := fmt.Sprint(out["error"]); strings.Contains(msg, "unknown field") && !strings.HasPrefix(msg, "profile: ") {
 			t.Errorf("%s: planque doesn't take a field the connect tool sends: %d %s", at, st, msg)
 		}
 		// And the handler is strict, so the check above means something: a

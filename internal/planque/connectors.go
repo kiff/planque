@@ -516,12 +516,12 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 				writeErr(w, http.StatusBadRequest, msg)
 				return
 			}
-			s.reuseConnector(w, r, tenant, me.AgentID, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
+			s.reuseConnector(w, r, tenant, me, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
 			return
 		}
 		// Connected another way, by a key or at the app's own page.
-		want := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: providerID, Toolkit: toolkit}}}
-		if refused, err := s.alreadyConnected(r.Context(), tenant, ask.Person, want); err != nil {
+		want := &Grant{Tenant: tenant, Request: Request{Agent: ask.Agent, Connector: &ConnectorRequest{Provider: providerID, Toolkit: toolkit}}}
+		if refused, err := s.alreadyConnected(r.Context(), tenant, me, ask.Person, want); err != nil {
 			s.fail(w, r, err)
 			return
 		} else if refused != nil {

@@ -151,6 +151,8 @@ type Operation struct {
 	// Nested are the form's fields the description writes as a deepObject (writeField), sorted.
 	Nested      []string        `json:"nested,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
+	// From is the digest of the description it was read from, where that isn't its snapshot's own: an operation added later.
+	From string `json:"from,omitempty"`
 }
 
 // Skipped is an operation left out of the tools, and why.
@@ -175,6 +177,14 @@ type Snapshot struct {
 	Accounts   []string    `json:"accounts,omitempty"`
 	Operations []Operation `json:"operations"`
 	Skipped    []Skipped   `json:"skipped,omitempty"`
+}
+
+// DigestOf is the digest of the description op was read from.
+func (s *Snapshot) DigestOf(op Operation) string {
+	if op.From != "" {
+		return op.From
+	}
+	return s.Digest
 }
 
 // Refused is a description outside what planque reads, with the reason in

@@ -26,7 +26,7 @@ func markDraftFixed(snap *openapi.Snapshot, tools []ToolRequest) {
 			continue
 		}
 		if field, ok := draftFixed(snap.Operations[j], tools[i].Fixed); ok {
-			tools[i].DraftFixed = &kiff.DraftFixed{Field: field, Value: draftValue, DescriptionSHA256: snap.Digest}
+			tools[i].DraftFixed = &kiff.DraftFixed{Field: field, Value: draftValue, DescriptionSHA256: snap.DigestOf(snap.Operations[j])}
 		}
 	}
 }

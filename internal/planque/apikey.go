@@ -223,14 +223,27 @@ func (s *Server) reuseAPI(ctx context.Context, tenant string, from *Grant, tools
 		return nil, nil, nil, err
 	}
 	lacks := slices.ContainsFunc(tools, func(t ToolRequest) bool { return operationOf(snap, t.Tool) < 0 })
-	if !lacks || from.Request.Kind != KindAPIKey || api.SourceKind != "" || len(api.Operations) > 0 {
+	if !lacks || !readsAgain(from) {
 		return api, snap, nil, nil
 	}
-	pin := api.VersionPin
-	if api, snap, unread = s.readAPI(ctx, apiAsk{URL: api.URL, Base: api.Base, Auth: api.Auth}, tools); api != nil {
-		api.VersionPin = pin
-	}
+	api, snap, unread = s.apiNow(ctx, from, tools)
 	return api, snap, unread, nil
+}
+
+// readsAgain says g's description may be read again for more of its operations: nobody reviewed it whole or signed a selection.
+func readsAgain(g *Grant) bool {
+	return g.Request.Kind == KindAPIKey && g.Request.API.SourceKind == "" && len(g.Request.API.Operations) == 0
+}
+
+// apiNow is what the vendor's description says now of tools, at the address, for the server and with the place for the key that
+// g's person approved.
+func (s *Server) apiNow(ctx context.Context, g *Grant, tools []ToolRequest) (*APIRequest, *openapi.Snapshot, *toolRefusal) {
+	was := g.Request.API
+	api, snap, unread := s.readAPI(ctx, apiAsk{URL: was.URL, Base: was.Base, Auth: was.Auth}, tools)
+	if api != nil {
+		api.VersionPin = was.VersionPin
+	}
+	return api, snap, unread
 }
 
 // markTextFields sets each tool's TextFields from its operation in snap, as
@@ -1066,6 +1079,10 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	if i < 0 {
 		return OpNotSent, refusal(CodeDefinitionInvalid, "Not sent: the API description has no operation "+tool.Tool+".")
 	}
+	// Each operation is called by the reading of the description that its person signed (markDescription).
+	if snap.Operations[i].From != tool.DescriptionSHA256 {
+		return OpNotSent, refusal(CodeDefinitionInvalid, "Not sent: the API description of "+tool.Tool+" isn't the one its person approved.")
+	}
 	if why := pickedRefusal(g, args); why != "" {
 		return OpNotSent, refusal(CodeNotPicked, "Refused by planque: "+why+". Nothing was sent.")
 	}
@@ -1075,7 +1092,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	// A tool marked as making drafts only (draft_fixed.go) sends only the
 	// fields its description lists, with its draft field at draft, under the
 	// description it was marked from.
-	if why := draftCallRefused(tool, snap.Operations[i], snap.Digest, args); why != "" {
+	if why := draftCallRefused(tool, snap.Operations[i], snap.DigestOf(snap.Operations[i]), args); why != "" {
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	// A message fixed whole, on a connection approved before setup refused it.
