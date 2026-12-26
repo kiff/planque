@@ -251,7 +251,7 @@ func TestEachFormMarkThroughTheRead(t *testing.T) {
 				if got == nil || want == nil {
 					return got == nil && want == nil
 				}
-				if want.Fields == nil {
+				if want.Fields == nil && !want.HostOnly() {
 					return got.Method == want.Method && got.Action == want.Action
 				}
 				return got.Same(*want)

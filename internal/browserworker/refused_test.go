@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -230,8 +231,8 @@ func TestTheFakeShopsNewsletterMarksOnlyTheFormThatShowsAField(t *testing.T) {
 	if leave == nil || find == nil {
 		t.Fatalf("controls %+v, page %+v", p.Controls, p)
 	}
-	if leave.Form != nil {
-		t.Errorf("Leave the list, of hidden fields only, took the mark %+v", leave.Form)
+	if leave.Form == nil || !reflect.DeepEqual(*leave.Form, browser.FormMark{Host: "https://shop.example"}) {
+		t.Errorf("Leave the list, of hidden fields only, has the mark %+v, want its host and nothing else", leave.Form)
 	}
 	// The mark names what the form can send: its one search field, q.
 	want := browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}}

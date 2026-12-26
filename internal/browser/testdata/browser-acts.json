@@ -1032,7 +1032,7 @@
       },
       {
         "ref": "c5",
-        "label": "Pay",
+        "label": "Sign up",
         "submits": true,
         "form": {
           "host": "https://pay.example"
@@ -1252,7 +1252,7 @@
       "act": {
         "kind": "click",
         "ref": "c5",
-        "label": "Pay",
+        "label": "Sign up",
         "submits": true,
         "form": {
           "host": "https://pay.example"
@@ -1265,7 +1265,7 @@
       "act": {
         "kind": "click",
         "ref": "c5",
-        "label": "Pay",
+        "label": "Sign up",
         "submits": true,
         "form": {
           "host": "https://shop.example"
@@ -1278,7 +1278,7 @@
       "act": {
         "kind": "click",
         "ref": "c5",
-        "label": "Pay",
+        "label": "Sign up",
         "submits": true,
         "form": {
           "host": "https://pay.example/card"
@@ -1291,7 +1291,7 @@
       "act": {
         "kind": "click",
         "ref": "c5",
-        "label": "Pay",
+        "label": "Sign up",
         "submits": true,
         "form": {
           "host": "https://pay.example",
