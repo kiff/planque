@@ -553,8 +553,9 @@ order (`ref_unknown`). The amount pins are no argument's, so an account that
 enforces pins doesn't compare them with the call's arguments. Then it marks the checkout and
 clicks once; a replay answers as the first call did. The mark is written
 before the click, as a conditional write, and a success removes it, a purchase's
-too once its pay reports that it ordered. The read goes with it, so the same
-things are bought once more only by a new read and a new pay. A click
+too once its pay reports that it ordered. From then on the same things are
+bought once more by a new read and a new pay; one read or asked for before is
+`already_bought`, unless its person approved it themselves. A click
 whose outcome is not known (it errors, or never returns) leaves it for 24
 hours, so a pay on the same lines, total and currency, from any operation or
 at the same moment, is refused (`outcome_unknown`) and a new read of it gives
