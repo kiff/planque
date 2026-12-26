@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -640,8 +641,8 @@ func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
 			if c == nil {
 				t.Fatalf("no control Find in %+v", p.Controls)
 			}
-			if c.Form != nil {
-				t.Errorf("Find took the mark %+v", c.Form)
+			if c.Form == nil || !reflect.DeepEqual(*c.Form, browser.FormMark{Host: "https://shop.example"}) {
+				t.Errorf("Find has the mark %+v, want its host and nothing else", c.Form)
 			}
 		})
 	}
