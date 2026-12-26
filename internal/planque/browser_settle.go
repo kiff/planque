@@ -13,7 +13,8 @@ import (
 )
 
 // A call that comes right after another, the follow-on call. The hosted
-// worker serves one session in a task's life: when a session ends, its task
+// worker serves one browser session in a task's life (a plain look runs no
+// browser and leaves the task as it was): when a session ends, its task
 // ends, and a fresh one starts. That takes about a minute, and the fresh task
 // then waits out the longest spacing (browserworker.MaxCrawlDelay) before it
 // takes a session. A taf's second call in one message (a read, then the open

@@ -403,9 +403,13 @@ func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLe
 // plus also: hosts other requests sent it to) and kept in its hosts'
 // slots, and its sites' leases freed.
 func (s *Server) closeHosted(ctx context.Context, sess browser.Session, l *browserLease, also browser.Pace) ([]byte, error) {
-	// The worker's task ends with its one session: the next start meets its
-	// fresh one (browser_settle.go).
-	defer s.noteHostedEnd(context.WithoutCancel(ctx))
+	// The worker's task ends with its one session, unless it says that it
+	// goes on: the next start meets its fresh one (browser_settle.go).
+	defer func() {
+		if c, ok := sess.(browser.Continuing); !ok || !c.GoesOn() {
+			s.noteHostedEnd(context.WithoutCancel(ctx))
+		}
+	}()
 	paced, ok := sess.(browser.Paced)
 	if l == nil || l.Sites == nil || !ok {
 		return sess.Close(ctx)

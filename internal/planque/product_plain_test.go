@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // browse_product_data reads the same facts as browse_product, by the
@@ -203,5 +204,47 @@ func TestACatalogProductReadIsKeptAndRefusedByWay(t *testing.T) {
 	}
 	if _, sc := e.call(g, productData, map[string]any{"url": productPage}); sc["way"] != wayPlainGet {
 		t.Fatalf("an older worker, without catalog: %v", sc)
+	}
+}
+
+// silentWorker is a worker from before it said whether it goes on: its
+// sessions say nothing as they close.
+type silentWorker struct{ *fakes.Browser }
+
+type silentSession struct{ browser.Session }
+
+func (w silentWorker) Start(ctx context.Context, start browser.Start) (browser.Session, error) {
+	sess, err := w.Browser.Start(ctx, start)
+	if err != nil {
+		return nil, err
+	}
+	return silentSession{sess}, nil
+}
+
+// A plain look leaves the worker its one browser session, so it's no end of
+// a hosted session: a start that no task takes after it isn't told that a
+// fresh browser is getting ready. A worker that doesn't say that it goes on
+// ended with the look, and its end is kept, as before.
+func TestAPlainLookIsNoEndOfTheHostedBrowser(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		e := newBrowserEnv(t)
+		e.s.Product = true
+		if silent {
+			e.s.Browser = silentWorker{e.b}
+		}
+		g, st, out := e.connectTools(browseOpen, productData)
+		if st != 200 {
+			t.Fatalf("connect: %d %v", st, out)
+		}
+		if left := e.s.freshWorkerLeft(context.Background()); left > 0 {
+			t.Fatalf("an end was kept before any look: %s", left)
+		}
+		e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Product: productRead()}}
+		if answer, sc := e.call(g, productData, map[string]any{"url": productPage}); code(sc) != "" {
+			t.Fatalf("read: %s %v", answer, sc)
+		}
+		if left := e.s.freshWorkerLeft(context.Background()); (left > 0) != silent {
+			t.Fatalf("silent %v: after a plain look, a fresh worker is %s away", silent, left)
+		}
 	}
 }
