@@ -206,8 +206,10 @@ func TestAnAgentsOwnWordOfAReadingIsDropped(t *testing.T) {
 	look = map[string]any{"tool": "stripe_api_read", "name": "one_charge", "title": "Read one charge", "description_sha256": strings.Repeat("1", 64),
 		"fixed_arguments": map[string]any{"stripe_api_operation_id": "GetChargesCharge"}, "arguments": map[string]any{"charge": arg("charge", "string")}}
 	id, _ = e.addToDetails(look)
-	if got := e.loads(id).Request.Tools[0].DescriptionSHA256; got != "" {
-		t.Fatalf("kept on a sign-in: %q", got)
+	for _, tool := range e.loads(id).Request.Tools {
+		if tool.DescriptionSHA256 != "" {
+			t.Errorf("%s, on a sign-in, kept %q", tool.Name, tool.DescriptionSHA256)
+		}
 	}
 }
 
