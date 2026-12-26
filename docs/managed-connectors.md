@@ -13,28 +13,15 @@ pinned version and schema. Platform meta-executors are refused. A lost or
 malformed execution answer remains unknown and is never automatically
 sent again. A refusal provides no proof that the action had no effect.
 
-Some of an app's tools are never served, however a taf asks: those that
-move money or close a bill for good, listed per app in `connector.NeverServedTools` (for Stripe,
-voiding, deleting, finalizing or paying an invoice, voiding a credit note or
-credit grant, and marking an invoice uncollectible). Like the meta tools,
-they never come back from the tools search, an app's catalog or the
-generated guides. Asking for one in a catalog request's `tools`, or setting
-it on a grant, is a 400 with `code` `tool_not_served` and `tool` its slug
-(`field` `tools` or `tool`). A connection that holds one from before no
-longer lists it, and a call to it is not sent (`tool_not_served`); adding
-tools to that connection is refused the same way until it's removed.
-
-The same goes for a vendor's own server, where one broad tool writes to any
-operation (Stripe's `stripe_api_write`): the operations it's never narrowed
-to are in each describer's `Never` (for Stripe, voiding, paying, finalizing,
-deleting or marking an invoice uncollectible, attaching a payment to one,
-and voiding a credit note or credit grant). Narrowing it to one is a 400
-with `code` `tool_not_served`, `tool` the tool's name and `field` the
-operation's argument, before anything is read. A call through it that names
-one, pinned on a connection from before or set by the taf on a broad tool,
-in any spelling, is not sent (`tool_not_served`). It fails closed: a call
-whose arguments aren't an object, or whose operation isn't one string, is
-not sent either.
+No tool of an app, and no operation of a vendor's broad write (Stripe's
+`stripe_api_write`), is refused for what its name says. What each one does
+is KIFF's to class: one that moves money, deletes, or can't be undone stays
+closed until the person opens it on the Card. Two things aren't sent, with
+`code` `tool_not_served`, whatever a Card says: a broad write that nothing
+fixes to one operation, and a call through one whose arguments aren't an
+object or whose operation isn't one string, since KIFF would then have
+decided on something else than what the vendor runs. A bank's own approval
+is its owner's act and is never served.
 
 Project credentials are injected server-side. `SecretFromStore` reads one
 operator-configured secret containing `api_key`, with a one-minute cache.
