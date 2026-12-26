@@ -181,6 +181,11 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	case a.Ref == "" || len(a.Steps) > 0:
 		return OpNotSent, browserRefusal(CodeBadArguments, "a pay's describe names its url and the control that pays, and nothing else", false)
 	}
+	if p.NotOrdered != "" {
+		if refused := s.settlePay(ctx, g, p.NotOrdered); refused != nil {
+			return OpNotSent, refused
+		}
+	}
 	first := p.Op == op+firstDescribe
 	var rec checkoutRecord
 	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skCheckout(g.ID, a.URL), &rec)

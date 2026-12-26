@@ -971,6 +971,8 @@ type Permit struct {
 	Approval string
 	// DecidedBy is what KIFF signs of a purchase its Card decided (claim "decided_by"); "" for none.
 	DecidedBy string
+	// Settled is KIFF's word on an earlier pay (claim "settled_pay": its op and outcome); nil for none.
+	Settled map[string]string
 	// Run is the kiff/agents run the call was made in (claim "run"), as
 	// KIFF signs it from the caller's KIFF-Run header; "" for none.
 	Run string
@@ -1027,12 +1029,17 @@ func (k *KIFF) Mint(p Permit) string {
 	if p.Does != "" {
 		claims["authorization_details"].([]map[string]string)[0]["does"] = p.Does
 	}
-	if p.Pins != nil {
+	if p.Pins != nil || p.Settled != nil {
 		detail := map[string]any{}
 		for k, v := range claims["authorization_details"].([]map[string]string)[0] {
 			detail[k] = v
 		}
-		detail["pins"] = p.Pins
+		if p.Pins != nil {
+			detail["pins"] = p.Pins
+		}
+		if p.Settled != nil {
+			detail["settled_pay"] = p.Settled
+		}
 		claims["authorization_details"] = []map[string]any{detail}
 	}
 	h, _ := json.Marshal(map[string]string{"alg": "Ed25519", "typ": "kiff-permit+jwt", "kid": k.KID})

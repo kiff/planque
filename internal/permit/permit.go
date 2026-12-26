@@ -50,6 +50,9 @@ type Permit struct {
 	// DecidedBy is DecidedByCard where KIFF signed that a purchase's own Card decided it, inside the figure and the total its
 	// owner signed; "" everywhere else, a permit that names an approval too. Only a purchase KIFF built whole is paid on it.
 	DecidedBy string
+	// NotOrdered is the operation of an earlier pay that its owner told KIFF never ordered (claim "settled_pay", outcome
+	// "not_ordered"); "" where KIFF signed no such word, or any other outcome.
+	NotOrdered string
 	// Run is the kiff/agents run the call was made in, as KIFF signed it
 	// from the caller's KIFF-Run header (claim "run"); "" when it names none,
 	// or names something that isn't a run's id.
@@ -149,8 +152,12 @@ type claims struct {
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
 		DecidedBy  string `json:"decided_by"`
-		Run        string `json:"run"`
-		Does       string `json:"does"`
+		SettledPay struct {
+			Op      string `json:"op"`
+			Outcome string `json:"outcome"`
+		} `json:"settled_pay"`
+		Run  string `json:"run"`
+		Does string `json:"does"`
 		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
 		Pins map[string]json.RawMessage `json:"pins"`
 	} `json:"authorization_details"`
@@ -216,8 +223,12 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 	if exp.Sub(iat) > life || exp.Before(iat) || iat.After(v.now().Add(Tolerance)) {
 		return Permit{}, ErrLifetime
 	}
+	notOrdered := ""
+	if d.SettledPay.Outcome == "not_ordered" {
+		notOrdered = d.SettledPay.Op
+	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, Run: runOf(d.Run), Does: d.Does,
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, NotOrdered: notOrdered, Run: runOf(d.Run), Does: d.Does,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
 }
 

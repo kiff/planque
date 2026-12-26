@@ -199,7 +199,7 @@ func TestALateYesPaysItsCaseOnTheFreshRead(t *testing.T) {
 				if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skCheckout(g.ID, cart), Ver: 1}, rec, store.Cond{}); err != nil {
 					t.Fatal(err)
 				}
-				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, "", "op_other", "op_other"); !ok {
+				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, nil, "op_other"); !ok {
 					t.Fatalf("the other pay isn't armed: %v", out)
 				}
 			}
@@ -338,7 +338,7 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test"); !ok {
+			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test"); !ok {
 				t.Fatal("not armed")
 			}
 		}, browser.CodeOutcomeUnknown},
@@ -493,7 +493,7 @@ func TestAPaysMarkHoldsNoWordsAndGoesWithItsGrant(t *testing.T) {
 	e.payNow(g, l, block, start)
 	it, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, l.op))
 	var kept map[string]string
-	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 4 || len(kept["salt"]) != 32 || len(kept["on"]) != 64 || len(kept["buys"]) != 64 || kept["on"] == kept["buys"] {
+	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 5 || len(kept["salt"]) != 32 || len(kept["on"]) != 64 || len(kept["buys"]) != 64 || len(kept["op"]) != 64 || kept["on"] == kept["buys"] {
 		t.Fatalf("kept: %v %s", ok, it.Doc)
 	}
 	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {

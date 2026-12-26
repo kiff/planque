@@ -662,10 +662,10 @@ func TestOnlyOnePayArmsACheckoutItBothRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Both pays hold the same record at the same version.
-	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test"); !ok {
+	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test"); !ok {
 		t.Fatal("the first pay couldn't arm the checkout")
 	}
-	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "", "op_test", "op_test")
+	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test")
 	if ok {
 		t.Fatal("the second pay armed a checkout the first already armed")
 	}
