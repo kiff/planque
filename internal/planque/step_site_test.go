@@ -87,6 +87,62 @@ func TestAFormThatGoesToAnotherSiteIsNamedFirst(t *testing.T) {
 	}
 }
 
+// Invariant: a form that holds what a person would mind losing goes to the call's own site, to another only when the call names it, and where nobody can say where it goes only on its person's own yes
+// Category: what leaves
+// Attack: a checkout's form sent to another company's site and not said; a name's tail taken for the site; a host that can't be read, on a call that a Card's figure let through, or named by the step as if it were one
+// Refused: nothing is pressed, and the answer names the site or says that it can't be read
+func TestAFormThatSaysItsHostAloneIsNamedFirst(t *testing.T) {
+	const shop, other = "https://shop.example", "https://other.example"
+	for _, c := range []struct {
+		name, host string
+		said       any // the step's form, nil for none
+		person     bool
+		want       string
+	}{
+		{"its own site", shop, nil, false, ""},
+		{"its own site, said", shop, map[string]any{"host": shop}, false, ""},
+		{"another site, unsaid", other, nil, false, browser.CodeOtherSite},
+		{"another site, unsaid, on their yes", other, nil, true, browser.CodeOtherSite},
+		{"another site, said", other, map[string]any{"host": other}, false, ""},
+		{"another site, and the shop's said", other, map[string]any{"host": shop}, true, browser.CodeFormMismatch},
+		{"another port of it", shop + ":8443", nil, false, browser.CodeOtherSite},
+		{"a site whose name ends the same", "https://notshop.example", nil, false, browser.CodeOtherSite},
+		{"said with a second key", other, map[string]any{"host": other, "method": "post"}, true, browser.CodeFormMismatch},
+		{"can't be read", "", nil, false, browser.CodeOtherSite},
+		{"can't be read, said so", "", map[string]any{"host": ""}, false, browser.CodeFormMismatch},
+		{"can't be read, said so, on their yes", "", map[string]any{"host": ""}, true, browser.CodeFormMismatch},
+		{"can't be read, and a site said", "", map[string]any{"host": shop}, true, browser.CodeFormMismatch},
+		{"can't be read, on their yes", "", nil, true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connectSites("shop.example", "other.example")
+			page := e.b.PageOf(fakes.ShopItem)
+			page.Controls = []browser.Control{{Ref: "add", Label: "Continue", Submits: true, Form: &browser.FormMark{Host: c.host}}}
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: page}
+			step := map[string]any{"click": "add", "label": "Continue", "submits": true}
+			if c.said != nil {
+				step["form"] = c.said
+			}
+			e.run = "run_form"
+			_, opened := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+			op := "op_act_" + randomSuffix()
+			raw := mustJSON(map[string]any{"url": fakes.ShopItem, "read": opened["read"], "steps": []map[string]any{step}, IdempotencyArg: op})
+			mint := fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browseAct, Sub: g.Request.Agent, Op: op, Args: raw, Run: e.run}
+			if c.person {
+				mint.Approval = "exc_" + op
+			}
+			out, sc := textOf(e.s.call(context.Background(), g, browseAct, raw, e.kiff.Mint(mint)))
+			if code(sc) != c.want || (e.added() == 1) != (c.want == "") {
+				t.Fatalf("%s (pressed %d times)", out, e.added())
+			}
+			if c.want == browser.CodeOtherSite && !strings.Contains(out, c.host) || c.host == "" && c.want == browser.CodeOtherSite && !strings.Contains(out, browseHand) {
+				t.Fatalf("it doesn't say where the form goes, or what to do: %s", out)
+			}
+		})
+	}
+}
+
 // lateCase is what became of a page the owner's yes was asked on, and how that
 // page differs from latePage, if it does.
 type lateCase struct {

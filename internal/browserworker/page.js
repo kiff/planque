@@ -354,7 +354,8 @@
   const formMarks = new Map();
   // Run with formWant (session.go Do: a click whose step says what its form
   // sends, a mark Matches found to be the read's), this script reads nothing.
-  // It arms the submit guard and answers "armed": a submit whose own
+  // It arms the submit guard and answers its state, which the worker alone
+  // holds: stopped, once the guard stopped a submit. A submit whose own
   // submitter and form send otherwise than the mark (the page's script
   // changed the form after the read) is stopped before anything goes, and
   // the act then fails at its request (formhold.go). formWant is bound by the
@@ -372,14 +373,16 @@
     const hostOf = m => m.host !== undefined ? m.host : new URL(m.action).origin;
     const same = m => formWant.host !== undefined ? !!m && hostOf(m) === formWant.host : !!m && m.method === formWant.method && m.action === formWant.action &&
       (!formWant.fields || (m.enctype || '') === (formWant.enctype || '') && sameNames(m.fields, formWant.fields));
+    const state = {stopped: false};
     const guard = e => {
       if (same(formMark(e.submitter || null, e.target))) return;
+      state.stopped = true;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
     window.addEventListener('submit', guard, true);
     setTimeout(() => window.removeEventListener('submit', guard, true), 10000);
-    return 'armed';
+    return state;
   }
   const skip = t => ['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(t);
   const fields = [...document.querySelectorAll('input, select, textarea')]

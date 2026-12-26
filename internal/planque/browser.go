@@ -1991,7 +1991,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			case to == "" && p.Approval == "":
 				// Nobody can say where the form goes, so no Card's figure
 				// answers for it: only its person's own yes to this call does.
-				code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form where it can't be read, so it goes only once your person has approved this step"
+				code, why = browser.CodeOtherSite, "\""+st.Label+"\" sends its form to a site that can't be read, so it goes only on your person's own yes to this step, or when they send it themselves ("+browseHand+")"
 			case to != "" && to != browser.Origin(a.URL):
 				// The form goes to another site than the call's: the call says so,
 				// with the read's own form, before anything is sent there.
