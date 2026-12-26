@@ -1,8 +1,10 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -97,6 +99,8 @@ func TestAPlainProductReadIsOfferedAsBrowseProductIs(t *testing.T) {
 func TestAPlainProductReadsRefusalsNameTheShop(t *testing.T) {
 	e := newBrowserEnv(t)
 	e.s.Product = true
+	var logged bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logged, nil))
 	g, _, _ := e.connectTools(browseOpen, productData)
 	for c, pe := range map[string]*browser.PlainReadError{
 		"robots":   {Code: browser.CodePlainRobots},
@@ -113,6 +117,10 @@ func TestAPlainProductReadsRefusalsNameTheShop(t *testing.T) {
 		if pe.Code == browser.CodePlainStatus && fmt.Sprint(sc["status"]) != "403" {
 			t.Errorf("%s: the status: %v", c, sc["status"])
 		}
+	}
+	// The log says which status it was, and never which page was asked for.
+	if l := logged.String(); !strings.Contains(l, `"code":"page_status","status":403`) || strings.Contains(l, productPage) {
+		t.Errorf("logged: %s", l)
 	}
 	e.b.PlainErrors = nil
 	// A page with no product is said, not kept.
