@@ -22,7 +22,7 @@ reference and operation ids, invoicing docs and published server tools.
 
 ## Tools a job usually needs
 
-On Stripe's own server; on a key, a tool is Stripe's operation by its name.
+On a key, a tool is Stripe's operation by its name.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Checked: 2026-12-23, against planque's reviewed payment call.
 | A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
 | A link or a page they pay on | No, not yet, however Stripe is connected |
 
-Leave the link out of the answers to pick from, and say it can't be done yet. Never set up the saved card instead unless the customer agrees.
+Never offer the link as an answer. Never set up the saved card instead unless the customer agrees.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
@@ -55,8 +55,8 @@ Leave the link out of the answers to pick from, and say it can't be done yet. Ne
 - **It needs the reads that find the customer and their saved card**
   (`customer`, `payment_method`), asked for with it. Between two cards,
   it asks.
-- **Only `succeeded` is paid;** keep its id. `processing` isn't yet: read that
-  payment again later, never make another. `authentication_required`: the bank
+- **Only `succeeded` is paid;** keep its id. `processing`: read it again later,
+  never make another. `authentication_required`: the bank
   wants the customer there, so nothing was paid. Say so, and don't try again.
 
 ## Refunding a payment
@@ -78,32 +78,36 @@ Checked: 2026-12-25.
 
 ## Invoices: sending one, chasing overdue ones
 
-On Stripe's own server, with Coach's profile: each tool below, all in one
-request, its `fixed_arguments` pinning `stripe_api_operation_id`.
+On a sign-in, each tool below, all in one request, its `fixed_arguments` pinning
+`stripe_api_operation_id`; on a key, the operation itself.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
 | `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
 | `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill, for good | write | the invoice, now `open` |
-| `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails it to its customer now | write, reaches the customer | the invoice |
+| `PostInvoicesInvoiceSend`, on a key alone | Emails it to its customer now | write, reaches the customer | the invoice |
 
 **Read it again before sending:** Stripe sends paid ones.
 
-**"Send the invoice when the job is done":** the draft, finalized, then sent, each a line on the Card.
+**The draft made from what they say,** each its own tool, all on the first card: `GetCustomers` by `email`
+and `PostCustomers`, for a new one; `PostInvoices` (`customer`, `days_until_due`, `collection_method` fixed to
+`send_invoice`); `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
 
-**The draft made from what they say, on a key,** each its own tool, and each asks: `GetCustomers` by `email`,
-or `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_method` fixed to `send_invoice`);
-`PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
+**On a key,** the line with its sum, finalizing and sending ask. On a sign-in, each does.
 
 **Fix `auto_advance` to false** on the draft and on finalizing, or Stripe goes on by itself.
+
+**Finalizing is for good:** say before the yes that after it, an invoice can only be voided.
+
+**A sign-in can't send an invoice.** Say so in your first question: a key that may write invoices is the first
+choice, "I send it from Stripe" the second.
 
 **What to keep:** each invoice's id and its reminders sent. Each send asks.
 
 ## Don't offer
 
-- Products, prices, payment links, subscriptions, closing disputes, or
-  payouts: none is reviewed.
+- Products, prices, payment links, subscriptions, closing disputes, payouts.
 - Voiding, deleting or writing off an invoice, unless the owner asks for it.
 
 ## Access and plans
@@ -121,10 +125,9 @@ Errors arrive as "… returned an error: …".
 | Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That's more than what's left to refund, so nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that in this Stripe account. Is it a test one?" |
-| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down. The taf tries again." |
+| Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down." |
 | The invoice is no longer open | It was paid, voided or written off since the list | "That invoice is paid or closed, so nothing went out." |
 | Charged automatically | Its collection method isn't `send_invoice`: don't send | "Stripe charges that customer's card by itself, so I sent nothing." |
-| Sent, but no email arrived | A test-mode invoice | "It's a test invoice, so Stripe emailed nobody." |
-| The send is refused | Stripe's server doesn't offer it | "Stripe doesn't let this taf send invoices. It can list overdue ones for you." |
+| Sent, but no email | A test invoice | "It's a test invoice, so Stripe emailed nobody." |
 
 A refused refund is never tried again with a different amount.
