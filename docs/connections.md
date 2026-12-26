@@ -405,7 +405,30 @@ all, a `dirname` or a form-associated custom element takes no mark;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
 `form`, exactly as the read gave it; planque refuses it before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
-sends no form (a fill, a select, a scroll, back, a link). In the hosted
+sends no form (a fill, a select, a scroll, back, a link).
+
+**Where a step runs.** On the origin (scheme, host and port) of the call's
+`url`, and nowhere else: that address is what the Card was asked about. A page
+that opens elsewhere, by a redirect or in the browser's kept session, gets no
+step and no pay; the answer is `other_site`, with the page's own `site` and
+`url`, so the next call names that one and is decided on it. A step whose form,
+by the read's mark, goes to another origin than the call's says `form`, exactly
+as the read gave it, or is refused with `other_site` and that origin, nothing
+sent.
+
+**What a late yes sends.** `browse_open` and `browse_act` answer a page's `read`
+as the page's own fingerprint and, after a dot, the name of this showing of it:
+the fingerprint leaves values out, so the same page with other values in its
+fields has the same one, and another showing. A call names both, so what its
+person says yes to is one showing. When that yes comes later, in either browser,
+its steps run only when everything they would send is as it was in that showing:
+the address, the form, each of its fields and what's in it, the control, and the
+total where the page has one. Anything else is `page_changed`, nothing sent, and
+so is a showing that isn't kept, or a call that names none on a page shown more
+than one way. planque keeps a showing seven days, as salted digests: none of the
+page's words, values or addresses.
+
+In the hosted
 browser the click is then held to the mark twice: at the submit, in the
 page, a submit whose own submitter and form now send otherwise (the page's
 script moved the action, changed the method or added a field after the
@@ -756,12 +779,53 @@ read described for it. `testdata/checkout-v2.json` (in `internal/planque`)
 is the shared test vector: a block, its signature and signed bytes under a
 test key, and blocks each refused for one reason, validly signed.
 It's signed with planque's describe key
-under its own label, so it never passes for a sealed fill's block. No
-browser starts and nothing reaches the site; the taf is told nothing. A pay
-with no kept read, one read too long ago, or one whose earlier pay ended
-unknown gets no block, and KIFF opens no case. Which way it pays (token or
+under its own label, so it never passes for a sealed fill's block. The taf is
+told nothing. A pay with no kept read, one read too long ago, or one whose
+earlier pay ended unknown gets no block, and KIFF opens no case. Which way it pays (token or
 card fill) is the case's, decided by KIFF; the pay itself is still checked
 against the same record.
+
+**A yes that comes late.** A first describe starts no browser: it's the kept
+read, signed. With it planque keeps what the owner is asked about for 7 days,
+the longest a question waits, as a salted digest and no words: the page, the
+control that pays, the lines, the total and currency, shipping, tax, the shop,
+the delivery address and the seller's Stripe profile. KIFF's later describe
+(`<op>:describe:<n>`) comes with the owner's answer. If the read has run out by
+then, planque opens the checkout again and reads it, clicking nothing. Where
+all of that is the same it signs a new block, and the pay goes on under the yes
+already given. Where any of it differs, or the taf's own newer read does, the
+answer is `checkout_changed`: no block, nothing bought, and the taf asks again.
+A checkout that can't be read then says so by its own code (`total_unread`,
+`browser_busy`, `browser_unavailable`, `site_refused`), never as changed, and
+one whose earlier pay ended unknown stays `outcome_unknown`.
+
+So does a pay for the same things at the same shop as another one made since the
+owner was asked, whose outcome isn't known: that one may have bought them. It
+goes by the shop's domain, the items and how many, whatever address the shop gives
+the cart and whatever they cost now. Each pay leaves such a mark right before its click, as a salted digest and
+no words, kept those 7 days and taken away only once it's known that nothing was ordered. No
+read, no retry and no time lifts it for a question already asked. A new pay for
+those things can be asked for a day after the other one, and it's the new yes that
+counts.
+
+A pay known to have ordered has an end, and its mark says so (`Bought`), with when that was
+known. The checkout is read and paid as before: the read gives its total, and says in
+`bought` that the same was bought there and since when that's known, for those 7 days.
+So the same things can be bought once more, by a new read and a new pay, which KIFF decides
+like any other. What it stops is a pay read or asked for before that, which its Card alone let go or which
+nobody was asked about yet: `already_bought`, and nothing is paid, so a taf that asks twice
+for one request pays once. One that its person approved goes on: they said yes to both.
+
+Its person can say how that pay ended, and then nobody waits for the day. KIFF
+signs their word into the permit of the next describe, `settled_pays`: a list, each
+with a pay's operation (`op`) and `outcome`. Only `not_ordered` lifts what a pay held,
+and only that pay's: another one whose outcome isn't known goes on holding, and
+any other outcome, or a pay planque doesn't know, lifts nothing. A pay that may
+still be at work isn't lifted yet, and holds the same things alone: for those the answer is `browser_busy` with `retry_after`,
+five minutes from a direct pay and thirteen from a purchase's, the longest each
+can run. A purchase's one-time card is ended first, and where it can't be, the
+answer is `record_unavailable` and the hold stays, since it could still be charged.
+Then the checkout is read and compared as for any late yes, and paid once.
 
 ### The live sign-in view
 

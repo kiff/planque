@@ -290,25 +290,24 @@ type Line struct {
 	Price    string `json:"price"`
 }
 
-// Same says two checkouts show the same lines, total and currency, and
-// the same shipping, tax, merchant and delivery address, and that neither
-// holds a delivery conflict the other doesn't. Where the address was read
-// (DeliveryFrom) isn't compared: it isn't what's paid, and KIFF's case keeps
-// the checkout without it (purchase.CheckoutOf), so a case's checkout is Same
-// as the read it came from.
-func (c Checkout) Same(o Checkout) bool {
-	if c.Total != o.Total || c.Currency != o.Currency || len(c.Lines) != len(o.Lines) ||
-		c.Shipping != o.Shipping || c.Tax != o.Tax || c.StripeProfile != o.StripeProfile || deref(c.Merchant) != deref(o.Merchant) || deref(c.Delivery) != deref(o.Delivery) ||
-		c.DeliveryConflict != o.DeliveryConflict ||
-		(c.TaxIncluded == nil) != (o.TaxIncluded == nil) || c.TaxIncluded != nil && *c.TaxIncluded != *o.TaxIncluded {
-		return false
+// Same says two checkouts would be paid as one: they have the same Key.
+func (c Checkout) Same(o Checkout) bool { return c.Key() == o.Key() }
+
+// Key is what a pay on this checkout rests on, as one value: its lines,
+// total and currency, its shipping, tax, merchant and delivery address,
+// whether it holds a delivery conflict, and the seller's Stripe profile. An
+// absent part is an empty one. Where the address and the profile were read
+// (DeliveryFrom, StripeProfileFrom) isn't in it: that isn't what's paid, and
+// KIFF's case keeps the checkout without the first (purchase.CheckoutOf), so
+// a case's checkout is Same as the read it came from.
+func (c Checkout) Key() string {
+	merchant, delivery := deref(c.Merchant), deref(c.Delivery)
+	c.Merchant, c.Delivery, c.DeliveryFrom, c.StripeProfileFrom = &merchant, &delivery, "", ""
+	if c.Lines == nil {
+		c.Lines = []Line{}
 	}
-	for i := range c.Lines {
-		if c.Lines[i] != o.Lines[i] {
-			return false
-		}
-	}
-	return true
+	b, _ := json.Marshal(c)
+	return string(b)
 }
 
 // Step is one thing the agent asks the browser to do on a page: fill a
@@ -730,6 +729,7 @@ const (
 	CodeSiteNotListed    = "site_not_listed"     // the URL's site isn't one the grant lists
 	CodeSiteBlocked      = "site_blocked"        // never opened there: ours, a sign-in page under the full scope, a sensitive site in planque's own browser
 	CodeAddressPrivate   = "address_private"     // a literal or local address, never a site
+	CodeOtherSite        = "other_site"          // the page reached, or the form a step sends, is on another host than the call's url: the next call names it
 	CodeBadURL           = "bad_url"             // not an https URL planque can open
 	CodePaymentStep      = "payment_step"        // a step that would pay or place an order: only browse_pay may
 	CodeSecretField      = "secret_field"        // a step typing into a password, card or code field
@@ -738,6 +738,7 @@ const (
 	CodeCheckoutChanged  = "checkout_changed"    // the checkout isn't what was read before
 	CodeDeliveryConflict = "delivery_conflict"   // the page holds a delivery address its read doesn't show
 	CodeOutcomeUnknown   = "outcome_unknown"     // an earlier pay on this checkout ended without a known outcome
+	CodeAlreadyBought    = "already_bought"      // the same was bought at this shop after this checkout was read: a new read says so, and a new pay can be asked for
 	CodeCurrencyOther    = "currency_other"      // the checkout isn't in the connection's currency
 	CodeBrowserDown      = "browser_unavailable" // the worker couldn't run the browser
 	CodePageChanged      = "page_changed"        // the page isn't the read the steps were built from
@@ -1379,6 +1380,33 @@ func Matches(p Page, step Step) (code, why string) {
 	return "", ""
 }
 
+// SendsTo is the origin of the form step sends on p, by the read's mark of it:
+// "" for a step that submits none, for a form that takes no mark, and for a
+// dialog's, which sends nothing.
+func SendsTo(p Page, step Step) string {
+	if !Submitting(p, step) {
+		return ""
+	}
+	ref := step.Ref()
+	var mark *FormMark
+	for _, c := range p.Controls {
+		if c.Ref == ref {
+			mark = c.Form
+		}
+	}
+	if enters(step) {
+		for _, f := range p.Fields {
+			if f.Ref == ref {
+				mark = f.Form
+			}
+		}
+	}
+	if mark == nil || mark.Method == "dialog" {
+		return ""
+	}
+	return Origin(mark.Action)
+}
+
 // formOff says why a step's form isn't what its submit sends: form_mismatch
 // and why, or "" when the step says no form. Only an act that sends a form
 // says one (sends), on a ref the read marks (mark), and exactly that mark
@@ -1623,6 +1651,22 @@ func endsInANumber(host string) bool {
 		return strings.Trim(last, "0123456789abcdef") == ""
 	}
 	return strings.Trim(last, "0123456789") == ""
+}
+
+// Origin is a URL's scheme, host and port, the port left out where it's the
+// scheme's own; "" when it names no host. Another port or scheme of one host is
+// another place to send to, and so is another subdomain: nothing is cut to a
+// registrable domain.
+func Origin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Host), u.Port()
+	if port == "" || scheme == "https" && port == "443" || scheme == "http" && port == "80" {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return scheme + "://" + host
 }
 
 // Site is the host a URL names, lower case; "" when it isn't a URL.

@@ -21,6 +21,13 @@ import (
 // header, under a permit for the op given.
 func (e *browserEnv) describePay(g *Grant, header, op string, args map[string]any) (string, map[string]any) {
 	e.t.Helper()
+	return e.describeSettled(g, header, op, args, nil)
+}
+
+// describeSettled is describePay under a permit that says how an earlier pay
+// ended.
+func (e *browserEnv) describeSettled(g *Grant, header, op string, args map[string]any, settled any) (string, map[string]any) {
+	e.t.Helper()
 	h := http.Header{}
 	h.Set(CheckoutDescribeHeader, header)
 	args[IdempotencyArg] = op
@@ -33,7 +40,7 @@ func (e *browserEnv) describePay(g *Grant, header, op string, args map[string]an
 	}
 	raw := mustJSON(args)
 	ctx := withCheckoutHeader(context.Background(), h)
-	return textOf(e.s.call(ctx, g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: op, Args: raw})))
+	return textOf(e.s.call(ctx, g, browsePay, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browsePay, Sub: g.Request.Agent, Op: op, Args: raw, IssuedAt: e.s.now(), Settled: settled})))
 }
 
 // The gateway's describe of a pay answers the checkout planque read and

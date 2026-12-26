@@ -570,8 +570,16 @@ func TestAnUnknownPayBlocksTheSameCheckoutUnderAnyOperation(t *testing.T) {
 	if third := pay("op_third"); code(last) != browser.CodeOutcomeUnknown || len(e.b.Orders) != 1 {
 		t.Fatalf("after a read: %s (orders %v)", third, e.b.Orders)
 	}
-	// A different cart (another total) is a new checkout: read, then paid once.
+	// Another price for the same things is held the same.
 	e.b.Total = "9.00"
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] != "9.00" {
+		t.Fatalf("another price's read: %v", sc)
+	}
+	if out := pay("op_other_price"); !strings.Contains(out, "Refused") || len(e.b.Orders) != 1 {
+		t.Fatalf("the same things at another price: %s (orders %v)", out, e.b.Orders)
+	}
+	// A cart with other things is a new checkout: read, then paid once.
+	e.b.LineItem = "Red pen"
 	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); sc["total"] != "9.00" {
 		t.Fatalf("a different cart's read: %v", sc)
 	}
@@ -654,10 +662,10 @@ func TestOnlyOnePayArmsACheckoutItBothRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Both pays hold the same record at the same version.
-	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, ""); !ok {
+	if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test", true); !ok {
 		t.Fatal("the first pay couldn't arm the checkout")
 	}
-	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, "")
+	refusal, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test", true)
 	if ok {
 		t.Fatal("the second pay armed a checkout the first already armed")
 	}
@@ -841,11 +849,11 @@ func TestBrowserActStepsRunOnlyOnThePageTheyWereReadFrom(t *testing.T) {
 	}
 	// browse_open gives the read browse_act names, and the page's read after.
 	_, sc = e.call(g, "browse_open", map[string]any{"url": fakes.ShopItem})
-	if sc["read"] != e.b.ReadOf(fakes.ShopItem) {
+	if read, showing := cutShowing(sc["read"].(string)); read != e.b.ReadOf(fakes.ShopItem) || showing == "" {
 		t.Fatalf("browse_open's read: %v", sc["read"])
 	}
 	_, sc = e.call(g, "browse_act", map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": []map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}}})
-	if code(sc) != "" || sc["read"] != e.b.ReadOf(fakes.ShopItem) {
+	if read, _ := cutShowing(sc["read"].(string)); code(sc) != "" || read != e.b.ReadOf(fakes.ShopItem) {
 		t.Fatalf("a fill keeps the read (values aren't in it): %v", sc)
 	}
 }

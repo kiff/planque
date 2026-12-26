@@ -102,7 +102,7 @@ func TestAnApprovedCallThatCantBeFoundAgainRunsNothing(t *testing.T) {
 			r := newRebindRig(t)
 			r.page = page
 			out, sc := r.c.callApproved(r.g, browseAct, r.approvedSearch())
-			if code(sc) != browser.CodeApprovedStepGone || len(r.acts) != 0 {
+			if code(sc) != browser.CodePageChanged || len(r.acts) != 0 {
 				t.Fatalf("%s: %s (sent %s)", name, out, r.sent())
 			}
 		})
@@ -125,7 +125,7 @@ func TestAnApprovedCallThatCantBeFoundAgainRunsNothing(t *testing.T) {
 			r := newRebindRig(t)
 			r.page = page
 			out, sc := r.c.callApproved(r.g, browseAct, fillOnly(r))
-			if code(sc) != browser.CodeApprovedStepGone || len(r.acts) != 0 {
+			if code(sc) != browser.CodePageChanged || len(r.acts) != 0 {
 				t.Fatalf("%s: %s (sent %s)", name, out, r.sent())
 			}
 		})
@@ -138,7 +138,7 @@ func TestAnApprovedCallThatCantBeFoundAgainRunsNothing(t *testing.T) {
 		args := r.approvedSearch()
 		args["read"], args["url"] = latestOf(t, r.c, r.g).Read, "https://shop.example/s?tile=2"
 		out, sc := r.c.callApproved(r.g, browseAct, args)
-		if code(sc) != browser.CodeApprovedStepGone || len(r.acts) != 0 {
+		if code(sc) != browser.CodePageChanged || len(r.acts) != 0 {
 			t.Fatalf("a read shown without refs: %s (sent %s)", out, r.sent())
 		}
 	})
@@ -158,40 +158,26 @@ func busyPage(n int) browser.Page {
 	return p
 }
 
-// Invariant: the read kept for a connection fits one store item whatever the page, the latest whole and the oldest earlier reads dropped first, so a busy page's read is never lost
+// Invariant: the latest read, and the page kept for a late yes, each fit one store item whatever the page, and both are whole
 func TestAKeptReadFitsOneItemOnABusyPage(t *testing.T) {
 	c := newChromeRig(t)
 	g := c.grant(t, browseOpen, browseAct)
 	ctx := context.Background()
-	var last string
-	for n := range 5 {
-		page := busyPage(n)
-		c.s.keepChromeRead(ctx, g, page, "", "", true, nil)
-		last = browser.Read(page)
-	}
+	page := busyPage(1)
+	c.s.keepChromeRead(ctx, g, page, "", "", true, nil)
+	c.s.keepShown(ctx, g, page)
 	r := latestOf(t, c, g)
-	if r.Read != last || len(r.Parts) != 600 {
+	if r.Read != browser.Read(page) || len(r.Parts) != 600 {
 		t.Fatalf("the latest read isn't kept whole: %q, %d parts", r.Read, len(r.Parts))
 	}
-	if size := keptReadSize(r); size > keptReadBytes {
-		t.Fatalf("kept read is %d bytes, over %d", size, keptReadBytes)
+	shown, err := c.s.shownNamed(ctx, g, r.Read, "")
+	if err != nil || shown == nil || len(shown.Parts) != 600 {
+		t.Fatalf("the shown page isn't kept whole: %+v %v", shown, err)
 	}
-	// Earlier reads keep refs and kinds alone, so all of them fit.
-	if len(r.Earlier) != keptEarlier || r.Earlier[0].Parts[0].Label != "" {
-		t.Fatalf("earlier reads kept: %d, first part %+v", len(r.Earlier), r.Earlier[0].Parts[0])
-	}
-	// Past the budget, the oldest go first and the latest stays whole.
-	big := r
-	big.Earlier = nil
-	for i := range keptEarlier {
-		big.Earlier = append(big.Earlier, chromeSnap{Read: fmt.Sprint("rd_old", i), URL: r.URL, Parts: r.Parts})
-	}
-	fitKept(&big)
-	if size := keptReadSize(big); size > keptReadBytes || len(big.Earlier) == keptEarlier || len(big.Parts) != 600 {
-		t.Fatalf("over the budget: %d bytes, %d earlier, %d parts", size, len(big.Earlier), len(big.Parts))
-	}
-	if len(big.Earlier) > 0 && big.Earlier[0].Read != "rd_old0" {
-		t.Fatalf("the newest earlier read was dropped first: %s", big.Earlier[0].Read)
+	for what, v := range map[string]any{"latest": r, "shown": shown} {
+		if raw, _ := json.Marshal(v); len(raw) > 350_000 {
+			t.Errorf("%s: %d bytes, too near the store's 400 KB", what, len(raw))
+		}
 	}
 }
 

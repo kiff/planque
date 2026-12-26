@@ -1032,11 +1032,49 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		}
 	}
 
+	// The pay's own mark, which stops a yes given later to another pay there,
+	// stays while nobody knows whether the shop has the order.
+	for outcome, unknown := range map[string]bool{"unknown": true, "issuer_check": true, "ordered": false, "not_ordered": false} {
+		t.Run(outcome+", for a late yes to another pay", func(t *testing.T) {
+			s, id := pay(t)
+			if lost, done, err := s.paysBeside(ctx, g, u, nil, ""); err != nil || lost == nil || done != nil {
+				t.Fatalf("handed over, and its pay isn't marked: %v %v %v", lost, done, err)
+			}
+			report(t, s, id, outcome)
+			lost, done, err := s.paysBeside(ctx, g, u, nil, "")
+			if err != nil || (lost != nil) != unknown || (done != nil) != (outcome == "ordered") {
+				t.Fatalf("after %s: unknown %v, bought %v (%v)", outcome, lost, done, err)
+			}
+			if stops := stoppedBy(lost, done, now, now) != nil; stops != (outcome != "not_ordered") {
+				t.Fatalf("after %s, a new pay on the read before it is stopped: %v", outcome, stops)
+			}
+			if later := now.Add(time.Second); stoppedBy(lost, done, later, later) != nil {
+				t.Fatal("a pay made before the question counts against it")
+			}
+		})
+	}
 	t.Run("not_ordered clears it", func(t *testing.T) {
 		s, id := pay(t)
 		report(t, s, id, "not_ordered")
 		if after := kept(t, s); !after.UnknownAt.IsZero() || after.ArmedFor != "" {
 			t.Fatalf("a not_ordered pay left its checkout marked: %+v", after)
+		}
+	})
+	t.Run("ordered clears it", func(t *testing.T) {
+		s, id := pay(t)
+		report(t, s, id, "ordered")
+		if after := kept(t, s); !after.UnknownAt.IsZero() || after.ArmedFor != "" {
+			t.Fatalf("a pay known to have ordered left its checkout marked unknown: %+v", after)
+		}
+	})
+	t.Run("ordered keeps it where that can't be written", func(t *testing.T) {
+		s, id := pay(t)
+		if _, _, err := s.KV.Delete(ctx, tenantPK("t1"), skPayMark(g.ID, leaseKey(lease))); err != nil {
+			t.Fatal(err)
+		}
+		report(t, s, id, "ordered")
+		if after := kept(t, s); after.UnknownAt.IsZero() {
+			t.Fatal("the checkout can be paid again, and nothing says that it was bought")
 		}
 	})
 	for _, outcome := range []string{"unknown", "issuer_check"} {
@@ -1067,7 +1105,7 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		s, _ := pay(t)
 		other := lease
 		other.Case, other.Holder = "pc_2", "exe_2"
-		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: other, Checkout: u}, Grant: g.ID}, true)
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: other, Checkout: u}, Grant: g.ID})
 		if after := kept(t, s); after.UnknownAt.IsZero() {
 			t.Fatal("another case's end cleared this case's mark")
 		}
@@ -1078,10 +1116,10 @@ func TestANotOrderedPayClearsItsOwnArm(t *testing.T) {
 		if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skCheckout(g.ID, u), Ver: 1}, rec, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := s.armPay(ctx, g, u, rec, 1, ""); !ok {
+		if _, ok := s.armPay(ctx, g, u, rec, 1, nil, "op_test", true); !ok {
 			t.Fatal("the direct arm")
 		}
-		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID}, true)
+		s.unarm(ctx, assignmentRecord{Assignment: payjob.Assignment{Lease: lease, Checkout: u}, Grant: g.ID})
 		if after := kept(t, s); after.UnknownAt.IsZero() {
 			t.Fatal("a direct pay's mark was cleared")
 		}
@@ -1178,12 +1216,18 @@ func TestTheSameIsBoughtOnceMoreAfterAPurchaseThatWentThrough(t *testing.T) {
 
 			report("ordered")
 			none("op_1", "again, once it ordered")
-			none("op_early", "once the first ordered")
+			// Asked for before the first ended. Where its owner approved it too,
+			// they said yes to both (TestAReadFromBeforeAPurchaseBuysNothingMore).
+			if by.Approval == "" {
+				none("op_early", "once the first ordered")
+			}
 			if !read() {
 				t.Fatal("the checkout gives no total after a purchase that went through")
 			}
 			none("op_1", "again, on the new read")
-			none("op_early", "on the new read")
+			if by.Approval == "" {
+				none("op_early", "on the new read")
+			}
 
 			if why := describe("op_2"); why != "" {
 				t.Fatalf("one more of the same wasn't described: %s", why)
