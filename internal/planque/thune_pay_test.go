@@ -933,6 +933,7 @@ func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
 	keepCard("ic_3", "t1", "pc_paying")
 	keepCard("ic_4", "t1", "pc_window")
 	keepCard("ic_5", "t1", "pc_stuck")
+	keepCard("ic_6", "t1", "pc_both")
 	set := func(caseID string, change func(*issuedCard)) {
 		t.Helper()
 		var c issuedCard
@@ -948,10 +949,11 @@ func TestARefusedCasePayEndsItsUnusedCard(t *testing.T) {
 	// One whose pay is under way, one whose window passed, and one whose card Stripe wouldn't cancel: refused later, each has no word.
 	set("pc_paying", func(c *issuedCard) { c.PayingAt = now })
 	set("pc_window", func(c *issuedCard) { c.EndedAt, c.Ended = now, cardEndedWindow })
+	set("pc_both", func(c *issuedCard) { c.EndedAt, c.Ended, c.PayingAt = now, cardEndedRefused, now })
 	f.mu.Lock()
 	delete(f.cards, "ic_5")
 	f.mu.Unlock()
-	for _, id := range []string{"pc_paying", "pc_window", "pc_stuck"} {
+	for _, id := range []string{"pc_paying", "pc_window", "pc_stuck", "pc_both"} {
 		l := lease
 		l.Case = id
 		if op, _ := s.browsePay(ctx, g, approved, args(l), undescribed, 1); op != OpNotSent {
