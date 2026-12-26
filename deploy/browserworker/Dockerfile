@@ -10,15 +10,20 @@
 # itself). The headless shell needs none of them. Both bases are pinned by
 # digest (multi-arch indexes; the worker is built for linux/arm64). The
 # packages are not: apt installs what trixie and trixie-security carry at
-# build time, so a rebuild takes the newest Chromium security release (wanted
-# for a browser). The build prints that version, so a scan or a test names
-# the Chromium it checked.
+# build time, and brings what the base came with up to them (Chromium runs on
+# the base's libc), so a rebuild takes every security release there is, and the
+# newest Chromium. The build prints that version, so a scan or a test names the
+# Chromium it checked.
 #
 # Real fonts, so a page renders as it does for a person: Noto for the
 # world's scripts (Arabic, Hebrew, Devanagari, Thai and the rest), its CJK
 # set, and colour emoji, beside Liberation. Without them those pages draw
 # boxes, a broken browser rather than a true one. Nothing else about the
 # browser is changed.
+#
+# Perl goes once the packages are in: it's Debian's own, for installing them,
+# and nothing in the running image starts it. So its flaws aren't this image's,
+# and a page that broke out of Chromium finds no such interpreter.
 
 FROM golang:1.26.12-trixie@sha256:a4e5273a163a48d467ecdf092c9c56e64c3c5d239912fd283b6185c7876da915 AS build
 WORKDIR /src
@@ -32,9 +37,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -X github.com/kiff/planque/int
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji ca-certificates tini \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && dpkg --purge --force-depends --force-remove-essential perl-base \
  && chromium-headless-shell --version \
  && useradd --create-home --uid 10001 worker
 COPY --from=build /out/browserworker /usr/local/bin/browserworker
