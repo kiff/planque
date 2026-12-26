@@ -207,6 +207,73 @@ func TestAStepsFormIsKeptAsWritten(t *testing.T) {
 	}
 }
 
+// Invariant: a step names a form that says its host alone by that one key and that exact site, and never one whose site can't be read
+// Category: what leaves
+// Attack: an empty host, a second key, a path, a port, a name's tail or a user in the site, no encryption, a mark of another shape
+// Refused: SaidForm takes none of them as a mark, and SameForm finds none the read's
+func TestAHostIsNamedExactly(t *testing.T) {
+	mark := FormMark{Host: "https://pay.example"}
+	for said, want := range map[string]bool{
+		`{"host":"https://pay.example"}`:                                  true,
+		`{"host":"https://PAY.example"}`:                                  false,
+		`{"host":"https://pay.example:443"}`:                              false,
+		`{"host":"https://pay.example:8443"}`:                             false,
+		`{"host":"https://pay.example/"}`:                                 false,
+		`{"host":"https://pay.example/x?y=1"}`:                            false,
+		`{"host":"https://shop@pay.example"}`:                             false,
+		`{"host":"https://notpay.example"}`:                               false,
+		`{"host":"http://pay.example"}`:                                   false,
+		`{"host":"pay.example"}`:                                          false,
+		`{"host":"https://pay.example","method":"post"}`:                  false,
+		`{"host":["https://pay.example"]}`:                                false,
+		`{"action":"https://pay.example"}`:                                false,
+		`{"method":"get","action":"https://pay.example/","fields":{}}`:    false,
+		`{"method":"post","action":"https://pay.example/","enctype":"x"}`: false,
+	} {
+		if got := SameForm(mark, json.RawMessage(said)); got != want {
+			t.Errorf("%s: %v, want %v", said, got, want)
+		}
+	}
+	for _, said := range []string{`{"host":""}`, `{"host":null}`, `{}`} {
+		if f, ok := SaidForm(json.RawMessage(said)); ok || SameForm(FormMark{}, json.RawMessage(said)) {
+			t.Errorf("%s is taken as a mark: %+v", said, f)
+		}
+	}
+}
+
+// Invariant: a mark that says its host alone is that one key wherever it's written, and what comes from a browser with more in it is no such mark
+func TestAHostMarkIsOneKey(t *testing.T) {
+	for _, c := range []struct {
+		sent string
+		want string // what planque keeps and gives the taf, "" for no mark
+	}{
+		{`{"host":"https://pay.example"}`, `{"host":"https://pay.example"}`},
+		{`{"host":""}`, `{"host":""}`},
+		{`{"host":"https://pay.example/ship?street=1"}`, `{"host":""}`},
+		{`{"host":"http://pay.example"}`, `{"host":""}`},
+		{`{"host":"https://pay.example","fields":{"street":1}}`, ""},
+		{`{"host":"https://pay.example","action":"https://pay.example/x"}`, ""},
+		{`{"method":"get","action":"https://pay.example/x"}`, `{"method":"get","action":"https://pay.example/x"}`},
+		{`null`, ""},
+	} {
+		var f *FormMark
+		if err := json.Unmarshal([]byte(c.sent), &f); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if m := maskForm(f); m != nil {
+			b, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = string(b)
+		}
+		if got != c.want {
+			t.Errorf("%s is kept as %q, want %q", c.sent, got, c.want)
+		}
+	}
+}
+
 // SameForm is exact: lower-case method, the same action, both strings, and
 // no other key.
 func TestSameFormIsExact(t *testing.T) {
