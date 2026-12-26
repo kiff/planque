@@ -58,7 +58,7 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
+	lease, left, err := s.leaseForCall(withPlainRead(ctx), g.Tenant, sites, p)
 	if err != nil {
 		return OpNotSent, leaseRefusal(ctx, err, left)
 	}

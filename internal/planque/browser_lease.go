@@ -13,7 +13,7 @@ import (
 
 // An account's hosted browser runs Server.BrowserSessions sessions at a
 // time (one unless set, at most maxBrowserSessions): a taf's call, a pay, or
-// the owner's live sign-in view. With browser holds on (Server.BrowserHolds)
+// the owner's live sign-in view, and one plain read beside them, which runs no browser (skPlainLease). With browser holds on (Server.BrowserHolds)
 // and a pool setter (Server.BrowserSetter) there's no per-account cap: each session holds its own credits at KIFF
 // first, so an account runs as many at once as its credits pay for, and the
 // pool grows with them (browser_pool.go; docs/browser-scale-out.md §8). Two sessions of one grant at once are
@@ -155,6 +155,31 @@ type browserLease struct {
 
 func skBrowserLease(n int) string { return "BROWSERLEASE#" + strconv.Itoa(n) }
 
+// skPlainLease is the lease of an account's one plain read at a time. It
+// runs no browser, so it takes none of the account's: counted as one, a
+// product's look ended the browser its own run was in, and the run's next
+// page waited for a fresh one.
+const skPlainLease = "BROWSERLEASE#PLAIN"
+
+type plainReadKey struct{}
+
+// withPlainRead marks a lease as a plain read's (skPlainLease).
+func withPlainRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, plainReadKey{}, true)
+}
+
+// slotKeys are the leases a session of the account may take, any free one.
+func (s *Server) slotKeys(ctx context.Context) []string {
+	if ctx.Value(plainReadKey{}) != nil {
+		return []string{skPlainLease}
+	}
+	keys := make([]string, s.browserSessions())
+	for n := range keys {
+		keys[n] = skBrowserLease(n)
+	}
+	return keys
+}
+
 // takeBrowserLease holds one of tenant's sessions until until, as
 // takeBrowserSlot does, and, with browser holds on, the session's credits
 // at KIFF before anything starts: a hold KIFF refuses or doesn't answer
@@ -191,11 +216,12 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 // leases of the sites it lists (sites) while the warm browser is on, or
 // answers errBrowserBusy with how long until the first one frees. An
 // account at its cap ends one of its own that only waits first (endIdleRun):
-// a kept browser keeps no call out. It holds
+// a kept browser keeps no call out. A plain read that waits for the
+// account's other one ends none, since no browser is in its way. It holds
 // no credits: a sign-in's health check is planque's own cost.
 func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	l, left, err := s.takeFreeSlot(ctx, tenant, sites, until)
-	if busyWhy(err) == busyAccount && s.endIdleRun(ctx, tenant) {
+	if busyWhy(err) == busyAccount && ctx.Value(plainReadKey{}) == nil && s.endIdleRun(ctx, tenant) {
 		return s.takeFreeSlot(ctx, tenant, sites, until)
 	}
 	return l, left, err
@@ -213,8 +239,7 @@ func (s *Server) takeFreeSlot(ctx context.Context, tenant string, sites []string
 		return s.leased(ctx, &browserLease{PK: pk, SK: sk, Ver: next.Ver}, sites, until)
 	}
 	soonest := time.Duration(-1)
-	for n := range s.browserSessions() {
-		sk := skBrowserLease(n)
+	for _, sk := range s.slotKeys(ctx) {
 		it, found, err := s.KV.Get(ctx, pk, sk)
 		if err != nil {
 			return nil, 0, err
