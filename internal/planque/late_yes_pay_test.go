@@ -150,6 +150,73 @@ func TestALateYesPaysOnlyWhatWasAsked(t *testing.T) {
 	}
 }
 
+// A late yes whose page can't be read says which of the ways it was: only a
+// page that was read and differs is a changed one, which ends the yes. After
+// any other but a site that turned us away, the same yes is tried again, and
+// the whole of it compared again.
+// Category: money
+// Attack: a page that wasn't read told as one that changed, or a second try that pays with no compare
+// Refused: each by its own word, with no block and no order
+func TestALateYesWhosePageWasntReadSaysSo(t *testing.T) {
+	l := sharedLateYes(t)
+	pages := func(e *browserEnv, change func(*browser.Page)) {
+		p := e.b.PageOf(fakes.ShopCheckout)
+		change(&p)
+		e.b.Pages = map[string]browser.Page{fakes.ShopCheckout: p}
+	}
+	for name, c := range map[string]struct {
+		change func(*browserEnv)
+		code   string
+		stands bool // a second try is told the same
+	}{
+		"every browser is at work": {func(e *browserEnv) { e.b.Busy = true }, browser.CodeBrowserBusy, false},
+		"the browser is down":      {func(e *browserEnv) { e.b.Down = true }, browser.CodeBrowserDown, false},
+		"no checkout on the page":  {func(e *browserEnv) { pages(e, func(p *browser.Page) { p.Checkout = nil }) }, browser.CodeTotalUnread, false},
+		"the site turns us away":   {func(e *browserEnv) { pages(e, func(p *browser.Page) { p.Refused = "access_denied" }) }, browser.CodeSiteRefused, true},
+	} {
+		for _, total := range []string{"2.50", "2.51"} {
+			t.Run(name+", then "+total, func(t *testing.T) {
+				e := newBrowserEnv(t)
+				g := e.connect()
+				start := time.Now().Truncate(time.Second)
+				e.askedToPay(g, l, start)
+				yes := start.Add(16 * time.Minute)
+				e.nowIs(yes)
+				again := func(op string) (string, map[string]any) {
+					return e.describePay(g, l.op, op, map[string]any{"url": l.args["url"], "ref": l.args["ref"]})
+				}
+				c.change(e)
+				if out, sc := again(l.again); code(sc) != c.code || sc["browser_block"] != nil || len(e.b.Orders) != 0 {
+					t.Fatalf("described: %s", out)
+				}
+				e.b.Busy, e.b.Down, e.b.Pages, e.b.Total = false, false, nil, total
+				yes = yes.Add(10 * time.Minute)
+				e.nowIs(yes)
+				out, sc := again(l.op + ":describe:3") // KIFF numbers each try
+				block, _ := sc["browser_block"].(map[string]any)
+				if c.stands {
+					if code(sc) != c.code || block != nil {
+						t.Fatalf("a second try at a site that turned us away: %s", out)
+					}
+					return
+				}
+				if total != "2.50" {
+					if code(sc) != browser.CodeCheckoutChanged || block != nil {
+						t.Fatalf("a second try with another total: %s", out)
+					}
+					return
+				}
+				if block == nil {
+					t.Fatalf("a second try: %s", out)
+				}
+				if out, sc := e.payNow(g, l, block, yes); code(sc) != "" || len(e.b.Orders) != 1 {
+					t.Fatalf("the pay: %s (orders %v)", out, e.b.Orders)
+				}
+			})
+		}
+	}
+}
+
 // The taf may have read the checkout itself since: that read counts as a fresh
 // one, with no other, and only where it's the same.
 func TestALateYesTakesTheTafsOwnFreshRead(t *testing.T) {

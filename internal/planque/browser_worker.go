@@ -55,6 +55,12 @@ type workerCheck struct {
 // workerState is the worker's state, checked at most once a minute, or ""
 // when there is no worker or it can't report one.
 func (s *Server) workerState(ctx context.Context) (string, int) {
+	return s.workerStateKept(ctx, workerCheckFor)
+}
+
+// workerStateKept is workerState with a check that found no worker kept for
+// down at most.
+func (s *Server) workerStateKept(ctx context.Context, down time.Duration) (string, int) {
 	r, ok := s.Browser.(contractReader)
 	if s.Browser == nil || !ok {
 		return "", 0
@@ -62,7 +68,11 @@ func (s *Server) workerState(ctx context.Context) (string, int) {
 	c := &s.worker
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.state != "" && time.Since(c.at) < workerCheckFor {
+	keep := workerCheckFor
+	if c.state == workerUnreachable {
+		keep = down
+	}
+	if c.state != "" && time.Since(c.at) < keep {
 		return c.state, c.contract
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -102,7 +112,8 @@ func (s *Server) workerCommit() string {
 // treated the same. Nil when the worker holds its sends, for the owner's
 // Chrome (its sends are the owner's browser's), and for a worker that
 // reports no contract because it runs in this process, built with this
-// planque's fence (browserworker.Local).
+// planque's fence (browserworker.Local). A check that found no worker isn't
+// kept here: this call's own session is open on one, so it's asked again.
 func (s *Server) unfenced(ctx context.Context, sess browser.Session) map[string]any {
 	if _, chrome := sess.(*chromeSession); chrome {
 		return nil
@@ -110,7 +121,7 @@ func (s *Server) unfenced(ctx context.Context, sess browser.Session) map[string]
 	if _, reads := s.Browser.(contractReader); !reads {
 		return nil
 	}
-	state, n := s.workerState(ctx)
+	state, n := s.workerStateKept(ctx, 0)
 	if state == workerCurrent && n >= browser.FenceContract {
 		return nil
 	}
