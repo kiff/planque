@@ -333,6 +333,11 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 		}
 		if action == "GetItem" {
 			asked = append(asked, "one")
+			if *in.Key["sk"].S == "unread" {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"__type": "com.amazonaws.dynamodb.v20120810#AccessDeniedException"})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(answer(in.Key))
 			return
 		}
@@ -384,6 +389,10 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 		if got := read("a", "gone", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 3,one,one,one" {
 			t.Fatalf("%s: %q by %v", refuse, got, asked)
 		}
+	}
+	// Nor is one that can't be read by itself then: the whole is an error, and never the others alone.
+	if items, err := d.GetAll(ctx, "A#t1", []string{"a", "unread", "b"}); err == nil || items != nil {
+		t.Fatalf("one of three refused by itself read as %v, %v", items, err)
 	}
 	// One that can't be read at all is an error, and never "not there".
 	srv.CloseClientConnections()
