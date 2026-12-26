@@ -957,7 +957,7 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 		}
 		if err := keyFits(kind, v, sg.Window, s.WindowRequired || s.ComputerWindowRequired && !phonePlatforms[v.Platform]); err != nil {
 			s.log().WarnContext(r.Context(), "device key short of the route", slog.String("tenant", tenant), slog.String("device", sg.Device),
-				slog.String("kind", kind), slog.String("key", v.Key), slog.String("window", sg.Window))
+				slog.String("platform", v.Platform), slog.String("kind", kind), slog.String("key", v.Key), slog.String("window", sg.Window))
 			return Approval{}, err
 		}
 		a.DeviceID, a.Subject, a.DeviceName, a.Fingerprint, a.Key, a.Platform = v.DeviceID, v.Subject, strings.TrimSpace(v.Name), v.DeviceID, v.Key, v.Platform
@@ -979,6 +979,12 @@ func (s *Server) verifySignedAs(r *http.Request, kind, tenant, capability string
 	}
 	if err != nil {
 		return Approval{}, err
+	}
+	if kind == kindRoutine {
+		// Who signs what a window is for, beside each refusal above: without it, a day with no refusal can't be told from a
+		// day when no computer came. It's read to decide whether phones need a window too (WindowRequired), and goes then.
+		s.log().InfoContext(r.Context(), "routine act signed", slog.String("tenant", tenant), slog.String("platform", a.Platform),
+			slog.String("key", a.Key), slog.Bool("in_window", a.Window != ""))
 	}
 	return a, nil
 }
