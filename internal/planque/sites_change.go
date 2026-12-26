@@ -128,7 +128,7 @@ func withSites(g *Grant, sites []string, acts ...map[string][]string) *Grant {
 // the grant's request as it will be, and its words in lang, whose digest_v 2
 // the approval signs (digestV2 over lang, request and text).
 func sitesOffer(c *Grant, change *SitesChange, lang string) (map[string]any, error) {
-	request, err := json.Marshal(c.Request)
+	request, err := c.Request.canonical()
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func sitesOffer(c *Grant, change *SitesChange, lang string) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"sites": change.Sites, "by": change.By, "request": json.RawMessage(request), "lang": lang, "text": text, "digest": d}, nil
+	return map[string]any{"sites": change.Sites, "by": change.By, "request": c.Request, "lang": lang, "text": text, "digest": d}, nil
 }
 
 // askSites is the owner's phone asking for a new site list on a connected

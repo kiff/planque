@@ -7,9 +7,46 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/words"
 )
+
+// asAPhoneDigests is digest_v 2 as an app works it out: the whole object, canonical, and its SHA-256. planque puts the same
+// bytes together from the request's own canonical form (digestV2), so a test that signs with this one holds the two together.
+func asAPhoneDigests(request json.RawMessage, lang, text string) (string, error) {
+	b, err := json.Marshal(map[string]any{"lang": lang, "request": request, "text": text})
+	if err != nil {
+		return "", err
+	}
+	return jcs.SHA256(b)
+}
+
+// asPlanqueDigests is digestV2 over a request as it came.
+func asPlanqueDigests(request json.RawMessage, lang, text string) (string, error) {
+	canonical, err := jcs.Canonical(request)
+	if err != nil {
+		return "", err
+	}
+	return digestV2(canonical, lang, text)
+}
+
+// What planque puts together is what an app hashes, whatever the words and the request hold.
+func TestPlanqueDigestsWhatAnAppDigests(t *testing.T) {
+	for _, request := range []string{`{}`, `{"b":1,"a":[1.50,"<&>",null,true]}`, `{"z":{"y":"é\u0301","\ue000":1,"\ud83d\ude00":2},"a":"\u2028"}`} {
+		for _, text := range []string{"", "plain", `a "quoted", word`, "line\nand\ttab\\", "<b>&amp;</b>", "\u2028\u2029", "日本語 😀", "\x01\x7f", "bad \xff bytes", `","text":"other`} {
+			for _, lang := range []string{"en", "pt-BR", `x","request":{`} {
+				want, err := asAPhoneDigests(json.RawMessage(request), lang, text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := asPlanqueDigests(json.RawMessage(request), lang, text); err != nil || got != want {
+					t.Errorf("%s %q %q: %s %v, an app has %s", request, lang, text, got, err, want)
+				}
+			}
+		}
+	}
+}
 
 // The vector both apps pin (kiff/tafs#709): the same request, language and
 // words give the same digest_v 2, byte for byte.
@@ -18,12 +55,12 @@ func TestTheSharedDigestV2Vector(t *testing.T) {
 		`"server":"https://mcp.qonto.com/mcp","tenant":"t_01","tools":[{"read_only":true,"tool":"list_invoices"}],"v":"planque.grant.v1"}`)
 	const text = "books pourra lire vos factures sur mcp.qonto.com"
 	const want = "f1ca3ab371ecf97a82d134204e4931ef39ea474b7cd6a3e233b36f97499fbb32"
-	if got, err := digestV2(request, "fr", text); err != nil || got != want {
+	if got, err := asPlanqueDigests(request, "fr", text); err != nil || got != want {
 		t.Fatalf("digest_v 2: %s %v, want %s", got, err, want)
 	}
 	// One word, or the language, changed: another digest.
 	for _, c := range []struct{ lang, text string }{{"fr", strings.Replace(text, "lire", "modifier", 1)}, {"en", text}} {
-		if got, _ := digestV2(request, c.lang, c.text); got == want {
+		if got, _ := asPlanqueDigests(request, c.lang, c.text); got == want {
 			t.Errorf("%s %q has the vector's digest", c.lang, c.text)
 		}
 	}
@@ -82,14 +119,14 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 	}
 	// The digest covers the request the view sent, as the phone recomputes it.
 	request, _ := json.Marshal(v["request"])
-	if sum, _ := digestV2(request, "fr", v["text"].(string)); sum != want {
+	if sum, _ := asAPhoneDigests(request, "fr", v["text"].(string)); sum != want {
 		t.Fatalf("the view's own request, words and language give %s, not %s", sum, want)
 	}
 
 	// Words the phone didn't show, or another language's: nothing is approved.
 	request, _ = json.Marshal(g.Request)
-	changed, _ := digestV2(request, "fr", strings.Replace(wordsIn(g, "fr"), "Shop", "Shoq", 1))
-	relabeled, _ := digestV2(request, "de", wordsIn(g, "fr"))
+	changed, _ := asAPhoneDigests(request, "fr", strings.Replace(wordsIn(g, "fr"), "Shop", "Shoq", 1))
+	relabeled, _ := asAPhoneDigests(request, "de", wordsIn(g, "fr"))
 	for _, sum := range []string{changed, relabeled} {
 		if st, out := approveWith(e, g, sum); st != 409 {
 			t.Fatalf("a digest over other words was taken: %d %v", st, out)

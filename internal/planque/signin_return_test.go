@@ -281,7 +281,7 @@ func TestTheAskedWordsAreTakenOnlyWhileASignInWaits(t *testing.T) {
 	g.says(saidNamed)
 	_, asked := g.sayingIn(saidAsked, "en")
 	request, _ := json.Marshal(g.Request)
-	sum, _ := digestV2(request, "en", asked)
+	sum, _ := asAPhoneDigests(request, "en", asked)
 	if _, _, ok := g.signed(sum); ok {
 		t.Fatal("the asked words were taken on a connected grant")
 	}
