@@ -312,13 +312,20 @@ func TestAPayLooksForAnotherRightBeforeItsClick(t *testing.T) {
 	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, second.op)); ok {
 		t.Fatal("a pay that clicked nothing left its mark")
 	}
-	e.nowIs(soon)
+	// The same things at another price are still the same things.
+	page := e.b.PageOf(args["url"].(string))
+	dearer := *page.Checkout
+	dearer.Lines = slices.Clone(dearer.Lines)
+	dearer.Lines[0].Price = "1.30"
+	page.Checkout = &dearer
+	e.b.Pages = map[string]browser.Page{page.URL: page}
 	if _, sc := e.callOn(g, "", "", soon, "browse_checkout", map[string]any{"url": args["url"]}); sc["total"] != "2.50" {
 		t.Fatalf("read: %v", sc)
 	}
 	if out, sc := e.describePay(g, third.op, third.asked, maps.Clone(args)); code(sc) != browser.CodeOutcomeUnknown || sc["browser_block"] != nil {
 		t.Fatalf("asked for again within the day: %s", out)
 	}
+	e.b.Pages = nil
 	later := start.Add(25 * time.Hour)
 	third.op, third.asked = "op_fourth", "op_fourth:describe"
 	if out, sc := e.describePay(g, second.op, second.op+":describe:2", maps.Clone(args)); code(sc) != browser.CodeOutcomeUnknown {
