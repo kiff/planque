@@ -12,6 +12,9 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/payjob"
+	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
 // lateYes is a pay as KIFF makes it, by the case both systems keep
@@ -147,6 +150,81 @@ func TestALateYesPaysOnlyWhatWasAsked(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A purchase approved late is paid through its case, on the checkout as it was
+// read again: once, for what was asked, and not beside another pay for the same
+// things that began since that read.
+// Category: money
+// Attack: the case's pay on the read its owner was asked on, or beside a pay nobody knows the end of
+// Refused: checkout_changed or outcome_unknown, and no pay is handed over
+func TestALateYesPaysItsCaseOnTheFreshRead(t *testing.T) {
+	ctx := context.Background()
+	l := sharedLateYes(t)
+	for name, c := range map[string]struct {
+		describe, beside bool
+		code             string
+	}{
+		"on the fresh read":              {true, false, ""},
+		"on the read it was asked on":    {false, false, browser.CodeCheckoutChanged},
+		"beside another pay begun since": {true, true, browser.CodeOutcomeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			runner := &countRunner{}
+			e.s.Pay = runner
+			g := e.connect()
+			start := time.Now().Truncate(time.Second)
+			e.askedToPay(g, l, start)
+			yes := start.Add(16 * time.Minute)
+			var rec checkoutRecord
+			read := func() int64 {
+				it, err := getDoc(ctx, e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return it.Ver
+			}
+			ver := read()
+			e.nowIs(yes)
+			if c.describe {
+				if out, sc := e.describePay(g, l.op, l.again, map[string]any{"url": l.args["url"], "ref": l.args["ref"]}); sc["browser_block"] == nil {
+					t.Fatalf("described again: %s", out)
+				}
+				ver = read()
+			}
+			if c.beside {
+				const cart = fakes.ShopCheckout + "?cart=2"
+				if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skCheckout(g.ID, cart), Ver: 1}, rec, store.Cond{}); err != nil {
+					t.Fatal(err)
+				}
+				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, "", "op_other", "op_other"); !ok {
+					t.Fatalf("the other pay isn't armed: %v", out)
+				}
+			}
+			card := issuedCard{Card: "ic_1", Tenant: tenant, Case: "pc_1", Version: 1, Ends: yes.Add(time.Hour), Made: yes}
+			if err := putDoc(ctx, e.kv, store.Item{PK: pkIssuing, SK: skCaseCard(tenant, "pc_1", 1)}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			args := browserArgs{URL: fakes.ShopCheckout, Purchase: &purchaseArg{CardID: "ic_1", Checkout: rec.Checkout,
+				Lease: payjob.Lease{Tenant: tenant, Case: "pc_1", Version: 1, Holder: l.op, Amount: 250, Currency: "EUR", Host: "shop.example"}}}
+			p := permit.Permit{Op: l.op + payOpSuffix, Approval: "exc_late", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
+			op, out := e.s.browsePay(ctx, g, p, args, rec, ver)
+			_, sc := textOf(out)
+			if c.code != "" {
+				if op != OpNotSent || code(sc) != c.code || len(runner.ids) != 0 {
+					t.Fatalf("the pay: op %s, handed over %v, %v", op, runner.ids, out)
+				}
+				return
+			}
+			if op != OpUnknown || len(runner.ids) != 1 {
+				t.Fatalf("the pay: op %s, handed over %v, %v", op, runner.ids, out)
+			}
+			if op, out := e.s.browsePay(ctx, g, p, args, rec, read()); op != OpNotSent || len(runner.ids) != 1 {
+				t.Fatalf("the same pay again: op %s, handed over %v, %v", op, runner.ids, out)
+			}
+		})
 	}
 }
 
