@@ -83,12 +83,12 @@ request, its `fixed_arguments` pinning `stripe_api_operation_id`.
 
 | Tool | What it does | Read or write | Returns |
 |---|---|---|---|
-| `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); at most 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
+| `stripe_api_read` (`GetInvoices`) | Lists invoices, newest first, `status` pinned to `open`: overdue is one past its due date (and `collection_method` to `send_invoice`); 100 a page | read | invoice ids, due dates, amounts left to pay, the last id to page from |
 | `stripe_api_read` (`GetInvoicesInvoice`) | Reads one invoice | read | its status, due date, amount left, customer, collection method |
 | `stripe_api_write` (`PostInvoicesInvoiceFinalize`) | Makes a draft a bill, for good | write | the invoice, now `open` |
 | `stripe_api_write` (`PostInvoicesInvoiceSend`) | Emails it to its customer now | write, reaches the customer | the invoice |
 
-**Read the invoice again just before sending:** Stripe sends a paid one too.
+**Read it again just before sending:** Stripe sends a paid one too.
 
 **"Send the invoice when the job is done":** the draft, finalized, then sent, each a line on the Card.
 
@@ -102,8 +102,8 @@ or `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_me
 
 ## Don't offer
 
-- Creating products, prices, payment links or subscriptions,
-  cancelling subscriptions, closing disputes, or payouts: none is reviewed.
+- Products, prices, payment links, subscriptions, closing disputes, or
+  payouts: none is reviewed.
 - Voiding, deleting or writing off an invoice, unless the owner asks for it.
 
 ## Access and plans
