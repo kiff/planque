@@ -312,7 +312,10 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	ctx := context.Background()
 	var asked []string
 	var refuse string
+	var mu sync.Mutex // each by itself is side by side
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "DynamoDB_20120810.")
 		var in struct {
 			Key           map[string]attr
@@ -333,6 +336,11 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 		}
 		if action == "GetItem" {
 			asked = append(asked, "one")
+			if *in.Key["sk"].S == "unread" {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"__type": "com.amazonaws.dynamodb.v20120810#AccessDeniedException"})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(answer(in.Key))
 			return
 		}
@@ -381,9 +389,13 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	}
 	// Refused whole, for one that's being written or for their size: each by itself, and none is lost.
 	for _, refuse = range []string{"TransactionCanceledException", "ValidationException"} {
-		if got := read("a", "gone", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 3,one,one,one" {
+		if got := read("a", "gone", "expired", "b"); got != "a,b" || strings.Join(asked, ",") != "TransactGetItems 4,one,one,one,one" {
 			t.Fatalf("%s: %q by %v", refuse, got, asked)
 		}
+	}
+	// Nor is one that can't be read by itself then: the whole is an error, and never the others alone.
+	if items, err := d.GetAll(ctx, "A#t1", []string{"a", "unread", "b"}); err == nil || items != nil {
+		t.Fatalf("one of three refused by itself read as %v, %v", items, err)
 	}
 	// One that can't be read at all is an error, and never "not there".
 	srv.CloseClientConnections()

@@ -87,9 +87,7 @@ func write(out *bytes.Buffer, v any) error {
 			keys = append(keys, k)
 		}
 		// Properties sort by their UTF-16 code units (RFC 8785 §3.2.3).
-		slices.SortFunc(keys, func(a, b string) int {
-			return slices.Compare(utf16.Encode([]rune(a)), utf16.Encode([]rune(b)))
-		})
+		slices.SortFunc(keys, byUTF16)
 		out.WriteByte('{')
 		for i, k := range keys {
 			if i > 0 {
@@ -108,11 +106,35 @@ func write(out *bytes.Buffer, v any) error {
 	return nil
 }
 
+// byUTF16 orders two keys by their UTF-16 code units. UTF-8's own order is the same up to U+DFFF: only from U+E000 on, a lead
+// byte of 0xEE or more, can the two differ.
+func byUTF16(a, b string) int {
+	high := func(s string) bool {
+		for i := range len(s) {
+			if s[i] >= 0xEE {
+				return true
+			}
+		}
+		return false
+	}
+	if !high(a) || !high(b) {
+		return strings.Compare(a, b)
+	}
+	return slices.Compare(utf16.Encode([]rune(a)), utf16.Encode([]rune(b)))
+}
+
 // writeString escapes only what RFC 8785 §3.2.2.2 requires.
 func writeString(out *bytes.Buffer, s string) {
 	out.WriteByte('"')
-	for _, r := range s {
-		switch r {
+	from := 0 // what stands between two escapes is written in one go
+	for i := range len(s) {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' {
+			continue
+		}
+		out.WriteString(s[from:i])
+		from = i + 1
+		switch c {
 		case '"':
 			out.WriteString(`\"`)
 		case '\\':
@@ -128,13 +150,10 @@ func writeString(out *bytes.Buffer, s string) {
 		case '\t':
 			out.WriteString(`\t`)
 		default:
-			if r < 0x20 {
-				fmt.Fprintf(out, `\u%04x`, r)
-			} else {
-				out.WriteRune(r)
-			}
+			fmt.Fprintf(out, `\u%04x`, c)
 		}
 	}
+	out.WriteString(s[from:])
 	out.WriteByte('"')
 }
 

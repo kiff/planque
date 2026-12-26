@@ -95,7 +95,7 @@ func (s *Server) livingGrants(ctx context.Context, tenant string) ([]*Grant, err
 
 func (s *Server) livingRecords(ctx context.Context, tenant string) ([]store.Item, error) {
 	var indexed, rows []store.Item
-	if err := sideBySide(2, func(i int) (err error) {
+	if err := store.SideBySide(2, func(i int) (err error) {
 		if i == 0 {
 			indexed, err = s.KV.QueryLiveKeys(ctx, tenant)
 		} else {
@@ -116,7 +116,7 @@ func (s *Server) livingRecords(ctx context.Context, tenant string) ([]store.Item
 	}
 	all := slices.Sorted(maps.Keys(ids))
 	items := make([]store.Item, len(all))
-	if err := sideBySide(len(all), func(i int) (err error) {
+	if err := store.SideBySide(len(all), func(i int) (err error) {
 		items[i], _, err = s.KV.Get(ctx, tenantPK(tenant), skGrant(all[i]))
 		return err
 	}); err != nil {
