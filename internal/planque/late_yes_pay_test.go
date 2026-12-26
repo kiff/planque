@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -523,5 +524,166 @@ func TestWhatAPayWasAskedOnHoldsNoWordsAndGoesWithItsGrant(t *testing.T) {
 	}
 	if _, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skAsked(g, l.op)); ok {
 		t.Fatal("still kept once disconnected")
+	}
+}
+
+// Only the person's own word, signed by KIFF for that very pay, lifts what an
+// unknown pay holds. Then the same things are asked for again on the page as
+// it is, and paid once.
+// Category: money
+// Attack: a word that isn't theirs, isn't known, or is of another pay or another connection, taken for "it wasn't ordered"
+// Refused: outcome_unknown, and nothing is paid beside a pay that may have ordered
+func TestOnlyItsPersonsWordLiftsAnUnknownPay(t *testing.T) {
+	first := sharedLateYes(t)
+	args := map[string]any{"url": fakes.ShopCheckout + "?checkout_session_id=cs_2", "ref": first.args["ref"]}
+	second := lateYes{op: "op_second", asked: "op_second:describe", again: "op_second:describe:2", args: args}
+	said := func(op, outcome string) map[string]string { return map[string]string{"op": op, "outcome": outcome} }
+	for name, c := range map[string]struct {
+		settled map[string]string
+		late    time.Duration
+		code    string
+	}{
+		"nobody said":                 {nil, time.Hour, browser.CodeOutcomeUnknown},
+		"it wasn't ordered":           {said(first.op, "not_ordered"), time.Hour, ""},
+		"it was ordered":              {said(first.op, "ordered"), time.Hour, browser.CodeOutcomeUnknown},
+		"a word not known here":       {said(first.op, "cancelled"), time.Hour, browser.CodeOutcomeUnknown},
+		"another pay wasn't ordered":  {said("op_other", "not_ordered"), time.Hour, browser.CodeOutcomeUnknown},
+		"no pay named":                {said("", "not_ordered"), time.Hour, browser.CodeOutcomeUnknown},
+		"while it may still be at it": {said(first.op, "not_ordered"), 4 * time.Minute, browser.CodeBrowserBusy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			start := time.Now().Truncate(time.Second)
+			e.askedToPay(g, second, start)
+			block := e.asked(g, first, start)
+			e.b.LoseAnswer = true
+			e.payNow(g, first, block, start)
+			e.b.LoseAnswer = false
+			if len(e.b.Orders) != 1 {
+				t.Fatalf("the first pay: %v", e.b.Orders)
+			}
+			yes := start.Add(c.late)
+			e.nowIs(yes)
+			out, sc := e.describeSettled(g, second.op, second.again, maps.Clone(args), c.settled)
+			again, _ := sc["browser_block"].(map[string]any)
+			_, held, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, first.op))
+			if code(sc) != c.code || (again != nil) != (c.code == "") || held != (c.code != "") || len(e.b.Orders) != 1 {
+				t.Fatalf("described again, the mark kept %v: %s", held, out)
+			}
+			if c.code == browser.CodeBrowserBusy && sc["retry_after"] != float64(60) {
+				t.Fatalf("it doesn't say when to come back: %s", out)
+			}
+			if again == nil {
+				return
+			}
+			if out, sc := e.payNow(g, second, again, yes); code(sc) != "" || len(e.b.Orders) != 2 {
+				t.Fatalf("paid: %s (orders %v)", out, e.b.Orders)
+			}
+			// The checkout it was made on is free too, for a yes of its own.
+			var rec checkoutRecord
+			if _, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec); err != nil && !errors.Is(err, errNotFound) || !rec.UnknownAt.IsZero() || rec.ArmedFor != "" {
+				t.Fatalf("the first checkout still holds: %v %+v", err, rec)
+			}
+		})
+	}
+}
+
+// Of two pays whose outcome nobody knows, a word on one leaves the other's
+// hold where it is.
+// Category: money
+// Attack: "that one wasn't ordered" taken for every pay of the same things
+// Refused: outcome_unknown, until its person has said of each
+func TestAWordOnOnePayLiftsNoOther(t *testing.T) {
+	first := sharedLateYes(t)
+	at := func(op, cart string) lateYes {
+		return lateYes{op: op, asked: op + ":describe", again: op + ":describe:2", args: map[string]any{"url": fakes.ShopCheckout + "?checkout_session_id=" + cart, "ref": first.args["ref"]}}
+	}
+	other, last := at("op_other", "cs_2"), at("op_last", "cs_3")
+	e := newBrowserEnv(t)
+	g := e.connect()
+	start := time.Now().Truncate(time.Second)
+	e.askedToPay(g, last, start)
+	b1, b2 := e.asked(g, first, start), e.asked(g, other, start)
+	// Both clicked at once: neither saw the other's mark.
+	e.b.LoseAnswer = true
+	e.payNow(g, first, b1, start)
+	it, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, first.op))
+	if !ok {
+		t.Fatal("the first pay left no mark")
+	}
+	if _, _, err := e.kv.Delete(context.Background(), it.PK, it.SK); err != nil {
+		t.Fatal(err)
+	}
+	e.payNow(g, other, b2, start)
+	it.Ver = 1
+	if err := e.kv.Put(context.Background(), it, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.b.LoseAnswer = false
+	if len(e.b.Orders) != 2 {
+		t.Fatalf("the two pays: %v", e.b.Orders)
+	}
+	e.nowIs(start.Add(time.Hour))
+	if out, sc := e.describeSettled(g, last.op, last.again, maps.Clone(last.args), map[string]string{"op": first.op, "outcome": "not_ordered"}); code(sc) != browser.CodeOutcomeUnknown {
+		t.Fatalf("a word on one: %s", out)
+	}
+	if out, sc := e.describeSettled(g, last.op, last.op+":describe:3", maps.Clone(last.args), map[string]string{"op": other.op, "outcome": "not_ordered"}); code(sc) != "" || sc["browser_block"] == nil {
+		t.Fatalf("a word on each: %s", out)
+	}
+}
+
+// A case's card is ended before its hold goes, and the hold stays where it
+// can't be: the card could still be charged.
+// Category: money
+// Attack: "it wasn't ordered" said while the first purchase's card still works, or its task still runs
+// Refused: record_unavailable, or browser_busy with when to come back; the hold stands
+func TestAnUnknownPaysCardEndsBeforeItsHoldGoes(t *testing.T) {
+	ctx := context.Background()
+	l := sharedLateYes(t)
+	for name, c := range map[string]struct {
+		ends   bool
+		late   time.Duration
+		code   string
+		status string
+	}{
+		"its card ended":          {true, time.Hour, "", "canceled"},
+		"its card can't be ended": {false, time.Hour, CodeRecordUnavailable, "active"},
+		"its task may still run":  {true, 12 * time.Minute, browser.CodeBrowserBusy, "active"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			f := withCards(t, e.env)
+			f.cards["ic_1"] = map[string]any{"id": "ic_1", "status": "active"}
+			if !c.ends {
+				f.cancelFails = 1
+			}
+			g := e.connect()
+			start := time.Now().Truncate(time.Second)
+			e.askedToPay(g, l, start)
+			var rec checkoutRecord
+			it, err := getDoc(ctx, e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			card := issuedCard{Card: "ic_1", Tenant: tenant, Case: "pc_1", Version: 1, Ends: start.Add(2 * time.Hour), Made: start}
+			if err := putDoc(ctx, e.kv, store.Item{PK: pkIssuing, SK: skCaseCard(tenant, "pc_1", 1), Ver: 1}, card, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			lease := payjob.Lease{Tenant: tenant, Case: "pc_1", Version: 1, Holder: "op_first", Amount: 250, Currency: "EUR", Host: "shop.example"}
+			if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, &lease, "op_first"); !ok {
+				t.Fatalf("armed: %v", out)
+			}
+			e.nowIs(start.Add(c.late))
+			refused := e.s.settlePay(ctx, g, "op_first")
+			var sc map[string]any
+			if refused != nil {
+				_, sc = textOf(refused)
+			}
+			_, held, _ := e.kv.Get(ctx, tenantPK(tenant), skPayMark(g.ID, leaseKey(lease)))
+			if code(sc) != c.code || held != (c.code != "") || f.status("ic_1") != c.status {
+				t.Fatalf("refused %v, the mark kept %v, the card %q", refused, held, f.status("ic_1"))
+			}
+		})
 	}
 }

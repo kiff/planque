@@ -1703,7 +1703,12 @@ func (s *Server) settlePay(ctx context.Context, g *Grant, op string) (refused an
 		if m.Op != hashOf(m.Salt+" "+op) {
 			continue
 		}
-		if left := m.At.Add(browserLeaseLongest).Sub(s.now()); left > 0 {
+		// A direct pay ends with its call. A case's is claimed, and then runs.
+		working := browserLeaseLongest
+		if m.Case != "" {
+			working = assignmentLife + payTaskLife
+		}
+		if left := m.At.Add(working).Sub(s.now()); left > 0 {
 			secs := int((left + time.Second - 1) / time.Second)
 			r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the earlier pay may still be at work: nothing was paid; try again in about %d seconds", secs), false)
 			r["structuredContent"].(map[string]any)["retry_after"] = secs
