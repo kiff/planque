@@ -273,11 +273,11 @@ func TestASpacingThatOutlastsTheCallIsBusyNotARobotsRefusal(t *testing.T) {
 	s.robots = map[string]*hostRobots{"shop.example": h}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if got := s.robotsAllow(ctx, u); got != robotsBusy {
+	if got := s.robotsAllow(ctx, u, 0); got != robotsBusy {
 		t.Fatalf("a spacing past the call's time: %v, want busy", got)
 	}
 	h.rules.disallow = []string{"/a"}
-	if got := s.robotsAllow(context.Background(), u); got != robotsRefuse {
+	if got := s.robotsAllow(context.Background(), u, 0); got != robotsRefuse {
 		t.Fatalf("a disallowed page: %v, want refuse", got)
 	}
 }
@@ -295,7 +295,7 @@ func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	start := time.Now()
-	if got := s.robotsAllow(ctx, u); got != robotsBusy {
+	if got := s.robotsAllow(ctx, u, 0); got != robotsBusy {
 		t.Fatalf("a 45 s crawl-delay: %v, want busy", got)
 	}
 	if waited := time.Since(start); waited > time.Second {
@@ -305,11 +305,11 @@ func TestACrawlDelayUpToAMinuteIsAPauseAndLongerClosesTheSite(t *testing.T) {
 		t.Fatalf("the pause left: %d s, want about 45", secs)
 	}
 	h.rules.delay = 61 * time.Second
-	if got := s.robotsAllow(ctx, u); got != robotsClosed {
+	if got := s.robotsAllow(ctx, u, 0); got != robotsClosed {
 		t.Fatalf("a 61 s crawl-delay: %v, want closed", got)
 	}
 	h.rules.delay, h.last = 60*time.Second, time.Time{}
-	if got := s.robotsAllow(ctx, u); got != robotsGo {
+	if got := s.robotsAllow(ctx, u, 0); got != robotsGo {
 		t.Fatalf("a 60 s crawl-delay's first page: %v, want go", got)
 	}
 }

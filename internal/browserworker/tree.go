@@ -175,6 +175,9 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	if s.closed {
 		return nil, errors.New("the session is closed")
 	}
+	if s.rest.resting() {
+		return nil, browser.ErrResting
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
 	defer s.during(ctx)()

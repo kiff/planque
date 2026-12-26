@@ -131,6 +131,7 @@ const workerBusyWait = browserworker.MaxCrawlDelay
 // browserDown's.
 func (s *Server) startRefused(ctx context.Context, g *Grant, tool string, err error) map[string]any {
 	if w := (*lineWait)(nil); errors.As(err, &w) {
+		endingOf(ctx).busy = w.Why
 		s.log().InfoContext(ctx, "browser waiting in line", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("place", w.Place))
 		return lineRefusal(w)
 	}
@@ -140,9 +141,11 @@ func (s *Server) startRefused(ctx context.Context, g *Grant, tool string, err er
 	var settling *browser.SettlingError
 	if errors.As(err, &settling) {
 		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", settling.RetryAfter))
+		endingOf(ctx).busy = busySettling
 		return settlingRefusal(settling)
 	}
 	if errors.Is(err, browser.ErrWorkerBusy) {
+		endingOf(ctx).busy = busyTask
 		s.log().WarnContext(ctx, "browser busy", slog.String("grant", g.ID), slog.String("tool", tool), slog.Int("retry_after", int(workerBusyWait/time.Second)))
 		return workerBusyRefusal(workerBusyWait)
 	}
@@ -167,6 +170,7 @@ func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, e
 	// busy with when to try again, never as the browser being down.
 	var paced *browser.PacedError
 	if errors.As(err, &paced) {
+		endingOf(ctx).busy = busyPages
 		r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the site asks for a pause between pages (its robots.txt crawl-delay); open the page again in about %d seconds", paced.RetryAfter), false)
 		r["structuredContent"].(map[string]any)["retry_after"] = paced.RetryAfter
 		return r
@@ -179,6 +183,7 @@ func (s *Server) browserDown(ctx context.Context, g *Grant, tool, what string, e
 	var settling *browser.SettlingError
 	if errors.As(err, &settling) {
 		s.log().InfoContext(ctx, "browser settling", slog.String("grant", g.ID), slog.String("tool", tool), slog.String("what", what), slog.Int("retry_after", settling.RetryAfter))
+		endingOf(ctx).busy = busySettling
 		return settlingRefusal(settling)
 	}
 	why := what + ": " + err.Error()

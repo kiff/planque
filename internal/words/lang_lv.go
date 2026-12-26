@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Sūtīt",
 		SentTitleF:           "Nosūtīts uz %s",
 		SentNote:             "Nosūtīts tikai tas, kas bija aizturēts, vienu reizi. Viss pārējais, ko šī lapa mēģina nosūtīt, tiek atkal aizturēts.",
+		SendWaits:            "Šī vietne pašlaik tiek izmantota. Atstāj šo lapu atvērtu: tas tiks nosūtīts, tiklīdz vietne būs brīva.",
 		NotSent:              "Nekas netika nosūtīts",
 		NotSentDeclined:      "Tava izvēle: nesūtīt.",
 		NotSentNotNow:        "Tava izvēle: „Ne tagad“, tāpēc tas tika atmests. Ja taf mēģinās vēlreiz, tev jautās atkal.",

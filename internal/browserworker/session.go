@@ -357,6 +357,8 @@ type session struct {
 	// holds is the send a step's page tried, kept paused for the person
 	// (hold.go).
 	holds holdState
+	// rest is whether the session rests between two calls (rest.go).
+	rest restTurn
 }
 
 // state is a session's storage state: its cookies, as the browser gives
@@ -563,6 +565,9 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	if s.closed {
 		return browser.Page{}, errors.New("the session is closed")
 	}
+	if s.rest.resting() {
+		return browser.Page{}, browser.ErrResting
+	}
 	var nav struct {
 		ErrorText string `json:"errorText"`
 	}
@@ -747,6 +752,9 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	}
 	if err := step.Check(); err != nil {
 		return browser.Page{}, err
+	}
+	if s.rest.resting() {
+		return browser.Page{}, browser.ErrResting
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
@@ -947,16 +955,21 @@ func (s *session) Close(ctx context.Context) ([]byte, error) {
 	}
 	// A held send still paused is failed before the browser ends.
 	s.dropOpenHold("the session ended")
+	raw, err := s.readState(ctx)
+	s.end()
+	return raw, err
+}
+
+// readState is the session's state as the next session of its grant starts
+// from it.
+func (s *session) readState(ctx context.Context) ([]byte, error) {
 	var got struct {
 		Cookies []json.RawMessage `json:"cookies"`
 	}
-	err := s.c.call(ctx, s.sid, "Network.getAllCookies", nil, &got)
-	s.end()
-	if err != nil {
+	if err := s.c.call(ctx, s.sid, "Network.getAllCookies", nil, &got); err != nil {
 		return nil, err
 	}
-	raw, _ := json.Marshal(state{Cookies: got.Cookies})
-	return raw, nil
+	return json.Marshal(state{Cookies: got.Cookies})
 }
 
 func (s *session) end() {

@@ -267,7 +267,8 @@ func (s *Server) startBrowserSignIn(w http.ResponseWriter, r *http.Request, sr s
 		writeJSON(w, http.StatusPaymentRequired, map[string]any{"error": cr.Error(), "code": browser.CodeBrowserCredits, "why": cr.why, "words": l.NoCredits(cr.why)})
 		return
 	} else if errors.Is(err, errBrowserBusy) {
-		secs := max(int(left.Round(time.Second)/time.Second), 1)
+		secs, why := max(int(left.Round(time.Second)/time.Second), 1), busyWhy(err)
+		s.log().InfoContext(r.Context(), "browser busy", slog.String("grant", g.ID), slog.String("tool", "sign_in_view"), slog.String("busy", why), slog.Int("retry_after", secs))
 		busy := words.For("en").BusyTaf(secs)
 		writeJSON(w, http.StatusConflict, map[string]any{"error": busy, "code": browser.CodeBrowserBusy, "words": l.BusyTaf(secs), "retry_after": secs})
 		return

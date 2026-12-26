@@ -228,10 +228,11 @@ func creditsRefusalResult(err *creditsRefusal) map[string]any {
 // leaseRefusal is a call refused for its lease, with nothing sent: KIFF held
 // no credits for its session, the account's browser is busy, or its
 // sessions couldn't be read.
-func leaseRefusal(err error, left time.Duration) map[string]any {
+func leaseRefusal(ctx context.Context, err error, left time.Duration) map[string]any {
 	if cr := (*creditsRefusal)(nil); errors.As(err, &cr) {
 		return creditsRefusalResult(cr)
 	}
+	endingOf(ctx).busy = busyWhy(err)
 	if w := (*lineWait)(nil); errors.As(err, &w) {
 		return lineRefusal(w)
 	}

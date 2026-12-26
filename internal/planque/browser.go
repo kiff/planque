@@ -741,19 +741,24 @@ func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, f
 
 // keepSessionState is keepBrowserState for a session that read with the
 // person's sign-ins, or put one there (person): the record it seals says so
-// from then on. Without person it says what the record it replaces said.
-func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) {
+// from then on. Without person it says what the record it replaces said. It
+// answers the version the session goes on from: the one it sealed, or from's
+// when it sealed none, so a seal after one it lost to is lost too.
+func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) (at int64) {
+	if from != nil {
+		at = *from
+	}
 	if len(state) == 0 {
-		return
+		return at
 	}
 	if len(state) > maxBrowserState {
 		s.log().WarnContext(ctx, "browser state not kept: too large", slog.String("grant", g.ID), slog.Int("bytes", len(state)))
-		return
+		return at
 	}
 	sealed, err := s.Sealer.Seal(ctx, state, browserStateBinding(g))
 	if err != nil {
 		s.log().WarnContext(ctx, "browser state not sealed", slog.String("grant", g.ID), logerr.Err(err))
-		return
+		return at
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}
 	cond := store.Cond{}
@@ -765,7 +770,7 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 	got, gerr := getDoc(ctx, s.KV, it.PK, it.SK, &cur)
 	if gerr != nil && !errors.Is(gerr, errNotFound) {
 		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(gerr))
-		return
+		return at
 	}
 	if gerr == nil {
 		rec.WipedAt = cur.lastWipe(got.Ver)
@@ -789,7 +794,10 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 		s.log().InfoContext(ctx, "browser state not kept: a newer one was sealed meanwhile", slog.String("grant", g.ID))
 	} else if err != nil {
 		s.log().WarnContext(ctx, "browser state not kept", slog.String("grant", g.ID), logerr.Err(err))
+	} else {
+		at = it.Ver
 	}
+	return at
 }
 
 // keepViewState seals the state the owner's own sign-in view ended with,
@@ -931,14 +939,14 @@ func browserRefusal(code, why string, sent bool) map[string]any {
 	return r
 }
 
-// busyRefusal is a call refused because the account's browser is busy with
-// another session: nothing was sent, and the taf is told when to try again.
+// busyRefusal is a call refused because another session comes first: nothing
+// was sent, and the taf is told when to try again, never whose session it is.
 func busyRefusal(left time.Duration) map[string]any {
 	secs := int(left.Round(time.Second) / time.Second)
 	if secs < 1 {
 		secs = 1
 	}
-	r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("this account's browser is busy with another call; try again in about %d seconds", secs), false)
+	r := browserRefusal(browser.CodeBrowserBusy, fmt.Sprintf("the browser is busy with another call; try again in about %d seconds", secs), false)
 	r["structuredContent"].(map[string]any)["retry_after"] = secs
 	return r
 }
@@ -1234,7 +1242,10 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
 		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
 	fence := runFence(start)
-	run := s.resumeRun(ctx, g, p, fence)
+	run, left, err := s.resumeRun(ctx, g, p, fence)
+	if err != nil {
+		return OpNotSent, leaseRefusal(ctx, err, left)
+	}
 	var (
 		stateBefore []byte
 		from        int64
@@ -1272,7 +1283,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		var err error
 		lease, left, err = s.leaseForCall(ctx, g.Tenant, sites, p)
 		if err != nil {
-			return OpNotSent, leaseRefusal(err, left)
+			return OpNotSent, leaseRefusal(ctx, err, left)
 		}
 	}
 	// A held send handed to the person keeps the session, and the lease,
@@ -1964,7 +1975,7 @@ func (s *Server) browsePay(ctx context.Context, g *Grant, p permit.Permit, a bro
 	ctx = withLineGrant(ctx, g.ID)
 	lease, left, err := s.leaseForCall(ctx, g.Tenant, sites, p)
 	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
 	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})

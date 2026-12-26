@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Envia-ho",
 		SentTitleF:           "Enviat a %s",
 		SentNote:             "Només s'ha enviat el que estava retingut, una vegada. Qualsevol altra cosa que aquesta pàgina intenti enviar es torna a retenir.",
+		SendWaits:            "Aquest lloc s'està fent servir ara mateix. Mantén aquesta pàgina oberta: s'enviarà tan bon punt el lloc quedi lliure.",
 		NotSent:              "No s'ha enviat res",
 		NotSentDeclined:      "Has triat no enviar-ho.",
 		NotSentNotNow:        "Has triat no respondre ara, així que s'ha descartat. Si el taf ho torna a intentar, se't tornarà a preguntar.",

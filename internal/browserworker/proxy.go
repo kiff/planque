@@ -77,6 +77,9 @@ type Proxy struct {
 
 	mu sync.Mutex
 	ln net.Listener
+	// shut refuses every connection (Shut); open are the ones being served.
+	shut bool
+	open map[net.Conn]struct{}
 	// refused counts what the proxy refused, for tests and the log: read
 	// it with Refused, under the lock its writer holds.
 	refused int
@@ -147,6 +150,11 @@ func (p *Proxy) refuse(c net.Conn, status int, why string) {
 // serve handles one connection from the browser: a CONNECT to a site's
 // 443, checked, then bytes both ways.
 func (p *Proxy) serve(c net.Conn) {
+	if !p.enter(c) {
+		c.Close()
+		return
+	}
+	defer p.leave(c)
 	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
 	req, err := http.ReadRequest(bufio.NewReader(c))
 	if err != nil {
@@ -388,6 +396,42 @@ func (p *Proxy) Hold(on bool) {
 		p.held.Store(0)
 	}
 	p.hold.Store(on)
+}
+
+// Shut ends every connection through the proxy and refuses each new one, the
+// worker's own included, until it's opened again (on false): a resting
+// session's page reaches nothing (rest.go). Ending the browser's side ends
+// the site's with it.
+func (p *Proxy) Shut(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shut = on
+	if on {
+		for c := range p.open {
+			c.Close()
+		}
+	}
+}
+
+// enter notes a connection as served, or answers false while the proxy is
+// shut; leave forgets it.
+func (p *Proxy) enter(c net.Conn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.shut {
+		return false
+	}
+	if p.open == nil {
+		p.open = map[net.Conn]struct{}{}
+	}
+	p.open[c] = struct{}{}
+	return true
+}
+
+func (p *Proxy) leave(c net.Conn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.open, c)
 }
 
 // Held is how many new connections were refused since the hold began.

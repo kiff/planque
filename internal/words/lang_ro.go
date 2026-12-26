@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Trimiteți",
 		SentTitleF:           "Trimis către %s",
 		SentNote:             "S-a trimis doar ce era reținut, o singură dată. Orice altceva încearcă această pagină să trimită este reținut din nou.",
+		SendWaits:            "Acest site este folosit chiar acum. Țineți această pagină deschisă: se trimite imediat ce site-ul este liber.",
 		NotSent:              "Nu s-a trimis nimic",
 		NotSentDeclined:      "Ați ales să nu fie trimis.",
 		NotSentNotNow:        "Ați ales „Nu acum”, așa că s-a renunțat la el. Dacă taf încearcă din nou, vi se va cere din nou părerea.",

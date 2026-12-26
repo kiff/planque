@@ -59,7 +59,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 	// person, as the sign-in view does.
 	lease, left, err := s.takeBrowserLease(ctx, g.Tenant, sites, s.now().Add(signInViewTTL))
 	if err != nil {
-		return OpNotSent, leaseRefusal(err, left)
+		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	sess, err := s.startHosted(ctx, resumer.(browser.Worker), lease, browser.Start{Grant: g.ID, State: state, Sites: sites, GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {

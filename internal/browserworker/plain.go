@@ -281,7 +281,7 @@ func (p *plainSession) Open(ctx context.Context, raw string) (browser.Page, erro
 		if why := p.resolveRefusal(ctx, u); why != "" {
 			return browser.Page{}, &browser.PlainReadError{Code: why}
 		}
-		switch p.shim.robotsAllow(ctx, u) {
+		switch p.shim.robotsAllow(ctx, u, p.shim.rest.now()) {
 		case robotsRefuse:
 			p.log().Info("robots.txt refused a plain read", slog.String("host", u.Hostname()))
 			return browser.Page{}, &browser.PlainReadError{Code: browser.CodePlainRobots}

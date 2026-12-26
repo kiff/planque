@@ -73,6 +73,7 @@ func init() {
 		SendIt:               "Siųsti",
 		SentTitleF:           "Išsiųsta į %s",
 		SentNote:             "Išsiųsta tik tai, kas buvo sulaikyta, vieną kartą. Visa kita, ką šis puslapis bandys išsiųsti, vėl sulaikoma.",
+		SendWaits:            "Ši svetainė dabar naudojama. Palikite šį puslapį atvirą: bus išsiųsta, kai tik svetainė atsilaisvins.",
 		NotSent:              "Niekas neišsiųsta",
 		NotSentDeclined:      "Pasirinkote to nesiųsti.",
 		NotSentNotNow:        "Pasirinkote „Ne dabar“, todėl tai atmesta. Jei taf bandys dar kartą, jūsų vėl bus paklausta.",
