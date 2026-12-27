@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -381,6 +382,7 @@ func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 		lose   bool
 		read   bool
 		item   string // what the second question's cart holds instead
+		then   string // and what it holds by the yes, where that's something else
 		late   time.Duration
 		code   string
 	}{
@@ -395,6 +397,8 @@ func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 		"the first one's outcome was known":             {second: same, late: 48 * time.Hour, code: browser.CodeAlreadyBought},
 		"a new checkout, the first one's outcome known": {second: anew, late: 48 * time.Hour, code: browser.CodeAlreadyBought},
 		"other things, the first one's outcome known":   {second: same, item: "Red pen", late: 48 * time.Hour},
+		"other things by then, its outcome known":       {second: same, then: "Red pen", late: 48 * time.Hour, code: browser.CodeAlreadyBought},
+		"other things by then, its outcome unknown":     {second: same, lose: true, then: "Red pen", late: 48 * time.Hour, code: browser.CodeOutcomeUnknown},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newBrowserEnv(t)
@@ -413,7 +417,7 @@ func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 			}
 			yes := start.Add(c.late)
 			e.nowIs(yes)
-			e.b.LineItem = c.item
+			e.b.LineItem = cmp.Or(c.then, c.item)
 			if c.read {
 				if _, sc := e.callOn(g, "", "", yes, "browse_checkout", map[string]any{"url": c.second.args["url"]}); sc["total"] != "2.50" {
 					t.Fatalf("read: %v", sc)

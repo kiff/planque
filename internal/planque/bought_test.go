@@ -172,6 +172,39 @@ func TestAReadFromBeforeAPurchaseBuysNothingMore(t *testing.T) {
 		if out, sc := e.describePay(g, second.op, second.asked, second.args); code(sc) != browser.CodeAlreadyBought || sc["browser_block"] != nil {
 			t.Fatalf("described: %s", out)
 		}
+		// Nor does it go with nobody asked.
+		it, _ = getDoc(context.Background(), e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+		out, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_third")
+		if _, sc := textOf(out); ok || code(sc) != browser.CodeAlreadyBought {
+			t.Fatalf("armed: %v %v", ok, out)
+		}
+	})
+	// The first one's end came between the look for others and the moment the
+	// asking was kept, so it's older than an asking that doesn't tell of it.
+	t.Run("known just as it was asked for, and its owner said yes to both", func(t *testing.T) {
+		e := newBrowserEnv(t)
+		g := e.connect()
+		second := anotherAsk(l, "op_second")
+		second.args["url"] = fakes.ShopCheckout + "?checkout_session_id=cs_2"
+		e.asked(g, second, start)
+		pay, runner := boughtOnce(t, e, g, l, start, known)
+		var was askedPay
+		it, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skAsked(g, second.op), &was)
+		if err != nil || !was.Named.IsZero() {
+			t.Fatalf("asked: %+v, %v", was, err)
+		}
+		was.At = known.Add(time.Second)
+		if err := putDoc(context.Background(), e.kv, it, was, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		e.nowIs(start.Add(time.Minute))
+		if op, sc := pay(second, "pc_2", byOwner); op != OpNotSent || code(sc) != browser.CodeAlreadyBought || len(runner.ids) != 1 {
+			t.Fatalf("paid: %s %v", op, sc)
+		}
+		e.nowIs(start.Add(time.Hour))
+		if out, sc := e.describePay(g, second.op, second.again, second.args); code(sc) != browser.CodeAlreadyBought || sc["browser_block"] != nil {
+			t.Fatalf("described again: %s", out)
+		}
 	})
 }
 
@@ -205,7 +238,22 @@ func TestACheckoutThatListsNothingIsHeldByItsShop(t *testing.T) {
 		}
 	}
 	// And the other way round: a pay that listed nothing holds any at its shop.
-	bare := payMark{Salt: "salt", Shop: bought("salt", fakes.ShopCheckout, nil)}
+	e = newBrowserEnv(t)
+	g = e.connect()
+	e.callOn(g, "", "", start, "browse_checkout", map[string]any{"url": l.args["url"]})
+	var rec checkoutRecord
+	it, err := getDoc(ctx, e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Checkout.Lines = nil
+	if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, nil, "op_bare"); !ok {
+		t.Fatalf("armed: %v", out)
+	}
+	var bare payMark
+	if _, err := getDoc(ctx, e.kv, tenantPK(tenant), skPayMark(g.ID, "op_bare"), &bare); err != nil {
+		t.Fatal(err)
+	}
 	if !sameThings(fakes.ShopCheckout, []browser.Line{{Item: "Paper", Quantity: 1}})(bare) || sameThings(fakes.OtherSite, []browser.Line{{Item: "Paper", Quantity: 1}})(bare) {
 		t.Error("a pay that listed nothing")
 	}
@@ -245,6 +293,13 @@ func TestWhatAPayIsAskedOnIsKeptOnce(t *testing.T) {
 	ask := browserArgs{URL: fakes.ShopCheckout, Ref: l.args["ref"].(string)}
 	if same, err := e.s.keepAsked(ctx, g, l.op, ask, rec); !same || err != nil || kept() != first {
 		t.Fatalf("asked again as it was, with no answer kept: %v, %v, kept %+v", same, err, kept())
+	}
+	// Its read telling of a purchase that the first one didn't is another
+	// question, though the checkout is the same.
+	told := rec
+	told.Named = at
+	if same, err := e.s.keepAsked(ctx, g, l.op, ask, told); same || err != nil || kept() != first {
+		t.Fatalf("asked again, told of a purchase: %v, %v, kept %+v", same, err, kept())
 	}
 	rec.Checkout.Lines[0].Item = "Paper"
 	if err := putDoc(ctx, e.kv, it, rec, store.Cond{}); err != nil {
