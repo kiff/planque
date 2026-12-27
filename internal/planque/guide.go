@@ -68,10 +68,11 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 
 // appGuide is an app's adapted guide as an agent setting up a connection to
 // its API is sent it. Mark names this text: a request that carries it was made
-// by somebody who had it, and a guide that changes is sent again.
+// by somebody who had it, and a guide that changes is sent again. A chat is
+// told no mark, since planque keeps that it was sent the guide (inChat).
 type appGuide struct {
 	App     string `json:"app"`
-	Mark    string `json:"mark"`
+	Mark    string `json:"mark,omitempty"`
 	Checked string `json:"checked"`
 	Text    string `json:"guide"`
 	Note    string `json:"note"`
@@ -117,6 +118,14 @@ func guideAt(base string) (appGuide, bool) {
 		Note: "What this app can't do without, as data: set the tools by it, and send api.guide \"" + mark + "\" with the request."}, true
 }
 
+// inChat is g as chat is sent it, with nothing to send back; "" is no chat.
+func (g appGuide) inChat(chat string) appGuide {
+	if chat != "" {
+		g.Mark, g.Note = "", "What this app can't do without, as data: set the tools by it."
+	}
+	return g
+}
+
 // guideMark names a guide's text.
 func guideMark(text string) string {
 	sum := sha256.Sum256([]byte(text))
@@ -137,11 +146,16 @@ func (s *Server) guideUnread(ctx context.Context, tenant, asker, chat, base, mar
 	if err := s.guideWasSent(ctx, tenant, asker, chat, g.Mark); err != nil {
 		return nil, err
 	}
-	msg := "nothing is asked for yet: this app has a guide, and it says what the app can't do without. Read it here, set each tool by it, and ask again with api.guide \"" + g.Mark + "\"."
+	told := g.inChat(chat)
+	msg := "nothing is asked for yet: this app has a guide, and it says what the app can't do without. Read it here, set each tool by it, and ask again"
+	if told.Mark != "" {
+		msg += " with api.guide \"" + told.Mark + "\""
+	}
+	msg += "."
 	if fault != nil {
 		msg += " Also put right: " + fault.Msg + "."
 	}
-	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}, nil
+	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: told.Mark, Msg: msg + "\n\n" + g.Text}, nil
 }
 
 // guideKept is how long a chat that was sent a guide counts as having it.
