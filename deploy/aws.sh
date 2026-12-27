@@ -170,6 +170,9 @@
 # API (the Eval's managed connector): planque's key for it, and the https
 # prefixes a sign-in may return to. Both are kept from the function when not
 # given.
+# FAKEVENDOR_MESSAGES=on has it list a tool that writes to a customer, and
+# keeps what it was sent for 7 days: for the test stack alone. It's kept from
+# the function too, until it's off.
 # FAKESHOP=1 deploys the test shop (internal/fakes, Shop), named
 # $PLANQUE_NAME-fakeshop: a test merchant on its own host, the one
 # PLANQUE_BROWSER_PAY_SITES lists for Thune's proof. Its state is in memory,
@@ -831,7 +834,7 @@ function_env() {
 now=json.load(sys.stdin) or {}
 key=os.environ.get("FAKEVENDOR_DESK_KEY") or now.get("FAKEVENDOR_DESK_KEY")
 if key: v["FAKEVENDOR_DESK_KEY"]=key
-for k in ("FAKEVENDOR_CONNECT_KEY","FAKEVENDOR_CONNECT_CALLBACKS"):
+for k in ("FAKEVENDOR_CONNECT_KEY","FAKEVENDOR_CONNECT_CALLBACKS","FAKEVENDOR_MESSAGES"):
     if os.environ.get(k): v[k]=os.environ[k]
 print(json.dumps({"Variables": v}))' "$1" "$TABLE"
   elif [[ "$FAKE" == kiff ]]; then
@@ -936,8 +939,8 @@ schedule() {
 # fake vendor keep theirs the same way: the shop's charge
 # (FAKESHOP_STRIPE_SECRET and FAKESHOP_STRIPE_ACCOUNTS, kept together only
 # when neither is given; both "off" stops it) and the vendor's
-# FAKEVENDOR_TOKEN, FAKEVENDOR_REDIRECTS, FAKEVENDOR_CONNECT_KEY and
-# FAKEVENDOR_CONNECT_CALLBACKS, so FAKESHOP=1 or FAKEVENDOR=1 alone redeploys
+# FAKEVENDOR_TOKEN, FAKEVENDOR_REDIRECTS, FAKEVENDOR_CONNECT_KEY,
+# FAKEVENDOR_CONNECT_CALLBACKS and FAKEVENDOR_MESSAGES, so FAKESHOP=1 or FAKEVENDOR=1 alone redeploys
 # either one as it is.
 # The settings planque reads a secret by reference from, by name: the one
 # list kept_settings keeps from the function, role grants GetSecretValue on
@@ -967,7 +970,7 @@ kept_settings() {
   exports=$(printf '%s' "$now" | SECRET_SETTINGS="$(secret_settings)" python3 -c '
 import json,os,shlex,sys
 now=json.loads(sys.stdin.read() or "{}") or {}
-names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN","FAKEVENDOR_REDIRECTS","FAKEVENDOR_CONNECT_KEY","FAKEVENDOR_CONNECT_CALLBACKS")}.get(sys.argv[1],
+names={"shop": ("FAKESHOP_STRIPE_SECRET","FAKESHOP_STRIPE_ACCOUNTS"), "vendor": ("FAKEVENDOR_TOKEN","FAKEVENDOR_REDIRECTS","FAKEVENDOR_CONNECT_KEY","FAKEVENDOR_CONNECT_CALLBACKS","FAKEVENDOR_MESSAGES")}.get(sys.argv[1],
     ("PLANQUE_APP_RETURN","PLANQUE_DOOR_URL","PLANQUE_EVENT_URL","PLANQUE_KIFF_EVENT_URL","PLANQUE_PICTURES_URL","PLANQUE_GPC_URL","PLANQUE_SIGNIN_READER_SHA256")+tuple(os.environ.get("SECRET_SETTINGS","").split()))
 kept={n: now.get(n) for n in names}
 if not sys.argv[1]: kept["PLANQUE_PUBLIC_URL"]=now.get("PLANQUE_BASE_URL")
