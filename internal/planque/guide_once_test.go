@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,35 @@ func TestANewPaymentWithNoUnitIsToldOfItsUnitAlone(t *testing.T) {
 	st, out := e.askAPIGrant(v, deposit(func(m map[string]any) { delete(m, "amount_unit") }), nil)
 	if said, _ := out["error"].(string); st != 400 || !strings.Contains(said, "needs an amount_unit") || strings.Contains(said, "unit_lookup") {
 		t.Fatalf("%d %.900v", st, out)
+	}
+}
+
+// A look-up it can't use is named beside its missing unit: the currency fixed on the call says that it's a new payment.
+func TestANewPaymentWithNoUnitIsToldToLeaveOutItsLookUp(t *testing.T) {
+	e, v := stripeShop(t)
+	st, out := e.askAPIGrant(v, deposit(func(m map[string]any) {
+		delete(m, "amount_unit")
+		m["unit_lookup"] = map[string]any{"tool": "read_payment", "argument": "payment", "path": "currency"}
+	}), nil)
+	if said, _ := out["error"].(string); st != 400 || !strings.Contains(said, "needs an amount_unit") || !strings.Contains(said, "leave out unit_lookup") {
+		t.Fatalf("%d %.900v", st, out)
+	}
+}
+
+// Two currencies on one call say none: which of them its money is in, nobody said.
+func TestTwoCurrenciesFixedSayNone(t *testing.T) {
+	fixed := func(more string) string {
+		r := ToolRequest{AmountArg: "amount", AmountPath: "price.amount", Fixed: map[string]json.RawMessage{
+			"currency": json.RawMessage(`"eur"`), "price.currency": json.RawMessage(more)}}
+		return r.fixedCurrency()
+	}
+	if got := fixed(`"EUR"`); got != "EUR" {
+		t.Fatalf("one currency, twice: %q", got)
+	}
+	for range 20 {
+		if got := fixed(`"usd"`); got != "" {
+			t.Fatalf("two of them: %q", got)
+		}
 	}
 }
 
