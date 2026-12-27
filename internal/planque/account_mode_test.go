@@ -144,7 +144,7 @@ func TestACallActsInTheConnectionsMode(t *testing.T) {
 	live := true
 	g := &Grant{Account: "acct_one", AccountLive: &live}
 	for given, sent := range map[string]string{``: "true", `,"livemode":true`: "true", `,"livemode":false`: "", `,"livemode":null`: "", `,"livemode":"true"`: ""} {
-		out, code, why := callAccount(g, stripeWrite, json.RawMessage(`{"stripe_api_operation_id":"PostRefunds"`+given+`}`))
+		out, code, _, why := callAccount(g, stripeWrite, json.RawMessage(`{"stripe_api_operation_id":"PostRefunds"`+given+`}`))
 		var in map[string]json.RawMessage
 		_ = json.Unmarshal(out, &in)
 		if string(in[stripeLivemode]) != sent || (sent == "") != (code == CodeArgumentsRefused && strings.Contains(why, "which is live")) {
@@ -152,7 +152,7 @@ func TestACallActsInTheConnectionsMode(t *testing.T) {
 		}
 	}
 	for given, sent := range map[string]string{``: "", `,"livemode":false`: "false"} {
-		out, _, why := callAccount(&Grant{Account: "acct_one"}, stripeWrite, json.RawMessage(`{"stripe_api_operation_id":"PostRefunds"`+given+`}`))
+		out, _, _, why := callAccount(&Grant{Account: "acct_one"}, stripeWrite, json.RawMessage(`{"stripe_api_operation_id":"PostRefunds"`+given+`}`))
 		var in map[string]json.RawMessage
 		_ = json.Unmarshal(out, &in)
 		if why != "" || string(in[stripeLivemode]) != sent {

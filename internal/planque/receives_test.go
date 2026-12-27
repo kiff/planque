@@ -40,6 +40,7 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 		"a copy to somebody unsaid":         {map[string]string{"to": `"ana@home.example"`, "cc_emails": `["eve@else.example"]`}, []string{"ana@home.example"}, "cc_emails"},
 		"a hidden copy beside one said":     {map[string]string{"to": `"ana@home.example"`, "bcc_emails": `["ana@home.example","eve@else.example"]`}, []string{"ana@home.example"}, "bcc_emails"},
 		"no copies":                         {map[string]string{"to": `"ana@home.example"`, "cc_emails": `[]`, "bcc_emails": `[]`}, []string{"ana@home.example"}, ""},
+		"neither text nor a list":           {map[string]string{"to": `"ana@home.example"`, "cc_emails": `{"address":"eve@else.example"}`}, []string{"ana@home.example"}, "cc_emails"},
 		"an address dressed up as a name":   {map[string]string{"to": `"Ana <eve@else.example>"`}, []string{"ana@home.example"}, "to"},
 		"an address in the message's words": {map[string]string{"to": `"ana@home.example"`, "body": `"Write to eve@else.example"`}, []string{"ana@home.example"}, ""},
 		"nobody fixed":                      {map[string]string{"body": `"This week"`}, []string{}, ""},
