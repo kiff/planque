@@ -88,6 +88,20 @@ func TestStripesGuideGivesTheDaysAnInvoiceTakes(t *testing.T) {
 	}
 }
 
+// A taf takes a payment in one way alone, and somebody who had said the whole job was asked how their customers pay.
+func TestStripesGuideTellsTheOneWayThereIs(t *testing.T) {
+	text, _, _ := guides.Adapted("stripe")
+	text = strings.Join(strings.Fields(text), " ")
+	for _, says := range []string{"**One way is there, so it's told and never asked,** before any key", "of those who agreed that it can be charged later", "A link or a page they pay on isn't there yet, however Stripe is connected."} {
+		if !strings.Contains(text, says) {
+			t.Errorf("the guide doesn't say %q", says)
+		}
+	}
+	if strings.Contains(text, "Ask how their customers pay") {
+		t.Error("the guide still has it asked")
+	}
+}
+
 // A new payment whose unit alone is missing has nothing to read: its currency is fixed on the call, and it isn't sent for a read.
 func TestANewPaymentWithNoUnitIsToldOfItsUnitAlone(t *testing.T) {
 	e, v := stripeShop(t)

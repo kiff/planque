@@ -37,14 +37,11 @@ On a key, a tool is Stripe's operation by its name.
 
 Checked: 2026-12-23, against planque's reviewed payment call.
 
-**Ask how their customers pay, unless they said, before asking for any key:**
-
-| How the customer pays | Can a taf do it? |
-|---|---|
-| A card they saved with the owner, agreeing it can be charged later | Yes, once the owner confirms they agreed |
-| A link or a page they pay on | No, not yet, however Stripe is connected |
-
-Never offer the link as an answer. Never set up the saved card instead unless the customer agrees.
+**One way is there, so it's told and never asked,** before any key: a taf
+charges the card that a customer saved with the owner, of those who agreed
+that it can be charged later. A link or a page they pay on isn't there yet,
+however Stripe is connected. Only where the owner said that theirs pay so, say
+that no taf can do it, and never set up the saved card in its place.
 
 - **`PostPaymentIntents` is the only payment served:** `amount` is what KIFF
   counts (scale 2 for euros). Fix `currency`, and `confirm` and `off_session`
