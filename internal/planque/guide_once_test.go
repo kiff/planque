@@ -51,11 +51,40 @@ func TestAMissingUnitAndTheReadItNeedsAreToldTogether(t *testing.T) {
 	}
 }
 
+// A refund fixes no currency, so nothing on the call says its unit: the read that says it is asked for beside the unit, and
+// not one after the other.
+func TestARefundWithNoUnitIsToldOfItsReadToo(t *testing.T) {
+	e, v := stripeShop(t)
+	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc, 1)
+	tools := refundsOnAKey()
+	for _, m := range tools {
+		delete(m, "amount_unit")
+		delete(m, "unit_lookup")
+	}
+	st, out := e.askAPIGrant(v, tools, nil)
+	if said, _ := out["error"].(string); st != 400 || !strings.Contains(said, "needs an amount_unit") || !strings.Contains(said, "names no unit_lookup") {
+		t.Fatalf("%d %.900v", st, out)
+	}
+}
+
 // What a line needs stands in the guide, so a request set by it is taken the first time.
 func TestStripesGuideSaysWhatAnInvoicesLineNeeds(t *testing.T) {
 	text, _, _ := guides.Adapted("stripe")
 	if !strings.Contains(strings.Join(strings.Fields(text), " "), "`currency` fixed), its `unit_lookup` `GetInvoicesInvoice` by `invoice`, at `currency`.") {
 		t.Fatal("the guide doesn't name the read that says a line's currency")
+	}
+}
+
+// Somebody who sends their invoices themselves was asked in how many days a customer pays, with the guide just read: it
+// named the field and no value. What they'd never think to say has its usual value there, in the taf's instructions and
+// never fixed, so another number is a sentence and no new yes. What only they know is still asked.
+func TestStripesGuideGivesTheDaysAnInvoiceTakes(t *testing.T) {
+	text, _, _ := guides.Adapted("stripe")
+	text = strings.Join(strings.Fields(text), " ")
+	for _, says := range []string{"`days_until_due` is 30 unless they gave another number", "in the taf's instructions, told, never asked and never fixed.", "A currency they didn't say is asked."} {
+		if !strings.Contains(text, says) {
+			t.Errorf("the guide doesn't say %q", says)
+		}
 	}
 }
 
