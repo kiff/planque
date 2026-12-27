@@ -41,10 +41,12 @@
 #   and nothing else, and a live tag on a browser image already in its repository (BatchGetImage and PutImage there:
 #   no layer upload, and tags are immutable, so it can't add an image or move a tag). The environment's own rules hold
 #   who may approve a run and that only main deploys to it; the role trusts that environment's token alone.
-# - planque-pay-roll, for the same environment, so that one approval is for both: the reads, plus a new revision of the
+# - planque-pay-roll, for the `pay` environment only (sub ...:environment:pay), so that a yes to a browser image is never
+#   one to what pays: the reads, plus a new revision of the
 #   pay parts' own task definitions, the proxy service's update, protecting and stopping a task of the pay cluster, one
 #   run of the check's own family there, passing the pay parts' three roles to ECS tasks and nothing else, and a live tag
-#   as above. It can't read the pay task's key: only the task's own role can.
+#   as above. It can't read the pay task's key itself, and it can start the task whose role does: whoever holds it decides
+#   what code pays, which is why it has an approval of its own.
 #
 # Never prints account ids or ARNs: a revision is named by its number.
 set -euo pipefail
@@ -313,7 +315,7 @@ payroll() { # sha, the pay task's digest, the pay proxy's
     part pay-task
     if candidate=$(register "$PAY" "$host/$P_REPO@$task" "$PAY-check") && holds "$task" "$candidate" "$net" &&
       next "$PAY" "$host/$P_REPO@$task" >/dev/null; then
-      log "the pay task and its proxy run ${sha:0:12}, and the pay network holds"
+      log "the pay task runs ${sha:0:12} ($P_REPO@$task), its proxy $PAY-proxy@$proxy, and the pay network holds"
       return
     fi
   fi
@@ -398,10 +400,11 @@ role() { # name trust policy-name policy
 }
 
 roles() {
-  local acct sub env_sub a r=$REGION
+  local acct sub env_sub pay_sub a r=$REGION
   acct=$(account); a=$acct
   sub=$(oidc_sub)
-  env_sub=$(py rollsub "$sub")
+  env_sub=$(py rollsub "$sub" worker)
+  pay_sub=$(py rollsub "$sub" pay)
   [ -n "$APPLY" ] || log "dry run: nothing is changed (PLANQUE_IMAGES_APPLY=1 applies)"
   aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::$a:oidc-provider/$OIDC_HOST" >/dev/null 2>&1 ||
     die "no GitHub OIDC provider yet: run deploy/planque-images/aws.sh up first"
@@ -412,7 +415,7 @@ roles() {
 {\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\", \"Resource\": \"arn:aws:iam::$a:role/$EXEC_ROLE\",
  \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
 {\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"], \"Resource\": \"arn:aws:ecr:$r:$a:repository/$REPO\"}]}"
-  role "$PAY_ROLL_ROLE" "$(trust "$a" "$env_sub")" roll-the-pay-task "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a"),
+  role "$PAY_ROLL_ROLE" "$(trust "$a" "$pay_sub")" roll-the-pay-task "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a"),
 {\"Effect\": \"Allow\", \"Action\": \"ecs:RegisterTaskDefinition\",
  \"Resource\": [\"arn:aws:ecs:$r:$a:task-definition/$PAY:*\", \"arn:aws:ecs:$r:$a:task-definition/$PAY-check:*\", \"arn:aws:ecs:$r:$a:task-definition/$PAY-proxy:*\"]},
 {\"Effect\": \"Allow\", \"Action\": [\"ec2:DescribeSubnets\", \"ec2:DescribeSecurityGroups\"], \"Resource\": \"*\"},
@@ -425,8 +428,9 @@ roles() {
  \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
 {\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"],
  \"Resource\": [\"arn:aws:ecr:$r:$a:repository/$PAY-task\", \"arn:aws:ecr:$r:$a:repository/$PAY-proxy\"]}]}"
-  log "roles $CHECK_ROLE (main's CI, reads only), $ROLL_ROLE and $PAY_ROLL_ROLE (the worker environment's jobs only: the worker's image, the pay task's)"
-  log "then: the repository's secrets AWS_WORKER_CHECK_ROLE, AWS_WORKER_ROLL_ROLE and AWS_PAY_ROLL_ROLE (their ARNs), the variables PLANQUE_WORKER_WEEKLY=on and PLANQUE_PAY_GATE=on"
+  log "roles $CHECK_ROLE (main's CI, reads only), $ROLL_ROLE (the worker environment's job only) and $PAY_ROLL_ROLE (the pay environment's job only)"
+  log "then: the repository's secrets AWS_WORKER_CHECK_ROLE and AWS_WORKER_ROLL_ROLE (their ARNs) and the variable PLANQUE_WORKER_WEEKLY=on"
+  log "and for the pay task, in this order: the environment pay with its reviewer and main alone (GitHub makes a missing one with no reviewer), its secret AWS_PAY_ROLL_ROLE, then the variable PLANQUE_PAY_GATE=on"
 }
 
 case "${1:-}" in

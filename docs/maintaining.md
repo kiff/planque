@@ -68,9 +68,11 @@ red only for one that nothing holds for anybody:
 - **The test shop and the fake vendor** are rolled with planque, their code alone, once the repository variable
   `PLANQUE_TEST_SERVICES` is `on` and the deploy role may read and update the code of those two functions. Until
   then, or when one fails, it's a warning with its deploy.
-- **The pay task and its proxy** go to the same gate in the same run, once the repository variable `PLANQUE_PAY_GATE`
-  is `on` and the role `planque-pay-roll` exists (`weekly.sh roles`, its ARN in the secret `AWS_PAY_ROLL_ROLE`): one
-  approval is for both. The proxy goes first: the new one comes up beside the old, which stops once no payment runs. The
+- **The pay task and its proxy** go to a gate of their own in the same run, the environment `pay`, once the repository
+  variable `PLANQUE_PAY_GATE` is `on` and the role `planque-pay-roll` exists (`weekly.sh roles`, its ARN in that
+  environment's secret `AWS_PAY_ROLL_ROLE`). Make the environment first, with its reviewer: GitHub makes a missing one
+  with none. An approval of the browser is never one for what pays: each image of the pay
+  task has a yes of its own, and the run's last line says which images went live, by digest. The proxy goes first: the new one comes up beside the old, which stops once no payment runs. The
   new task checks the pay network under a family of its own, and is registered for payments only when that holds. If any
   of it fails, the proxy goes back. Until then they're deployed by hand (`deploy/pay/aws.sh`), and keep the run red until they are.
 - **planque's configuration** is deployed by hand, and keeps the run red until it is.

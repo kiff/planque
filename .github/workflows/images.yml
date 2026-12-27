@@ -160,11 +160,12 @@ jobs:
           DIGEST: ${{ needs.scan.outputs.digest }}
           PLANQUE_PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
         run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh roll "$SHA" "$DIGEST"
-  # The pay task and its proxy, on the same approval as the worker: a run that waits with both is approved once.
+  # The pay task and its proxy wait for the pay environment's approval, and never go with the worker's: its role
+  # (planque-pay-roll) trusts that environment's token alone. The last line says which images it put live, by digest.
   roll-pay:
     needs: scan
     if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.pay_task != '' && needs.scan.outputs.pay_proxy != '' }}
-    environment: worker
+    environment: pay
     runs-on: ubuntu-latest
     timeout-minutes: 55
     concurrency:

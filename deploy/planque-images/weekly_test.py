@@ -296,7 +296,7 @@ class Age(unittest.TestCase):
 
 
 class RollEnvironment(unittest.TestCase):
-    """The roll runs in an environment of its own, and its role trusts that environment alone."""
+    """Each roll runs in an environment of its own, and its role trusts that environment alone."""
 
     HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -316,22 +316,25 @@ class RollEnvironment(unittest.TestCase):
                 jobs[job] = line.split(":", 1)[1].strip()
         return jobs
 
-    def test_the_role_trusts_the_worker_environment_alone(self):
-        self.assertEqual(weekly.ROLL_ENVIRONMENT, "worker")
+    def test_each_role_trusts_its_own_environment_alone(self):
+        self.assertEqual((weekly.ROLL_ENVIRONMENT, weekly.PAY_ENVIRONMENT), ("worker", "pay"))
         for main in ("repo:kiff/planque:ref:refs/heads/main", "repo:kiff@1/planque@2:ref:refs/heads/main"):
-            self.assertEqual(weekly.roll_sub(main), main[: -len(":ref:refs/heads/main")] + ":environment:worker")
-        with self.assertRaises(Refused):
-            weekly.roll_sub("repo:kiff/planque:ref:refs/heads/other")
+            for env in ("worker", "pay"):
+                self.assertEqual(weekly.roll_sub(main, env), main[: -len(":ref:refs/heads/main")] + ":environment:" + env)
+        for sub, env in (("repo:kiff/planque:ref:refs/heads/other", "worker"), ("repo:kiff/planque:ref:refs/heads/main", "production")):
+            with self.assertRaises(Refused):
+                weekly.roll_sub(sub, env)
         # weekly.sh takes the roll role's sub from here, and names no environment of its own.
         script = open(os.path.join(self.HERE, "weekly.sh")).read()
-        self.assertIn('env_sub=$(py rollsub "$sub")', script)
+        self.assertIn('env_sub=$(py rollsub "$sub" worker)', script)
+        self.assertIn('pay_sub=$(py rollsub "$sub" pay)', script)
         self.assertNotIn(":environment:production", script)
 
-    def test_the_two_roll_jobs_alone_name_it(self):
+    def test_each_roll_has_an_approval_of_its_own(self):
         jobs = self.environments()
         self.assertEqual(set(jobs), {"commit", "build", "scan", "roll", "roll-pay", "age"})
-        # One environment for both, so that a run which waits with both is approved once.
-        self.assertEqual({j: e for j, e in jobs.items() if e is not None}, dict.fromkeys(("roll", "roll-pay"), weekly.ROLL_ENVIRONMENT))
+        # GitHub approves an environment, with every job of a run that waits for it: in one, a yes to the browser would pay.
+        self.assertEqual({j: e for j, e in jobs.items() if e is not None}, {"roll": weekly.ROLL_ENVIRONMENT, "roll-pay": weekly.PAY_ENVIRONMENT})
 
     def test_nothing_goes_on_for_a_commit_that_isnt_on_main(self):
         """The build and the scan wait for the job that holds the commit against main, and the roll waits for the scan."""

@@ -83,7 +83,10 @@ elif cmd == "ecs describe-tasks":
         found.append({"taskDefinitionArn": arn, "lastStatus": "STOPPED" if check else "RUNNING", "containers": [k]})
     out({"tasks": found})
 elif cmd == "ecs wait": pass
-elif cmd in ("iam get-role", "iam get-open-id-connect-provider", "iam update-assume-role-policy"): out("{}")
+elif cmd in ("iam get-role", "iam get-open-id-connect-provider"): out("{}")
+elif cmd == "iam update-assume-role-policy":
+    s = json.loads(opt("--policy-document"))["Statement"][0]["Condition"]["StringEquals"]
+    st.setdefault("trusts", {})[opt("--role-name")] = [v for k, v in s.items() if k.endswith(":sub")][0]
 elif cmd == "iam put-role-policy": st.setdefault("policies", {})[opt("--role-name")] = json.loads(opt("--policy-document"))
 else: sys.stderr.write("no answer for: %s\n" % cmd); sys.exit(2)
 json.dump(st, open(path, "w"))
@@ -167,13 +170,14 @@ fresh
 got=$(FAKE=$d PATH="$d/bin:$PATH" bash "$here/weekly.sh" paycommit 2>/dev/null) || got=refused
 if [[ "$got" != "$(printf 'c%.0s' {1..40})" ]]; then echo "FAIL the live pay task's commit: $got"; fail=1; else echo "ok   the live pay task's commit"; fi
 
-# What the two roles that roll may do, as `roles` would write them: a new revision of their own families alone, and no way to
+# What the two roles that roll may do, and whose approval each trusts, as `roles` would write them: a new revision of their own families alone, and no way to
 # take one away or to pass another part's role.
 fresh
 FAKE=$d PATH="$d/bin:$PATH" PLANQUE_IMAGES_APPLY=1 PLANQUE_IMAGES_OIDC_SUB=repo:kiff/planque:ref:refs/heads/main bash "$here/weekly.sh" roles >/dev/null 2>&1 || { echo "FAIL roles doesn't run"; fail=1; }
 python3 - "$d/state.json" <<'PY' && echo "ok   each roll's role reaches its own part alone" || fail=1
 import json, sys
-p = json.load(open(sys.argv[1]))["policies"]
+state = json.load(open(sys.argv[1]))
+p, trusts = state["policies"], state["trusts"]
 def of(role, action):
     out = []
     for s in p[role]["Statement"]:
@@ -190,6 +194,8 @@ want = {("planque-pay-roll", "ecs:StopTask"): ["task/planque-pay/*"],
 bad = ["%s %s: %s, want %s" % (*k, of(*k), v) for k, v in want.items() if of(*k) != v]
 for role in p:
     bad += ["%s may %s" % (role, a) for a in ("ecs:DeregisterTaskDefinition", "secretsmanager:GetSecretValue", "ecs:*", "*") if of(role, a)]
+for role, env in (("planque-worker-roll", "worker"), ("planque-pay-roll", "pay")):
+    if trusts.get(role) != "repo:kiff/planque:environment:" + env: bad.append("%s trusts %s" % (role, trusts.get(role)))
 for b in bad: print("FAIL", b)
 sys.exit(bool(bad))
 PY

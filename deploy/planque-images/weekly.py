@@ -19,7 +19,7 @@ answered. [part] is worker (the default), pay-task or pay-proxy (PARTS).
   weekly.py age <describe-images.json> <now, epoch seconds>  the image's age in days; exits 1 at 8 days or more
   weekly.py manifest <batch-get-image.json> <digest> <file>  writes that image's manifest to the file and prints its media
                                                              type, or exits
-  weekly.py rollsub <main's sub>                             the `sub` the roll role trusts: the worker environment's
+  weekly.py rollsub <main's sub> worker|pay                  the `sub` a roll's role trusts: its own environment's
 
 It prints no account id and no ARN: what it prints is a state word, a digest, a count, or a refusal's reason.
 """
@@ -43,6 +43,8 @@ MAX_DAYS = 8
 # The roll's own environment (images.yml, roll): its role trusts that environment's token alone, so no job in another
 # environment can take it, and the roll can take no other job's role.
 ROLL_ENVIRONMENT = "worker"
+# The pay task has an approval of its own: a yes to a browser image is never one to what pays.
+PAY_ENVIRONMENT = "pay"
 MAIN = ":ref:refs/heads/main"
 # What register-task-definition takes back from describe-task-definition; the rest (its ARN, revision, status,
 # who registered it and when, what it requires) is AWS's own record.
@@ -233,11 +235,13 @@ def age(d, now):
     return days
 
 
-def roll_sub(main_sub):
-    """repo:kiff(@id)/planque(@id):environment:worker, from main's sub."""
+def roll_sub(main_sub, environment):
+    """repo:kiff(@id)/planque(@id):environment:<one of the two>, from main's sub."""
+    if environment not in (ROLL_ENVIRONMENT, PAY_ENVIRONMENT):
+        raise Refused("no such roll environment")
     if not main_sub.endswith(MAIN):
         raise Refused("the sub isn't main's")
-    return main_sub[: -len(MAIN)] + ":environment:" + ROLL_ENVIRONMENT
+    return main_sub[: -len(MAIN)] + ":environment:" + environment
 
 
 def manifest(answer, digest):
@@ -287,7 +291,7 @@ def main(argv):
                 f.write(text)
             print(media)
         elif cmd == "rollsub":
-            print(roll_sub(args[0]))
+            print(roll_sub(args[0], args[1]))
         elif cmd == "age":
             days = age(load(args[0]), float(args[1]))
             print("%.1f" % days)
