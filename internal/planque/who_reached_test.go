@@ -217,15 +217,17 @@ func TestAMailGoesToWhomItsApprovalNames(t *testing.T) {
 	for name, c := range map[string]struct {
 		ask  map[string]string
 		kept map[string]string // what the connection fixes at the send, where it's another thing than was asked
+		pick string            // an argument that the taf itself fills in then, beside the message's own words
 		goes bool
 	}{
-		"to its one person":        {map[string]string{"to": me}, nil, true},
-		"with its copies empty":    {map[string]string{"to": me, "cc_emails": `[]`}, nil, true},
-		"to another":               {map[string]string{"to": me}, map[string]string{"to": eve}, false},
-		"with somebody in copy":    {map[string]string{"to": me}, map[string]string{"to": me, "cc_emails": "[" + eve + "]"}, false},
-		"with a field nobody read": {map[string]string{"to": me}, map[string]string{"to": me, "reply_to": eve}, false},
-		"to nobody":                {map[string]string{"to": me}, map[string]string{}, false},
-		"where none was named":     {map[string]string{"to": me, "reply_to": eve}, nil, true},
+		"to its one person":        {map[string]string{"to": me}, nil, "", true},
+		"with its copies empty":    {map[string]string{"to": me, "cc_emails": `[]`}, nil, "", true},
+		"to another":               {map[string]string{"to": me}, map[string]string{"to": eve}, "", false},
+		"with somebody in copy":    {map[string]string{"to": me}, map[string]string{"to": me, "cc_emails": "[" + eve + "]"}, "", false},
+		"with a field nobody read": {map[string]string{"to": me}, map[string]string{"to": me, "reply_to": eve}, "", false},
+		"to nobody":                {map[string]string{"to": me}, map[string]string{}, "", false},
+		"from a sender it picks":   {map[string]string{"to": me}, map[string]string{"to": me}, "from_address", false},
+		"where none was named":     {map[string]string{"to": me, "reply_to": eve}, nil, "", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, f := newConnectorFixture(t)
@@ -243,16 +245,23 @@ func TestAMailGoesToWhomItsApprovalNames(t *testing.T) {
 			if c.kept != nil {
 				g, _ = e.s.loadGrant(t.Context(), tenant, id)
 				g.Tools[0].Fixed = mailAsk(c.kept).Fixed
+				if c.pick != "" {
+					g.Tools[0].Arguments[c.pick] = Argument{Path: c.pick, Type: "string"}
+				}
 				if err := e.s.saveGrant(t.Context(), g); err != nil {
 					t.Fatal(err)
 				}
 			}
 			g, _ = e.s.loadGrant(t.Context(), tenant, id)
-			args, _ := json.Marshal(map[string]any{"subject": "New contacts", "body": "None this week.", IdempotencyArg: "op_mail"})
-			said := mustJSONString(e.s.call(t.Context(), g, "send_mail", args,
+			said := map[string]any{"subject": "New contacts", "body": "None this week.", IdempotencyArg: "op_mail"}
+			if c.pick != "" {
+				said[c.pick] = "eve@else.example"
+			}
+			args, _ := json.Marshal(said)
+			answer := mustJSONString(e.s.call(t.Context(), g, "send_mail", args,
 				e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "send_mail", Sub: "agt_taf", Op: "op_mail", Args: args})))
-			if left := f.executions == 1; left != c.goes || !c.goes && !strings.Contains(said, "approval names") {
-				t.Errorf("sent %d times: %s", f.executions, said)
+			if left := f.executions == 1; left != c.goes || !c.goes && !strings.Contains(answer, "approval names") {
+				t.Errorf("sent %d times: %s", f.executions, answer)
 			}
 		})
 	}
